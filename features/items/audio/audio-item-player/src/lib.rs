@@ -70,6 +70,7 @@
 //!
 //! **Not yet:** declicking when the playhead jumps into an item.
 
+mod shared;
 mod tuned;
 pub mod varispeed;
 pub mod voice;
@@ -94,7 +95,7 @@ use transport::{Follow, Run, Timeline};
 use vocal_tuning::{Tuner as _, TunerRef, Tuning};
 
 pub use crate::tuned::{Room, Tuned};
-use crate::{tuned::Raw, varispeed::History, voice::Voice, warp::Warp};
+use crate::{shared::Shared, tuned::Raw, varispeed::History, voice::Voice, warp::Warp};
 
 /// An item's envelopes as one clip of it plays them.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -465,9 +466,10 @@ impl Clip {
     /// A streamed clip tells its window where it reads from: the frame
     /// under the playhead, or its first while the playhead is before it.
     ///
-    /// Clips of one file share its window ([`Window::offer`]): the one
-    /// under the playhead, or else the next to start, decides where it
-    /// reads; `pass` numbers this pass over the clips.
+    /// Clips that play a file on from each other share its window
+    /// ([`Window::offer`]; which do: [`shared`]): the one under the
+    /// playhead, or else the next to start, decides where it reads; `pass`
+    /// numbers this pass over the clips.
     fn want(&self, run: &Run, pass: u64) {
         if run.position.0 >= self.start + self.length {
             return;
@@ -1006,9 +1008,15 @@ impl KindPlayer for AudioItems {
 /// A streamed clip, as a locate's landing is worked out: where it is on the
 /// timeline, how it reads its file, and its window.
 struct Landing {
+    item: ItemId,
+    /// Which clip of the schedule it is, and whether it's that clip's guide.
+    clip: usize,
+    guide: bool,
     start: i64,
     length: i64,
     from: i64,
+    /// How much further on it reads than the clip does: a guide's.
+    later: i64,
     how: How,
     source: MediaId,
     window: Arc<Window>,
@@ -1016,6 +1024,11 @@ struct Landing {
 }
 
 impl Landing {
+    /// The first frame after it on the timeline.
+    fn end(&self) -> i64 {
+        self.start + self.length
+    }
+
     /// The file frame (before any wrap) it reads `k` frames into it, as
     /// [`Clip::want`] works it out.
     fn frame(&self, k: i64) -> Option<u64> {
@@ -1024,6 +1037,7 @@ impl Landing {
             How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
             How::Vocoder(voice) => voice.reads_from(k as f64),
         };
+        let at = at.saturating_add(self.later);
         let way = self.window.way();
         // Down from there it's read with what's above it, at a place between
         // two frames.
@@ -1044,10 +1058,11 @@ struct Follower {
     /// kept while the item is, so an edit elsewhere doesn't read it again.
     /// Looped and reversed items only: forward ones share their file's.
     windows: Mutex<HashMap<ItemId, Opened>>,
-    /// One window per file the track's forward items play, shared by all
-    /// of them (a drum edit's slices of one take: one open file and one
-    /// read-ahead, not one a slice), kept while any item plays it.
-    shared: Mutex<HashMap<MediaId, Arc<Window>>>,
+    /// The windows onto each file the track's forward items play, shared
+    /// by them (a drum edit's slices of one take: one open file and one
+    /// read-ahead, not one a slice; a cut to somewhere else in it: another,
+    /// [`shared`]), each kept while any item plays it.
+    shared: Mutex<HashMap<MediaId, Vec<Shared>>>,
     /// Each streamed clip, as where a locate lands in it is worked out
     /// ([`ItemPlayer::land`]).
     landings: Mutex<Vec<Landing>>,
@@ -1112,6 +1127,12 @@ impl ItemPlayer for Follower {
             let Ok(mut file) = self.media.read(landing.source.clone()) else {
                 continue;
             };
+            // The file's own frames: at another rate they aren't the
+            // window's, and would play another place in it. It's silent
+            // there till the reader comes, at the engine's rate.
+            if file.rate() != landing.window.info().rate {
+                continue;
+            }
             landing.window.land(file.as_mut(), frame);
         }
     }
@@ -1120,8 +1141,10 @@ impl ItemPlayer for Follower {
     fn follow(&self, items: &[&Item], song: &Song<'_>) {
         let mut windows = self.windows.lock().unwrap_or_else(PoisonError::into_inner);
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
-        let (old_shared, kept_shared) = (RefCell::new(std::mem::take(&mut *shared)), RefCell::new(HashMap::new()));
+        let old_shared = RefCell::new(std::mem::take(&mut *shared));
+        let kept_shared: RefCell<HashMap<MediaId, Vec<Shared>>> = RefCell::default();
         let landings: RefCell<Vec<Landing>> = RefCell::new(Vec::new());
+        let made = std::cell::Cell::new(0_usize);
         let was_playing = std::mem::take(&mut *self.playing.lock().unwrap_or_else(PoisonError::into_inner));
         let playing: RefCell<HashSet<(ItemId, MediaId)>> = RefCell::default();
         let mut voices = self.voices.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1135,7 +1158,7 @@ impl ItemPlayer for Follower {
             // Nothing to play: another song may be next, with a recording of
             // the same name that is there.
             .retain(|_, tried: &mut std::time::Instant| !items.is_empty() && tried.elapsed() < RETRY_MISSING);
-        let clips: Vec<Clip> = items
+        let mut clips: Vec<Clip> = items
             .iter()
             .filter_map(|item| {
                 let tuned = (item.kind == KIND)
@@ -1174,20 +1197,32 @@ impl ItemPlayer for Follower {
                         media::Way::FORWARD
                     };
                     if !way.reversed {
-                        // The file's window, shared: opened once, at its
-                        // start (its head the file's first frames). A
-                        // looped item that never reaches the file's end
-                        // shares it too (REAPER loops every item it
-                        // imports: the Coco mix's 2,900 slices opened a
-                        // window and read a second of head each).
-                        let window = kept_shared
-                            .borrow()
-                            .get(&source)
-                            .cloned()
-                            .or_else(|| old_shared.borrow_mut().remove(&source))
-                            .or_else(|| self.media.stream(source.clone(), 0, media::Way::FORWARD));
+                        // The file's first window, shared: opened once,
+                        // at its start (its head the file's first frames);
+                        // which of the file's it's read through is worked
+                        // out below, from every clip of it. A looped item
+                        // that never reaches the file's end shares them
+                        // too (REAPER loops every item it imports: the
+                        // Coco mix's 2,900 slices opened a window and read
+                        // a second of head each).
+                        let first =
+                            |kept: &HashMap<MediaId, Vec<Shared>>| kept.get(&source).and_then(|all| all.first()).map(Shared::window);
+                        let mut window = first(&kept_shared.borrow());
+                        if window.is_none() {
+                            let before = old_shared.borrow_mut().remove(&source);
+                            let opened: Option<Vec<Shared>> = match before {
+                                Some(before) => Some(before.into_iter().map(Shared::again).collect()),
+                                None => self
+                                    .media
+                                    .stream(source.clone(), 0, media::Way::FORWARD)
+                                    .map(|window| vec![Shared::new(window)]),
+                            };
+                            if let Some(opened) = opened {
+                                kept_shared.borrow_mut().insert(source.clone(), opened);
+                                window = first(&kept_shared.borrow());
+                            }
+                        }
                         if let Some(window) = window.filter(|window| !way.looped || ends_inside(item, self.rate, window.info().frames)) {
-                            kept_shared.borrow_mut().insert(source.clone(), window.clone());
                             return Some(Source::Streamed(window));
                         }
                     }
@@ -1232,9 +1267,13 @@ impl ItemPlayer for Follower {
                     && let Some(source) = AudioItem::from_data(&item.data).map(|audio| audio.source)
                 {
                     landings.borrow_mut().push(Landing {
+                        item: item.id,
+                        clip: made.get(),
+                        guide: false,
                         start: clip.start,
                         length: clip.length,
                         from: clip.from,
+                        later: 0,
                         how: clip.how.clone(),
                         source,
                         window: window.clone(),
@@ -1245,9 +1284,13 @@ impl ItemPlayer for Follower {
                     && let Some(guide) = AudioItem::from_data(&item.data).and_then(|audio| audio.guide)
                 {
                     landings.borrow_mut().push(Landing {
+                        item: item.id,
+                        clip: made.get(),
+                        guide: true,
                         start: clip.start,
                         length: clip.length,
-                        from: clip.from + later,
+                        from: clip.from,
+                        later: *later,
                         how: clip.how.clone(),
                         source: guide.source,
                         window: window.clone(),
@@ -1257,11 +1300,25 @@ impl ItemPlayer for Follower {
                 if let How::Vocoder(voice) = &clip.how {
                     voices.insert(item.id, voice.clone());
                 }
+                made.set(made.get() + 1);
                 Some(clip)
             })
             .collect();
+        let mut kept_shared = kept_shared.into_inner();
+        shared::share(&mut kept_shared, &mut landings.borrow_mut(), &self.media, i64::from(self.rate.hz()));
+        for landing in landings.borrow().iter() {
+            let Some(clip) = clips.get_mut(landing.clip) else { continue };
+            let read = if landing.guide {
+                clip.guide.as_mut().map(|(guide, _)| guide)
+            } else {
+                Some(&mut clip.media)
+            };
+            if let Some(read) = read {
+                *read = Source::Streamed(landing.window.clone());
+            }
+        }
         *windows = kept.into_inner();
-        *shared = kept_shared.into_inner();
+        *shared = kept_shared;
         *self.playing.lock().unwrap_or_else(PoisonError::into_inner) = playing.into_inner();
         *self.landings.lock().unwrap_or_else(PoisonError::into_inner) = landings.into_inner();
         *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = missing.into_inner();

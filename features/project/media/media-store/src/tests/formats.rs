@@ -115,6 +115,40 @@ fn aac_in_m4a_decodes_to_the_tone() {
     like_the_tone("tone.m4a", &load(&fixtures(), "tone.m4a"), 2_100, 0.03);
 }
 
+/// A file's count of its frames was taken as exact: a fragmented M4A, whose
+/// header says 0, was silent.
+#[test]
+fn what_a_file_says_it_holds_trims_its_last_packet_and_never_more() {
+    let aac = |decoded: usize, declared: Option<u64>| crate::kept(decoded, declared, false, 1_024);
+    assert_eq!(aac(480_256, Some(0)), 480_256, "a fragmented M4A");
+    assert_eq!(aac(480_256, Some(10_000)), 480_256, "an M4A counted in milliseconds");
+    assert_eq!(aac(480_256, Some(311_296)), 480_256, "a guess from the first frames' size");
+    assert_eq!(aac(480_256, Some(479_232)), 480_256, "a guess a packet short");
+    assert_eq!(aac(480_256, None), 480_256);
+    assert_eq!(aac(480_256, Some(480_000)), 480_000, "the last packet's padding");
+    assert_eq!(aac(480_256, Some(500_000)), 480_256, "less there than it says");
+    assert_eq!(crate::kept(24_576, Some(24_000), true, 256), 24_000, "an Ogg stream's last granule");
+}
+
+/// Its length was guessed from its first frames, big ones here, and the
+/// rest was cut off.
+#[test]
+fn an_mp3_of_varying_frames_with_no_header_is_read_to_its_end() {
+    // Silence at 48 kHz in stereo, 1,152 samples a frame: 20 frames at
+    // 320 kbit/s, then 280 at 32.
+    let frame = |header: u8, bytes: usize| {
+        let mut frame = vec![0u8; bytes];
+        frame[..3].copy_from_slice(&[0xff, 0xfb, header]);
+        frame
+    };
+    let mut file = Vec::new();
+    (0..20).for_each(|_| file.extend(frame(0xe4, 960)));
+    (0..280).for_each(|_| file.extend(frame(0x14, 96)));
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("varying.mp3"), file).unwrap();
+    assert_eq!(load(folder.path(), "varying.mp3").frames(), 300 * 1_152);
+}
+
 /// The tone as a WAV file of `spec`, with `extra` chunks after `fmt `.
 fn write_wav(path: &Path, spec: hound::WavSpec) {
     let mut writer = hound::WavWriter::create(path, spec).unwrap();
