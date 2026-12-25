@@ -407,7 +407,14 @@ impl HandTake {
         let cues = lists.get(&taken.list)?;
         let place = |cue| cues.iter().position(|(id, _)| *id == cue);
         let at = place(taken.cue)?;
-        let mut player = CuePlayer::new(cues.iter().map(|(_, cue)| cue.clone()).collect());
+        // By hand each is a take of its own, wherever in the song it sits.
+        let by_hand = |cue: &light_show::Cue| light_show::Cue {
+            at: None,
+            resolved: None,
+            trig: light_show::cue::Trig::Go,
+            ..cue.clone()
+        };
+        let mut player = CuePlayer::new(cues.iter().map(|(_, cue)| by_hand(cue)).collect());
         if let Some(from) = taken.from.and_then(place) {
             player.jump_to_end_of(from, show);
             player.pin();
@@ -1375,7 +1382,8 @@ impl ItemLights {
             let mut under = alloc.map();
             under.extend(defaults.get().iter().map(|(k, v)| (k.clone(), *v)));
             under.extend(out.iter().map(|(k, v)| (k.clone(), *v)));
-            let (values, own) = hand.player.output_in(&show, &none, &under);
+            let (light_show::cue::Resolved { values, intents: own, .. }, between) =
+                hand.player.output_over_in(&show, &none, &under, &intents);
             for (key, value) in values {
                 // A colour it sets outright isn't the look's named one.
                 if matches!(
@@ -1397,6 +1405,9 @@ impl ItemLights {
                 }
             }
             intents.extend(own);
+            for chan in between.iter().filter(|chan| stage.mixes(**chan)) {
+                intents.remove(chan);
+            }
         }
         for (key, value) in defaults.get() {
             out.entry(key.clone()).or_insert(*value);

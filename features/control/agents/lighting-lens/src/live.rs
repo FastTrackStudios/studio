@@ -19,7 +19,7 @@ use architect_surface::{Class, Fault, Retry, Value};
 use lighting_item::{ClipContent, EffectRef, LightingItem, Palettes, PresetKind};
 use project::ProjectState;
 use serde_json::json;
-use time::{Beats, Seconds};
+use time::Seconds;
 
 use super::{Lens, round, span};
 

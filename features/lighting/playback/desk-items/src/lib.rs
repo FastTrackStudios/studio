@@ -49,15 +49,17 @@ use lighting_item::{Blend, Clip, ClipContent, ClipId, Lane, LaneId, LightingItem
 use palette::{Body, PaletteKind, Position};
 use playback::{Column, ColumnId, Content, Desk, Entry, Family, HOLD_BARS, Live, Masters, Owner, Params, Tier};
 use tempo_map::TempoMap;
-use time::{Beats, Seconds};
+use time::Seconds;
 
 /// A look column's priority: above every timeline clip (the timeline's
 /// run 2 to 4, Daslight's).
 pub const LOOK_PRIORITY: u8 = 10;
+/// The priorities under a column's own for what it fades from.
+const LEAVING: u8 = playback::LEAVING as u8;
 /// A pin column's.
-pub const PIN_PRIORITY: u8 = 11;
+pub const PIN_PRIORITY: u8 = LOOK_PRIORITY + 1 + LEAVING;
 /// A hit column's: over everything.
-pub const HIT_PRIORITY: u8 = 12;
+pub const HIT_PRIORITY: u8 = PIN_PRIORITY + 1 + LEAVING;
 
 /// How long a desk clip lasts, beats: longer than anything plays.
 pub const FOREVER_BEATS: f64 = 1.0e7;
@@ -284,11 +286,9 @@ pub fn holds(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMa
             } else {
                 f64::from(state.params.fade).max(0.0)
             };
-            let cut = if state.leaving.is_some() {
-                since
-            } else {
-                (since + fade).min(until)
-            };
+            // Under what was itself still coming in, the song's goes on too.
+            let over_song = state.leaving.first().is_none_or(|first| first.fade > 0.0);
+            let cut = if over_song { (since + fade).min(until) } else { since };
             (*column, Hold { since, until, fade, cut })
         })
         .collect()
@@ -325,6 +325,10 @@ pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &T
         if held.contains_key(column) && state.since.is_some_and(|since| since > now) {
             // Come in already: it doesn't fade in again.
             state.arrive(now);
+        } else if held.contains_key(column) && !state.arrived && state.params.fade > 0.0 && state.is_in(now) {
+            // Nor when the playhead goes back into its fade.
+            state.leaving.clear();
+            state.arrived = true;
         }
         if state.flashed.is_some_and(|down| down > now) {
             state.flashed = Some(now);
@@ -338,7 +342,7 @@ pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &T
             state.live.clear();
             state.owner = Owner::Timeline;
             state.since = None;
-            (state.leaving, state.arrived) = (None, false);
+            (state.leaving, state.arrived) = (Vec::new(), false);
         }
     }
     next.columns.retain(|_, state| *state != playback::ColumnState::default());
@@ -422,18 +426,24 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
         }
         // What it had before, under what fades in over it (an effect moves
         // what's there, so there's no gap to fill).
-        for id in state.leaving.iter().flat_map(|left| &left.live) {
-            if fade <= 0.0 || column.family == Family::Fx {
-                break;
+        let ends = held.0 + fade;
+        let leaving = state.leaving.iter().filter(|_| fade > 0.0 && column.family != Family::Fx);
+        for (under, left) in (1..=LEAVING)
+            .rev()
+            .skip(usize::from(LEAVING).saturating_sub(state.leaving.len()))
+            .zip(leaving)
+        {
+            let start = beat(left.since);
+            let fade = beat(left.since + left.fade) - start;
+            for id in &left.live {
+                let Some(content) = column.entry(*id).and_then(|entry| content(entry, column.family, palettes)) else {
+                    continue;
+                };
+                let mut made = clip(next, column, content, &left.params, &live.masters, (start, ends - start), fade);
+                made.priority -= under;
+                clips.insert(made.id, made);
+                next += 1;
             }
-            let Some(content) = column.entry(*id).and_then(|entry| content(entry, column.family, palettes)) else {
-                continue;
-            };
-            let params = state.leaving.as_ref().map_or(&state.params, |left| &left.params);
-            let mut under = clip(next, column, content, params, &live.masters, (held.0, fade), 0.0);
-            under.priority -= 1;
-            clips.insert(under.id, under);
-            next += 1;
         }
         for (id, time, fade) in selected.chain(flashed) {
             let Some(entry) = column.entry(*id) else { continue };

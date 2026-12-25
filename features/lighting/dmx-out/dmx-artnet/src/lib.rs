@@ -178,6 +178,8 @@ fn send_to_node(nodes: &mut Nodes, shared: &UdpSocket, node: SocketAddr, pkt: &[
         std::collections::hash_map::Entry::Vacant(first) => {
             let sock = UdpSocket::bind(SocketAddr::new(shared.local_addr()?.ip(), 0))?;
             sock.set_nonblocking(true)?;
+            // A subnet's broadcast address is a node's like any.
+            sock.set_broadcast(true)?;
             first.insert(sock)
         }
     };
@@ -1300,8 +1302,11 @@ mod tests {
         let from = [here.recv_from(&mut packet).unwrap().1, there.recv_from(&mut packet).unwrap().1];
         assert_ne!(from[0], from[1]);
         nodes[&first].set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let asked = Instant::now();
         let waits = nodes[&first].recv_from(&mut packet).unwrap_err();
         assert_eq!(waits.kind(), std::io::ErrorKind::WouldBlock);
+        assert!(asked.elapsed() < Duration::from_secs(4), "it never waits");
+        assert!(nodes[&first].broadcast().unwrap(), "a subnet's broadcast address too");
     }
 
     /// A cue whose packet reached nobody goes out again at once, not at the

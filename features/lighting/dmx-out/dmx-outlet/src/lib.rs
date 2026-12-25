@@ -993,7 +993,7 @@ impl Source {
     pub fn set_ceiling(&self, lamps: Vec<light_safety_engine::wire::Lamp>, ceiling: f32, steps: Vec<(u16, u16)>) {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
         if now.arriving {
-            // A channel the next song's rig has too is counted there.
+            // A fixture the next song's rig has all of is counted there.
             let next: std::collections::BTreeSet<(u16, u16)> = lamps
                 .iter()
                 .flat_map(|lamp| lamp.channels().map(|channel| (lamp.universe, channel)))
@@ -1001,7 +1001,7 @@ impl Source {
             let was = std::mem::take(&mut now.lamps);
             now.leaving.extend(was);
             now.leaving
-                .retain(|lamp| !lamp.channels().any(|channel| next.contains(&(lamp.universe, channel))));
+                .retain(|lamp| !lamp.channels().all(|channel| next.contains(&(lamp.universe, channel))));
             now.leaving_ceiling = now.leaving_ceiling.min(now.ceiling);
         }
         (now.lamps, now.ceiling, now.steps) = (lamps, ceiling, steps);
@@ -1093,9 +1093,20 @@ fn between(from: &Lights, to: &Lights, share: f64) -> Lights {
 /// the forwarding thread does each tick, for a test to call by hand.
 pub fn forward_once(source: &Source, target: &Target, at: f64) {
     let Some(out) = target.get() else { return };
-    if !out.outputs().enabled {
+    let outputs = out.outputs();
+    // A universe that doesn't go out is dark there: what comes up when it's
+    // on again is a flash as any is.
+    let lights = source.lights().map(|mut lights| {
+        for number in &mut lights.numbers {
+            if outputs.get(*number).is_none_or(|output| !output.enabled) {
+                *number = 0;
+            }
+        }
+        lights
+    });
+    if !outputs.enabled {
         target.off(source, at);
-    } else if let Some(lights) = target.kept(source, source.lights(), at) {
+    } else if let Some(lights) = target.kept(source, lights, at) {
         out.send(lights.frame(at));
     }
 }

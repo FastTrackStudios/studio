@@ -2136,6 +2136,21 @@ impl CuePlayer {
         (out.values, out.intents)
     }
 
+    /// [`output_in`](Self::output_in) over what something else plays: from
+    /// its values `under`, as they were there, and the colours `beneath` it
+    /// meant. And the fixtures whose colour fades between one that was meant
+    /// and one set outright: half way it's neither, only its values.
+    #[must_use]
+    pub fn output_over_in<'a>(
+        &self,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        under: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+        beneath: &light_arena::Map<'_, ChanId, Intent>,
+    ) -> (Resolved<'a>, light_arena::Set<'a, ChanId>) {
+        self.fold_over(show, transient, under, Some(beneath))
+    }
+
     /// [`output_in`](Self::output_in), with where in the room each head is
     /// aimed and how far, in metres, an effect moves an aim that isn't
     /// this player's: for a host that stacks players, whose circle moves
@@ -2195,16 +2210,45 @@ impl CuePlayer {
         transient: &light_arena::Set<'_, (ChanId, Attribute)>,
         defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
     ) -> Resolved<'a> {
+        self.fold_over(show, transient, defaults, None).0
+    }
+
+    /// [`fold`](Self::fold), over the colours `beneath` it when something
+    /// else plays there ([`output_over_in`](Self::output_over_in)).
+    fn fold_over<'a>(
+        &self,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+        beneath: Option<&light_arena::Map<'_, ChanId, Intent>>,
+    ) -> (Resolved<'a>, light_arena::Set<'a, ChanId>) {
         let a = show.alloc;
+        let mut between: light_arena::Set<'a, ChanId> = a.set();
         let mut deltas: light_arena::Map<'a, ChanId, Vec3> = a.map();
         let mut out = a.map_with_capacity(defaults.len());
         out.extend(defaults.iter().map(|(k, v)| (k.clone(), *v)));
         let mut aims: light_arena::Map<'a, ChanId, Vec3> = a.map();
         let mut intents: light_arena::Map<'a, ChanId, Intent> = a.map();
+        if let Some(beneath) = beneath {
+            intents.extend(beneath.iter().map(|(chan, intent)| (*chan, intent.clone())));
+        }
         for stage in &self.stack {
             let resolved = self.resolve_with_aims(&stage.layers, show, transient, Some(defaults));
             let (target, target_aims, target_intents) = (resolved.values, resolved.aims, resolved.intents);
             let mut next = blend(&out, &target, stage, defaults, a);
+            if beneath.is_some() {
+                let red = Attribute::ColorAdd {
+                    channel: fixture::ColorChannel::Red,
+                };
+                for (chan, _) in target.keys().filter(|(_, attr)| *attr == red) {
+                    let one = intents.contains_key(chan) != target_intents.contains_key(chan);
+                    if one && stage.progress_for(&(*chan, red.clone()), false) < 1.0 {
+                        between.insert(*chan);
+                    } else {
+                        between.remove(chan);
+                    }
+                }
+            }
             intents = blend_intents(&intents, &target_intents, stage, a);
             // A beam moving between two *points* travels the straight
             // line between them: the point is interpolated in the room
@@ -2235,12 +2279,13 @@ impl CuePlayer {
             aims = next_aims;
             deltas = resolved.deltas;
         }
-        Resolved {
+        let resolved = Resolved {
             values: out,
             aims,
             intents,
             deltas,
-        }
+        };
+        (resolved, between)
     }
 
     /// One recipe's current values, keyed by `(chan, attr)`.

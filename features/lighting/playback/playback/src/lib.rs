@@ -692,10 +692,11 @@ pub struct ColumnState {
     /// hold of the override rule starts. None while the timeline owns it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<f64>,
-    /// What it fades from: what a hand had on it when it was taken again.
-    /// None for a column that cuts, or that was the timeline's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub leaving: Option<Leaving>,
+    /// What it fades from, the oldest first: what a hand had on it when it
+    /// was taken again, and what that was still fading from. Empty for a
+    /// column that cuts, or that was the timeline's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaving: Vec<Leaving>,
     /// It has come in already: its fade doesn't run (again) from `since`.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub arrived: bool,
@@ -719,21 +720,50 @@ pub struct ColumnState {
 pub struct Leaving {
     pub live: Vec<EntryId>,
     pub params: Params,
+    /// Where it was taken, seconds of the timeline.
+    pub since: f64,
+    /// Seconds it was fading in over from there; 0: it was in.
+    pub fade: f64,
 }
 
+/// How many takes a column fades from at once: one more, and the oldest goes.
+pub const LEAVING: usize = 3;
+
 impl ColumnState {
-    /// What fades out from under the next thing selected on it.
-    fn left(&self) -> Option<Leaving> {
-        (self.owner != Owner::Timeline && !self.live.is_empty()).then(|| Leaving {
+    /// What the next thing selected on it at `at` fades in over.
+    fn left(&self, at: Option<f64>) -> Vec<Leaving> {
+        let (Some(at), Some(since)) = (at, self.since) else {
+            return Vec::new();
+        };
+        if self.owner == Owner::Timeline || self.live.is_empty() {
+            return Vec::new();
+        }
+        let fade = f64::from(self.params.fade).max(0.0);
+        let coming = !self.arrived && (since..since + fade).contains(&at);
+        let mut left = if coming { self.leaving.clone() } else { Vec::new() };
+        left.push(Leaving {
             live: self.live.clone(),
             params: self.params,
-        })
+            since,
+            fade: if coming { fade } else { 0.0 },
+        });
+        if left.len() > LEAVING {
+            left.remove(0);
+            left[0].fade = 0.0;
+        }
+        left
+    }
+
+    /// Whether it has been in since before `at`, its fade over.
+    #[must_use]
+    pub fn is_in(&self, at: f64) -> bool {
+        self.since.is_some_and(|since| at >= since + f64::from(self.params.fade).max(0.0))
     }
 
     /// In already: held from `at`, with no fade to run.
     pub fn arrive(&mut self, at: f64) {
         self.since = Some(at);
-        self.leaving = None;
+        self.leaving.clear();
         self.arrived = true;
     }
 }
@@ -1064,7 +1094,7 @@ impl Live {
                     next.release_all(desk);
                     next.release_hits(desk, since);
                 }
-                let left = self.columns.get(id).and_then(ColumnState::left);
+                let left = self.columns.get(id).map(|state| state.left(since)).unwrap_or_default();
                 let state = next.columns.entry(*id).or_default();
                 match column.exclusive {
                     Exclusive::One => state.live = alloc::vec![*which],
@@ -1085,7 +1115,7 @@ impl Live {
                 state.locked = false;
                 state.owner = by.clone();
                 state.since = since;
-                (state.leaving, state.arrived) = (None, false);
+                (state.leaving, state.arrived) = (Vec::new(), false);
             }
             PlaybackAction::FlashEntry {
                 column: id,
@@ -1222,7 +1252,7 @@ impl Live {
         }
         // Nothing fades out under what cuts in.
         for state in next.columns.values_mut().filter(|state| state.params.fade <= 0.0) {
-            state.leaving = None;
+            state.leaving.clear();
         }
         next.columns.retain(|_, state| *state != ColumnState::default());
         Ok(next)
@@ -1256,7 +1286,7 @@ impl Live {
                 state.locked = false;
                 state.owner = Owner::Timeline;
                 state.since = None;
-                (state.leaving, state.arrived) = (None, false);
+                (state.leaving, state.arrived) = (Vec::new(), false);
             }
         }
     }

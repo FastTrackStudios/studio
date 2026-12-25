@@ -222,6 +222,7 @@ fn a_cue_taken_by_hand_has_what_tracks_into_it() {
         source.set(stage(), &show());
         let (mut one, mut two) = (track(&source), track(&source));
         let mut universe = Universe::new(1);
+        follow(&one, &two, &[item(1, 1, 1, 2)], &[]);
         follow(&one, &two, &[], &[]);
         if let Some(before) = before {
             source.take_hand(Some((CueListId(1), before)));

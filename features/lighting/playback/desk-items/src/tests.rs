@@ -568,6 +568,9 @@ fn what_faded_in_does_not_fade_in_again_when_the_playhead_goes_back() {
             "gone back to {now}"
         );
     }
+    // Played on past its fade, then back into the middle of it.
+    let on = expire_from(&live, &BTreeMap::new(), &tempo(), 40.0);
+    assert_eq!(fade_in(&expire_from(&on, &BTreeMap::new(), &tempo(), 31.0)), 0.0);
 }
 
 fn fading(column: ColumnId, seconds: f32) -> PlaybackAction {
@@ -602,9 +605,34 @@ fn a_crossfade_is_from_what_the_column_showed() {
     let fade = tempo.beats_at(time::Seconds(2.0)).0;
     let at = tempo.beats_at(time::Seconds(30.0)).0;
     assert_eq!(clips.len(), 2, "{clips:?}");
-    assert_eq!((clips[0].1, clips[0].3), (at, 0.0), "the one before, whole: {clips:?}");
-    assert!((clips[0].2 - fade).abs() < 1e-9, "till the other is in: {clips:?}");
+    assert_eq!(clips[0].3, 0.0, "the one before, whole: {clips:?}");
+    assert!(
+        (clips[0].1 + clips[0].2 - at - fade).abs() < 1e-9,
+        "till the other is in: {clips:?}"
+    );
     assert!((clips[1].3 - fade).abs() < 1e-9 && clips[1].1 == at, "over it: {clips:?}");
+}
+
+/// Taken again half way through a fade: it goes on from there, the one before
+/// that and the one coming in both still under it, each as far as it was.
+#[test]
+fn a_press_in_the_middle_of_a_crossfade_goes_on_from_there() {
+    let by = Owner::Hand { by: "JT".into() };
+    let take = |live: &Live, entry, at| live.apply(&desk(), &select(LEVEL, entry), &by, at).unwrap();
+    let full = hand_at(10.0, &[select(LEVEL, 1), fading(LEVEL, 2.0)]);
+    let live = take(&take(&full, 2, 20.0), 1, 21.0);
+    let lit = lights(&desk(), &live, &book(), &holds(&live, &BTreeMap::new(), &tempo()), &tempo());
+    let beat = |seconds| tempo().beats_at(time::Seconds(seconds)).0;
+    let mut clips: Vec<_> = lit.clips.values().map(|c| (c.priority, c.start, c.fade_in > 0.0)).collect();
+    clips.sort_by_key(|c| c.0);
+    assert_eq!(
+        clips,
+        [
+            (LOOK_PRIORITY - 2, beat(10.0), false),
+            (LOOK_PRIORITY - 1, beat(20.0), true),
+            (LOOK_PRIORITY, beat(21.0), true)
+        ]
+    );
 }
 
 /// A flash is at once, whatever its column fades its selects over.

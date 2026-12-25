@@ -699,7 +699,7 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
         };
         if let Some(set) = layer {
             let relative = !in_stack && relative(contribution, &show);
-            out.add(set, contribution, relative, &stage.defaults);
+            out.add(set, contribution, relative, &stage.defaults, stage);
         }
     }
     let (values, intents) = out.over(&stage.defaults, &show);

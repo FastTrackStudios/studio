@@ -20836,6 +20836,7 @@ name = "show-import"
 version = "26.12.3"
 dependencies = [
  "desk-items",
+ "dmx-encode",
  "drum-hits",
  "fixture",
  "flate2",

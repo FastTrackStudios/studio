@@ -54,7 +54,9 @@ pub fn finish() {
                 AT_MOST.as_secs()
             );
         }
-        super::lights_end(&engine);
+        // On a thread of its own too: the one that's exiting has no
+        // thread-locals left, which tracing needs.
+        within(Duration::from_secs(1), move || super::lights_end(&engine));
     }
 }
 

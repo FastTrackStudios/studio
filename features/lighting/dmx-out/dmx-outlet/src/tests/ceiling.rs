@@ -260,6 +260,47 @@ fn a_song_on_its_way_leaves_the_playing_ones_fixtures_under_the_ceiling() {
     );
 }
 
+/// The next song's rig has one of a fixture's channels, not the other: that
+/// one is held to the ceiling as it was.
+#[test]
+fn a_fixture_the_next_rig_overlaps_stays_under_the_ceiling_till_it_lands() {
+    let (source, target) = (Source::default(), Target::default());
+    let both = Lamp {
+        dimmers: vec![par(0).dimmers[0].clone(), par(1).dimmers[0].clone()],
+        ..par(0)
+    };
+    source.set_ceiling(vec![both], 3.0, Vec::new());
+    source.arriving();
+    source.set_ceiling(vec![par(1)], 3.0, Vec::new());
+    let flicker = (0..HZ).map(|k| if k % 4 < 2 { [255, 0] } else { [0, 0] });
+    assert_eq!(came_up(&target, &source, 1, flicker)[0], 3);
+}
+
+/// One universe's output off and on again and again, as all of them.
+#[test]
+fn a_universe_off_and_on_is_held_to_the_ceiling() {
+    use dmx_out::{DmxOut as _, Output, OutputAction, OutputKind, Sacn};
+    let out = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
+    out.execute(OutputAction::AddOutput {
+        output: Output::new(1, OutputKind::Sacn(Sacn::default())),
+    })
+    .unwrap();
+    let (source, target) = (Source::default(), Target::default());
+    target.set(Some(out.clone()));
+    source.set_ceiling(vec![par(0)], 3.0, Vec::new());
+    source.hold(vec![(1, 0, 255)], Vec::new());
+    let (mut rose, mut lit) = (0, false);
+    for k in 1..=HZ {
+        let enabled = k % 4 >= 2;
+        out.execute(OutputAction::SetUniverseEnabled { universe: 1, enabled }).unwrap();
+        crate::forward_once(&source, &target, f64::from(k) / f64::from(HZ));
+        let now = enabled && out.last_sent(1).is_some_and(|sent| sent[0] > 100);
+        rose += usize::from(now && !lit);
+        lit = now;
+    }
+    assert_eq!(rose, 3);
+}
+
 /// Output off and on again and again: a node goes dark at each off, so each on
 /// is a flash like any.
 #[test]

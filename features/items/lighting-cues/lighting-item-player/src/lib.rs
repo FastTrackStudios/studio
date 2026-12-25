@@ -208,7 +208,7 @@ struct MadeFrom {
     /// Every lighting track's items, in track order, before the desk.
     timeline: Vec<Item>,
     tempo: TempoMap,
-    hand: Option<(show::CueListId, show::CueId)>,
+    hand: Option<TakenCue>,
     safety: light_safety::SafetyRules,
     desk: playback::Desk,
     palettes: palette::Palettes,

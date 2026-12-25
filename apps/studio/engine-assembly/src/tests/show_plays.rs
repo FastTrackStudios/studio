@@ -329,6 +329,7 @@ fn a_black_out_and_the_grand_master_reach_a_frozen_stage() {
 #[test]
 fn a_panic_lasts_through_a_song_change() {
     use light_safety::SafetyAction;
+    use project::Project as _;
     let root = tempfile::tempdir().unwrap();
     let engine = engine(Output::Offline);
     let (first, second) = (root.path().join("First"), root.path().join("Second"));

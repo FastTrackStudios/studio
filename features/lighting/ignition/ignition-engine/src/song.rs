@@ -99,6 +99,9 @@ pub(crate) fn shift(live: &mut Live, by: f64) {
         for at in [&mut state.since, &mut state.flashed].into_iter().flatten() {
             *at += by;
         }
+        for left in &mut state.leaving {
+            left.since += by;
+        }
         for (_, at) in &mut state.released {
             *at += by;
         }

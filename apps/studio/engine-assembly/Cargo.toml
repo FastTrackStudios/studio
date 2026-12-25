@@ -140,6 +140,7 @@ drum-hits.workspace = true
 palette.workspace = true
 show-player.workspace = true
 light-show.workspace = true
+light-safety.workspace = true
 # The lighting outlet and where its DMX goes: the output contract, and sACN
 # and Art-Net when the network is the output.
 dmx-outlet.workspace = true
@@ -415,7 +416,6 @@ edit-classes-dsp.workspace = true
 # Ignition realtime perf bench and busk-during-playback regression tests.
 flate2 = "1"
 launcher-model.workspace = true
-light-safety.workspace = true
 effect-library-show.workspace = true
 
 [[bench]]

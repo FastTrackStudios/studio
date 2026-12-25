@@ -2454,7 +2454,10 @@ fn a_paired_song_comes_in_with_its_lights_built_ahead() {
         assert!(std::time::Instant::now() < deadline, "made ready within a minute");
         std::thread::yield_now();
     }
-    let state = engine.project.state();
+    let state = {
+        use project::Project as _;
+        engine.project.state()
+    };
     assert_ne!(
         show_import::pairing::rig(&state).show.palettes,
         state.show.palettes,
@@ -2801,7 +2804,7 @@ fn no_path_flashes_past_the_rooms_ceiling() {
         // The most in any one second.
         flashes
             .iter()
-            .map(|from| flashes.iter().filter(|at| (*from..from + 0.99).contains(at)).count())
+            .map(|from| flashes.iter().filter(|at| (*from..*from + 0.99).contains(*at)).count())
             .max()
             .unwrap_or(0)
     };
