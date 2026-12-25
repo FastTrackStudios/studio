@@ -82,7 +82,7 @@ pub fn whole_chords(score: &Score, picks: &[Pick]) -> Vec<Pick> {
 /// isn't.
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<()> {
     use ChartViewAction as A;
-    let ours = matches!(action, A::SelectSimilar | A::SelectSimilarInRange | A::SelectWholeChord);
+    let ours = matches!(action, A::SelectSimilarNotes | A::SelectSimilarInRange | A::SelectWholeChord);
     if !ours || context.input.mode().is_input() || context.editing.typing.is_some() {
         return None;
     }
@@ -94,7 +94,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<()> {
     };
     let found = match action {
         A::SelectWholeChord => whole_chords(score, picks),
-        A::SelectSimilar => similar(score, picks, 0, score.bars.len().saturating_sub(1)),
+        A::SelectSimilarNotes => similar(score, picks, 0, score.bars.len().saturating_sub(1)),
         // The note pressed first, and the bars Shift+click reached from it.
         _ => {
             let pressed = context
@@ -155,10 +155,10 @@ mod tests {
     fn every_note_or_rest_like_the_one_selected_is_selected() {
         use ChartViewAction as A;
         let e = [on(0, 1, None), on(1, 0, Some(1)), on(2, 0, None)];
-        assert_eq!(after(&[on(0, 1, None)], A::SelectSimilar), e);
-        assert_eq!(after(&[on(1, 0, Some(1))], A::SelectSimilar), e);
+        assert_eq!(after(&[on(0, 1, None)], A::SelectSimilarNotes), e);
+        assert_eq!(after(&[on(1, 0, Some(1))], A::SelectSimilarNotes), e);
         assert_eq!(
-            after(&[on(0, 2, None)], A::SelectSimilar),
+            after(&[on(0, 2, None)], A::SelectSimilarNotes),
             [on(0, 2, None), on(1, 2, None)],
             "the half rests"
         );
