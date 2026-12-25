@@ -260,6 +260,8 @@ struct Shared {
     pending: bool,
     /// A live desk change (`set_live`) came while held.
     pending_live: bool,
+    /// Tracks whose player is out of the graph ([`LightingSource::set_parked`]).
+    parked: std::collections::BTreeSet<TrackId>,
     /// What items play against was set since the last build.
     stage_changed: bool,
     /// The project's safety rules (the strobe ceiling, protected
@@ -326,18 +328,15 @@ impl Shared {
     /// its (muting it, or a track above it, starts neither again). Else the
     /// lowest track with lighting items.
     fn leader(&self) -> Option<TrackId> {
-        let there = |led: &TrackId| {
-            let mut players = self.players.iter().filter_map(Weak::upgrade);
-            players.any(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner) == Some(*led))
-        };
+        let players = self.players.iter().filter_map(Weak::upgrade);
+        let tracks: std::collections::BTreeSet<TrackId> = players
+            .filter_map(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner))
+            .filter(|track| !self.parked.contains(track))
+            .collect();
+        let led = self.led.filter(|led| tracks.contains(led));
         // Nothing on any track: a player there is still what a hand plays on.
-        let any = || {
-            let players = self.players.iter().filter_map(Weak::upgrade);
-            players
-                .filter_map(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner))
-                .min()
-        };
-        self.led.filter(there).or_else(|| self.items.keys().next().copied()).or_else(any)
+        led.or_else(|| self.items.keys().next().copied())
+            .or_else(|| tracks.first().copied())
     }
 
     fn refresh_press_cache(&mut self, tempo: &TempoMap) {
@@ -588,18 +587,17 @@ impl LightingSource {
         }
     }
 
-    /// `track`'s player is out of the graph: it's no track's till it follows
-    /// items again, so another leads from the next follow, any player's.
-    pub fn parked(&self, track: TrackId) {
+    /// `track`'s player is out of the graph (`parked`), or back in it: out,
+    /// it doesn't lead, so another does from the next follow, any player's.
+    pub fn set_parked(&self, track: TrackId, parked: bool) {
         let mut shared = self.lock();
-        for player in shared.players.iter().filter_map(Weak::upgrade) {
-            let mut own = player.track.lock().unwrap_or_else(PoisonError::into_inner);
-            if *own == Some(track) {
-                *own = None;
-            }
+        if parked {
+            shared.parked.insert(track);
+            shared.items.remove(&track);
+            shared.press_starts_dirty = true;
+        } else {
+            shared.parked.remove(&track);
         }
-        shared.items.remove(&track);
-        shared.press_starts_dirty = true;
         shared.stage_changed = true;
     }
 

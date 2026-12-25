@@ -1220,7 +1220,14 @@ fn edit_beams(venue: &str, edit: impl FnOnce(&mut serde_json::Map<String, serde_
 }
 
 /// The venue files a rig edit writes ([`write_patch`]): what undo puts back.
-pub const RIG_FILES: [&str; 4] = ["fixtures.json", "groups.json", "palettes.json", TYPES];
+pub const RIG_FILES: [&str; 6] = [
+    "fixtures.json",
+    "groups.json",
+    "palettes.json",
+    "profile.json",
+    "safety.json",
+    TYPES,
+];
 
 /// A venue's own fixture types (`fixture.add_type` and `replace_type` on a
 /// paired session): a list of resolved types, each over the documents'
@@ -1279,6 +1286,27 @@ pub fn restore(dir: &Path, files: &[(&'static str, Option<String>)]) -> Result<(
         }
     }
     Ok(())
+}
+
+/// Every selection of the group `from` in `value` made one of `to`; whether
+/// there was any.
+fn rename_group(value: &mut serde_json::Value, from: &str, to: &str) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut any = false;
+            for (key, value) in map.iter_mut() {
+                if key == "Group" && value.as_str().is_some_and(|name| name == from) {
+                    *value = to.into();
+                    any = true;
+                } else {
+                    any |= rename_group(value, from, to);
+                }
+            }
+            any
+        }
+        serde_json::Value::Array(list) => list.iter_mut().fold(false, |any, value| rename_group(value, from, to) || any),
+        _ => false,
+    }
 }
 
 /// Venue `venue`'s files made to hold `after` where it differs from
@@ -1407,6 +1435,25 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
             groups.push(now);
         }
         write("groups.json", &serde_json::Value::Array(groups))?;
+        // The venue's roles and its safety follow a group to its new name.
+        let renamed: Vec<(&str, &str)> = after
+            .groups()
+            .iter()
+            .filter(|group| !known(&group.name, before))
+            .filter_map(|group| {
+                let was = before
+                    .groups()
+                    .iter()
+                    .find(|was| was.chans == group.chans && !known(&was.name, after))?;
+                Some((was.name.as_str(), group.name.as_str()))
+            })
+            .collect();
+        for file in ["profile.json", "safety.json"] {
+            let mut value = read(file)?;
+            if renamed.iter().filter(|(from, to)| rename_group(&mut value, from, to)).count() > 0 {
+                write(file, &value)?;
+            }
+        }
     }
     for point in after.focus_points().iter().filter(|p| !before.focus_points().contains(p)) {
         set_focus_point(venue, &point.name, point.at)?;

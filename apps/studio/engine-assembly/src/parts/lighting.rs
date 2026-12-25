@@ -1214,8 +1214,8 @@ impl Engine {
             let outputs = out.outputs();
             outputs.enabled && outputs.all().next().is_some()
         });
-        let holds = self.project.state().safety.on_stop == light_safety::OnStop::Hold;
-        if holds || !sends || self.lights.lights().is_none() {
+        // As the outlet has it: a disk that hangs may have the session's lock.
+        if self.lights.on_stop() == light_safety::OnStop::Hold || !sends || self.lights.lights().is_none() {
             return false;
         }
         self.lights.set_safety(true, true);

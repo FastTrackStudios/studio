@@ -894,6 +894,12 @@ impl Source {
         source.tell_hands();
     }
 
+    /// What a stop does ([`Self::set_on_stop`]).
+    #[must_use]
+    pub fn on_stop(&self) -> OnStop {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).on_stop
+    }
+
     /// What the rig does when the transport stops, from the next block on
     /// (the project's safety rules' on-stop).
     pub fn set_on_stop(&self, on_stop: OnStop) {

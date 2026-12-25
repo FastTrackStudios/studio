@@ -2756,6 +2756,15 @@ impl CuePlayer {
     }
 }
 
+/// How far a fade at `t` has `attr`: a wheel and a shutter change once,
+/// half way, not through every gobo and strobe range between the two.
+fn stepped(attr: &Attribute, t: f32) -> f32 {
+    match attr {
+        Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. } => f32::from(u8::from(t >= 0.5)),
+        _ => t,
+    }
+}
+
 /// Crossfades two resolved frames.
 ///
 /// A key only `next` has fades in from 0 — the fixture coming up from
@@ -2781,7 +2790,7 @@ fn blend<'a>(
     let rest = |key: &(ChanId, Attribute)| defaults.get(key).copied();
     for (key, target) in next {
         let from = prev.get(key).copied().or_else(|| rest(key)).unwrap_or(0.0);
-        let t = stage.progress_for(key, *target < from);
+        let t = stepped(&key.1, stage.progress_for(key, *target < from));
         out.insert(key.clone(), (target - from).mul_add(t, from));
     }
     for (key, leaving) in prev {
@@ -2790,7 +2799,7 @@ fn blend<'a>(
             let t = stage.progress_for(key, true);
             if t < 1.0 {
                 let to = floor.unwrap_or(0.0);
-                out.insert(key.clone(), leaving + (to - leaving) * t);
+                out.insert(key.clone(), leaving + (to - leaving) * stepped(&key.1, t));
             } else if let Some(floor) = floor {
                 out.insert(key.clone(), floor);
             }

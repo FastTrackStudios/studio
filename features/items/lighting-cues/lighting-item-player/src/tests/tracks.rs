@@ -224,7 +224,7 @@ fn a_leader_out_of_the_graph_leads_no_more() {
     let mut universe = Universe::new(1);
     follow(&one, &two, &[item(1, 1, 1, 2)], &[item(2, 2, 2, 2)]);
 
-    source.parked(TrackId(1));
+    source.set_parked(TrackId(1), true);
     follow(&one, &two, &[], &[item(2, 2, 2, 2)]);
     let ((dimmer, red, blue), sent) = play(&mut idle, &mut two, &mut universe);
     assert!(sent > 0 && (127..=128).contains(&dimmer), "{sent} events, dimmer {dimmer}");
@@ -234,6 +234,25 @@ fn a_leader_out_of_the_graph_leads_no_more() {
     source.take_hand(Some((CueListId(1), CueId(1))));
     let ((dimmer, ..), _) = play(&mut idle, &mut two, &mut universe);
     assert_eq!(dimmer, 255, "a cue by hand on the player that's there");
+}
+
+/// A muted track's player out of the graph (a song with no lighting on it)
+/// and in again: a cue by hand still plays on it.
+#[test]
+fn a_muted_tracks_player_back_in_the_graph_plays_a_hand() {
+    let source = LightingSource::default();
+    source.set(stage(), &show());
+    let (one, two) = (track(&source), track(&source));
+    let (mut one, mut idle) = (one, track(&LightingSource::default()));
+    let mut universe = Universe::new(1);
+    follow(&one, &two, &[item(1, 1, 1, 2)], &[]);
+    source.set_parked(TrackId(1), true);
+    follow(&one, &two, &[], &[]);
+    source.set_parked(TrackId(1), false);
+    follow(&one, &two, &[], &[]);
+    source.take_hand(Some((CueListId(1), CueId(1))));
+    let ((dimmer, ..), _) = play(&mut one, &mut idle, &mut universe);
+    assert_eq!(dimmer, 255);
 }
 
 /// A cue taken by hand is the show there: what the cues before it set and it

@@ -1633,7 +1633,7 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
             dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
         }
     }
-    eprintln!("studio: stopped");
+    finishing::say("studio: stopped");
     Ok(())
 }
 

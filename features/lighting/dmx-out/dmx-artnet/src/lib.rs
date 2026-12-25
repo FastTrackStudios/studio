@@ -57,9 +57,6 @@ pub struct RateLimiter {
     repeats: u8,
 }
 
-/// How many times a changed frame is sent again, unchanged.
-const REPEATS: u8 = 2;
-
 impl RateLimiter {
     #[must_use]
     pub fn new(max_hz: f32, keepalive_hz: f32) -> Self {
@@ -101,7 +98,11 @@ impl RateLimiter {
         if send {
             // A packet lost on the way isn't known here: a change goes out twice
             // more (E1.31 6.6.1), or a black out waits for the keep-alive.
-            self.repeats = if self.pending { REPEATS } else { self.repeats.saturating_sub(1) };
+            self.repeats = if self.pending {
+                dmx_out::REPEATS
+            } else {
+                self.repeats.saturating_sub(1)
+            };
             self.last_sent = Some(now);
             self.last_frame = Some(*frame);
             self.pending = false;

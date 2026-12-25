@@ -1534,7 +1534,7 @@ impl Mix {
                 }
                 self.graph.park(node, true)?;
                 self.parked_lights.insert(track, (node, player));
-                self.lighting.parked(track);
+                self.lighting.set_parked(track, true);
                 continue;
             }
             if let Some(node) = self.nodes.remove(role) {
@@ -1684,6 +1684,7 @@ impl Mix {
                 let (node, player) = self.parked_lights.remove(&track).expect("looked for above");
                 self.players.insert((track, kind), player);
                 self.graph.park(node, false)?;
+                self.lighting.set_parked(track, false);
                 Ok(node)
             }
             Role::Player { track, kind } => {

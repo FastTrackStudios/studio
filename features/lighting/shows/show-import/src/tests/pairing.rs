@@ -915,6 +915,33 @@ fn moving_a_fixture_leaves_its_neighbours_mode() {
     assert_eq!(modes(&read.patch), modes(&before.patch));
 }
 
+/// A group renamed: the roles bound to it and the safety held on it follow.
+#[test]
+fn a_group_renamed_keeps_its_roles_and_its_safety() {
+    let dir = copy_of("riverside", "group-renamed");
+    let venue = dir.to_str().unwrap();
+    std::fs::write(
+        dir.join("safety.json"),
+        r#"{"protected": [{"target": {"Group": "Movers"}, "max_level": 1.0, "min_level": 0.2, "survives_blackout": true}]}"#,
+    )
+    .unwrap();
+    let before = pairing::read(venue, "").unwrap();
+    assert_eq!(before.safety.protected.len(), 1, "the file as it's written");
+    let rename = patch::PatchAction::RenameFixtureGroup {
+        name: "Movers".into(),
+        to: "Heads".into(),
+    };
+    let after = before.patch.apply(&before.fixtures, &rename).unwrap();
+    pairing::write_patch(venue, &before.patch, &after).unwrap();
+    let text = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+    let (profile, safety) = (text("profile.json"), text("safety.json"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let json = |text: &str| -> serde_json::Value { serde_json::from_str(text).unwrap() };
+    assert_eq!(json(&profile)["groups"]["Movers"], serde_json::json!({"Group": "Heads"}));
+    assert_eq!(json(&profile)["groups"]["Wash"], serde_json::json!({"Group": "Beam Pars"}));
+    assert_eq!(json(&safety)["protected"][0]["target"], serde_json::json!({"Group": "Heads"}));
+}
+
 /// Par 1 taken off the wire at Riverside: it keeps its places in the venue's
 /// groups, in order, through edits to them.
 #[test]
