@@ -858,7 +858,11 @@ pub fn LauncherPanel() -> Element {
                         // On a set's page the sidebar and Ignition's sheet
                         // still list the sets: those alone, no file read.
                         let on_a_set = matches!(at.peek().top(), Some(Opened::Setlist(_)));
-                        let now = if on_a_set { editing.relisted(listed.peek().clone()) } else { listing() };
+                        let now = if on_a_set {
+                            editing.relisted(listed.peek().clone())
+                        } else {
+                            listing()
+                        };
                         listed.set(now);
                     }
                     let every = if loader.busy() || editing.busy() {

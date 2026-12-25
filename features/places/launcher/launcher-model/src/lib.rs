@@ -1408,7 +1408,10 @@ pub enum Press {
     /// The setlist card at `set`, opened on its song `song` (its place
     /// among the set's songs) in one press: the set isn't opened on its
     /// first song on the way.
-    SetlistAt { set: usize, song: usize },
+    SetlistAt {
+        set: usize,
+        song: usize,
+    },
     /// The show at this place in [`Launcher::shows`].
     Show(usize),
     /// The session at this place in Sessions' list.
