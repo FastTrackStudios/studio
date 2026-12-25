@@ -167,6 +167,8 @@ recorder.workspace = true
 recording.workspace = true
 comping.workspace = true
 signal.workspace = true
+# What an amp-sim block names: a capture that is gone passes through.
+amp-sim.workspace = true
 # The live rig: its contract (the profile, its patches, the services a
 # screen reaches it through), the rig on the audio thread, and its files.
 signal-performance.workspace = true
@@ -316,7 +318,6 @@ sampler-engine.workspace = true
 sampler-bank.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true
-amp-sim.workspace = true
 guide-instrument.workspace = true
 eq.workspace = true
 gate.workspace = true
