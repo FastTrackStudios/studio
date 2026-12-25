@@ -12114,6 +12114,7 @@ dependencies = [
  "signal",
  "song",
  "song-chart",
+ "song-fixture",
  "studio-assembly",
  "studio-config",
  "studio-engine",
@@ -18866,6 +18867,7 @@ dependencies = [
  "project",
  "serde_json",
  "song-base",
+ "song-key",
  "track",
 ]
 
@@ -20509,6 +20511,7 @@ name = "set-performance"
 version = "26.12.3"
 dependencies = [
  "project",
+ "reference-playback",
  "serde_json",
  "set-playback",
  "set-playback-conformance",
@@ -21055,6 +21058,7 @@ dependencies = [
  "plugin-faces",
  "png 0.17.16",
  "project",
+ "reference-playback",
  "reverb",
  "saturation",
  "serde",
@@ -21074,6 +21078,8 @@ dependencies = [
  "signal-performance",
  "signal-performance-fake",
  "song",
+ "song-fixture",
+ "song-key",
  "studio",
  "studio-assembly",
  "studio-config",
@@ -21169,6 +21175,7 @@ dependencies = [
  "signal-rig-link",
  "song-base",
  "song-base-project",
+ "song-key",
  "sound-card",
  "tempfile",
  "tempo-map",
@@ -22007,6 +22014,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-fixture"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "automation",
+ "curve",
+ "delay",
+ "effect-chains",
+ "eq",
+ "group",
+ "hound",
+ "item",
+ "midi-item",
+ "mixer",
+ "parameters",
+ "project",
+ "routing",
+ "session-text",
+ "signal",
+ "tempfile",
+ "tempo-map",
+ "track",
+]
+
+[[package]]
 name = "song-key"
 version = "26.12.3"
 dependencies = [
@@ -22478,10 +22510,15 @@ dependencies = [
  "audio",
  "automation",
  "curve",
+ "item",
  "mixer",
+ "parameters",
  "processor",
  "processor-conformance",
+ "project",
+ "routing",
  "time 26.12.3",
+ "track",
  "transport",
 ]
 
@@ -23347,6 +23384,8 @@ dependencies = [
  "comp",
  "comp-engine",
  "curve",
+ "deesser",
+ "deesser-engine",
  "delay",
  "delay-engine",
  "device-input",
@@ -23358,6 +23397,7 @@ dependencies = [
  "gate-engine",
  "graph",
  "graph-engine",
+ "guide-instrument",
  "hound",
  "item",
  "limiter",
@@ -23372,10 +23412,13 @@ dependencies = [
  "modulation",
  "modulation-engine",
  "parameters",
+ "pitch",
+ "pitch-engine",
  "processor",
  "processor-conformance",
  "project",
  "project-graph",
+ "reference-playback",
  "reverb",
  "reverb-engine",
  "routing",
@@ -23388,18 +23431,27 @@ dependencies = [
  "saturation-engine",
  "serde",
  "serde_json",
+ "setlist",
  "signal",
+ "song-fixture",
  "strip-fader",
  "strip-meter",
  "studio-assembly",
  "studio-engine",
+ "synth",
+ "synth-dsp",
+ "synth-engine",
  "tempfile",
  "thiserror 2.0.21",
  "time 26.12.3",
  "track",
+ "transient",
+ "transient-engine",
  "transport",
  "transport-engine",
  "transport-sync",
+ "unison",
+ "unison-engine",
  "vocal-tuning-engine",
 ]
 

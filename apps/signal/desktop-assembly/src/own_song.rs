@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use setlist::{EntryId, Hearing};
+use song_key::Key;
 
 /// A song to play.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +20,16 @@ pub struct Asked {
     pub part: (f64, Option<f64>),
     /// Its tracks or its reference, as the set says.
     pub hear: Hearing,
+    /// The key the set plays it in; `None`: as its file has it.
+    pub key: Option<InKey>,
+}
+
+/// A song moved to a set's key.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InKey {
+    pub key: Key,
+    /// The song's own, as the library has it: for a session that doesn't say.
+    pub own: Option<Key>,
 }
 
 /// Where the song is.

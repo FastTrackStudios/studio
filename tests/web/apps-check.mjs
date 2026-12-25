@@ -279,6 +279,48 @@ async function run() {
     check(`${tag}: Back after a reload goes on to ${first}`, !!further, further ?? (await js(`location.href`)));
   };
 
+  // Run before the page's own code: `ear()` is the peak of what reaches the
+  // speakers now, once something is joined to them.
+  const EAR = `if (window === top) {
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (to === this.context.destination) {
+        const ear = new AnalyserNode(this.context, { fftSize: 8192 });
+        connect.call(this, ear);
+        globalThis.ear = () => { const heard = new Float32Array(ear.fftSize); ear.getFloatTimeDomainData(heard); return Math.max(...heard.map(Math.abs)); };
+      }
+      return connect.call(this, to, ...rest);
+    };
+  }`;
+
+  // Signal's set plays: silent until Play, then heard, its rig left as it was;
+  // `?mode=control` stays silent and fetches no engine.
+  const setHeardWalk = async (app, tag, origin) => {
+    const { identifier } = await page("Page.addScriptToEvaluateOnNewDocument", { source: EAR });
+    const fetched = () => js(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((path) => path.includes("/engine/"))`);
+    for (const mode of ["", "&mode=control"]) {
+      await page("Page.navigate", { url: `${origin}/setlists/Sunday%20Morning?fixture&song=2${mode}` });
+      const ready = await until(`!!document.querySelector("[data-home-press=play-song]")`, 60000);
+      check(`${tag}${mode}: the set has its Play`, ready === true);
+      check(`${tag}${mode}: nothing of the sound is fetched before Play`, (await fetched()).length === 0);
+      const play = () => page("Runtime.evaluate", { expression: `document.querySelector("[data-home-press=play-song]").click()`, userGesture: true });
+      await play();
+      if (mode) {
+        await wait(4000);
+        check(`${tag}${mode}: silent, and no engine fetched`, (await fetched()).length === 0 && !(await js(`!!globalThis.ear`)));
+        continue;
+      }
+      const heard = await until(`document.documentElement.dataset.engine === "open" && globalThis.ear?.() > 0.001 && globalThis.ear()`, 30000);
+      check(`${tag}: the song is heard`, heard > 0.001, `peak ${heard}, engine ${await js(`document.documentElement.dataset.engine`)}`);
+      check(`${tag}: its rig isn't moved into the song's engine`, (await js(`!document.documentElement.dataset.signalMounted`)) === true);
+      await play();
+      check(`${tag}: Pause silences it`, (await until(`globalThis.ear() === 0`, 5000)) === true);
+      await play();
+      check(`${tag}: Play again is heard again`, (await until(`globalThis.ear() > 0.001`, 8000)) === true);
+    }
+    await page("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  };
+
   // Ignition's sound: the song's reference alone, from the first Play; and its
   // lights, which run by the page's clock, sound or none.
   const heardWalk = async (app, tag, origin) => {
@@ -294,17 +336,7 @@ async function run() {
       });
       return true;
     })()`;
-    const { identifier } = await page("Page.addScriptToEvaluateOnNewDocument", { source: `if (window === top) {
-      const connect = AudioNode.prototype.connect;
-      AudioNode.prototype.connect = function (to, ...rest) {
-        if (to === this.context.destination) {
-          const ear = new AnalyserNode(this.context, { fftSize: 8192 });
-          connect.call(this, ear);
-          globalThis.ear = () => { const heard = new Float32Array(ear.fftSize); ear.getFloatTimeDomainData(heard); return Math.max(...heard.map(Math.abs)); };
-        }
-        return connect.call(this, to, ...rest);
-      };
-    }` });
+    const { identifier } = await page("Page.addScriptToEvaluateOnNewDocument", { source: EAR });
     for (const mode of ["", "&mode=control"]) {
       await page("Page.navigate", { url: `${origin}/?fixture${mode}` });
       await until(app.shows(app.view[0]), 60000);
@@ -450,6 +482,7 @@ async function run() {
         await shot(`${app.name}-${label}-${view}`);
       }
     }
+    if (!live && label === "desktop") await setHeardWalk(app, tag, origin);
     await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
     const lands = await until(`(() => { const note = document.querySelector("[data-note]")?.textContent ?? ""; return / is in /.test(note) && note; })()`, 60000);
     check(`${tag}: ${app.foreign} (another app's) opens Home and says where it lives`, !!lands, lands || "no note");

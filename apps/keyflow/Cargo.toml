@@ -120,6 +120,8 @@ web-sys = { version = "0.3", features = ["console", "Location", "Window"] }
 fontique.workspace = true
 
 [dev-dependencies]
+# src/player/tests.rs: the song every engine and app is heard on.
+song-fixture.workspace = true
 # src/account_tests.rs: signing in, sending and signing out, on a Drive in memory.
 drive-access.workspace = true
 keyflow-drive.workspace = true

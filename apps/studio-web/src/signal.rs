@@ -298,7 +298,10 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
             }
             loading.set(true);
             let (profile, library) = (profile.clone(), library.clone());
-            let engine = door.as_ref().and_then(|door| door.0.engine());
+            // In Studio the rig is a track of the set's engine. In Signal it has its
+            // own sound: a song that loads never holds it up.
+            let in_the_engine = crate::product::get().plays_tracks();
+            let engine = door.as_ref().filter(|_| in_the_engine).and_then(|door| door.0.engine());
             spawn(async move {
                 match start(&profile, library.as_ref(), engine).await {
                     Ok(now) => {

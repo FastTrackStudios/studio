@@ -413,3 +413,28 @@ fn a_card_that_asks_for_nothing_is_gone() {
     desk.cardless = true;
     assert!(!desk.lost_its_card(now + GONE * 9), "there's none to lose");
 }
+
+/// The song every app is heard on, with all a song can have.
+#[test]
+fn a_song_with_all_a_song_can_have_sounds_as_session_plays_it() {
+    let (ours, sessions) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let file = song_fixture::write_song(ours.path(), &song_fixture::Part::ALL);
+    song_fixture::write_song(sessions.path(), &song_fixture::Part::ALL);
+    let engine = offline(song_fixture::RATE, 256);
+    engine.open(sessions.path()).expect("Session opens it");
+    let _ = engine.transport.execute(TransportAction::SetMetronome { on: false });
+    engine.transport.execute(TransportAction::Play).expect("it plays");
+    let as_session = listen(&engine, song_fixture::RATE, 4.0);
+    assert!(loudest(&as_session) > 0.1, "it sounds");
+
+    let mut desk = desk(Path::new("no.signalpack"));
+    desk.level(0.0);
+    desk.follow(heard(&opened(&file)).expect("heard"));
+    desk.play(0.0);
+    let apart = listen(&desk.engine, song_fixture::RATE, 4.0)
+        .iter()
+        .zip(&as_session)
+        .map(|(ours, session)| (ours - session).abs())
+        .fold(0.0, f32::max);
+    assert!(apart < 1e-6, "{apart} from Session's");
+}

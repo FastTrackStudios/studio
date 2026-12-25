@@ -372,7 +372,7 @@ optimised by LTO), for this binary's link only.
 | `s/<org>/<token>`, `?share=<org>/<token>` | the setlist a share link opens, at its level |
 | `…&setlist=<name>&tab=<tab>&song=<n>` | a setlist's tab (`overview`, `teams`, `chart`, `lyrics`, `signal`, `ignition`, …), song `n` from 1 |
 | `…&place=<Home, Sessions, Setlists, Shows, Rig>` | that place, if the app has it (`Signal` still names Rig); else Home (docs/apps.md) |
-| `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none. Ignition starts Synced and hears each song's reference alone |
+| `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none. Ignition and Signal start Synced: nothing is fetched until Play. Ignition hears each song's reference alone, Signal what the set says (its tracks, or its reference), in the set's key |
 | `…&follow=wss://…` | following the device that plays the set (Players) |
 | `…&fixture` | the made-up library, whatever the deploy says |
 
@@ -634,7 +634,8 @@ in the engine's context, mounted with `engine.mountSignal(rig, 2)`; a
 track of the page's own ("Signal", input channel 2, armed, monitoring
 on) is added to each session the engine loads, so the rig is heard
 through its fader, sends and routing (`data-signal-mounted` on the
-page's root). In Control the rig plays in its own context, as before.
+page's root). In Control the rig plays in its own context, as before,
+and in Signal's own app always does: a song loading beside it can't hold it up.
 Not yet: the profile from the session (a `ProfileDocument` over Drive)
 and saving (`RigFiles` over Drive).
 

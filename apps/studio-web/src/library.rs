@@ -328,6 +328,52 @@ pub fn read_song(store: &Store, order: &RunningOrder, n: usize) -> Option<SongRe
     launcher_home::read_song(&InMemory(store), order, n)
 }
 
+/// The song's own key, as the library has it, and the key `order` plays it
+/// in. `None`: the set has none of its own for it.
+fn sets_key(store: &Store, order: &RunningOrder, read: &SongRead) -> Option<(Option<song_key::Key>, song_key::Key)> {
+    let sets = store.setlists();
+    let entry = sets
+        .get(&order.id)?
+        .entries
+        .iter()
+        .find(|entry| Some(&entry.id) == read.entry.as_ref())?;
+    let setlist::Piece::Song {
+        song,
+        title,
+        key: Some(key),
+        ..
+    } = &entry.piece
+    else {
+        return None;
+    };
+    let own = store.library().get_or_titled(song, title).and_then(|placed| placed.song.key);
+    Some((own, *key))
+}
+
+/// `read`'s project in the key `order` plays it in, as it is heard. `None`:
+/// as its file has it.
+pub fn in_its_sets_key(store: &Store, order: &RunningOrder, read: &SongRead) -> Option<ProjectState> {
+    let (own, key) = sets_key(store, order, read)?;
+    Some(reference_playback::in_key(&read.project, own, key))
+}
+
+/// `read` with its chart in the key `order` plays it in, as it is heard; as
+/// written when it can't be moved. Shown only: its project stays as its file
+/// has it.
+pub fn charted_in_its_sets_key(store: &Store, order: &RunningOrder, mut read: SongRead) -> SongRead {
+    let moved = sets_key(store, order, &read).and_then(|(_, key)| {
+        let key = format!("{}{}", key.root_name(), if key.minor { "m" } else { "" });
+        chart_editing::in_key(&read.text, &key).ok()
+    });
+    if let Some(moved) = moved
+        && moved != read.text
+        && let Ok(page) = chart_editing::page_of(&moved, &read.project.tempo, &read.sheet.title)
+    {
+        (read.text, read.page) = (moved, page);
+    }
+    read
+}
+
 /// A chart's words, lit as sung (Studio's `screen::lyrics_of`).
 #[cfg(feature = "chart-pages")]
 pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
