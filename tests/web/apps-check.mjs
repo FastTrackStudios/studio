@@ -290,7 +290,7 @@ async function run() {
       if (stage?.document.getElementById("ignition-stage-host")?.dataset.stage !== "drawn") return false;
       globalThis.told = [];
       stage.addEventListener("message", ({ data }) => {
-        try { const { song, at } = JSON.parse(data); if (at !== undefined) told.push([performance.now() / 1000, song, at]); } catch {}
+        if (data?.at !== undefined) told.push([performance.now() / 1000, data.song, data.at]);
       });
       return true;
     })()`;
@@ -312,7 +312,8 @@ async function run() {
       const fetched = () => js(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((path) => path.includes("/engine/"))`);
       check(`${tag}${mode}: nothing of the sound is fetched before Play`, (await fetched()).length === 0);
       await page("Runtime.evaluate", { expression: `document.querySelector("[data-home-press=play-song]").click()`, userGesture: true });
-      const moves = await until(`told.some(([, song]) => song > 0.3)`, 10000);
+      // With no graphics card, the stage's first lit frame can take ten seconds.
+      const moves = await until(`told.some(([, song]) => song > 0.3)`, 60000);
       check(`${tag}${mode}: the lights go on Play`, moves === true);
       // The seconds the lights are at, against the world's, while the sound opens and after.
       await wait(6000);
@@ -321,7 +322,7 @@ async function run() {
       const apart = Math.max(...off) - Math.min(...off);
       const back = Math.min(0, ...seen.slice(1).map(([, at], n) => at - seen[n][1]));
       const longest = Math.max(...seen.slice(1).map(([now], n) => now - seen[n][0]));
-      check(`${tag}${mode}: the lights keep the clock's time`, apart < 0.25 && back > -0.001, `told ${seen.length} times, ${apart.toFixed(3)} s apart at most, ${(-back).toFixed(3)} s back at most, ${longest.toFixed(3)} s between two at most`);
+      check(`${tag}${mode}: the lights keep the clock's time`, seen.length > 0 && apart < 0.25 && back > -0.001, `told ${seen.length} times, ${apart.toFixed(3)} s apart at most, ${(-back).toFixed(3)} s back at most, ${longest.toFixed(3)} s between two at most`);
       if (mode) {
         check(`${tag}${mode}: silent, and no engine fetched`, (await fetched()).length === 0 && !(await js(`!!globalThis.ear`)));
         continue;
