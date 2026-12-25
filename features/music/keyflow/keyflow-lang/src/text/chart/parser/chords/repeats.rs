@@ -111,11 +111,18 @@ impl<'a> ChartParser<'a> {
 
             // Duplicate all measures for the actual playback/structure
             let original_measures = measures.clone();
-            for _ in 1..final_repeat_count {
+            for pass in 1..final_repeat_count {
                 let mut repeated = original_measures.clone();
-                // Clear repeat_count on duplicates so only first occurrence shows it
                 for measure in &mut repeated {
+                    // Clear repeat_count on duplicates so only first occurrence shows it
                     measure.repeat_count = 1;
+                    // A repeat's copies (`x4`) are not written: only the first
+                    // is. It plays the line's first time through again: that
+                    // bar's edit is its edit (`edit::replays`).
+                    measure.source_span = None;
+                    measure.plays_back = Some(pattern_length * pass);
+                    measure.read_only =
+                        Some("it is a repeat of its line made by `x2` (or `x3`, `x4`…): edit the line's first time through".to_owned());
                 }
                 measures.extend(repeated);
             }

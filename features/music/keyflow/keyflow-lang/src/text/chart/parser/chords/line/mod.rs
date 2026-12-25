@@ -83,14 +83,16 @@ impl<'a> ChartParser<'a> {
             return self
                 .parse_parallel_chord_line(
                     &line_to_parse,
-                    repeat_count,
                     section_type,
-                    section_measure_count,
                     outer_offset,
                     default_chord_length,
                     default_melody_duration,
                     default_melody_octave,
                 )
+                .and_then(|bars| {
+                    let (time_sig, beats) = (self.time_signature.unwrap_or(time_sig), beats_per_measure);
+                    self.expand_phrase_repeats(bars, repeat_count, time_sig, beats, section_type, section_measure_count)
+                })
                 .map(without_spans);
         }
 
@@ -919,26 +921,14 @@ impl<'a> ChartParser<'a> {
                 measure.own_part = own.map(|(start, len)| TextSpan::with_location(start, len, 0, 0));
             }
         }
-        let written = st.measures.len();
-
-        let mut measures = self.expand_phrase_repeats(
+        self.expand_phrase_repeats(
             st.measures,
             repeat_count,
             st.time_sig,
             st.beats_per_measure,
             section_type,
             section_measure_count,
-        )?;
-        // A repeat's copies (`x4`) are not written: only the first is.
-        for (k, copy) in measures.iter_mut().enumerate().skip(written) {
-            copy.source_span = None;
-            // It plays the line's first time through again: that bar's edit
-            // is its edit (`edit::replays`).
-            copy.plays_back = (written > 0).then(|| k - k % written);
-            copy.read_only =
-                Some("it is a repeat of its line made by `x2` (or `x3`, `x4`…): edit the line's first time through".to_owned());
-        }
-        Ok(measures)
+        )
     }
 }
 

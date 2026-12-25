@@ -150,7 +150,7 @@ impl<'a> ChartParser<'a> {
     }
 
     /// The words and dynamics of `from`, put on `to`.
-    fn move_marks(from: &mut Measure, to: &mut Measure) {
+    pub(in crate::text::chart::parser::chords) fn move_marks(from: &mut Measure, to: &mut Measure) {
         to.staff_text.append(&mut from.staff_text);
         to.text_cues.append(&mut from.text_cues);
         to.dynamics.append(&mut from.dynamics);

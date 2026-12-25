@@ -328,7 +328,10 @@ impl<'a> ChartParser<'a> {
                 };
                 cells.resize(cells.len() + bars, (start, len));
             }
-            let copies = measures.iter().skip(cells.len()).all(|m| m.source_span.is_none());
+            let copies = measures
+                .iter()
+                .skip(cells.len())
+                .all(|m| m.source_span.is_none() && m.plays_back.is_some());
             if cells.len() <= measures.len() && copies {
                 let repeated = cells.len() < measures.len();
                 for (i, m) in measures.iter_mut().enumerate() {

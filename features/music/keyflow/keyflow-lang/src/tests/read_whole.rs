@@ -300,3 +300,29 @@ fn a_default_length_leaves_the_repeats() {
     assert_ne!(bars[0].start_repeat, chord_chart::chart::RepeatMark::None);
     assert_ne!(bars[1].end_repeat, chord_chart::chart::RepeatMark::None);
 }
+
+#[test]
+fn bars_beside_a_block_are_all_read() {
+    let one = |body: &str| bars(&chart(body)).remove(0).1;
+    let block = "<< C ; m{ C:51 } >>";
+    assert_eq!(one(&format!("VS\n{block} | F G | A")), ["C", "F", "G", "A"]);
+    assert_eq!(one(&format!("VS\nF | {block} | G // A //")), ["F", "C", "G A"]);
+    assert_eq!(one("VS\nF | << C G ; m{ C:51 | D:51 } >> | A"), ["F", "C", "G", "A"]);
+    assert_eq!(one(&format!("VS\n{block} x2")), ["C", "C"]);
+    assert_eq!(one(&format!("VS\n{block} | F x3")), ["C", "F", "C", "F", "C", "F"]);
+    let copies = chart("VS\nC | F x3");
+    let back: Vec<_> = copies.sections[0].measures().iter().map(|bar| bar.plays_back).collect();
+    assert_eq!(
+        back,
+        [None, None, Some(2), Some(2), Some(4), Some(4)],
+        "how far back the written bar is"
+    );
+    // The block's marks lane is its own.
+    let marked = chart("VS\ndyn p | << C ; dyn f >> | F\nG");
+    let dynamics: Vec<usize> = marked.sections[0]
+        .measures()
+        .iter()
+        .map(|bar| bar.classical_dynamics.len())
+        .collect();
+    assert_eq!(dynamics, [2, 0, 0]);
+}
