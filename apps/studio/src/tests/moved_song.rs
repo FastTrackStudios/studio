@@ -8,7 +8,7 @@ use std::sync::{
 
 use actions::{Action, Refusal};
 use item::{Item, ItemAction, ItemId};
-use project::ProjectState;
+use project::{Project as _, ProjectState};
 use track::{Track, TrackId};
 
 use super::common::{Room, engine};
