@@ -22,7 +22,7 @@ use signal_pages::open_rigs::{OpenRigs, TabId};
 use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
 use signal_pages::{Link, Mode, RigCard, RigNow, SetsKept, SignalHost, SongSection, Tick};
 use signal_performance::{FootController, Profile, ProfileDocument as _, RigFiles};
-use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
+use signal_rig_link::{Asked, Dialled, LinkedRig, RigDial, RigServer};
 
 use crate::agents::{Agents, Ask};
 use crate::card::MakeRig;
