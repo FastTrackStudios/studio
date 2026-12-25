@@ -531,13 +531,16 @@ pub(crate) fn over_a_finished(project: &ProjectState, track: TrackId) -> Option<
     (finished(project, track).is_some() || members.any(|member| finished(project, member).is_some())).then_some(lane)
 }
 
-/// The area `track`'s comps take from a take at `at`, the first that does:
-/// which comp's, which of its areas, and it. Behind a finished edit it is
-/// the phrase that was edited there.
+/// The area `track`'s comps take from a take at `at`: which comp's, which of
+/// its areas, and it. The comps made of a finished edit say it first, the
+/// newest before the others: behind the edit it is the phrase that was
+/// edited there.
 pub(crate) fn phrase_behind(project: &ProjectState, track: TrackId, at: f64) -> Option<(CompId, u32, Area)> {
     let comping = project.comping(Owner::Track(track));
-    let of_a_take = |area: &Area| (area.start..area.end).contains(&at) && !made_since(project, track, &comping, area.lane);
-    comping.comps().iter().find_map(|comp| {
+    let made = |area: &Area| made_since(project, track, &comping, area.lane);
+    let of_a_take = |area: &Area| (area.start..area.end).contains(&at) && !made(area);
+    let (of_an_edit, others): (Vec<_>, Vec<_>) = comping.comps().iter().partition(|comp| comp.areas.iter().any(made));
+    of_an_edit.into_iter().rev().chain(others).find_map(|comp| {
         let (area, index) = comp.areas.iter().zip(0_u32..).find(|(area, _)| of_a_take(area))?;
         Some((comp.id, index, *area))
     })
@@ -551,12 +554,16 @@ pub(crate) fn made_since(project: &ProjectState, track: TrackId, comping: &compi
     member.and_then(|member| member.lanes).is_some_and(|lanes| lanes.edit == lane) || made_items(comping, lane)
 }
 
-/// Whether `lane` has the name a comp made items gets.
+/// Whether `lane` has the name a comp made items gets, and the first comp
+/// takes nothing from it: one that does was comped from it, a take with such
+/// a name.
 fn made_items(comping: &comping::Comping, lane: LaneId) -> bool {
-    comping
+    let named = comping
         .lane(lane)
         .and_then(|lane| lane.name.trim().strip_prefix(['C', 'c']))
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let first = comping.comps().first();
+    named && first.is_some_and(|comp| comp.areas.iter().all(|area| area.lane != lane))
 }
 
 /// The lane `track` plays when it is a finished edit of its takes that no
@@ -2168,6 +2175,16 @@ mod tests {
         for mic in [GUITAR, BASS] {
             assert_eq!(playing(&swapped, mic), [Area::new(0.0, 12.0, TAKE_2), Area::new(12.0, 21.0, EDIT)]);
         }
+        // That take laid into the edit, the next swap goes on from it.
+        let laid_in = swapped
+            .apply_all(&[GUITAR, BASS].map(|track| {
+                ProjectAction::from(LaneAction {
+                    owner: Owner::Track(track),
+                    action: CompingAction::PlayLane { lane: EDIT },
+                })
+            }))
+            .expect("plays");
+        assert_eq!(phrase_behind(&laid_in, GUITAR, 3.0).map(|(_, _, area)| area.lane), Some(TAKE_2));
     }
 
     /// A comp made items is the comp still, until they're edited: from then
@@ -2205,6 +2222,14 @@ mod tests {
             ])
             .expect("builds");
         assert_eq!(swipe_comp(&made, GUITAR), COMP);
+        // A recorded lane that is only named so is comped from as any take.
+        let taken = made
+            .apply(&on(CompingAction::AddCompArea {
+                comp: COMP,
+                area: Area::new(0.0, 2.0, MADE),
+            }))
+            .expect("comps");
+        assert_eq!(swipe_comp(&taken, GUITAR), COMP);
         let moved = made
             .apply(&ItemAction::SlipItem { id: ItemId(902), by: 0.02 }.into())
             .expect("slips");

@@ -81,12 +81,15 @@ pub(crate) fn taken_in(song: &Song, group: &EditGroup) -> Result<Option<TakenIn>
             changed.entry(class.clone()).or_default().extend(spans);
         }
         if !recorded.is_empty() {
-            if comping.lane(lanes.source).is_some_and(|lane| lane.name == SOURCE) {
+            let spans = || recorded.iter().map(|(span, _)| *span);
+            let named = comping.lane(lanes.source).is_some_and(|lane| lane.name == SOURCE);
+            if named && spans().all(|span| held_elsewhere(song, member, (lanes, comping), &had, span)) {
                 outcome
                     .items
                     .extend(lay(song, member, &recorded, lanes.source, had, crossfade, &mut ids));
             } else {
-                // Cut from a take's own lane, which stays as it was recorded.
+                // The one place this recording is: that lane stays as it is,
+                // and the kit is cut from another.
                 let source = LaneId(comping.lanes().iter().map(|lane| lane.id.0).max().unwrap_or(0) + 1);
                 let copies: Vec<Item> = had
                     .into_iter()
@@ -96,6 +99,16 @@ pub(crate) fn taken_in(song: &Song, group: &EditGroup) -> Result<Option<TakenIn>
                         ..item
                     })
                     .collect();
+                if named {
+                    let taken = |name: &String| comping.lanes().iter().any(|lane| lane.name == *name);
+                    let name = std::iter::once("Recorded".to_owned())
+                        .chain((2_u32..).map(|n| format!("Recorded {n}")))
+                        .find(|name| !taken(name))
+                        .unwrap_or_default();
+                    outcome
+                        .comping
+                        .push((member.track, CompingAction::RenameLane { id: lanes.source, name }));
+                }
                 outcome.comping.push((
                     member.track,
                     CompingAction::AddLane {
@@ -209,6 +222,24 @@ fn heard_again(changed: BTreeMap<ClassLabel, Vec<Span>>) -> Vec<(Span, Vec<Class
         }
     }
     heard
+}
+
+/// Whether all `source` holds over `span` is on another of the mic's lanes
+/// too, where a take lies as it was recorded: it can be laid over.
+fn held_elsewhere(song: &Song, member: &GroupTrack, (lanes, comping): (EditLanes, &Comping), source: &[Item], span: Span) -> bool {
+    let others: Vec<Vec<Item>> = comping
+        .lanes()
+        .iter()
+        .filter(|lane| lane.id != lanes.source && lane.id != lanes.edit)
+        .map(|lane| on(song, member, Some(lane.id)))
+        .collect();
+    let parts = source.iter().map(|item| Span {
+        from: item.position.max(span.from),
+        to: item.end().min(span.to),
+    });
+    parts
+        .filter(|part| part.to - part.from > SHORTEST)
+        .all(|part| others.iter().any(|lane| same_recording(lane, source, part)))
 }
 
 /// Whether `take` plays over `span` what `source` does.

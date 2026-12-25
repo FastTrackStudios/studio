@@ -531,32 +531,42 @@ fn silenced(song: &Song, group: &EditGroup, edit: &Edit, tracks: &[(&GroupTrack,
         .iter()
         .map(|(t, lanes)| (song.on_lane(t.track, Some(lanes.edit)), song.on_lane(t.track, Some(lanes.source))))
         .collect();
-    // Whether slice `k` of a lane goes on, slice by slice, from the one that
-    // plays at `from`: drawn on from it, not laid in after it.
-    let runs_on = |lane: &[item::Item], k: usize, from: f64| {
-        let begun = lane[..=k].iter().rposition(|slice| slice.position <= from).unwrap_or(0);
-        lane[begun..=k].windows(2).all(|pair| {
-            let seam = pair[1].position;
-            source_of(&pair[0]) == source_of(&pair[1]) && (pair[0].content_time(seam) - pair[1].content_time(seam)).abs() < LEEWAY / 2.0
-        })
-    };
     for recorded in gone {
         let at = recorded + shift_at(hits_now, recorded);
-        let before = hits_now[..hits_now.partition_point(|h| h.at < recorded)]
-            .last()
-            .map_or(0.0, |h| h.at);
-        let plays_before = before + shift_at(hits_now, before);
+        // The strokes that play either side of it.
+        let next = hits_now.partition_point(|h| h.at <= recorded);
+        let beside = [next.checked_sub(1), Some(next)].map(|k| hits_now.get(k?));
+        let from = beside[0].map_or(0.0, |h| h.at);
+        let to = beside[1].map_or(recorded, |h| h.at);
         let (mut sounds, mut drawn_on) = (false, false);
         for (edit, source) in &lanes {
-            for (k, slice) in edit.iter().enumerate().filter(|(_, item)| item.position <= at && at < item.end()) {
-                sounds = true;
-                // The stretch of the recording from the stroke before to it.
-                let of_it = source.iter().any(|item| {
-                    let (from, to) = (item.content_time(before) - LEEWAY, item.content_time(recorded) + LEEWAY);
-                    source_of(item) == source_of(slice) && (from..to).contains(&slice.content_time(at))
-                });
-                drawn_on |= of_it && runs_on(edit, k, plays_before);
-            }
+            let here: Vec<&item::Item> = edit
+                .iter()
+                .filter(|slice| slice.position <= at + LEEWAY && at < slice.end())
+                .collect();
+            let Some(slice) = here.iter().find(|slice| slice.position <= at) else {
+                continue;
+            };
+            sounds = true;
+            // The recording between the two, whichever take holds it there.
+            let between = source
+                .iter()
+                .filter(|item| source_of(item) == source_of(slice))
+                .any(|item| (item.content_time(from) - LEEWAY..item.content_time(to) + LEEWAY).contains(&slice.content_time(at)));
+            // Neither of them is heard again here: that would be its beat
+            // laid in over this one.
+            let again = beside.iter().flatten().any(|hit| {
+                let attacks = source.iter().filter(|item| item.position <= hit.at && hit.at < item.end());
+                attacks.into_iter().any(|item| {
+                    here.iter().any(|slice| {
+                        let plays = slice.timeline_time(item.content_time(hit.at));
+                        source_of(item) == source_of(slice)
+                            && (slice.position..slice.end()).contains(&plays)
+                            && (plays - hit.at - hit.shift).abs() > LEEWAY
+                    })
+                })
+            });
+            drawn_on |= between && !again;
         }
         if drawn_on {
             out.deleted.push(recorded);

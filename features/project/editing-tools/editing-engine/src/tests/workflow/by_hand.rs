@@ -1083,6 +1083,43 @@ fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
         assert_eq!(take(&quantized), take(&song));
     }
     assert!(outcome.report.notes.iter().any(|note| note.starts_with("comped since it was cut")));
+    // The first recording was only on the lane it was cut from: whole still.
+    for track in &group(&song).tracks {
+        let was = track.lanes.unwrap().source;
+        assert_eq!(quantized.on_lane(track.track, Some(was)), song.on_lane(track.track, Some(was)));
+        assert_ne!(
+            group(&quantized)
+                .tracks
+                .iter()
+                .find(|now| now.track == track.track)
+                .unwrap()
+                .lanes
+                .unwrap()
+                .source,
+            was
+        );
+    }
+    // Deleted, the take's first stroke stays out when the kit moves again,
+    // though the slice drawn on over it starts in the take before.
+    let first = stroke(&quantized, 3.25);
+    let gone = EditRequest::Apply {
+        group: GROUP,
+        decisions: editing::request::Decisions {
+            delete: vec![first.clone()],
+            ..Default::default()
+        },
+        list: None,
+    };
+    let (gone, ..) = run(&engine, &quantized, gone);
+    assert!(gone.plays(&group(&gone), group(&gone).event(&first).unwrap()).is_none());
+    let (again, outcome, _) = run(&engine, &gone, quantize(16));
+    assert!(
+        !outcome.report.notes.iter().any(|note| note.starts_with("laid there")),
+        "{:?}",
+        outcome.report.notes
+    );
+    let again = moved(&engine, &again, &stroke(&again, 3.75), 15.0);
+    assert!(again.plays(&group(&again), group(&again).event(&first).unwrap()).is_none());
 }
 
 /// The strokes of the edit either side of a swiped take were recorded a
