@@ -12046,6 +12046,7 @@ dependencies = [
  "annotations",
  "app-shell",
  "app-shell-native",
+ "block2 0.6.2",
  "crash-report",
  "deterministic",
  "dioxus",

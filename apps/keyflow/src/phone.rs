@@ -71,6 +71,22 @@ impl<T> Told<T> {
 static ARRIVED: LazyLock<Told<Vec<Arrival>>> = LazyLock::new(Told::new);
 // layout:allow(static) the on-screen keyboard's height, told by UIKit's notification
 static KEYBOARD: LazyLock<Told<f64>> = LazyLock::new(Told::new);
+// layout:allow(static) the app coming to the front and going behind, told by its scene
+static FRONT: LazyLock<Told<bool>> = LazyLock::new(Told::new);
+
+// layout:allow(static) what the system's paste button was pressed with
+static PASTED: LazyLock<Told<String>> = LazyLock::new(Told::new);
+
+/// What the system's paste button is pressed with, each time.
+pub fn pastes() -> Option<UnboundedReceiver<String>> {
+    PASTED.take()
+}
+
+/// The system's paste button was pressed: `text` was on the clipboard.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn pasted(text: String) {
+    PASTED.say(text);
+}
 
 /// Files opened with Keyflow or picked, a list for each time.
 pub fn arrivals() -> Option<UnboundedReceiver<Vec<Arrival>>> {
@@ -80,6 +96,17 @@ pub fn arrivals() -> Option<UnboundedReceiver<Vec<Arrival>>> {
 /// How much of the page's foot the on-screen keyboard covers, logical px, as it changes.
 pub fn keyboards() -> Option<UnboundedReceiver<f64>> {
     KEYBOARD.take()
+}
+
+/// Whether Keyflow is the app on screen, as it changes.
+pub fn fronts() -> Option<UnboundedReceiver<bool>> {
+    FRONT.take()
+}
+
+/// Keyflow came to the front, or went behind the others.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn front(front: bool) {
+    FRONT.say(front);
 }
 
 /// Files that came from outside.
