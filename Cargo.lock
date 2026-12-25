@@ -7986,6 +7986,7 @@ dependencies = [
  "effect-library-show",
  "fixture",
  "light-effect-library",
+ "lighting-data",
  "show-cook",
 ]
 

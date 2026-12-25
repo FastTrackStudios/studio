@@ -266,9 +266,10 @@ pub fn use_host(screen: crate::screen::Screen, busk: Signal<launcher_model::busk
             let mut host: Option<(Arc<studio_assembly::LightsLink>, ignition_link::DeskHost)> = None;
             let mut desk_sent = f64::NEG_INFINITY;
             // A host that goes takes nobody's release with it.
+            let lifted = busk;
             let lift = |host: &mut Option<(Arc<studio_assembly::LightsLink>, ignition_link::DeskHost)>| {
                 let Some((_, mut gone)) = host.take() else { return };
-                let mut busk = busk;
+                let mut busk = lifted;
                 for heard in gone.lift_all(launcher_view::now_ms()) {
                     if let ignition_link::Heard::Press { press, .. } = heard {
                         let drives = busk.write().press(press);
