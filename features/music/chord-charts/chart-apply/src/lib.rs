@@ -149,6 +149,31 @@ impl Layout {
     }
 }
 
+impl Layout {
+    /// It laid on `tempo`, a song's own, in place of the chart's: each bar on
+    /// the same beat, at the time the song has that beat.
+    fn on(mut self, tempo: &TempoMap) -> Layout {
+        if self.tempo == *tempo {
+            return self;
+        }
+        let was = std::mem::replace(&mut self.tempo, tempo.clone());
+        let at = |seconds: f64| {
+            let there = tempo.seconds_at(was.beats_at(Seconds(seconds))).0;
+            // The same place, not one a rounding off it.
+            if (there - seconds).abs() < TOUCHING { seconds } else { there }
+        };
+        self.song_start = at(self.song_start);
+        self.song_end = at(self.song_end);
+        for section in &mut self.sections {
+            (section.start, section.end) = (at(section.start), at(section.end));
+        }
+        for change in &mut self.key_changes {
+            change.at = at(change.at);
+        }
+        self
+    }
+}
+
 /// What laying a chart over a song takes, and what it came to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Applied {
@@ -238,6 +263,17 @@ pub fn apply(text: &str, title: &str, state: &ProjectState, fresh: &mut dyn FnMu
     apply_with_lyrics(text, None, title, state, fresh)
 }
 
+/// [`apply`], the song's tempo left as it is: the chart's bars are laid on
+/// the song's own tempo map, so its sections and keys stay on the song's bars
+/// whatever the chart says of its tempo.
+///
+/// # Errors
+///
+/// [`NotApplied`]: the text doesn't read, or has no bars; nothing changes.
+pub fn apply_on_its_tempo(text: &str, title: &str, state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> Result<Applied, NotApplied> {
+    Ok(lay(layout(text)?.on(&state.tempo), text, None, title, state, fresh))
+}
+
 /// [`apply`], and the synced lyrics `lrc` (an `.lrc`'s text) with it
 /// ([`lyrics_item`]).
 ///
@@ -251,7 +287,11 @@ pub fn apply_with_lyrics(
     state: &ProjectState,
     fresh: &mut dyn FnMut() -> u64,
 ) -> Result<Applied, NotApplied> {
-    let layout = layout(text)?;
+    Ok(lay(layout(text)?, text, lrc, title, state, fresh))
+}
+
+/// `layout` (`text`'s) laid over `state`.
+fn lay(layout: Layout, text: &str, lrc: Option<&str>, title: &str, state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> Applied {
     let mut actions = Vec::new();
     if state.chart.text.as_deref() != Some(text) {
         actions.push(ProjectAction::SongChart(SongChartAction::SetChart { text: text.to_string() }));
@@ -345,7 +385,7 @@ pub fn apply_with_lyrics(
         bpm: layout.tempo.bpm,
         song_start: layout.song_start,
     };
-    Ok(Applied { actions, applied, layout })
+    Applied { actions, applied, layout }
 }
 
 /// The tempo and meter the chart opens in.
