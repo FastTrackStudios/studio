@@ -73,7 +73,7 @@ pub struct Touch {
     pub pace: Pace,
     /// The chord just written, while it's the one being shaped.
     pub wrote: Option<Wrote>,
-    /// Something was placed with this pane: the page is near from then on.
+    /// A note was placed since the notes' keys came up: the page is near.
     pub placed: bool,
     /// The mode's other keys, in the place of its first ones.
     pub rest: bool,
@@ -292,31 +292,23 @@ impl Keyflow {
         (self.touch)().shown(self.phone(), &self.page.read())
     }
 
-    /// How the page is held for what the bar is for: the whole line across the
-    /// view as a chart opens, and once something is placed near enough for a
-    /// line of the staff to be hit with notes, for a beat with chords or words;
-    /// a selection is made on the page as it's read.
+    /// How the page is held for what the bar is for: near enough for a line of
+    /// the staff to be hit once a note is placed, until the notes are done.
+    /// Chords, marks and words stand off the staff: for them, and as a chart
+    /// opens, the whole line is across the view.
     #[must_use]
     pub fn touch_aim(&self) -> Aim {
         let (pane, typing) = (self.touch_pane(), self.page.read().typing.is_some());
-        let space = match pane {
-            None => None,
-            Some(_) if typing => Some(8.0),
-            Some(Pane::Notes) => Some(11.0),
-            Some(Pane::Chords | Pane::Marks) => Some(8.0),
-            Some(Pane::Select) => None,
-        };
         Aim {
-            space: space.filter(|_| (self.touch)().placed),
+            space: (pane == Some(Pane::Notes) && (self.touch)().placed).then_some(11.0),
             handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
         }
     }
 
-    /// The chart was changed in the window: by the bar's keys or on the page
-    /// under them, that's something placed.
+    /// The chart was changed in the window: with the notes' keys up, that's a
+    /// note placed.
     pub(crate) fn touch_placed(mut self) {
-        let placing = matches!(self.touch_pane(), Some(Pane::Notes | Pane::Chords | Pane::Marks)) || self.page.peek().typing.is_some();
-        if placing && !self.touch.peek().placed {
+        if self.touch_pane() == Some(Pane::Notes) && !self.touch.peek().placed {
             self.touch.write().placed = true;
         }
     }
