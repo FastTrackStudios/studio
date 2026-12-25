@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use setlist::{Details, EntryId, PerformAction, Piece, SetlistAction, SetlistId, SetlistStore as _};
 use song::SongId;
 use track::{Track, TrackAction, TrackId};
+use transport::Transport as _;
 
 const BLOCK: u32 = 512;
 
@@ -278,17 +279,15 @@ fn a_recording_that_stops_by_itself_is_said_once_and_one_stopped_by_hand_isnt() 
     assert_eq!(engine.take_told(), None, "once");
 }
 
-/// Another song opened by hand while a set plays its first: going to the
-/// first again opens it, rather than playing the one opened by hand.
-#[test]
-fn a_sets_song_is_opened_again_after_another_was_opened_by_hand() {
-    let root = tempfile::tempdir().unwrap();
+/// A set of `songs` songs under `root`, each a track named as its song,
+/// opened at the first; and the folder they're in.
+fn a_set(root: &Path, songs: u32) -> (Engine, PathBuf) {
     let folders = setlist_files::Folders {
-        songs: root.path().join("Songs"),
-        setlists: root.path().join("Setlists"),
+        songs: root.join("Songs"),
+        setlists: root.join("Setlists"),
     };
     let engine = bare();
-    for n in 1..=2 {
+    for n in 1..=songs {
         engine.new_session(&folders.songs.join(format!("Song {n}"))).unwrap();
         add(&engine, 1, &format!("Song {n}"));
         engine.save().unwrap();
@@ -296,23 +295,32 @@ fn a_sets_song_is_opened_again_after_another_was_opened_by_hand() {
     engine.open_setlists(folders.clone());
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("gig".into());
-    store
-        .execute(SetlistAction::CreateSetlist {
-            id: id.clone(),
-            name: "Gig".into(),
-            details: Details::default(),
-        })
-        .unwrap();
-    store
-        .execute(SetlistAction::AddEntry {
+    let create = SetlistAction::CreateSetlist {
+        id: id.clone(),
+        name: "Gig".into(),
+        details: Details::default(),
+    };
+    store.execute(create).unwrap();
+    for n in 1..=songs {
+        let add = SetlistAction::AddEntry {
             setlist: id.clone(),
-            piece: Piece::song(SongId("song-1".into()), ""),
+            piece: Piece::song(SongId(format!("song-{n}")), ""),
             at: None,
-        })
-        .unwrap();
+        };
+        store.execute(add).unwrap();
+    }
     engine.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
     assert_eq!(names(&engine), ["Song 1"]);
-    engine.open(&folders.songs.join("Song 2")).unwrap();
+    (engine, folders.songs)
+}
+
+/// Another song opened by hand while a set plays its first: going to the
+/// first again opens it, rather than playing the one opened by hand.
+#[test]
+fn a_sets_song_is_opened_again_after_another_was_opened_by_hand() {
+    let root = tempfile::tempdir().unwrap();
+    let (engine, songs) = a_set(root.path(), 2);
+    engine.open(&songs.join("Song 2")).unwrap();
     engine.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
     assert!(engine.session_folder().unwrap().ends_with("Song 1"));
     assert_eq!(names(&engine), ["Song 1"]);
@@ -501,4 +509,130 @@ fn no_undo_silences_a_song_brought_into_a_folder_of_its_own() {
     // And looking after it left everything to do again.
     step(ProjectAction::History(project::HistoryAction::Redo));
     assert_eq!(sources(&engine), [whole("Two.wav"), whole("Nowhere.wav")]);
+}
+
+/// The level written over track 1, if there's an envelope on it.
+fn written_at(engine: &Engine, at: f64) -> Option<f64> {
+    let volume = automation::Target::Volume(TrackId(1)).address();
+    engine.project.state().automation.on(&volume)?.value_at(at)
+}
+
+/// A track, its envelopes written in `mode`.
+fn in_mode(engine: &Engine, name: &str, mode: automation::Mode) {
+    add(engine, 1, name);
+    writes_in(engine, mode);
+}
+
+/// Track 1's envelopes written in `mode`.
+fn writes_in(engine: &Engine, mode: automation::Mode) {
+    let owner = automation::ModeOwner::Track(TrackId(1));
+    engine
+        .project
+        .execute(automation::AutomationAction::SetTrackMode { owner, mode }.into())
+        .unwrap();
+}
+
+fn write(engine: &Engine, action: automation_writing::WritingAction) -> Option<Value> {
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::AutomationWriting(action),
+        })
+        .unwrap()
+}
+
+/// Playing (a set's next song plays on by itself), track 1's fader ridden
+/// from 0.2 s to a quarter at 0.3 s, and still in the hand.
+fn ride(engine: &Engine) -> automation_writing::Touch {
+    use automation_writing::WritingAction::{BeginTouch, TouchValue};
+    // As sent: a stop no block has taken up yet is a stop.
+    if !transport::Transport::sent(&engine.transport).playing {
+        engine.transport.execute(transport::TransportAction::Play).unwrap();
+    }
+    engine.render_wav(48_000).unwrap();
+    let address = automation::Target::Volume(TrackId(1)).address();
+    let touch = write(engine, BeginTouch { address, at: Some(0.2) }).unwrap();
+    let touch = serde_json::from_value(touch).unwrap();
+    let (value, at) = (0.25, Some(0.3));
+    write(engine, TouchValue { touch, value, at });
+    touch
+}
+
+/// A new song of `folder` with a track in `mode`, ridden.
+fn riding(engine: &Engine, folder: &Path, mode: automation::Mode) {
+    engine.new_session(folder).unwrap();
+    in_mode(engine, "Ridden", mode);
+    ride(engine);
+}
+
+/// A fader ridden as another song is opened, a set goes to another or the
+/// app ends, in the hand or latched: written in the song it was ridden in,
+/// and nothing of it in the next, whether its window collects or not.
+#[test]
+fn a_ride_going_on_is_in_the_song_it_was_ridden_in() {
+    for (mode, collecting) in [(automation::Mode::Touch, false), (automation::Mode::Latch, true)] {
+        let root = tempfile::tempdir().unwrap();
+        let (first, next) = (root.path().join("First"), root.path().join("Next"));
+        let engine = bare();
+        engine.new_session(&next).unwrap();
+        in_mode(&engine, "Other", mode);
+
+        riding(&engine, &first, mode);
+        if collecting {
+            assert!(
+                engine.take_passes(session::Author::LOCAL).is_empty(),
+                "a window that asks each frame"
+            );
+        }
+        engine.open(&next).unwrap();
+        // The ticks after, which would have written what was left waiting.
+        engine.transport.execute(transport::TransportAction::Stop).unwrap();
+        for _ in 0..3 {
+            engine.writing_tick();
+        }
+        assert!(
+            engine.take_passes(session::Author::LOCAL).is_empty(),
+            "{mode:?}: none for the next song"
+        );
+        assert_eq!(engine.project.state().automation.envelopes(), [], "{mode:?}: nor in it");
+        assert_eq!(engine.take_told(), None, "{mode:?}: nothing was lost");
+        engine.open(&first).unwrap();
+        assert_eq!(written_at(&engine, 0.3), Some(0.25), "{mode:?}");
+
+        let quit = root.path().join("Quit");
+        riding(&engine, &quit, mode);
+        engine.finish();
+        let again = bare();
+        again.open(&quit).unwrap();
+        assert_eq!(written_at(&again, 0.3), Some(0.25), "{mode:?}: as the app ended");
+    }
+}
+
+/// A set goes on to its next song under a hand: the ride is in the one it
+/// was ridden in. Asked for a next song at its last, it stays where it is,
+/// and so does the hand.
+#[test]
+fn a_ride_ends_with_its_song_in_a_set_and_goes_on_while_it_plays() {
+    use automation_writing::WritingAction::{EndTouch, TouchValue};
+    let root = tempfile::tempdir().unwrap();
+    let (engine, _) = a_set(root.path(), 2);
+    writes_in(&engine, automation::Mode::Touch);
+    ride(&engine);
+    engine.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(names(&engine), ["Song 2"]);
+    engine.writing_tick();
+    assert_eq!(engine.project.state().automation.envelopes(), []);
+    assert_eq!(engine.take_told(), None);
+
+    writes_in(&engine, automation::Mode::Touch);
+    let touch = ride(&engine);
+    engine.perform(PerformAction::NextSong).unwrap_err();
+    let (value, at) = (0.75, Some(0.4));
+    write(&engine, TouchValue { touch, value, at });
+    write(&engine, EndTouch { touch, at: Some(0.5) });
+    assert_eq!((written_at(&engine, 0.3), written_at(&engine, 0.4)), (Some(0.25), Some(0.75)));
+
+    engine.perform(PerformAction::PreviousSong).unwrap();
+    assert_eq!(names(&engine), ["Song 1"]);
+    assert_eq!(written_at(&engine, 0.3), Some(0.25));
 }

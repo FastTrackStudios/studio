@@ -384,12 +384,15 @@ pub trait Writer {
     /// A value from a source with no touch sense (a MIDI controller, OSC,
     /// an encoder): it begins a touch on `address` when none of its own is
     /// open, and that touch ends `untouched_seconds` after its last value
-    /// ([`expire`](Writer::expire)). Refused `Held` while a hand holds it.
-    fn untouched(&self, address: Address, value: f64, at: f64) -> Result<(), Refused>;
+    /// ([`expire`](Writer::expire)). `heard` is when, in seconds on a clock
+    /// that always runs: the playhead stands still, and jumps. Refused
+    /// `Held` while a hand holds it.
+    fn untouched(&self, address: Address, value: f64, at: f64, heard: f64) -> Result<(), Refused>;
 
-    /// End, as at `at`, the touches of sources with no touch sense that
-    /// have been quiet for their timeout.
-    fn expire(&self, at: f64);
+    /// End, the playhead at `at`, the touches of sources with no touch
+    /// sense that have been quiet for their timeout by `now`, on the clock
+    /// their values were `heard` on.
+    fn expire(&self, at: f64, now: f64);
 
     /// The touches open now, by parameter (what a view lights).
     #[traced(skip)]
