@@ -71,6 +71,8 @@ fn song_profiles(host: &HostRef, order: Option<&RunningOrder>, _edits: u32) -> V
 const CHART_FOOT_NARROW: f64 = 1000.0;
 #[component]
 pub fn SignalApp(host: HostRef, width: f64) -> Element {
+    #[cfg(not(target_arch = "wasm32"))]
+    signal_live_view::use_block_faces();
     // The launcher's frame reads the width as a signal: kept with the prop.
     let mut shown_width = use_signal(|| width);
     if *shown_width.peek() != width {

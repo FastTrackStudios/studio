@@ -1338,7 +1338,12 @@ impl Rig {
         }
         // Never refused.
         let _ = self.change_playing(|chain| {
-            for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks).filter(|block| blocks.contains(&block.id)) {
+            for block in chain
+                .lanes
+                .iter_mut()
+                .flat_map(|lane| &mut lane.blocks)
+                .filter(|block| blocks.contains(&block.id))
+            {
                 block.bypass = bypass;
             }
             Ok(())

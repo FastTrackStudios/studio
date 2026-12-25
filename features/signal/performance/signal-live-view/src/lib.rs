@@ -29,6 +29,8 @@ pub use tablet::audio::{AudioDevice, AudioHere, AudioPanel, LinkState, Live as L
 pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};
 // The foot bar and its buttons: Session's window has one too.
+#[cfg(not(target_arch = "wasm32"))]
+pub use tablet::use_block_faces;
 pub use tablet::{
     Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, SignalBrowser, SignalKept, SignalLive, SignalMacros, SignalProfile,
     SignalSwitches, SongSwitch, ViewPrefs,

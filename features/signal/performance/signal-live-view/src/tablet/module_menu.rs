@@ -20,7 +20,12 @@ static COPIED: GlobalSignal<Option<(String, Vec<Block>)>> = Signal::global(|| No
 
 /// Blocks `ids` of the playing patch.
 fn blocks(rig: &Rig, ids: &[String]) -> Vec<Block> {
-    rig.profile.peek().blocks().into_iter().filter(|block| ids.contains(&block.id)).collect()
+    rig.profile
+        .peek()
+        .blocks()
+        .into_iter()
+        .filter(|block| ids.contains(&block.id))
+        .collect()
 }
 
 /// The menu of module `name`, which `blocks` are in now; `copied`: what
@@ -29,7 +34,9 @@ fn items(name: &str, blocks: &[Block], copied: Option<&str>) -> Vec<Item> {
     let empty = blocks.is_empty().then(|| "Nothing in it".to_owned());
     vec![
         Item::head(name.to_owned()),
-        Item::run(PLAYS, "On").checked(blocks.iter().any(|block| !block.bypass)).unless(empty.clone()),
+        Item::run(PLAYS, "On")
+            .checked(blocks.iter().any(|block| !block.bypass))
+            .unless(empty.clone()),
         Item::Sep,
         Item::run(COPY, "Copy").unless(empty),
         Item::run(PASTE, "Paste")
@@ -46,7 +53,11 @@ pub(super) fn open(rig: &Rig, host: Option<PopupHost>, name: &str, ids: Vec<Stri
         let playing = rig.modules_applied.peek().get(&module.name).cloned();
         all.push(Item::Sep);
         // Its own heading is there already.
-        all.extend(module_items(&module.name, &module_presets(rig, &module.name), playing.as_deref()).into_iter().skip(1));
+        all.extend(
+            module_items(&module.name, &module_presets(rig, &module.name), playing.as_deref())
+                .into_iter()
+                .skip(1),
+        );
     }
     let (rig, name) = (rig.clone(), name.to_owned());
     let on_pick = EventHandler::new(move |picked: Picked| {

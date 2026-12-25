@@ -419,7 +419,7 @@ pub fn BuildSide() -> Element {
                 style: "min-height: {HIT}px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border: none; border-bottom: 1px solid {RULE}; background: transparent; color: {INK_2}; font-size: 15px; font-weight: 650; font-family: {FONT}; cursor: pointer; text-align: left;",
                 onmounted: move |e| adding.set(Some(e.data())),
                 onclick: add_stack,
-                "＋ Stack"
+                "+ Stack"
             }
         }
     }
