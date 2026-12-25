@@ -237,7 +237,7 @@ fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
     let input = &keyflow.page.read().input;
     let put = input.mode.is_input() && input.selected.is_some_and(|at| at != input.cursor);
     if pane == Pane::Notes && put && !input.rest {
-        return (main, format!("{} put", crate::piano::named(input.pitch.midi())), false);
+        return (main, format!("{} put", input.pitch.name()), false);
     }
     (main, sub, false)
 }

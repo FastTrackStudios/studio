@@ -96,7 +96,8 @@ pub fn Paste() -> Element {
 fn Field() -> Element {
     let keyflow: Keyflow = use_context();
     let mut pasting = keyflow.pasting;
-    let mut typed = use_signal(String::new);
+    // Kept if the sheet closes unasked (a stray key, a press beside it).
+    let mut typed = keyflow.paste_draft;
     let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut bring = move || {
         let text = typed.peek().clone();
@@ -110,6 +111,7 @@ fn Field() -> Element {
             return;
         }
         pasting.set(false);
+        typed.set(String::new());
         keyflow.paste(&text);
     };
     // 16 px on a phone, or Safari zooms the page to the field.
@@ -154,7 +156,10 @@ fn Field() -> Element {
                     button {
                         "data-paste-cancel": "",
                         style: "{button} border:1px solid {RIM}; background:transparent; color:{DIM};",
-                        onclick: move |_| pasting.set(false),
+                        onclick: move |_| {
+                            typed.set(String::new());
+                            pasting.set(false);
+                        },
                         "Cancel"
                     }
                     button {
