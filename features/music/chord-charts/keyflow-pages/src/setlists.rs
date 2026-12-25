@@ -231,6 +231,7 @@ fn Pages(sets: Setlists) -> Element {
                 page: rsx! {},
                 on_does: does,
                 foot: false,
+                places: false,
             }
         }
     }
