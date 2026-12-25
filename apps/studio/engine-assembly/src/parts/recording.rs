@@ -88,7 +88,7 @@ impl Engine {
                     })
                     .map_err(recording::RecordingError::from)?;
                 self.hear_while_recording(true, &state);
-                *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(by);
+                *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(RecordingBy { by, window: false });
                 if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
                     let _ = self.move_transport(TransportAction::SetLoopRange { start: from, end });
                     let _ = self.move_transport(TransportAction::SetLooping { on: true });
@@ -104,94 +104,125 @@ impl Engine {
                 Ok(json(serde_json::to_value(start.play_from)))
             }
             A::StopRecording => {
-                let latency = self
-                    .device
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .as_device()
-                    .status()
-                    .latency;
-                // What was heard while recording came out late by the
-                // device's output latency and by the graph's (the plug-in
-                // latency it compensates): the take moves earlier by both.
-                let graph = self.latency().unwrap_or(0);
-                let compensation = recording::Compensation {
-                    input_frames: latency.input_frames,
-                    output_frames: latency.output_frames.saturating_add(graph),
-                    manual_frames: state.recording.offset_frames,
-                };
-                let mut next_item = state.items.all().iter().map(|item| item.id.0).max().unwrap_or(0);
-                let mut next_lane = state
-                    .compings
-                    .all()
-                    .iter()
-                    .flat_map(|owned| owned.comping.lanes().iter().map(|lane| lane.id.0))
-                    .max()
-                    .unwrap_or(0);
-                let mut next_comp = state
-                    .compings
-                    .all()
-                    .iter()
-                    .flat_map(|owned| owned.comping.comps().iter().map(|comp| comp.id.0))
-                    .max()
-                    .unwrap_or(0);
-                let lanes = |track: TrackId| state.compings.get(Owner::Track(track)).cloned().unwrap_or_default();
-                let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
-                // A MIDI device plugged in since the recording started.
-                let ports = self.midi_ports();
-                let midi_slot = |device: u8, port: Option<&mixer::MidiPort>| midi_slot(ports.as_deref(), device, port);
-                let ticks =
-                    |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
-                let stopped = self.recorder.stop(recorder::StopContext {
-                    compensation,
-                    policy: state.recording.lanes,
-                    lanes: &lanes,
-                    items: &items,
-                    next_item: &mut || {
-                        next_item += 1;
-                        item::ItemId(next_item)
-                    },
-                    next_lane: &mut || {
-                        next_lane += 1;
-                        comping::LaneId(next_lane)
-                    },
-                    next_comp: &mut || {
-                        next_comp += 1;
-                        comping::CompId(next_comp)
-                    },
-                    ticks: &ticks,
-                    midi_slot: &midi_slot,
-                });
-                let _ = self.move_transport(TransportAction::Stop);
-                self.hear_while_recording(false, &state);
-                self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
-                let done = stopped.map_err(recording::RecordingError::from)?;
-                let actions: Vec<ProjectAction> = done
-                    .actions
-                    .iter()
-                    .map(|action| match action {
-                        recorder::TakeAction::Lanes { track, action } => ProjectAction::Lanes(project::lanes::LaneAction {
-                            owner: Owner::Track(*track),
-                            action: action.clone(),
-                        }),
-                        recorder::TakeAction::Item(action) => ProjectAction::Item(action.clone()),
-                    })
-                    .collect();
-                if !actions.is_empty() {
-                    self.project.execute_all(actions).map_err(|why| recording::RecordingError::Write {
-                        path: done.media.join(", "),
-                        why: why.to_string(),
-                    })?;
-                    self.record(by, vec!["recorder.stop_recording".into()], Some("Record".into()));
-                }
-                Ok(json(serde_json::to_value(serde_json::json!({
-                    "takes": done.takes,
-                    "media": done.media,
-                    "dropped_frames": done.dropped,
-                    "lost": done.lost,
-                }))))
+                let WorkedOut { actions, answer } = self.finish_recording(&state)?;
+                self.write_takes(by, actions)?;
+                Ok(Some(answer))
             }
         }
+    }
+
+    /// Stop the recording and the transport, and what its takes come to on
+    /// `state`, with nothing written: for whoever holds that copy of the
+    /// project to make as one step of their own (an undo is the copy's that
+    /// made the step). They hand it to [`write_takes`](Self::write_takes)
+    /// if their copy refuses it.
+    ///
+    /// # Errors
+    /// Nothing recording; a file that couldn't be written.
+    pub fn finish_recording(&self, state: &ProjectState) -> Result<WorkedOut, recording::RecordingError> {
+        let latency = self
+            .device
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_device()
+            .status()
+            .latency;
+        // What was heard while recording came out late by the
+        // device's output latency and by the graph's (the plug-in
+        // latency it compensates): the take moves earlier by both.
+        let graph = self.latency().unwrap_or(0);
+        let compensation = recording::Compensation {
+            input_frames: latency.input_frames,
+            output_frames: latency.output_frames.saturating_add(graph),
+            manual_frames: state.recording.offset_frames,
+        };
+        let mut next_item = state.items.all().iter().map(|item| item.id.0).max().unwrap_or(0);
+        let mut next_lane = state
+            .compings
+            .all()
+            .iter()
+            .flat_map(|owned| owned.comping.lanes().iter().map(|lane| lane.id.0))
+            .max()
+            .unwrap_or(0);
+        let mut next_comp = state
+            .compings
+            .all()
+            .iter()
+            .flat_map(|owned| owned.comping.comps().iter().map(|comp| comp.id.0))
+            .max()
+            .unwrap_or(0);
+        let lanes = |track: TrackId| state.compings.get(Owner::Track(track)).cloned().unwrap_or_default();
+        let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
+        // A MIDI device plugged in since the recording started.
+        let ports = self.midi_ports();
+        let midi_slot = |device: u8, port: Option<&mixer::MidiPort>| midi_slot(ports.as_deref(), device, port);
+        let ticks = |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+        let stopped = self.recorder.stop(recorder::StopContext {
+            compensation,
+            policy: state.recording.lanes,
+            lanes: &lanes,
+            items: &items,
+            next_item: &mut || {
+                next_item += 1;
+                item::ItemId(next_item)
+            },
+            next_lane: &mut || {
+                next_lane += 1;
+                comping::LaneId(next_lane)
+            },
+            next_comp: &mut || {
+                next_comp += 1;
+                comping::CompId(next_comp)
+            },
+            ticks: &ticks,
+            midi_slot: &midi_slot,
+        });
+        let _ = self.move_transport(TransportAction::Stop);
+        self.hear_while_recording(false, &self.project.state());
+        self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let done = stopped.map_err(recording::RecordingError::from)?;
+        let actions: Vec<ProjectAction> = done
+            .actions
+            .iter()
+            .map(|action| match action {
+                recorder::TakeAction::Lanes { track, action } => ProjectAction::Lanes(project::lanes::LaneAction {
+                    owner: Owner::Track(*track),
+                    action: action.clone(),
+                }),
+                recorder::TakeAction::Item(action) => ProjectAction::Item(action.clone()),
+            })
+            .collect();
+        Ok(WorkedOut {
+            actions,
+            answer: serde_json::json!({
+                "takes": done.takes,
+                "media": done.media,
+                "dropped_frames": done.dropped,
+                "lost": done.lost,
+            }),
+        })
+    }
+
+    /// Put a recording's takes in the engine's own copy, as one step of
+    /// `by`'s in the history.
+    ///
+    /// # Errors
+    /// The project's refusal.
+    pub fn write_takes(&self, by: session::Author, takes: Vec<ProjectAction>) -> Result<(), recording::RecordingError> {
+        if takes.is_empty() {
+            return Ok(());
+        }
+        let items = takes.iter().filter_map(|take| match take {
+            ProjectAction::Item(item::ItemAction::AddItem { item }) => Some(item),
+            _ => None,
+        });
+        let media: Vec<String> = audio_item::sources(items).map(str::to_string).collect();
+        self.project.execute_all(takes).map_err(|why| recording::RecordingError::Write {
+            path: media.join(", "),
+            why: why.to_string(),
+        })?;
+        self.record(by, vec!["recorder.stop_recording".into()], Some("Record".into()));
+        Ok(())
     }
 
     /// Armed MIDI tracks on auto hear their input while recording.
@@ -202,22 +233,43 @@ impl Engine {
         mix.follow_inputs(state);
     }
 
+    /// The recording under way was started by a window, which ends it on
+    /// its own copy: at a post-roll's end the engine gives it
+    /// [`WINDOW_ENDS`] to, before it does so itself.
+    pub fn window_records(&self) {
+        if let Some(started) = self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            started.window = true;
+        }
+    }
+
+    /// Whether a punch's post-roll has played out: the recording is to be
+    /// stopped now.
+    pub fn post_roll_done(&self) -> bool {
+        self.post_roll_done_since(0.0)
+    }
+
+    fn post_roll_done_since(&self, seconds: f64) -> bool {
+        match self.recorder.state() {
+            recording::Recorder::Recording { recording } => recording.post_roll_done(self.playhead() - seconds),
+            _ => false,
+        }
+    }
+
     /// A punch's post-roll played out: the recording stopped by itself, its
     /// takes in as one step of whoever started it, as their stop would
     /// have. Asked on every tick ([`link_tick`](Self::link_tick)); nothing
     /// while no post-roll is due.
     pub(crate) fn post_roll(&self) {
-        let recording::Recorder::Recording { recording } = self.recorder.state() else {
-            return;
+        let started = *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner);
+        let wait = if started.is_some_and(|started| started.window) {
+            WINDOW_ENDS
+        } else {
+            0.0
         };
-        if !recording.post_roll_done(self.playhead()) {
+        if !self.post_roll_done_since(wait) {
             return;
         }
-        let by = self
-            .recording_by
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .unwrap_or(session::Author::LOCAL);
+        let by = started.map_or(session::Author::LOCAL, |started| started.by);
         match self.run_recorder(recording::RecorderAction::StopRecording, by) {
             Ok(_) => tracing::info!(recording.stop = "post-roll", "the post-roll played out: recording stopped"),
             Err(why) => tracing::warn!(%why, "the post-roll played out, and stopping the recording was refused"),
@@ -229,6 +281,18 @@ impl Engine {
         self.recorder.state()
     }
 }
+
+/// Who started the recording under way, and whether from a window with its
+/// own copy of the project.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RecordingBy {
+    by: session::Author,
+    window: bool,
+}
+
+/// How long past a post-roll's end a window has to end its recording, in
+/// seconds: one that is closed or stuck must not leave it running.
+const WINDOW_ENDS: f64 = 0.5;
 
 /// How long the recorder's writer may fall behind, in seconds of every
 /// input recording at once.

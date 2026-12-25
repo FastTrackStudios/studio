@@ -48,6 +48,15 @@ impl Recording for Slow {
     fn recording(&self) -> bool {
         false
     }
+    fn over(&self) -> bool {
+        false
+    }
+    fn finish(&self, _: ProjectState) -> Result<studio_engine::WorkedOut, recording::RecordingError> {
+        unreachable!("nothing records here")
+    }
+    fn keep(&self, _: session::Author, _: Vec<project::ProjectAction>) -> Result<(), recording::RecordingError> {
+        unreachable!("nothing records here")
+    }
     fn set_mode(&self, _: recording::RecordMode) -> Result<(), Refusal> {
         Ok(())
     }

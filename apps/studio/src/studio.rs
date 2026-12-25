@@ -208,9 +208,18 @@ pub struct Studio {
 /// Recording, as a window drives it: the engine's recorder
 /// (`studio_engine::Engine::run_recorder`), in this process.
 pub trait Recording {
+    /// Start a recording (the window ends it with [`finish`](Self::finish)).
     fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError>;
     /// Whether a recording is under way.
     fn recording(&self) -> bool;
+    /// Whether the recording's post-roll has played out: it is to be ended.
+    fn over(&self) -> bool;
+    /// End the recording: what its takes come to on `project`, for the
+    /// window to make on its own copy (its undo's then).
+    fn finish(&self, project: ProjectState) -> Result<studio_engine::WorkedOut, recording::RecordingError>;
+    /// Write takes on the engine's own copy, the window's having refused
+    /// them: a take is never lost.
+    fn keep(&self, by: Author, takes: Vec<ProjectAction>) -> Result<(), recording::RecordingError>;
     /// How the next recording goes (normal, punch, loop): set on the
     /// recorder's own copy of the project, so the recording that starts
     /// next reads it.
@@ -237,7 +246,21 @@ pub trait Recording {
 
 impl Recording for studio_engine::Engine {
     fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError> {
-        self.run_recorder(action, by)
+        let answer = self.run_recorder(action, by)?;
+        self.window_records();
+        Ok(answer)
+    }
+
+    fn over(&self) -> bool {
+        self.post_roll_done()
+    }
+
+    fn finish(&self, project: ProjectState) -> Result<studio_engine::WorkedOut, recording::RecordingError> {
+        self.finish_recording(&project)
+    }
+
+    fn keep(&self, by: Author, takes: Vec<ProjectAction>) -> Result<(), recording::RecordingError> {
+        self.write_takes(by, takes)
     }
 
     fn recording(&self) -> bool {
@@ -851,31 +874,48 @@ impl Studio {
         }
     }
 
-    fn record(&self, step: recording::RecorderAction, by: Author) -> Result<Option<Value>, Refusal> {
-        match &self.recorder {
-            Some(recorder) => {
-                // Starting with the transport repeating over a time selection
-                // records round it, a take a pass (REAPER's loop recording);
-                // otherwise from where it starts.
-                let starts = matches!(step, recording::RecorderAction::StartRecording)
-                    || (matches!(step, recording::RecorderAction::ToggleRecording) && !recorder.recording());
-                if starts {
-                    let mode = match (self.transport.state().looping, self.timeline.presence.time_selection) {
-                        (true, Some(range)) => recording::RecordMode::Loop {
-                            start: range.start,
-                            end: range.end,
-                        },
-                        _ => recording::RecordMode::Normal,
-                    };
-                    recorder.set_mode(mode)?;
-                }
-                recorder.run(step, by).map_err(Refusal::Recording)
-            }
-            None => Err(ActionError::NotServed {
+    fn record(&mut self, step: recording::RecorderAction, by: Author) -> Result<Option<Value>, Refusal> {
+        let Some(recorder) = self.recorder.clone() else {
+            return Err(ActionError::NotServed {
                 name: Action::Recorder(step).name().to_string(),
             }
-            .into()),
+            .into());
+        };
+        let starts = match step {
+            recording::RecorderAction::StartRecording => true,
+            recording::RecorderAction::StopRecording => false,
+            recording::RecorderAction::ToggleRecording => !recorder.recording(),
+        };
+        if !starts {
+            return self.end_recording(&*recorder, by);
         }
+        let mode = mode_of_start(
+            self.project.state().recording.mode,
+            self.transport.state().looping,
+            self.timeline.presence.time_selection,
+        );
+        recorder.set_mode(mode)?;
+        recorder.run(step, by).map_err(Refusal::Recording)
+    }
+
+    /// End the recording, its takes in as one step on this window's own
+    /// copy: the next undo takes back the recording, not the edit before
+    /// it. A copy that refuses them (a track deleted while it recorded)
+    /// leaves them to the engine's.
+    fn end_recording(&mut self, recorder: &(dyn Recording + Send + Sync), by: Author) -> Result<Option<Value>, Refusal> {
+        let studio_engine::WorkedOut { actions, answer } = recorder.finish(self.project.state()).map_err(Refusal::Recording)?;
+        if actions.is_empty() {
+            return Ok(Some(answer));
+        }
+        let before = self.shared.version();
+        match self.project.execute_all(actions.clone()) {
+            Ok(()) => self.stepped(before),
+            Err(why) => {
+                tracing::warn!(%why, "this window's copy refused the takes: written on the engine's");
+                recorder.keep(by, actions).map_err(Refusal::Recording)?;
+            }
+        }
+        Ok(Some(answer))
     }
 
     /// Run several named project actions as this person, as one step (one
@@ -1016,11 +1056,22 @@ impl Studio {
     /// others' presence. Someone new is told who we are.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
         let arrived = self.host.receive(now_ms);
+        self.end_punch();
         self.heard += (arrived.frames + arrived.joined.len()) as u64;
         if arrived.changed || self.prune_behind {
             self.prune();
         }
         arrived
+    }
+
+    /// A punch whose post-roll has played out ends here, as a stop would.
+    fn end_punch(&mut self) {
+        let Some(recorder) = self.recorder.clone().filter(|recorder| recorder.over()) else {
+            return;
+        };
+        if let Err(why) = self.end_recording(&*recorder, self.who.author) {
+            tracing::warn!(%why, "the post-roll played out, and ending the recording was refused");
+        }
     }
 
     /// Send our presence if it changed. Called at a steady rate (30 times a
@@ -1072,6 +1123,21 @@ impl Studio {
         self.playhead = Some(self.playhead_now(now_ms)).filter(|here| here.playing).or(self.playhead);
         self.host.set_presence(self.presence(), now_ms);
         self.host.heartbeat(now_ms);
+    }
+}
+
+/// How a recording started from the window goes, the project set to `set`:
+/// round the time selection with the transport repeating over one, a take a
+/// pass (REAPER's loop recording); punched in on the time selection as it is
+/// now (where it was set, with none) when a punch is asked for; otherwise
+/// from where it starts.
+pub(crate) fn mode_of_start(set: recording::RecordMode, repeating: bool, selection: Option<timeline::Range>) -> recording::RecordMode {
+    use recording::RecordMode as M;
+    match (set, selection) {
+        (_, Some(timeline::Range { start, end })) if repeating => M::Loop { start, end },
+        (M::Punch { .. }, Some(timeline::Range { start, end })) => M::Punch { start, end },
+        (M::Punch { start, end }, None) => M::Punch { start, end },
+        (M::Normal | M::Loop { .. }, _) => M::Normal,
     }
 }
 

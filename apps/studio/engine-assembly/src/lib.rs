@@ -470,7 +470,7 @@ pub struct Engine {
     pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
     /// Who started the recording under way: its stop by the post-roll is theirs.
-    pub(crate) recording_by: Mutex<Option<session::Author>>,
+    pub(crate) recording_by: Mutex<Option<parts::recording::RecordingBy>>,
     /// The computer's MIDI ports once opened, and the settings asked for
     /// before they were.
     midi: Mutex<MidiHost>,
