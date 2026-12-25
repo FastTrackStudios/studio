@@ -767,3 +767,18 @@ fn a_white_on_an_rgb_par_is_the_white_a_person_sees() {
     let [r, g, b] = seen(open);
     assert!(r.min(g).min(b) > 0.9, "open white: {open:?} reads ({r:.2}, {g:.2}, {b:.2})");
 }
+
+/// A red hit over a red bar with no dimmer channel, at half its level: red at
+/// half, not at full.
+#[test]
+fn colour_past_full_is_scaled_from_full() {
+    let table = venue_with_one(5, 1, 1, "", "Solena Max Bar 28 RGB");
+    let fixture = table.by_chan(5).expect("the bar resolves");
+    assert!(fixture.map.offset_of(&Attribute::Dimmer).is_none());
+    let red = Attribute::ColorAdd {
+        channel: ColorChannel::Red,
+    };
+    let values = HashMap::from([((5, Attribute::Dimmer), 0.5), ((5, red.clone()), 2.0)]);
+    let at = usize::from(fixture.map.offset_of(&red).expect("a red"));
+    assert_eq!(footprint(&values_only(&table, &values), fixture)[at], 128);
+}

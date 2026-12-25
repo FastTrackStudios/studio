@@ -313,15 +313,15 @@ fn stop_plays_its_effect_then_settles_low_until_let_go() {
         }]
     );
     assert_eq!(
-        busk.tick(500.0),
+        busk.tick(600.0),
         vec![Drive::Hit {
             item: item.clone(),
             down: false
         }],
-        "a beat at 120"
+        "a beat at 120, and no less than a hit plays for"
     );
     assert_eq!(
-        busk.tick(620.0),
+        busk.tick(720.0),
         vec![Drive::Freeze(Some(STOP_LOW))],
         "low, once the look is back under it"
     );
@@ -462,10 +462,11 @@ fn an_ending_held_swells_crashes_and_goes_on_until_let_go() {
             final_hit: Some(crash.clone()),
             at: 0.0
         }),
-        vec![Drive::Build {
+        [0.0, 0.5].map(|strength| Drive::Build {
             item: swell.clone(),
-            strength: 0.5
-        }]
+            strength
+        }),
+        "started, then brought up"
     );
     assert!(busk.ending_on());
     assert_eq!(
@@ -1340,6 +1341,67 @@ fn a_library_look_is_taken_up_as_a_press_would() {
     assert!(!busk.ticking());
     busk.auto = true;
     assert!(busk.ticking());
+}
+
+/// An ending tapped, and before the walk-in is up the next song's look, a hold
+/// or Play: none of the rest of the ending comes over it, and the black out it
+/// laid is let go.
+#[test]
+fn an_ending_is_over_once_something_else_is_up() {
+    let ended = || {
+        let mut busk = playing("Verse");
+        busk.press(BuskPress::EndingDown {
+            swell: None,
+            final_hit: None,
+            at: 0.0,
+        });
+        busk.press(BuskPress::EndingUp {
+            final_hit: None,
+            at: 100.0,
+        });
+        busk
+    };
+    let next = |at: f64| BuskPress::Change {
+        change: Change::Look(Some("Chorus".into())),
+        at,
+    };
+    // Before the dark, and in it.
+    for (at, dark) in [(500.0, false), (1_500.0, true)] {
+        let mut busk = ended();
+        busk.tick(at);
+        assert_eq!(busk.hold, dark.then_some(Hold::BlackOut));
+        let drives = busk.press(next(at));
+        assert_eq!(drives.contains(&Drive::HoldOff { hold: Hold::BlackOut }), dark, "{drives:?}");
+        assert_eq!((busk.tick(60_000.0), busk.hold), (vec![], None));
+
+        let mut busk = ended();
+        busk.tick(at);
+        let drives = busk.transport_started();
+        assert_eq!(drives.contains(&Drive::HoldOff { hold: Hold::BlackOut }), dark, "{drives:?}");
+        assert_eq!((busk.tick(60_000.0), busk.hold), (vec![], None));
+
+        let mut busk = ended();
+        busk.tick(at);
+        busk.press(BuskPress::Hold(Hold::BlackOut));
+        let held = busk.hold;
+        assert_eq!((busk.tick(60_000.0), busk.hold), (vec![], held));
+        assert_eq!(held, (!dark).then_some(Hold::BlackOut), "pressed off, or on for good");
+    }
+}
+
+/// STOP on a fast song: the stage frozen after the effect has let go, not the
+/// one it cut.
+#[test]
+fn a_stop_on_a_fast_song_freezes_after_its_effect() {
+    let mut busk = playing("Verse");
+    busk.bpm = 180.0;
+    busk.press(BuskPress::Stop {
+        item: Some(tagged("Halt", &["stop"])),
+        at: 0.0,
+    });
+    assert_eq!(busk.tick(crate::busk::HIT_PLAYS_FOR_MS - 1.0), vec![]);
+    assert_eq!(busk.tick(crate::busk::HIT_PLAYS_FOR_MS).len(), 1, "the effect let go");
+    assert_eq!(busk.tick(2_000.0), vec![Drive::Freeze(Some(STOP_LOW))]);
 }
 
 /// The ending tapped, then the mind changed: no black out and no walk-in come

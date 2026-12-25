@@ -291,12 +291,10 @@ type Cache = Mutex<HashMap<(PathBuf, String), (Vec<(String, Option<SystemTime>, 
 /// # Errors
 /// There's no such venue, or it doesn't read.
 pub fn read(venue: &str, profile: &str) -> Result<Arc<Venue>, PairError> {
-    // layout:allow(static) — a read of the venue's files keyed by their stamps: the same answer as reading them, only faster
-    static CACHE: OnceLock<Cache> = OnceLock::new();
     let dir = find(venue)?;
     let key = (dir.clone(), profile.to_string());
     let now = stamp(&dir);
-    let cache = CACHE.get_or_init(Cache::default);
+    let cache = cache();
     if let Some((at, read)) = cache.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
         && *at == now
     {
@@ -322,6 +320,31 @@ pub fn read(venue: &str, profile: &str) -> Result<Arc<Venue>, PairError> {
         .unwrap_or_else(PoisonError::into_inner)
         .insert(key, (now, read.clone()));
     Ok(read)
+}
+
+fn cache() -> &'static Cache {
+    // layout:allow(static) — a read of the venue's files keyed by their stamps: the same answer as reading them, only faster
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    CACHE.get_or_init(Cache::default)
+}
+
+/// `venue` as it last read, its folder gone (`why`: a disk unplugged, a
+/// folder synced away) while it plays: the rig stays, and says so.
+fn last_read(venue: &str, profile: &str, why: PairError) -> Result<Arc<Venue>, PairError> {
+    if !matches!(why, PairError::NoVenue { .. }) {
+        return Err(why);
+    }
+    let read = cache().lock().unwrap_or_else(PoisonError::into_inner);
+    [PathBuf::from(venue), venues().join(venue)]
+        .into_iter()
+        .find_map(|dir| read.get(&(dir, profile.to_owned())))
+        .map(|(_, last)| {
+            Arc::new(Venue {
+                stale: Some("its folder isn't there".to_owned()),
+                ..(**last).clone()
+            })
+        })
+        .ok_or(why)
 }
 
 /// `last`: the venue as it last read, for what its `safety.json` said.
@@ -505,7 +528,7 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
         unmapped: Vec::new(),
     };
     let Some(link) = link(project) else { return own(None) };
-    let venue = match read(link, &project.show.profile) {
+    let venue = match read(link, &project.show.profile).or_else(|why| last_read(link, &project.show.profile, why)) {
         Ok(venue) => venue,
         // Its ceiling isn't known: held to the lowest anyone asks.
         Err(why) => {

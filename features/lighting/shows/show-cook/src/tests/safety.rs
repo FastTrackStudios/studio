@@ -549,3 +549,25 @@ fn a_ceiling_slows_a_shutter_in_the_bytes_or_strobes_the_dimmer() {
     let rises = unknown[settled..].windows(2).filter(|w| !lit(&w[0]) && lit(&w[1])).count();
     assert!((5..=6).contains(&rises), "3 a second: {rises} in 2 s");
 }
+
+/// Back to the show over two seconds, and the playhead sent back to the start
+/// in the middle of it: it ends all the same.
+#[test]
+fn a_crossfade_back_to_the_show_ends_after_a_jump_back() {
+    let items = playing(1, white());
+    let show = bytes(&mut lights(&items, &SafetyRules::default()), 100);
+    let mut lights = lights(&items, &SafetyRules::default());
+    // Held where nothing plays.
+    lights.take_hand(&mut DeskOverlay::default().showing(ShowAs::Held, 0.0));
+    let dark = bytes(&mut lights, 100_000);
+    assert_ne!(dark, show);
+    assert_eq!(bytes(&mut lights, 99), dark);
+    lights.take_hand(&mut DeskOverlay::default().showing(ShowAs::Seen, 2.0));
+    for k in 100..120 {
+        assert_ne!(bytes(&mut lights, k), show, "still on its way");
+    }
+    for k in 10..75 {
+        let _ = bytes(&mut lights, k);
+    }
+    assert_eq!(bytes(&mut lights, 75), show);
+}

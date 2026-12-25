@@ -233,8 +233,9 @@ enum Shown {
     /// held), the desk's played over it as time goes on.
     Held { at: Option<Seconds> },
     /// Crossfading back to the show from the frame sent before
-    /// (`ItemLights::from`), over `frames` from `since`.
-    Returning { since: u64, frames: u64 },
+    /// (`ItemLights::from`), `done` frames of `frames` so far: counted, so a
+    /// loop or the next song goes on with it.
+    Returning { done: u64, frames: u64 },
 }
 
 /// What a frame reads and changes, besides its working memory.
@@ -280,6 +281,9 @@ struct State {
     shown: Shown,
 }
 
+/// How far back frames already worked out are worked out again, for a press.
+const AHEAD: u64 = 8;
+
 /// How far before a jump's frame the hits are replayed, in frames: a hit
 /// fired then may still ring (`live::HIT_TAIL`'s reasoning).
 const HIT_TAIL: u64 = 80;
@@ -300,8 +304,9 @@ pub struct ItemLights {
     /// Where each head with movement limits is on the wire: what a
     /// crossfade leaves alone.
     limited: Vec<LimitedHead>,
-    /// The strobe channels under a ceiling, as a universe's slot and a byte.
-    strobes: Vec<(usize, usize)>,
+    /// The channels that step, a shutter's and a wheel's, as a universe's
+    /// slot and a byte: a crossfade leaves them alone.
+    steps: Vec<(usize, usize)>,
     arena: Arena,
     frame: Frame,
     /// What a crossfade back to the show starts from: the frame sent
@@ -356,7 +361,7 @@ impl Clone for ItemLights {
             reading: self.reading,
             byte_safety: self.byte_safety.clone(),
             limited: self.limited.clone(),
-            strobes: self.strobes.clone(),
+            steps: self.steps.clone(),
             arena: Arena::with_capacity(self.arena.allocated_bytes()),
             frame: self.frame.clone(),
             from: self.from.clone(),
@@ -573,7 +578,7 @@ impl ItemLights {
             safety: None,
             byte_safety: Vec::new(),
             limited: Vec::new(),
-            strobes: Vec::new(),
+            steps: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
@@ -653,7 +658,7 @@ impl ItemLights {
             safety: None,
             byte_safety: Vec::new(),
             limited: Vec::new(),
-            strobes: Vec::new(),
+            steps: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
@@ -733,13 +738,12 @@ impl ItemLights {
                 })
             })
             .collect();
-        let ceiling = rules.strobe.max_hz.min(rules.venue_ceiling_hz) < light_safety::DMX_MAX_FLASH_HZ;
-        self.strobes = stage
+        self.steps = stage
             .table
             .iter()
-            .filter(|_| ceiling)
             .flat_map(|(_, patched)| {
-                let offsets = patched.map.channels.iter().filter(|(_, a)| *a == Attribute::Strobe);
+                let stepped = |a: &Attribute| matches!(a, Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. });
+                let offsets = patched.map.channels.iter().filter(move |(_, a)| stepped(a));
                 offsets.flat_map(move |(offset, _)| {
                     patched
                         .addresses()
@@ -857,6 +861,7 @@ impl ItemLights {
         let rate = self.state.rate.hz();
         let again = self.state.last_k == Some(k);
         let jumped = self.state.last_k.is_none_or(|last| last + 1 != k) && !again;
+        let last_k = self.state.last_k;
         self.state.last_k = Some(k);
         let since_last = at.0 - self.state.last_at.0;
         self.state.last_at = at;
@@ -880,10 +885,22 @@ impl ItemLights {
                     Shown::All
                 } else {
                     self.from.levels.copy_from_slice(&self.frame.levels[..]);
-                    Shown::Returning { since: k, frames }
+                    Shown::Returning { done: 0, frames }
                 }
             }
-            (Shown::Returning { since, frames }, ShowAs::Seen) if k.saturating_sub(since) < frames => Shown::Returning { since, frames },
+            (Shown::Returning { done, frames }, ShowAs::Seen) => {
+                let done = match last_k {
+                    Some(last) if k >= last && k - last <= frames => done + (k - last),
+                    // Frames worked out ahead, worked out again.
+                    Some(last) if k < last && last - k <= AHEAD => done.saturating_sub(last - k),
+                    _ => done + 1,
+                };
+                if done < frames {
+                    Shown::Returning { done, frames }
+                } else {
+                    Shown::All
+                }
+            }
             (_, ShowAs::Seen) => Shown::All,
         };
         // How much of the show is seen (0: none), where it's held, and how
@@ -893,7 +910,7 @@ impl ItemLights {
             Shown::Only => (false, None, None),
             Shown::Held { at: held } => (true, Some(*held.get_or_insert(at)), None),
             #[expect(clippy::cast_precision_loss, reason = "frames of a fade")]
-            Shown::Returning { since, frames } => (true, None, Some(k.saturating_sub(*since) as f32 / (*frames).max(1) as f32)),
+            Shown::Returning { done, frames } => (true, None, Some(*done as f32 / (*frames).max(1) as f32)),
         };
         let alloc = Alloc::Arena(&self.arena);
         // How long the safety stage's frame is: played on, the time since
@@ -1212,7 +1229,7 @@ impl ItemLights {
             if found.blend == Blend::Ltp {
                 intents.extend(own.into_iter().filter(|(chan, _)| plays(chan)));
             }
-            for chan in recoloured.iter() {
+            for chan in recoloured.iter().filter(|chan| stage.mixes(**chan)) {
                 intents.remove(chan);
             }
         }
@@ -1250,7 +1267,7 @@ impl ItemLights {
         // values (old Studio's viz `playback.rs`, the recital show,
         // voyager f2941105).
         for (chan, attr) in ringing.keys() {
-            if matches!(attr, Attribute::ColorAdd { .. }) {
+            if matches!(attr, Attribute::ColorAdd { .. }) && stage.mixes(*chan) {
                 intents.remove(chan);
             }
         }
@@ -1260,7 +1277,7 @@ impl ItemLights {
         }
         if let Some(ringing) = overlay_ringing {
             for (chan, attr) in ringing.keys() {
-                if matches!(attr, Attribute::ColorAdd { .. }) {
+                if matches!(attr, Attribute::ColorAdd { .. }) && stage.mixes(*chan) {
                     intents.remove(chan);
                 }
             }
@@ -1311,8 +1328,9 @@ impl ItemLights {
                     from[head.channels.clone()].copy_from_slice(&now[head.channels.clone()]);
                 }
             }
-            // Nor is a strobe between two speeds as slow as either.
-            for (slot, at) in &self.strobes {
+            // Nor is a strobe between two speeds as slow as either, or a wheel
+            // between two colours one of them.
+            for (slot, at) in &self.steps {
                 self.from.levels[*slot][*at] = frame.levels[*slot][*at];
             }
             let t = t.clamp(0.0, 1.0);
@@ -1624,12 +1642,34 @@ impl State {
     fn replay_hits(&mut self, k: u64, arena: &mut Arena) {
         let from = k.saturating_sub(HIT_TAIL);
         let before = bars_at(&self.tempo, seconds_of(from.saturating_sub(1), self.rate, self.hz));
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let clock_at = |j: u64| (seconds_of(j, self.rate, self.hz).0 - self.start) as f32;
+        let clock = clock_at(from);
+        // Fired on the first frame that shows it.
+        let started = |seconds: f64| {
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a frame's number")]
+            let near = (seconds.max(0.0) * f64::from(self.hz)) as u64;
+            let shows = |j: &u64| seconds_of(*j, self.rate, self.hz).0 >= seconds - EDGE;
+            clock_at((near.saturating_sub(2)..near + 2).find(shows).unwrap_or(near))
+        };
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let bpm = self.tempo.tempo_at(seconds_of(from, self.rate, self.hz)) as f32;
+        if let Some(song) = self.speeds.get_mut("Song") {
+            *song = bpm;
+        }
+        arena.reset();
+        let show = Show {
+            tempo: Some(&self.song),
+            alloc: Alloc::Arena(arena),
+            ..self.stage.show(&self.speeds)
+        };
         self.triggers.locate(before);
+        // One ringing or held down since before that is still.
+        self.triggers.ring_from_before(&show, clock, started);
+        self.triggers.hold_from_before(clock);
         if self.overlay.has_triggers {
             self.overlay.triggers.locate(before);
-            // One held down since before that is down still.
-            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            let clock = (seconds_of(from, self.rate, self.hz).0 - self.start) as f32;
+            self.overlay.triggers.ring_from_before(&show, clock, started);
             self.overlay.triggers.hold_from_before(clock);
         }
         for j in from..k {
@@ -1713,6 +1753,7 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
         }
     }
     let mut bus = TriggerBus::new(triggers);
+    bus.time(|bars| crate::list::seconds_of_bars(tempo, bars).0);
     let speeds = default_speeds();
     bus.prepare(&Show {
         tempo: Some(song),

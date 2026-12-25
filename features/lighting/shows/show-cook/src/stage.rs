@@ -124,6 +124,16 @@ struct Hung {
 }
 
 impl Stage {
+    /// Whether `chan` mixes its colour, so a red, green and blue sent to it is
+    /// one: a colour wheel only knows what it was meant to be.
+    #[must_use]
+    pub fn mixes(&self, chan: fixture::ChanId) -> bool {
+        self.table.by_chan(chan).is_none_or(|patched| {
+            let mut channels = patched.map.channels.iter();
+            channels.any(|(_, attr)| matches!(attr, fixture::Attribute::ColorAdd { .. }))
+        })
+    }
+
     /// A venue folder as old Studio's visualizer read it (`fixtures.json`,
     /// `groups.json`, `palettes.json`, the role bindings), with `profile`
     /// (an `.ig-profile`), its fixtures resolved through the fixture

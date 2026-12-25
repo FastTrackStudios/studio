@@ -624,7 +624,13 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                     .into_iter()
                     .for_each(|one| press(screen, one));
             }
-            Drive::BuildEnd { item } => run_fx(screen, desk().item_presses(&item, false)),
+            Drive::BuildEnd { item } => {
+                let desk = desk();
+                run_fx(screen, desk.item_presses(&item, false));
+                // As strong as it was let go at, its columns would play every
+                // hit after it that faint.
+                desk.strength_presses(&item, 1.0).into_iter().for_each(|one| press(screen, one));
+            }
             Drive::Freeze(level) => {
                 let _ = screen.run_playback(PlaybackAction::Freeze { level });
             }
@@ -939,7 +945,7 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                 // of here too, so the Console (and a phone's) shows them
                 // released and the groove's ring doesn't freeze it again.
                 let playing = screen.transport.peek().playing;
-                if playing && !was_playing && busk.peek().freezing() {
+                if playing && !was_playing && (busk.peek().freezing() || busk.peek().ending_due()) {
                     let drives = busk.write().transport_started();
                     let now = busk.peek().clone();
                     drive(&screen, &now, drives);

@@ -145,7 +145,12 @@ impl DmxOut for ArtnetOut {
         }
         self.usb.follow(&next);
         if let OutputAction::SetEnabled { enabled } = action {
-            state.sender.set_enabled(enabled);
+            // Off, every node is told, and lets go at once.
+            if enabled {
+                state.sender.restart();
+            } else {
+                state.sender.stop();
+            }
         } else {
             state.sender.reconfigure(config_of(&next), self.addrs);
             // A universe that's gone or changed starts its count afresh.

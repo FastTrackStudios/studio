@@ -424,7 +424,12 @@ impl Engine {
         if let Some(folder) = self.session.folder() {
             self.media_in(&folder);
         }
+        // A cue by hand is a cue of the show before's: its numbers are
+        // another cue's in this one.
+        let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+        lighting.take_hand(None);
         self.pair_opened();
+        self.hold_tested();
         self.drums_opened();
     }
 
@@ -837,7 +842,7 @@ type Bytes = Vec<(u16, u16, u8)>;
 /// Every fixture under test as bytes: (universe, channel from 0, byte) at
 /// each of its addresses, every channel of its footprint, through its mode
 /// on `rig` (the paired venue's, else the session's); and its strobe
-/// channels closed, which the outlet lays over them while the safety rules
+/// channels stopped, which the outlet lays over them while the safety rules
 /// have strobes off. A fixture not in the rig, or of an unknown mode, holds
 /// nothing.
 fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (Bytes, Bytes) {
@@ -848,11 +853,12 @@ fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (
             continue;
         };
         let bytes = fixture_test::bytes(&mode.channels, &mode.rest, test);
-        let closed = fixture_test::strobes_closed(&mode.channels);
+        let byte = |offset| bytes.iter().find(|(at, _)| *at == offset).map(|(_, byte)| *byte);
+        let still = fixture_test::strobes_stopped(&mode.channels, &mode.rest, byte);
         for address in &patched.addresses {
             let at = |offset: u16| address.start_channel.saturating_sub(1).saturating_add(offset);
             held.extend(bytes.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
-            strobes.extend(closed.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
+            strobes.extend(still.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
         }
     }
     (held, strobes)
@@ -913,6 +919,10 @@ pub(crate) fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u1
             }
         }
     }
+    // A fixture patched lamp by lamp is as many records on one footprint:
+    // scaled once, not once a lamp.
+    out.sort_unstable();
+    out.dedup();
     out
 }
 
@@ -1041,7 +1051,7 @@ fn pressed(live: &playback::Live) -> u64 {
 }
 
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes
-/// closed (a frozen stage doesn't flash), each intensity marked.
+/// stopped (a frozen stage doesn't flash), each intensity marked.
 fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) -> Vec<Frozen> {
     let mut out = Vec::new();
     for patched in rig.patch.fixtures() {
@@ -1050,12 +1060,15 @@ fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) 
         };
         let map = &mode.channels;
         let dimmed = map.channels.iter().any(|(_, attr)| *attr == fixture::Attribute::Dimmer);
-        let closed = fixture_test::strobes_closed(map);
         let footprint = map.footprint.max(map.channels.iter().map(|(o, _)| o + 1).max().unwrap_or(0));
         for address in &patched.addresses {
             let Some(universe) = sent.universe(address.universe) else {
                 continue;
             };
+            let first = address.start_channel.saturating_sub(1);
+            let still = fixture_test::strobes_stopped(map, &mode.rest, |offset| {
+                universe.get(usize::from(first.saturating_add(offset))).copied()
+            });
             for offset in 0..footprint {
                 let channel = address.start_channel.saturating_sub(1).saturating_add(offset);
                 let Some(byte) = universe.get(usize::from(channel)) else { continue };
@@ -1065,7 +1078,7 @@ fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) 
                     Some(fixture::Attribute::ColorAdd { .. }) => !dimmed,
                     _ => false,
                 };
-                let byte = closed.iter().find(|(o, _)| *o == offset).map_or(*byte, |(_, b)| *b);
+                let byte = still.iter().find(|(o, _)| *o == offset).map_or(*byte, |(_, b)| *b);
                 out.push(Frozen {
                     universe: address.universe,
                     channel,
@@ -1186,6 +1199,11 @@ impl Engine {
     /// stage, and the fixtures under test, held where they're patched now.
     fn rig_changed(&self, state: &project::ProjectState) {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(state);
+        self.hold_tested();
+    }
+
+    /// The fixtures under test held where they're patched now.
+    fn hold_tested(&self) {
         // Kept while they're held again: one let go of meanwhile stays so.
         let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner);
         if !tests.fixtures.is_empty() {

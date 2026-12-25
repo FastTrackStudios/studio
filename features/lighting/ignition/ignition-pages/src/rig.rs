@@ -4,6 +4,7 @@
 use dioxus::prelude::*;
 use dmx_out::{OutputStatus, Protocol, UniverseStatus};
 use launcher_model::address::{AddressPress, Draft, PatchedFixture, PhonePatch, Slot, UNIVERSE};
+use launcher_model::busk::BuskPress;
 use launcher_model::desk::{DeskColumn, DeskPress, Family, Whose};
 use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
@@ -156,7 +157,7 @@ fn Groups(hands: Hands, on_light: Callback<LightAsk>) -> Element {
             }
         }
         div { class: "gn-foot-row",
-            button { class: "gn-key wide", disabled: taken == 0, "data-desk-press": "release-all", onclick: move |_| if taken > 0 { hands.press.call(DeskPress::ReleaseAll) }, if taken == 0 { "Show has it all" } else { "Give back all {taken}" } }
+            button { class: "gn-key wide", disabled: taken == 0, "data-desk-press": "release-all", onclick: move |_| if taken > 0 { hands.send.call(BuskPress::BackToSong) }, if taken == 0 { "Show has it all" } else { "Give back all {taken}" } }
             button { class: "gn-key wide", "data-desk-press": "refresh", onclick: move |_| hands.press.call(DeskPress::RefreshDesk), Icon { name: I::Scan, size: 18 } "Read the rig" }
         }
     }

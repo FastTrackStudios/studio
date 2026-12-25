@@ -319,3 +319,14 @@ fn one_lamps_colour_goes_to_its_channel_alone() {
     };
     assert_eq!(chan, 11);
 }
+
+/// A mover's shutter is shut at 0: with its strobe stopped it's open, unless
+/// it was shut.
+#[test]
+fn a_strobe_stopped_leaves_a_shutter_open() {
+    let map = &mover_type().modes["10ch"].channels;
+    let rest = [(8, 255)];
+    assert_eq!(strobes_stopped(map, &rest, |_| Some(120)), [(8, 255)]);
+    assert_eq!(strobes_stopped(map, &rest, |_| Some(0)), [(8, 0)]);
+    assert_eq!(strobes_stopped(map, &[], |_| Some(120)), [(8, 0)], "one that strobes from 0 up");
+}

@@ -210,7 +210,9 @@ struct MadeFrom {
     safety: light_safety::SafetyRules,
     desk: playback::Desk,
     palettes: palette::Palettes,
-    live: playback::Live,
+    /// What hands had cut of the song's own presses: the rest of the desk is
+    /// laid over the lights whenever they come in ([`DeskOverlay`]).
+    cut: desk_items::Holds,
     rate: SampleRate,
     hz: u32,
 }
@@ -288,10 +290,9 @@ struct Shared {
     /// The last built leader's `show_start`, used to prepare `DeskOverlay`
     /// with matching clock timing.
     show_start: f64,
-    /// Whether the currently-published leader build had any timeline `Press`
-    /// clips cut by `desk_items::holds`: if true, releasing or changing those
-    /// holds requires a full rebuild so cut timeline clips reappear.
-    live_cut_timeline: bool,
+    /// The holds that cut the song's own presses in the leader's lights as
+    /// published ([`cut_of`]): others need them built again.
+    live_cut: desk_items::Holds,
     /// The leader's track, when what it plays was handed over with the
     /// lights by hand (the show held): a change of song then waits for
     /// the resync (`held_stale`), so manual stays the song before's look.
@@ -528,8 +529,9 @@ impl LightingSource {
         }
         shared.refresh_press_cache(&tempo);
         let holds = desk_items::holds(&shared.live, &shared.press_starts, &tempo);
-        let cuts_now = shared.has_presses && holds.keys().any(|col| shared.press_starts.contains_key(col));
-        if cuts_now || shared.live_cut_timeline {
+        // The song's own presses are cut another way: built again. A press,
+        // a fader or a black out beside a column already held isn't that.
+        if cut_of(&holds, &shared.press_starts) != shared.live_cut {
             shared.whole = true;
             drop(shared);
             self.rebuild();
@@ -670,6 +672,8 @@ impl LightingSource {
             (shared.hand, shared.live.clone())
         };
         let (desk, palettes) = (desk.clone(), palettes.clone());
+        let starts = desk_items::press_starts(&timeline, tempo);
+        let holds = desk_items::holds(&live, &starts, tempo);
         let made_from = MadeFrom {
             timeline,
             tempo: tempo.clone(),
@@ -677,20 +681,18 @@ impl LightingSource {
             safety: safety.clone(),
             desk,
             palettes,
-            live,
+            cut: cut_of(&holds, &starts),
             rate,
             hz,
         };
         let lists = lists(show);
         let stage = Arc::new(stage);
-        let starts = desk_items::press_starts(&made_from.timeline, tempo);
-        let holds = desk_items::holds(&made_from.live, &starts, tempo);
         let resolved: Vec<Item> = made_from
             .timeline
             .iter()
             .map(|item| desk_items::resolve_item(item, &made_from.desk, &made_from.palettes, &holds, tempo))
             .collect();
-        let desk_item = desk_items::item(&made_from.desk, &made_from.live, &made_from.palettes, &holds, tempo, DESK);
+        let desk_item = desk_items::item(&made_from.desk, &live, &made_from.palettes, &holds, tempo, DESK);
         let lights = ItemLights::rebuild(
             &PlayingItems {
                 stage: stage.clone(),
@@ -703,8 +705,7 @@ impl LightingSource {
             },
             0,
         );
-        let overlay =
-            prepare_overlay(&stage, &lists, desk_item, tempo, lights.start()).showing(show_as(&made_from.live), playback::RESYNC_SECONDS);
+        let overlay = prepare_overlay(&stage, &lists, desk_item, tempo, lights.start()).showing(show_as(&live), playback::RESYNC_SECONDS);
         let lights = lights.with_overlay(overlay).with_safety(safety).with_wire(self.wire.clone());
         let played = lights.played();
         Cooked { made_from, lights, played }
@@ -795,6 +796,8 @@ impl LightingSource {
             shared.held_stale = false;
         }
         shared.manual_on = if how == ShowAs::Held { leader } else { None };
+        let holds = desk_items::holds(&live, &starts, &tempo);
+        let cut = cut_of(&holds, &starts);
         let now = |rate: SampleRate, hz: u32| MadeFrom {
             timeline: timeline.clone(),
             tempo: tempo.clone(),
@@ -802,7 +805,7 @@ impl LightingSource {
             safety: safety.clone(),
             desk: shared.desk.clone(),
             palettes: shared.palettes.clone(),
-            live: shared.live.clone(),
+            cut: cut.clone(),
             rate,
             hz,
         };
@@ -812,30 +815,25 @@ impl LightingSource {
             .find(|player| leader.is_some() && *player.track.lock().unwrap_or_else(PoisonError::into_inner) == leader)
             .map(|player| now(player.rate, player.hz));
         drop(shared);
-        // Made ahead from the same: taken as it is (and the desk's items,
-        // which only a build needs, not worked out).
+        // Made ahead from the same: taken as it is, the desk as it is now
+        // over it.
         if offered
             .as_ref()
             .is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref())
         {
             offered = None;
         }
-        let holds = desk_items::holds(&live, &starts, &tempo);
-        let cuts_now = has_presses && holds.keys().any(|col| starts.contains_key(col));
-        let (resolved, desk_item) = if offered.is_some() {
-            (Vec::new(), None)
+        let resolved = if offered.is_some() {
+            Vec::new()
+        } else if has_presses {
+            timeline
+                .iter()
+                .map(|item| desk_items::resolve_item(item, &desk, &palettes, &holds, &tempo))
+                .collect()
         } else {
-            let resolved = if has_presses {
-                timeline
-                    .iter()
-                    .map(|item| desk_items::resolve_item(item, &desk, &palettes, &holds, &tempo))
-                    .collect()
-            } else {
-                timeline
-            };
-            let desk_item = desk_items::item(&desk, &live, &palettes, &holds, &tempo, DESK);
-            (resolved, desk_item)
+            timeline
         };
+        let desk_item = desk_items::item(&desk, &live, &palettes, &holds, &tempo, DESK);
         let lighting = self.get();
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
@@ -856,10 +854,14 @@ impl LightingSource {
             {
                 let mut shared = self.lock();
                 shared.taken += 1;
+                let show_start = cooked.lights.start();
                 shared.played = cooked.played;
-                shared.show_start = cooked.lights.start();
-                shared.live_cut_timeline = cuts_now;
-                cooked.lights
+                shared.show_start = show_start;
+                shared.live_cut.clone_from(&cut);
+                drop(shared);
+                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start)
+                    .showing(how, playback::RESYNC_SECONDS);
+                cooked.lights.with_overlay(overlay)
             } else if track.is_some() && track == leader {
                 self.lock().built += 1;
                 // Sized from a few frames and what the build before needed:
@@ -889,7 +891,7 @@ impl LightingSource {
                     let mut shared = self.lock();
                     shared.played = played;
                     shared.show_start = show_start;
-                    shared.live_cut_timeline = cuts_now;
+                    shared.live_cut.clone_from(&cut);
                 }
                 player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
                 let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start)
@@ -908,7 +910,22 @@ impl LightingSource {
             // then it isn't running, and there's nothing to play to.
             let _ = player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish(lights);
         }
+        // Pressed while this was made: what's published has the desk as it
+        // was before.
+        if self.lock().live != live {
+            self.apply_live();
+        }
     }
+}
+
+/// Of `holds`, those on columns the song presses too: what's cut of its own
+/// presses, so what a build is made around.
+fn cut_of(holds: &desk_items::Holds, starts: &BTreeMap<playback::ColumnId, Vec<f64>>) -> desk_items::Holds {
+    holds
+        .iter()
+        .filter(|(column, _)| starts.contains_key(column))
+        .map(|(column, hold)| (*column, *hold))
+        .collect()
 }
 
 /// The stretches (seconds) where `before` and `after` differ: each item

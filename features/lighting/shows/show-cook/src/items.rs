@@ -322,7 +322,7 @@ pub fn values_of(
             let Some((values, own)) = content(contribution, lists, show, stage, elapsed, (clock, clock), Some(&below)) else {
                 continue;
             };
-            out.modulate(values, own, contribution, &below);
+            out.modulate(values, own, contribution, &below, stage);
             continue;
         }
         let Some((values, own)) = content(contribution, lists, show, stage, elapsed, (clock, clock), None) else {
@@ -483,6 +483,7 @@ impl Layers {
         own: HashMap<ChanId, Intent>,
         contribution: &Contribution,
         below: &HashMap<(ChanId, Attribute), f32>,
+        stage: &Stage,
     ) {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
@@ -500,7 +501,7 @@ impl Layers {
         if contribution.blend == Blend::Ltp {
             self.intents.extend(own);
         }
-        for chan in recoloured {
+        for chan in recoloured.into_iter().filter(|chan| stage.mixes(*chan)) {
             self.intents.remove(&chan);
         }
     }
@@ -590,7 +591,7 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
                 let mut below = stage.defaults.clone();
                 below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
                 if let Some((values, own)) = content(contribution, lists, &show, stage, elapsed, clock, Some(&below)) {
-                    out.modulate(values, own, contribution, &below);
+                    out.modulate(values, own, contribution, &below, stage);
                 }
                 continue;
             }

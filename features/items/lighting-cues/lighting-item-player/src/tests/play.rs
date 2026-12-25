@@ -397,3 +397,117 @@ fn lights_built_ahead_are_taken_when_made_from_the_same_items() {
         );
     }
 }
+
+const COLOUR: playback::ColumnId = playback::ColumnId(1);
+
+/// A desk with a colour for the left (Red, Blue), and an item whose lane
+/// presses Red on it for the whole song.
+fn pressing() -> (Lit, Item) {
+    use palette::{Body, Colour, Palette, PaletteKind, PaletteRef};
+    use playback::{Column, Content, Entry, EntryId, Family, Mode};
+    let palette = |id: u32, name: &str| Entry {
+        id: EntryId(id),
+        name: name.into(),
+        content: Content::Palette {
+            palette: PaletteRef {
+                kind: PaletteKind::Colour,
+                name: name.into(),
+            },
+        },
+        mode: Mode::Latch,
+        releases_all: false,
+        tags: Vec::new(),
+    };
+    let mut song = Lit::new();
+    song.palettes = palette::Palettes {
+        palettes: vec![
+            Palette::new("Red", Body::Colour(Colour::rgb(1.0, 0.0, 0.0))),
+            Palette::new("Blue", Body::Colour(Colour::rgb(0.0, 0.0, 1.0))),
+        ],
+        ..Default::default()
+    };
+    song.desk.columns = vec![Column {
+        entries: vec![palette(1, "Red"), palette(2, "Blue")],
+        ..Column::new(COLOUR, "Left colour", Some(Target::Group("Left".into())), Family::Colour)
+    }];
+    let press = Clip::new(ClipId(1), LEFT, 0.0, 32.0, ClipContent::Press { entry: "Red".into() });
+    let lighting = LightingItem {
+        lanes: vec![Lane {
+            column: Some(COLOUR),
+            ..Lane::new(LEFT, "Left colour")
+        }],
+        clips: [(press.id, press)].into_iter().collect(),
+    };
+    (song, lighting.item(ItemId(1), TrackId(1), 0.0, 16.0))
+}
+
+fn hand(song: &Lit, live: &playback::Live, press: playback::PlaybackAction) -> playback::Live {
+    let by = playback::Owner::Hand { by: "JT".into() };
+    live.apply(&song.desk, &press, &by, 0.0).unwrap()
+}
+
+/// With a column the song presses held by hand, a black out or a master is
+/// laid over the lights: the song isn't built again for it. Letting the
+/// column go is.
+#[test]
+fn a_press_beside_a_held_column_builds_nothing() {
+    use playback::{EntryId, PlaybackAction};
+    let (song, item) = pressing();
+    let mut desk = Desk::new(256);
+    desk.source.set_desk(&song.desk, &song.palettes);
+    desk.follow(&item);
+    let held = hand(
+        &song,
+        &playback::Live::default(),
+        PlaybackAction::SelectEntry {
+            column: COLOUR,
+            entry: EntryId(2),
+        },
+    );
+    let before = desk.source.builds();
+    desk.source.set_live(held.clone());
+    assert_eq!(desk.source.builds(), before + 1, "the song's own press is cut");
+    let mut live = held.clone();
+    for on in [true, false, true, false] {
+        live = hand(&song, &live, PlaybackAction::HoldOverShow { on });
+        desk.source.set_live(live.clone());
+        desk.block();
+    }
+    live.masters.fx_speed = 2.0;
+    desk.source.set_live(live);
+    assert_eq!(desk.source.builds(), before + 1, "nothing of the song's changed");
+    desk.source.set_live(playback::Live::default());
+    assert_eq!(desk.source.builds(), before + 2, "its press plays again");
+}
+
+/// Something pressed since a song's lights were built ahead (a black out, a
+/// master): they're taken all the same, the desk as it is now over them.
+#[test]
+fn lights_built_ahead_are_taken_with_the_desk_as_it_is_now() {
+    let item = lights().item(ItemId(1), TrackId(1), 0.0, 8.0);
+    let song = Lit::new();
+    let mut desk = Desk::new(256);
+    desk.source.offer(desk.source.cook(song.cook(&item), RATE, HZ));
+    let hold = playback::PlaybackAction::HoldOverShow { on: true };
+    desk.source.set_live(hand(&song, &playback::Live::default(), hold));
+    desk.follow(&item);
+    assert_eq!((desk.source.offers_taken(), desk.source.builds()), (1, 0));
+    while desk.at < start(60) {
+        desk.block();
+    }
+    // The desk alone, nothing on it: as where no item plays (25 s).
+    let nothing = predicted(&stage(), &item, 1_000);
+    assert_eq!(&desk.state_at(start(59)), nothing.universe(1).unwrap());
+    // Let go, the show.
+    desk.source.set_live(playback::Live::default());
+    while desk.at < start(120) {
+        desk.block();
+    }
+    for k in 80..120 {
+        assert_eq!(
+            &desk.state_at(start(k)),
+            predicted(&stage(), &item, k).universe(1).unwrap(),
+            "frame {k}"
+        );
+    }
+}

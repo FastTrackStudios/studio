@@ -675,8 +675,13 @@ pub fn clamp_colours(
     for ((chan, attribute), value) in values.iter_mut() {
         match attribute {
             Attribute::Strobe => {
-                if rules.panic || !rules.strobe.enabled {
+                if rules.panic {
                     *value = 0.0;
+                } else if !rules.strobe.enabled {
+                    // Not strobing: open, or shut where it was asked to be.
+                    if *value != 0.0 {
+                        *value = state.find(*chan).map_or(0.0, |memory| memory.shutter.open);
+                    }
                 } else if ceiling && let Some(memory) = state.find(*chan) {
                     memory.asked = memory.shutter.asked(*value);
                     memory.shut = *value == 0.0 && memory.shutter.open > 0.0;

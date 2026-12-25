@@ -946,6 +946,9 @@ fn a_mistake_saved_in_a_venue_file_leaves_the_rig_as_it_was() {
     let rig = pairing::rig(&paired);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(rig.error.is_none(), "put right: {:?}", rig.error);
+    let rig = pairing::rig(&paired);
+    assert_eq!(rig.patch.fixtures().count(), fixtures, "its disk gone while it plays");
+    assert!(rig.error.is_some_and(|why| why.to_string().contains("isn't there")));
 }
 
 /// Movement limits that don't read: each said, the good one and the venue's

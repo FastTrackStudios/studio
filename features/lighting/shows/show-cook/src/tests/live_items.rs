@@ -724,3 +724,110 @@ fn a_chase_stays_on_the_beat_through_tempo_changes() {
     let at = tempo.seconds_at(time::Beats(36.0));
     assert!((crate::items::elapsed(&tempo, at, 4.0, 2.0) - 2.4).abs() < 1e-6);
 }
+
+/// A hit sixteen seconds long: after a frame skipped, or a jump into the
+/// middle of it, it rings on as if it had been played through.
+#[test]
+fn a_long_hit_rings_on_after_a_jump_into_it() {
+    let mut stage = norco();
+    let long = stage.profile.effects.get_mut("white out").expect("a hit of the library");
+    assert!(long.timing.once);
+    long.timing.measure = 32.0;
+    let stage = Arc::new(stage);
+    let lane = Lane {
+        target: Some(Target::Role("Wash".into())),
+        ..Lane::new(LaneId(1), "Hits")
+    };
+    let mut lighting = LightingItem {
+        lanes: vec![lane],
+        clips: BTreeMap::new(),
+    };
+    lighting.clips.insert(ClipId(1), clip(1, 1, 0.0, 32.0, effect("white out", None)));
+    let items = [lighting.item(ItemId(1), TrackId(1), 1.0, 20.0)];
+    let lists = lists(&[]);
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let build = || {
+        ItemLights::build(&PlayingItems {
+            stage: stage.clone(),
+            lists: &lists,
+            items: &items,
+            tempo: &tempo,
+            rate: RATE,
+            hz: HZ,
+            hand: None,
+        })
+    };
+    let numbers = stage.table.universes();
+    let play = |lights: &mut ItemLights, k: u64| -> Vec<[u8; 512]> {
+        let frame = lights.evaluate(k);
+        numbers.iter().map(|n| *frame.universe(*n).unwrap()).collect()
+    };
+    let mut through = build();
+    let want: Vec<Vec<[u8; 512]>> = (0..800).map(|k| play(&mut through, k)).collect();
+    let moving = want[200..600].windows(2).filter(|two| two[0] != two[1]).count();
+    assert!(moving > 50, "still going long after it began ({moving})");
+    let mut skipped = build();
+    for k in (0..200).chain(201..450).chain(700..800).chain(300..500) {
+        assert!(play(&mut skipped, k) == want[k as usize], "frame {k}");
+    }
+    let mut late = build();
+    for k in 450..800 {
+        assert!(play(&mut late, k) == want[k as usize], "frame {k}, from the middle");
+    }
+}
+
+/// A white flash over a blue mover with a colour wheel: the wheel stays where
+/// it is, not away to its open slot and back.
+#[test]
+fn a_flash_leaves_a_colour_wheel_where_it_is() {
+    let stage = Arc::new(norco());
+    let (chan, mover) = stage
+        .table
+        .iter()
+        .find(|(_, patched)| {
+            patched.map.footprint == 11
+                && patched
+                    .map
+                    .channels
+                    .iter()
+                    .any(|(_, a)| matches!(a, fixture::Attribute::ColorWheel { .. }))
+        })
+        .expect("a mini gobo");
+    let wheel = mover
+        .map
+        .channels
+        .iter()
+        .find(|(_, a)| matches!(a, fixture::Attribute::ColorWheel { .. }))
+        .unwrap()
+        .0;
+    let (universe, at) = (mover.address.universe, usize::from(mover.address.start_channel - 1 + wheel));
+    let lanes = vec![Lane {
+        target: Some(Target::Fixtures(vec![chan])),
+        ..Lane::new(LaneId(1), "Mover")
+    }];
+    let blue = ClipContent::Preset {
+        kind: PresetKind::Colour,
+        name: "House Blue".into(),
+        palettes: Default::default(),
+    };
+    let mut lighting = LightingItem {
+        lanes,
+        clips: BTreeMap::new(),
+    };
+    lighting.clips.insert(ClipId(1), clip(1, 1, 0.0, 16.0, blue));
+    lighting.clips.insert(ClipId(2), clip(2, 1, 4.0, 1.0, effect("flash", None)));
+    let items = [lighting.item(ItemId(1), TrackId(1), 0.0, 8.0)];
+    let lists = lists(&[]);
+    let mut lights = ItemLights::build(&PlayingItems {
+        stage: stage.clone(),
+        lists: &lists,
+        items: &items,
+        tempo: &TempoMap::constant(120.0, TimeSignature::COMMON),
+        rate: RATE,
+        hz: HZ,
+        hand: None,
+    });
+    let wheels: Vec<u8> = (10..200).map(|k| lights.evaluate(k).universe(universe).unwrap()[at]).collect();
+    assert!(wheels[0] > 0, "its blue slot");
+    assert!(wheels.iter().all(|byte| *byte == wheels[0]), "{wheels:?}");
+}

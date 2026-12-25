@@ -392,6 +392,9 @@ pub const SWELL_START: f32 = 0.5;
 
 /// STOP's effect plays this many beats…
 pub const STOP_BEATS: f64 = 1.0;
+/// A hit or a fill plays at least this long: a tap's release waits for it,
+/// milliseconds (owner, 2026-12-15: a tap fired a flash too short to see).
+pub const HIT_PLAYS_FOR_MS: f64 = 600.0;
 /// …then the stage sits at this share of its intensity until let go.
 pub const STOP_LOW: f32 = 0.25;
 /// The settle waits this long after the stop effect lets go, so the frame
@@ -816,10 +819,12 @@ impl Busk {
             // the look that played before, if one did.
             BuskPress::Hold(hold) if self.hold == Some(hold) => {
                 self.hold = None;
+                out.extend(self.call_off_ending());
                 out.push(Drive::HoldOff { hold });
                 out.extend(self.back(false));
             }
             BuskPress::Hold(hold) => {
+                out.extend(self.call_off_ending());
                 if let Some(was) = self.hold.replace(hold) {
                     out.push(Drive::HoldOff { hold: was });
                 }
@@ -976,7 +981,9 @@ impl Busk {
                 self.stops.played(item.clone(), at, &[tagged]);
                 self.stop = Some(item.clone());
                 out.push(hit(&item, true));
-                let up = at + STOP_BEATS * self.beat_ms();
+                // Not before the effect lets go, on a fast song either: the
+                // freeze after it would keep the stage it cut.
+                let up = at + (STOP_BEATS * self.beat_ms()).max(HIT_PLAYS_FOR_MS);
                 self.schedule(up, hit(&item, false));
                 self.schedule(up + SETTLE_MS, Drive::Freeze(Some(STOP_LOW)));
             }
@@ -992,9 +999,15 @@ impl Busk {
                 }
             }
             BuskPress::EndingDown { swell, final_hit, at } => {
-                if self.ending_tail.take().is_some() {
+                let chained = self.ending_tail.is_some_and(|end| at < end);
+                if !chained {
+                    // The one before is still going: over, for this one.
+                    out.extend(self.call_off_ending());
+                }
+                if chained {
                     // Pressed again within the window: the end called off,
                     // a final hit, the swell going on.
+                    self.ending_tail = None;
                     self.due
                         .retain(|(_, drive)| !matches!(drive, Drive::BuildEnd { .. } | Drive::Hold { .. }));
                     if let Some(ending) = &mut self.ending {
@@ -1006,10 +1019,11 @@ impl Busk {
                     out.extend(self.final_hit(final_hit, at));
                 } else {
                     if let Some(item) = &swell {
-                        out.push(Drive::Build {
+                        // From nothing, which is what starts it.
+                        out.extend([0.0, SWELL_START].map(|strength| Drive::Build {
                             item: item.clone(),
-                            strength: SWELL_START,
-                        });
+                            strength,
+                        }));
                     }
                     self.ending = Some(EndingHeld {
                         since: at,
@@ -1027,6 +1041,8 @@ impl Busk {
                 // plays when the walk-in after it is let go.
                 let pending = std::mem::take(&mut self.pending);
                 self.pending_at = None;
+                // One tapped before and still going is over already
+                // (`EndingDown`): what lands calls off nothing of this one.
                 out.extend(
                     self.land(pending, false)
                         .into_iter()
@@ -1225,7 +1241,8 @@ impl Busk {
     /// sent so a busk on another engine agrees). Nothing when neither is
     /// held.
     pub fn transport_started(&mut self) -> Vec<Drive> {
-        let mut out = self.let_stop_go();
+        let mut out = self.call_off_ending();
+        out.extend(self.let_stop_go());
         if self.groove.take().is_some() && !out.contains(&Drive::Freeze(None)) {
             out.push(Drive::Freeze(None));
         }
@@ -1236,6 +1253,42 @@ impl Busk {
     #[must_use]
     pub fn freezing(&self) -> bool {
         self.stop.is_some() || self.groove.is_some()
+    }
+
+    /// Whether an ending let go is still to black the stage out or bring the
+    /// walk-in up.
+    #[must_use]
+    pub fn ending_due(&self) -> bool {
+        self.due.iter().any(|(_, drive)| matches!(drive, Drive::Hold { .. }))
+    }
+
+    /// An ending let go and still going ([`ending_due`](Self::ending_due))
+    /// called off: nothing of it comes any more, its swell ends, and the black
+    /// out it laid is let go. One still held under a finger goes on.
+    fn call_off_ending(&mut self) -> Vec<Drive> {
+        if !self.ending_due() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let dark = self
+            .due
+            .iter()
+            .any(|(_, drive)| matches!(drive, Drive::Hold { hold: Hold::BlackOut, .. }));
+        self.due.retain(|(_, drive)| match drive {
+            Drive::Hold { .. } => false,
+            Drive::BuildEnd { .. } => {
+                out.push(drive.clone());
+                false
+            }
+            _ => true,
+        });
+        self.ending = None;
+        self.ending_tail = None;
+        if !dark && self.hold == Some(Hold::BlackOut) {
+            self.hold = None;
+            out.push(Drive::HoldOff { hold: Hold::BlackOut });
+        }
+        out
     }
 
     /// Everything of the moment let go, and nothing left to happen on time: an
@@ -1345,11 +1398,11 @@ impl Busk {
         }
         if let Some(look) = changes.look {
             self.look = look;
-            // A look lets a hold go: its columns given back first.
-            if self.look.is_some()
-                && let Some(hold) = self.hold.take()
-            {
-                out.push(Drive::HoldOff { hold });
+            // A look lets a hold go: its columns given back first. An
+            // ending still to come would black it out seconds after.
+            if self.look.is_some() {
+                out.extend(self.call_off_ending());
+                out.extend(self.hold.take().map(|hold| Drive::HoldOff { hold }));
             }
         }
         if let Some(energy) = changes.energy {

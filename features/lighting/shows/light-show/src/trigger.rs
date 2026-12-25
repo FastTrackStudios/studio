@@ -110,6 +110,9 @@ pub struct TriggerBus {
     /// a trigger exactly there fires on the first move forward.
     // r[impl triggers.locate-plays-its-point]
     located: bool,
+    /// When each trigger is, in seconds, by index, where the caller has said
+    /// ([`time`](Self::time)).
+    seconds: Vec<f64>,
     /// Each trigger's recipe's time-free expansion (`prepare`), by index.
     plans: Vec<Option<std::sync::Arc<crate::recipe::RecipePlan>>>,
 }
@@ -135,6 +138,7 @@ impl TriggerBus {
             live,
             last: None,
             located: false,
+            seconds: Vec::new(),
             plans: Vec::new(),
         }
     }
@@ -161,6 +165,36 @@ impl TriggerBus {
         self.last = Some(position);
         self.live.clear();
         self.located = true;
+    }
+
+    /// When each trigger is, by its bar: what lets
+    /// [`ring_from_before`](Self::ring_from_before) know how far one has got.
+    pub fn time(&mut self, seconds: impl Fn(Bars) -> f64) {
+        self.seconds = self
+            .triggers
+            .iter()
+            .map(|trigger| trigger.bars().map_or(f64::INFINITY, &seconds))
+            .collect();
+    }
+
+    /// After a [`locate`](Self::locate): the triggers before it whose
+    /// envelopes haven't finished at `clock`, each rung from its own start
+    /// (`started`, of its second). A riser four bars long is still rising
+    /// wherever in it the playhead is put. Allocates nothing.
+    pub fn ring_from_before(&mut self, show: &Show<'_>, clock: f32, started: impl Fn(f64) -> f32) {
+        let Some(here) = self.last else { return };
+        for (index, (trigger, seconds)) in self.triggers.iter().zip(&self.seconds).enumerate() {
+            if trigger.hold || trigger.bars().is_none_or(|at| at >= here) {
+                continue;
+            }
+            let started = started(*seconds);
+            if trigger.recipe.timing.cycles(clock - started, show.speeds) < 1.0 {
+                if self.live.len() == MAX_LIVE {
+                    self.live.remove(0);
+                }
+                self.live.push(Live { trigger: index, started });
+            }
+        }
     }
 
     /// After a [`locate`](Self::locate): the held triggers of the last moment
