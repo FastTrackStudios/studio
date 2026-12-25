@@ -70,11 +70,19 @@ impl Engine {
                 .map_err(Refusal::from),
             // A take heard: its notes, written down as one step; or it tuned, in a file.
             Action::Tuner(ask) => {
+                let song = self.session.which().0;
                 let before = self.project.state();
-                let mut actions = self.tuner.request(played(&before), ask.clone())?;
+                let heard = self.tuner.request(played(&before), ask.clone());
                 // Listening takes a while. A take tuned meanwhile, or playing
                 // another recording by now, keeps what it has.
                 let state = self.project.state();
+                // Another song is open by now: its items may have the same
+                // numbers, playing files of the same names. None of it is
+                // its, nor why it couldn't be heard.
+                if self.session.which().0 != song && matches!(ask, vocal_tuning::TuningRequest::AnalyseTakes { .. }) {
+                    return Ok(Some(serde_json::json!({ "analysed": [], "another_song": true })));
+                }
+                let mut actions = heard?;
                 let changed = drop_changed(&mut actions, &before, &state);
                 let analysed: Vec<_> = actions
                     .iter()

@@ -31,6 +31,15 @@ fn first_audio(project: &ProjectState) -> (String, ItemId) {
     (audio.source.0, item.id)
 }
 
+/// `project` with `actions` done to it, as the one step they are.
+fn after(project: &ProjectState, actions: &[Action]) -> ProjectState {
+    let step: Vec<_> = actions
+        .iter()
+        .map(|action| action.project().expect("the project's, so one step"))
+        .collect();
+    project.apply_all(&step).expect("applies")
+}
+
 fn here(seconds: f64) -> Facts {
     Facts {
         availability: Availability::Here,
@@ -164,28 +173,45 @@ fn a_files_gestures_send_the_actions_for_its_items() {
         }))
     );
     assert!(row.items.contains(&item));
-    assert_eq!(
-        replace(row, "Media/Other.wav"),
-        Some(Action::from(AudioItemAction::Relink {
-            from: MediaId(file.clone()),
-            to: MediaId("Media/Other.wav".into())
-        }))
-    );
-    assert_eq!(replace(row, &file), None, "itself: nothing");
+    let replaced = after(&project, &replace(&project.items, row, "Media/Other.wav"));
+    assert!(!uses(&replaced).contains_key(&file) && uses(&replaced)["Media/Other.wav"].items.contains(&item));
+    assert!(replace(&project.items, row, &file).is_empty(), "itself: nothing");
     let removed = remove_from_project(row);
     assert_eq!(removed.len(), row.items.len());
     assert!(removed.contains(&Action::from(ItemAction::RemoveItem { id: item })));
-    let after = project
-        .apply_all(&removed.iter().filter_map(Action::project).collect::<Vec<_>>())
-        .expect("applies");
-    assert!(!uses(&after).contains_key(&file), "nothing plays it any more");
+    assert!(!uses(&after(&project, &removed)).contains_key(&file), "nothing plays it any more");
     let unused = MediaRow {
         items: Vec::new(),
         relinkable: false,
         ..row.clone()
     };
     assert_eq!(select_items(&unused), None);
-    assert_eq!(replace(&unused, "Media/Other.wav"), None);
+    assert!(replace(&project.items, &unused, "Media/Other.wav").is_empty());
+}
+
+/// Another recording has notes of its own; one that's only moved is the same.
+#[test]
+fn a_file_replaced_takes_its_tuned_notes_with_it_and_one_relinked_keeps_them() {
+    let project = golden();
+    let (file, item) = first_audio(&project);
+    let mut data = project.items.get(item).expect("the item").data.clone();
+    data.insert("tune:1".into(), item::KindValue::Text("0 1 57.4 0.9 shift=-0.4".into()));
+    let project = after(&project, &[ItemAction::SetItemData { id: item, data }.into()]);
+    let tuned = |project: &ProjectState| project.items.get(item).expect("the item").data.contains_key("tune:1");
+    let rows = rows(&project, &Scan::default());
+    let row = rows.iter().find(|row| row.id == file).expect("its row");
+    assert!(!tuned(&after(&project, &replace(&project.items, row, "Media/Other.wav"))));
+    let relink = AudioItemAction::Relink {
+        from: MediaId(file),
+        to: MediaId("Media/Other.wav".into()),
+    };
+    let moved: Vec<Action> = relink
+        .to_item_actions(&project.items)
+        .expect("it's played")
+        .into_iter()
+        .map(Action::from)
+        .collect();
+    assert!(tuned(&after(&project, &moved)));
 }
 
 #[test]
