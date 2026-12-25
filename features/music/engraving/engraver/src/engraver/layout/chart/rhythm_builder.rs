@@ -562,9 +562,24 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
     let mut result = RhythmBuildResult::default();
     let num_melody_notes = data.segments.len();
     let mut bar_accidentals = super::types::BarAccidentals::default();
+    // The staff's other voices: what they alter stays so for this one.
+    let mut others: Vec<(f64, i32, i8)> = data.voices.iter().flat_map(|voice| altered(voice, data)).collect();
+    others.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut beat = 0.0;
 
     for (seg_idx, segment) in data.segments.iter().enumerate() {
         let tied_in = seg_idx == 0 && segment.tie_from_previous;
+        while let Some((_, line, alteration)) = others.pop_if(|(at, ..)| *at < beat - 1e-6) {
+            bar_accidentals.hear(line, alteration);
+        }
+        // On the same beat only what this voice has otherwise: both show theirs.
+        let own = altered(std::slice::from_ref(segment), data);
+        for &(_, line, alteration) in others.iter().rev().take_while(|(at, ..)| *at < beat + 1e-6) {
+            if own.iter().any(|&(_, mine, its)| mine == line && its != alteration) {
+                bar_accidentals.hear(line, alteration);
+            }
+        }
+        beat += segment.beats;
         let duration = segment.to_duration();
         if segment.is_rest {
             result.entries.push(RhythmEntry::Rest(duration));
@@ -634,6 +649,40 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
     debug_assert_eq!(result.head_type_overrides.len(), num_melody_notes);
 
     result
+}
+
+/// Which notes of a voice print an accidental, as `rhythm` was built.
+pub(super) fn signed(rhythm: &RhythmBuildResult) -> Vec<bool> {
+    let stacked = |idx: usize| rhythm.note_pitch_stacks.get(idx).into_iter().flatten().map(|(_, sign)| *sign);
+    rhythm
+        .note_pitches
+        .iter()
+        .enumerate()
+        .map(|(idx, note)| {
+            note.iter()
+                .map(|(_, sign)| *sign)
+                .chain(stacked(idx))
+                .any(|sign| sign != Accidental::None)
+        })
+        .collect()
+}
+
+/// Each head of `voice`: its beat, its line, and how it is altered.
+fn altered(voice: &[super::MelodyNoteSegment], data: &MeasureMelodyData) -> Vec<(f64, i32, i8)> {
+    let mut beat = 0.0;
+    let mut heads = Vec::new();
+    for (idx, note) in voice.iter().enumerate() {
+        // A note tied over the barline prints no sign of its own to go by.
+        let shown = idx > 0 || !note.tie_from_previous;
+        for (pitch, octave) in note.heads().into_iter().filter(|_| shown) {
+            let (line, _) = super::types::melody_pitch_to_line_for_clef_and_key(pitch, octave, data.clef, data.key_signature);
+            if let Some((_, alteration, _)) = super::types::parse_melody_pitch(pitch) {
+                heads.push((beat, line, alteration));
+            }
+        }
+        beat += note.beats;
+    }
+    heads
 }
 
 /// The melody's tuplets, each group a bracket, and its entries made to add
@@ -708,6 +757,12 @@ fn extract_from_slash(
 
     if has_staccato {
         return extract_staccato_rhythm(chords, config);
+    }
+
+    if spillbacks.is_none_or(<[_]>::is_empty)
+        && let Some(result) = inside_dotted_beats(chords, config.time_signature)
+    {
+        return result;
     }
 
     let mut result = RhythmBuildResult::default();
@@ -974,6 +1029,43 @@ fn extract_from_slash(
         "[rhythm-slash] built slash notation rhythm"
     );
     result
+}
+
+/// A compound bar whose chords change inside its beats (6/8's
+/// `C // Dm7 / G7 ///`): a slash as long as each chord, cut where a beat
+/// ends. None when every chord comes in on a beat, or one is pushed.
+fn inside_dotted_beats(chords: &[crate::ChordInstance], meter: (u8, u8)) -> Option<RhythmBuildResult> {
+    if !is_compound_meter(meter) {
+        return None;
+    }
+    let values = if meter.1 == 8 {
+        [Duration::Eighth, Duration::Quarter, Duration::DottedQuarter]
+    } else {
+        [Duration::Sixteenth, Duration::Eighth, Duration::DottedEighth]
+    };
+    let mut result = RhythmBuildResult::default();
+    let (mut at, mut inside) = (0, false);
+    for (index, chord) in chords.iter().enumerate() {
+        let ChordRhythm::Slashes { count, dotted: false, .. } = chord.rhythm else {
+            return None;
+        };
+        if chord.push_pull.is_some() {
+            return None;
+        }
+        inside |= at % 3 != 0;
+        result.internal_push_positions.push((index, result.entries.len()));
+        let end = at + usize::from(count);
+        while at < end {
+            let length = (3 - at % 3).min(end - at);
+            result.entries.push(RhythmEntry::Note(values[length - 1]));
+            at += length;
+        }
+    }
+    if !inside || at != usize::from(meter.0) {
+        return None;
+    }
+    result.total_ticks = calculate_measure_ticks(meter);
+    Some(result)
 }
 
 /// Extract staccato rhythm for a measure with staccato chords.
