@@ -21,6 +21,11 @@ const ME: session::Author = session::Author {
 /// doesn't read as one (edited without undo, said in the log).
 #[must_use]
 pub fn live(entry: &Entry) -> Option<Live> {
+    held(entry).map(|(live, _)| live)
+}
+
+/// [`live`], and the document itself: what another copy is joined to.
+pub(crate) fn held(entry: &Entry) -> Option<(Live, Arc<Traced<ProjectDocument>>)> {
     let document = Arc::new(Traced(ProjectDocument::new(ME.peer())));
     let changes = Arc::new(AtomicU64::new(0));
     let counted = changes.clone();
@@ -59,8 +64,8 @@ pub fn live(entry: &Entry) -> Option<Live> {
         device: session::DeviceKind::Desktop,
     };
     let host = session_host::Host::new(document.clone(), ME.peer(), Some(me), now_ms());
-    Some(Live {
-        project: document,
+    let live = Live {
+        project: document.clone(),
         host: Arc::new(host),
         me: ME,
         changes,
@@ -68,7 +73,8 @@ pub fn live(entry: &Entry) -> Option<Live> {
         keeper: keyflow_pages::live::Keeper::default(),
         open_already: false,
         keep: Arc::new(()),
-    })
+    };
+    Some((live, document))
 }
 
 /// What `entry`'s file says, as the actions that make it.

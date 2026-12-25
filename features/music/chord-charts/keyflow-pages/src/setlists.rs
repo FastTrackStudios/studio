@@ -292,6 +292,9 @@ fn Pages(sets: Setlists) -> Element {
                     event.stop_propagation();
                 }
             },
+            // What was pressed may be gone with its page or sheet, the keyboard with it: the
+            // window has it after any press but one in a field, which keeps its own.
+            onclick: move |_| keyflow.page_takes_keys(),
             LauncherPage {
                 home: sets.home,
                 at: sets.at,

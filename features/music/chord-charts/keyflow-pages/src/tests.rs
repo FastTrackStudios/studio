@@ -2246,20 +2246,30 @@ mod import {
         window.settle(10.0);
         let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
         let mut at = 20.0;
-        let mut until = |window: &mut Headless, done: &dyn Fn(&mut Headless) -> bool| {
+        let mut until = |what: &str, window: &mut Headless, done: &dyn Fn(&mut Headless) -> bool| {
             while !done(window) {
-                std::thread::yield_now();
+                // Drawn on a thread of its own, which a busy computer takes its time over.
+                std::thread::sleep(std::time::Duration::from_millis(1));
                 at += 10.0;
                 window.settle(at);
-                assert!(at < 60_000.0, "it comes");
+                assert!(at < 60_000.0, "{what}");
             }
         };
+        // Once it's measured, a phone goes Home: over a chart opened before that.
+        until("the window is measured", &mut window, &|window| {
+            window.in_runtime(|| keyflow.phone())
+        });
+        for at in [30.0, 40.0, 50.0] {
+            window.settle(at);
+        }
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
-        until(&mut window, &|window| {
+        until("New chart is on the phone", &mut window, &|window| {
             window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
         });
         window.in_runtime(|| keyflow.run(crate::actions::Action::TypeChord));
-        until(&mut window, &|window| drawn(window, "[data-touch-typing] input"));
+        until("the field a chord is typed in", &mut window, &|window| {
+            drawn(window, "[data-touch-typing] input")
+        });
         let press = |window: &mut Headless, key: &str| {
             window.in_runtime(|| {
                 keyflow.keys().type_key(key, notation_view::keys::Held::default());
@@ -2270,12 +2280,14 @@ mod import {
         }
         assert!(!drawn(&window, "[data-phone-said]"), "nothing to say yet");
         press(&mut window, "Enter");
-        until(&mut window, &|window| drawn(window, "[data-phone-said]"));
+        until("why it isn't one is said", &mut window, &|window| {
+            drawn(window, "[data-phone-said]")
+        });
         let said = window.in_runtime(|| keyflow.page.peek().said.clone());
         assert!(said.as_deref().is_some_and(|said| said.contains("isn't a chord")), "{said:?}");
         assert!(drawn(&window, "[data-touch-typing] input"), "and it is still there to mend");
         press(&mut window, "Backspace");
-        until(&mut window, &|window| !drawn(window, "[data-phone-said]"));
+        until("and is taken back", &mut window, &|window| !drawn(window, "[data-phone-said]"));
     }
 
     #[test]
@@ -2765,7 +2777,7 @@ fn a_snippets_file_is_its_name_in_words_numbered_when_taken() {
 }
 
 mod live {
-    use crate::live::rebase;
+    use crate::live::{carried, rebase};
 
     #[test]
     fn my_typing_is_made_again_after_their_edit_earlier_in_the_text() {
@@ -2807,6 +2819,31 @@ mod live {
     #[test]
     fn characters_beyond_ascii_split_on_their_boundaries() {
         assert_eq!(rebase("F♯ G", "F♯ G A", "F♯m G"), "F♯m G A");
+    }
+
+    #[test]
+    fn a_chart_transposed_by_someone_else_keeps_my_line_and_every_other_of_theirs() {
+        let base = "#G\nVS 4\nG\nC\nD\nEm\n";
+        let theirs = "#A\nVS 4\nA\nD\nE\nF#m\n";
+        let mine = "#G\nVS 4\nG\nC G\nD\nEm\nC\n";
+        assert_eq!(rebase(base, mine, theirs), "#A\nVS 4\nA\nD G\nE\nF#m\nC\n");
+    }
+
+    #[test]
+    fn a_line_each_at_one_place_are_both_there_and_one_taken_out_stays_out() {
+        assert_eq!(rebase("A\nB\n", "A\nmine\nB\n", "A\ntheirs\nB\n"), "A\ntheirs\nmine\nB\n");
+        assert_eq!(rebase("A\nB\nC\nD\n", "A\nC\nD\n", "A\nB\nC\n"), "A\nC\n");
+        assert_eq!(rebase("A\nB\n", "", "A\nB\nC\n"), "C\n");
+    }
+
+    #[test]
+    fn the_caret_stays_by_its_letter_whatever_changed_around_it() {
+        let (had, now) = ("G\nC\nD\n", "Gsus\nC\nDm7\n");
+        assert_eq!(carried(3, had, now), 6, "after the C, one line longer before it");
+        assert_eq!(carried(0, had, now), 0);
+        assert_eq!(carried(had.len(), had, now), now.len());
+        assert_eq!(carried(3, had, ""), 0);
+        assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
     }
 }
 
