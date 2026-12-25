@@ -307,3 +307,109 @@ fn a_group_tells_its_followers_once_when_it_closes() {
     session.end_group();
     assert_eq!(count(), 2);
 }
+
+/// Edits not saved, the text changed by something else meanwhile (lighting
+/// copied into it, a sync): both are there when it's opened again.
+#[test]
+fn a_text_changed_elsewhere_takes_nothing_edited_here_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let file = session.save().unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    session.execute_all(&[volume(1, 0.25)]).unwrap();
+    drop(session);
+    fs::write(&file, text.replace("{id 2, name Bass}", "{id 2, name Bass, gain -6dB}")).unwrap();
+    let reopened = SessionHistory::new(1);
+    assert_eq!(reopened.open(&folder).unwrap(), Opened::HistoryAndText { actions: 1 });
+    let mixer = reopened.state().mixer;
+    assert_eq!(mixer.strip(TrackId(1)).gain, 0.25, "the edit not saved");
+    assert_eq!(mixer.strip(TrackId(2)).gain, 10f64.powf(-6.0 / 20.0), "the text's change");
+}
+
+#[test]
+fn saving_never_writes_over_what_something_else_changed_in_the_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let file = session.save().unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    session.execute_all(&[volume(1, 0.25)]).unwrap();
+    fs::write(&file, text.replace("{id 2, name Bass}", "{id 2, name Bass, gain -6dB}")).unwrap();
+    session.save().unwrap();
+    let saved = session_text::from_text(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved, session.state());
+    assert_eq!(saved.mixer.strip(TrackId(1)).gain, 0.25);
+    assert_eq!(saved.mixer.strip(TrackId(2)).gain, 10f64.powf(-6.0 / 20.0));
+    // Something that isn't a song's text is kept beside it.
+    fs::write(&file, "half a so").unwrap();
+    session.save().unwrap();
+    assert_eq!(
+        session_text::from_text(&fs::read_to_string(&file).unwrap()).unwrap(),
+        session.state()
+    );
+    let aside = files_in(&folder).into_iter().any(|(_, bytes)| bytes == b"half a so");
+    assert!(aside, "what was there is still there");
+}
+
+/// The same new track's number given to two tracks: the text's is there, and
+/// the song as it was edited here is a version to go back to.
+#[test]
+fn changes_that_cant_both_stand_leave_a_version_of_the_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let file = session.save().unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let add = |name: &str| -> ProjectAction {
+        track::TrackAction::AddTrack {
+            track: Track::new(TrackId(9), name),
+        }
+        .into()
+    };
+    session.execute_all(&[add("Mine")]).unwrap();
+    drop(session);
+    let theirs = session_text::from_text(&text).unwrap().apply_all(&[add("Theirs")]).unwrap();
+    fs::write(&file, session_text::to_text(&theirs)).unwrap();
+    let reopened = SessionHistory::new(1);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), theirs);
+    drop(reopened);
+    let store = crate::store::Store::open(&folder.join(HISTORY)).unwrap();
+    let kept = store.checkpoints().unwrap();
+    assert!(kept.iter().any(|version| version.text.contains("Mine")), "{kept:?}");
+}
+
+/// A computer that lost its power leaves a file just written empty.
+#[test]
+fn an_empty_text_beside_a_history_is_no_song_without_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let file = session.save().unwrap();
+    drop(session);
+    fs::write(&file, "").unwrap();
+    let reopened = SessionHistory::new(1);
+    assert_eq!(reopened.open(&folder).unwrap(), Opened::History);
+    assert_eq!(reopened.state(), song());
+    reopened.save().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), session_text::to_text(&song()));
+}
+
+/// Pruning stopped between its steps (a full disk): the text is the song.
+#[test]
+fn a_history_left_with_nothing_in_it_is_made_again_from_the_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    session.save().unwrap();
+    let saved = session.last_save().unwrap().unwrap();
+    drop(session);
+    fs::remove_file(folder.join(HISTORY)).unwrap();
+    let store = crate::store::Store::open(&folder.join(HISTORY)).unwrap();
+    store.save_point(0, &saved.hash, &saved.file, &[]).unwrap();
+    drop(store);
+    let reopened = SessionHistory::new(1);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state(), song());
+}
