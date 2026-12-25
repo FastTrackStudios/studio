@@ -36,13 +36,13 @@ extern crate alloc;
 
 use alloc::{
     collections::{BTreeMap, BTreeSet},
-    string::String,
+    string::{String, ToString},
     vec::Vec,
 };
 
 use effect_chains::{BlockId, Owner as Chain, ParamValue};
 use effect_chains::{EffectChains, EffectsAction};
-use mixer::{Mixer, MixerAction, StripId};
+use mixer::{DualPan, Mixer, MixerAction, PanMode, StripId};
 use routing::{Destination, Routing, RoutingAction, Send, SendId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -105,6 +105,31 @@ pub struct StripMix {
     pub muted: bool,
     pub soloed: bool,
     pub inverted: bool,
+    /// Its input trim, dB, part of its volume; none in a snapshot from
+    /// before one was kept, which leaves the trim as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim: Option<f64>,
+    /// How it pans, part of its pan; none as `trim` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panning: Option<Panning>,
+}
+
+/// How a strip pans besides where to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Panning {
+    /// Its own mode, or the project's.
+    #[serde(default)]
+    pub mode: Option<PanMode>,
+    /// Its own law, or the project's.
+    #[serde(default)]
+    pub law: Option<f64>,
+    #[serde(default)]
+    pub dual: DualPan,
+}
+
+/// Whether what two snapshots kept differs; what one of them didn't keep doesn't.
+fn both_differ<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
+    a.zip(b).is_some_and(|(a, b)| a != b)
 }
 
 impl StripMix {
@@ -116,6 +141,12 @@ impl StripMix {
             muted: strip.muted,
             soloed: strip.soloed,
             inverted: strip.inverted,
+            trim: Some(strip.trim),
+            panning: Some(Panning {
+                mode: strip.pan_mode,
+                law: strip.pan_law,
+                dual: strip.dual,
+            }),
         }
     }
 }
@@ -136,6 +167,18 @@ pub struct FxMix {
     #[schemars(with = "BTreeMap<String, f64>")]
     pub params: BTreeMap<String, f64>,
     pub state: Option<String>,
+    /// Which effect it was (`fts:comp`): a block numbered the same that's
+    /// another now isn't it. None in a snapshot from before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processor: Option<String>,
+    /// Which of its algorithms ran, with its parameters (none: the
+    /// default); meant only where `processor` is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algorithm: Option<String>,
+    /// How much of it was heard, 0 to 1, with its parameters; none as
+    /// `processor` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wet: Option<f64>,
 }
 
 /// A snapshot's values as saved: by key, or as slots kept them.
@@ -148,10 +191,7 @@ fn saved_params<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTr
     }
     Ok(match Saved::deserialize(deserializer)? {
         Saved::Keys(keys) => keys,
-        Saved::Slots(values) => values
-            .into_iter()
-            .map(|p| (alloc::string::ToString::to_string(&p.index), p.value))
-            .collect(),
+        Saved::Slots(values) => values.into_iter().map(|p| (p.index.to_string(), p.value)).collect(),
     })
 }
 
@@ -178,6 +218,15 @@ pub struct Snapshot {
     /// and the master's when it has no scope), with any `Fx…` category.
     #[serde(default)]
     pub fx: BTreeMap<BlockId, FxMix>,
+    /// The tracks it covers that play into no folder and no master, with
+    /// `Sends`: one played out of an output of its own instead. None in a
+    /// snapshot from before it was kept, which leaves them as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parents_off: Option<BTreeSet<TrackId>>,
+    /// The chains it covers bypassed whole, with `FxEnabled`; none as
+    /// `parents_off` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chains_off: Option<BTreeSet<Chain>>,
     /// The snapshot it was taken from, if any.
     #[serde(default)]
     pub parent: Option<SnapshotId>,
@@ -254,6 +303,9 @@ pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BT
                                 enabled: !block.bypass,
                                 params: block.params.clone(),
                                 state: block.state.clone(),
+                                processor: Some(block.kind.processor().to_string()),
+                                algorithm: block.algorithm.clone(),
+                                wet: Some(block.wet),
                             },
                         ))
                     })
@@ -261,8 +313,20 @@ pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BT
             })
             .collect()
     };
+    let parents_off = only
+        .contains(&Category::Sends)
+        .then(|| covered.iter().copied().filter(|track| !mix.routing.parent_send(*track)).collect());
+    let chains_off = only.contains(&Category::FxEnabled).then(|| {
+        let chains = mix.effects.chains().iter();
+        chains
+            .filter(|owned| owned.chain.bypass && covers(scope.as_ref(), mix.tracks, owned.owner))
+            .map(|owned| owned.owner)
+            .collect()
+    });
     Snapshot {
         name,
+        parents_off,
+        chains_off,
         master: scope.is_none().then(|| StripMix::of(&mix.mixer.master)),
         strips: covered
             .iter()
@@ -310,7 +374,8 @@ pub struct Recall {
 /// The actions that put `snapshot` back onto `mix`: only its scope, only
 /// its categories narrowed by `only` (none: all of them), one action per
 /// thing that differs. Running them makes a [`capture`] of the same scope
-/// and categories equal the snapshot, except for what's [`Missing`].
+/// and categories equal the snapshot, except for what's [`Missing`], and for
+/// an effect added since, which it wasn't heard with: bypassed.
 pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) -> Recall {
     let only: BTreeSet<Category> = match only.filter(|only| !only.is_empty()) {
         Some(only) => snapshot.only.intersection(only).copied().collect(),
@@ -338,8 +403,17 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
                 out.missing.push(Missing::Effect(*id));
                 continue;
             };
+            if want
+                .processor
+                .as_ref()
+                .is_some_and(|was| *was != block.kind.processor().to_string())
+            {
+                // Another effect in its place: its settings aren't for it.
+                out.missing.push(Missing::Effect(*id));
+                continue;
+            }
             let on = |action: ChainAction| Change::Effects(EffectsAction { owner, action });
-            let (layer, name) = (alloc::string::String::from(layer), block.id.clone());
+            let (layer, name) = (String::from(layer), block.id.clone());
             let params = only.contains(&Category::FxParams);
             let new_state = only.contains(&Category::FxState) && block.state != want.state;
             if new_state {
@@ -350,14 +424,32 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
                     state: want.state.clone(),
                 }));
             }
+            let algorithm = match want.processor {
+                Some(_) => &want.algorithm,
+                None => &block.algorithm,
+            };
             if params {
+                if block.algorithm != *algorithm {
+                    out.changes.push(on(ChainAction::SetBlockAlgorithm {
+                        layer: layer.clone(),
+                        block: name.clone(),
+                        algorithm: algorithm.clone(),
+                    }));
+                }
+                if let Some(wet) = want.wet.filter(|wet| *wet != block.wet) {
+                    out.changes.push(on(ChainAction::SetBlockWet {
+                        layer: layer.clone(),
+                        block: name.clone(),
+                        wet,
+                    }));
+                }
                 // A delay kept before it opened synced: what it left out is
                 // its old times, not today's.
                 let mut kept = Block {
                     params: want.params.clone(),
                     ..Block::new(name.clone(), block.kind.clone())
                 };
-                kept.algorithm.clone_from(&block.algorithm);
+                kept.algorithm.clone_from(algorithm);
                 kept.state_delay_times(Since::Before);
                 let want = &kept.params;
                 if !new_state {
@@ -389,7 +481,46 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
             }
         }
     }
+    if only.contains(&Category::FxEnabled) {
+        on_and_off(snapshot, mix, &mut out);
+    }
     out
+}
+
+/// What a snapshot kept no settings for: each effect added since bypassed,
+/// and each chain bypassed whole or not, as it was then.
+fn on_and_off(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
+    let covered = |chain: Chain| match chain {
+        // One made since is nothing of the snapshot's.
+        Chain::Track(track) | Chain::Input(track) => snapshot.strips.contains_key(&track),
+        _ => covers(snapshot.scope.as_ref(), mix.tracks, chain),
+    };
+    for owned in mix.effects.chains().iter().filter(|owned| covered(owned.owner)) {
+        let on = |action: ChainAction| {
+            Change::Effects(EffectsAction {
+                owner: owned.owner,
+                action,
+            })
+        };
+        for layer in &owned.chain.lanes {
+            for block in layer.blocks.iter().filter(|block| !block.bypass) {
+                let added = block.id.parse().is_ok_and(|id| !snapshot.fx.contains_key(&BlockId(id)));
+                if added {
+                    out.changes.push(on(ChainAction::BypassBlock {
+                        layer: layer.name.clone(),
+                        block: block.id.clone(),
+                        bypass: true,
+                    }));
+                }
+            }
+        }
+        if let Some(off) = &snapshot.chains_off {
+            let bypass = off.contains(&owned.owner);
+            if owned.chain.bypass != bypass {
+                out.changes.push(on(ChainAction::BypassChain { bypass }));
+            }
+        }
+    }
 }
 
 fn strip_changes(id: StripId, is: &StripMix, want: &StripMix, only: &BTreeSet<Category>) -> Vec<Change> {
@@ -398,8 +529,26 @@ fn strip_changes(id: StripId, is: &StripMix, want: &StripMix, only: &BTreeSet<Ca
     if has(Category::Volume) && is.gain != want.gain {
         out.push(MixerAction::SetVolume { id, gain: want.gain });
     }
+    if let StripId::Track(track) = id
+        && has(Category::Volume)
+        && let Some(db) = want.trim.filter(|_| both_differ(is.trim.as_ref(), want.trim.as_ref()))
+    {
+        out.push(MixerAction::SetTrim { id: track, db });
+    }
     if has(Category::Pan) && is.pan != want.pan {
         out.push(MixerAction::SetPan { id, pan: want.pan });
+    }
+    if let Some((is, want)) = is.panning.zip(want.panning).filter(|_| has(Category::Pan)) {
+        if is.mode != want.mode {
+            out.push(MixerAction::SetPanMode { id, mode: want.mode });
+        }
+        if is.law != want.law {
+            out.push(MixerAction::SetPanLaw { id, law: want.law });
+        }
+        if is.dual != want.dual {
+            let DualPan { left, right } = want.dual;
+            out.push(MixerAction::SetDualPan { id, left, right });
+        }
     }
     if has(Category::Width) && is.width != want.width {
         out.push(MixerAction::SetWidth { id, width: want.width });
@@ -431,15 +580,38 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
     let covered =
         |track: &TrackId| snapshot.strips.contains_key(track) || snapshot.scope.as_ref().is_some_and(|scope| scope.contains(track));
     let wanted: BTreeMap<SendId, &Send> = snapshot.sends.iter().map(|send| (send.id, send)).collect();
-    for send in mix
-        .routing
-        .sends()
-        .iter()
-        .filter(|send| covered(&send.from) && !wanted.contains_key(&send.id))
-    {
+    // One whose number another track's send has by now: put back before under
+    // a new number, it's there already.
+    let mut renumbered: BTreeMap<SendId, SendId> = BTreeMap::new();
+    for want in &snapshot.sends {
+        if mix.routing.send(want.id).is_none_or(|is| covered(&is.from)) {
+            continue;
+        }
+        let alike = |is: &&Send| (is.from, is.to) == (want.from, want.to) && !wanted.contains_key(&is.id);
+        let free = |is: &&Send| renumbered.values().all(|taken| *taken != is.id);
+        if let Some(is) = mix.routing.sends().iter().find(|is| alike(is) && free(is)) {
+            renumbered.insert(want.id, is.id);
+        }
+    }
+    let kept = |id: SendId| wanted.contains_key(&id) || renumbered.values().any(|now| *now == id);
+    for send in mix.routing.sends().iter().filter(|send| covered(&send.from) && !kept(send.id)) {
         out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: send.id }));
     }
     let mut adds = Vec::new();
+    // Out of its folder and the master; into them again last, once every
+    // send that has gone is off, so none closes a loop.
+    let into = snapshot.parents_off.iter().flat_map(|off| {
+        let there = snapshot.strips.keys().filter(|track| mix.tracks.get(**track).is_some());
+        there.map(move |track| (*track, !off.contains(track)))
+    });
+    let (on, off): (Vec<_>, Vec<_>) = into
+        .filter(|(track, on)| mix.routing.parent_send(*track) != *on)
+        .partition(|(_, on)| *on);
+    let parent = |(track, on): (TrackId, bool)| Change::Routing(RoutingAction::SetParentSend { track, on });
+    out.changes.extend(off.into_iter().map(parent));
+    // Past every number there is, or was.
+    let taken = mix.routing.sends().iter().chain(&snapshot.sends).map(|send| send.id.0);
+    let mut free = taken.max().unwrap_or(0) + 1;
     for want in &snapshot.sends {
         let to_track = match want.to {
             Destination::Track { track, .. } => Some(track),
@@ -453,17 +625,24 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
             out.missing.push(Missing::Send(want.id));
             continue;
         }
-        let Some(is) = mix.routing.send(want.id) else {
+        let id = renumbered.get(&want.id).copied().unwrap_or(want.id);
+        let Some(is) = mix.routing.send(id) else {
             adds.push(Change::Routing(RoutingAction::AddSend { send: want.clone() }));
             continue;
         };
         if is.from != want.from || is.to != want.to {
-            // Another send now: take it off and add the kept one.
-            out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: want.id }));
-            adds.push(Change::Routing(RoutingAction::AddSend { send: want.clone() }));
+            // Another send now: take it off and add the kept one. A track
+            // this doesn't cover keeps its own, the kept one numbered anew.
+            let mut send = want.clone();
+            if covered(&is.from) {
+                out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: want.id }));
+            } else {
+                send.id = SendId(free);
+                free += 1;
+            }
+            adds.push(Change::Routing(RoutingAction::AddSend { send }));
             continue;
         }
-        let id = want.id;
         let mut set = |differs: bool, action: RoutingAction| {
             if differs {
                 out.changes.push(Change::Routing(action));
@@ -481,6 +660,9 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
             },
         );
         set(is.tap != want.tap, RoutingAction::SetSendTap { id, tap: want.tap });
+        if let Some(output) = routing::said_output(is.output, want.output) {
+            set(true, RoutingAction::SetSendOutput { id, output });
+        }
         set(
             is.audio != want.audio,
             RoutingAction::SetSendChannels {
@@ -492,6 +674,30 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
         set(is.midi != want.midi, RoutingAction::SetSendMidi { id, midi: want.midi });
     }
     out.changes.extend(adds);
+    // One moved since into a folder it's sent to would feed itself: left out.
+    for on in on {
+        let set = parent(on);
+        let (_, routing, _) = after(mix, &out.changes);
+        if let Change::Routing(action) = &set
+            && routing.apply(mix.tracks, action).is_ok()
+        {
+            out.changes.push(set);
+        }
+    }
+}
+
+/// The mix once `changes` ran on it: its strips, sends and effects. One it
+/// refuses changes nothing here, and is refused where it's run.
+fn after(mix: Mix, changes: &[Change]) -> (Mixer, Routing, EffectChains) {
+    let (mut mixer, mut routing, mut effects) = (mix.mixer.clone(), mix.routing.clone(), mix.effects.clone());
+    for change in changes {
+        match change {
+            Change::Mixer(action) => mixer = mixer.apply(mix.tracks, action).unwrap_or(mixer),
+            Change::Routing(action) => routing = routing.apply(mix.tracks, action).unwrap_or(routing),
+            Change::Effects(action) => effects = effects.apply(action, |_| true).unwrap_or(effects),
+        }
+    }
+    (mixer, routing, effects)
 }
 
 /// One thing that differs between two mixes.
@@ -538,8 +744,16 @@ pub fn differences(a: &Snapshot, b: &Snapshot, only: Option<&BTreeSet<Category>>
         let subject = Subject::Strip(*id);
         match (sa.get(id), sb.get(id)) {
             (Some(x), Some(y)) => {
-                note(Category::Volume, subject, x.gain != y.gain);
-                note(Category::Pan, subject, x.pan != y.pan);
+                note(
+                    Category::Volume,
+                    subject,
+                    x.gain != y.gain || both_differ(x.trim.as_ref(), y.trim.as_ref()),
+                );
+                note(
+                    Category::Pan,
+                    subject,
+                    x.pan != y.pan || both_differ(x.panning.as_ref(), y.panning.as_ref()),
+                );
                 note(Category::Width, subject, x.width != y.width);
                 note(Category::Mute, subject, x.muted != y.muted);
                 note(Category::Solo, subject, x.soloed != y.soloed);
@@ -564,17 +778,39 @@ pub fn differences(a: &Snapshot, b: &Snapshot, only: Option<&BTreeSet<Category>>
     for id in da.keys().chain(db.keys()).collect::<BTreeSet<_>>() {
         note(Category::Sends, Subject::Send(*id), da.get(id) != db.get(id));
     }
+    if let Some((x, y)) = a.parents_off.as_ref().zip(b.parents_off.as_ref()) {
+        for track in x.symmetric_difference(y) {
+            note(Category::Sends, Subject::Strip((*track).into()), true);
+        }
+    }
+    if let Some((x, y)) = a.chains_off.as_ref().zip(b.chains_off.as_ref()) {
+        for chain in x.symmetric_difference(y) {
+            let strip = match chain {
+                Chain::Track(track) | Chain::Input(track) => StripId::Track(*track),
+                _ => StripId::MASTER,
+            };
+            note(Category::FxEnabled, Subject::Strip(strip), true);
+        }
+    }
     for id in a.fx.keys().chain(b.fx.keys()).collect::<BTreeSet<_>>() {
         let subject = Subject::Effect(*id);
         match (a.fx.get(id), b.fx.get(id)) {
             (Some(x), Some(y)) => {
                 note(Category::FxEnabled, subject, x.enabled != y.enabled);
-                note(Category::FxParams, subject, x.params != y.params);
+                let known = x.processor.is_some() && y.processor.is_some();
+                let another = known && (x.processor != y.processor || x.algorithm != y.algorithm);
+                note(
+                    Category::FxParams,
+                    subject,
+                    x.params != y.params || another || both_differ(x.wet.as_ref(), y.wet.as_ref()),
+                );
                 note(Category::FxState, subject, x.state != y.state);
             }
-            _ => {
+            // In one of them alone, and off there: both sound the same.
+            (x, y) => {
+                let heard = x.or(y).is_some_and(|one| one.enabled);
                 for category in Category::fx() {
-                    note(category, subject, true);
+                    note(category, subject, heard);
                 }
             }
         }
@@ -640,6 +876,13 @@ impl MixSnapshots {
         }
         out.head = head.filter(|head| out.snapshots.contains_key(head));
         out
+    }
+
+    /// These, comparing as `comparing` says, if that snapshot is there.
+    #[must_use]
+    pub fn comparing(mut self, comparing: Option<(SnapshotId, Snapshot)>) -> MixSnapshots {
+        self.comparing = comparing.filter(|(id, _)| self.snapshots.contains_key(id));
+        self
     }
 
     /// The snapshots after `action` on the mix as it stands, and the
@@ -750,10 +993,22 @@ impl MixSnapshots {
                         recalled = recall(before, None, mix);
                         next.comparing = None;
                     }
-                    // Another while comparing: hear it, keep the same before.
+                    // Another while comparing: it's heard over the mix as it was,
+                    // not over the one heard till now, and it may cover more.
                     Some((_, before)) => {
-                        recalled = recall(snapshot, None, mix);
-                        next.comparing = Some((*id, before.clone()));
+                        recalled = recall(before, None, mix);
+                        let (mixer, routing, effects) = after(mix, &recalled.changes);
+                        let was = Mix {
+                            tracks: mix.tracks,
+                            mixer: &mixer,
+                            routing: &routing,
+                            effects: &effects,
+                        };
+                        let before = capture(String::new(), snapshot.scope.as_ref(), Some(&snapshot.only), was);
+                        let heard = recall(snapshot, None, was);
+                        recalled.changes.extend(heard.changes);
+                        recalled.missing = heard.missing;
+                        next.comparing = Some((*id, before));
                     }
                     None => {
                         let before = capture(String::new(), snapshot.scope.as_ref(), Some(&snapshot.only), mix);

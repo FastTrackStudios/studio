@@ -496,6 +496,7 @@ pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static s
         }
         A::ToggleChordMark { .. } if in_input => Some("Leave note input (Esc) and select the chord's beat first"),
         A::ToggleChordMark { .. } => Some("This mark is a chord's: select the beat of a chord first"),
+        A::AddInterval { .. } if !in_input => Some("An interval goes on the note just entered: press N first"),
         A::EnterSpace => Some("A silent space is entered in note input: press N first"),
         A::ToggleTie
         | A::ToggleSlur

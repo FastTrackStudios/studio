@@ -2,12 +2,12 @@
 //! `effects.*` action on one owner's chain, or a `presets.*` one. Pure:
 //! what a gesture means, worked out from the chains as they are.
 
-use effect_chains::{EffectChains, EffectsAction, Owner};
+use effect_chains::{EffectsAction, Owner};
 use parameters::{Normalized, ParameterId};
 use plugin_host::PluginId;
 use signal::{Block, BlockKind, ChainAction, Layer, MacroMode, MacroTarget, PresetAction, PresetId};
 
-use crate::{Processor, SignalEdit, next_block_id};
+use crate::{Processor, SignalEdit};
 
 fn effects(owner: Owner, action: ChainAction) -> SignalEdit {
     SignalEdit::Effects(EffectsAction { owner, action })
@@ -25,10 +25,10 @@ pub fn preset_owner(owner: Owner) -> signal::Owner {
 }
 
 /// A new block of `processor` in `layer` at place `at` (the end when
-/// none), its id the next free one in the project.
-pub fn add_block(chains: &EffectChains, owner: Owner, layer: &str, processor: &Processor, at: Option<u32>) -> Option<SignalEdit> {
-    let id = PluginId::parse(&processor.id).ok()?;
-    let block = Block::new(next_block_id(chains), BlockKind::from_processor(&id, processor.name.clone()));
+/// none), its id `id`: the next free one in the project.
+pub fn add_block(id: String, owner: Owner, layer: &str, processor: &Processor, at: Option<u32>) -> Option<SignalEdit> {
+    let plugin = PluginId::parse(&processor.id).ok()?;
+    let block = Block::new(id, BlockKind::from_processor(&plugin, processor.name.clone()));
     Some(effects(
         owner,
         ChainAction::AddBlock {
@@ -299,7 +299,7 @@ pub fn load_preset(owner: Owner, level: PresetLevel, id: &str) -> SignalEdit {
 
 /// Block `now` made to sound as `then`, an earlier or another setting of
 /// the same effect (the other side of an A/B), as one step: its state, its
-/// values, its face, how much of it is heard. `None` when it already does.
+/// values, its face, its file and its algorithm, how much of it is heard. `None` when it already does.
 pub fn restore(owner: Owner, layer: &str, now: &Block, then: &Block) -> Option<SignalEdit> {
     let action = |action: ChainAction| EffectsAction { owner, action };
     let (layer, block) = (|| layer.to_owned(), || now.id.clone());
@@ -343,6 +343,20 @@ pub fn restore(owner: Owner, layer: &str, now: &Block, then: &Block) -> Option<S
             layer: layer(),
             block: block(),
             face: then.face.clone(),
+        }));
+    }
+    if now.algorithm != then.algorithm {
+        actions.push(action(ChainAction::SetBlockAlgorithm {
+            layer: layer(),
+            block: block(),
+            algorithm: then.algorithm.clone(),
+        }));
+    }
+    if now.asset != then.asset {
+        actions.push(action(ChainAction::SetBlockAsset {
+            layer: layer(),
+            block: block(),
+            asset: then.asset.clone(),
         }));
     }
     if now.wet != then.wet {

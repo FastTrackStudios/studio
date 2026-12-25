@@ -36,6 +36,8 @@ impl fmt::Display for What {
                 "effect container \"{name}\" routes {channels} channels: its effects play in the chain, in order, on the first two (channels 3 and up reach only sidechains)"
             ),
             What::NoHostFormat { name, effect } => write!(f, "\"{name}\" ({effect}): no host loads its format; left out"),
+            What::DeltaSolo { name } => write!(f, "\"{name}\" plays only what it changes: here all of its sound is heard"),
+            What::KnobAutomation { name, knob } => write!(f, "\"{name}\"'s {knob} knob has an envelope: it stays where it's set"),
             What::ParallelFx { name } => write!(f, "\"{name}\" runs in parallel with the effect before it: kept in series"),
             What::FadeCurve { shape, curve } => write!(
                 f,
@@ -56,7 +58,30 @@ impl fmt::Display for What {
             What::GainClamped { gain } => write!(f, "gain {gain}: held at {}", audio_item::MAX_GAIN),
             What::TakePolarity => write!(f, "a take's flipped polarity: left out (flip its track's instead)"),
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
+            What::TakeEffects { names } => write!(f, "effects on a take ({}): it plays without them", names.join(", ")),
             What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
+            What::TakeMarkers { count, kept: true } => write!(
+                f,
+                "take markers ({count}): kept where they are, not how far they reach, and not drawn yet"
+            ),
+            What::TakeMarkers { count, kept: false } => write!(
+                f,
+                "take markers or ratings ({count}): left out, as the item is on no lane, or this take is the one playing of several"
+            ),
+            What::ContainerWet { name, wet } => {
+                write!(
+                    f,
+                    "container \"{name}\" is {:.0}% wet, or solos its delta: its effects play in full",
+                    wet * 100.0
+                )
+            }
+            What::Unread { part } => write!(f, "couldn't be read, left out: {part}"),
+            What::PlayOffset { by, samples } => write!(
+                f,
+                "its media plays {by} {} later in REAPER: played on time here",
+                if *samples { "samples" } else { "s" }
+            ),
+            What::ProjectRate { rate } => write!(f, "REAPER plays it at rate {rate}: played at 1 here"),
             What::PooledMidi => write!(
                 f,
                 "pooled MIDI: each item keeps its own copy, so editing one no longer edits the others"
@@ -95,6 +120,15 @@ impl fmt::Display for What {
                 "slot {slot}, \"{name}\", plays as Studio's own, near REAPER's: {}",
                 near.as_deref().unwrap_or("alike")
             ),
+            What::StockAutomation { slot, name, held, left } => {
+                write!(f, "slot {slot}, \"{name}\", plays as Studio's own, which doesn't follow its ")?;
+                let parts = [(held, "held where it starts"), (left, "left out")];
+                let mut parts = parts.iter().filter(|(names, _)| !names.is_empty());
+                if let Some((names, what)) = parts.next() {
+                    write!(f, "{}: {what}", names.join(", "))?;
+                }
+                parts.try_for_each(|(names, what)| write!(f, "; its {}: {what}", names.join(", ")))
+            }
             What::ProQ4 { slot, kept: None } => write!(f, "slot {slot} uses Studio EQ in place of Pro-Q 4"),
             What::ProQ4 { slot, kept: Some(reason) } => write!(f, "slot {slot} keeps Pro-Q 4 because {reason}"),
         }

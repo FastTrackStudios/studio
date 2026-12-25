@@ -438,21 +438,26 @@ impl ChartLayoutEngine {
         beats_per_measure: f64,
     ) -> std::collections::HashMap<usize, super::types::MeasureMelodyData> {
         let key_signature = super::key_signature_fifths(chart);
-        // Notes written as scale degrees, by their names in their bar's key.
+        // Notes written as scale degrees, by their names in the key where each is.
         let is_degree = |bar: &crate::chart::types::Measure| {
             let mut notes = bar.melodies.iter().flat_map(|melody| &melody.notes);
             notes.any(|note| note.scale_degree.is_some())
         };
         let mut named = std::borrow::Cow::Borrowed(section.measures());
         for at in 0..named.len() {
-            let changes = chart.key_changes.iter().rev();
-            let changed = changes
-                .map(|change| ((change.section_index, change.position.total_duration.measure), &change.to_key))
-                .find(|((in_section, bar), _)| (*in_section, usize::try_from(*bar).unwrap_or(0)) <= (section_idx, at));
-            let key = changed.map(|(_, key)| key).or(chart.initial_key.as_ref());
-            if let Some(key) = key.filter(|_| is_degree(&named[at])) {
-                for note in named.to_mut()[at].melodies.iter_mut().flat_map(|melody| &mut melody.notes) {
-                    *note = note.sounded_in(key);
+            if !is_degree(&named[at]) {
+                continue;
+            }
+            let per_quarter = f64::from(named[at].time_signature.1.max(1)) / 4.0;
+            let mut reached = std::collections::BTreeMap::new();
+            for melody in &mut named.to_mut()[at].melodies {
+                let beat: &mut f64 = reached.entry(melody.voice).or_default();
+                for note in &mut melody.notes {
+                    let length = note.duration_beats();
+                    if let Some(key) = chart.key_at(section_idx, at, *beat * per_quarter) {
+                        *note = note.sounded_in(key);
+                    }
+                    *beat += length;
                 }
             }
         }

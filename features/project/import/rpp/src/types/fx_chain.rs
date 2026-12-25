@@ -101,12 +101,24 @@ pub struct FxPlugin {
     /// Its parameters' modulation (`<PROGRAMENV>` blocks after it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modulations: Vec<FxParamModulation>,
+    /// How much of it is heard (`WET`), when it isn't all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wet: Option<FxWet>,
     /// The header fields surrounding the custom-name slot (VST/VST3/AU only),
     /// captured verbatim so that a header re-emitted without a `raw_block`
     /// keeps its flags, vendor id and plugin state token. `None` for headers
     /// that were built programmatically rather than parsed.
     #[serde(default)]
     pub header_extra: Option<FxHeaderExtra>,
+}
+
+/// An effect's wet and delta knobs in REAPER's own controls.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FxWet {
+    /// From 0, only what goes into it, to 1.
+    pub wet: f64,
+    /// Whether only what it changes is heard.
+    pub delta: bool,
 }
 
 /// The parts of a VST/VST3/AU plugin block header that surround the
@@ -303,6 +315,8 @@ pub struct FxContainer {
     pub last_sel: i32,
     /// DOCKED value inside container
     pub docked: bool,
+    /// How much of it is heard against what goes in, where it isn't all.
+    pub wet: Option<FxWet>,
     /// Child FX nodes (plugins and nested containers)
     pub children: Vec<FxChainNode>,
     /// Raw block text for round-trip preservation
@@ -456,47 +470,7 @@ fn parse_inner_lines(lines: &[&str], raw_content: String, preserve_raw_blocks: b
             let mut plugin = parse_plugin_block(&plugin_block, bypassed, offline, preserve_raw_blocks);
             plugin.parallel = parallel;
 
-            let mut j = end_idx + 1;
-            while j < lines.len() {
-                let meta = lines[j].trim();
-                if let Some(stripped) = meta.strip_prefix("FLOATPOS ") {
-                    plugin.float_pos = parse_4_ints(stripped);
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("FXID ") {
-                    plugin.fxid = Some(stripped.trim().to_string());
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("WAK ") {
-                    plugin.wak = parse_2_ints(stripped);
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("PRESETNAME ") {
-                    plugin.preset_name = Some(unquote(stripped));
-                    j += 1;
-                } else if meta.starts_with("MULTIFXLINK ") {
-                    // REAPER 7 writes it after every effect (0: linked to
-                    // no other instance). Not kept; what follows it is.
-                    j += 1;
-                } else if meta == "<JS_SER" {
-                    // A JS effect's `@serialize` data, after its block.
-                    let (serialized, end) = extract_block(lines, j);
-                    plugin.js_serialized = block_body(&serialized);
-                    j = end + 1;
-                } else if meta.starts_with("<PARMENV ") {
-                    let (env_block, env_end) = extract_block(lines, j);
-                    plugin.param_envelopes.push(parse_param_envelope(&env_block, preserve_raw_blocks));
-                    j = env_end + 1;
-                } else if meta.starts_with("<PROGRAMENV ") {
-                    // A parameter's modulation: before it was known, the
-                    // effect's lines after it (`WAK`, `<PARMENV>`) were lost.
-                    let (block, end) = extract_block(lines, j);
-                    plugin.modulations.push(FxParamModulation::parse(&block));
-                    j = end + 1;
-                } else if let Some(stripped) = meta.strip_prefix("PARM_TCP ") {
-                    plugin.params_on_tcp.push(parse_param_ref(stripped));
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
+            let j = plugin.read_after(lines, end_idx + 1, preserve_raw_blocks);
 
             chain.nodes.push(FxChainNode::Plugin(plugin));
             i = j;
@@ -512,19 +486,7 @@ fn parse_inner_lines(lines: &[&str], raw_content: String, preserve_raw_blocks: b
             let mut container = parse_container_block(&container_block, bypassed, offline, preserve_raw_blocks);
             container.parallel = parallel;
 
-            let mut j = end_idx + 1;
-            while j < lines.len() {
-                let meta = lines[j].trim();
-                if let Some(stripped) = meta.strip_prefix("FLOATPOS ") {
-                    container.float_pos = parse_4_ints(stripped);
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("FXID ") {
-                    container.fxid = Some(stripped.trim().to_string());
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
+            let j = container.read_after(lines, end_idx + 1);
 
             chain.nodes.push(FxChainNode::Container(container));
             i = j;
@@ -535,6 +497,83 @@ fn parse_inner_lines(lines: &[&str], raw_content: String, preserve_raw_blocks: b
     }
 
     Ok(chain)
+}
+
+impl FxPlugin {
+    /// Read what `lines` say of it after its block, from line `at` on, up to
+    /// the next effect; that line. One not known is passed over: what's
+    /// after it still is this effect's.
+    fn read_after(&mut self, lines: &[&str], at: usize, preserve_raw_blocks: bool) -> usize {
+        let mut j = at;
+        while let Some(meta) = lines.get(j).map(|line| line.trim()) {
+            let (key, value) = meta.split_once(' ').unwrap_or((meta, ""));
+            let mut next = j + 1;
+            match key {
+                "FLOATPOS" => self.float_pos = parse_4_ints(value),
+                "FXID" => self.fxid = Some(value.trim().to_string()),
+                "WAK" => self.wak = parse_2_ints(value),
+                "PRESETNAME" => self.preset_name = Some(unquote(value)),
+                "WET" => self.wet = FxWet::read(value),
+                // A JS effect's `@serialize` data.
+                "<JS_SER" => {
+                    let (serialized, end) = extract_block(lines, j);
+                    self.js_serialized = block_body(&serialized);
+                    next = end + 1;
+                }
+                "<PARMENV" => {
+                    let (block, end) = extract_block(lines, j);
+                    self.param_envelopes.push(parse_param_envelope(&block, preserve_raw_blocks));
+                    next = end + 1;
+                }
+                "<PROGRAMENV" => {
+                    let (block, end) = extract_block(lines, j);
+                    self.modulations.push(FxParamModulation::parse(&block));
+                    next = end + 1;
+                }
+                "PARM_TCP" => self.params_on_tcp.push(parse_param_ref(value)),
+                "BYPASS" | "PARALLEL" => break,
+                _ if key.starts_with(['<', '>']) => break,
+                // `MULTIFXLINK` (0: linked to no other instance),
+                // `SAMPLE_ACCURATE_WETDRY` and what REAPER adds next.
+                _ => {}
+            }
+            j = next;
+        }
+        j
+    }
+}
+
+impl FxWet {
+    /// `WET <how much> <delta>`, its fields.
+    fn read(value: &str) -> Option<FxWet> {
+        let mut fields = value.split_whitespace();
+        let wet = fields.next()?.parse().ok()?;
+        Some(FxWet {
+            wet,
+            delta: fields.next().is_some_and(|delta| delta != "0"),
+        })
+    }
+}
+
+impl FxContainer {
+    /// The lines REAPER writes after a container's block, from `at` to the
+    /// next effect's: where that starts.
+    fn read_after(&mut self, lines: &[&str], at: usize) -> usize {
+        let mut j = at;
+        while let Some(meta) = lines.get(j).map(|line| line.trim()) {
+            let (key, value) = meta.split_once(' ').unwrap_or((meta, ""));
+            match key {
+                "FLOATPOS" => self.float_pos = parse_4_ints(value),
+                "FXID" => self.fxid = Some(value.trim().to_string()),
+                "WET" => self.wet = FxWet::read(value),
+                "BYPASS" | "PARALLEL" => break,
+                _ if key.starts_with(['<', '>']) => break,
+                _ => {}
+            }
+            j += 1;
+        }
+        j
+    }
 }
 
 /// Parse a plugin block (`<VST ...>...</>`) into an `FxPlugin`.
@@ -572,6 +611,7 @@ fn parse_plugin_block(block_lines: &[&str], bypassed: bool, offline: bool, prese
         preset_name: None,
         float_pos: None,
         wak: None,
+        wet: None,
         parallel: false,
         state_data,
         raw_block,
@@ -789,6 +829,7 @@ fn parse_container_block(block_lines: &[&str], bypassed: bool, offline: bool, pr
         show: 0,
         last_sel: 0,
         docked: false,
+        wet: None,
         children: Vec::new(),
         raw_block,
     };
@@ -865,45 +906,7 @@ fn parse_container_block(block_lines: &[&str], bypassed: bool, offline: bool, pr
             plugin.parallel = par;
 
             // Post-plugin metadata
-            let mut j = end_idx + 1;
-            while j < inner_lines.len() {
-                let meta = inner_lines[j].trim();
-                if let Some(stripped) = meta.strip_prefix("FLOATPOS ") {
-                    plugin.float_pos = parse_4_ints(stripped);
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("FXID ") {
-                    plugin.fxid = Some(stripped.trim().to_string());
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("WAK ") {
-                    plugin.wak = parse_2_ints(stripped);
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("PRESETNAME ") {
-                    plugin.preset_name = Some(unquote(stripped));
-                    j += 1;
-                } else if meta.starts_with("MULTIFXLINK ") {
-                    // REAPER 7 writes it after every effect (0: linked to
-                    // no other instance). Not kept; what follows it is.
-                    j += 1;
-                } else if meta == "<JS_SER" {
-                    // A JS effect's `@serialize` data, after its block.
-                    let (serialized, end) = extract_block(&inner_lines, j);
-                    plugin.js_serialized = block_body(&serialized);
-                    j = end + 1;
-                } else if meta.starts_with("<PARMENV ") {
-                    let (env_block, env_end) = extract_block(&inner_lines, j);
-                    plugin.param_envelopes.push(parse_param_envelope(&env_block, preserve_raw_blocks));
-                    j = env_end + 1;
-                } else if meta.starts_with("<PROGRAMENV ") {
-                    let (block, end) = extract_block(&inner_lines, j);
-                    plugin.modulations.push(FxParamModulation::parse(&block));
-                    j = end + 1;
-                } else if let Some(stripped) = meta.strip_prefix("PARM_TCP ") {
-                    plugin.params_on_tcp.push(parse_param_ref(stripped));
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
+            let j = plugin.read_after(&inner_lines, end_idx + 1, preserve_raw_blocks);
 
             container.children.push(FxChainNode::Plugin(plugin));
             i = j;
@@ -920,20 +923,7 @@ fn parse_container_block(block_lines: &[&str], bypassed: bool, offline: bool, pr
             let mut child_container = parse_container_block(&child_block, bp, ol, preserve_raw_blocks);
             child_container.parallel = par;
 
-            // Post-container metadata
-            let mut j = end_idx + 1;
-            while j < inner_lines.len() {
-                let meta = inner_lines[j].trim();
-                if let Some(stripped) = meta.strip_prefix("FLOATPOS ") {
-                    child_container.float_pos = parse_4_ints(stripped);
-                    j += 1;
-                } else if let Some(stripped) = meta.strip_prefix("FXID ") {
-                    child_container.fxid = Some(stripped.trim().to_string());
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
+            let j = child_container.read_after(&inner_lines, end_idx + 1);
 
             container.children.push(FxChainNode::Container(child_container));
             i = j;
@@ -1481,6 +1471,9 @@ impl RppSerialize for FxPlugin {
         }
 
         // Post-plugin metadata
+        if let Some(FxWet { wet, delta }) = self.wet {
+            out.push_str(&format!("{indent}WET {wet} {}\n", u8::from(delta)));
+        }
         if let Some(preset) = &self.preset_name {
             out.push_str(&format!("{}PRESETNAME \"{}\"\n", indent, preset));
         }
@@ -1620,6 +1613,9 @@ impl RppSerialize for FxContainer {
         }
         if let Some(fxid) = &self.fxid {
             out.push_str(&format!("{}FXID {}\n", indent, fxid));
+        }
+        if let Some(FxWet { wet, delta }) = self.wet {
+            out.push_str(&format!("{indent}WET {wet} {}\n", u8::from(delta)));
         }
     }
 }
@@ -2646,6 +2642,7 @@ mod tests {
             show: 0,
             last_sel: 0,
             docked: false,
+            wet: None,
             children: removed,
             raw_block: String::new(),
         };

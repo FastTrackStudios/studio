@@ -1115,6 +1115,18 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
         ));
     }
     for line in all.chunk_by(|a, b| line_start(&text, a.start) == line_start(&text, b.start)) {
+        let mut left = line.iter().filter(|cell| !taken(cell));
+        // The last on its line, with no barline to end it (`D E |`).
+        let ended = line
+            .last()
+            .is_some_and(|cell| text[cell.end..].trim_start_matches([' ', '\t']).starts_with(['|', ':']));
+        if let (Some(cell), None) = (left.next(), left.next())
+            && line.len() > 1
+            && !ended
+            && let Some(own) = crate::snippet::alone(&text[cell.start..cell.end], measures[cell.bars.start].time_signature)
+        {
+            edits.push(((cell.start, cell.end), own));
+        }
         edits.extend(line_without(&text, line, &taken));
     }
     let mut text = splice(&text, edits);

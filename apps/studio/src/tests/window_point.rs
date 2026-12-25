@@ -269,6 +269,86 @@ fn a_faders_level_is_typed_over_it() {
     assert!(window.find("[data-strip-entry]").is_none(), "and the field gone");
 }
 
+/// A fader held goes on past the mixer's edge, up over the lanes, and is
+/// written where it's let go of, once.
+#[test]
+fn a_fader_is_dragged_on_past_the_mixers_edge() {
+    use project::Project as _;
+    let (mut room, cody) = person();
+    let (mut window, screen) = drawn(cody.clone(), "Edit");
+    let strip = || cody.borrow().project().mixer.strip(TrackId(1)).gain;
+    let half = mixer::MixerAction::SetVolume {
+        id: mixer::StripId::Track(TrackId(1)),
+        gain: 0.1,
+    };
+    window.in_runtime(|| screen.run_action(half.into()));
+    window.settle(200.0);
+    let (steps, _) = gesture(&mut window, &screen, vec![press("mixer.fader[track=Drums]", 1), release()]);
+    let at = |n: usize| steps[0]["at"][n].as_f64().expect("where it was pressed") as f32;
+    let (x, y) = (at(0), at(1));
+    let lanes = middle(&window, "[data-pointer-capture=lanes]");
+    window.down((x, y), 1_000.0);
+    window.move_to((x, y - 10.0), true, 1_020.0);
+    window.settle(1_040.0);
+    window.move_to((lanes.0 as f32, lanes.1 as f32), true, 1_060.0);
+    window.settle(1_080.0);
+    assert!((strip() - 0.1).abs() < 1e-9, "still in the hand: {}", strip());
+    window.move_to((lanes.0 as f32, y - 60.0), true, 1_100.0);
+    window.up((lanes.0 as f32, y - 60.0), 1_120.0);
+    window.settle(1_400.0);
+    let there = strip();
+    assert!(there > 0.1, "written where it was let go of: {there}");
+    room.pump();
+    let document = room.engine.project.state();
+    assert_eq!(document.mixer.strip(TrackId(1)).gain, there, "in the engine's too");
+}
+
+/// Let go of over another window, which never says so: the pointer coming
+/// back with no button down holds nothing, and the fader stays where the
+/// hand last had it.
+#[test]
+fn a_fader_let_go_of_elsewhere_isnt_dragged_on() {
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody.clone(), "Edit");
+    let level = || cody.borrow().project().mixer.strip(TrackId(1)).gain;
+    let half = mixer::MixerAction::SetVolume {
+        id: mixer::StripId::Track(TrackId(1)),
+        gain: 0.1,
+    };
+    window.in_runtime(|| screen.run_action(half.into()));
+    window.settle(200.0);
+    let (steps, _) = gesture(&mut window, &screen, vec![press("mixer.fader[track=Drums]", 1), release()]);
+    let at = |n: usize| steps[0]["at"][n].as_f64().expect("where it was pressed") as f32;
+    let (x, y) = (at(0), at(1));
+    window.down((x, y), 1_000.0);
+    window.move_to((x, y - 10.0), true, 1_020.0);
+    window.move_to((x, y - 30.0), true, 1_040.0);
+    window.settle(1_060.0);
+    window.move_to((x, y + 40.0), false, 2_000.0);
+    window.settle(2_020.0);
+    let there = level();
+    assert!(there > 0.1, "written where the hand last had it: {there}");
+    window.move_to((x, y - 60.0), false, 2_040.0);
+    window.settle(2_060.0);
+    assert_eq!(level(), there, "and nothing drags it on");
+}
+
+/// A control told that its edit was refused shows what's there again.
+#[test]
+fn a_refused_edit_is_said_to_the_control_that_asked() {
+    let (_room, cody) = person();
+    let (mut window, screen) = drawn(cody, "Edit");
+    let mut to = |track: u64| {
+        let gone = mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Track(TrackId(track)),
+            gain: 0.5,
+        };
+        window.in_runtime(|| screen.answered(|screen| screen.run_action(gone.into())))
+    };
+    assert!(to(9_999).is_err());
+    assert_eq!(to(1), Ok(()), "the refusal before it is over");
+}
+
 #[test]
 fn a_dock_divider_dragged_by_an_agents_pointer_is_one_split_share() {
     let (_room, cody) = person();

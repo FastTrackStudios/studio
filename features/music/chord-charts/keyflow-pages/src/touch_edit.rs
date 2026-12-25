@@ -316,6 +316,7 @@ impl Keyflow {
             space: self.note_space().filter(|_| (self.touch)().placed),
             handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
             section: written,
+            typed: self.text_entry(),
         }
     }
 
@@ -412,6 +413,12 @@ impl Keyflow {
         self.flush_typed();
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
+        }
+        // The chart stays where it was worked on, and plays from there next.
+        if *self.playhead.peek() < 0.0
+            && let Some(from) = self.selected_from()
+        {
+            self.resume.set(from);
         }
         let Touch {
             piano, clears, lengths, ..

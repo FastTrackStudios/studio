@@ -41,6 +41,9 @@ pub struct Aim {
     pub handles: bool,
     /// The section this is in, shown as large as goes whole.
     pub section: Option<Selected>,
+    /// Whether the chart's text is being typed beside it: a press leaves the
+    /// keyboard there.
+    pub typed: bool,
 }
 
 /// What the fingers just said.

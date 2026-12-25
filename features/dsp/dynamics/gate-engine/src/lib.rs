@@ -28,7 +28,7 @@ use audio::Audio;
 use dynamics_dsp::gate::classic::{Gate as ClassicGate, GateConfig};
 use dynamics_dsp::gate::{DrumGate, Settings};
 use gate::{Mode, PARAMETER_COUNT, Style, id};
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
@@ -179,6 +179,8 @@ pub struct Gate {
     playing: (Style, Values),
     gate: Box<DrumGate>,
     classic: Box<ClassicGate>,
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 /// The gate's latency with `values` at `rate`, frames: none on Classic, the
@@ -224,6 +226,7 @@ impl Gate {
             (style(&values), values),
             Box::new(gate),
             Box::new(classic),
+            Automated::new(gate::parameters()),
         )
     }
 }
@@ -354,10 +357,22 @@ impl Processor for GateProcessor {
         self.follow();
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        self.automated.hold(index, value);
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.values.updated() {
+        if self.values.updated() | self.automated.moved() {
             self.taken = *self.values.read();
+            // One that moves the latency waits for the graph: not from an envelope.
+            let (latency, rate) = (latency_of(&self.taken, self.rate), self.rate);
+            self.automated
+                .over(&mut self.taken.0, |next| latency_of(&Values(*next), rate) == latency);
             self.follow();
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {

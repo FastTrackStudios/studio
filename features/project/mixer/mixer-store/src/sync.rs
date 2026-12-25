@@ -17,13 +17,14 @@ pub fn commit(execute: Execute, mut drafts: Drafts, guid: &str, what: Held) {
 /// The edit that writes `value` to `guid`'s `what`.
 #[must_use]
 pub fn written(guid: &str, what: Held, value: f64) -> Option<Edit> {
-    let id = id_of(guid)?;
-    match what {
-        Held::Volume => Some(gesture::set_volume(id, value)),
-        Held::Pan => Some(gesture::set_pan(id, value)),
-        Held::Width => Some(gesture::set_width(id, value)),
-        Held::Trim => gesture::trim_of(id, value),
-    }
+    use mixer_view_model::hit::Drag;
+    let drag = match what {
+        Held::Volume => Drag::Volume,
+        Held::Pan => Drag::Pan,
+        Held::Width => Drag::Width,
+        Held::Trim => Drag::Trim,
+    };
+    gesture::set(drag, id_of(guid)?, value)
 }
 
 /// `edit` run as the end of one drag of `what`, drawn on every strip of

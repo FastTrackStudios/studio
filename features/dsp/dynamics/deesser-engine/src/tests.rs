@@ -87,3 +87,14 @@ fn the_trace_keeps_time_at_any_block_size_and_allocates_nothing() {
         assert!(readings.output_peak_db[0] < -60.0, "{frames}: {}", readings.output_peak_db[0]);
     }
 }
+
+#[test]
+fn its_envelopes_are_heard() {
+    processor_conformance::its_envelopes_are_heard(
+        || crate::Deesser::new(time::SampleRate::constant(48_000)),
+        |controller, index, value| controller.set_all([(index, value)]),
+        &deesser::parameters(),
+        // The tone has no sibilance: its level alone is heard.
+        &[("output", 0.2)],
+    );
+}

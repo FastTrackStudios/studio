@@ -30,7 +30,13 @@ pub enum Aim {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PointerInput {
     /// Pressed at `at`: `clicks` 2 is a double-click (pressed and let go).
-    Press { at: Aim, held: tool::Held, clicks: u8 },
+    /// The right button opens the strip's own list.
+    Press {
+        at: Aim,
+        held: tool::Held,
+        button: tool::Button,
+        clicks: u8,
+    },
     /// Moved to `to`, the button held if it was pressed.
     Move { to: Aim, held: tool::Held },
     /// Let go, where it is unless `at` says.

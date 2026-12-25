@@ -25,7 +25,8 @@ pub fn MasterLoudness(
     length: ReadSignal<f64>,
     /// Measure afresh, asked of the engine's meter.
     on_reset: EventHandler<()>,
-    /// What's been heard of the mix so far, the host's to read.
+    /// What's been heard of the mix so far, the host's to read, and to clear
+    /// when it's measured afresh.
     history: Signal<History>,
     /// The reference heard in the mix's place, and how far it's moved to
     /// match, dB; none in a song without one.
@@ -52,14 +53,7 @@ pub fn MasterLoudness(
     let mut history = history;
     use_effect(use_reactive!(|aside| {
         let Some(loudness) = now() else { return };
-        // Measured afresh, from here or anywhere: nothing's heard yet.
-        if aside {
-            return;
-        }
-        if loudness.integrated <= GATE && !history.peek().is_empty() {
-            history.write().clear();
-        }
-        if !playing() {
+        if aside || !playing() {
             return;
         }
         let at = f64::from(playhead());

@@ -217,7 +217,7 @@ fn laid_out(chart: &Chart) -> Result<Layout, NotApplied> {
     Ok(Layout {
         bars,
         title: chart.metadata.title.clone().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
-        chords: midi::voiced(chart, &played, &tempo, &keys),
+        chords: midi::voiced(chart, &played, &tempo),
         tempo,
         key,
         key_changes,
