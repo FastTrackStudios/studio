@@ -115,22 +115,11 @@ pub async fn list<D: DriveAccess>(drive: &D, org: &OrgId, say: impl Fn(usize)) -
 /// [`ReadError`]: Drive refused, or the file isn't a song that reads. Nothing
 /// is held of one that doesn't, so nothing is ever written over it.
 pub async fn read<D: DriveAccess>(drive: &D, org: &OrgId, path: &DocPath) -> Result<Held, ReadError> {
-    // Its version first (the listing of its folder says), then what's in it: one
-    // written between the two is then a conflict at the next save. The other way
-    // round it would be taken for what was read, and written over.
-    let folder = path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
-    let listing = drive.list(org, folder.as_ref()).await.map_err(ReadError::Drive)?;
-    let hash = listing
-        .entries
-        .into_iter()
-        .find(|entry| &entry.path == path)
-        .and_then(|entry| entry.hash);
-    let hash = hash.ok_or_else(|| {
-        ReadError::Drive(DriveError::NotFound {
-            path: path.as_str().to_owned(),
-        })
-    })?;
     let bytes = drive.read(org, path).await.map_err(ReadError::Drive)?;
+    // The version of what was read, not the one its folder lists: those bytes may
+    // be older (this device's, Drive being slow), and are then no base to write
+    // the newer version over.
+    let hash = drive.hash_of(&bytes);
     let text = String::from_utf8(bytes).map_err(|_| ReadError::NotText)?;
     let state = session_text::from_text(&text).map_err(|why| ReadError::Unreadable(why.to_string()))?;
     Ok(Held {

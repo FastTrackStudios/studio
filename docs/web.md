@@ -372,7 +372,7 @@ optimised by LTO), for this binary's link only.
 | `s/<org>/<token>`, `?share=<org>/<token>` | the setlist a share link opens, at its level |
 | `…&setlist=<name>&tab=<tab>&song=<n>` | a setlist's tab (`overview`, `teams`, `chart`, `lyrics`, `signal`, `ignition`, …), song `n` from 1 |
 | `…&place=<Home, Sessions, Setlists, Shows, Rig>` | that place, if the app has it (`Signal` still names Rig); else Home (docs/apps.md) |
-| `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none |
+| `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none. Ignition starts Synced and hears each song's reference alone |
 | `…&follow=wss://…` | following the device that plays the set (Players) |
 | `…&fixture` | the made-up library, whatever the deploy says |
 
@@ -582,7 +582,10 @@ set reaches it, then sought and played; Pause is `stop`, the guide the
 click (`set_metronome`). `position()` is the engine's playhead for the
 song it holds, else the `ClockPlayer` it keeps for the song and the
 guide. With `?follow=` the engine follows that show link
-(`engine.follow(url)`). The views' project edits go to the engine's copy
+(`engine.follow(url)`). In an app that hears only references (Ignition,
+FastTrackStudio) the `ClockPlayer` is the set throughout, and the reference is
+kept where it is (`web::bring`). A song with no reference is heard as its
+session says, as on a computer. The views' project edits go to the engine's copy
 too (`engine.act`). The page's root says `data-engine="open"` (or
 `failed: …`, `closed`).
 

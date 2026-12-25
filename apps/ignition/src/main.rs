@@ -6,7 +6,8 @@
 //! crates of its own. In a browser (`dx serve --platform web`, `just
 //! web-app-ignition`): its live page on the set, the stage's picture on top
 //! (`stage/`, lit by the song's show or over the lights link with
-//! `?lights=wss://…`), no track audio and no DMX out of its own:
+//! `?lights=wss://…`), each song's reference heard and nothing else, no DMX
+//! out of its own:
 //! studio-web's shell launched as Ignition with only the Lights pages.
 
 #[cfg(not(target_arch = "wasm32"))]

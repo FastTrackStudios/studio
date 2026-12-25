@@ -577,8 +577,80 @@ mod account {
         );
     }
 
-    /// What the next page finds put away: each song and its chart.
+    #[test]
+    fn a_change_made_as_the_sign_in_runs_out_waits_on_the_device_and_is_written_after() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        in_a_window(entries.clone(), move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device), None);
+            let chart = edited(&read(&account, &unsaved, &entries[1]), "Am");
+            unsaved.changed(HARBOR, chart.clone());
+            drive.network(Network::SignedOut);
+            pollster::block_on(keeper.flush());
+            let said = keyflow.saving.peek().clone();
+            assert!(
+                matches!(&said, Saving::Failed(why) if why.contains("Kept on this device") && why.contains("sign in")),
+                "{said:?}"
+            );
+            assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), chart.text.clone())]);
+            drive.network(Network::Up);
+            pollster::block_on(keeper.flush());
+            assert_eq!(
+                text_of(&stored(&drive, HARBOR)),
+                chart.text,
+                "signed in again: written, by the same page"
+            );
+        });
+    }
+
+    #[test]
+    fn a_device_with_no_room_is_not_said_to_have_kept_a_change() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        device.full.set(true);
+        in_a_window(entries.clone(), move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device), None);
+            unsaved.changed(HARBOR, edited(&read(&account, &unsaved, &entries[1]), "Am"));
+            drive.network(Network::Down);
+            pollster::block_on(keeper.flush());
+            let said = keyflow.saving.peek().clone();
+            assert!(
+                matches!(&said, Saving::Failed(why) if why.contains("leave this page open")),
+                "{said:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn two_open_pages_each_keep_their_own_unwritten_change_to_a_song() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        let song = read(&account, &Unsaved::default(), &entries[1]);
+        let (one, two) = (unwritten(&device), unwritten(&device));
+        let (am, bm) = (edited(&song, "Am"), edited(&song, "Bm"));
+        assert!(pollster::block_on(one.put(&account, HARBOR, &am)));
+        assert!(pollster::block_on(two.put(&account, HARBOR, &bm)));
+        // The first page writes its own: the second's still waits.
+        pollster::block_on(one.done(HARBOR));
+        assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), bm.text.clone())]);
+        // Both closed with a change unwritten: one is taken up now, one by the page after.
+        let device = Memory::default();
+        let (one, two) = (unwritten(&device), unwritten(&device));
+        pollster::block_on(one.put(&account, HARBOR, &am));
+        pollster::block_on(two.put(&account, HARBOR, &bm));
+        device.close_pages();
+        let next = unwritten(&device);
+        let resumed = pollster::block_on(next.resume(&account));
+        assert_eq!(resumed.iter().map(|chart| &chart.text).collect::<Vec<_>>(), [&am.text]);
+        pollster::block_on(next.done(HARBOR));
+        assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), bm.text)]);
+    }
+
+    /// What the next page finds put away, every other one killed: each song and its chart.
     fn put_away(drive: &FakeDrive, device: &Memory) -> Vec<(String, String)> {
+        device.close_pages();
         let next = Account::new(drive.clone(), org());
         let resumed = pollster::block_on(unwritten(device).resume(&next));
         resumed.into_iter().map(|chart| (chart.from, chart.text)).collect()
@@ -982,6 +1054,21 @@ mod marks {
     }
 
     #[test]
+    fn marks_a_full_device_cant_keep_are_not_said_to_be() {
+        let drive = FakeDrive::new();
+        let org = OrgId("band".to_owned());
+        drive.add_org(org.clone());
+        let device = Memory::default();
+        device.full.set(true);
+        let marks = kept(device, Some((Account::new(drive.clone(), org), "ann".to_owned())));
+        let mine = drawn(&Annotations::default(), 1);
+        drive.network(Network::Down);
+        assert!(pollster::block_on((marks.0)(SONG, mine.clone())).is_err());
+        drive.network(Network::Up);
+        assert_eq!(keep(&marks, &mine).marks().len(), 1, "on Drive they are kept");
+    }
+
+    #[test]
     fn with_nobody_signed_in_they_stay_in_this_browser() {
         let device = Memory::default();
         let here = kept::<FakeDrive, Memory>(device.clone(), None);
@@ -996,6 +1083,7 @@ mod marks {
 }
 
 mod here {
+    use kept_drive_access::Device as _;
     use kept_drive_access::memory::Memory;
     use keyflow_pages::chart::OpenChart;
 
@@ -1027,6 +1115,23 @@ mod here {
                 [("tide.kf", "Tide", "VS 4\nG | C"), ("ebb.kf", "Ebb", "CH 4\nD")],
                 "each once, as last changed"
             );
+        });
+    }
+
+    #[test]
+    fn a_chart_there_was_no_room_to_list_is_not_said_to_be_kept() {
+        let device = Memory::default();
+        pollster::block_on(async {
+            let here = Here::new(device.clone());
+            let tide = chart("tide.kf", "Tide", "VS 4\nG");
+            assert!(here.put(&tide).await);
+            // The chart fits, and the list of what's here doesn't.
+            device.remove("here/").await;
+            device.full.set(true);
+            assert!(!here.put(&tide).await, "no page would find it again");
+            device.full.set(false);
+            assert!(here.put(&tide).await);
+            assert_eq!(here.charts().await.len(), 1);
         });
     }
 

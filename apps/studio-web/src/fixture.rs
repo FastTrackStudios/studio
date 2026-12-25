@@ -40,6 +40,11 @@ pub const TRACKS: [(&str, &str); 4] = [
     ("Vox", "Media/vox.wav"),
 ];
 
+/// The song's reference recording, muted as real sessions keep it: what an
+/// app that hears only references plays, for its first [`REFERENCE_TIMES`] x 4 seconds.
+const REFERENCE: (&str, &str) = ("Reference", "Media/keys.wav");
+const REFERENCE_TIMES: u64 = 8;
+
 /// The made-up setlist's name.
 pub const MADE_UP_SET: &str = "Sunday Morning";
 
@@ -74,7 +79,8 @@ pub fn charted(text: &str, title: &str) -> Result<ProjectState, String> {
     charted.apply_all(&tracks()).map_err(|why| format!("{title}: {why:?}"))
 }
 
-/// The fixture's tracks, each with one 4-second item of its media.
+/// The fixture's tracks, each with one 4-second item of its media, and the
+/// reference, its item over and over.
 fn tracks() -> Vec<project::ProjectAction> {
     use audio_item::AudioItem;
     use item::{ItemAction, ItemId};
@@ -93,7 +99,34 @@ fn tracks() -> Vec<project::ProjectAction> {
                 ItemAction::AddItem { item }.into(),
             ]
         })
+        .chain(reference())
         .collect()
+}
+
+/// The reference recording's track, muted.
+fn reference() -> Vec<project::ProjectAction> {
+    use item::{ItemAction, ItemId};
+    let id = track::TrackId(1100);
+    let (name, source) = REFERENCE;
+    let items = (0..REFERENCE_TIMES).map(|n| {
+        let item = audio_item::AudioItem::new(source).item(ItemId(1100 + n), id, n as f64 * 4.0, 4.0);
+        ItemAction::AddItem { item }.into()
+    });
+    std::iter::once(
+        track::TrackAction::AddTrack {
+            track: track::Track::new(id, name),
+        }
+        .into(),
+    )
+    .chain(items)
+    .chain(std::iter::once(
+        mixer::MixerAction::SetMute {
+            id: mixer::StripId::Track(id),
+            muted: true,
+        }
+        .into(),
+    ))
+    .collect()
 }
 
 /// A Drive with nothing on it, and its org: what the page has with nobody

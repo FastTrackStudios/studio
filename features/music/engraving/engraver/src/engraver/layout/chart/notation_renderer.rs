@@ -1072,17 +1072,23 @@ fn scale_node_around_anchor(node: &mut crate::engraver::scene::node::SceneNode, 
 /// longer than the bar keeps its size and runs on past the barline (the
 /// system skyline moves the next bar's items clear of it) — but never past
 /// `line_right`, the end of the line: a cue on a line's last beat moves left
-/// to end there rather than run off the page.
+/// to end there rather than run off the page. One longer than the line is
+/// made as small as it needs, from the line's start.
 pub fn stack_below_staff_rows(
     nodes: Vec<crate::engraver::scene::node::SceneNode>,
     bar_right: f64,
-    line_right: f64,
+    (line_left, line_right): (f64, f64),
     gap: f64,
     row_gap: f64,
 ) -> Vec<crate::engraver::scene::node::SceneNode> {
     let boxed: Vec<_> = nodes
         .into_iter()
-        .map(|node| {
+        .map(|mut node| {
+            let over = estimate_node_shape(&node).map(|shape| shape.bbox());
+            if let Some(rect) = over.filter(|rect| rect.width() > line_right - line_left) {
+                shift_node_xy(&mut node, line_left - rect.x0, 0.0);
+                shrink_node_to_max_right(&mut node, line_right, 0.2);
+            }
             let bbox = estimate_node_shape(&node).map(|s| s.bbox());
             let baseline = node_baseline(&node);
             (node, bbox.zip(baseline))
@@ -1129,7 +1135,9 @@ pub fn stack_below_staff_rows(
             let width = rect.width();
             let slot = rows.iter().enumerate().find_map(|(i, &right)| {
                 let x = rect.x0.max(right + gap);
-                (x + width <= bar_right || x <= rect.x0).then_some((i, x))
+                // One that has to move left to end on the line needs the room there too.
+                let fits = right + gap + width <= line_right;
+                (fits && (x + width <= bar_right || x <= rect.x0)).then_some((i, x))
             });
             let (row, x) = slot.unwrap_or_else(|| {
                 rows.push(f64::NEG_INFINITY);

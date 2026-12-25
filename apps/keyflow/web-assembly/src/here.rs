@@ -44,13 +44,18 @@ impl<S: Device> Here<S> {
         if self.device.get(&key).await.as_ref() != Some(&json) {
             return false;
         }
-        let mut list = self.list().await;
-        if !list.contains(&chart.from) {
+        // A chart that isn't listed is never found again. Another tab may write
+        // the list at the same moment, without this one.
+        for _ in 0..4 {
+            let mut list = self.list().await;
+            if list.contains(&chart.from) {
+                return true;
+            }
             list.push(chart.from.clone());
             let Ok(json) = serde_json::to_vec(&list) else { return false };
             self.device.put(LIST, json).await;
         }
-        true
+        false
     }
 
     /// What's here, oldest first.

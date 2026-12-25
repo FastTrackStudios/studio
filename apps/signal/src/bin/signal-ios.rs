@@ -4,6 +4,10 @@
 
 #[path = "../app.rs"]
 mod app;
+#[path = "../factory.rs"]
+mod factory;
+#[path = "../import_old.rs"]
+mod import_old;
 #[cfg(target_os = "ios")]
 #[path = "../ios_scene.rs"]
 mod ios_scene;
