@@ -1060,6 +1060,8 @@ impl ItemLights {
             let mut recoloured = alloc.set();
             let mut played_per_frame = false;
             let mut from_overlay = false;
+            // How fast the desk plays it: half time, double time, FX speed.
+            let mut pace = 1.0;
             let (player, on) = match found.clip {
                 Source::Clip(clip) => {
                     let prepared = &mut clips[clip];
@@ -1094,6 +1096,11 @@ impl ItemLights {
                     relative = prepared.relative;
                     modulates = prepared.modulates;
                     from_overlay = true;
+                    let own = prepared.path.first().and_then(|id| overlay.item.as_ref()?.1.clip(*id));
+                    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+                    if let Some(own) = own {
+                        pace = own.speed as f32;
+                    }
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                     let elapsed = crate::items::elapsed(tempo, at, found.at, found.played) as f32;
                     if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), overlay.per_frame.as_mut().or(per_frame.as_mut()))
@@ -1125,7 +1132,8 @@ impl ItemLights {
                 },
             };
             player.set_clock(clock);
-            player.set_song_clock(song_clock);
+            // What loops on the song's beat loops at its pace, still on the beat.
+            player.set_song_clock(song_clock * pace);
             // An effect plays over what the layers below show: its steps'
             // deltas move their level and colour (#1149: a desk FX column's
             // chase held the wall bars at their level, or dark without one).

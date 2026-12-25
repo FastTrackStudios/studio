@@ -864,3 +864,65 @@ fn a_flash_leaves_a_colour_wheel_where_it_is() {
     assert!(wheels[0] > 0, "its blue slot");
     assert!(wheels.iter().all(|byte| *byte == wheels[0]), "{wheels:?}");
 }
+
+/// Double time on the desk: what loops on the song's beat is twice as far on,
+/// so it's on the beat still.
+#[test]
+fn an_effect_on_the_desk_loops_at_its_columns_speed() {
+    let stage = Arc::new(norco());
+    let lists = lists(&[]);
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let numbers = stage.table.universes();
+    let frames = |name: &str, speed: f64, every: usize| -> Vec<Vec<[u8; 512]>> {
+        let lane = Lane {
+            target: Some(Target::Role("Wash".into())),
+            ..Lane::new(LaneId(1), "FX")
+        };
+        let mut lighting = LightingItem {
+            lanes: vec![lane],
+            clips: BTreeMap::new(),
+        };
+        lighting.clips.insert(
+            ClipId(1),
+            Clip {
+                speed,
+                ..clip(1, 1, 0.0, 400.0, effect(name, None))
+            },
+        );
+        let desk = lighting.item(ItemId(1), TrackId(1), 0.0, 200.0);
+        let mut lights = ItemLights::build(&PlayingItems {
+            stage: stage.clone(),
+            lists: &lists,
+            items: &[],
+            tempo: &tempo,
+            rate: RATE,
+            hz: HZ,
+            hand: None,
+        });
+        let overlay = crate::live_items::prepare_overlay(&stage, &lists, Some(desk), &tempo, lights.start());
+        lights = lights.with_overlay(overlay);
+        (0..120)
+            .step_by(every)
+            .map(|k| {
+                let frame = lights.evaluate(k);
+                numbers.iter().map(|n| *frame.universe(*n).unwrap()).collect()
+            })
+            .collect()
+    };
+    let on_the_beat = stage
+        .profile
+        .effects
+        .iter()
+        .filter(|(_, recipe)| !recipe.timing.once && recipe.timing.speed.master() == Some("Song"));
+    let mut seen = 0;
+    for (name, _) in on_the_beat.take(12) {
+        let normal = frames(name, 1.0, 2);
+        if normal.windows(2).all(|two| two[0] == two[1]) {
+            continue;
+        }
+        let double = frames(name, 2.0, 1);
+        assert!(double.iter().zip(&normal).all(|(double, normal)| double == normal), "{name}");
+        seen += 1;
+    }
+    assert!(seen > 2, "{seen} effects that move");
+}
