@@ -63,6 +63,24 @@ pub trait Frames: Send {
     fn read(&mut self, from: u64, into: &mut [f32]) -> usize;
 }
 
+impl<F: Frames + ?Sized> Frames for alloc::boxed::Box<F> {
+    fn channels(&self) -> usize {
+        (**self).channels()
+    }
+
+    fn rate(&self) -> u32 {
+        (**self).rate()
+    }
+
+    fn frames(&self) -> u64 {
+        (**self).frames()
+    }
+
+    fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
+        (**self).read(from, into)
+    }
+}
+
 /// How big a window is, in frames at the engine's rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shape {

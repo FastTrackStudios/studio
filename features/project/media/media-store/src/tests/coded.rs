@@ -1,0 +1,90 @@
+//! A compressed file read as it plays: the samples decoding it whole gives,
+//! from anywhere in it.
+
+use std::path::{Path, PathBuf};
+
+use media::{Frames as _, MediaId, MediaStore as _};
+use time::SampleRate;
+
+use crate::{FileStore, Streaming, coded::CodedFrames, stream::AWAY};
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+#[test]
+fn a_compressed_file_reads_from_anywhere_as_decoded_whole() {
+    for name in ["tone.flac", "tone.mp3", "tone.m4a", "tone.aiff"] {
+        let path = fixtures().join(name);
+        let (rate, whole) = crate::read(&path).unwrap();
+        let mut file = CodedFrames::open(&path).unwrap_or_else(|why| panic!("{name}: {why}"));
+        assert_eq!((file.rate(), file.channels()), (rate, whole.len()), "{name}");
+        let frames = file.frames() as usize;
+        assert!(frames >= whole[0].len(), "{name}: {frames}");
+        // On from the start, back, forward past what it leads in with, and
+        // over the end.
+        for from in [0, 1_000, 2_000, 700, 16_000, 9_000, 9_500, 23_500] {
+            let mut into = vec![9.0; 1_000 * whole.len()];
+            let count = file.read(from, &mut into);
+            assert_eq!(count, 1_000.min(frames - from as usize), "{name} from {from}");
+            for (k, sample) in into[..count * whole.len()].iter().enumerate() {
+                let (channel, frame) = (k % whole.len(), from as usize + k / whole.len());
+                let there = whole[channel].get(frame).copied().unwrap_or(0.0);
+                assert!(
+                    (sample - there).abs() < 1e-5,
+                    "{name} from {from}, frame {frame}: {sample}, not {there}"
+                );
+            }
+        }
+    }
+}
+
+/// Ten songs of ten stems held whole are more than a computer has.
+#[test]
+fn a_set_past_the_most_held_reads_the_rest_as_it_plays() {
+    let rate = SampleRate::constant(48_000);
+    let store = |most_whole| {
+        let store = FileStore::new(rate).streaming(Streaming {
+            longer_than: 10_000,
+            most_whole,
+            ..Streaming::at(rate)
+        });
+        store.set_folder(fixtures().display().to_string());
+        store
+    };
+    let id = |name: &str| MediaId(name.into());
+    // The first holds 24,000 frames of two channels, four bytes a sample.
+    let small = store(150_000);
+    assert!(small.prepare(id("tone.flac")).unwrap(), "held whole");
+    assert!(!small.prepare(id("tone.aiff")).unwrap(), "past the most");
+    assert!(small.stream(id("tone.aiff"), 0, media::Way::FORWARD).is_some());
+    assert!(small.stream(id("tone.flac"), 0, media::Way::FORWARD).is_none(), "as it was");
+    let ample = store(u64::MAX);
+    assert!(ample.prepare(id("tone.flac")).unwrap());
+    assert!(ample.prepare(id("tone.aiff")).unwrap());
+}
+
+#[test]
+fn a_compressed_file_that_comes_back_reads_on() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Keys.flac");
+    std::fs::copy(fixtures().join("tone.flac"), &path).unwrap();
+    let mut file = CodedFrames::open(&path).unwrap();
+    let mut read = |from| {
+        let mut into = vec![0.0; 1_000];
+        let count = file.read(from, &mut into);
+        (count, into)
+    };
+    let before = read(15_000);
+    assert_eq!(before.0, 500);
+    let whole = std::fs::read(&path).unwrap();
+    std::fs::write(&path, []).unwrap();
+    let _ = read(2_000);
+    std::fs::write(&path, whole).unwrap();
+    std::thread::park_timeout(AWAY * 2);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while read(15_000) != before {
+        assert!(std::time::Instant::now() < end, "never read again");
+        std::thread::park_timeout(AWAY);
+    }
+}

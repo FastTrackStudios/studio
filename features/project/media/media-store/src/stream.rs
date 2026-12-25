@@ -178,7 +178,7 @@ pub struct WavFrames {
 }
 
 /// How long a file that's away is left before it's looked for again.
-const AWAY: Duration = Duration::from_millis(250);
+pub(crate) const AWAY: Duration = Duration::from_millis(250);
 
 /// How long a place that doesn't read is tried before it's silence: a drive
 /// just pulled still has its files listed, a bad spot on the disk stays bad.

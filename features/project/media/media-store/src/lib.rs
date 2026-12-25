@@ -24,6 +24,7 @@ use media::{Availability, Decoded, Frames, MediaError, MediaId, MediaInfo, Shape
 use rubato::{FftFixedIn, Resampler};
 use time::SampleRate;
 
+mod coded;
 pub mod finding;
 mod loads;
 pub mod resampled;
@@ -35,6 +36,10 @@ pub mod stream;
 pub struct Streaming {
     /// WAV files at the engine's rate at least this long, frames.
     pub longer_than: u64,
+    /// Compressed files are held decoded, quick to jump about in, until
+    /// they come to this many bytes: from then on those as long are read as
+    /// they play too. A set's stems can come to more than the memory.
+    pub most_whole: u64,
     pub shape: Shape,
     /// How long the reader sleeps when nothing needed reading.
     pub rest: Duration,
@@ -51,6 +56,7 @@ impl Streaming {
         let hz = rate.hz();
         Streaming {
             longer_than: 30 * hz as u64,
+            most_whole: 3 << 30,
             shape: Shape::seconds(hz),
             rest: Duration::from_millis(2),
             waits: false,
@@ -103,6 +109,8 @@ pub struct FileStore {
     /// for every item each time it follows an edit, and opening a file on
     /// a network or FUSE drive took seconds.
     whole: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
+    /// Compressed files read as they play ([`Streaming::most_whole`]).
+    coded: Mutex<std::collections::HashSet<PathBuf>>,
     /// Each file asked about, whether it's here ([`media::MediaStore::availability`]):
     /// looked at once, then kept fresh by a thread of its own every
     /// [`LOOK_AGAIN`], so asking never touches the disk again (a window
@@ -131,6 +139,7 @@ impl FileStore {
             streaming: None,
             reader: Mutex::new(None),
             whole: Arc::default(),
+            coded: Mutex::default(),
             seen: Arc::default(),
             watching: std::sync::Once::new(),
         }
@@ -167,9 +176,9 @@ impl FileStore {
 impl FileStore {
     /// The file `id` names, opened to stream at the store's rate, and its
     /// own rate, when it's streamed while it plays (streaming on, a WAV
-    /// longer than [`Streaming::longer_than`]; at another rate, resampled
-    /// as it's read, [`resampled::Resampled`]); `None`, and it's loaded
-    /// whole.
+    /// longer than [`Streaming::longer_than`], or another file as long once
+    /// [`Streaming::most_whole`] is held; at another rate, resampled as it's
+    /// read, [`resampled::Resampled`]); `None`, and it's loaded whole.
     fn streams(&self, id: &MediaId) -> Option<(Streaming, PathBuf, Box<dyn Frames>, u32)> {
         let streaming = self.streaming?;
         let path = self.path(id);
@@ -181,14 +190,21 @@ impl FileStore {
             return None;
         }
         let source = is_riff_wave(&path).then(|| stream::WavFrames::open(&path).ok()).flatten();
-        let at_rate = |source: &stream::WavFrames| source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
+        let source: Option<Box<dyn Frames>> = match source {
+            Some(wav) => Some(Box::new(wav)),
+            None if self.reads_as_it_plays(&path, streaming.most_whole) => {
+                coded::CodedFrames::open(&path).ok().map(|coded| Box::new(coded) as Box<dyn Frames>)
+            }
+            None => None,
+        };
+        let at_rate = |source: &Box<dyn Frames>| source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
         let Some(source) = source.filter(|source| at_rate(source) >= streaming.longer_than) else {
             self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path);
             return None;
         };
         let own_rate = source.rate();
         let source: Box<dyn Frames> = if own_rate == self.rate {
-            Box::new(source)
+            source
         } else {
             match resampled::Resampled::new(source, self.rate) {
                 Ok(resampled) => Box::new(resampled),
@@ -200,6 +216,22 @@ impl FileStore {
             }
         };
         Some((streaming, path, source, own_rate))
+    }
+
+    /// Whether the compressed file at `path` is read as it plays: once it
+    /// is, it stays so.
+    fn reads_as_it_plays(&self, path: &Path, most_whole: u64) -> bool {
+        let mut coded = self.coded.lock().unwrap_or_else(PoisonError::into_inner);
+        if coded.contains(path) {
+            return true;
+        }
+        let loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        let bytes = |decoded: &Arc<Decoded>| (decoded.frames() * usize::from(decoded.info.channels) * 4) as u64;
+        let past = !loaded.contains_key(path) && loaded.values().map(bytes).sum::<u64>() >= most_whole;
+        if past {
+            coded.insert(path.to_path_buf());
+        }
+        past
     }
 
     /// Make `id` ready to play, as playing it would: loaded whole when it
@@ -458,19 +490,9 @@ fn is_riff_wave(path: &Path) -> bool {
     std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).is_ok() && &head[..4] == b"RIFF" && &head[8..] == b"WAVE"
 }
 
-/// Any other file symphonia decodes (its content probed; the extension a
-/// hint), at its own rate: the first audio track, every packet, its
-/// channel count from what decodes (an M4A's header may not say it).
-fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
-    use symphonia::core::{
-        audio::SampleBuffer,
-        codecs::{CODEC_TYPE_NULL, DecoderOptions},
-        errors::Error,
-        formats::FormatOptions,
-        io::MediaSourceStream,
-        meta::MetadataOptions,
-        probe::Hint,
-    };
+/// What symphonia takes the file at `path` to be, delay and padding off.
+fn probe(path: &Path) -> Result<Box<dyn symphonia::core::formats::FormatReader>, String> {
+    use symphonia::core::{formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint};
     let file = std::fs::File::open(path).map_err(|why| why.to_string())?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -481,10 +503,22 @@ fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
         enable_gapless: true,
         ..FormatOptions::default()
     };
-    let probed = symphonia::default::get_probe()
+    symphonia::default::get_probe()
         .format(&hint, stream, &options, &MetadataOptions::default())
-        .map_err(|why| why.to_string())?;
-    let mut format = probed.format;
+        .map(|probed| probed.format)
+        .map_err(|why| why.to_string())
+}
+
+/// Any other file symphonia decodes (its content probed; the extension a
+/// hint), at its own rate: the first audio track, every packet, its
+/// channel count from what decodes (an M4A's header may not say it).
+fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
+    use symphonia::core::{
+        audio::SampleBuffer,
+        codecs::{CODEC_TYPE_NULL, DecoderOptions},
+        errors::Error,
+    };
+    let mut format = probe(path)?;
     let track = format
         .tracks()
         .iter()
