@@ -10,12 +10,16 @@
 [build]
 rustflags = ["-C", "force-frame-pointers=yes"]
 
-# mold (from the devenv shell) for the serial link at the end of each build,
-# and x86-64-v3 (AVX2, FMA: 2013 and later) so the DSP vectorises.
+# x86-64-v3 (AVX2, FMA: 2013 and later) so the DSP vectorises.
+#
+# The linker is Rust's own LLD (rust-lld, the default on x86_64 Linux since
+# Rust 1.90). It ships with the toolchain, so a build links the same inside
+# and outside the dev shell, and about as fast as mold. Don't add
+# `-C link-arg=-fuse-ld=mold` back: without mold on PATH, gcc's collect2
+# fails with "cannot find 'ld'".
 [target.x86_64-unknown-linux-gnu]
 rustflags = [
   "-C", "force-frame-pointers=yes",
-  "-C", "link-arg=-fuse-ld=mold",
   "-C", "target-cpu=x86-64-v3",
 ]
 
