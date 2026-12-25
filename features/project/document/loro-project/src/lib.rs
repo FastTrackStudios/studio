@@ -107,6 +107,7 @@ const SNAPSHOT_ORDER: &str = "mix-snapshot-order";
 const MIXING: &str = "mixing";
 const GANGING: &str = "ganging";
 const SNAPSHOT_HEAD: &str = "mix-snapshot-head";
+const SNAPSHOT_COMPARING: &str = "mix-snapshot-comparing";
 const EDIT_GROUPS: &str = "edit-groups";
 const EDIT_GROUP_ORDER: &str = "edit-group-order";
 const EDIT_EVENTS: &str = "edit-events";
@@ -1196,6 +1197,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             .collect(),
     );
     let head = value(SNAPSHOT_HEAD).and_then(|value| read_record::<SnapshotId>(&value));
+    let comparing = value(SNAPSHOT_COMPARING).and_then(|value| read_record::<(SnapshotId, Snapshot)>(&value));
     let markers = read_records::<Marker>(doc, MARKERS).into_iter().map(|(_, marker)| marker);
     let regions = read_records::<Region>(doc, REGIONS).into_iter().map(|(_, region)| region);
     Parts {
@@ -1229,7 +1231,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         recording,
         mixing,
         groups,
-        snapshots: MixSnapshots::from_parts(snapshots, head),
+        snapshots: MixSnapshots::from_parts(snapshots, head).comparing(comparing),
         timebase,
         editing: tracing::info_span!("project.parts.editing").in_scope(|| read_editing(doc)),
         fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t))
@@ -2841,7 +2843,14 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         )?;
     }
     let settings = |project: &ProjectState| project.mixer.settings();
-    if settings(before) != settings(after) || song.get(MIXING).is_none() && settings(after) != mixer::Settings::default() {
+    // One set as its track went, on two devices, reads as none until a new
+    // track takes the number: taken out as tracks change.
+    let stale = before.tracks != after.tracks
+        && song
+            .get(MIXING)
+            .and_then(|value| read_record::<mixer::Settings>(&value.into_value().ok()?))
+            .is_some_and(|kept| kept.reference != after.mixer.reference);
+    if stale || settings(before) != settings(after) || song.get(MIXING).is_none() && settings(after) != mixer::Settings::default() {
         song.insert(MIXING, to_loro(&serde_json::to_value(settings(after)).expect("settings serialize")))?;
     }
     if before.groups.ganging != after.groups.ganging || song.get(GANGING).is_none() && !after.groups.ganging {
@@ -2851,6 +2860,14 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         song.insert(
             SNAPSHOT_HEAD,
             to_loro(&serde_json::to_value(after.snapshots.head).expect("an id serializes")),
+        )?;
+    }
+    // The mix as it was, to go back to: read again after another's edit,
+    // the compare is still on.
+    if before.snapshots.comparing != after.snapshots.comparing {
+        song.insert(
+            SNAPSHOT_COMPARING,
+            to_loro(&serde_json::to_value(&after.snapshots.comparing).expect("a snapshot serializes")),
         )?;
     }
     // Edit groups: a group's fields one per fact, each event and zone a
@@ -4241,6 +4258,32 @@ mod declared_findings {
         let mut again = LoroProject::new(3);
         again.import_all(&[project.snapshot()]).unwrap();
         assert!(again.state().declared.declared.is_empty());
+    }
+
+    /// Hearing a kept mix against the one as it was is still on once the
+    /// document is read again, so pressed again it goes back.
+    #[test]
+    fn a_compare_is_still_on_when_the_document_is_read_again() {
+        use mix_snapshot::{SnapshotAction, SnapshotId};
+        let mut project = LoroProject::new(1);
+        let id = SnapshotId(1);
+        let take = SnapshotAction::TakeSnapshot {
+            id,
+            name: "Mix 1".into(),
+            scope: None,
+            only: None,
+            parent: None,
+        };
+        project
+            .execute_all(&[take.into(), SnapshotAction::CompareSnapshot { id }.into()])
+            .unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        let comparing = |project: &LoroProject| project.state().snapshots.comparing.clone();
+        assert_eq!(comparing(&copy).map(|(id, _)| id), Some(id));
+        assert_eq!(comparing(&copy), comparing(&project));
+        copy.execute_all(&[SnapshotAction::CompareSnapshot { id }.into()]).unwrap();
+        assert!(comparing(&copy).is_none());
     }
 
     /// The seek pre-roll is the project's: another copy has it.

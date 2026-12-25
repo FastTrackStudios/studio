@@ -288,6 +288,26 @@ fn a_ride_held_round_a_loop_returns_to_what_it_wrote_the_first_time() {
     );
 }
 
+/// Latched at a half and round the loop again: what's heard from the
+/// loop's start is written from there, with no hand on it.
+#[test]
+fn a_value_held_round_a_loop_is_written_from_the_loops_start() {
+    let writer = writer(Mode::Latch, Writing::default());
+    writer.transport(Transport::Play, 0.0);
+    let touch = writer.begin(volume(), 4.0).unwrap();
+    writer.value(touch, 0.5, 4.0).unwrap();
+    writer.end(touch, 4.5).unwrap();
+    writer.transport(Transport::Wrap, 8.0);
+    writer.landed(0.0);
+    writer.transport(Transport::Stop, 3.0);
+    let written = actions(&writer);
+    let Some(AutomationAction::WritePoints { points, .. }) = written.last() else {
+        panic!("{written:?}")
+    };
+    let held: Vec<f64> = points.iter().filter(|point| point.value == 0.5).map(|point| point.at).collect();
+    assert_eq!((held.first(), held.contains(&3.0)), (Some(&0.0), true), "{points:?}");
+}
+
 #[test]
 fn a_track_put_in_read_ends_its_latch_there() {
     let writer = writer(Mode::Latch, Writing::default());
@@ -307,6 +327,71 @@ fn a_track_put_in_read_ends_its_latch_there() {
     );
     writer.transport(Transport::Stop, 9.0);
     assert!(actions(&writer).is_empty(), "nothing after it");
+}
+
+/// An encoder turned, then the song stopped and played again from the top:
+/// its touch ended at the stop, so nothing is written over the start.
+#[test]
+fn a_value_with_no_touch_sense_ends_where_the_timeline_breaks() {
+    for (broken, at) in [(Transport::Stop, 3.0), (Transport::Wrap, 3.0), (Transport::Locate, 3.0)] {
+        let writer = writer(Mode::Touch, Writing::default());
+        writer.transport(Transport::Play, 0.0);
+        writer.untouched(volume(), 0.5, 2.9, 50.0).unwrap();
+        writer.transport(broken, at);
+        assert!(writer.writing().is_empty(), "{broken:?}: let go");
+        assert_eq!(actions(&writer).len(), 1, "{broken:?}: what was turned is written");
+        writer.transport(Transport::Play, 0.0);
+        writer.expire(1.0, 50.1);
+        writer.transport(Transport::Stop, 4.0);
+        assert!(actions(&writer).is_empty(), "{broken:?}: and nothing after it");
+    }
+}
+
+/// Latched at a half, then at a quarter six seconds on: a step where the
+/// hand moved again, as it was heard.
+#[test]
+fn a_value_held_then_moved_is_a_step() {
+    let writer = writer(Mode::Latch, Writing::default());
+    writer.transport(Transport::Play, 0.0);
+    for (value, at) in [(0.5, 2.0), (0.25, 8.0)] {
+        let touch = writer.begin(volume(), at).unwrap();
+        writer.value(touch, value, at).unwrap();
+        writer.end(touch, at).unwrap();
+    }
+    writer.transport(Transport::Stop, 9.0);
+    let written = actions(&writer);
+    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else {
+        panic!("{written:?}")
+    };
+    assert_eq!(curve::value_at(points, 7.9), Some(0.5), "{points:?}");
+    assert_eq!(curve::value_at(points, 8.5), Some(0.25), "{points:?}");
+}
+
+/// An effect's knob moved a twentieth of its range and back is written so:
+/// the fader's tenth of a dB is a tenth of its whole range.
+#[test]
+fn a_small_ride_of_an_effects_knob_is_kept() {
+    let knob = Address::new(parameters::Holder::Slot(7), "threshold");
+    let writer = AutomationWriter::new(Writing::default());
+    let envelope = Envelope {
+        points: vec![Point::new(0.0, 0.5)],
+        armed: true,
+        ..Envelope::new(EnvelopeId(1), knob.clone())
+    };
+    writer.follow(Automation::from_envelopes([envelope]), [(knob.clone(), Mode::Touch)]);
+    writer.transport(Transport::Play, 0.0);
+    let touch = writer.begin(knob, 1.0).unwrap();
+    for n in 0..=20 {
+        let off = f64::from(10 - (10_i32 - n).abs()) / 10.0;
+        writer.value(touch, 0.5 + 0.05 * off, 1.0 + f64::from(n) * 0.05).unwrap();
+    }
+    writer.end(touch, 2.0).unwrap();
+    let written = actions(&writer);
+    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else {
+        panic!("{written:?}")
+    };
+    let there = curve::value_at(points, 1.5).unwrap();
+    assert!((there - 0.55).abs() < 0.003, "{there}: {points:?}");
 }
 
 /// The song left with a hand on the fader: the pass ends there, whole, and

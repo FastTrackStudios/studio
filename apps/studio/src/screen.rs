@@ -279,6 +279,8 @@ pub struct Screen {
     pub hearing: Signal<setlist::Hearing>,
     /// The mix against its reference, as the engine has it.
     pub compared: Signal<reference_compare::Compared>,
+    /// How many times the master's loudness was measured afresh.
+    pub measured_afresh: Signal<u64>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
     /// The link's follow offset, ms (`transport_link.set_follow_offset`).
@@ -364,6 +366,8 @@ pub struct Screen {
     pub missing_media: Signal<Option<media_finding::Finding>>,
     /// The song's effects that aren't running, as the engine last said.
     pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
+    /// How the song imported differs from its file, a line each.
+    pub not_imported: Signal<std::sync::Arc<Vec<String>>>,
     /// Why the song's edits aren't being written to disk, while they aren't.
     pub unwritten: Signal<Option<String>>,
     /// What last happened to the song by itself (a recording that stopped),
@@ -638,6 +642,7 @@ impl Screen {
             link: Signal::new(transport_link::Following::default()),
             hearing: Signal::new(setlist::Hearing::default()),
             compared: Signal::new(reference_compare::Compared::default()),
+            measured_afresh: Signal::new(0),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
@@ -679,6 +684,7 @@ impl Screen {
             look_history: Rc::default(),
             missing_media: Signal::new(None),
             effects_not_running: Signal::new(Vec::new()),
+            not_imported: Signal::default(),
             unwritten: Signal::new(None),
             told: Signal::new(None),
             keeping: Rc::default(),
@@ -1094,6 +1100,14 @@ impl Screen {
                 refused.set(Some(why.to_string()));
             }
         }
+    }
+
+    /// `run`, and the refusal it said on the window's line, for the control
+    /// that asked: it shows what's there again.
+    pub(crate) fn answered(&self, run: impl FnOnce(&Self)) -> Result<(), String> {
+        self.unrefuse();
+        run(self);
+        self.refused.peek().clone().map_or(Ok(()), Err)
     }
 
     /// Nothing refused now.
@@ -2608,15 +2622,24 @@ impl Screen {
                         self.run(timeline::TimelineAction::SetEditCursor { at }.into());
                     }
                 }
-                (Ok(Some(value)), AskedFor::Staging) => {
+                // Another song opened while the engine listened.
+                (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {
+                    let mut refused = self.refused;
+                    refused.set(Some("Another song is open now: no gain was staged".into()));
+                }
+                (Ok(Some(value)), AskedFor::Staging(_)) => {
                     // Set here, not in the engine: one step this window undoes.
                     if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
                         if let Some(peak) = staged.peak_that_held_all() {
                             let mut refused = self.refused;
                             let most = staged.target.max_true_peak;
                             refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
+                        } else if staged.none_in_reach() {
+                            let mut refused = self.refused;
+                            refused.set(Some("A trim isn't on what other tracks send here: stage the fader".into()));
                         }
-                        self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
+                        let made = studio_engine::gain_staged(&staged, &self.platform.studio.borrow().project());
+                        self.run_actions(made.into_iter().filter_map(named).collect());
                     }
                 }
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
@@ -2659,6 +2682,17 @@ impl Screen {
         };
         let now = crate::effects_not_running::of_the_song(&self.project.peek(), &slots);
         let mut shown = self.effects_not_running;
+        if *shown.peek() != now {
+            shown.set(now);
+        }
+    }
+
+    /// How the song imported differs from its file.
+    fn follow_import(&self) {
+        let Some(now) = self.platform.hub.as_ref().map(|hub| hub.borrow().engine().not_imported()) else {
+            return;
+        };
+        let mut shown = self.not_imported;
         if *shown.peek() != now {
             shown.set(now);
         }
@@ -2770,8 +2804,16 @@ impl Screen {
         let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
         self.ask_apart(vec![(
             gain_staging::GainStagingAction::MatchLoudness(measured).into(),
-            AskedFor::Staging,
+            AskedFor::Staging(self.song_file()),
         )]);
+    }
+
+    /// Where the open song is: its session's folder and the file it came
+    /// from. Another song is another of them.
+    fn song_file(&self) -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
+        let hub = self.platform.hub.as_ref().map(|hub| hub.borrow());
+        hub.map(|hub| (hub.session_folder(), hub.engine().imported_from()))
+            .unwrap_or_default()
     }
 
     /// The song's missing files looked for, in `folder` or beside the song,
@@ -3086,6 +3128,7 @@ impl Screen {
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
             self.follow_effects();
+            self.follow_import();
         }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
@@ -3386,6 +3429,10 @@ impl Screen {
         self.meter_pace.set((pace, if due { now_ms } else { last }));
         if !due {
             return;
+        }
+        let (afresh, mut known) = (meters.measured_afresh(), self.measured_afresh);
+        if *known.peek() != afresh {
+            known.set(afresh);
         }
         let now = meters.levels();
         let read: Vec<(mixer::StripId, mixer::Levels)> = std::iter::once((mixer::StripId::MASTER, now.master))
@@ -3769,6 +3816,7 @@ pub fn App() -> Element {
             SetlistBarHere {}
             crate::missing_media::MissingMediaHere {}
             crate::effects_not_running::EffectsNotRunningHere {}
+            crate::listed_line::NotImportedHere {}
             crate::unwritten::UnwrittenHere {}
             crate::unwritten::ToldHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
@@ -4962,8 +5010,9 @@ enum AskedFor {
     Cursor,
     /// The files found are played from where they are.
     MissingMedia,
-    /// The gains proposed are set.
-    Staging,
+    /// The gains proposed are set, in the song they were asked for
+    /// ([`Screen::song_file`]).
+    Staging((Option<std::path::PathBuf>, Option<std::path::PathBuf>)),
     /// The audio editor draws what a quantise would do, by its number.
     Preview(u64),
     /// Its list of what to hear.
@@ -4985,7 +5034,7 @@ impl AskedFor {
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Done | AskedFor::BestComp(_) | AskedFor::Staging => true,
+            AskedFor::Done | AskedFor::BestComp(_) | AskedFor::Staging(_) => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
@@ -5678,15 +5727,111 @@ fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
     (signal_view::builtin::registry(), signal_view::builtin::catalog(Vec::new()))
 }
 
+/// The knobs of an effect's face this window's hand holds while the song
+/// plays, each its touch on the engine's automation writer.
+#[derive(Default)]
+struct KnobTouches {
+    holds: bool,
+    open: Vec<(parameters::Address, automation_writing::Touch)>,
+}
+
+impl KnobTouches {
+    /// The hand took hold of the face, or let go of it.
+    fn hold(&mut self, screen: &Screen, holds: bool) {
+        if std::mem::replace(&mut self.holds, holds) != holds {
+            screen.platform.studio.borrow_mut().drag(holds);
+        }
+        if !holds {
+            for (_, touch) in self.open.drain(..) {
+                let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
+            }
+        }
+    }
+
+    /// `value` for the knob at `address`, written on its envelope as it's
+    /// heard: false where it isn't (its track doesn't write, someone else
+    /// holds it, no engine here). A wheel's or a key's, with no button held,
+    /// ends by itself.
+    fn ride(&mut self, screen: &Screen, address: parameters::Address, value: f64) -> bool {
+        let Some(hub) = &screen.platform.hub else { return false };
+        if !hub.borrow().engine().rides(&address) {
+            return false;
+        }
+        let known = self.open.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
+        let touch = known.or_else(|| {
+            if !self.holds {
+                return None;
+            }
+            let begin = WritingAction::BeginTouch {
+                address: address.clone(),
+                at: None,
+            };
+            let touch = serde_json::from_value(tell(screen, begin)?).ok()?;
+            self.open.push((address.clone(), touch));
+            Some(touch)
+        });
+        let ride = match touch {
+            Some(touch) => WritingAction::TouchValue { touch, value, at: None },
+            None => WritingAction::UntouchedValue { address, value, at: None },
+        };
+        // A hold whose ride ended under it (another song opened) moves nothing
+        // more till it's let go of: least of all what the next song has there.
+        screen.run_on_engine(Action::AutomationWriting(ride)).is_ok() || known.is_some()
+    }
+}
+
+/// An effect's face's edit: a knob turned while the song plays, on a track
+/// that writes, goes on its envelope instead of on the block.
+fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit: signal_view_model::SignalEdit) -> Result<(), String> {
+    thread_local! {
+        static CATALOG: signal_view_model::Catalog = signal_view::builtin::catalog(Vec::new());
+    }
+    let edits = match edit {
+        signal_view_model::SignalEdit::Effects(action) if screen.transport.peek().playing => vec![action],
+        signal_view_model::SignalEdit::Together(actions) if screen.transport.peek().playing => actions,
+        edit => return run_signal(screen, edit),
+    };
+    let project = screen.project.peek().clone();
+    let parameters = |block: u64| {
+        let known = project
+            .effects
+            .block(block)
+            .map(|(_, _, block)| signal_view_model::processor_of(block));
+        known
+            .and_then(|id| CATALOG.with(|catalog| Some(catalog.get(&id)?.parameters.clone())))
+            .unwrap_or_default()
+    };
+    let mut ride = |address, value| touches.borrow_mut().ride(screen, address, value);
+    let mut left = mixer_view_model::effect_rides::ridden(&project, edits, &parameters, &mut ride);
+    match left.len() {
+        0 => Ok(()),
+        1 => run_signal(screen, signal_view_model::SignalEdit::Effects(left.remove(0))),
+        _ => run_signal(screen, signal_view_model::SignalEdit::Together(left)),
+    }
+}
+
+/// What an effect's face does under this window's hand: its edits
+/// ([`turn_signal`]), and what's told of its being held. All a hand turns
+/// between taking hold and letting go is one undo.
+fn use_face_hand(screen: &Screen) -> (Callback<signal_view_model::SignalEdit, Result<(), String>>, Callback<bool>) {
+    let touches = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(KnobTouches::default())));
+    let (turning, turned) = (screen.clone(), touches.clone());
+    let turn = use_callback(move |edit: signal_view_model::SignalEdit| turn_signal(&turning, &turned, edit));
+    let (holding, held) = (screen.clone(), touches.clone());
+    let hold = use_callback(move |holds: bool| held.borrow_mut().hold(&holding, holds));
+    let leaving = screen.clone();
+    use_drop(move || touches.borrow_mut().hold(&leaving, false));
+    (turn, hold)
+}
+
 /// A chain editor's edit, as the named action it is.
 fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
-    match edit {
+    screen.answered(|screen| match edit {
         signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
         signal_view_model::SignalEdit::Together(actions) => screen.run_actions(actions.into_iter().map(actions::Action::Effects).collect()),
         signal_view_model::SignalEdit::Presets(action) => screen.run_action(actions::Action::Presets(action)),
         signal_view_model::SignalEdit::Plugin(query) => screen.run_action(actions::Action::PluginQuery(query)),
-    }
-    Ok(())
+    })
 }
 
 /// The selected track's signal chain (the first track's when none is
@@ -5705,8 +5850,8 @@ pub(crate) fn SignalPanelHere() -> Element {
         .copied()
         .or_else(|| project.tracks.all().first().map(|track| track.id));
     let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
-    let running = screen.clone();
-    let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    let (execute, hold) = use_face_hand(&screen);
+    use_context_provider(|| signal_view::Holding(hold));
     // The chain shown, for the taps: a plain chain is tapped out of each
     // block; one the engine runs as one node only before its effects.
     let shown = track.map(|track| {
@@ -5761,6 +5906,7 @@ pub(crate) fn SignalPanelHere() -> Element {
                 form: face_form::FormFactor::Pedal,
                 execute,
                 presets,
+                next_block: project.next_block(),
             }
         }
     }
@@ -5783,6 +5929,17 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let project = screen.project.read();
     let (chains, tracks) = (project.effects.clone(), project.tracks.clone());
     drop(project);
+    // Its knobs where their envelopes have them, as the song plays.
+    let (moved, playhead) = (screen.project, screen.playhead);
+    let moving = use_memo(move || mixer_view_model::effect_rides::Moving::on(&moved.read(), block()));
+    let played = use_memo(move || {
+        let moving = moving.read();
+        if moving.is_empty() {
+            Vec::new()
+        } else {
+            moving.at(f64::from(playhead()))
+        }
+    });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
     let track = match owner {
         Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
@@ -5796,6 +5953,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let (registry, catalog) = use_hook(signal_parts);
     let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    let (turn, hold) = use_face_hand(&screen);
     if screen.platform.hub.is_some() {
         let reading = screen.clone();
         let of = use_callback(move |block: String| {
@@ -5806,7 +5964,11 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
     }
     rsx! {
-        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+        // Listed, though there's one: only a list's keys are heeded, and what
+        // one effect's window holds (its other setting) isn't the next one's.
+        for id in [block()] {
+            signal_view::window::EffectWindow { key: "{id}", chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog.clone(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+        }
     }
 }
 
@@ -6033,6 +6195,7 @@ pub fn MixerPanelHere() -> Element {
             effects: project.effects.clone(),
             groups: project.groups.clone(),
             automation: project.automation.modes_alone(),
+            snapshots: project.snapshots.clone(),
             ..project::ProjectState::default()
         }
     });
@@ -6046,14 +6209,16 @@ pub fn MixerPanelHere() -> Element {
     let (project, timeline) = (project.read().clone(), timeline.read().clone());
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
-        running.run(edit.into());
-        Ok(())
+        let edit = mixer_view_model::modes::armed(&running.project.peek(), edit);
+        running
+            .answered(|screen| screen.run(edit.into()))
+            .map_err(mixer_view_model::Refusal::Said)
     });
     // Each FX slot's embedded face: its block in the strip form.
     let chains = use_memo(move || screen.project.read().effects.clone());
     let (registry, catalog) = use_hook(signal_parts);
-    let signal_running = screen.clone();
-    let signal_execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&signal_running, edit));
+    let (signal_execute, hold) = use_face_hand(&screen);
+    use_context_provider(|| signal_view::Holding(hold));
     use_context_provider(|| signal_view::strip::StripFaces {
         chains: chains.into(),
         registry,
@@ -6078,10 +6243,14 @@ pub fn MixerPanelHere() -> Element {
         screen.clone(),
         use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))),
     );
-    let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
+    // What the faders are: the tracks' own levels, or the sends to one.
+    let faders = use_signal(|| None::<track::TrackId>);
+    use_context_provider(|| mixer_view::FadersShown(faders));
+    let sends_to = use_memo(move || faders().filter(|to| project_now.read().tracks.get(*to).is_some()));
+    let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, *sends_to.peek(), what));
     use_context_provider(|| mixer_view::TouchHost(touch));
     // Every fader an envelope moves, where it is now.
-    let moves = use_memo(move || mixer_view_model::rides::Rides::of(&project_now.read()));
+    let moves = use_memo(move || mixer_view_model::rides::Rides::on(&project_now.read(), sends_to()));
     let playhead = screen.playhead;
     let rides = use_memo(move || moves.read().at(f64::from(playhead())));
     use_context_provider(|| mixer_view::RidesHost(rides.into()));
@@ -6236,29 +6405,33 @@ fn AudioEditorPanel() -> Element {
 #[derive(Default)]
 struct FaderTouches {
     open: Vec<(parameters::Address, automation_writing::Touch)>,
-    /// This hand's drag has been written to envelopes: a stop under it
-    /// doesn't make it the strip's own level when it's let go.
-    wrote: bool,
+    /// The strips on whose envelopes this hand's drag has been written: a
+    /// stop under it doesn't make it their own level when it's let go.
+    wrote: Vec<mixer::StripId>,
 }
 
 impl FaderTouches {
-    /// What the hand did, told to the engine; whether what's held is being
-    /// written to envelopes (the strip it holds is in a writing mode). Only
+    /// What the hand did, told to the engine; the strips it holds on whose
+    /// envelopes it's being written (they are in a writing mode). Only
     /// while it plays: stopped, a level is set once, when it's let go.
-    fn run(&mut self, screen: &Screen, what: mixer_view::Touching) -> bool {
+    ///
+    /// `sends_to`: the faders are the sends to that track.
+    fn run(&mut self, screen: &Screen, sends_to: Option<track::TrackId>, what: mixer_view::Touching) -> Vec<mixer::StripId> {
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
                 for (_, touch) in self.open.drain(..) {
                     let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
                 }
-                self.wrote &= !matches!(what, mixer_view::Touching::LetGo);
-                return self.wrote;
+                if matches!(what, mixer_view::Touching::LetGo) {
+                    self.wrote.clear();
+                }
+                return self.wrote.clone();
             }
         };
-        let mut writing = false;
         for (id, drag, value) in held {
-            let Some(address) = touched(id, drag) else { continue };
+            let held = mixer_view_model::faders::address(&screen.project.peek(), sends_to, id, drag);
+            let Some(address) = held else { continue };
             let known = self.open.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
             let touch = known.or_else(|| {
                 let answer = tell(
@@ -6274,10 +6447,11 @@ impl FaderTouches {
             });
             let Some(touch) = touch else { continue };
             let _ = tell(screen, WritingAction::TouchValue { touch, value, at: None });
-            writing |= mixer_view_model::modes::writes(screen.project.peek().mode_for(&address));
+            if !self.wrote.contains(&id) && mixer_view_model::modes::is_written(&screen.project.peek(), &address) {
+                self.wrote.push(id);
+            }
         }
-        self.wrote |= writing;
-        writing
+        self.wrote.clone()
     }
 }
 
@@ -6285,22 +6459,6 @@ impl FaderTouches {
 /// here, or someone else's hand is on the control).
 fn tell(screen: &Screen, action: WritingAction) -> Option<serde_json::Value> {
     screen.run_on_engine(Action::AutomationWriting(action)).ok().flatten()
-}
-
-/// The parameter a strip's held control is, if the writer holds it: its
-/// volume or its pan.
-fn touched(id: mixer::StripId, drag: mixer_view_model::hit::Drag) -> Option<parameters::Address> {
-    use mixer_view_model::hit::Drag;
-    let holder = match id {
-        mixer::StripId::Track(track) => parameters::Holder::Track(track.0),
-        mixer::StripId::Master(_) => parameters::Holder::Master,
-    };
-    let parameter = match drag {
-        Drag::Volume => parameters::strip::VOLUME,
-        Drag::Pan => parameters::strip::PAN,
-        Drag::Width | Drag::Trim => return None,
-    };
-    Some(parameters::Address::new(holder, parameters::ParameterId::from(parameter)))
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its

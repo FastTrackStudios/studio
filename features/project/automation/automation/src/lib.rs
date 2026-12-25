@@ -66,7 +66,11 @@ pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
 pub use self::timebase::EnvelopeTime;
 use curve::{Point, Shape, value_at};
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    vec::Vec,
+};
 
 use tempo_map::TempoMap;
 
@@ -664,10 +668,11 @@ impl Automation {
             identified.sort_by(|a, b| a.1.at.total_cmp(&b.1.at));
             // A merge may have given two points one id: the later ones are renumbered.
             let mut next = identified.iter().map(|(id, _)| id.0).max().unwrap_or(0);
-            for n in 0..identified.len() {
-                if identified[..n].iter().any(|(id, _)| *id == identified[n].0) {
+            let mut seen = BTreeSet::new();
+            for (id, _) in &mut identified {
+                if !seen.insert(*id) {
                     next += 1;
-                    identified[n].0 = PointId(next);
+                    *id = PointId(next);
                 }
             }
             envelope.point_ids = identified.iter().map(|(id, _)| *id).collect();
@@ -685,6 +690,20 @@ impl Automation {
             kept.modes.set(owned.owner, owned.mode);
         }
         kept
+    }
+
+    /// This automation once the song's tempo went from `was` to `now`: the
+    /// envelopes `keeps_beats` takes, counted in seconds, with their points
+    /// on the beats they were on, as their tracks' items are.
+    #[must_use]
+    pub fn retimed(mut self, was: &TempoMap, now: &TempoMap, keeps_beats: impl Fn(&Envelope) -> bool) -> Automation {
+        for envelope in &mut self.envelopes {
+            if envelope.time == EnvelopeTime::Seconds && keeps_beats(envelope) {
+                let beats = timebase::convert(&envelope.points, EnvelopeTime::Seconds, EnvelopeTime::Beats, was);
+                envelope.points = timebase::convert(&beats, EnvelopeTime::Beats, EnvelopeTime::Seconds, now);
+            }
+        }
+        self
     }
 
     pub fn envelopes(&self) -> &[Envelope] {

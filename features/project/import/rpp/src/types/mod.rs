@@ -57,7 +57,7 @@ pub use fx_chain::{
     FxChain, FxChainNode, FxContainer, FxEnvelopePoint, FxParamEnvelope, FxParamModulation, FxParamRef, FxPlugin, JsParamValue, PluginType,
     parse_js_params,
 };
-pub use item::{Item, MidiEvent, MidiEventType, MidiSource, MidiSourceEvent, SourceBlock, SourceType, StretchMarker};
+pub use item::{Item, MidiEvent, MidiEventType, MidiSource, MidiSourceEvent, SourceBlock, SourceType, StretchMarker, TakeMarker};
 pub use marker_region::{MarkerRegion, MarkerRegionCollection};
 pub use project::{DecodeOptions, ReaperProject};
 pub use serialize::RppSerialize;

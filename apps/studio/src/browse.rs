@@ -233,15 +233,18 @@ impl StudioLibrary {
 
     /// `block` added at the end of the selected track's chain.
     fn add_to_track(&self, track: TrackId, mut block: signal::Block) {
-        block.id = signal_view_model::next_block_id(&self.screen.project.peek().effects);
-        self.screen.run_action(actions::Action::Effects(effect_chains::EffectsAction {
+        let project = self.screen.project.peek().clone();
+        block.id = project.next_block().to_string();
+        let added = project::ProjectAction::Effects(effect_chains::EffectsAction {
             owner: effect_chains::Owner::Track(track),
             action: signal::ChainAction::AddBlock {
                 layer: signal::MAIN.to_owned(),
                 block,
                 at: None,
             },
-        }));
+        });
+        let actions = mixer_view_model::loaded(&project, vec![added]);
+        self.screen.run(timeline_view_model::Edit::Together(actions));
     }
 
     /// The Songs folder.

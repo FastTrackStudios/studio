@@ -145,6 +145,10 @@ pub fn spot(anchors: &[String]) -> Option<Spot> {
     })
 }
 
+/// How far, in pixels, a press moves before it's a drag: a plain click on
+/// a fader is no edit.
+const A_DRAG: f32 = 2.0;
+
 /// A held control: whose, which, where it was grabbed (its value, the
 /// pointer's y), and the last value it reached.
 #[derive(Debug, Clone, PartialEq)]
@@ -154,6 +158,12 @@ pub struct Grab {
     pub from: f64,
     pub from_y: f32,
     pub value: f64,
+    /// Where the pointer last was.
+    pub y: f32,
+    /// Held fine then.
+    pub fine: bool,
+    /// Moved at all since the press.
+    pub moved: bool,
     /// Begun as one of its group moved alone (`drag.adjust_alone`): it
     /// stays so until it's let go, whatever keys are held then.
     pub alone: bool,
@@ -197,6 +207,9 @@ pub fn press(
                 from,
                 from_y: at_y,
                 value: from,
+                y: at_y,
+                fine: values.drag(place_of(drag), held) == Some(Does::AdjustFine),
+                moved: false,
                 alone,
             };
             (Some(grab), Out::Cursor("ns-resize".into()))
@@ -225,13 +238,23 @@ pub fn press(
     }
 }
 
-/// The value `grab` reaches with the pointer at `y` and `held` now: fine
-/// where the map says (a drag's keys may change while it's held; keys it
-/// binds to nothing keep a plain drag).
-#[must_use]
-pub fn dragged(grab: &Grab, y: f32, held: value_drag::Held, values: &ValueBindings, feel: Feel) -> f64 {
-    let fine = values.drag(place_of(grab.drag), held) == Some(Does::AdjustFine);
-    gesture::dragged(grab.drag, grab.from, grab.from_y, y, fine, feel)
+impl Grab {
+    /// Taken to `y` with `held` now: fine where the map says (keys it binds
+    /// to nothing keep a plain drag). The keys may change while it's held:
+    /// it goes on at the new pace from where it is. Whether it's a drag yet.
+    pub fn to(&mut self, y: f32, held: value_drag::Held, values: &ValueBindings, feel: Feel) -> bool {
+        self.moved |= (y - self.from_y).abs() >= A_DRAG;
+        if !self.moved {
+            return false;
+        }
+        let fine = values.drag(place_of(self.drag), held) == Some(Does::AdjustFine);
+        if fine != self.fine {
+            (self.from, self.from_y, self.fine) = (self.value, self.y, fine);
+        }
+        self.value = gesture::dragged(self.drag, self.from, self.from_y, y, fine, feel);
+        self.y = y;
+        true
+    }
 }
 
 /// The mixer's tool. Armed (the mixer's only tool), it hears the keys:
@@ -311,7 +334,9 @@ impl Tool for MixerTool {
             Input::Move { at, held } => {
                 let scene = self.scene.borrow();
                 let Some(grab) = &mut self.grab else { return Out::Nothing };
-                grab.value = dragged(grab, at.y as f32, keys(*held), &scene.values, scene.feel);
+                if !grab.to(at.y as f32, keys(*held), &scene.values, scene.feel) {
+                    return Out::Nothing;
+                }
                 Out::Preview {
                     actions: vec![Act::Set {
                         guid: grab.guid.clone(),
@@ -324,12 +349,15 @@ impl Tool for MixerTool {
             }
             Input::Release { at, held } => {
                 let scene = self.scene.borrow();
-                let Some(grab) = self.grab.take() else { return Out::Nothing };
-                let value = dragged(&grab, at.y as f32, keys(*held), &scene.values, scene.feel);
+                let Some(mut grab) = self.grab.take() else { return Out::Nothing };
+                // Clicked, not dragged: as it was.
+                if !grab.to(at.y as f32, keys(*held), &scene.values, scene.feel) {
+                    return Out::Cancel;
+                }
                 Out::Commit(vec![Act::Set {
                     guid: grab.guid,
                     drag: grab.drag,
-                    value,
+                    value: grab.value,
                     alone: grab.alone,
                 }])
             }

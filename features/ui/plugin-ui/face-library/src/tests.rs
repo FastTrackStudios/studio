@@ -29,6 +29,16 @@ fn copy(from: &Path, to: &Path) {
 fn the_factory_faces_load_without_a_refusal() {
     let library = Library::open(vec![(factory(), Origin::Factory)], effect_schemas::all());
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
+    for schema in effect_schemas::all() {
+        if let Some(pro) = library.pro(&schema.effect) {
+            assert_eq!(
+                pro.face.uncovered(),
+                [""; 0],
+                "{}'s Pro has a control for every parameter",
+                schema.effect
+            );
+        }
+    }
     let la2a = library.find("fts.comp.la2a-gray").expect("the LA-2A face");
     assert_eq!(la2a.origin, Origin::Factory);
     assert_eq!(library.faces("comp", "la2a").count(), 1);

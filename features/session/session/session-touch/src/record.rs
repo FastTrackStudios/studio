@@ -4,7 +4,7 @@
 use comping::{Choice, CompingAction, LaneId};
 use dioxus::prelude::*;
 use mixer::{MixerAction, StripId};
-use mixer_view_model::{input::record_input_name, strips};
+use mixer_view_model::{input::input_text, strips};
 use project::lanes::{LaneAction, Owner};
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
@@ -43,8 +43,8 @@ pub fn armables(project: &ProjectState) -> Vec<Armable> {
             let StripId::Track(track) = strip.id else { return None };
             Some(Armable {
                 track,
+                input: input_text(&strip),
                 name: strip.name,
-                input: record_input_name(strip.record_input),
                 armed: strip.armed,
                 takes: takes(project, track),
             })

@@ -185,7 +185,8 @@ live-tracks (3)
   (`width`, `pan-mode`, `pan-law`, `dual-pan (left right)`, `solo-safe`,
   `parent-offset` beside gain and pan) and a track's look (`color`,
   `icon`); `mixing` is the mixer's settings (default `pan-mode` and
-  `pan-law`, `solo-mode`, `exclusive-solo`, the master's `outputs`) and
+  `pan-law`, `solo-mode`, `exclusive-solo`, the master's `outputs`, the
+  `reference` track the mix is compared with) and
   whether groups gang (`ganging`).
 - **Effects** are each owner's signal chain. A chain that is one plain
   layer of effects (what every chain was before signal chains) is written

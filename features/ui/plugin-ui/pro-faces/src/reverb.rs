@@ -73,7 +73,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     picture(b, sheet, page, (12.0, 184.0, 860.0, 200.0));
     let out = kit::section(b, page, "Output", (884.0, 184.0, 304.0, 200.0));
     kit::levels(b, out, NS, (18.0, 28.0, 140.0));
-    kit::knob(b, sheet, out, reverb::id::MIX, "Mix", (170.0, 84.0), 52.0);
+    kit::knob(b, sheet, out, reverb::id::MIX, "Mix", (180.0, 58.0), 46.0);
     let width = Parameter::new(
         ParameterId::name(reverb::id::WIDTH),
         "Width",
@@ -83,7 +83,8 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
         100.0,
     );
     sheet.map(reverb::id::WIDTH, reverb::id::WIDTH, width, "@linear{slope 0.01, at 0}");
-    kit::knob_again(b, sheet, out, reverb::id::WIDTH, "Width", (254.0, 84.0), 52.0);
+    kit::knob_again(b, sheet, out, reverb::id::WIDTH, "Width", (260.0, 58.0), 46.0);
+    kit::knob(b, sheet, out, reverb::id::WET_GAIN, "Wet Level", (220.0, 144.0), 46.0);
 
     decay(b, sheet, page, (12.0, 392.0, 560.0, 170.0));
     character(b, sheet, page, (580.0, 392.0, 608.0, 170.0));

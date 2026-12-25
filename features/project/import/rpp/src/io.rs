@@ -97,6 +97,8 @@ fn parse_track_block_lenient(block: &RppBlock) -> RppTrack {
         fx_enabled: false,
         track_id: None,
         perf: None,
+        play_offset: None,
+        unread: Vec::new(),
         layouts: None,
         extension_data: Vec::new(),
         receives: Vec::new(),

@@ -106,7 +106,8 @@ impl Area {
 
     /// The area with its fades brought to fit: neither negative, and
     /// together no longer than the area (both shortened alike).
-    fn fitted(mut self) -> Area {
+    #[must_use]
+    pub fn fitted(mut self) -> Area {
         self.fade_in = self.fade_in.max(0.0);
         self.fade_out = self.fade_out.max(0.0);
         let total = self.fade_in + self.fade_out;
@@ -116,6 +117,10 @@ impl Area {
             // What's left, not a second product: the two products can sum
             // past the length by a rounding (a 3.7 ms area cut by a swipe).
             self.fade_out = (self.length() - self.fade_in).max(0.0);
+            // Rounded up, the sum still can, by no more than its last place.
+            if self.fade_in + self.fade_out > self.length() {
+                self.fade_out = self.fade_out.next_down().max(0.0);
+            }
         }
         self
     }
@@ -138,6 +143,29 @@ impl Comp {
             name: name.into(),
             areas: Vec::new(),
         }
+    }
+
+    /// The actions that put these areas, fades and all, in a comp of this
+    /// id that has none. An area put beside another crosses with it, so the
+    /// fades that aren't alike are set after.
+    pub fn laying(&self) -> Vec<CompingAction> {
+        let mut laid = Vec::with_capacity(self.areas.len());
+        let mut actions: Vec<CompingAction> = Vec::with_capacity(self.areas.len());
+        for area in &self.areas {
+            swipe_across(&mut laid, *area);
+            actions.push(CompingAction::AddCompArea {
+                comp: self.id,
+                area: *area,
+            });
+        }
+        let differ = laid.iter().zip(&self.areas).zip(0_u32..).filter(|((laid, area), _)| laid != area);
+        actions.extend(differ.map(|((_, area), index)| CompingAction::SetCompAreaFades {
+            comp: self.id,
+            index,
+            fade_in: area.fade_in,
+            fade_out: area.fade_out,
+        }));
+        actions
     }
 
     /// The index of the area `at` is in.
@@ -303,6 +331,20 @@ impl Comping {
         match self.active()? {
             Choice::Comp(id) => self.comp(id),
             Choice::Lane(_) => None,
+        }
+    }
+
+    /// The comp an edit by hand goes into: the one chosen, whatever is
+    /// auditioned over it; behind a lane, the one it was made of by its name
+    /// (REAPER's rendered comp). None behind any other lane (a comp flattened
+    /// and edited since, a take recorded over it): going back to a comp for
+    /// one edit would lose all that's heard. With nothing chosen, the last.
+    pub fn comp_to_edit(&self) -> Option<&Comp> {
+        let named = |name: &str| self.comps.iter().rfind(|comp| !name.is_empty() && comp.name == name);
+        match self.active {
+            Some(Choice::Comp(id)) => self.comp(id),
+            Some(Choice::Lane(lane)) => self.lane(lane).and_then(|lane| named(&lane.name)),
+            None => self.comps.last(),
         }
     }
 
@@ -535,7 +577,7 @@ impl Comping {
             CompingAction::AddCompArea { comp, area } => {
                 self.lane_exists(area.lane)?;
                 check_area(area)?;
-                swipe(&mut next.comp_mut(*comp)?.areas, *area);
+                swipe_across(&mut next.comp_mut(*comp)?.areas, *area);
             }
             CompingAction::MoveCompAreaEdge { comp, index, edge, to } => {
                 check_time(*to)?;
@@ -573,6 +615,7 @@ impl Comping {
                     areas[n] = other_moved.fitted();
                 }
                 areas[at] = moved.fitted();
+                level(areas, at);
             }
             CompingAction::SetCompAreaLane { comp, index, lane } => {
                 self.lane_exists(*lane)?;
@@ -747,6 +790,43 @@ fn swipe(areas: &mut Vec<Area>, area: Area) {
     kept.push(area);
     kept.sort_by(|a, b| a.start.total_cmp(&b.start));
     *areas = kept;
+}
+
+/// [`swipe`] as a hand does it: where `area` fades, what it meets fades just
+/// as long, so the two cross; both shorter where one has no room for it.
+/// Only for an edit: a comp read back keeps the fades it was written with.
+fn swipe_across(areas: &mut Vec<Area>, area: Area) {
+    swipe(areas, area);
+    let Some(at) = areas.iter().position(|one| one.start == area.start) else {
+        return;
+    };
+    if let Some(before) = at.checked_sub(1).map(|n| &mut areas[n])
+        && before.end == area.start
+        && area.fade_in > 0.0
+    {
+        before.fade_out = area.fade_in;
+        *before = before.fitted();
+    }
+    if let Some(after) = areas.get_mut(at + 1)
+        && after.start == area.end
+        && area.fade_out > 0.0
+    {
+        after.fade_in = area.fade_out;
+        *after = after.fitted();
+    }
+    level(areas, at);
+}
+
+/// Both sides of each seam about the area at `at` that crosses fade as long
+/// as the shorter: together they are one take's loudness, never more.
+fn level(areas: &mut [Area], at: usize) {
+    for n in at.saturating_sub(2)..(at + 2) {
+        let Some([one, next]) = areas.get_mut(n..n + 2) else { return };
+        if one.end == next.start && one.fade_out > 0.0 && next.fade_in > 0.0 {
+            let shorter = one.fade_out.min(next.fade_in);
+            (one.fade_out, next.fade_in) = (shorter, shorter);
+        }
+    }
 }
 
 fn check_time(at: f64) -> Result<(), CompingError> {
