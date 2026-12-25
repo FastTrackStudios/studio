@@ -416,6 +416,21 @@ fn ignition_lands_on_the_overview_and_opening_goes_into_its_own_view_with_no_swi
 }
 
 #[test]
+fn a_song_pressed_into_the_app_s_view_opens_it_and_its_other_tabs_leave_it() {
+    use crate::navigation::App;
+    for (app, tab) in [(App::Session, Tab::Mixer), (App::Ignition, Tab::Looks)] {
+        let page = Where { app, ..on_sunday() }.show_tab(Tab::Overview);
+        let view = page.open_view();
+        assert!(view.opens_from(&page), "{app:?}");
+        assert!(view.opens_from(&view), "pressed again");
+        assert!(!view.show_tab(tab).opens_from(&view), "another of its tabs");
+        assert!(view.step_song(1, 2).opens_from(&view), "another song");
+        assert!(!page.opens_from(&view), "back out");
+        assert!(!page.show_tab(Tab::Chart).opens_from(&page), "a chart is looked at");
+    }
+}
+
+#[test]
 fn a_song_pressed_in_a_split_app_opens_its_view_on_that_song() {
     use crate::navigation::App;
     let order = running_order(&resolved(), &library());
@@ -432,6 +447,12 @@ fn a_song_pressed_in_a_split_app_opens_its_view_on_that_song() {
         Does::Go(next) => assert_eq!(next.tab(), Some(Tab::Ignition), "the set page's Open: into the view too"),
         other => panic!("{other:?}"),
     }
+    // Another set's, from its page over this one: there in one press.
+    match does(Press::SetlistAt { set: 0, song: 1 }) {
+        Does::Go(next) => assert_eq!((next.tab(), next.song), (Some(Tab::Ignition), 1)),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(does(Press::SetlistAt { set: 9, song: 0 }), Does::Nothing);
     assert_eq!(does(Press::Song(EntryId(1))), Does::Nothing, "a section isn't a song");
     assert_eq!(does(Press::OpenView), Does::Go(at.open_view()));
     assert_eq!(does(Press::Round), Does::Go(at.open_view()));
