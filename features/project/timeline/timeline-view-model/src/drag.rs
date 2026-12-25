@@ -30,6 +30,7 @@ pub mod joins;
 pub mod land;
 pub mod lanes;
 pub mod neighbours;
+mod pull;
 
 use joins::{Join, Part};
 use lanes::TakeLanes;
@@ -98,6 +99,9 @@ pub enum Grab {
     Fade { item: ItemId, edge: ItemEdge },
     /// An item's content, grabbed at `from` seconds: it slips with the pointer.
     Slip { item: ItemId, from: f64 },
+    /// The note of an item at `note` seconds, grabbed at `from`: it goes with
+    /// the pointer.
+    Pull { item: ItemId, from: f64, note: f64 },
     /// An item's edge: its content stretches to follow it, the other stays.
     Stretch { item: ItemId, edge: ItemEdge },
     /// An item's gain line, held `from` down its box (0 the top, 1 the
@@ -301,9 +305,16 @@ pub fn press(
 }
 
 /// `grab`, or, for a swipe begun within `near` seconds of where its lane's
-/// area of the comp starts or ends, that seam.
+/// area of the comp starts or ends, that seam; for a note pulled that near a
+/// stretch marker, the marker's note.
 #[must_use]
 pub fn on_seam(project: &ProjectState, grab: Grab, near: f64) -> Grab {
+    if let Grab::Pull { item, from, .. } = grab {
+        let group = along::with_groups(project, &[item]);
+        let items: Vec<&Item> = group.iter().filter_map(|id| project.items.get(*id)).collect();
+        let note = pull::marker_near(&items, from, near).unwrap_or(from);
+        return Grab::Pull { item, from, note };
+    }
     let Grab::Swipe { track, comp, lane, from } = grab else {
         return grab;
     };
@@ -587,6 +598,11 @@ pub fn grab(does: Does, under: &Under<'_>, at: PointerAt) -> Option<Grab> {
             item: hit?.id,
             from: at.seconds,
         },
+        Does::Pull => Grab::Pull {
+            item: hit?.id,
+            from: at.seconds,
+            note: at.seconds,
+        },
         Does::Gain => {
             let item = hit?;
             Grab::Gain {
@@ -631,7 +647,7 @@ pub fn tool_of(grab: &Grab) -> Tool {
         Grab::Marquee { .. } => Tool::Marquee,
         Grab::Razor { .. } | Grab::MoveRazor { .. } => Tool::Razor,
         Grab::Fade { .. } | Grab::FadeCurve { .. } | Grab::NextFadeShape { .. } | Grab::Gain { .. } => Tool::Fade,
-        Grab::Slip { .. } => Tool::Slip,
+        Grab::Slip { .. } | Grab::Pull { .. } => Tool::Slip,
     }
 }
 

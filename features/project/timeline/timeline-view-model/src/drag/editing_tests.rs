@@ -496,6 +496,35 @@ fn a_reversed_item_is_pulled_out_at_its_end_as_far_as_its_content_goes() {
     assert_eq!(span(&after(&song, &none, (at(2.0, VOX), at(0.5, VOX)), Held::NONE), A), (0.5, 4.0));
 }
 
+#[test]
+fn a_press_beside_a_marker_pulls_its_note_on_every_mic() {
+    let mic = |id, track, position: f64| Item {
+        offset: position - 5.0,
+        group: Some(1),
+        ..audio(id, track, position, 8.0)
+    };
+    let project = song([mic(A, VOX, 10.0), mic(B, GTR, 9.5)]);
+    let pull = |project: &ProjectState, from: f64, to: f64| {
+        let held = Grab::Pull { item: A, from, note: from };
+        let grab = on_seam(project, held, EDGE_PX / PPS);
+        let landings = land::land(project, &Timeline::default(), grab, at(to, VOX), Held::NONE, &Bindings::default());
+        let actions: Vec<ProjectAction> = landings.into_iter().flat_map(|landing| landing.actions).collect();
+        project.apply_all(&actions).expect("one step")
+    };
+    let places = |project: &ProjectState, id: ItemId| -> Vec<f64> {
+        let item = project.items.get(id).unwrap();
+        item.stretch_markers.iter().map(|marker| item.position + marker.position).collect()
+    };
+    let once = pull(&project, 12.0, 12.05);
+    // Three pixels beside it.
+    let twice = pull(&once, 12.08, 12.10);
+    for id in [A, B] {
+        let places = places(&twice, id);
+        assert_eq!(places.len(), 3, "no second marker: {places:?}");
+        assert!((places[1] - 12.07).abs() < 1e-9, "by as much as the pointer: {places:?}");
+    }
+}
+
 /// The vocal: take A from 0 to 10, and punch B over it from 4 to 6, comped.
 fn punched() -> ProjectState {
     let owner = Owner::Track(VOX);
