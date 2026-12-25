@@ -499,3 +499,35 @@ fn a_host_that_marks_nothing_gets_the_keys_live_by_what_the_document_plays() {
     let differ = audio.iter().zip(&reference).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "{differ} samples differ from the claimed host's");
 }
+
+/// A key held over the timeline, let go after it stopped: the note ends.
+#[test]
+fn a_key_held_when_the_timeline_stops_is_let_go_of_after_it() {
+    let patch = Patch::new("held");
+    let spec = patch.bank(true).instrument_spec(ID).expect("spec");
+    // A timeline with nothing on it.
+    let empty = TrackDocument {
+        notes: Vec::new(),
+        ..phrase()
+    };
+    let schedule = Arc::new(annotate(&empty, &spec, RATE));
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let key = phrase().notes[0].pitch;
+    let press = [
+        (0, LiveEvent::Cc { cc: 1, value: CC1 }),
+        (0, LiveEvent::NoteOn { note: key, velocity: 100 }),
+    ];
+    let _ = run(&mut player, Some(&schedule), true, &press, QN as usize / 2);
+    let held = run(&mut player, Some(&schedule), false, &[], QN as usize / 4);
+    assert!(held.iter().any(|s| s.abs() > 1e-4), "it sounds while it's held");
+    let _ = run(
+        &mut player,
+        Some(&schedule),
+        false,
+        &[(0, LiveEvent::NoteOff { note: key })],
+        2 * QN as usize,
+    );
+    let after = run(&mut player, Some(&schedule), false, &[], QN as usize / 4);
+    let loudest = after.iter().fold(0.0f32, |most, s| most.max(s.abs()));
+    assert!(loudest < 1e-4, "let go of, it ends: {loudest}");
+}

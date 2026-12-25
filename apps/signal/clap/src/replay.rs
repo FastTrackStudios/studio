@@ -136,6 +136,61 @@ impl Replayer {
     }
 }
 
+/// What the audio thread let go of, kept to be freed by another thread (a
+/// rig is megabytes of delay lines and captures).
+pub struct Left {
+    pub rigs: Vec<Rig>,
+    pub workers: Vec<Arc<Worker>>,
+}
+
+impl Left {
+    /// The most kept of each: the room is made here, never by the audio
+    /// thread.
+    const MOST: usize = 8;
+
+    #[must_use]
+    pub fn new() -> Left {
+        Left {
+            rigs: Vec::with_capacity(Self::MOST),
+            workers: Vec::with_capacity(Self::MOST),
+        }
+    }
+
+    /// Whether a rig, the one fading out under it and its worker fit.
+    #[must_use]
+    pub fn has_room(&self) -> bool {
+        self.rigs.len() + 2 <= Self::MOST && self.workers.len() < Self::MOST
+    }
+
+    /// Take `rig` to be freed (the audio thread), or give it back: no room,
+    /// or it's being emptied this very moment.
+    pub fn take(left: &Mutex<Left>, rig: Rig) -> Option<Rig> {
+        match left.try_lock() {
+            Ok(mut left) if left.rigs.len() < Self::MOST => {
+                left.rigs.push(rig);
+                None
+            }
+            _ => Some(rig),
+        }
+    }
+
+    /// Free it all (any other thread). Taken out first: the audio thread
+    /// finds the lock free while they're dropped.
+    pub fn free(left: &Mutex<Left>) {
+        let mut kept = lock(left);
+        let rigs: Vec<Rig> = kept.rigs.drain(..).collect();
+        let workers: Vec<Arc<Worker>> = kept.workers.drain(..).collect();
+        drop(kept);
+        drop((rigs, workers));
+    }
+}
+
+impl Default for Left {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// A replay asked for: the rig at `to`, replayed from `from`.
 struct Request {
     schedule: Arc<Schedule>,
@@ -154,18 +209,20 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// A thread replaying with `replayer`.
+    /// A thread replaying with `replayer`, which frees what's in `left`
+    /// each time it's woken.
     ///
     /// # Errors
     ///
     /// When the thread can't start.
-    pub fn start(mut replayer: Replayer) -> std::io::Result<Worker> {
+    pub fn start(mut replayer: Replayer, left: Arc<Mutex<Left>>) -> std::io::Result<Worker> {
         let asked: Arc<Mutex<Option<Request>>> = Arc::default();
         let built: Arc<Mutex<Option<(i64, Rig)>>> = Arc::default();
         let quit = Arc::new(AtomicBool::new(false));
         let (take, give, stop) = (Arc::clone(&asked), Arc::clone(&built), Arc::clone(&quit));
         let join = std::thread::Builder::new().name("signal-clap-rig-replay".into()).spawn(move || {
             while !stop.load(Ordering::Acquire) {
+                Left::free(&left);
                 let request = lock(&take).take();
                 let Some(request) = request else {
                     std::thread::park();

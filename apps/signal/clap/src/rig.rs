@@ -4,7 +4,9 @@
 //!
 //! - **Switching.** A program change selects patch N (the timeline's, at
 //!   its frame; a live one at once). The patch left fades out under the new
-//!   one over [`signal::FADE_MS`], both running, so nothing clicks.
+//!   one over [`signal::FADE_MS`], both running, so nothing clicks. A patch
+//!   not playing stands still, so one come back to starts clear: its delays
+//!   and reverbs would otherwise sound what was played before it was left.
 //! - **Seeks.** At a discontinuity the patch is the one the timeline had
 //!   switched to by then, with no fade ([`Rig::jump_to`]): from any start,
 //!   the same patch on the same frame. A block with memory (a delay, a
@@ -73,16 +75,17 @@ impl Rig {
     ///
     /// # Errors
     ///
-    /// When the file doesn't read, or a block can't run here.
+    /// When the file doesn't read, or holds no patches.
     pub fn open(path: &Path, rate: f32, max_block: usize) -> Result<Rig, String> {
         Rig::build(&patches_in(path)?, rate, max_block)
     }
 
-    /// `patches`, built.
+    /// `patches`, built. A block that can't run here (a capture's file
+    /// missing) is passed by, as in Signal: the rest of the rig plays.
     ///
     /// # Errors
     ///
-    /// When a block can't run here (every block must).
+    /// When there are no patches.
     pub fn build(patches: &Patches, rate: f32, max_block: usize) -> Result<Rig, String> {
         let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
         let options = BuildOptions {
@@ -96,7 +99,7 @@ impl Rig {
         for (name, chain) in &patches.patches {
             let (graph, report) = graph::build(chain, &options);
             if !report.all_active() {
-                return Err(format!("patch {name}: a block can't run here: {:?}", report.blocks));
+                tracing::warn!(patch = %name, blocks = ?report.blocks, "a block can't run here: passed by");
             }
             let mut processor = Processor::new();
             // A new processor has no graph to give back.
@@ -151,10 +154,19 @@ impl Rig {
     /// Switch to `patch` with a fade (a program change as it plays).
     pub fn switch(&mut self, patch: usize) {
         let patch = patch.min(self.patches.len() - 1);
-        if patch != self.playing {
-            self.leaving = Some((self.playing, self.fade));
-            self.playing = patch;
+        if patch == self.playing {
+            return;
         }
+        let left = match self.leaving {
+            // Back before it had faded out: it rises from where it was.
+            Some((leaving, left)) if leaving == patch => self.fade.saturating_sub(left).max(1),
+            _ => {
+                self.patches[patch].1.reset();
+                self.fade
+            }
+        };
+        self.leaving = Some((self.playing, left));
+        self.playing = patch;
     }
 
     /// The patch it opens on: before the timeline's first switch.
@@ -166,7 +178,11 @@ impl Rig {
     /// Switch to `patch` at once, no fade (a seek: where a play-through
     /// would be).
     pub fn jump_to(&mut self, patch: usize) {
-        self.playing = patch.min(self.patches.len() - 1);
+        let patch = patch.min(self.patches.len() - 1);
+        if patch != self.playing {
+            self.patches[patch].1.reset();
+        }
+        self.playing = patch;
         self.leaving = None;
     }
 

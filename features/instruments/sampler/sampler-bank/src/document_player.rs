@@ -217,6 +217,9 @@ pub struct DocumentPlayer {
     /// Keys played live and still held ([`process_unclaimed`](Self::process_unclaimed)):
     /// their note-offs are live too.
     live_keys: [bool; 128],
+    /// Keys the live bank holds: let go of after the timeline stopped, the
+    /// note-off is theirs.
+    live_held: [bool; 128],
     /// The block's live events, worked out in place (never grows past its
     /// capacity on the audio thread).
     live_events: Vec<(u32, LiveEvent)>,
@@ -256,6 +259,7 @@ impl DocumentPlayer {
             live: live.map(Box::new),
             adopted: None,
             live_keys: [false; 128],
+            live_held: [false; 128],
             live_events: Vec::with_capacity(LIVE_EVENTS),
             worker: None,
             spare: None,
@@ -506,14 +510,21 @@ impl DocumentPlayer {
                 self.doc.set_live_profile(&self.id, on);
                 self.doc.set_live_override(&self.id, over);
             }
-            play_live(&mut self.doc, &self.id, events, out);
+            play_live(&mut self.doc, &self.id, events.iter().copied(), out);
             Played::Live
         };
         if played != Played::Live {
             self.add_live(live, out);
         } else if let Some(bank) = self.live.as_deref_mut() {
-            // Its tails ring on.
-            add_rendered(bank, &[], &self.id, &mut self.live_scratch, out);
+            // Its tails ring on, and it hears the keys it holds let go, and
+            // where the pedal and the controllers are.
+            let held = &mut self.live_held;
+            let its = events.iter().copied().filter(|(_, event)| match *event {
+                LiveEvent::NoteOn { .. } => false,
+                LiveEvent::NoteOff { note } => std::mem::take(&mut held[usize::from(note & 127)]),
+                LiveEvent::Cc { .. } => true,
+            });
+            add_rendered(bank, its, &self.id, &mut self.live_scratch, out);
         }
         played
     }
@@ -804,17 +815,24 @@ impl DocumentPlayer {
     /// Live input on the live bank, summed into `out`.
     fn add_live(&mut self, events: &[(u32, LiveEvent)], out: &mut [f32]) {
         if let Some(live) = self.live.as_deref_mut() {
-            add_rendered(live, events, &self.id, &mut self.live_scratch, out);
+            for (_, event) in events {
+                match *event {
+                    LiveEvent::NoteOn { note, .. } => self.live_held[usize::from(note & 127)] = true,
+                    LiveEvent::NoteOff { note } => self.live_held[usize::from(note & 127)] = false,
+                    LiveEvent::Cc { .. } => {}
+                }
+            }
+            add_rendered(live, events.iter().copied(), &self.id, &mut self.live_scratch, out);
         }
     }
 }
 
 /// `events` dispatched on `bank` at their frames, the gaps rendered into
 /// `out` (cleared by the caller).
-fn play_live(bank: &mut SamplerBank, id: &str, events: &[(u32, LiveEvent)], out: &mut [f32]) {
+fn play_live(bank: &mut SamplerBank, id: &str, events: impl Iterator<Item = (u32, LiveEvent)>, out: &mut [f32]) {
     let frames = out.len() / 2;
     let mut off = 0usize;
-    for &(at, ev) in events {
+    for (at, ev) in events {
         let at = (at as usize).min(frames);
         if at > off {
             bank.render(&mut out[off * 2..at * 2]);
@@ -832,7 +850,7 @@ fn play_live(bank: &mut SamplerBank, id: &str, events: &[(u32, LiveEvent)], out:
 }
 
 /// [`play_live`] into `scratch`, added to `out`.
-fn add_rendered(bank: &mut SamplerBank, events: &[(u32, LiveEvent)], id: &str, scratch: &mut [f32], out: &mut [f32]) {
+fn add_rendered(bank: &mut SamplerBank, events: impl Iterator<Item = (u32, LiveEvent)>, id: &str, scratch: &mut [f32], out: &mut [f32]) {
     let Some(buf) = scratch.get_mut(..out.len()) else {
         return;
     };

@@ -47,6 +47,8 @@ pub enum Task {
     /// See whether the timeline moved, and read it if so: for a host that
     /// can't tell the plug-in (REAPER, through its extension).
     CheckTimeline,
+    /// Load the patch the saved state names now.
+    OpenPatch,
 }
 
 /// How often (frames of audio) an unclaimed timeline is checked: a quarter
@@ -94,10 +96,15 @@ pub struct Shared {
     client: Mutex<Option<HostTimelineNotesClient>>,
     read_revision: AtomicU64,
     claimed: AtomicBool,
-    /// A rig the loader built, for the audio thread to take.
-    rig: Mutex<Option<Rig>>,
-    /// The rig the audio thread let go of, freed here, never there.
-    retired_rig: Mutex<Option<Rig>>,
+    /// What the last load made of the patch's rig, for the audio thread to
+    /// take.
+    fresh: Mutex<Option<Fresh>>,
+    /// What the audio thread let go of, freed by another thread.
+    left: Arc<Mutex<crate::replay::Left>>,
+    /// The rate, longest block and render mode it was last activated for.
+    activated: Mutex<Option<(u32, usize, bool)>>,
+    /// The patch last asked for: its file, and what it was built for.
+    asked: Mutex<Option<(PathBuf, u32, usize, bool)>>,
     /// Where the timeline switches patch, at frames: swapped whole by the
     /// annotator, an `Arc` taken by the audio thread.
     switches: Mutex<Arc<Switches>>,
@@ -107,13 +114,19 @@ pub struct Shared {
     /// A bank of the patch that plays nothing: it decodes samples into the
     /// shared cache, note by note, articulation by articulation.
     warmer: Mutex<Option<sampler_bank::SamplerBank>>,
-    /// The rig's replay thread (effect tails at a start), once built.
-    replay: Mutex<Option<Arc<crate::replay::Worker>>>,
     /// What the patch file says of effect tails.
     patch_tails: Mutex<crate::replay::EffectTails>,
     /// Live input came: warm the keyboard (the audio thread's word).
     live_asked: AtomicBool,
     live_warmed: AtomicBool,
+}
+
+/// A patch's rig as the loader built it: none when the patch names none,
+/// which takes the last patch's away.
+struct Fresh {
+    rig: Option<Rig>,
+    /// The rig's replay thread (effect tails at a start).
+    replay: Option<Arc<crate::replay::Worker>>,
 }
 
 /// What the annotator makes a schedule of: the document, its notes' typed
@@ -145,13 +158,14 @@ impl Shared {
             client: Mutex::new(None),
             read_revision: AtomicU64::new(0),
             claimed: AtomicBool::new(false),
-            rig: Mutex::new(None),
-            retired_rig: Mutex::new(None),
+            fresh: Mutex::new(None),
+            left: Arc::new(Mutex::new(crate::replay::Left::new())),
+            activated: Mutex::new(None),
+            asked: Mutex::new(None),
             switches: Mutex::new(Arc::new(Switches::new())),
             retired_switches: Mutex::new(Vec::new()),
             status: Arc::new(crate::editor::Status::new()),
             warmer: Mutex::new(None),
-            replay: Mutex::new(None),
             patch_tails: Mutex::new(crate::replay::EffectTails::On),
             live_asked: AtomicBool::new(false),
             live_warmed: AtomicBool::new(false),
@@ -211,7 +225,7 @@ impl Shared {
         let rate = self.rate.load(Ordering::Acquire);
         // Keyswitch notes and typed articulations, as the patch selects them.
         let document = crate::articulation::resolve(&document, &typed, &spec);
-        self.warm(&document);
+        self.warm(&document, crate::articulation::in_force(&spec));
         let schedule = annotate(&document, &spec, rate);
         if document.version < self.published.load(Ordering::Acquire) {
             return; // a newer one was published meanwhile
@@ -247,29 +261,28 @@ impl Shared {
     }
 
     /// Decode what `document` plays: each note with the articulation in
-    /// force on its channel when it starts (CC58), on the warmer. A sample
-    /// not decoded would play silence.
-    fn warm(&self, document: &TrackDocument) {
-        let Some(warmer) = lock(&self.warmer).take() else { return };
-        let mut warmer = warmer;
+    /// force on its channel when it starts, on the warmer. A sample not
+    /// decoded would play silence. `selector` is the controller that selects
+    /// one, and its value before any is sent.
+    fn warm(&self, document: &TrackDocument, selector: (u8, u8)) {
+        let mut slot = lock(&self.warmer);
+        let Some(warmer) = slot.as_mut() else { return };
+        let (selector, at_rest) = selector;
         let mut warmed = (0usize, std::collections::BTreeSet::new());
         for note in &document.notes {
             let articulation = document
                 .ccs
                 .iter()
                 .rev()
-                .find(|cc| cc.cc == 58 && cc.chan == note.chan && cc.qn <= note.start_qn)
-                .map(|cc| cc.val);
+                .find(|cc| cc.cc == selector && cc.chan == note.chan && cc.qn <= note.start_qn)
+                .map_or(at_rest, |cc| cc.val);
             if !warmed.1.insert((articulation, note.pitch)) {
                 continue;
             }
-            if let Some(val) = articulation {
-                warmer.cc(INSTRUMENT, 58, val);
-            }
+            warmer.cc(INSTRUMENT, selector, articulation);
             warmed.0 += warmer.warm_note(INSTRUMENT, note.pitch).bytes;
         }
         tracing::info!(notes = warmed.1.len(), mib = warmed.0 / (1 << 20), "the timeline's notes warmed");
-        *lock(&self.warmer) = Some(warmer);
     }
 
     /// Decode the opening articulation on every key, for live playing, once
@@ -281,10 +294,18 @@ impl Shared {
         }
         let me = Arc::clone(self);
         let spawned = std::thread::Builder::new().name("signal-clap-warm-live".into()).spawn(move || {
-            let Some(warmer) = lock(&me.warmer).take() else { return };
-            let bytes = (0..=127u8).map(|note| warmer.warm_note(INSTRUMENT, note).bytes).sum::<usize>();
+            let (selector, at_rest) = lock(&me.spec).as_ref().map_or((58, 0), crate::articulation::in_force);
+            // The warmer a key at a time: the timeline's notes are decoded
+            // on it too, and wait for a key at most.
+            let bytes = (0..=127u8)
+                .map(|note| {
+                    lock(&me.warmer).as_mut().map_or(0, |warmer| {
+                        warmer.cc(INSTRUMENT, selector, at_rest);
+                        warmer.warm_note(INSTRUMENT, note).bytes
+                    })
+                })
+                .sum::<usize>();
             tracing::info!(mib = bytes / (1 << 20), "live input: the opening articulation warmed, every key");
-            *lock(&me.warmer) = Some(warmer);
         });
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "no thread to warm live playing");
@@ -311,6 +332,60 @@ impl Shared {
         let mut retired = lock(&self.retired);
         retired.extend(old);
         retired.retain(|s| Arc::strong_count(s) > 1);
+        drop(retired);
+        crate::replay::Left::free(&self.left);
+    }
+
+    /// What a patch opened from now on is built for.
+    pub(crate) fn activated_for(&self, rate: u32, max_block: usize, offline: bool) {
+        *lock(&self.activated) = Some((rate, max_block, offline));
+    }
+
+    /// Load the patch at `path` for what the plug-in is activated for, on a
+    /// thread of its own, unless that's the one it has (any thread but the
+    /// audio thread's).
+    pub(crate) fn open(self: &Arc<Self>, path: PathBuf) {
+        let Some((rate, max_block, offline)) = *lock(&self.activated) else {
+            return;
+        };
+        let mut asked = lock(&self.asked);
+        // A player built for longer blocks plays shorter ones.
+        if asked
+            .as_ref()
+            .is_some_and(|(has, at, longest, bounce)| *has == path && *at == rate && *longest >= max_block && *bounce == offline)
+        {
+            return;
+        }
+        *asked = Some((path.clone(), rate, max_block, offline));
+        self.loaded.store(false, Ordering::Release);
+        self.load_ended.store(false, Ordering::Release);
+        let generation = self.load_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        drop(asked);
+        // Offline (CLAP's `render`, set by the host before activating): no
+        // deadline, so every start is rebuilt in its block, exactly. Live:
+        // a long rebuild goes to the worker behind a short fade.
+        let policy = if offline { SeekPolicy::EXACT } else { SeekPolicy::live(rate) };
+        let shared = Arc::clone(self);
+        let spawned = std::thread::Builder::new().name("signal-clap-loader".into()).spawn(move || {
+            shared.load(path, rate, max_block, policy, generation);
+            if shared.load_generation.load(Ordering::Acquire) == generation {
+                shared.load_ended.store(true, Ordering::Release);
+            }
+        });
+        if let Err(e) = spawned {
+            tracing::error!(error = %e, "no loader thread");
+            self.load_ended.store(true, Ordering::Release);
+        }
+    }
+
+    /// Whether `patch` (the saved state's word) is another than the one last
+    /// asked for: the audio thread's look, which neither waits nor allocates.
+    pub(crate) fn is_another(&self, patch: &str) -> bool {
+        !patch.is_empty()
+            && self
+                .asked
+                .try_lock()
+                .is_ok_and(|asked| asked.as_ref().is_none_or(|(has, ..)| has.as_os_str() != patch))
     }
 
     /// The patch's three banks and its spec, loaded off the audio thread,
@@ -406,6 +481,8 @@ impl Shared {
             .unwrap_or_default();
         *lock(&self.patch_tails) = tails;
         // Signal's rig after the sampler, when the patch names one.
+        let mut fresh = Fresh { rig: None, replay: None };
+        let mut names = Vec::new();
         if let Some(rig) = file.rig.as_ref() {
             match Rig::open(std::path::Path::new(rig), rate as f32, max_block) {
                 Ok(rig) => {
@@ -414,19 +491,24 @@ impl Shared {
                     // sharing the samples.
                     let worker = crate::rig::patches_in(std::path::Path::new(file.rig.as_deref().unwrap_or_default()))
                         .map(|patches| crate::replay::Replayer::new(patches, INSTRUMENT, file.bank(patch.clone(), rate), rate, max_block))
-                        .and_then(|replayer| crate::replay::Worker::start(replayer).map_err(|e| e.to_string()));
+                        .and_then(|replayer| crate::replay::Worker::start(replayer, Arc::clone(&self.left)).map_err(|e| e.to_string()));
                     match worker {
-                        Ok(worker) => *lock(&self.replay) = Some(Arc::new(worker)),
+                        Ok(worker) => fresh.replay = Some(Arc::new(worker)),
                         Err(e) => tracing::warn!(error = %e, "no effect tails at a start"),
                     }
-                    *self.status.patches.lock().unwrap_or_else(PoisonError::into_inner) = rig.names();
-                    *lock(&self.rig) = Some(rig);
+                    names = rig.names();
+                    fresh.rig = Some(rig);
                 }
                 Err(e) => tracing::error!(rig = %rig, error = %e, "the rig doesn't build"),
             }
         }
-        // A rig the audio thread let go of, freed here.
-        drop(lock(&self.retired_rig).take());
+        if !current() {
+            tracing::info!(patch = %path.display(), "a newer load replaced this one");
+            return;
+        }
+        *self.status.patches.lock().unwrap_or_else(PoisonError::into_inner) = names;
+        *lock(&self.fresh) = Some(fresh);
+        crate::replay::Left::free(&self.left);
         *self.status.patch.lock().unwrap_or_else(PoisonError::into_inner) = path.display().to_string();
         self.rate.store(rate, Ordering::Release);
         if current() {
@@ -465,8 +547,6 @@ pub struct SignalClap {
     /// The schedule it plays: the published one when the annotator isn't
     /// swapping it this very moment, else the last block's.
     current: Option<Arc<Schedule>>,
-    /// What the patch was last loaded for: its file, rate and render mode.
-    loaded: Option<(PathBuf, u32, bool)>,
     /// Signal's rig after the sampler, once built.
     rig: Option<Rig>,
     /// The timeline's patch switches it plays by.
@@ -487,6 +567,8 @@ pub struct SignalClap {
     applied_live: u64,
     /// Frames since the unclaimed timeline was last checked.
     since_check: usize,
+    /// Frames since the saved patch was last looked at.
+    since_patch: usize,
     /// The rig left at a replay's arrival, fading out under the new one:
     /// `(rig, frames of its fade left)`.
     leaving: Option<(Rig, usize)>,
@@ -508,13 +590,13 @@ impl Default for SignalClap {
             events: Vec::with_capacity(MAX_EVENTS),
             marked: Vec::with_capacity(MAX_EVENTS),
             current: None,
-            loaded: None,
             rig: None,
             offline: false,
             replay: None,
             awaited: None,
             applied_live: u64::MAX,
             since_check: 0,
+            since_patch: 0,
             leaving: None,
             held: [Vec::new(), Vec::new()],
             switches: Arc::new(Switches::new()),
@@ -545,12 +627,26 @@ impl SignalClap {
             context.execute_gui(Task::CheckTimeline);
         }
     }
+
+    /// A state loaded while it plays (a preset, the host's undo) may name
+    /// another patch: looked for a few times a second, loaded off this
+    /// thread.
+    fn check_patch(&mut self, context: &mut impl ProcessContext<Self>, frames: usize) {
+        self.since_patch += frames;
+        if self.since_patch < CHECK_TIMELINE_FRAMES {
+            return;
+        }
+        self.since_patch = 0;
+        if self.params.patch.try_read().is_ok_and(|patch| self.shared.is_another(&patch)) {
+            context.execute_background(Task::OpenPatch);
+        }
+    }
 }
 
 impl SignalClap {
     /// The patch to play: the saved one, else `SIGNAL_CLAP_PATCH`.
-    fn patch_path(&self) -> Option<PathBuf> {
-        let saved = self.params.patch.read().unwrap_or_else(PoisonError::into_inner).clone();
+    fn patch_path(params: &SignalParams) -> Option<PathBuf> {
+        let saved = params.patch.read().unwrap_or_else(PoisonError::into_inner).clone();
         let path = if saved.is_empty() {
             std::env::var(PATCH_ENV).unwrap_or_default()
         } else {
@@ -597,8 +693,14 @@ impl Plugin for SignalClap {
 
     fn task_executor(&mut self) -> TaskExecutor<Self> {
         let shared = Arc::clone(&self.shared);
+        let params = Arc::clone(&self.params);
         Box::new(move |task| match task {
             Task::CheckTimeline => shared.read_timeline(),
+            Task::OpenPatch => {
+                if let Some(path) = SignalClap::patch_path(&params) {
+                    shared.open(path);
+                }
+            }
         })
     }
 
@@ -626,32 +728,13 @@ impl Plugin for SignalClap {
         let rate = buffer.sample_rate.round() as u32;
         let max_block = (buffer.max_buffer_size as usize).max(1);
         self.scratch.resize(max_block * 2, 0.0);
-        // Offline (CLAP's `render`, set by the host before activating): no
-        // deadline, so every start is rebuilt in its block, exactly. Live:
-        // a long rebuild goes to the worker behind a short fade.
+        self.held = [vec![0.0; max_block], vec![0.0; max_block]];
         let offline = buffer.process_mode == ProcessMode::Offline;
         self.offline = offline;
         tracing::info!(offline, max_block, rate, "activated");
-        let policy = if offline { SeekPolicy::EXACT } else { SeekPolicy::live(rate) };
-        if let Some(path) = self.patch_path()
-            && self.loaded.as_ref() != Some(&(path.clone(), rate, offline))
-        {
-            self.loaded = Some((path.clone(), rate, offline));
-            self.held = [vec![0.0; max_block], vec![0.0; max_block]];
-            self.shared.loaded.store(false, Ordering::Release);
-            self.shared.load_ended.store(false, Ordering::Release);
-            let generation = self.shared.load_generation.fetch_add(1, Ordering::AcqRel) + 1;
-            let shared = Arc::clone(&self.shared);
-            let spawned = std::thread::Builder::new().name("signal-clap-loader".into()).spawn(move || {
-                shared.load(path, rate, max_block, policy, generation);
-                if shared.load_generation.load(Ordering::Acquire) == generation {
-                    shared.load_ended.store(true, Ordering::Release);
-                }
-            });
-            if let Err(e) = spawned {
-                tracing::error!(error = %e, "no loader thread");
-                self.shared.load_ended.store(true, Ordering::Release);
-            }
+        self.shared.activated_for(rate, max_block, offline);
+        if let Some(path) = Self::patch_path(&self.params) {
+            self.shared.open(path);
         }
         self.shared.activate_timeline();
         true
@@ -669,6 +752,7 @@ impl Plugin for SignalClap {
         }
         self.live_program = collect_events(context, &mut self.events, &mut self.marked, frames);
         self.check_timeline(context, frames);
+        self.check_patch(context, frames);
         // Live input came: the keyboard is warmed off this thread.
         if !self.marked.is_empty() || (!self.events.is_empty() && (self.shared.claimed() || !t_playing(context))) {
             self.shared.live_asked.store(true, Ordering::Release);
@@ -775,11 +859,7 @@ impl SignalClap {
                     }
                     std::thread::sleep(std::time::Duration::from_micros(200));
                 };
-                if let Some(old) = self.rig.replace(rig)
-                    && let Ok(mut retired) = self.shared.retired_rig.try_lock()
-                {
-                    *retired = Some(old);
-                }
+                self.rig = Some(rig);
                 return true;
             }
             return false;
@@ -796,12 +876,19 @@ impl SignalClap {
     /// switched to at a seek, each switch on its frame as it plays, a live
     /// program change at once.
     fn play_rig(&mut self, output: &mut [&mut [f32]], frames: usize, t: &BlockTransport) {
-        // A new rig from the loader: the old one goes back to be freed there.
-        if let Ok(mut fresh) = self.shared.rig.try_lock()
-            && let Some(rig) = fresh.take()
-            && let Ok(mut retired) = self.shared.retired_rig.try_lock()
+        let shared = Arc::clone(&self.shared);
+        // A new rig from the loader, its replay thread with it (or none, for
+        // a patch without one): the old go back to be freed elsewhere.
+        if let Ok(mut slot) = shared.fresh.try_lock()
+            && slot.is_some()
+            && let Ok(mut left) = shared.left.try_lock()
+            && left.has_room()
+            && let Some(fresh) = slot.take()
         {
-            *retired = self.rig.replace(rig);
+            left.rigs.extend(std::mem::replace(&mut self.rig, fresh.rig));
+            left.rigs.extend(self.leaving.take().map(|(rig, _)| rig));
+            left.workers.extend(std::mem::replace(&mut self.replay, fresh.replay));
+            self.awaited = None;
         }
         if let Ok(published) = self.shared.switches.try_lock()
             && !Arc::ptr_eq(&published, &self.switches)
@@ -811,13 +898,6 @@ impl SignalClap {
         }
         let jumped = self.next_pos != Some(t.pos_frame);
         self.next_pos = t.playing.then_some(t.pos_frame + frames as i64);
-        if self.replay.is_none()
-            && let Ok(mut slot) = self.shared.replay.try_lock()
-        {
-            // An `Arc` taken; the worker stays the loader's to free.
-            self.replay = slot.as_ref().map(Arc::clone);
-            let _ = &mut slot;
-        }
         let [left, right, ..] = output else { return };
         let (left, right) = (&mut left[..frames], &mut right[..frames]);
         // Replayed exactly (offline): the rig is where a play-through is.
@@ -834,6 +914,10 @@ impl SignalClap {
         }
         if !t.playing {
             rig.process(left, right);
+            self.awaited = None;
+            if let Some((old, _)) = self.leaving.take() {
+                self.leaving = crate::replay::Left::take(&shared.left, old).map(|old| (old, 0));
+            }
             return;
         }
         if jumped && !replayed {
@@ -846,7 +930,10 @@ impl SignalClap {
         rig.play(&mut left[..split], &mut right[..split], t.pos_frame, &self.switches);
         if let Some(at) = due {
             self.awaited = None;
-            if let Some(new) = self.replay.as_ref().and_then(|worker| worker.take(at)) {
+            // One leaving at a time: another would have to be freed here.
+            if self.leaving.is_none()
+                && let Some(new) = self.replay.as_ref().and_then(|worker| worker.take(at))
+            {
                 let fade = (u64::from(self.shared.rate.load(Ordering::Relaxed)) * REPLAY_FADE_MS / 1000) as usize;
                 if let Some(old) = self.rig.replace(new) {
                     self.leaving = Some((old, fade.max(1)));
@@ -883,10 +970,10 @@ impl SignalClap {
             *left_frames = fade.saturating_sub(n);
             if *left_frames == 0
                 && let Some((old, _)) = self.leaving.take()
-                && let Ok(mut retired) = self.shared.retired_rig.try_lock()
             {
-                // Freed by the loader, not here.
-                *retired = Some(old);
+                // Freed by another thread; kept a block longer when that one
+                // is at it this very moment.
+                self.leaving = crate::replay::Left::take(&shared.left, old).map(|old| (old, 0));
             }
         } else {
             rig.play(&mut left[from.clone()], &mut right[from], pos, &self.switches);
