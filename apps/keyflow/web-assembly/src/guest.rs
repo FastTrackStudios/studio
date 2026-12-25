@@ -11,7 +11,7 @@ use drive_access::{DriveAccess, DriveError, Level, ShareLink};
 use keyflow_drive::{Account, Listed};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::Keyflow;
-use keyflow_pages::supply::{Banner, Offer, Saving};
+use keyflow_pages::supply::{Banner, Offer, Placer, Saving};
 
 use crate::library::{self, Unsaved};
 use crate::own::OpenSets;
@@ -20,6 +20,8 @@ use crate::site::{Keeps, Ready};
 
 /// What's said when a link opens nothing.
 const GONE: &str = "This link doesn't open a chart any more. Ask whoever sent it for a new one.";
+/// What's said to a new chart, or one brought in.
+const ELSEWHERE: &str = "This page is somebody else's chart: open Keyflow itself for your own";
 /// What's said where Drive shows a link's chart but lets nobody work on it with the others.
 pub const NOT_LIVE: &str = "This is the chart as it was last saved. Following it live and editing by link aren't on this Drive yet.";
 /// How often it's looked whether a guest's change has reached whoever keeps the chart, and for how long.
@@ -95,9 +97,11 @@ pub async fn open<D: DriveAccess + Clone + 'static>(
     };
     let mut supply = library::supply(&account, &Unsaved::default(), said);
     // Nothing of theirs is kept here: no new charts, none brought in.
-    supply.place = None;
+    supply.place = Some(Placer(Rc::new(|_, _| Err(ELSEWHERE.to_owned()))));
+    supply.alone = true;
+    supply.open_first = true;
     supply.take = None;
-    supply.import_blocked = Some("This page is somebody else's chart: open Keyflow itself to bring in your own".to_owned());
+    supply.import_blocked = Some(ELSEWHERE.to_owned());
     let sharing = rooms.clone();
     Opened::Chart(Box::new(Ready {
         library: library::entries(&songs),

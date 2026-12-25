@@ -93,7 +93,9 @@ fn a_link_opens_its_chart_alone_and_a_guest_with_nobody_there_changes_nothing() 
                 panic!("it opens")
             };
             assert_eq!(ready.library.len(), 1);
-            assert!(ready.supply.place.is_none() && ready.supply.take.is_none() && ready.supply.sharing.is_none());
+            assert!(ready.supply.open_first && ready.supply.take.is_none() && ready.supply.sharing.is_none());
+            let place = ready.supply.place.clone().expect("it answers");
+            assert!((place.0)(&[], "New").is_err(), "nothing of a guest's own would be kept");
             let (entry, rooms) = read(&ready).await;
             let (together, _) = rooms.opened(&entry, 1_000.0).expect("it has its document");
             let said = (rooms.bars(&together))().expect("it can't be changed");
