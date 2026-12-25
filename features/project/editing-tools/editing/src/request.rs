@@ -756,6 +756,18 @@ impl EditRequest {
     /// number is out of range; a cut on a track whose lanes aren't set up;
     /// a revert of the whole song; a change list of another format.
     pub fn check(&self, editing: &Editing) -> Result<(), RequestError> {
+        let tracks = editing.group(self.group()).map_or(&[][..], |group| &group.tracks);
+        if self.cuts()
+            && let Some(bare) = tracks.iter().find(|t| t.lanes.is_none())
+        {
+            return Err(RequestError::NoLanes { track: bare.track });
+        }
+        self.check_but_lanes(editing)
+    }
+
+    /// [`check`](Self::check), the lanes a cut needs aside: one tried and
+    /// not done is given them.
+    fn check_but_lanes(&self, editing: &Editing) -> Result<(), RequestError> {
         let id = self.group();
         if let EditRequest::SetUpKit { .. } = self {
             // The one request that makes its group.
@@ -772,11 +784,6 @@ impl EditRequest {
             }
             Ok(())
         };
-        if self.cuts()
-            && let Some(bare) = group.tracks.iter().find(|t| t.lanes.is_none())
-        {
-            return Err(RequestError::NoLanes { track: bare.track });
-        }
         match self {
             EditRequest::SetUpKit { .. }
             | EditRequest::SetUpLanes { .. }
@@ -935,7 +942,12 @@ impl EditQuery {
             | EditQuery::ChangeList { group }
             | EditQuery::WrittenNotes { group, .. }
             | EditQuery::Judge { group, .. } => *group,
-            EditQuery::Preview { request, .. } => return request.check(editing),
+            EditQuery::Preview { request, .. } => {
+                return match **request {
+                    EditRequest::QuantizeEvents { .. } => request.check_but_lanes(editing),
+                    _ => request.check(editing),
+                };
+            }
         };
         let group = editing.group(group).ok_or(EditingError::NoSuchGroup { id: group })?;
         match self {
