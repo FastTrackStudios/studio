@@ -607,7 +607,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // Session opens straight into its arrangement (docs/apps.md, "Session
     // opens into the DAW"): handed nothing, the latest session still here,
     // else a new empty one.
-    if product() == Product::Session && options.handed_nothing() && signal.is_none() {
+    let opens_last = product() == Product::Session && options.handed_nothing() && signal.is_none();
+    if opens_last {
         let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
         let places = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
@@ -802,7 +803,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(invite) => ConnectionAction::Connect { invite: invite.clone() },
         None => {
             if let Some(path) = &options.path {
-                open(&engine, path, options.import_to.as_deref())?;
+                match open(&engine, path, options.import_to.as_deref()) {
+                    // Nobody asked for it: the app opens without it, and says so.
+                    Err(why) if opens_last => {
+                        eprintln!("studio: {why}");
+                        engine.tell(format!("The last song couldn't be opened: {why}"));
+                    }
+                    opened => opened?,
+                }
             }
             ConnectionAction::Share
         }

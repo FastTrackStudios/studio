@@ -281,6 +281,18 @@ fn copy_tree(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::R
     Ok(())
 }
 
+/// Whether `path` is a sound, a video or MIDI by its name. A song from
+/// someone else may name any file of this computer: only these are taken
+/// into a folder that may be shared.
+fn is_media(path: &Path) -> bool {
+    const MEDIA: &[&str] = &[
+        "wav", "w64", "rf64", "bwf", "flac", "ogg", "oga", "opus", "mp3", "mp2", "m4a", "aac", "aif", "aiff", "aifc", "caf", "wv", "ape",
+        "mid", "midi", "mp4", "m4v", "mov", "mkv", "webm", "avi",
+    ];
+    let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase());
+    extension.is_some_and(|extension| MEDIA.contains(&extension.as_str()))
+}
+
 fn size_of(path: &Path) -> u64 {
     match fs::metadata(path) {
         Ok(meta) if meta.is_dir() => fs::read_dir(path)
@@ -384,7 +396,7 @@ impl SessionHistory {
                 continue;
             }
             let source_path = folder.join(source_path);
-            if !source_path.is_file() {
+            if !source_path.is_file() || !is_media(&source_path) {
                 missing.insert(source);
                 continue;
             }

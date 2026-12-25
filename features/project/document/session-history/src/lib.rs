@@ -966,7 +966,7 @@ impl SessionHistory {
     #[tracing::instrument(skip(self))]
     pub fn choose_light_show(&self, name: &str) -> Result<usize, SessionError> {
         let name = name.trim();
-        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+        if !session_text::light_show::is_name(name) {
             return Err(SessionError::ShowName { name: name.to_owned() });
         }
         // The show it played keeps what was changed in it. One whose file
