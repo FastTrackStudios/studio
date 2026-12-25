@@ -430,7 +430,9 @@ pub fn new_profile(from: NewProfile, name: &str, loaded: &Profile, factory: &Pro
 /// chain order, as its preset.
 #[must_use]
 pub fn module_of(profile: &Profile, module: &signal_performance::layout::Module) -> signal_performance::presets::ModulePreset {
-    let owned = |id: &str| module.slots.iter().any(|slot| slot.blocks.iter().any(|b| b == id));
+    let has = |id: &str| module.slots.iter().any(|slot| slot.blocks.iter().any(|b| b == id));
+    // An amp's cabinet has no slot of its own.
+    let owned = |id: &str| has(id) || (id == "cab" && has("amp"));
     signal_performance::presets::ModulePreset {
         blocks: crate::rig::blocks(profile).into_iter().filter(|b| owned(&b.id)).collect(),
     }

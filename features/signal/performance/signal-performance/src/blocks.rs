@@ -301,17 +301,15 @@ pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
     })
 }
 
-/// The block a new block `id` goes after in `chain`: the last one that
-/// comes before it in a guitar rig's order. None: first.
+/// The block a new block `id` goes after in `chain`: the one before the
+/// first that comes later in a guitar rig's order (a gate put after the amp
+/// takes no drive there with it). None: first.
 #[must_use]
 pub fn comes_after(chain: &Chain, id: &str) -> Option<String> {
     let new = rank(id);
     let blocks = chain.lanes.first().map(|lane| lane.blocks.as_slice()).unwrap_or_default();
-    blocks
-        .iter()
-        .rev()
-        .find(|block| rank(&block.id) <= new)
-        .map(|block| block.id.clone())
+    let at = blocks.iter().position(|block| rank(&block.id) > new).unwrap_or(blocks.len());
+    at.checked_sub(1).map(|before| blocks[before].id.clone())
 }
 
 /// Where block `id` is: its layer and its place there.
@@ -463,6 +461,12 @@ mod tests {
             }
         }
         assert_eq!(comes_after(&chain, "boost-pedal"), None, "before the drives");
+        chain.lanes[0].blocks.insert(2, Block::signal("gate", "gate"));
+        assert_eq!(
+            comes_after(&chain, "drive-3").as_deref(),
+            Some("drive-1"),
+            "before the amp, wherever the gate is"
+        );
     }
 
     /// A delay taken out and put back is the Delay knob's again.
@@ -499,7 +503,7 @@ mod tests {
             (1.0, 9.0, 9.0)
         );
         let chain = chain();
-        assert_eq!(comes_after(&chain, "delay").as_deref(), Some("verb"));
+        assert_eq!(comes_after(&chain, "delay").as_deref(), Some("amp"), "before the reverb");
         assert_eq!(comes_after(&chain, "drive-2").as_deref(), Some("drive-1"));
         assert_eq!(comes_after(&chain, "gate"), None, "first");
         assert_eq!(starting("amp", "amp", "Amp L"), None, "a capture is picked, not made up");

@@ -72,6 +72,11 @@ fn lane(chain: &mut Chain) -> Option<&mut Vec<Block>> {
 /// changed, in order.
 pub fn apply_module(chain: &mut Chain, preset: &ModulePreset) -> Vec<String> {
     let mut changed = Vec::new();
+    let capture = |chain: &Chain| {
+        let mut blocks = chain.lanes.iter().flat_map(|lane| &lane.blocks);
+        blocks.find(|block| block.id == "amp").and_then(|block| block.state.clone())
+    };
+    let was = capture(chain);
     for from in &preset.blocks {
         // The block of that id in whichever lane holds it (an imported
         // patch keeps its delays and reverbs in a lane of their own), else
@@ -96,7 +101,8 @@ pub fn apply_module(chain: &mut Chain, preset: &ModulePreset) -> Vec<String> {
         changed.push(from.id.clone());
     }
     let sets = |id: &str| preset.blocks.iter().any(|block| block.id == id);
-    if sets("amp") && !sets("cab") {
+    // The same capture again is one kept from here, whose cabinet wasn't.
+    if sets("amp") && !sets("cab") && capture(chain) != was {
         for cab in chain
             .lanes
             .iter_mut()
@@ -129,14 +135,15 @@ pub fn apply_block(chain: &mut Chain, kind: &str, preset: &BlockPreset, target: 
     let there = all()
         .find(|b| target == Some(b.id.as_str()) && is(b))
         .or_else(|| all().find(|b| is(b)));
-    let id = match there.map(|b| b.id.clone()) {
+    let there = there.map(|b| b.id.clone());
+    let is_new = there.is_none();
+    let id = match there {
         Some(id) => id,
         None if kind == "nam" => return Err("no capture block in this patch: pick a capture first".to_owned()),
         None => {
             let id = free_id(chain, kind);
             let blocks = lane(chain).ok_or("the patch has no blocks")?;
             insert(blocks, Block::signal(id.clone(), kind));
-            connect(chain, &id);
             id
         }
     };
@@ -148,6 +155,9 @@ pub fn apply_block(chain: &mut Chain, kind: &str, preset: &BlockPreset, target: 
         .expect("the block just found or added");
     block.params = stated(kind, preset, &block.params);
     block.bypass = preset.bypass;
+    if is_new {
+        connect(chain, &id);
+    }
     Ok(id)
 }
 
@@ -319,7 +329,10 @@ mod tests {
     #[test]
     fn an_amp_with_its_cab_in_it_leaves_none_playing() {
         let mut patch = chain(&[("amp", "nam"), ("cab", "cab"), ("limit", "limiter")]);
-        let amp = Block::signal("amp", "nam");
+        let mut amp = Block::signal("amp", "nam");
+        apply_module(&mut patch, &ModulePreset { blocks: vec![amp.clone()] });
+        assert!(!patch.lanes[0].blocks[1].bypass, "the capture it had, kept without its cab");
+        amp.state = Some("/captures/combo.nam".into());
         let whole = ModulePreset { blocks: vec![amp.clone()] };
         assert_eq!(apply_module(&mut patch, &whole), ["amp"]);
         assert!(patch.lanes[0].blocks[1].bypass);

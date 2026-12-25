@@ -143,13 +143,11 @@ impl Started {
     /// Whether its track is still the one Load added: another song's track
     /// may have its number, and a rig of its own on it.
     fn is_on(&self, engine: &Engine) -> bool {
-        let folder = engine.session_folder();
-        // Saved since for the first time, or another song: told by the rig.
-        let saved_since = self.folder.is_none() && folder.is_some();
-        (saved_since || folder == self.folder)
+        // Sooner leave a rig on than take another song's off.
+        engine.session_folder() == self.folder
             && engine
                 .profile_on(self.track)
-                .is_some_and(|now| !saved_since || now.name == self.loaded.name)
+                .is_some_and(|now| self.folder.is_some() || now.name == self.loaded.name)
     }
 
     /// The screen for the window whose person is `studio`: its edits go
