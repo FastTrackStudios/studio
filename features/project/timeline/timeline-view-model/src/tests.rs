@@ -815,3 +815,115 @@ fn an_automation_item_is_drawn_on_its_envelopes_lane() {
     assert_eq!(item.points.last().map(|p| p.0), Some(4.0));
     assert!(item.points.len() >= 4, "two loops of the ramp: {:?}", item.points);
 }
+
+/// More than one razor area, edited each on its own.
+mod razor_areas {
+    use item_editing::Piece;
+    use key_bindings::Command;
+    use timeline::{Range, RazorArea};
+
+    use super::*;
+    use crate::commands::{Asked, Now, resolve};
+
+    /// Thirty seconds on each of two tracks.
+    fn long() -> ProjectState {
+        let tracks = [DRUMS, BASS].map(|id| {
+            ProjectAction::from(TrackAction::AddTrack {
+                track: Track::new(id, "t"),
+            })
+        });
+        let items = [(1, DRUMS), (2, BASS)].map(|(id, track)| {
+            let item = AudioItem::new("a.wav").item(ItemId(id), track, 0.0, 30.0);
+            ProjectAction::from(ItemAction::AddItem { item })
+        });
+        ProjectState::default().apply_all(&tracks).unwrap().apply_all(&items).unwrap()
+    }
+
+    fn razored(areas: &[(TrackId, f64, f64)]) -> Timeline {
+        let mut timeline = Timeline::default();
+        let areas = areas.iter().map(|(track, start, end)| RazorArea {
+            track: *track,
+            range: Range { start: *start, end: *end },
+        });
+        timeline.presence.razor = areas.collect();
+        timeline
+    }
+
+    fn now<'a>(project: &'a ProjectState, timeline: &'a Timeline, held: &'a [Piece]) -> Now<'a> {
+        Now {
+            project,
+            timeline,
+            held,
+            playing: false,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+        }
+    }
+
+    /// Where the items of the drums and of the bass start and how long they
+    /// are, after `command`: one step.
+    fn pressed(now: &Now<'_>, command: Command) -> [Vec<(f64, f64)>; 2] {
+        let steps = resolve(command, now).into_iter().filter_map(|asked| match asked {
+            Asked::Edit(Edit::Together(actions)) => Some(actions),
+            _ => None,
+        });
+        let steps: Vec<_> = steps.collect();
+        assert_eq!(steps.len(), 1, "one undo step");
+        let after = now.project.apply_all(&steps[0]).unwrap();
+        [DRUMS, BASS].map(|track| {
+            let mut places: Vec<(f64, f64)> = after.items.on(track).map(|item| (item.position, item.length)).collect();
+            places.sort_by(|a, b| a.0.total_cmp(&b.0));
+            places
+        })
+    }
+
+    #[test]
+    fn two_razor_areas_are_deleted_closed_up_split_and_duplicated_each_on_its_own() {
+        let (project, timeline) = (long(), razored(&[(DRUMS, 0.0, 4.0), (BASS, 20.0, 24.0)]));
+        let after = |command| pressed(&now(&project, &timeline, &[]), command);
+        let deleted = [vec![(4.0, 26.0)], vec![(0.0, 20.0), (24.0, 6.0)]];
+        assert_eq!(after(Command::DeleteSelectedItems), deleted);
+        assert_eq!(after(Command::CutItems), deleted);
+        assert_eq!(after(Command::RippleDelete), [vec![(0.0, 26.0)], vec![(0.0, 20.0), (20.0, 6.0)]]);
+        let split = [vec![(0.0, 4.0), (4.0, 26.0)], vec![(0.0, 20.0), (20.0, 4.0), (24.0, 6.0)]];
+        assert_eq!(after(Command::SplitAtCursor), split);
+        let twice = [vec![(0.0, 30.0), (4.0, 4.0)], vec![(0.0, 30.0), (24.0, 4.0)]];
+        assert_eq!(after(Command::DuplicateItems), twice);
+    }
+
+    #[test]
+    fn two_razor_areas_of_a_track_close_up_by_both_and_what_they_share_only_once() {
+        let project = long();
+        let closed = |areas: &[(TrackId, f64, f64)]| pressed(&now(&project, &razored(areas), &[]), Command::RippleDelete);
+        let whole = vec![(0.0, 30.0)];
+        let apart = closed(&[(DRUMS, 2.0, 4.0), (DRUMS, 10.0, 12.0)]);
+        assert_eq!(apart, [vec![(0.0, 2.0), (2.0, 6.0), (8.0, 18.0)], whole.clone()]);
+        let over = closed(&[(DRUMS, 0.0, 4.0), (DRUMS, 2.0, 6.0)]);
+        assert_eq!(over, [vec![(0.0, 24.0)], whole]);
+    }
+
+    /// Tracks edited together are one where the areas on them meet.
+    #[test]
+    fn razor_areas_that_meet_on_grouped_items_are_closed_up_once() {
+        let group = |id: u64| {
+            let id = ItemId(id);
+            ProjectAction::from(ItemAction::SetItemGroup { id, group: Some(1) })
+        };
+        let project = long().apply_all(&[group(1), group(2)]).unwrap();
+        let timeline = razored(&[(DRUMS, 2.0, 4.0), (BASS, 3.0, 5.0)]);
+        let closed = pressed(&now(&project, &timeline, &[]), Command::RippleDelete);
+        let both = vec![(0.0, 2.0), (2.0, 25.0)];
+        assert_eq!(closed, [both.clone(), both]);
+    }
+
+    #[test]
+    fn what_is_cut_from_two_razor_areas_is_pasted_as_far_apart_as_it_was() {
+        let project = long();
+        let held = crate::by_hand::held(&now(&project, &razored(&[(DRUMS, 0.0, 4.0), (BASS, 20.0, 24.0)]), &[]));
+        let timeline = Timeline::default().apply(&TimelineAction::SetEditCursor { at: 100.0 }).unwrap();
+        let pasted = pressed(&now(&project, &timeline, &held), Command::PasteItems);
+        assert_eq!(pasted, [vec![(0.0, 30.0), (100.0, 4.0)], vec![(0.0, 30.0), (120.0, 4.0)]]);
+    }
+}

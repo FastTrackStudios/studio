@@ -528,6 +528,140 @@ fn automation_closes_up_with_its_track_and_markers_only_with_the_whole_song() {
     assert_eq!((last(&wide, 0), wide.marks.markers()[0].at), (5.0, 6.0));
 }
 
+/// A song on beats: 120 in four, and from 8 s 60 in three and in D, with a
+/// recording from there. Automation items from 3 to 7 s and from 9 to 10.
+fn changing() -> ProjectState {
+    use automation::{AutomationItem, AutomationItemAction, AutomationItemId, EnvelopeId, Pool, PoolId};
+    use song_key::{Key, KeyChange, SongKeyAction};
+    use tempo_map::{TempoAction, TempoPoint, TimeSignature};
+    use timebase::{Timebase, TimebaseAction};
+    let slower = TempoPoint {
+        signature: Some(TimeSignature::new(3, 4)),
+        ..TempoPoint::new(8.0, 60.0)
+    };
+    let key = |at: f64, root: u8| {
+        let key = Key::major(root);
+        ProjectAction::from(SongKeyAction::SetKeyChange {
+            change: KeyChange { at, key },
+        })
+    };
+    let pool = Pool {
+        id: PoolId(1),
+        length: 4.0,
+        points: vec![curve::Point::new(0.0, 0.5)],
+    };
+    let ride = |id: u64, at: f64, length: f64| {
+        let item = AutomationItem::new(AutomationItemId(id), EnvelopeId(1), PoolId(1), at, length);
+        ProjectAction::from(AutomationItemAction::AddAutomationItem { item })
+    };
+    with([
+        piece(1, AMP, 0.0, 4.0, 0.0),
+        piece(2, AMP, 8.0, 4.0, 0.0),
+        piece(3, DI, 0.0, 12.0, 0.0),
+    ])
+    .apply_all(&[
+        TempoAction::AddTempoPoint { point: slower }.into(),
+        TimebaseAction::SetProjectTimebase { timebase: Timebase::Beats }.into(),
+        key(0.0, 0),
+        key(8.0, 2),
+        volume(1, AMP, &[0.0, 12.0]),
+        AutomationItemAction::AddPool { pool }.into(),
+        ride(1, 3.0, 4.0),
+        ride(2, 9.0, 1.0),
+    ])
+    .unwrap()
+}
+
+/// The tempo changes, the key changes and the automation items (start,
+/// length and how far into the curve).
+fn along(project: &ProjectState) -> (Vec<(f64, f64)>, Vec<(f64, u8)>, Vec<(f64, f64, f64)>) {
+    let tempo = project.tempo.points().iter().map(|point| (point.at, point.bpm));
+    let keys = project.key.changes().iter().map(|change| (change.at, change.key.root));
+    let rides = project
+        .automation_items
+        .items()
+        .iter()
+        .map(|item| (item.at, item.length, item.offset));
+    (tempo.collect(), keys.collect(), rides.collect())
+}
+
+fn whole_song(from: f64, to: f64) -> On {
+    On {
+        tracks: vec![AMP, DI],
+        from: Some(from),
+        to: Some(to),
+        ..On::default()
+    }
+}
+
+#[test]
+fn the_tempo_the_keys_and_the_automation_items_close_up_with_the_whole_song() {
+    let project = changing();
+    let on = whole_song(2.0, 4.0);
+    let (closed, _) = after(&project, &R::RemoveItems { on, close: true });
+    let rides = vec![(2.0, 3.0, 1.0), (7.0, 1.0, 0.0)];
+    assert_eq!(along(&closed), (vec![(6.0, 60.0)], vec![(0.0, 0), (6.0, 2)], rides));
+    let pieces = [(1, 0.0, 2.0, 0.0), (1, 6.0, 4.0, 0.0), (2, 0.0, 2.0, 0.0), (2, 2.0, 8.0, 4.0)];
+    assert_eq!(places(&closed), pieces);
+    assert!(closed.items.all().iter().all(|item| item.rate == 1.0), "nothing is stretched");
+    let later = closed.items.on(AMP).find(|item| item.position == 6.0).unwrap();
+    assert_eq!(later.beats.unwrap().position, 12.0, "on its new beat");
+    assert_eq!(closed.timebases, project.timebases);
+    // One track alone leaves the song's own as they are, and its automation goes with it.
+    let on = On {
+        tracks: vec![AMP],
+        ..whole_song(2.0, 4.0)
+    };
+    let (one, _) = after(&project, &R::RemoveItems { on, close: true });
+    let rides = vec![(2.0, 3.0, 1.0), (7.0, 1.0, 0.0)];
+    assert_eq!(along(&one), (vec![(8.0, 60.0)], vec![(0.0, 0), (8.0, 2)], rides));
+}
+
+/// What follows a stretch that held the change goes on in the tempo, the
+/// meter and the key it had.
+#[test]
+fn a_change_in_a_stretch_taken_out_is_where_it_closes() {
+    let on = whole_song(6.0, 10.0);
+    let (closed, _) = after(&changing(), &R::RemoveItems { on, close: true });
+    let rides = vec![(3.0, 3.0, 0.0)];
+    assert_eq!(along(&closed), (vec![(6.0, 60.0)], vec![(0.0, 0), (6.0, 2)], rides));
+    assert_eq!(closed.tempo.points()[0].signature, Some(tempo_map::TimeSignature::new(3, 4)));
+    let pieces = [(1, 0.0, 4.0, 0.0), (1, 6.0, 2.0, 2.0), (2, 0.0, 6.0, 0.0), (2, 6.0, 2.0, 10.0)];
+    assert_eq!(places(&closed), pieces);
+}
+
+#[test]
+fn the_tempo_the_keys_and_the_automation_items_make_room_with_the_whole_song() {
+    let room = R::InsertTime {
+        at: 5.0,
+        seconds: 2.0,
+        tracks: vec![],
+    };
+    let (wide, _) = after(&changing(), &room);
+    let rides = vec![(3.0, 2.0, 0.0), (7.0, 2.0, 2.0), (11.0, 1.0, 0.0)];
+    assert_eq!(along(&wide), (vec![(10.0, 60.0)], vec![(0.0, 0), (10.0, 2)], rides));
+    assert!(wide.items.all().iter().all(|item| item.rate == 1.0), "nothing is stretched");
+}
+
+/// A tempo on its way to another waits in the room made in it.
+#[test]
+fn a_ramp_goes_on_after_the_room_made_in_it() {
+    use tempo_map::{TempoMap, TempoPoint, TempoShape, TimeSignature};
+    let ramp = |at: f64, bpm: f64| TempoPoint {
+        shape: TempoShape::Linear,
+        ..TempoPoint::new(at, bpm)
+    };
+    let map = |points: &[TempoPoint]| TempoMap::from_points(100.0, TimeSignature::COMMON, points.iter().copied());
+    let rising = map(&[ramp(0.0, 100.0), TempoPoint::new(4.0, 140.0)]);
+    let waits = [
+        ramp(0.0, 100.0),
+        TempoPoint::new(2.0, 120.0),
+        ramp(3.0, 120.0),
+        TempoPoint::new(5.0, 140.0),
+    ];
+    assert_eq!(crate::tempo::opened(&rising, 2.0, 1.0), map(&waits));
+}
+
 #[test]
 fn a_reversed_item_is_trimmed_no_further_than_its_content_and_only_recordings_are_reversed() {
     let project = with([Item {

@@ -1,14 +1,17 @@
 //! An item's rides stay with its sound. Its envelopes (its own volume, pan,
 //! mute and pitch, and its takes' volumes) count from its start, so a cut
-//! that moves its start moves them, and a second item cut from it gets its
-//! own. So does a copy, with the lanes and comps of its takes
+//! that moves its start moves them, another rate stretches them, and a
+//! second item cut from it gets its own. So does a copy, with the lanes and comps of its takes
 //! ([`ItemsOwn`]).
 
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    vec::Vec,
+};
 
-use automation::{AutomationAction, AutomationItem, AutomationItemAction, Envelope, EnvelopeId, EnvelopeTime, Target};
+use automation::{AutomationAction, AutomationItem, AutomationItemAction, Envelope, EnvelopeId, EnvelopeTime, MOST_RATE, Target};
 use comping::{Comping, CompingAction, LaneId};
-use item::{Item, ItemId};
+use item::{Item, ItemId, Items};
 use parameters::{Address, Holder};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -18,6 +21,9 @@ use crate::{
     InBeats, ProjectAction, ProjectError, ProjectState,
     lanes::{self, Owner},
 };
+
+/// Lengths whose ratio is this near 1 are the same.
+const SAME_LENGTH: f64 = 1e-9;
 
 /// What decides which of an item's takes plays and how loud, that the item
 /// itself doesn't hold: what a copy of it is given, as a split's second half
@@ -218,29 +224,80 @@ impl ProjectState {
             return Ok(());
         }
         let rides: Vec<Envelope> = self.rides(id).cloned().collect();
+        self.rides_put(rides, 1.0, by)
+    }
+
+    /// `id` played at another rate, `by` times as long as it was: its rides
+    /// are stretched as its sound is.
+    pub(crate) fn rides_stretch(&mut self, id: ItemId, by: f64) -> Result<(), ProjectError> {
+        if (by - 1.0).abs() < SAME_LENGTH {
+            return Ok(());
+        }
+        let rides: Vec<Envelope> = self.rides(id).cloned().collect();
+        self.rides_put(rides, by, 0.0)
+    }
+
+    /// The rides of the items a tempo change made longer or shorter than in
+    /// `was`, stretched with them. One in beats follows the tempo already.
+    pub(crate) fn rides_follow_the_tempo(&mut self, was: &Items) -> Result<(), ProjectError> {
+        let ridden = self.automation.envelopes().iter();
+        let ridden: BTreeSet<ItemId> = ridden.filter_map(|envelope| item_of(&envelope.target)).collect();
+        for id in ridden {
+            let (Some(was), Some(now)) = (was.get(id), self.items.get(id)) else {
+                continue;
+            };
+            let by = now.length / was.length;
+            if (by - 1.0).abs() < SAME_LENGTH {
+                continue;
+            }
+            let in_seconds = self.rides(id).filter(|ride| ride.time == EnvelopeTime::Seconds);
+            let rides: Vec<Envelope> = in_seconds.cloned().collect();
+            self.rides_put(rides, by, 0.0)?;
+        }
+        Ok(())
+    }
+
+    /// Each of `rides`, an item's, with what was `at` seconds after the
+    /// item's start at `at * scale - by`, and the automation items on it.
+    fn rides_put(&mut self, rides: Vec<Envelope>, scale: f64, by: f64) -> Result<(), ProjectError> {
         for ride in rides {
             let in_beats = ride.time == EnvelopeTime::Beats;
             let placed: Vec<AutomationItem> = self.automation_items.on(ride.id).copied().collect();
             let mut now = if in_beats { self.as_played(&ride) } else { ride };
             for point in &mut now.points {
-                point.at -= by;
+                point.at = point.at * scale - by;
             }
             for item in placed {
                 let seconds = |at: f64| if in_beats { self.tempo.seconds_at(Beats(at)).0 } else { at };
                 // What played in beats is in the points now.
-                let action = if in_beats && !item.muted {
-                    AutomationItemAction::RemoveAutomationItem { id: item.id }
+                if in_beats && !item.muted {
+                    let gone = AutomationItemAction::RemoveAutomationItem { id: item.id };
+                    self.automation_items = self.automation_items.apply(&self.automation, &gone)?;
+                    continue;
+                }
+                let length = if in_beats {
+                    seconds(item.at + item.length) - seconds(item.at)
                 } else {
-                    AutomationItemAction::SetAutomationItemBounds {
-                        id: item.id,
-                        at: seconds(item.at) - by,
-                        length: seconds(item.at + item.length) - seconds(item.at),
-                        offset: item.offset,
-                    }
+                    item.length
                 };
-                self.automation_items = self.automation_items.apply(&self.automation, &action)?;
+                let at = seconds(item.at) * scale - by;
+                self.put_automation_item(&item, at, length * scale, item.rate / scale)?;
             }
             self.automation.replace(now)?;
+        }
+        Ok(())
+    }
+
+    /// `item` from `at` for `length`, playing its curve at `rate`, or as
+    /// near to it as one plays.
+    fn put_automation_item(&mut self, item: &AutomationItem, at: f64, length: f64, rate: f64) -> Result<(), ProjectError> {
+        let AutomationItem { id, offset, .. } = *item;
+        let bounds = AutomationItemAction::SetAutomationItemBounds { id, at, length, offset };
+        self.automation_items = self.automation_items.apply(&self.automation, &bounds)?;
+        let rate = rate.clamp(1.0 / MOST_RATE, MOST_RATE);
+        if rate != item.rate {
+            let rate = AutomationItemAction::SetAutomationItemRate { id, rate };
+            self.automation_items = self.automation_items.apply(&self.automation, &rate)?;
         }
         Ok(())
     }

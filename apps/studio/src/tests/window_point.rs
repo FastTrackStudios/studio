@@ -169,7 +169,9 @@ fn middle(window: &headless_window::Headless, selector: &str) -> (f64, f64) {
 #[test]
 fn the_title_bars_tempo_is_dragged_up_by_an_agents_pointer() {
     let (_room, cody) = person();
-    let (mut window, screen) = drawn(cody, "Session");
+    let (mut window, screen) = drawn(cody.clone(), "Session");
+    let tempo_now = || cody.borrow().project().tempo.bpm;
+    assert_eq!(tempo_now(), 120.0);
     let tempo = middle(&window, "[data-title-drag=tempo]");
     let (steps, ran) = gesture(
         &mut window,
@@ -183,7 +185,10 @@ fn the_title_bars_tempo_is_dragged_up_by_an_agents_pointer() {
     );
     assert_eq!(steps[0]["on"], "window", "{steps:?}");
     assert_eq!(steps[0]["under"]["data-title-drag"], "tempo", "pressed on the tempo: {steps:?}");
-    assert!(ran.contains("set_tempo"), "each step up set the tempo: {ran}");
+    assert!(ran.contains("set_song_tempo"), "each step up set the song's tempo: {ran}");
+    assert!(tempo_now() > 125.0, "some ten steps up: {}", tempo_now());
+    super::common::run(&cody, project::HistoryAction::Undo).expect("a step to undo");
+    assert_eq!(tempo_now(), 120.0, "the drag is one step");
 }
 
 /// The title bar's progress button (#1402): a press shows the progress

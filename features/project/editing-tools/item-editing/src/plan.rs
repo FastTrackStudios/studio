@@ -371,7 +371,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         to.report.made.retain(|made| *made != id);
     }
     if close {
-        to.carried = carried::closed(project, &tracks, &taken);
+        to.carried = carried::closed(project, &to.items, &tracks, &taken);
         to.carried.extend(kits::closed(project, &kits));
         let from_all: Vec<(f64, f64, f64)> = taken.iter().map(|(start, end)| (*start, *end, end - start)).collect();
         to.carried.extend(comped::retimed(project, &comped, &let_go, |track, lane, at| {
@@ -543,7 +543,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
             position: item.position + seconds,
         })?;
     }
-    to.carried = carried::opened(project, &tracks, at, seconds);
+    to.carried = carried::opened(project, &to.items, &tracks, at, seconds);
     to.carried.extend(kits::opened(project, &seams, seconds));
     to.carried.extend(comped::retimed(project, &comped, &[], |track, lane, there| {
         let after = there >= kits::place_on(&seams, (track, lane), at) - SHORTEST;

@@ -1460,6 +1460,106 @@ fn a_tempo_change_moves_a_beats_tracks_automation_with_its_items() {
     assert_eq!(places, [(8.0, 2.0, 0.5), (4.0, 1.0, 1.0)]);
 }
 
+/// A song on beats, with something of every kind that has a place in it at
+/// 8 s and later: a tempo change, a marker, a region, a key change, and the
+/// volume of a track on beats (1) and of one on time (2).
+fn marked() -> ProjectState {
+    let volume = |id: u64, track: u64| automation::Envelope {
+        points: vec![Point::new(0.0, 1.0), Point::new(10.0, 0.5)],
+        ..automation::Envelope::new(EnvelopeId(id), Target::Volume(TrackId(track)))
+    };
+    let key = |at: f64, root: u8| SongKeyAction::SetKeyChange {
+        change: song_key::KeyChange {
+            at,
+            key: song_key::Key::major(root),
+        },
+    };
+    timed()
+        .apply_all(&[
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(8.0, 90.0),
+            }
+            .into(),
+            MarkerAction::AddMarker {
+                marker: Marker::new(MarkId(1), 8.0, "Chorus"),
+            }
+            .into(),
+            MarkerAction::AddMarker {
+                marker: Marker::new(MarkId(2), -1.0, "Count"),
+            }
+            .into(),
+            MarkerAction::AddRegion {
+                region: Region::new(MarkId(3), 4.0, 8.0, "Verse"),
+            }
+            .into(),
+            key(0.0, 0).into(),
+            key(8.0, 2).into(),
+            AutomationAction::AddEnvelope { envelope: volume(1, 1) }.into(),
+            AutomationAction::AddEnvelope { envelope: volume(2, 2) }.into(),
+        ])
+        .unwrap()
+}
+
+#[test]
+fn a_tempo_change_moves_the_marks_the_keys_the_later_tempo_and_the_rides_of_a_song_on_beats() {
+    let project = marked();
+    let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let points: Vec<_> = slower.tempo.points().iter().map(|point| (point.at, point.bpm)).collect();
+    assert_eq!(points, [(16.0, 90.0)], "beat 16");
+    let markers: Vec<f64> = slower.marks.markers().iter().map(|marker| marker.at).collect();
+    assert_eq!(markers, [-1.0, 16.0], "nothing is on a beat before the first");
+    let verse = slower.marks.region(MarkId(3)).unwrap();
+    assert_eq!((verse.start, verse.end), (8.0, 16.0));
+    let keys: Vec<f64> = slower.key.changes().iter().map(|change| change.at).collect();
+    assert_eq!(keys, [0.0, 16.0]);
+    let times = |project: &ProjectState, id: u64| -> Vec<f64> {
+        let envelope = project.automation.get(EnvelopeId(id)).unwrap();
+        envelope.points.iter().map(|point| point.at).collect()
+    };
+    // Three beats after the change at 90, whatever came before it.
+    assert_eq!(times(&slower, 1), [0.0, 18.0]);
+    assert_eq!(times(&slower, 2), [0.0, 10.0], "a track on time stays at its times");
+    let back = slower.apply(&TempoAction::SetSongTempo { bpm: 120.0 }.into()).unwrap();
+    assert_eq!(back, project, "and back again");
+}
+
+/// A tempo change dropped into a song on beats moves what is after it, and
+/// nothing before it.
+#[test]
+fn a_tempo_change_added_to_a_song_on_beats_moves_what_is_after_it() {
+    let point = TempoPoint::new(4.0, 60.0);
+    let slower = marked().apply(&TempoAction::AddTempoPoint { point }.into()).unwrap();
+    let points: Vec<f64> = slower.tempo.points().iter().map(|point| point.at).collect();
+    assert_eq!(points, [4.0, 12.0], "eight beats at 60 after it");
+    let verse = slower.marks.region(MarkId(3)).unwrap();
+    assert_eq!((verse.start, verse.end), (4.0, 12.0));
+    let bars = |project: &ProjectState, at: f64| project.tempo.bar_at(time::Seconds(at));
+    let chorus = slower.marks.marker(MarkId(1)).unwrap().at;
+    assert_eq!(bars(&slower, chorus), bars(&marked(), 8.0));
+}
+
+/// A song on time keeps its times, and so does one whose whole map is
+/// replaced: the plan that replaces it has placed the rest.
+#[test]
+fn a_tempo_change_leaves_the_marks_of_a_song_on_time_and_under_a_whole_new_map() {
+    let on_time = TimebaseAction::SetProjectTimebase { timebase: Timebase::Time };
+    let whole = marked().apply(&on_time.into()).unwrap();
+    let slower = whole.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    assert_eq!(
+        (&slower.marks, &slower.key, &slower.automation),
+        (&whole.marks, &whole.key, &whole.automation)
+    );
+    assert_eq!(slower.tempo.points(), whole.tempo.points());
+    let replaced = TempoAction::ReplaceTempoMap {
+        bpm: 60.0,
+        signature: TimeSignature::COMMON,
+        points: vec![TempoPoint::new(8.0, 90.0)],
+    };
+    let placed = marked().apply(&replaced.into()).unwrap();
+    assert_eq!((&placed.marks, &placed.key), (&marked().marks, &marked().key));
+    assert_eq!(placed.tempo.points(), marked().tempo.points());
+}
+
 #[test]
 fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
     use comping::{CompingAction, LaneId};
@@ -2981,6 +3081,68 @@ mod rides {
         let inside = trim(&before, 4.5, 9.0).unwrap();
         alike(&inside, 10, &before, &[4.5, 5.0, 8.2, 9.0]);
         alike(&trim(&inside, 2.0, 10.0).unwrap(), 10, &before, &[2.0, 2.2, 3.7, 10.0]);
+    }
+
+    /// Every ride is heard over `now` where it was over `was`, both from
+    /// their starts, `by` times as late.
+    fn stretched(now: &ProjectState, was: &ProjectState, by: f64) {
+        let starts = |project: &ProjectState| project.items.get(ItemId(10)).unwrap().position;
+        for into in [0.0, 1.0, 2.4, 3.5, 8.0] {
+            let is = heard(now, 10, starts(now) + into * by);
+            for (is, was) in is.into_iter().zip(heard(was, 10, starts(was) + into)) {
+                assert!((is - was).abs() < 1e-9, "at {into}: {is}, was {was}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_item_played_at_another_rate_takes_its_rides_with_it() {
+        let pool = Pool {
+            id: PoolId(1),
+            length: 1.0,
+            points: vec![Point::new(0.0, 1.0), Point::new(1.0, 0.2)],
+        };
+        let before = ridden()
+            .apply_all(&[
+                AutomationItemAction::AddPool { pool }.into(),
+                AutomationItemAction::AddAutomationItem {
+                    item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(1), 2.0, 1.0),
+                }
+                .into(),
+            ])
+            .unwrap();
+        let id = ItemId(10);
+        let slower = before.apply(&ItemAction::SetRate { id, rate: 0.5 }.into()).unwrap();
+        assert_eq!(slower.items.get(id).unwrap().length, 16.0);
+        stretched(&slower, &before, 2.0);
+        let placed = slower.automation_items.items()[0];
+        assert_eq!((placed.at, placed.length, placed.rate), (4.0, 2.0, 0.5));
+    }
+
+    /// An item on beats is stretched by the tempo, and its rides with it,
+    /// once: those in beats follow the tempo by themselves.
+    #[test]
+    fn an_item_the_tempo_stretches_takes_its_rides_with_it() {
+        let id = ItemId(10);
+        let before = ridden()
+            .apply_all(&[
+                TempoAction::RemoveTempoPoint { index: 0 }.into(),
+                TimebaseAction::SetProjectTimebase { timebase: Timebase::Beats }.into(),
+            ])
+            .unwrap();
+        let slower = before.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+        assert_eq!(slower.items.get(id).unwrap().length, 16.0);
+        stretched(&slower, &before, 2.0);
+        let back = slower.apply(&TempoAction::SetSongTempo { bpm: 120.0 }.into()).unwrap();
+        assert_eq!(back, before, "and back again");
+        // On its beat only, it is as long as it was, and so are they.
+        let position = TimebaseAction::SetProjectTimebase {
+            timebase: Timebase::BeatsPosition,
+        };
+        let before = before.apply(&position.into()).unwrap();
+        let moved = before.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+        let volume = |project: &ProjectState| project.automation.get(EnvelopeId(1)).unwrap().points.clone();
+        assert_eq!(volume(&moved), volume(&before));
     }
 
     #[test]

@@ -3505,10 +3505,7 @@ impl Screen {
             device: engine.device_name(),
             outputs,
             monitor: engine.device_settings().output.reference_monitor.on,
-            following: !matches!(
-                crate::link_mode::mode(&self.link.peek()),
-                crate::link_mode::Mode::Local | crate::link_mode::Mode::Detached
-            ),
+            following: crate::link_mode::follows(&self.link.peek()),
         }
     }
 

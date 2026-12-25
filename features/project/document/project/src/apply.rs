@@ -5,6 +5,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::in_beats::{InBeats, Recounted};
+use crate::on_beats::on_their_beats;
 
 impl ProjectState {
     /// Drop what depends on something that's gone: sends and strips of
@@ -236,6 +237,10 @@ impl ProjectState {
             ItemAction::SplitItem { id, .. } | ItemAction::TrimItem { id, .. } => self.items.get(*id).map(|item| item.position),
             _ => None,
         };
+        let length = match action {
+            ItemAction::SetRate { id, .. } => self.items.get(*id).map(|item| item.length),
+            _ => None,
+        };
         let recounted = InBeats(&self.tempo).recounting(&mut self.items, action)?;
         match action {
             ItemAction::AddItem { item } => self.check_item_lanes(item.id)?,
@@ -252,6 +257,12 @@ impl ProjectState {
             ItemAction::TrimItem { id, start, .. } => {
                 if let Some(started) = started {
                     self.rides_stay(*id, start - started)?;
+                }
+            }
+            ItemAction::SetRate { id, .. } => {
+                let now = self.items.get(*id).map(|item| item.length);
+                if let Some((was, now)) = length.zip(now) {
+                    self.rides_stretch(*id, now / was)?;
                 }
             }
             _ => {}
@@ -411,6 +422,11 @@ impl ProjectState {
             ProjectAction::Item(action) => next = next.apply_item(action)?,
             ProjectAction::Tempo(action) => {
                 next.tempo = self.tempo.apply(action)?;
+                // Whoever gives a whole map has placed what goes with it.
+                let follows = !matches!(action, TempoAction::ReplaceTempoMap { .. });
+                if follows && next.timebases.project.follows_beats() {
+                    next.tempo = on_their_beats(&self.tempo, &next.tempo);
+                }
                 // Items that keep their beats move with them.
                 next.pin_items(Some(&self.tempo));
                 // So does what automates their tracks.
@@ -422,8 +438,12 @@ impl ProjectState {
                     let envelope = self.automation.get(on);
                     envelope.is_some_and(|envelope| envelope.time == automation::EnvelopeTime::Seconds && self.keeps_beats(envelope))
                 });
+                next.rides_follow_the_tempo(&self.items)?;
                 next.editing = next.edits_moved(&self.items);
                 next.compings = next.comps_moved(self);
+                if follows {
+                    next.keep_on_beats(&self.tempo);
+                }
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,

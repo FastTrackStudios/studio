@@ -1,14 +1,22 @@
 //! What goes with items when time is taken out or put in: their tracks'
-//! automation, and, across the whole song, its markers and regions.
+//! automation, and, across the whole song, its markers and regions, its key
+//! changes and its tempo.
 
 use alloc::vec::Vec;
 
-use automation::{AutomationAction, EnvelopeTime, ModeOwner, Span};
+use automation::{
+    Automation, AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, AutomationItems, EnvelopeId, EnvelopeTime,
+    ModeOwner, Span,
+};
+use item::Items;
 use marker::MarkerAction;
 use parameters::Holder;
 use project::{ProjectAction, ProjectState};
+use song_key::{KeyChange, SongKeyAction};
 use time::Seconds;
 use track::TrackId;
+
+use crate::{edited::SHORTEST, tempo};
 
 /// Every track of the song: its markers go too.
 #[must_use]
@@ -45,46 +53,146 @@ fn on_item(project: &ProjectState, block: u64) -> bool {
 }
 
 /// The stretches `taken` (in order, apart) gone from `tracks`, and closed up.
+/// `items` as the edit leaves them.
 #[must_use]
-pub fn closed(project: &ProjectState, tracks: &[TrackId], taken: &[(f64, f64)]) -> Vec<ProjectAction> {
-    // The last first: each leaves the ones before it where they were.
-    let mut out: Vec<ProjectAction> = envelopes(project, tracks)
-        .flat_map(|envelope| {
-            taken.iter().rev().map(|(start, end)| {
-                let span = Span {
-                    from: counted(project, envelope.time, *start),
-                    to: counted(project, envelope.time, *end),
-                };
-                AutomationAction::CutSpan {
-                    id: envelope.id,
-                    span,
-                    close: true,
-                }
-                .into()
-            })
-        })
-        .collect();
+pub fn closed(project: &ProjectState, items: &Items, tracks: &[TrackId], taken: &[(f64, f64)]) -> Vec<ProjectAction> {
+    let mut out: Vec<ProjectAction> = Vec::new();
+    let mut placed = Placed::of(project);
+    for envelope in envelopes(project, tracks) {
+        // The last first: each leaves the ones before it where they were.
+        for (start, end) in taken.iter().rev() {
+            let span = Span {
+                from: counted(project, envelope.time, *start),
+                to: counted(project, envelope.time, *end),
+            };
+            let id = envelope.id;
+            out.push(AutomationAction::CutSpan { id, span, close: true }.into());
+            placed.close(id, span);
+        }
+    }
+    out.extend(placed.actions);
     if whole(project, tracks) {
         let to = |at: f64| at - taken.iter().map(|(start, end)| (at.min(*end) - start).max(0.0)).sum::<f64>();
         out.extend(marks(project, &to));
+        out.extend(keys(project, &to));
+        out.extend(tempo::replaced(project, items, &tempo::closed(&project.tempo, taken)));
     }
     out
 }
 
-/// `seconds` put in at `at` on `tracks`.
+/// `seconds` put in at `at` on `tracks`. `items` as the edit leaves them.
 #[must_use]
-pub fn opened(project: &ProjectState, tracks: &[TrackId], at: f64, seconds: f64) -> Vec<ProjectAction> {
-    let mut out: Vec<ProjectAction> = envelopes(project, tracks)
-        .map(|envelope| {
-            let from = counted(project, envelope.time, at);
-            let by = counted(project, envelope.time, at + seconds) - from;
-            AutomationAction::ShiftSpan { id: envelope.id, from, by }.into()
-        })
-        .collect();
-    if whole(project, tracks) {
-        out.extend(marks(project, &|place| if place >= at { place + seconds } else { place }));
+pub fn opened(project: &ProjectState, items: &Items, tracks: &[TrackId], at: f64, seconds: f64) -> Vec<ProjectAction> {
+    let song = whole(project, tracks);
+    let map = song.then(|| tempo::opened(&project.tempo, at, seconds));
+    let now = map.as_ref().unwrap_or(&project.tempo);
+    let mut out: Vec<ProjectAction> = Vec::new();
+    let mut placed = Placed::of(project);
+    for envelope in envelopes(project, tracks) {
+        let id = envelope.id;
+        let from = counted(project, envelope.time, at);
+        // As many beats as the room has.
+        let by = match envelope.time {
+            EnvelopeTime::Seconds => seconds,
+            EnvelopeTime::Beats => now.beats_at(Seconds(at + seconds)).0 - from,
+        };
+        out.push(AutomationAction::ShiftSpan { id, from, by }.into());
+        placed.open(id, from, by);
+    }
+    out.extend(placed.actions);
+    if song {
+        let to = |place: f64| if place >= at { place + seconds } else { place };
+        out.extend(marks(project, &to));
+        out.extend(keys(project, &to));
+        out.extend(tempo::replaced(project, items, now));
     }
     out
+}
+
+/// The automation items as they stand after each action so far, and the
+/// actions: placed by what their envelopes count.
+struct Placed<'a> {
+    automation: &'a Automation,
+    items: AutomationItems,
+    actions: Vec<ProjectAction>,
+}
+
+impl<'a> Placed<'a> {
+    fn of(project: &'a ProjectState) -> Placed<'a> {
+        Placed {
+            automation: &project.automation,
+            items: project.automation_items.clone(),
+            actions: Vec::new(),
+        }
+    }
+
+    /// Make one action. One that is refused leaves its item where it was.
+    fn make(&mut self, action: AutomationItemAction) {
+        if let Ok(items) = self.items.apply(self.automation, &action) {
+            self.items = items;
+            self.actions.push(action.into());
+        }
+    }
+
+    fn on(&self, envelope: EnvelopeId) -> Vec<AutomationItem> {
+        self.items.on(envelope).copied().collect()
+    }
+
+    /// The items of `envelope` over `at` cut there.
+    fn split(&mut self, envelope: EnvelopeId, at: f64) {
+        for AutomationItem { id, at: start, length, .. } in self.on(envelope) {
+            if start < at - SHORTEST && start + length > at + SHORTEST {
+                let last = self.items.items().iter().map(|item| item.id.0).max();
+                let new_id = AutomationItemId(last.unwrap_or(0) + 1);
+                self.make(AutomationItemAction::SplitAutomationItem { id, at, new_id });
+            }
+        }
+    }
+
+    /// What is in `span` of `envelope` gone, and what follows it closed up.
+    fn close(&mut self, envelope: EnvelopeId, span: Span) {
+        self.split(envelope, span.to);
+        self.split(envelope, span.from);
+        for item in self.on(envelope) {
+            let (id, middle) = (item.id, item.at + item.length / 2.0);
+            if middle > span.to {
+                let at = item.at - (span.to - span.from);
+                self.make(AutomationItemAction::MoveAutomationItem { id, at });
+            } else if middle > span.from {
+                self.make(AutomationItemAction::RemoveAutomationItem { id });
+            }
+        }
+    }
+
+    /// What is from `from` on in `envelope` as much as `by` later.
+    fn open(&mut self, envelope: EnvelopeId, from: f64, by: f64) {
+        self.split(envelope, from);
+        for item in self.on(envelope) {
+            if item.at + item.length / 2.0 > from {
+                let (id, at) = (item.id, item.at + by);
+                self.make(AutomationItemAction::MoveAutomationItem { id, at });
+            }
+        }
+    }
+}
+
+/// Every key change taken where `to` says. Of those that come together, in
+/// a stretch that's gone, the last is the key of what follows.
+fn keys(project: &ProjectState, to: &dyn Fn(f64) -> f64) -> Vec<ProjectAction> {
+    let was = project.key.changes();
+    let mut now: Vec<KeyChange> = Vec::new();
+    for change in was {
+        let at = to(change.at);
+        match now.last_mut() {
+            Some(last) if at - last.at < SHORTEST => last.key = change.key,
+            _ => now.push(KeyChange { at, key: change.key }),
+        }
+    }
+    let gone = was.iter().filter(|change| !now.iter().any(|there| there.at == change.at));
+    let gone = gone.map(|change| SongKeyAction::RemoveKeyChange { at: change.at });
+    let set = now.iter().filter(|change| !was.contains(change));
+    let set = set.map(|change| SongKeyAction::SetKeyChange { change: *change });
+    gone.chain(set).map(ProjectAction::from).collect()
 }
 
 /// Every marker and region taken where `to` says; a region left with no
@@ -96,7 +204,7 @@ fn marks(project: &ProjectState, to: &dyn Fn(f64) -> f64) -> Vec<ProjectAction> 
     });
     let regions = project.marks.regions().iter().filter_map(|region| {
         let (start, end) = (to(region.start), to(region.end));
-        if end - start < crate::edited::SHORTEST {
+        if end - start < SHORTEST {
             return Some(MarkerAction::RemoveRegion { id: region.id });
         }
         ((start, end) != (region.start, region.end)).then_some(MarkerAction::SetRegionBounds { id: region.id, start, end })

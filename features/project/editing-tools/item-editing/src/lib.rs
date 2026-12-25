@@ -37,6 +37,7 @@ mod kits;
 mod plan;
 mod reach;
 mod rides;
+mod tempo;
 #[cfg(test)]
 mod tests;
 

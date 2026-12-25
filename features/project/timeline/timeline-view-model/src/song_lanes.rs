@@ -5,7 +5,7 @@
 
 use project::{ProjectAction, ProjectState};
 use song_key::{Key, KeyChange, SongKeyAction};
-use tempo_map::{TempoAction, TempoPoint, TimeSignature};
+use tempo_map::{TempoAction, TempoMap, TempoPoint, TimeSignature};
 use time::Seconds;
 
 use crate::Edit;
@@ -372,6 +372,63 @@ pub fn retype_chords_at(project: &ProjectState, at: f64) -> Retype {
     }
 }
 
+/// The tempo and the meter in effect somewhere, and the points they are of
+/// (none: the song's own, from its start).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InEffect {
+    pub bpm: f64,
+    pub tempo_of: Option<usize>,
+    pub signature: TimeSignature,
+    pub signature_of: Option<usize>,
+}
+
+/// How far before a point the playhead may be and be on it: it is an `f32`,
+/// so half a millisecond off by the end of a long show.
+const ON_A_POINT: f64 = 0.0005;
+
+/// What is in effect at `at` seconds. On the way from one tempo to another
+/// it is the one it left: a point's own, which is what setting it changes.
+#[must_use]
+pub fn in_effect(tempo: &TempoMap, at: f64) -> InEffect {
+    let mut now = InEffect {
+        bpm: tempo.bpm,
+        tempo_of: None,
+        signature: tempo.signature,
+        signature_of: None,
+    };
+    let passed = tempo.points().iter().take_while(|point| point.at <= at + ON_A_POINT);
+    for (index, point) in passed.enumerate() {
+        (now.bpm, now.tempo_of) = (point.bpm, Some(index));
+        if let Some(signature) = point.signature {
+            (now.signature, now.signature_of) = (signature, Some(index));
+        }
+    }
+    now
+}
+
+/// The tempo of point `index` of the map, or of the song itself.
+#[must_use]
+pub fn set_tempo(index: Option<usize>, bpm: f64) -> Edit {
+    let action = match index {
+        Some(index) => TempoAction::SetPointTempo { index: index as u32, bpm },
+        None => TempoAction::SetSongTempo { bpm },
+    };
+    Edit::Project(ProjectAction::Tempo(action))
+}
+
+/// The meter from point `index` of the map, or the song's own.
+#[must_use]
+pub fn set_signature(index: Option<usize>, signature: TimeSignature) -> Edit {
+    let action = match index {
+        Some(index) => TempoAction::SetPointSignature {
+            index: index as u32,
+            signature: Some(signature),
+        },
+        None => TempoAction::SetSongSignature { signature },
+    };
+    Edit::Project(ProjectAction::Tempo(action))
+}
+
 /// What a key does to a meter or key being typed.
 #[allow(
     clippy::large_enum_variant,
@@ -395,17 +452,8 @@ pub fn retype_key(retyping: &Retyping, key: &str, project: &ProjectState) -> Ret
                 .parse::<f64>()
                 .ok()
                 .filter(|bpm| *bpm > 0.0)
-                .map(|bpm| match index {
-                    Some(index) => Edit::Project(ProjectAction::Tempo(TempoAction::SetPointTempo { index: *index as u32, bpm })),
-                    None => Edit::Project(ProjectAction::Tempo(TempoAction::SetSongTempo { bpm })),
-                }),
-            Retype::Signature { index } => parse_signature(&retyping.typed).map(|signature| match index {
-                Some(index) => Edit::Project(ProjectAction::Tempo(TempoAction::SetPointSignature {
-                    index: *index as u32,
-                    signature: Some(signature),
-                })),
-                None => Edit::Project(ProjectAction::Tempo(TempoAction::SetSongSignature { signature })),
-            }),
+                .map(|bpm| set_tempo(*index, bpm)),
+            Retype::Signature { index } => parse_signature(&retyping.typed).map(|signature| set_signature(*index, signature)),
             Retype::Key { at } => parse_key(&retyping.typed).map(|key| key_change(*at, key)),
             // A first chart is its chart item; a chord typed on a chart is
             // the chart's edit (`chart_editing`), as the chart view's is.
@@ -452,7 +500,29 @@ pub fn retype_key(retyping: &Retyping, key: &str, project: &ProjectState) -> Ret
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempo_map::TempoMap;
+
+    #[test]
+    fn what_is_set_where_the_playhead_is_is_what_is_in_effect_there() {
+        let waltz = TimeSignature::new(3, 4);
+        let faster = TempoPoint::new(12.0, 150.0);
+        let slower = TempoPoint {
+            signature: Some(waltz),
+            ..TempoPoint::new(8.0, 90.0)
+        };
+        let map = TempoMap::from_points(120.0, TimeSignature::COMMON, [slower, faster]);
+        let there = |at: f64| {
+            let now = in_effect(&map, at);
+            (now.bpm, now.tempo_of, now.signature, now.signature_of)
+        };
+        assert_eq!(there(7.9), (120.0, None, TimeSignature::COMMON, None));
+        assert_eq!(there(8.0), (90.0, Some(0), waltz, Some(0)));
+        assert_eq!(there(20.0), (150.0, Some(1), waltz, Some(0)));
+        let set = |index, bpm| match set_tempo(index, bpm) {
+            Edit::Project(ProjectAction::Tempo(action)) => map.apply(&action).unwrap(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((set(None, 100.0).bpm, set(Some(0), 80.0).points()[0].bpm), (100.0, 80.0));
+    }
 
     fn song() -> ProjectState {
         let tempo = TempoMap::from_points(
