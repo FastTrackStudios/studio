@@ -410,7 +410,8 @@ impl Window {
 
     /// Read [`LANDING`] frames from `frame` of `source` (this window's file)
     /// where a locate is about to land, on the control side, before the
-    /// locate is made: the first blocks at the new place read them while
+    /// locate is made (down to it, for a reversed one, which reads on down):
+    /// the first blocks at the new place read them while
     /// the reader starts its ring there. One writer at a time (the control
     /// side); readers see either the old landing or the new, never half.
     pub fn land(&self, source: &mut dyn Frames, frame: u64) {
@@ -419,7 +420,14 @@ impl Window {
             self.want(frame);
             return;
         }
-        let mut scratch = vec![0.0; LANDING as usize * self.channels];
+        let (frame, count) = if self.way.reversed {
+            let top = if self.way.looped { u64::MAX } else { self.info.frames };
+            let end = frame.saturating_add(1).min(top);
+            (end.saturating_sub(LANDING), end.min(LANDING))
+        } else {
+            (frame, LANDING)
+        };
+        let mut scratch = vec![0.0; count as usize * self.channels];
         // Positions before any wrap, as the window's: a looping window's
         // read round its file.
         let read = read_wrapping(source, frame, &mut scratch, self.channels, self.info.frames, self.way.looped);
@@ -892,6 +900,22 @@ mod tests {
         window.want(300);
         window.fill(&mut source, &mut scratch, 1_000);
         assert!(all_there(&window, 300, 340));
+    }
+
+    #[test]
+    fn a_reversed_windows_landing_is_read_down_from_where_it_lands() {
+        let mut source = Ramp(1_000);
+        let way = |looped| Way { reversed: true, looped };
+        let window = Window::open_way(info(1_000), &mut source, 999, SHAPE, way(false));
+        window.land(&mut source, 600);
+        assert!(all_there(&window, 0, 601), "and what plays next is below it");
+        assert!(window.read(600, 602).is_none());
+        window.land(&mut source, 1_001);
+        assert!(all_there(&window, 0, 1_000), "from the file's end, landed past it");
+        // Its second time round.
+        let window = Window::open_way(info(1_000), &mut source, 2_999, SHAPE, way(true));
+        window.land(&mut source, 1_200);
+        assert!(wraps_there(&window, 900, 1_201, 1_000));
     }
 
     /// Whether frames `from..until` read as the ramp's frames modulo

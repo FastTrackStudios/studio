@@ -10,10 +10,12 @@ use std::rc::Rc;
 use drive_access::{OrgId, SignIn};
 use kept_drive_access::folder::Folder;
 use keyflow_pages::chart::OpenChart;
+use keyflow_pages::live::Live;
 use keyflow_pages::state::{Entry, Keyflow};
 use web_drive_access::{WebDrive, native, sign_in};
 
-use crate::account::{Later, Place, Signs, Theirs};
+use crate::account::{AccountSets, Later, Place, Signs, Theirs};
+use crate::rooms::Rooms;
 
 /// Drive's API, where the web app reaches it too.
 const DRIVE: &str = "https://drive.fasttrackstudio.app";
@@ -39,6 +41,8 @@ pub struct App {
     /// Resolves once every write to this device's charts has ended.
     pub settled: fn() -> Later<()>,
     pub page: Page,
+    /// The pages its setlists have ([`crate::account::use_account_sets`]).
+    pub sets: AccountSets,
 }
 
 /// How the page a person signs in on is shown.
@@ -104,6 +108,7 @@ pub fn open(keyflow: Keyflow, app: App) {
         entry,
         settled,
         page,
+        sets,
     } = app;
     #[cfg(target_os = "ios")]
     let safe = native::Keychain {
@@ -124,6 +129,7 @@ pub fn open(keyflow: Keyflow, app: App) {
     }
     let place = Place {
         drive: || WebDrive::new(DRIVE, None),
+        rooms: |drive, org, who, account| Some(Rooms::new(drive.clone(), org.clone(), who, account.clone())),
         leave: |drive: &WebDrive, orgs: &[OrgId]| drive.leave(orgs),
         kept: Folder::new(folder.join("kept"), sign_in::signed_in),
         unsent: Folder::new(folder.join("unsent"), sign_in::signed_in),
@@ -131,10 +137,17 @@ pub fn open(keyflow: Keyflow, app: App) {
         charts,
         entry,
         settled,
+        sets,
         signs: Rc::new(Here { folder, page }),
     };
     let theirs = Theirs::new(place, keyflow);
     THEIRS.with(|kept| *kept.borrow_mut() = Some(theirs));
+}
+
+/// A song of the account opened in the window, shared with whoever else has it open.
+#[must_use]
+pub fn live(entry: &Entry) -> Option<Live> {
+    theirs()?.live(entry)
 }
 
 /// A song of the account changed in the window.

@@ -1123,10 +1123,7 @@ pub fn EngravedPage(
                         .unwrap_or_default(),
                     touch::Held::Moving {
                         carried: Some((to, _)), ..
-                    } => {
-                        let beats = context.page.bar(to.bar as u32 + 1).map_or(96, chart::PageBar::beat_ticks);
-                        format!("{}, beat {}", context.page.called(to.bar as u32 + 1), to.tick / beats + 1)
-                    }
+                    } => gesture::position_at(&context.page, to.bar as u32 + 1, to.tick),
                     _ => under.as_ref().map(|note| touch::said_note(&context, note)).unwrap_or_default(),
                 };
                 let drawn = (under.is_some() || !word.is_empty()).then(|| touch::drawn::Loupe {
@@ -2559,6 +2556,8 @@ fn status_line(look: &Look, text: &str) -> Element {
     rsx! {
         div {
             "data-notation-status": "{text}",
+            role: "img",
+            aria_label: gesture::in_words(text),
             style: "flex:0 0 auto; height:{STATUS_H}px; overflow:hidden; line-height:0;",
             if let Some(drawn) = drawn {
                 div { dangerous_inner_html: "{drawn.svg}" }

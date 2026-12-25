@@ -280,7 +280,7 @@ reasons! {
     }
     recording::RecordingError {
         Conflict: AlreadyRecording NotRecording;
-        Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange NothingArmed PunchPassed Backwards;
+        Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange NothingArmed PunchPassed Backwards NoSuchInput;
         Failed: Write NoRecorder;
     }
     group::GroupError {

@@ -84,15 +84,15 @@ pub fn parse_chunks(data: &[u8]) -> LogicResult<Vec<LogicChunk>> {
         let data_len = u64::from_le_bytes(hdr[28..36].try_into().unwrap());
 
         let payload_start = offset + CHUNK_HEADER_LEN;
-        let payload_end = payload_start + data_len as usize;
-
-        if payload_end > data.len() {
-            return Err(LogicError::TruncatedChunkData {
+        let payload_end = usize::try_from(data_len)
+            .ok()
+            .and_then(|len| payload_start.checked_add(len))
+            .filter(|end| *end <= data.len())
+            .ok_or_else(|| LogicError::TruncatedChunkData {
                 chunk_type: tag_to_type_name(&tag),
                 offset,
                 size: data_len,
-            });
-        }
+            })?;
 
         let payload = data[payload_start..payload_end].to_vec();
         let type_name = tag_to_type_name(&tag);

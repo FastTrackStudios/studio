@@ -3,7 +3,7 @@
 //! is in the org. They meet in a document on Drive named by the song, over
 //! the connection the page has to Drive already, with its sign-in.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
@@ -14,7 +14,8 @@ use keyflow_live_assembly::{Person, Together};
 use keyflow_pages::live::Live;
 use keyflow_pages::state::Entry;
 use project::{Project as _, ProjectState};
-use web_drive_access::{Met, WebDrive};
+use web_drive_access::WebDrive;
+pub use web_drive_access::{Heard, Met};
 
 /// How often what arrived is taken in and what changed sent, ms: with someone
 /// else there, and alone.
@@ -82,6 +83,15 @@ struct Open {
     together: Together,
 }
 
+/// What the others are told this is.
+const DEVICE: session::DeviceKind = if cfg!(target_arch = "wasm32") {
+    session::DeviceKind::Browser
+} else if cfg!(target_os = "ios") {
+    session::DeviceKind::Phone
+} else {
+    session::DeviceKind::Desktop
+};
+
 /// How a page says something to the others in a document; dropped, it has left.
 pub type Say = Box<dyn Fn(String)>;
 
@@ -105,6 +115,8 @@ pub struct Rooms {
     /// Each chart opened, by where it's kept: one closed is still here, for
     /// what is written of it afterwards.
     open: Rc<RefCell<Vec<Open>>>,
+    /// How often they were stopped: a chart shared before then no longer is.
+    stops: Rc<Cell<u64>>,
 }
 
 impl PartialEq for Rooms {
@@ -131,6 +143,16 @@ impl Rooms {
             who: who.to_owned(),
             files: Rc::new(account),
             open: Rc::default(),
+            stops: Rc::default(),
+        }
+    }
+
+    /// Nobody is signed in any more: every chart leaves its room now, and
+    /// nothing done to one since is told to anyone.
+    pub fn stop(&self) {
+        self.stops.set(self.stops.get() + 1);
+        for open in self.open.borrow().iter() {
+            open.together.leave();
         }
     }
 
@@ -174,7 +196,7 @@ impl Rooms {
                 person: session::PersonId(hash(&self.who) & 0xFFFF_FFFF),
                 device: session::DeviceId(random()),
             },
-            device: session::DeviceKind::Browser,
+            device: DEVICE,
             edits: true,
         };
         let opened = Together::open(&base, &person, now)
@@ -212,12 +234,18 @@ impl Rooms {
     /// keeps it.
     async fn share(self, together: Together, at: Rc<RefCell<String>>, kept: Weak<()>) {
         let mut place = Place::default();
+        let stops = self.stops.get();
         while kept.strong_count() > 0 {
+            if self.stops.get() != stops {
+                return;
+            }
             let alone = self.turn(&together, &at.borrow().clone(), &mut place, now_ms());
             web_page::sleep(if alone { ALONE_MS } else { TOGETHER_MS }).await;
         }
         // What was changed just before it was closed.
-        self.turn(&together, &at.borrow().clone(), &mut place, now_ms());
+        if self.stops.get() == stops {
+            self.turn(&together, &at.borrow().clone(), &mut place, now_ms());
+        }
         together.leave();
     }
 

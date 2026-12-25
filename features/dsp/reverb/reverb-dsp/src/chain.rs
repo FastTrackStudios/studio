@@ -102,6 +102,55 @@ const LP_OFF_HZ: f64 = 19_999.0;
 /// Hits [`ReverbChain::trigger_at`] takes in one block.
 pub const MAX_TRIGGERS: usize = 16;
 
+/// Where the pre-delay is read. Turned (or its tempo moved), it fades from
+/// one place to the other: a jump from one to the other clicks.
+struct Read {
+    now: usize,
+    next: usize,
+    /// How far from `now` to `next`, 0 to 1.
+    share: f64,
+    step: f64,
+    started: bool,
+}
+
+impl Read {
+    /// How long the fade takes, seconds.
+    const SECONDS: f64 = 0.01;
+
+    fn new(rate: f64) -> Read {
+        Read {
+            now: 0,
+            next: 0,
+            share: 0.0,
+            step: (1.0 / (Self::SECONDS * rate.max(1.0))).min(1.0),
+            started: false,
+        }
+    }
+
+    /// For the next frame, `wanted` set: the place it's at, the one it's
+    /// going to, and how much of that to play (0: it's there). One asked for
+    /// on the way waits till it's there. Real-time safe.
+    #[inline]
+    fn next(&mut self, wanted: usize) -> (usize, usize, f64) {
+        if !self.started {
+            self.started = true;
+            (self.now, self.next) = (wanted, wanted);
+        }
+        if self.now == self.next {
+            if self.now == wanted {
+                return (wanted, wanted, 0.0);
+            }
+            (self.next, self.share) = (wanted, 0.0);
+        }
+        self.share += self.step;
+        if self.share >= 1.0 {
+            self.now = self.next;
+            return (self.now, self.now, 0.0);
+        }
+        (self.now, self.next, self.share)
+    }
+}
+
 /// Full reverb processing chain.
 ///
 /// Signal flow:
@@ -128,6 +177,7 @@ pub struct ReverbChain {
     predelay: DelayLine,
     predelay_r: DelayLine,
     predelay_samples: usize,
+    predelay_at: Read,
     /// How much of the input the algorithm hears: nothing while frozen.
     let_in: dsp_core::Glide,
     /// The wet level, on its way to where it's set.
@@ -380,6 +430,7 @@ impl ReverbChain {
             predelay: DelayLine::new(max_predelay.saturating_add(1)),
             predelay_r: DelayLine::new(max_predelay.saturating_add(1)),
             predelay_samples: 0,
+            predelay_at: Read::new(sample_rate),
             let_in: dsp_core::Glide::new(sample_rate),
             wet_level: dsp_core::Glide::new(sample_rate),
             input_hp: Biquad::new(),
@@ -1173,6 +1224,7 @@ impl Processor for ReverbChain {
         self.algorithm.reset();
         self.predelay.clear();
         self.predelay_r.clear();
+        self.predelay_at = Read::new(self.sample_rate);
         self.let_in = dsp_core::Glide::new(self.sample_rate);
         self.wet_level = dsp_core::Glide::new(self.sample_rate);
         self.input_hp.reset();
@@ -1206,6 +1258,7 @@ impl Processor for ReverbChain {
         self.predelay_r = DelayLine::new(max_predelay.saturating_add(1));
         self.let_in = dsp_core::Glide::new(config.sample_rate);
         self.wet_level = dsp_core::Glide::new(config.sample_rate);
+        self.predelay_at = Read::new(config.sample_rate);
         self.predelay_samples = if matches!(self.algorithm_type, AlgorithmType::Magneto | AlgorithmType::NonLinear) {
             0
         } else {
@@ -1460,14 +1513,17 @@ impl ReverbChain {
         // it long ago.
         self.predelay.write(filt_l);
         self.predelay_r.write(filt_r);
-        let (delayed_l, delayed_r) = if self.predelay_samples > 0 {
-            (
-                self.predelay.read(self.predelay_samples),
-                self.predelay_r.read(self.predelay_samples),
-            )
-        } else {
-            (filt_l, filt_r)
+        let (now, next, share) = self.predelay_at.next(self.predelay_samples);
+        let played = |samples: usize| match samples {
+            0 => (filt_l, filt_r),
+            _ => (self.predelay.read(samples), self.predelay_r.read(samples)),
         };
+        let (mut delayed_l, mut delayed_r) = played(now);
+        if share > 0.0 {
+            let (next_l, next_r) = played(next);
+            delayed_l += (next_l - delayed_l) * share;
+            delayed_r += (next_r - delayed_r) * share;
+        }
         let frozen = self.freeze && self.infinite_mode == InfiniteMode::Freeze;
         let let_in = self.let_in.next(if frozen { 0.0 } else { 1.0 });
         let (mut alg_in_l, mut alg_in_r) = (delayed_l * let_in, delayed_r * let_in);

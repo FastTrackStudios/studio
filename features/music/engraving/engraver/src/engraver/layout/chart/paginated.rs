@@ -311,6 +311,7 @@ impl ChartLayoutEngine {
                     text_metrics: &text_metrics,
                     measures_area_width: content_width - prefix_width - courtesy.width,
                     words_width: plan.words.under(measure_indices),
+                    signs: &plan.signs,
                 });
                 let scaled_harmony_style;
                 let harmony_style: &HarmonyStyle = if widths.symbol_scale < 1.0 {

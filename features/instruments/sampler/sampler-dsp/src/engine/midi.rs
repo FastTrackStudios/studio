@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// The mode message that puts the controllers back.
+const RESET_ALL_CONTROLLERS: u8 = 121;
+
 impl SampleEngine {
     /// Process a MIDI note-on event.
     /// Note-on with a per-trigger articulation override (percussion routing).
@@ -3800,8 +3803,23 @@ impl SampleEngine {
         self.told = false;
     }
 
+    /// Reset All Controllers, as MIDI's recommended practice has it for what
+    /// is played here: the pedal up, expression open (where it was moved), the
+    /// wheel centred. The modulation wheel stays: it's the dynamics.
+    fn reset_controllers(&mut self) {
+        self.cc(64, 0);
+        if self.cc_sent[11] {
+            self.cc(11, 127);
+        }
+        self.pitch_bend(8192);
+    }
+
     /// Process a MIDI CC event.
     pub fn cc(&mut self, controller: u8, value: u8) {
+        if controller == RESET_ALL_CONTROLLERS {
+            self.reset_controllers();
+            return;
+        }
         self.cc_line(0, controller, value);
         // A fixed controller ignores MIDI on every line, not just line 0
         // (`dynamics.fixed_ccs`; CSB holds CC2 at 126): broadcasting it put a

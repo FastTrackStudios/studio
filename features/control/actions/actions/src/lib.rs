@@ -1712,7 +1712,7 @@ actions! {
         ExtendChartToLast "extend_chart_to_last" Changes,
         SelectWholeChart "select_whole_chart" Changes,
         SelectWholeChord "select_whole_chord" Changes,
-        SelectSimilar "select_similar" Changes,
+        SelectSimilarNotes "select_similar_notes" Changes,
         SelectSimilarInRange "select_similar_in_range" Changes,
         ChartToFirst "chart_to_first" Changes,
         ChartToLast "chart_to_last" Changes,

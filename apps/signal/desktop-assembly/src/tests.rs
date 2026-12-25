@@ -1,3 +1,3 @@
 mod own_song;
-mod tabs;
+pub(crate) mod tabs;
 mod web_live;

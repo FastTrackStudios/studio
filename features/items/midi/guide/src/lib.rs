@@ -197,7 +197,12 @@ pub fn segments(tempo: &TempoMap, start: f64, end: f64) -> Vec<Segment> {
     out
 }
 
-/// The click over `[start of the first segment, end)` (`midi.rs:233`).
+/// The most clicks [`click_notes`] writes (seven hours of eighths at 120):
+/// a song's end put hours too far mustn't fill the memory.
+pub const MOST_CLICKS: usize = 100_000;
+
+/// The click over `[start of the first segment, end)` (`midi.rs:233`), as
+/// far as [`MOST_CLICKS`].
 pub fn click_notes(segments: &[Segment], end: f64, subdivision: Subdivision) -> Vec<GuideNote> {
     let mut notes = Vec::new();
     for (i, segment) in segments.iter().enumerate() {
@@ -213,7 +218,7 @@ pub fn click_notes(segments: &[Segment], end: f64, subdivision: Subdivision) -> 
             // A nanosecond's grace: a beat that lands on the segment's end
             // by float error is the next segment's (the old loop could
             // stamp one on the song's end).
-            if at >= until - 1e-9 {
+            if at >= until - 1e-9 || notes.len() >= MOST_CLICKS {
                 break;
             }
             let on_beat = index % u64::from(per_beat) == 0;

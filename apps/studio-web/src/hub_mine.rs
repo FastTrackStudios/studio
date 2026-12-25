@@ -3,7 +3,6 @@
 //! Drive (through the link, when opened from one), moved to the key they
 //! read it in, engraved, and printed to a PDF from the browser.
 
-use chord_chart::transpose::{ChartView, transpose_source};
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess as _};
 use setlist::SetlistId;
@@ -18,16 +17,13 @@ fn doc_of(path: &song::RelativePath) -> Option<DocPath> {
     DocPath::new(&format!("{STUDIO}/Songs/{}", path.as_str()))
 }
 
-/// `source` in `key` (none: as written), as chord-chart spells it.
-fn in_key(source: &str, key: Option<song_key::Key>) -> String {
-    let target_key = key.and_then(|key| chord_chart::key::Key::parse(&setlist_planner::model::key_name(key)).ok());
-    transpose_source(
-        source,
-        &ChartView {
-            target_key,
-            ..ChartView::default()
-        },
-    )
+/// `source` in `key` (none: as written); as written with why when it can't be moved.
+fn in_key(source: String, key: Option<song_key::Key>) -> (String, Option<String>) {
+    let Some(key) = key else { return (source, None) };
+    match chart_editing::in_key(&source, &setlist_planner::model::key_name(key)) {
+        Ok(moved) => (moved, None),
+        Err(why) => (source, Some(why.to_string())),
+    }
 }
 
 /// The chart's text as written: its `.kf` file, or the song's session's
@@ -65,7 +61,7 @@ pub fn Sheet(
             async move {
                 source_of(&library, &setlist, n, &chart)
                     .await
-                    .map(|source| in_key(&source, chart.written))
+                    .map(|source| in_key(source, chart.written))
             }
         }
     });
@@ -75,9 +71,12 @@ pub fn Sheet(
     let body = match &*read.read() {
         None => rsx! { p { class: "fts-sub", "Reading the chart…" } },
         Some(Err(why)) => rsx! { div { class: "fts-empty", p { class: "fts-empty-title", "The chart can't be opened" } p { "{why}" } } },
-        Some(Ok(text)) => match chart_editing::page_of(text, &tempo_map::TempoMap::default(), &song) {
+        Some(Ok((text, unmoved))) => match chart_editing::page_of(text, &tempo_map::TempoMap::default(), &song) {
             Err(why) => rsx! { div { class: "fts-empty", p { class: "fts-empty-title", "The chart doesn't read" } p { "{why}" } } },
             Ok(page) => rsx! {
+                if let Some(why) = unmoved {
+                    p { class: "fts-sub", "This is the chart in the key it was written in: {why}" }
+                }
                 div { class: "fts-sheet-page", "data-fts-sheet-page": "",
                     notation_view::EngravedPage {
                         song: song.clone(),
@@ -132,8 +131,20 @@ mod tests {
             minor: false,
             sharps: true,
         };
-        let moved = in_key(source, Some(key));
-        assert!(moved.contains('E'), "{moved}");
-        assert_eq!(in_key(source, None), source);
+        let (moved, why) = in_key(source.to_owned(), Some(key));
+        assert!(moved.contains("E A B E") && why.is_none(), "{moved}");
+        assert_eq!(in_key(source.to_owned(), None).0, source);
+        // One in a flat key is in that key, not C.
+        let flat = "bEb 100bpm 4/4\n\nVS\nEb | Ab\n";
+        let e_flat = song_key::Key {
+            root: 3,
+            minor: false,
+            sharps: false,
+        };
+        assert_eq!(in_key(flat.to_owned(), Some(e_flat)).0, flat);
+        // Lines with more than chords in them move too, and one with no key stays, with why.
+        let (moved, _) = in_key("#D 100bpm 4/4\n\nVS\nD | %\n\"Build\" G A\n".to_owned(), Some(key));
+        assert!(moved.contains("E | %") && moved.contains("\"Build\" A B"), "{moved}");
+        assert!(in_key("VS\nD G\n".to_owned(), Some(key)).1.is_some());
     }
 }

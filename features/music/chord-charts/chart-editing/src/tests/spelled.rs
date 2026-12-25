@@ -13,6 +13,8 @@ fn letters_read_as_numbers_of_their_key() {
     assert_eq!(numbers("#G", "G | D/F# | Em7 | Cmaj7"), "1 | 5/7 | 6m7 | 4maj7");
     assert_eq!(numbers("#G", "'G_4. >C_8 C_2 | D // Em //"), "'1_4. >4_8 4_2 | 5 // 6m //");
     // Out of the key: by its letter, F# above the fourth, Gb under the fifth.
+    // The key's own notes, spelt as its transposer may.
+    assert_eq!(numbers("#F#", "C#/F | B"), "5/7 | 4");
     assert_eq!(numbers("#C", "Bb | F#dim | Gbmaj7 | Eb"), "b7 | #4dim | b5maj7 | b3");
     // What is a number already stays, and so do the words.
     assert_eq!(numbers("#G", "\"Go\" 1 | C | 6m | 5/7"), "\"Go\" 1 | 4 | 6m | 5/7");

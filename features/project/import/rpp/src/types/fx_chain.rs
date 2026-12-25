@@ -1059,11 +1059,11 @@ fn extract_quoted_strings(s: &str) -> Vec<String> {
 /// Remove surrounding quotes from a string.
 fn unquote(s: &str) -> String {
     let s = s.trim();
-    if (s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')) || (s.starts_with('`') && s.ends_with('`')) {
-        s[1..s.len() - 1].to_string()
-    } else {
-        s.to_string()
-    }
+    ['"', '\'', '`']
+        .into_iter()
+        .find_map(|quote| s.strip_prefix(quote)?.strip_suffix(quote))
+        .unwrap_or(s)
+        .to_string()
 }
 
 fn parse_int(s: &str) -> Option<i32> {
@@ -1627,6 +1627,14 @@ impl RppSerialize for FxContainer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lone_quote_is_itself() {
+        assert_eq!(unquote("\""), "\"");
+        assert_eq!(unquote(" 'a b' "), "a b");
+        assert_eq!(unquote("\"\""), "");
+        assert_eq!(unquote("`a\""), "`a\"");
+    }
 
     #[test]
     fn test_parse_simple_fxchain() {

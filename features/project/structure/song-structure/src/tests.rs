@@ -483,6 +483,23 @@ fn an_item_starting_in_bars_cut_inside_a_section_stays_and_is_listed() {
 }
 
 #[test]
+fn a_section_that_ends_in_a_thousand_years_has_its_first_bars() {
+    let mut song = song();
+    let end = 3e10;
+    song.marks = Marks::from_parts([], [section(VERSE, 0.0, end, "Verse")], song.marks.lanes().iter().cloned());
+    let grown = plan(
+        &song,
+        &StructureEdit::Resize {
+            region: VERSE,
+            bars: 1,
+            at: Some(4),
+        },
+        &mut fresh(100),
+    );
+    assert!(grown.is_ok(), "{grown:?}");
+}
+
+#[test]
 fn a_bar_outside_the_section_is_refused() {
     let song = song();
     let resize = |bars, at| {

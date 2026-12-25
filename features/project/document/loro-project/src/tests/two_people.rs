@@ -482,6 +482,27 @@ fn layers_made_at_once_on_a_track_both_had_are_both_there() {
             }),
         ]
     };
+    // Whichever's chain is the document's, the other's second effect names a
+    // layer that isn't there until it's put back.
+    for more in 0..2 {
+        let mut two = copies::<2>(&[track(1, "Kick")]);
+        run(&mut two[0], &layer("Crush", 1, "comp"));
+        run(&mut two[1], &layer("Room", 1, "reverb"));
+        let second = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: signal::ChainAction::AddBlock {
+                layer: ["Crush", "Room"][more].into(),
+                block: signal::Block::new("2", signal::BlockKind::Signal("eq".into())),
+                at: None,
+            },
+        };
+        run(&mut two[more], &[second.into()]);
+        let state = meet(&mut two);
+        let chain = state.effects.chain(Owner::Track(TrackId(1))).expect("the effects");
+        let mut layers: Vec<(&str, usize)> = chain.lanes.iter().map(|layer| (layer.name.as_str(), layer.blocks.len())).collect();
+        layers.sort_unstable();
+        assert_eq!(layers, [("Crush", 2 - more), (signal::MAIN, 0), ("Room", 1 + more)]);
+    }
     let mut two = copies::<2>(&[track(1, "Kick")]);
     run(&mut two[0], &layer("Crush", 1, "comp"));
     run(&mut two[1], &layer("Room", 1, "reverb"));
@@ -791,4 +812,39 @@ fn an_older_documents_takes_are_read_and_changed() {
     };
     run(&mut copies[0], &[again.into()]);
     assert_eq!(meet(&mut copies).items.get(ItemId(1)).unwrap().takes, [new]);
+}
+
+/// One takes a layer away (or renames it) while the other puts an effect in
+/// it: the effect is in the first layer, not nowhere. A layer made by that
+/// name later doesn't take it back in one copy only.
+#[test]
+fn an_effect_put_in_a_layer_that_goes_is_in_the_first() {
+    let kick = Owner::Track(TrackId(1));
+    let on_kick = |action: signal::ChainAction| -> ProjectAction { EffectsAction { owner: kick, action }.into() };
+    let crush = || {
+        on_kick(signal::ChainAction::AddLayer {
+            layer: signal::Layer {
+                name: "Crush".into(),
+                ..signal::Layer::default()
+            },
+            at: None,
+        })
+    };
+    let mut two = copies::<2>(&[track(1, "Kick"), effect(1, kick, "eq"), crush()]);
+    run(&mut two[0], &[on_kick(signal::ChainAction::RemoveLayer { layer: "Crush".into() })]);
+    run(
+        &mut two[1],
+        &[on_kick(signal::ChainAction::AddBlock {
+            layer: "Crush".into(),
+            block: signal::Block::new("2", signal::BlockKind::Signal("comp".into())),
+            at: None,
+        })],
+    );
+    let layers = |state: &ProjectState| -> Vec<(String, usize)> {
+        let chain = state.effects.chain(kick).expect("the effects");
+        chain.lanes.iter().map(|layer| (layer.name.clone(), layer.blocks.len())).collect()
+    };
+    assert_eq!(layers(&meet(&mut two)), [(signal::MAIN.to_string(), 2)]);
+    run(&mut two[0], &[crush()]);
+    assert_eq!(layers(&meet(&mut two)), [(signal::MAIN.to_string(), 2), ("Crush".to_string(), 0)]);
 }
