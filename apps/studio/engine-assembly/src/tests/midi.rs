@@ -157,6 +157,86 @@ fn the_click_as_midi_is_heard_on_the_frames_worked_out_by_hand() {
     );
 }
 
+/// Two takes of the click on two lanes: what plays is the lane chosen, or a
+/// comp's parts of each, never both at once.
+#[test]
+fn of_a_midi_tracks_takes_only_what_is_chosen_is_heard() {
+    use comping::{Area, CompId, CompingAction, Lane, LaneId};
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .unwrap();
+    let on = |action| {
+        project::ProjectAction::Lanes(project::lanes::LaneAction {
+            owner: project::lanes::Owner::Track(TrackId(1)),
+            action,
+        })
+    };
+    let lane = |id, name| {
+        let lane = Lane::new(LaneId(id), name);
+        on(CompingAction::AddLane { lane, at: None })
+    };
+    // The first on every beat, the second half a beat later.
+    let take = |id: u64, late: i64| {
+        let notes: Vec<_> = (0..4).map(|n| (n * Q + late, click::BEAT, click::VELOCITY)).collect();
+        let item = item::Item {
+            id: ItemId(id),
+            lane: Some(LaneId(id)),
+            ..midi_item(0.25, 2.0, &notes, Some(MidiRole::Click))
+        };
+        ItemAction::AddItem { item }.into()
+    };
+    let track = Track::new(TrackId(1), "Click");
+    let actions = vec![
+        TrackAction::AddTrack { track }.into(),
+        lane(1, "1"),
+        lane(2, "2"),
+        take(1, 0),
+        take(2, Q / 2),
+        on(CompingAction::PlayLane { lane: LaneId(2) }),
+    ];
+    engine.project.execute_all(actions).unwrap();
+    let heard = || onsets(&left(engine.render_song_wav().unwrap().0));
+    assert_eq!(heard(), [24_000, 48_000, 72_000, 96_000], "the second take");
+    let id = CompId(1);
+    let area = |start, end, lane| {
+        let area = Area {
+            fade_in: 0.01,
+            fade_out: 0.01,
+            ..Area::new(start, end, LaneId(lane))
+        };
+        on(CompingAction::AddCompArea { comp: id, area })
+    };
+    let comp = vec![
+        on(CompingAction::CreateComp { id, name: "Best".into() }),
+        area(0.25, 1.25, 1),
+        area(1.25, 2.25, 2),
+    ];
+    engine.project.execute_all(comp).unwrap();
+    // The first take's third note is on the edge: it's the second's there.
+    assert_eq!(heard(), [12_000, 36_000, 72_000, 96_000], "the first take, then the second");
+    // Half the tempo from 1 s: the second take's third beat and a half is
+    // 1.5 s on, wherever the comp cuts it.
+    let slower = tempo_map::TempoAction::AddTempoPoint {
+        point: tempo_map::TempoPoint::new(1.0, 60.0),
+    };
+    engine.project.execute_all(vec![slower.into()]).unwrap();
+    let whole = on(CompingAction::AuditionLane { lane: Some(LaneId(2)) });
+    engine.project.execute_all(vec![whole]).unwrap();
+    let take = heard();
+    engine
+        .project
+        .execute_all(vec![on(CompingAction::AuditionLane { lane: None })])
+        .unwrap();
+    let comped = heard();
+    let areas = engine.project.state().comping(project::lanes::Owner::Track(TrackId(1)));
+    let edge = (areas.comps()[0].areas[1].start * 48_000.0) as usize;
+    let after = |all: &[usize]| all.iter().copied().filter(|at| *at >= edge).collect::<Vec<_>>();
+    assert!(!after(&take).is_empty(), "{take:?} from {edge}");
+    assert_eq!(after(&comped), after(&take), "from the edge on, the second take's own notes");
+}
+
 #[test]
 fn the_click_without_its_role_is_ordinary_midi_and_silent_until_an_instrument_plays_it() {
     let engine = studio_parts::start(Config {

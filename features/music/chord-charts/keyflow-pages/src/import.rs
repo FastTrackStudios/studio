@@ -168,7 +168,7 @@ impl Keyflow {
             entry.clone()
         };
         let mut library = self.library;
-        library.write().push(listed);
+        library.write().insert(0, listed);
         Ok(taken)
     }
 

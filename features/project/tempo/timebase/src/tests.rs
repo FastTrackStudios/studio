@@ -191,6 +191,42 @@ fn content_in_project_beats_follows_the_song() {
     );
 }
 
+/// Every part of an item plays at each moment what the whole plays there,
+/// through a tempo change before it.
+#[test]
+fn a_part_plays_what_the_whole_does_there() {
+    let slower = TempoAction::AddTempoPoint {
+        point: TempoPoint::new(3.0, 60.0),
+    };
+    let song = at_120().apply(&slower).unwrap();
+    let own = Ruler::Own {
+        bpm: 90.0,
+        signature: TimeSignature::COMMON,
+    };
+    for timebase in TB {
+        for ruler in [Ruler::Project, Ruler::Time, own] {
+            let mut whole = Placed {
+                position: 1.0,
+                length: 8.0,
+                offset: 0.5,
+                ..placed(timebase, ruler)
+            };
+            whole.beats = whole.pin(&song);
+            let part = whole.part(&song, 5.0, 7.0);
+            for at in [5.0, 6.0, 7.0].map(Seconds) {
+                let (a, b) = match ruler {
+                    Ruler::Time => (whole.content_seconds_at(&song, at), part.content_seconds_at(&song, at)),
+                    Ruler::Project | Ruler::Own { .. } => (
+                        whole.content_beats_at(&song, at).unwrap().0,
+                        part.content_beats_at(&song, at).unwrap().0,
+                    ),
+                };
+                assert!(close(a, b), "{timebase:?} {ruler:?} at {at:?}: {a} and {b}");
+            }
+        }
+    }
+}
+
 #[test]
 fn an_auto_stretched_item_moves_through_its_content_with_the_beats() {
     // A tempo change inside the item: 120 until 5 s, then 60.

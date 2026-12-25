@@ -40,5 +40,6 @@ signal.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+editing.workspace = true
 # The round trip: the text read back by the REAPER import.
 rpp-to-project.workspace = true

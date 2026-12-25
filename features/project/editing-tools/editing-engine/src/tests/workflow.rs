@@ -392,6 +392,36 @@ fn a_reverted_stretch_plays_as_recorded_again() {
 }
 
 #[test]
+fn a_stretch_put_back_from_a_moved_hit_has_that_hit_whole_and_not_the_one_it_ends_at() {
+    let (song, _, _, engine) = prepared();
+    let (edited, ..) = run(&engine, &song, quantize(16));
+    let g = group(&edited);
+    let mut hits: Vec<(f64, &editing::Event)> = g.events.iter().map(|e| (plays(&edited, &e.id), e)).collect();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // From one that was recorded before its line, to one a while after it.
+    let first = hits
+        .iter()
+        .position(|(plays, e)| *plays > 1.0 && plays - e.at > 0.004)
+        .expect("a hit moved later");
+    let (from, moved) = hits[first];
+    let (to, next) = *hits[first..].iter().find(|(plays, _)| *plays > from + 1.0).expect("one after it");
+    let (back, ..) = run(
+        &engine,
+        &edited,
+        EditRequest::Revert {
+            group: GROUP,
+            place: Where::span(from, to),
+            hold: false,
+            keep_manual: false,
+        },
+    );
+    let heard = |event: &editing::Event| back.plays_all(&group(&back), event.at, &event.class);
+    let once = |heard: Vec<f64>, at: f64| assert!(matches!(heard[..], [one] if (one - at).abs() < 1e-6), "{heard:?}, not {at}");
+    once(heard(moved), moved.at);
+    once(heard(next), to);
+}
+
+#[test]
 fn a_revert_keeps_what_a_hand_placed_only_when_asked() {
     let (song, _, _, engine) = prepared();
     let (edited, ..) = run(&engine, &song, quantize(16));
@@ -865,6 +895,60 @@ fn events_become_notes_on_each_class_s_note_and_a_dead_key_track_gets_its_own() 
     };
     let written = midi_item::MidiItem::of(item).expect("a MIDI item");
     assert_eq!((item.track, written.notes.len()), (TrackId(4), 14), "written on the track asked");
+    // Written again it is the same item, its notes not twice; the kick's
+    // alone leave the snare's and what a hand added.
+    let mut once = apply(&song, &outcome);
+    let mut by_hand = item.clone();
+    by_hand.data = {
+        let mut content = written.clone();
+        content.notes.insert(midi_item::NoteId(99), midi_item::Note::new(0, 100, 60, 90));
+        content
+            .notes
+            .insert(midi_item::NoteId(98), midi_item::Note::new(12 * 960, 100, 61, 90));
+        content.write_into(&item.data)
+    };
+    once.items = item::Items::from_items(once.items.all().iter().filter(|i| i.id != item.id).cloned().chain([by_hand]));
+    for classes in [Vec::new(), vec![ClassLabel::new("Kick")]] {
+        let (again, ..) = run(
+            &engine,
+            &once,
+            EditRequest::EventsToNotes {
+                group: GROUP,
+                track: TrackId(4),
+                classes,
+            },
+        );
+        let items: Vec<&item::Item> = again.items.on(TrackId(4)).collect();
+        let [now] = items[..] else { panic!("{items:?}") };
+        assert_eq!(now.id, item.id);
+        assert_eq!(midi_item::MidiItem::of(now).unwrap().notes.len(), 16);
+    }
+    // Named, then split, and written again: both halves keep the hand's note,
+    // the first its name, and no hit is there twice.
+    let hand = once.items.on(TrackId(4)).next().unwrap().clone();
+    let split = item::ItemAction::SplitItem {
+        id: hand.id,
+        at: hand.end() / 2.0,
+        new_id: item::ItemId(9_000),
+    };
+    let named = item::ItemAction::SetItemNotes {
+        id: hand.id,
+        notes: "Kick and snare".into(),
+    };
+    let mut cut = once.clone();
+    cut.items = cut.items.apply(&named).unwrap().apply(&split).unwrap();
+    let (again, ..) = run(
+        &engine,
+        &cut,
+        EditRequest::EventsToNotes {
+            group: GROUP,
+            track: TrackId(4),
+            classes: Vec::new(),
+        },
+    );
+    let notes_of = |id| midi_item::MidiItem::of(again.items.get(id).unwrap()).unwrap().notes.len();
+    assert_eq!((notes_of(hand.id), notes_of(item::ItemId(9_000))), (15, 2));
+    assert_eq!(again.items.get(hand.id).unwrap().notes, "Kick and snare");
     let notes = outcome.notes;
     assert_eq!(notes.len(), 14);
     assert_eq!(notes.iter().filter(|n| n.pitch == 36).count(), 7, "the drums preset's kick note");

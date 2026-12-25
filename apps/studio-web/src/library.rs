@@ -19,7 +19,7 @@ use launcher_model::navigation::Opened;
 use launcher_model::{Launcher, RowKind, RunningOrder, SessionCard};
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore as _};
-pub use setlist_drive::{Progress, Saved, doc_path, save_soon};
+pub use setlist_drive::{Progress, Saved, doc_path};
 #[cfg(test)]
 pub use setlist_drive::{STUDIO, save};
 use setlist_drive::{fetch_files, store_path};
@@ -43,6 +43,24 @@ pub fn folders() -> studio_web_assembly::Folders {
 pub async fn open(drive: AnyDrive, org: OrgId, progress: Progress) -> Result<Library, DriveError> {
     setlist_drive::open(drive, org, progress, spawn, |_, files| studio_web_assembly::store(folders(), files)).await
 }
+
+/// What `who` changes and Drive doesn't have yet kept on this device from now
+/// on, and what a page closed too soon left done here again: to be saved
+/// ([`save_soon`]) when the library then [`waits`](Library::waits).
+#[cfg(target_arch = "wasm32")]
+pub async fn keep_here(library: &Library, who: Option<&str>) {
+    let key = setlist_drive::on_device::key(&library.org, who);
+    setlist_drive::on_device::keep(library, studio_web_assembly::unwritten_here(), &key).await;
+}
+
+/// What's changed here on Drive soon, tried again until Drive is reached;
+/// `told` each time it's settled, and once when Drive can't be reached.
+pub fn save_soon(library: &Library, told: impl Fn(Result<Saved, DriveError>) + 'static) {
+    setlist_drive::save_until_there(library, || Box::pin(crate::browser::sleep(AGAIN_AFTER_MS)), std::rc::Rc::new(told));
+}
+
+/// Tried again this long after Drive couldn't be reached.
+const AGAIN_AFTER_MS: u32 = 5_000;
 
 /// Told, until dropped, what another device changes ([`setlist_drive::watch`]).
 /// While the demo's reset is at hand nothing is: this page reloads, and the

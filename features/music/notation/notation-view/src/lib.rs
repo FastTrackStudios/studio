@@ -441,6 +441,10 @@ pub fn EngravedPage(
     /// near as note input needs.
     #[props(default)]
     aim: Option<touch::Aim>,
+    /// Counts the charts opened here: a new one is shown as it's read, its
+    /// whole line across the view, however near the last one was pinched.
+    #[props(default)]
+    opened: u64,
     /// Told what the chart opens with (its title, tempo, key, meter) as it's
     /// pressed on the page, reading or selecting; none: a press there is any
     /// other.
@@ -638,14 +642,13 @@ pub fn EngravedPage(
     // As near as it was pinched, else near enough to put notes by finger
     // where a phone's page is too small to aim at, and back after.
     let entering = input.is_input() && input != Mode::Syntax && touched();
-    let wanted = aim.map(|aim| aim.space).or(entering.then_some(touch::SPACE));
+    let wanted = aim.map_or_else(|| entering.then_some(touch::SPACE), |aim| aim.space);
     let unpinched = wanted.and_then(|space| touch::near_enough(&geometry, space)).unwrap_or(1.0);
-    // A pinch is for the editing it was made in: into it and out of it the
-    // page is as near as it's held.
+    // How near it was pinched is kept until another chart is opened: that
+    // one shows its whole line.
     let mut unpinch = pinched;
-    let editing_near = wanted.is_some();
-    use_effect(use_reactive!(|editing_near| {
-        let _ = editing_near;
+    use_effect(use_reactive!(|opened| {
+        let _ = opened;
         unpinch.set(None);
     }));
     let near = pinched().unwrap_or(unpinched);
@@ -1336,6 +1339,7 @@ pub fn EngravedPage(
                 }
                 div {
                     "data-engraved-sheets": "",
+                    "data-engraved-near": "{near:.2}",
                     style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px; transform-origin:0 0;{scaled}",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
