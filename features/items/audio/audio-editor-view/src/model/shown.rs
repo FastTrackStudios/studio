@@ -180,8 +180,20 @@ fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, pres
     }
 }
 
+/// Whether `folder` is percussion in several parts, each recorded by itself:
+/// one is shown at a time, as each is edited apart from the others.
+fn in_parts(project: &ProjectState, folder: TrackId) -> bool {
+    let spans = |track| project.items.on(track).map(|item| (item.position, item.end())).collect();
+    let mics: Vec<_> = audio_in(project, folder)
+        .into_iter()
+        .map(|track| editing::GroupTrack::new(track, None))
+        .collect();
+    classes::kit::is_percussion_folder(name_of(project, folder)) && classes::kit::performances(&mics, &spans).len() > 1
+}
+
 /// What `selected` opens: the selected audio item's edit group, else the
-/// kit it's in, else its own track; or the folder that was opened.
+/// kit it's in, else its own track; or the folder that was opened, the
+/// first part of one [in parts](in_parts) until an item of another is picked.
 #[must_use]
 pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> Option<Shown> {
     let track = selected
@@ -192,6 +204,9 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
     let opened = view
         .folder
         .filter(|folder| project.tracks.get(*folder).is_some() && track.is_none_or(|track| project.tracks.is_within(track, *folder)));
+    let parts = opened.filter(|folder| in_parts(project, *folder));
+    let track = track.or_else(|| audio_in(project, parts?).first().copied());
+    let opened = opened.filter(|_| parts.is_none());
     let folder = opened.or_else(|| track.and_then(|track| kit_of(project, track)));
     let mut tracks = folder.map(|folder| audio_in(project, folder)).unwrap_or_default();
     let group = track

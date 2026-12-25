@@ -115,6 +115,26 @@ fn percussion_opens_apart_from_the_kit_whose_folder_its_in() {
 }
 
 #[test]
+fn a_percussion_folder_opened_shows_the_part_thats_picked() {
+    let project = played_over();
+    let view = AudioView {
+        folder: Some(TrackId(4)),
+        ..AudioView::default()
+    };
+    let named = |project: &ProjectState, picked: &[ItemId]| shown(project, picked, &view).expect("something").name;
+    assert_eq!(named(&project, &[]), "Percussion", "recorded in one pass: one kit");
+    // The shaker was played again, shorter.
+    let trim = ItemAction::TrimItem {
+        id: ItemId(50),
+        start: 0.0,
+        end: 6.0,
+    };
+    let project = project.apply(&trim.into()).expect("trimmed");
+    assert_eq!(named(&project, &[]), "Shaker");
+    assert_eq!(named(&project, &[ItemId(80)]), "Congas");
+}
+
+#[test]
 fn a_percussion_track_on_its_own_is_heard_as_percussion() {
     let project = played_over();
     let open = shown(&project, &[ItemId(50)], &AudioView::default()).expect("the shaker");
