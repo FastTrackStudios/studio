@@ -11627,8 +11627,10 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
  "time 26.12.3",
+ "timebase",
  "track",
 ]
 

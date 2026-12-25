@@ -5,7 +5,8 @@
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemError, ItemId, Items, KindValue};
-use project::ProjectState;
+use project::{InBeats, ProjectState};
+use tempo_map::TempoMap;
 use track::TrackId;
 
 use crate::{Left, Outcome, Report};
@@ -21,6 +22,7 @@ pub struct Edited {
     /// The items that went somewhere, for the comps that play them.
     pub landed: Vec<crate::Landed>,
     pub report: Report,
+    tempo: TempoMap,
     next: u64,
     next_group: u32,
 }
@@ -33,6 +35,7 @@ impl Edited {
             next: all.iter().map(|item| item.id.0).max().unwrap_or(0) + 1,
             next_group: all.iter().filter_map(|item| item.group).max().unwrap_or(0) + 1,
             items: project.items.clone(),
+            tempo: project.tempo.clone(),
             actions: Vec::new(),
             carried: Vec::new(),
             landed: Vec::new(),
@@ -45,9 +48,15 @@ impl Edited {
     /// # Errors
     /// What the item contract refuses.
     pub fn make(&mut self, action: ItemAction) -> Result<(), ItemError> {
-        self.items.apply_in_place(&action)?;
+        InBeats(&self.tempo).apply(&mut self.items, &action)?;
         self.actions.push(action);
         Ok(())
+    }
+
+    /// The rule its items counted in beats go by.
+    #[must_use]
+    pub fn in_beats(&self) -> InBeats<'_> {
+        InBeats(&self.tempo)
     }
 
     /// Move `item` along its track.
@@ -190,9 +199,9 @@ impl Edited {
         let (Some(a), Some(b)) = (self.item(earlier), self.item(later)) else {
             return Ok(());
         };
-        let back = (seconds / 2.0).min(b.room().0 + b.position - at).max(0.0);
+        let back = (seconds / 2.0).min(self.in_beats().room(&b).0 + b.position - at).max(0.0);
         let (start, end) = ((at - back).max(0.0), at - back + seconds);
-        let (start, end) = (start.max(a.position), end.min(b.end()).min(a.end() + a.room().1));
+        let (start, end) = (start.max(a.position), end.min(b.end()).min(a.end() + self.in_beats().room(&a).1));
         if end - start < SHORTEST {
             return Ok(());
         }

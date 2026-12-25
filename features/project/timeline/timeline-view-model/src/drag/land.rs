@@ -135,7 +135,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
                 moved(project, &with(item), to, copy || bindings.copies(held))
             }
         }
-        Grab::Trim { item, edge, .. } => trimmed(&with(item), edge, at.seconds),
+        Grab::Trim { item, edge, .. } => trimmed(project, &with(item), edge, at.seconds),
         Grab::Stretch { item, edge, .. } => stretched(&with(item), edge, at.seconds),
         Grab::Fade { item, edge } => faded(&with(item), edge, at.seconds),
         Grab::FadeCurve { item, edge, from, curve } => {
@@ -167,7 +167,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
                 gained(project, &with(item), |db| gain::moved(db, by))
             }
         }
-        Grab::Roll { join, from } => rolled(&joins::pairs(project, timeline, &join), &join, at.seconds - from),
+        Grab::Roll { join, from } => rolled(project, &joins::pairs(project, timeline, &join), &join, at.seconds - from),
         Grab::Range { .. }
         | Grab::Swipe { .. }
         | Grab::Seam { .. }
@@ -251,9 +251,7 @@ pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, T
     let landed: Vec<Item> = items
         .iter()
         .map(|item| {
-            let mut landed = (*item).clone();
-            landed.position = (item.position + by).max(0.0);
-            landed.on_the_same_beat(project.bpm_at(item.position), project.bpm_at(landed.position));
+            let mut landed = project.in_beats().moved(item, (item.position + by).max(0.0));
             landed.track = row_of
                 .get(&item.track)
                 .and_then(|row| order.get(usize::try_from(row + down).ok()?))
@@ -369,19 +367,19 @@ fn crossfades(project: &ProjectState, landed: &[Item]) -> Vec<ItemAction> {
 
 /// `items`' edges moved by as much as takes the first's to `to`, as far as
 /// all of them can go: none past its other edge, or before its content.
-fn trimmed(items: &[&Item], edge: ItemEdge, to: f64) -> Vec<Landing> {
+fn trimmed(project: &ProjectState, items: &[&Item], edge: ItemEdge, to: f64) -> Vec<Landing> {
     let Some(first) = items.first() else { return Vec::new() };
     let asked = to - if edge == ItemEdge::Start { first.position } else { first.end() };
     let by = match edge {
         ItemEdge::Start => within(
             asked,
-            -least(items, |item| item.position.min(item.room().0)),
+            -least(items, |item| item.position.min(project.in_beats().room(item).0)),
             least(items, |item| item.length - SHORTEST),
         ),
         ItemEdge::End => within(
             asked,
             most(items, |item| SHORTEST - item.length),
-            least(items, |item| item.room().1),
+            least(items, |item| project.in_beats().room(item).1),
         ),
     };
     if by == 0.0 {
@@ -532,15 +530,15 @@ pub fn unity(project: &ProjectState, timeline: &Timeline, item: ItemId) -> Vec<E
 /// `pairs` of items with their join dragged `by`: its middle moves both
 /// edges, the overlap as it was; an edge of a crossfade moves alone, and
 /// both fades last as long as the overlap then does.
-fn rolled(pairs: &[(&Item, &Item)], join: &Join, by: f64) -> Vec<Landing> {
+fn rolled(project: &ProjectState, pairs: &[(&Item, &Item)], join: &Join, by: f64) -> Vec<Landing> {
     let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
     for (before, after) in pairs {
         let overlap = (before.end() - after.position).max(0.0);
-        let earliest = -after.position.min(after.room().0);
+        let earliest = -after.position.min(project.in_beats().room(after).0);
         let (from, to) = match join.part {
             Part::Middle => (
                 earliest.max((before.fade_in.seconds + before.fade_out.seconds).max(SHORTEST) - before.length),
-                (after.length - (after.fade_in.seconds + after.fade_out.seconds).max(SHORTEST)).min(before.room().1),
+                (after.length - (after.fade_in.seconds + after.fade_out.seconds).max(SHORTEST)).min(project.in_beats().room(before).1),
             ),
             Part::Start => (
                 earliest.max(overlap - before.length + before.fade_in.seconds),
@@ -548,7 +546,7 @@ fn rolled(pairs: &[(&Item, &Item)], join: &Join, by: f64) -> Vec<Landing> {
             ),
             Part::End => (
                 (-overlap).max(SHORTEST - before.length + before.fade_in.seconds),
-                (after.length - after.fade_out.seconds - overlap).min(before.room().1),
+                (after.length - after.fade_out.seconds - overlap).min(project.in_beats().room(before).1),
             ),
         };
         (low, high) = (low.max(from), high.min(to));

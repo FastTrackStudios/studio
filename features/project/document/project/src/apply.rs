@@ -4,6 +4,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::in_beats::{InBeats, Recounted};
 
 impl ProjectState {
     /// Drop what depends on something that's gone: sends and strips of
@@ -130,7 +131,8 @@ impl ProjectState {
             return Ok(placed);
         };
         if let (Some(original), Some(ItemAction::AddItem { item })) = (self.items.get(*id), placed.first_mut()) {
-            item.on_the_same_beat(self.bpm_at(original.position), self.bpm_at(*position));
+            let moved = self.in_beats().moved(original, *position);
+            (item.offset, item.takes) = (moved.offset, moved.takes);
         }
         let lost = self
             .items
@@ -159,18 +161,6 @@ impl ProjectState {
                 self.apply_item_mut(&placed)?;
             }
             return Ok(());
-        }
-        let whole = self.counted_in_beats(action);
-        if let (Some(whole), ItemAction::TrimItem { id, start, .. }) = (&whole, action) {
-            // Room for the rule, which counts seconds: whether there is
-            // content that far out is asked below, in beats.
-            let room = ((whole.position - start) * whole.rate).max(0.0);
-            self.items.update_one(*id, |item| {
-                let mut item = item.clone();
-                item.offset += room;
-                item.takes.iter_mut().for_each(|take| take.offset += room);
-                Some(item)
-            });
         }
         let onto = match action {
             ItemAction::PlaceItem { track, .. } => Some(*track),
@@ -237,7 +227,7 @@ impl ProjectState {
             ItemAction::SplitItem { id, .. } | ItemAction::TrimItem { id, .. } => self.items.get(*id).map(|item| item.position),
             _ => None,
         };
-        self.items.apply_in_place(action)?;
+        let recounted = InBeats(&self.tempo).recounting(&mut self.items, action)?;
         match action {
             ItemAction::AddItem { item } => self.check_item_lanes(item.id)?,
             ItemAction::MoveItem { id, .. } | ItemAction::SetItemLane { id, .. } => self.check_item_lanes(*id)?,
@@ -257,18 +247,12 @@ impl ProjectState {
             }
             _ => {}
         }
-        if let Some(whole) = &whole {
-            let timebase = self.timebases.resolve(whole.timebase, whole.track);
-            for id in item_ids(action) {
-                let Some(item) = self.items.get(id) else { continue };
-                let item = if let ItemAction::MoveItem { position, .. } = action {
-                    let mut item = item.clone();
-                    item.on_the_same_beat(self.bpm_at(whole.position), self.bpm_at(*position));
-                    item
-                } else {
-                    recut(whole, item, timebase, &self.tempo).ok_or(ItemError::BeforeItsContent { id })?
-                };
-                self.items.update_one(id, |_| Some(item));
+        // Its takes' areas count seconds of the same content.
+        for Recounted { id, scale, by } in recounted {
+            let owner = Owner::Item(id);
+            if let Some(takes) = self.compings.get(owner).filter(|_| (scale, by) != (1.0, 0.0)) {
+                let takes = takes.retimed(|_, at| at * scale + by);
+                self.compings.set(owner, takes);
             }
         }
         // An item edit leaves the tracks as they were.
@@ -283,35 +267,10 @@ impl ProjectState {
         Ok(())
     }
 
-    /// The tempo at `at` seconds.
-    pub fn bpm_at(&self, at: f64) -> f64 {
-        self.tempo.tempo_at(time::Seconds(at))
-    }
-
-    /// The part of `item` from `start` to `end`, playing what it plays
-    /// there. None when its content doesn't reach that far.
-    pub fn part_of(&self, item: &Item, start: f64, end: f64) -> Option<Item> {
-        let mut part = item.clone();
-        part.cut_to(start, end);
-        if item.backwards() {
-            return Some(part);
-        }
-        recut(item, &part, self.timebases.resolve(item.timebase, item.track), &self.tempo)
-    }
-
-    /// The item `action` moves or cuts, as it is before, when what it plays
-    /// goes by the beats: its offset (and an auto-stretched one's rate) is
-    /// worked out again where it then starts ([`recut`]).
-    fn counted_in_beats(&self, action: &ItemAction) -> Option<Item> {
-        let (ItemAction::MoveItem { id, .. } | ItemAction::TrimItem { id, .. } | ItemAction::SplitItem { id, .. }) = action else {
-            return None;
-        };
-        let item = self.items.get(*id).filter(|item| !item.backwards())?;
-        let stretched = || {
-            !matches!(action, ItemAction::MoveItem { .. })
-                && self.timebases.resolve(item.timebase, item.track) == timebase::Timebase::BeatsStretch
-        };
-        (item.ruler == timebase::Ruler::Project || stretched()).then(|| item.clone())
+    /// The rule items counted in beats go by here.
+    #[must_use]
+    pub fn in_beats(&self) -> InBeats<'_> {
+        InBeats(&self.tempo)
     }
 
     /// Several items taken out, what hung on them let go of once.
@@ -441,7 +400,7 @@ impl ProjectState {
                 // Items that keep their beats move with them.
                 next.pin_items(Some(&self.tempo));
                 next.editing = next.edits_moved(&self.items);
-                next.compings = next.comps_moved(&self.items);
+                next.compings = next.comps_moved(self);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -725,9 +684,9 @@ fn pinned(item: &Item, was: Option<(&TempoMap, bool)>, timebases: &Timebases, te
             ..placed
         };
         let retimed = pinned.retime(tempo);
-        let bpm = |tempo: &TempoMap, at: f64| tempo.tempo_at(time::Seconds(at));
-        let (before, now) = if changed && item.ruler == timebase::Ruler::Project {
-            (bpm(was, item.position), bpm(tempo, retimed.position))
+        let into = item.offset != 0.0 || item.takes.iter().any(|take| take.offset != 0.0);
+        let (before, now) = if changed && into && item.ruler == timebase::Ruler::Project {
+            (InBeats(was).bpm_at(item.position), InBeats(tempo).bpm_at(retimed.position))
         } else {
             (1.0, 1.0)
         };
@@ -749,33 +708,6 @@ fn pinned(item: &Item, was: Option<(&TempoMap, bool)>, timebases: &Timebases, te
         item.beats = beats;
         item
     })
-}
-
-/// `item`, cut from `whole`, playing what `whole` plays there. None when
-/// its content doesn't reach back that far.
-fn recut(whole: &Item, item: &Item, timebase: timebase::Timebase, tempo: &TempoMap) -> Option<Item> {
-    const SAME: f64 = 1e-9;
-    let mut next = item.clone();
-    let whole_placed = whole.placed(timebase);
-    let part = |offset: f64| Placed { offset, ..whole_placed }.part(tempo, item.position, item.end());
-    let own = part(whole.offset);
-    if (own.rate - item.rate).abs() > SAME {
-        next.rate = own.rate.clamp(timebase::MIN_RATE, timebase::MAX_RATE);
-    }
-    // Seconds of content, and nothing to say when they're the same.
-    let settled = |now: f64, will: f64| {
-        let offset = if (now - will).abs() <= SAME { now } else { will };
-        (offset >= -SAME).then(|| offset.max(0.0))
-    };
-    next.offset = settled(item.offset, own.offset)?;
-    // A stretch marker's place is counted from there.
-    for marker in &mut next.stretch_markers {
-        marker.position -= next.offset - item.offset;
-    }
-    for (take, was) in next.takes.iter_mut().zip(&whole.takes) {
-        take.offset = settled(take.offset, part(was.offset).offset)?;
-    }
-    Some(next)
 }
 
 /// The items an item action names: the one it edits, and a split's new part.

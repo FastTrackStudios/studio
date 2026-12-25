@@ -979,3 +979,50 @@ mod kits {
         }
     }
 }
+
+/// Notes from 1 to 9 s in a song at 120 that goes to 60 at 5 s: cut and
+/// joined they are what they were, and a copied part starts with its own
+/// first note.
+#[test]
+fn notes_over_a_tempo_change_are_cut_joined_and_copied_by_the_beat() {
+    let mut notes = piece(1, AMP, 1.0, 8.0, 0.0);
+    notes.ruler = timebase::Ruler::Project;
+    let slower = tempo_map::TempoAction::SetTempoAt { at: 5.0, bpm: 60.0 };
+    let whole = with([notes]).apply(&slower.into()).unwrap();
+    let split = R::SplitItems {
+        on: on(&[1]),
+        at: vec![7.0],
+    };
+    let (cut, _) = after(&whole, &split);
+    // Beat 10 of it, where a beat is a second.
+    assert_eq!(places(&cut), [(1, 1.0, 6.0, 0.0), (1, 7.0, 2.0, 10.0)]);
+    let join = R::JoinPieces {
+        on: On {
+            tracks: vec![AMP],
+            ..On::default()
+        },
+        across: 0.002,
+    };
+    let (joined, _) = after(&cut, &join);
+    assert_eq!(places(&joined), places(&whole));
+    // The last two seconds copied to the start, where a beat is half one.
+    let copy = R::CopyItems {
+        on: On {
+            from: Some(7.0),
+            to: Some(9.0),
+            ..on(&[1])
+        },
+        to: 0.0,
+        track: Some(DI),
+    };
+    let (copied, _) = after(&whole, &copy);
+    assert_eq!(places(&copied)[0], (2, 0.0, 2.0, 5.0));
+    // Pulled out it stops where its notes do.
+    let out = R::TrimItems {
+        on: On::items(vec![ItemId(2)]),
+        start: Some(0.0),
+        end: None,
+    };
+    let (out, _) = after(&cut, &out);
+    assert_eq!(places(&out)[1], (1, 1.0, 8.0, 0.0));
+}

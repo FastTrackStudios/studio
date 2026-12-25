@@ -2928,3 +2928,45 @@ fn cut_notes_keep_their_place_through_a_tempo_change_and_a_move() {
         was.items.get(ItemId(20)).unwrap().offset
     ));
 }
+
+/// A MIDI item's own takes: what a comp plays of them goes on through a cut
+/// and a slower song, as its notes do.
+#[test]
+fn a_comp_of_an_items_own_takes_stays_on_its_notes() {
+    use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
+    let mut project = notes_through_a_slower_part();
+    let area = Area::new(6.0, 7.0, LaneId(1));
+    let comp = Comp {
+        areas: vec![area],
+        ..Comp::new(CompId(1), "Comp")
+    };
+    let takes = Comping::from_parts([Lane::new(LaneId(1), "1")], None, [comp], Some(Choice::Comp(CompId(1))));
+    project.compings.set(Owner::Item(ItemId(10)), takes);
+    let heard = |project: &ProjectState, id: u64| {
+        let item = project.items.get(ItemId(id)).unwrap();
+        let area = project.compings.get(Owner::Item(ItemId(id))).unwrap().comps()[0].areas[0];
+        (item.timeline_time(area.start), item.timeline_time(area.end))
+    };
+    assert_eq!(heard(&project, 10), (7.0, 8.0));
+    let split = ItemAction::SplitItem {
+        id: ItemId(10),
+        at: 6.5,
+        new_id: ItemId(20),
+    };
+    let cut = project.apply(&split.into()).unwrap();
+    let (start, end) = heard(&cut, 20);
+    assert!(same(start, 7.0) && same(end, 8.0), "{start} to {end}");
+}
+
+#[test]
+fn an_items_edge_goes_out_as_far_as_its_notes_do() {
+    let whole = notes_through_a_slower_part();
+    let trim = ItemAction::TrimItem {
+        id: ItemId(10),
+        start: 7.0,
+        end: 9.0,
+    };
+    let cut = whole.apply(&trim.into()).unwrap();
+    let (before, _) = cut.in_beats().room(cut.items.get(ItemId(10)).unwrap());
+    assert!(same(before, 6.0), "{before}");
+}

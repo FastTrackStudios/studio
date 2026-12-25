@@ -11,7 +11,7 @@ use alloc::{
 use comping::{Choice, LaneId};
 use editing::EditGroup;
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, KindValue};
-use project::{ProjectState, lanes::Owner};
+use project::{InBeats, ProjectState, lanes::Owner};
 use track::TrackId;
 
 use crate::edited::{SHORTEST, gain_of};
@@ -138,7 +138,7 @@ fn trim(project: &ProjectState, to: &mut Edited, on: &On, start: Option<f64>, en
     let mut trimmed = 0;
     for item in reached(project, on)? {
         // Never before its recording starts.
-        let (before, after) = item.room();
+        let (before, after) = project.in_beats().room(&item);
         let from = start.map_or(item.position, |start| start.max(item.position - before).max(0.0));
         let until = end.map_or(item.end(), |end| end.min(item.end() + after));
         if until - from < SHORTEST {
@@ -229,17 +229,15 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
         let lane = landing_lane(project, item, track, item.position + by);
         let group = item.group.map(|group| *groups.entry(group).or_insert_with(|| to.fresh_group()));
         let id = to.fresh();
-        let mut landed = Item {
+        let landed = Item {
             id,
             track,
             lane,
             group,
-            position: item.position + by,
             beats: None,
             locked: false,
-            ..item.clone()
+            ..project.in_beats().moved(item, item.position + by)
         };
-        landed.on_the_same_beat(project.bpm_at(item.position), project.bpm_at(landed.position));
         to.landed.push(Landed::copied(item, &landed));
         to.make(ItemAction::AddItem { item: landed })?;
         to.report.made.push(id);
@@ -597,7 +595,7 @@ const LINES_UP: f64 = 0.000_5;
 
 /// Whether `b` goes on where `a` stopped, or would across the gap between:
 /// the same recording played the same way, at the same place in it.
-fn goes_on(a: &Item, b: &Item) -> bool {
+fn goes_on(song: InBeats<'_>, a: &Item, b: &Item) -> bool {
     let plain = |item: &Item| {
         let mut data = item.data.clone();
         for field in ["gain", FOUND, FOUND_GAIN] {
@@ -615,7 +613,9 @@ fn goes_on(a: &Item, b: &Item) -> bool {
         && b.takes.is_empty()
         && a.stretch_markers.is_empty()
         && b.stretch_markers.is_empty()
-        && (a.content_time(b.position) - b.offset).abs() < LINES_UP
+        && song
+            .part(a, b.position, b.end())
+            .is_some_and(|there| (there.offset - b.offset).abs() < LINES_UP)
         && plain(a) == plain(b)
 }
 
@@ -628,7 +628,7 @@ fn join(to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Resu
         for item in row {
             let Some(a) = kept
                 .take()
-                .filter(|a| item.position - a.end() <= across && goes_on(a, &item) && gain_of(a) == gain_of(&item))
+                .filter(|a| item.position - a.end() <= across && goes_on(to.in_beats(), a, &item) && gain_of(a) == gain_of(&item))
             else {
                 kept = Some(item);
                 continue;
