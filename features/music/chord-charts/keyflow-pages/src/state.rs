@@ -1957,7 +1957,8 @@ impl Keyflow {
             .peek()
             .sections
             .get(section.saturating_sub(1) as usize)
-            .map(|s| s.bars.iter().map(|b| b.number).collect())
+            // A pickup isn't one of its bars.
+            .map(|s| s.bars.iter().filter(|b| !b.pickup).map(|b| b.number).collect())
             .unwrap_or_default();
         let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else {
             return;

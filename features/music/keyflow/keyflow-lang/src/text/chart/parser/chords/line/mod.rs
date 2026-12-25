@@ -517,8 +517,14 @@ impl<'a> ChartParser<'a> {
 
             if *token_str == "@repeat-start" {
                 Self::marks_to_last_bar(&mut st);
+                // Words that open the line are the repeat's first bar's.
+                let opens = st.measures.is_empty() && st.current_measure.volta_start.is_none() && !Self::has_music(&st.current_measure);
+                let words = opens.then(|| std::mem::replace(&mut st.current_measure, Self::fresh_measure(st.time_sig)));
                 Self::finalize_measure_for_separator(&mut st.measures, &st.current_measure, false);
                 Self::open_bar(&mut st);
+                if let Some(mut words) = words {
+                    Self::move_marks(&mut words, &mut st.current_measure);
+                }
                 st.current_measure.start_repeat = RepeatMark::Forward;
                 st.pending_start_repeat = true;
                 st.current_measure_beats = 0.0;
