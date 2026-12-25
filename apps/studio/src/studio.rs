@@ -476,6 +476,9 @@ impl Studio {
             role: self.who.role,
             device: self.who.device,
         };
+        // A step still open was of that song: what it holds goes there.
+        self.end_step();
+        (self.named, self.dragging) = (history::History::default(), false);
         // The old host, its link and its carrier go here, before the new one connects.
         self.host = studio_engine::window_host(parts.shared.clone(), me, now_ms, studio_assembly::window_network());
         self.host.attach(parts.carrier, Connection::Joined { invite: parts.invite });

@@ -308,3 +308,48 @@ fn a_track_put_in_read_ends_its_latch_there() {
     writer.transport(Transport::Stop, 9.0);
     assert!(actions(&writer).is_empty(), "nothing after it");
 }
+
+/// The song left with a hand on the fader: the pass ends there, whole, and
+/// nothing after it writes or is held.
+#[test]
+fn a_song_left_ends_every_pass_and_lets_go_of_every_hand() {
+    for mode in [Mode::Touch, Mode::Latch, Mode::Write] {
+        for let_go in [false, true] {
+            if let_go && mode == Mode::Touch {
+                continue;
+            }
+            let writer = writer(mode, Writing::default());
+            writer.transport(Transport::Play, 1.0);
+            let touch = ride(&writer);
+            if let_go {
+                writer.end(touch, 3.0).unwrap();
+            }
+            writer.close(4.0);
+            let written = writer.take();
+            assert_eq!(engine(&written).last(), Some(&Effect::Release), "{mode:?}: {written:?}");
+            let passes = written.iter().filter_map(|written| match written {
+                Written::Action(AutomationAction::WritePoints { points, .. }) => Some(points),
+                _ => None,
+            });
+            let passes: Vec<_> = passes.collect();
+            let [points] = passes.as_slice() else {
+                panic!("{mode:?}: {passes:?}")
+            };
+            assert!(
+                points.iter().any(|point| point.at == 4.0 && point.value == 0.5),
+                "{mode:?}: held till it was left: {points:?}"
+            );
+            assert!(!writer.is_open() && writer.writing().is_empty(), "{mode:?}");
+            assert!(writer.value(touch, 0.1, 5.0).is_err(), "{mode:?}: that hand is of the song before");
+            writer.transport(Transport::Stop, 6.0);
+            assert_eq!(writer.take(), []);
+        }
+    }
+    // Previewed and let go of: held until the song is left.
+    let writer = writer(Mode::LatchPreview, Writing::default());
+    let touch = ride(&writer);
+    writer.end(touch, 3.0).unwrap();
+    writer.take();
+    writer.close(4.0);
+    assert_eq!(engine(&writer.take()), [Effect::Release]);
+}
