@@ -200,22 +200,11 @@ pub struct Other<'a> {
 pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, settings: &Settings) -> Vec<Hit> {
     let rate = scan.rate();
     let (crest_db, sensitivity_db) = (settings.crest_db, settings.sensitivity_db);
-    let mut moments = match (&settings.gate, others) {
+    let moments = match (&settings.gate, others) {
         (Some(gate), _) => gate_on(scan, own, gate),
         (None, None) => alone(own, scan, crest_db, sensitivity_db),
         (None, Some(_)) => confident(own, scan, crest_db, sensitivity_db).0,
     };
-    if let Some(retrig) = settings.mic_retrig_secs {
-        let retrig = crate::samples(retrig, rate);
-        let mut last: Option<usize> = None;
-        moments.retain(|&at| {
-            let starts = last.is_none_or(|last| at >= last + retrig);
-            if starts {
-                last = Some(at);
-            }
-            starts
-        });
-    }
     let others = others.unwrap_or_default();
     let margin = (MARGIN * crate::gain(-sensitivity_db / 2.0)).max(1.1);
     let gains: Vec<(usize, f64)> = others
@@ -223,7 +212,7 @@ pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, s
         .enumerate()
         .filter_map(|(n, other)| bleed_gain(own, other.samples, rate, other.strokes).map(|g| (n, g)))
         .collect();
-    let hits = moments
+    let mut hits: Vec<Hit> = moments
         .into_iter()
         .filter_map(|t| {
             let mine = attack_level(own, rate, t);
@@ -249,6 +238,16 @@ pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, s
             })
         })
         .collect();
+    // Of its own strokes only: a kick heard just before one doesn't count.
+    if let Some(retrig) = settings.mic_retrig_secs {
+        let retrig = crate::samples(retrig, rate);
+        let mut last: Option<usize> = None;
+        hits.retain(|hit| {
+            let starts = last.is_none_or(|last| hit.at >= last + retrig);
+            last = if starts { Some(hit.at) } else { last };
+            starts
+        });
+    }
     crate::fuse::settle(hits, rate)
 }
 

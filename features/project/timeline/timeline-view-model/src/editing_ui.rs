@@ -109,34 +109,44 @@ fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<Eng
             .map(|group| EngineAsk::Editing(EditingAction::AddEditGroup { group }));
         (ids, asks.collect())
     };
+    let preset = kit::preset_of(&project.tracks, folder);
+    let whole_is_percussion = preset.name == "percussion";
+    let audio = |track| project.items.on(track).any(|item| item.kind == audio_item::KIND);
     if found.is_empty() {
         let holds = |track| project.items.on(track).next().is_some();
-        let preset = kit::preset_of(&project.tracks, folder);
         let made = kit::group_of_folder(EditGroupId(next), preset, &project.tracks, folder, &holds);
-        return add(if made.preset.name == "percussion" {
-            by_part(project, made)
-        } else {
-            vec![made]
-        });
+        let parts = if whole_is_percussion { by_part(project, &made) } else { Vec::new() };
+        return add(if parts.len() > 1 { parts } else { vec![made] });
     }
     let parent = |track| project.tracks.get(track).and_then(|track| track.parent);
     // Beside one of its mics: what else is in the folder is not the kit's.
     let beside = |group: &EditGroup, track| group.tracks.iter().any(|member| parent(member.track) == parent(track));
-    let new = |track| all.iter().all(|group| !group.has(track)) && project.items.on(track).any(|item| item.kind == audio_item::KIND);
+    let new = |track| all.iter().all(|group| !group.has(track)) && audio(track);
+    let is_percussion = |track| kit::is_percussion(&project.tracks, track);
+    let of_percussion = |group: &EditGroup| match group.preset.name.as_str() {
+        "percussion" => true,
+        "drums" => false,
+        _ => group.tracks.iter().all(|member| is_percussion(member.track)),
+    };
     // Percussion overdubbed beside another part keeps its own time.
-    let overdub = |group: &EditGroup, track| group.preset.name != "drums" && kit::is_percussion(&project.tracks, track);
     let with = |group: &EditGroup, track| {
         let pass: Vec<GroupTrack> = group.tracks.iter().cloned().chain([GroupTrack::new(track, None)]).collect();
         let parts = kit::performances(&pass, &|track| spans(project, track));
         parts.iter().any(|part| part.len() > 1 && part.iter().any(|t| t.track == track))
     };
-    let theirs = |track| {
-        found
-            .iter()
-            .find(|group| beside(group, track) && (!overdub(group, track) || with(group, track)))
-            .map(|group| group.id)
+    let takes = |group: &EditGroup, track| {
+        beside(group, track)
+            && if of_percussion(group) {
+                is_percussion(track) && with(group, track)
+            } else {
+                group.preset.name == "drums" || !is_percussion(track) || with(group, track)
+            }
     };
-    let apart = |track| new(track) && theirs(track).is_none() && found.iter().any(|group| beside(group, track) && overdub(group, track));
+    let theirs = |track| found.iter().find(|group| takes(group, track)).map(|group| group.id);
+    let apart = |track| {
+        let near = whole_is_percussion || found.iter().any(|group| of_percussion(group) && beside(group, track));
+        near && new(track) && is_percussion(track) && theirs(track).is_none()
+    };
     let parts = kit::group_of_folder(
         EditGroupId(next),
         edit_classes_dsp::presets::percussion(),
@@ -144,7 +154,14 @@ fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<Eng
         folder,
         &apart,
     );
-    let (own, made) = add(by_part(project, parts).into_iter().filter(|part| !part.tracks.is_empty()).collect());
+    let mut own = by_part(project, &parts);
+    // Its percussion alone was edited before: the kit is still to be made.
+    if !whole_is_percussion && found.iter().all(|group| of_percussion(group)) {
+        let id = EditGroupId(next + own.len() as u64);
+        let kit = kit::group_of_folder(id, preset, &project.tracks, folder, &|track| new(track) && !is_percussion(track));
+        own.extend((!kit.tracks.is_empty()).then_some(kit));
+    }
+    let (own, made) = add(own);
     let joined = found.iter().filter_map(|group| {
         let joining = kit::joining(group, &project.tracks, folder, &|track| {
             new(track) && theirs(track) == Some(group.id)
@@ -167,11 +184,8 @@ fn spans(project: &ProjectState, track: TrackId) -> Vec<(f64, f64)> {
 
 /// `percussion` as one group for each part recorded by itself, numbered on
 /// from its own: one late against another isn't moved with it.
-fn by_part(project: &ProjectState, percussion: EditGroup) -> Vec<EditGroup> {
+fn by_part(project: &ProjectState, percussion: &EditGroup) -> Vec<EditGroup> {
     let parts = kit::performances(&percussion.tracks, &|track| spans(project, track));
-    if parts.len() < 2 {
-        return vec![percussion];
-    }
     let name = |track: TrackId| project.tracks.get(track).map_or_else(String::new, |track| track.name.clone());
     let named = |part: &[GroupTrack]| part.iter().map(|t| name(t.track)).collect::<Vec<_>>().join(", ");
     (percussion.id.0..)
@@ -348,10 +362,13 @@ mod tests {
             track(7, Some(5), "Conga L"),
             track(8, Some(5), "Conga R"),
             track(9, Some(5), "Tambourine"),
+            track(10, Some(5), "Bongos"),
+            track(11, Some(10), "Close"),
             audio(6, 0.0, 8.0),
             audio(7, 1.0, 6.0),
             audio(8, 1.0, 6.0),
             audio(9, 4.0, 3.0),
+            audio(11, 2.0, 3.0),
         ];
         kit().apply_all(&actions).unwrap()
     }
@@ -383,7 +400,7 @@ mod tests {
             ]
         );
         let heard = |ask: &EngineAsk| matches!(ask, EngineAsk::Edit(EditRequest::Detect { .. }));
-        assert_eq!(asks.iter().filter(|ask| heard(ask)).count(), 3, "each heard");
+        assert_eq!(asks.iter().filter(|ask| heard(ask)).count(), 4, "each heard");
     }
 
     #[test]
@@ -399,8 +416,8 @@ mod tests {
         };
         let project = project.apply_all(&[group(1, &[6]), group(2, &[7])]).unwrap();
         let (ids, asks) = groups(&project, TrackId(5));
-        assert_eq!(made_of(&asks), [(3, "Tambourine", vec![9])]);
-        assert_eq!(ids, [1, 2, 3].map(EditGroupId));
+        assert_eq!(made_of(&asks), [(3, "Tambourine", vec![9]), (4, "Close", vec![11])]);
+        assert_eq!(ids, [1, 2, 3, 4].map(EditGroupId));
         let joined: Vec<_> = asks
             .iter()
             .filter_map(|ask| match ask {
@@ -409,6 +426,32 @@ mod tests {
             })
             .collect();
         assert_eq!(joined, [(2, 2)], "the conga's other mic");
+    }
+
+    /// The shaker in the drums' folder found first: the kit is still made,
+    /// and none of its mics is the shaker's.
+    #[test]
+    fn a_kit_is_made_beside_an_overdub_that_has_a_group() {
+        let track = Track {
+            parent: Some(TrackId(1)),
+            ..Track::new(TrackId(5), "Shaker")
+        };
+        let group = EditGroup {
+            tracks: vec![GroupTrack::new(TrackId(5), None)],
+            ..EditGroup::new(EditGroupId(1), "Shaker", edit_classes_dsp::presets::percussion())
+        };
+        let actions: [ProjectAction; 3] = [
+            TrackAction::AddTrack { track }.into(),
+            ItemAction::AddItem {
+                item: Item::new(ItemId(5), TrackId(5), "audio", 0.0, 8.0),
+            }
+            .into(),
+            EditingAction::AddEditGroup { group }.into(),
+        ];
+        let project = kit().apply_all(&actions).unwrap();
+        let (ids, asks) = groups(&project, TrackId(1));
+        assert_eq!(made_of(&asks), [(2, "Drums", vec![2, 3])]);
+        assert_eq!((ids, asks.len()), (vec![EditGroupId(1), EditGroupId(2)], 1));
     }
 
     #[test]

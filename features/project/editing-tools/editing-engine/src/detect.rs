@@ -174,7 +174,7 @@ pub fn detect(
         let mut trigger = trigger.map(|(_, heard)| heard);
         signals.extend(mics.into_iter().map(|(on, mic)| (class, on, mic, trigger.take())));
     }
-    let extra: Vec<audio::Heard> = group
+    let mut extra: Vec<audio::Heard> = group
         .tracks
         .iter()
         .filter(|t| !t.key && only_bleeds(group, t))
@@ -199,7 +199,22 @@ pub fn detect(
     } else {
         asked.to_vec()
     };
-    let rate = signals.first().map_or(audio::SILENT_RATE, |(_, _, mic, _)| mic.rate);
+    // Every recording is held at one rate; a mic with nothing here doesn't
+    // know which, and is as silent at that one.
+    let every = signals
+        .iter_mut()
+        .flat_map(|(_, _, mic, trigger)| [mic].into_iter().chain(trigger))
+        .chain(&mut extra);
+    let mut every: Vec<&mut audio::Heard> = every.collect();
+    let rate = every
+        .iter()
+        .map(|heard| heard.rate)
+        .find(|rate| *rate != audio::SILENT_RATE)
+        .unwrap_or(audio::SILENT_RATE);
+    for silent in every.iter_mut().filter(|heard| heard.rate != rate) {
+        silent.samples = vec![0.0; ((to - from) * rate).ceil().max(0.0) as usize];
+        silent.rate = rate;
+    }
     let as_kept = DetectPatch::default();
     let pieces: Vec<Piece<'_>> = signals
         .iter()

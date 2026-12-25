@@ -1341,12 +1341,13 @@ fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
 /// Before a kit's first cut it has no lanes: its hits go with what plays.
 #[test]
 fn an_uncut_kits_hits_stay_on_their_recording_through_a_tempo_change() {
+    use comping::CompingAction;
     use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, Event, EventId, GroupTrack, Preset};
     let mut group = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
     group.tracks = vec![GroupTrack::new(TrackId(1), [ClassLabel::new("A")])];
     group.events = vec![Event::new(EventId::new("e1"), ClassLabel::new("A"), 2.02)];
     let project = timed().apply(&EditingAction::AddEditGroup { group }.into()).unwrap();
-    // On a lane that was recorded into, as well as on none.
+    // On a lane that was recorded into, or a comp of it, as well as on none.
     let lane = comping::LaneId(1);
     let lanes = [
         CompingAction::AddLane {
@@ -1362,7 +1363,21 @@ fn an_uncut_kits_hits_stay_on_their_recording_through_a_tempo_change() {
         id: ItemId(10),
         lane: Some(lane),
     };
-    for project in [project, on_a_lane.apply(&put.into()).unwrap()] {
+    let on_a_lane = on_a_lane.apply(&put.into()).unwrap();
+    let comp = comping::CompId(1);
+    let comped = [
+        CompingAction::CreateComp {
+            id: comp,
+            name: "Comp 1".to_string(),
+        },
+        CompingAction::AddCompArea {
+            comp,
+            area: comping::Area::new(1.5, 3.0, lane),
+        },
+    ];
+    let comped = comped.map(|action| ProjectAction::Lanes(lanes::LaneAction { owner, action }));
+    let comped = on_a_lane.apply_all(&comped).unwrap();
+    for project in [project, on_a_lane, comped] {
         let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
         let at = slower.editing.groups()[0].events[0].at;
         assert!((at - 4.04).abs() < 1e-9, "{at}");

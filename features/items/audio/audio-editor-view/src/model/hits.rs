@@ -243,9 +243,11 @@ pub fn group(project: &ProjectState, shown: &Shown) -> EditGroup {
             ..editing::Patch::default()
         });
     }
+    let own = shown.folder.map(|folder| super::shown::own(project, folder));
     made.tracks = shown
         .mics
         .iter()
+        .filter(|mic| own.as_ref().is_none_or(|own| own.contains(&mic.track)))
         .map(|mic| GroupTrack {
             key: mic.trigger,
             ..GroupTrack::new(mic.track, mic.class.clone().or_else(|| only.clone()))

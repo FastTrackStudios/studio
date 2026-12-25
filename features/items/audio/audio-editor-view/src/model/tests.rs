@@ -108,7 +108,7 @@ fn percussion_opens_apart_from_the_kit_whose_folder_its_in() {
         let open = shown(&project, &[ItemId(item)], &AudioView::default()).expect("something");
         (open.name.clone(), open.folder.map(|folder| folder.0), open.mics.len())
     };
-    assert_eq!(opens(20).1, Some(1), "the kick, the kit");
+    assert_eq!(opens(20), ("Drums".to_owned(), Some(1), 1), "the kick, the kit");
     assert_eq!(opens(30), ("Tambourine".to_owned(), None, 1));
     assert_eq!(opens(50), ("Shaker".to_owned(), None, 1));
     assert_eq!(opens(70), ("Congas".to_owned(), Some(6), 2), "its mics together");

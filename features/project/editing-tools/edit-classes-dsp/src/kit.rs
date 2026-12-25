@@ -50,39 +50,56 @@ pub fn is_percussion_folder(name: &str) -> bool {
     is_any(&["perc", "percs", "percussion"]) && !is_any(&["drum", "drums", "kit", "drumkit"])
 }
 
-/// Whether a kit's own name for what's struck claims `name`: a clap beside
-/// its snare is the snare's, one by itself is clapped by hand; and a stomp
-/// is no tom.
+/// Whether a word for a kit's drum is in `name`: a clap beside its snare is
+/// the snare's, one by itself is clapped by hand; and a stomp is no tom.
 fn is_a_drums(drums: &Preset, name: &str) -> bool {
-    let name = name
-        .to_ascii_lowercase()
-        .replace("claps", "")
-        .replace("clap", "")
-        .replace("stomp", "");
-    class_of_name(drums, &name).is_some()
+    let mut name = name.to_ascii_lowercase();
+    for hidden in ["clap", "stomp", "bottom"] {
+        name = name.replace(hidden, "");
+    }
+    let mut words = drums.classes.iter().flat_map(|class| &class.contains);
+    words.any(|word| name.contains(word.as_str()))
 }
 
-/// Whether a track of this name was played over a kit, not in it: a
+/// Whether a name is of what's played over a kit, not in it: percussion, a
 /// shaker, a tambourine, hands. (A cowbell or a block may be on the kit.)
-#[must_use]
-pub fn is_overdubbed(name: &str) -> bool {
+fn is_overdubbed(name: &str) -> bool {
     let by_hand = ["Shaker", "Tambourine", "Claps", "Congas", "Bongos", "Djembe", "Cajon", "Stomps"];
     let class = class_of_name(&presets::percussion(), name).is_some_and(|class| by_hand.contains(&class.label.as_str()));
-    class && !is_a_drums(&presets::drums(), name) && !made_of_a_kit(name)
+    is_percussion_folder(name) || (class && !is_a_drums(&presets::drums(), name) && !made_of_a_kit(name))
+}
+
+/// `track` and the folders it's in, nearest first, as far as the kit's.
+fn within_kit(tracks: &Tracks, track: TrackId) -> impl Iterator<Item = &Track> {
+    let mut seen = Vec::new();
+    let up = move |at: &&Track| {
+        tracks
+            .get(at.parent?)
+            .filter(|up| !seen.contains(&up.id))
+            .inspect(|up| seen.push(up.id))
+    };
+    let is_kit = |t: &Track| is_group_folder(&presets::drums(), &t.name) && tracks.all().iter().any(|child| child.parent == Some(t.id));
+    std::iter::successors(tracks.get(track), up).take_while(move |t| !is_kit(t))
+}
+
+/// Whether `track` (or a folder) was played over a kit whose folder it may
+/// be in: by its own name, unless it's a part of one of the kit's drums (a
+/// snare's clap) or of what is made of them.
+#[must_use]
+pub fn is_overdub(tracks: &Tracks, track: TrackId) -> bool {
+    let drums = presets::drums();
+    let of_a_drum = |t: &Track| is_a_drums(&drums, &t.name) || made_of_a_kit(&t.name);
+    tracks.get(track).is_some_and(|t| is_overdubbed(&t.name)) && !within_kit(tracks, track).skip(1).any(of_a_drum)
 }
 
 /// Whether `track` is percussion by its own name or a folder it's in.
 #[must_use]
 pub fn is_percussion(tracks: &Tracks, track: TrackId) -> bool {
-    let Some(name) = tracks.get(track).map(|t| t.name.as_str()) else {
-        return false;
-    };
-    let named = class_of_name(&presets::percussion(), name).is_some() && !is_a_drums(&presets::drums(), name);
-    named
-        || tracks
-            .all()
-            .iter()
-            .any(|t| (is_percussion_folder(&t.name) || is_overdubbed(&t.name)) && is_under(tracks, track, t.id))
+    let drums = presets::drums();
+    let of_a_drum = |t: &Track| is_a_drums(&drums, &t.name) || made_of_a_kit(&t.name);
+    let named = |t: &Track| class_of_name(&presets::percussion(), &t.name).is_some();
+    let itself = tracks.get(track).is_some_and(named) && !within_kit(tracks, track).any(of_a_drum);
+    itself || within_kit(tracks, track).any(|t| is_overdub(tracks, t.id))
 }
 
 /// Whether a name says it's made of a kit's performance (its samples, its
@@ -176,7 +193,7 @@ fn not_its_own(preset: &Preset, tracks: &Tracks, folder: TrackId) -> Vec<TrackId
     let overdubs = tracks
         .all()
         .iter()
-        .filter(|t| is_overdubbed(&t.name) && is_under(tracks, t.id, folder));
+        .filter(|t| is_under(tracks, t.id, folder) && is_overdub(tracks, t.id));
     let under = || tracks.all().iter().filter(|t| is_folder(t.id) && is_under(tracks, t.id, folder));
     let is_kit = |name: &str| {
         name.to_ascii_lowercase()
@@ -207,12 +224,7 @@ fn not_its_own(preset: &Preset, tracks: &Tracks, folder: TrackId) -> Vec<TrackId
     let others = kits.iter().map(|(id, _)| *id).filter(|id| Some(*id) != first);
     // One inside the first is a part of it.
     let others = others.filter(|id| first.is_none_or(|first| !is_under(tracks, *id, first) && !is_under(tracks, first, *id)));
-    under()
-        .filter(|t| is_percussion_folder(&t.name))
-        .chain(overdubs)
-        .map(|t| t.id)
-        .chain(others)
-        .collect()
+    overdubs.map(|t| t.id).chain(others).collect()
 }
 
 /// The tracks under `folder` that `holds` says join `group`: as
@@ -221,11 +233,15 @@ fn not_its_own(preset: &Preset, tracks: &Tracks, folder: TrackId) -> Vec<TrackId
 #[must_use]
 pub fn joining(group: &EditGroup, tracks: &Tracks, folder: TrackId, holds: &dyn Fn(TrackId) -> bool) -> Vec<GroupTrack> {
     let mut apart = not_its_own(&group.preset, tracks, folder);
+    let parent = |track| tracks.get(track).and_then(|t| t.parent);
     apart.retain(|other| {
+        // One in it already, or a part beside percussion that is.
+        let in_it = |member: &GroupTrack| member.track == *other || is_under(tracks, member.track, *other);
+        let beside = |member: &GroupTrack| parent(member.track) == parent(*other) && is_percussion(tracks, member.track);
         !group
             .tracks
             .iter()
-            .any(|member| member.track == *other || is_under(tracks, member.track, *other))
+            .any(|member| in_it(member) || (is_percussion(tracks, *other) && beside(member)))
     });
     mics(&group.preset, tracks, folder, &apart, holds)
 }

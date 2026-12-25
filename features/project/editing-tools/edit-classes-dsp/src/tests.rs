@@ -235,11 +235,21 @@ fn what_was_played_over_a_kit_stays_out_of_it() {
         track(8, "Congas", Some(1)),
         track(9, "Close", Some(8)),
         track(10, "Overheads", Some(1)),
+        track(11, "Snare", Some(1)),
+        track(12, "Clap", Some(11)),
+        track(13, "Claps R", Some(1)),
+        track(14, "Stomps", Some(1)),
+        track(15, "Sample Kit", Some(1)),
+        track(16, "808 Clap", Some(15)),
+        track(17, "Cajon Bottom", Some(1)),
+        track(18, "Perc 1", Some(1)),
+        track(19, "T1", Some(1)),
     ]);
     let made = kit::group_of_folder(editing::EditGroupId(1), presets::drums(), &tracks, TrackId(1), &|_| true);
-    assert_eq!(made.tracks.iter().map(|t| t.track.0).collect::<Vec<_>>(), [2, 4, 10]);
+    assert_eq!(made.tracks.iter().map(|t| t.track.0).collect::<Vec<_>>(), [2, 4, 10, 12, 16, 19]);
     let percussion = |id| kit::is_percussion(&tracks, TrackId(id));
-    assert_eq!([2, 4, 5, 7, 9, 10].map(percussion), [false, false, true, true, true, false]);
+    assert_eq!([2, 4, 10, 12, 16, 19].map(percussion), [false; 6]);
+    assert_eq!([3, 5, 7, 9, 13, 14, 17, 18].map(percussion), [true; 8]);
     assert_eq!(kit::preset_of(&tracks, TrackId(6)).name, "percussion");
     assert!(!kit::is_percussion_folder("Drums and Percussion"));
 }

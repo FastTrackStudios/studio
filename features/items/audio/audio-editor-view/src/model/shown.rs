@@ -74,7 +74,7 @@ pub fn kit_of(project: &ProjectState, track: TrackId) -> Option<TrackId> {
         if classes::kit::is_percussion_folder(name) {
             break;
         }
-        played_over |= classes::kit::is_overdubbed(name);
+        played_over |= classes::kit::is_overdub(&project.tracks, at);
         if !is_folder(at) {
             continue;
         }
@@ -106,6 +106,13 @@ pub fn audio_in(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
         .map(|track| track.id)
         .filter(|track| audio.contains(track) && inside(*track))
         .collect()
+}
+
+/// The tracks a kit made of `folder` would have: not what was played over it.
+pub(super) fn own(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
+    let preset = classes::kit::preset_of(&project.tracks, folder);
+    let made = classes::kit::group_of_folder(EditGroupId(0), preset, &project.tracks, folder, &|_| true);
+    made.tracks.iter().map(|mic| mic.track).collect()
 }
 
 /// The drum `track` is on by its name and its folders'; none when it only
@@ -209,6 +216,12 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
     let opened = opened.filter(|_| parts.is_none());
     let folder = opened.or_else(|| track.and_then(|track| kit_of(project, track)));
     let mut tracks = folder.map(|folder| audio_in(project, folder)).unwrap_or_default();
+    if opened.is_none()
+        && let Some(folder) = folder
+    {
+        let own = own(project, folder);
+        tracks.retain(|track| own.contains(track));
+    }
     let group = track
         .and_then(|track| project.editing.group_of(track))
         .or_else(|| tracks.iter().find_map(|track| project.editing.group_of(*track)));
