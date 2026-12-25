@@ -13,7 +13,9 @@
 //!
 //! The report names the app, its version and commit, the OS and architecture
 //! and the random install id: not the machine, the account or a path with a
-//! username ([`crate::privacy::scrub`] runs over every free-text field).
+//! username ([`crate::privacy::scrub`] runs over every free-text field), and
+//! not a song: the message goes without its quoted text and its paths
+//! ([`crate::privacy::scrub_message`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -67,7 +69,7 @@ pub fn report(context: &Context, message: &str, location: Option<&str>, backtrac
         context.os,
         context.arch,
         context.install_id,
-        privacy::scrub(message, home).replace('\n', " "),
+        privacy::scrub_message(message, home).replace('\n', " "),
         location.map_or_else(|| "unknown".to_string(), |at| privacy::scrub(at, home)),
         trace,
     )
@@ -184,10 +186,7 @@ mod tests {
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }
-        assert!(
-            text.contains("message: couldn't open ~/Music/Song.session for <email> second line"),
-            "{text}"
-        );
+        assert!(text.contains("message: couldn't open <path> second line"), "{text}");
         assert!(!text.contains("ada"), "no username anywhere:\n{text}");
         assert!(text.contains("studio::open"), "the frames stay");
     }

@@ -118,10 +118,10 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         tracing::info!(
             { metric::ENGINE_STARTS } = 1_u64,
             { metric::ENGINE_START_MS } = began.elapsed().as_secs_f64() * 1_000.0,
-            %address,
-            device = engine.device_name(),
-            "engine listening"
+            "engine started"
         );
+        // Apart from the metrics: their fields are labels, sent with them.
+        tracing::info!(%address, device = engine.device_name(), "engine listening");
         tokio::spawn(report(engine.clone()));
         if options.midi
             && let Err(why) = engine.open_system_midi()
