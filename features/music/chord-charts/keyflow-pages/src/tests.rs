@@ -2384,6 +2384,62 @@ mod import {
         }
     }
 
+    /// The chart view: where the song is and the pencil, the progress, the
+    /// chart, the transport. The pencil swaps the transport for the palette
+    /// and back, and the bars over the chart stay.
+    #[test]
+    fn a_phone_s_pencil_brings_the_palette_in_the_transport_s_place_and_takes_it_away() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
+        for frame in 1..=20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            window.settle(f64::from(frame));
+        }
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut until = |window: &mut Headless, what: &str, done: &dyn Fn(&mut Headless) -> bool| {
+            while !done(window) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                at += 10.0;
+                window.settle(at);
+                assert!(at < 60_000.0, "{what}");
+            }
+            at
+        };
+        until(&mut window, "a phone", &|window| window.in_runtime(|| keyflow.phone()));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        until(&mut window, "the new chart", &|window| drawn(window, "[data-kind=bar]"));
+        window.in_runtime(|| keyflow.touch_done());
+        let (transport, palette) = ("[data-phone=transport-row]", "[data-touch-bar]");
+        let reading = |window: &mut Headless| drawn(window, transport) && !drawn(window, palette);
+        let pencil = |window: &mut Headless, at: f64| {
+            let spot = window
+                .middle("[data-phone=chart-top] [data-phone=edit]")
+                .expect("the pencil over the chart");
+            window.down(spot, at);
+            window.up(spot, at + 10.0);
+        };
+        let now = until(&mut window, "the chart view", &reading);
+        assert!(
+            drawn(&window, "[data-phone=chart-top] [data-phone=practising]"),
+            "where the song is"
+        );
+        let progress = window.middle("[data-phone=progress]").expect("its progress");
+        pencil(&mut window, now);
+        let now = until(&mut window, "the palette", &|window| {
+            drawn(window, palette) && !drawn(window, transport)
+        });
+        assert!(drawn(&window, "[data-phone=edit][data-lit=true]"), "the pencil is lit");
+        assert_eq!(
+            window.middle("[data-phone=progress]"),
+            Some(progress),
+            "the bars over the chart stay"
+        );
+        pencil(&mut window, now);
+        until(&mut window, "the chart view again", &reading);
+        assert!(drawn(&window, "[data-phone=edit][data-lit=false]"));
+    }
+
     /// Whether the page is drawn nearer than it's read.
     fn near_now(window: &mut Headless) -> bool {
         let tree = window.tree();
@@ -2463,24 +2519,32 @@ mod import {
         until(&mut window, "the mode", &|window| {
             window.in_runtime(|| keyflow.page.peek().input.by_degree.is_some()) && drawn(window, "[data-touch-key=degree-1]")
         });
-        let mut press = |window: &mut Headless, key: &str, hand: &str| {
+        // `up`: how far the finger goes before it's lifted.
+        let mut flick = |window: &mut Headless, key: &str, up: f32, hand: &str| {
             let spot = window
                 .middle(&format!("[data-touch-key=\"{key}\"]"))
                 .unwrap_or_else(|| panic!("{key} is drawn"));
             window.down(spot, 0.0);
-            window.up(spot, 0.0);
+            let end = (spot.0, spot.1 - up);
+            window.move_to(end, true, 0.0);
+            window.up(end, 0.0);
             until(window, &format!("{key}: {hand}"), &|window| {
                 window.in_runtime(|| keyflow.page.peek().hand.clone().unwrap_or_default()) == hand
             });
         };
-        press(&mut window, "degree-1", "C3");
-        press(&mut window, "degree-3", "E3");
-        press(&mut window, "kind-Chords", "");
-        press(&mut window, "degree-7", "Bdim");
-        press(&mut window, "flat", "Bbdim");
-        press(&mut window, "qualities", "Bbdim");
-        press(&mut window, "quality-maj7", "Bbmaj7");
-        press(&mut window, "qualities", "Bbmaj7");
+        flick(&mut window, "degree-1", 0.0, "C3");
+        flick(&mut window, "degree-3", 0.0, "E3");
+        // Let go over the key above: the next octave, and the key's next
+        // press is a press again.
+        flick(&mut window, "degree-5", 45.0, "G4");
+        flick(&mut window, "degree-6", 0.0, "A4");
+        flick(&mut window, "degree-5", 0.0, "G4");
+        flick(&mut window, "kind-Chords", 0.0, "");
+        flick(&mut window, "degree-7", 0.0, "Bdim");
+        flick(&mut window, "flat", 0.0, "Bbdim");
+        flick(&mut window, "qualities", 0.0, "Bbdim");
+        flick(&mut window, "quality-maj7", 0.0, "Bbmaj7");
+        flick(&mut window, "qualities", 0.0, "Bbmaj7");
         assert!(
             drawn(&window, "[data-touch-key=kind-Rhythms]"),
             "the same key gives the switches back"

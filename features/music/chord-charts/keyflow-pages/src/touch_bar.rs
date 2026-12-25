@@ -52,12 +52,6 @@ pub(crate) const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
 const FIND: Icon = Icon(&["M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0", "m21 21-5-5"]);
 const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
 const EXTEND: Icon = Icon(&["M4 5v14", "M20 5v14", "M8 12h8", "m13 9 3 3-3 3", "m11 9-3 3 3 3"]);
-pub(crate) const EDIT: Icon = Icon(&[
-    "M12.4 17.5a3.4 2.6 0 1 1-6.8 0 3.4 2.6 0 0 1 6.8 0z",
-    "M12.4 17.5V4",
-    "M16 8h6",
-    "M19 5v6",
-]);
 
 /// How long a key that repeats is held before it does, and how often then,
 /// milliseconds.
@@ -144,14 +138,17 @@ pub(crate) fn Key(
             "aria-label": "{says}",
             "aria-pressed": "{lit}",
             "aria-disabled": "{off}",
+            // In the app: a finger that comes up over another key was this one's.
+            "data-pointer-capture": onflick.is_some().then_some(""),
             style: "flex:{grows} 1 {least}px; min-width:0; height:{high}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:{holds}; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;",
             onpointerdown: move |event| {
                 flick.set(Some(event.client_coordinates().y));
+                // A flick has no click after it in a browser: this press is another.
+                went_on.set(false);
                 if !repeats {
                     return;
                 }
                 let_go();
-                went_on.set(false);
                 let mine = *turn.peek();
                 spawn(async move {
                     futures_timer::Delay::new(std::time::Duration::from_millis(HELD)).await;
@@ -229,9 +226,9 @@ pub fn OverBar(children: Element) -> Element {
         page.typing.clone().filter(|_| keyflow.phone() || page.touched)
     });
     let refused = use_memo(move || keyflow.page.read().said.clone().filter(|_| keyflow.phone()));
-    // A phone being edited has no bar at its top: the chart goes up to the
-    // screen's own edge, clear of a notch.
-    let top = if keyflow.phone() && pane().is_some() {
+    // A phone edited on its side has no bar at its top: the chart goes up to
+    // the screen's own edge, clear of a notch.
+    let top = if keyflow.sideways() && pane().is_some() {
         "padding-top:env(safe-area-inset-top, 0px);"
     } else {
         ""

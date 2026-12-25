@@ -80,6 +80,7 @@ thiserror.workspace = true
 # A song's chart as its page hands it over.
 chart-playback.workspace = true
 midi-conventions.workspace = true
+processor-conformance.workspace = true
 studio-assembly.workspace = true
 # The desktop engine: what the web engine must sound like (the null test).
 studio-engine.workspace = true

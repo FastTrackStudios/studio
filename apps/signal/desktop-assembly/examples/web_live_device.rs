@@ -30,6 +30,7 @@ fn main() {
             })
         }),
         session_pass: None,
+        song: None,
         rig_pass_file: root.path().join("rig-link.pass"),
         rig_pass: None,
         rig_port: port,

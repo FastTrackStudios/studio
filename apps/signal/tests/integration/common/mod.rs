@@ -178,6 +178,7 @@ pub fn open_desktop_with(
             })
         }),
         session_pass,
+        song: None,
         rig_pass_file: root.join("rig-link.pass"),
         rig_pass: None,
         rig_port: 0,
