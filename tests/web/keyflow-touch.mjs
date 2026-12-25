@@ -69,7 +69,8 @@ const run = async ([name, width, height]) => {
     await until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 30000); await wait(500);
     const bar = (n) => rect(`[data-anchor][data-kind="bar"][data-bar="${n}"]`);
     if (phone) {
-      const at = await scroll(), went = await still("a chart", [[width / 2, height * 0.6, 0, -height * 0.4], [width / 2, height - 12, 0, -height * 0.4]]);
+      // The chart turns whole pages: past half of one it goes on however slowly the finger came (on a loaded machine), short of that it settles back.
+      const at = await scroll(), went = await still("a chart", [[width / 2, height * 0.72, 0, -height * 0.62], [width / 2, height - 12, 0, -height * 0.4]]);
       check("the chart scrolls inside it", !went[0] && (await scroll())[1] > at[1], `${went} ${at} ${await scroll()}`); check("a drag on the transport goes nowhere", went[1]);
       // A finger's first pixel goes any way: the swipe is still the chart's.
       const crooked = await scroll(); await ev("window.__was = false"); await touch("touchStart", [[width / 2, height * 0.4]]); await touch("touchMove", [[width / 2 + 2, height * 0.4]]); const first = await ev("window.__was"); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2 + 2, height * (0.4 + i * 0.06)]]); await wait(12); } await touch("touchEnd", []); await wait(700);
@@ -234,6 +235,14 @@ const run = async ([name, width, height]) => {
       await touch("touchEnd", []); await wait(300); const w1 = (await bar(3)).w; check("a pinch brings the page nearer", w1 > w0 * 1.5, `${w0} ${w1}`); await shot("10-near");
     });
     await key("done"); await wait(500); check("Done puts the bar away", !(await rect("[data-touch-bar]"))); await shot("11-done");
+    // The keyboard up, an upright phone's window is wider than tall: it is upright still, and the field keeps the focus.
+    if (name === "phone") await step("a field in Info", async () => {
+      const typing = () => ev(`document.activeElement?.dataset.header ?? ""`), glass = (tall) => ev(`Object.defineProperty(visualViewport, "height", { configurable: true, get: () => ${tall} }); visualViewport.dispatchEvent(new Event("resize"))`);
+      if (await rect('[data-phone="bars"]')) await on('[data-phone="bars"]'); await wait(400); await on('[aria-label="Info"]'); await until(`document.querySelector('[data-header="Title"]')`); await wait(500);
+      await on('[data-header="Title"]'); check("a field pressed in Info has the keyboard", (await typing()) === "Title"); await glass(384); await wait(1200);
+      const field = await rect('[data-header="Title"]'); check("the keyboard up, it keeps it and is in sight", (await typing()) === "Title" && field.y >= 0 && field.y + field.h <= 385, `${await typing()} ${JSON.stringify(field)}`); await shot("29-info");
+      await glass(height); await wait(300);
+    });
     check("no errors", !errors.length, errors.slice(0, 3).join(" | "));
   } catch (e) { check("ran to its end", false, String(e.stack).slice(0, 400)); } finally { await close(); }
 };
