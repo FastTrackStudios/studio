@@ -374,6 +374,22 @@ fn what_a_hand_did_to_a_slice_goes_with_it_when_its_hit_is_moved() {
         points: vec![curve::Point::new(0.0, 0.5)],
         ..Envelope::new(EnvelopeId(77), Target::ItemVolume(slice.id))
     };
+    let tuning = vocal_tuning::Tuning {
+        notes: vec![vocal_tuning::Note {
+            id: vocal_tuning::NoteId(1),
+            start: slice.offset,
+            end: slice.offset + 0.1,
+            sung: 57.4,
+            confidence: 0.9,
+            edit: vocal_tuning::NoteEdit::NONE,
+        }],
+        bypass: false,
+    };
+    let tuned = vocal_tuning::TuningAction::SetTunedNotes {
+        id: slice.id,
+        notes: tuning.notes.clone(),
+    };
+    engine.execute(EngineAction::Tuning(tuned)).expect("tuned");
     for action in [
         AutomationAction::AddEnvelope { envelope }.into(),
         ItemAction::SetPitch {
@@ -398,6 +414,8 @@ fn what_a_hand_did_to_a_slice_goes_with_it_when_its_hit_is_moved() {
         .find(|slice| slice.position <= placed + 0.031 && placed + 0.031 < slice.end())
         .expect("its slice where it is now");
     assert_eq!(slice.pitch, -2.0);
+    let kept = vocal_tuning::Tuning::from_data(&slice.data).expect("its notes");
+    assert_eq!((kept.notes.len(), kept.notes[0].sung), (1, 57.4));
     let automation = engine.project.state().automation;
     let ride = automation.on(&Target::ItemVolume(slice.id).address()).expect("its ride");
     assert_eq!(ride.value_at(0.01), Some(0.5));

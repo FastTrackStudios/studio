@@ -146,13 +146,14 @@ fn asked(take: &Take) -> Rc<Vec<f32>> {
 type Curves = Vec<Rc<Vec<f32>>>;
 
 /// `takes` with `actions` done to them, and the curves of those changed.
-fn with(takes: &[Take], curves: &[Rc<Vec<f32>>], actions: &[TuningAction]) -> Option<(Vec<Take>, Curves)> {
+pub(crate) fn with(takes: &[Take], curves: &[Rc<Vec<f32>>], actions: &[TuningAction]) -> Option<(Vec<Take>, Curves)> {
     let changed = applied(takes, actions).ok()?;
     let (mut takes, mut curves) = (takes.to_vec(), curves.to_vec());
     for (id, tuning) in changed {
-        if let Some(n) = takes.iter().position(|take| take.item == id) {
-            takes[n].tuning = Some(tuning);
-            curves[n] = asked(&takes[n]);
+        // Every piece of it that's heard, comped with other takes.
+        for (take, curve) in takes.iter_mut().zip(&mut curves).filter(|(take, _)| take.item == id) {
+            take.tuning = Some(tuning.clone());
+            *curve = asked(take);
         }
     }
     Some((takes, curves))

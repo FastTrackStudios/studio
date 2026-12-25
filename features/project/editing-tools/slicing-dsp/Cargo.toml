@@ -14,4 +14,6 @@ audio-item.workspace = true
 editing.workspace = true
 item.workspace = true
 comping.workspace = true
+# A tuned slice cut again keeps its notes.
+vocal-tuning.workspace = true
 track.workspace = true
