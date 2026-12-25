@@ -254,7 +254,7 @@ fn a_knob_dragged_on_an_effects_face_is_one_undo() {
     settle(&mut window, 1_350.0);
     let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
     let before = comp();
-    let (x, y) = on_the_face(&window, "threshold");
+    let (x, y) = on_the_face(&window, "comp/attack");
     window.down((x, y), 2_000.0);
     for n in 1..=6_u8 {
         let at = 2_000.0 + f64::from(n) * 60.0;

@@ -645,6 +645,7 @@ fn the_eq_is_built_in_flat_at_first_and_follows_the_slots_values() {
     // `eq` contract's list, all the way down (-36 dB).
     let output = eq::position(eq::id::OUTPUT).expect("the EQ has an output") as u32;
     set_value(&engine, 10, output, 0.0);
+    settled(&engine);
     let quieter = from_the_start(&engine, 4_800);
     let peak = |sound: &[f32]| sound.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
     assert!(peak(&quieter) < peak(&dry) * 0.02, "{} against {}", peak(&quieter), peak(&dry));
@@ -691,6 +692,7 @@ fn an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain() {
     add(&engine, 1, slot(10, "fts:eq"));
     let before = peak(&from_the_start(&engine, 4_800));
     set_value(&engine, 10, output as u32, 0.0);
+    settled(&engine);
     let on_the_slot = peak(&from_the_start(&engine, 4_800)) / before;
 
     let lowest = contract[output].plain(parameters::Normalized::new(0.0));

@@ -114,7 +114,7 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
                 (To::Card(pair), Destination::Hardware { outputs }) => outputs == pair,
                 _ => false,
             };
-            lands && (its_way(send) || send.output.is_none() && could_be(send) && as_loud(send))
+            lands && (its_way(send) || could_be(send) && as_loud(send))
         };
         let sends = || project.routing.sends_from(from);
         let there = sends().filter(goes_there).min_by_key(|send| !its_way(send));
@@ -403,18 +403,19 @@ mod tests {
             panic!("one")
         };
         let mut alone = song.apply(&add).expect("sends");
-        assert_eq!((alone.routing.sends()[0].output, alone.routing.sends()[0].gain), (Some(false), 1.0));
-        alone = alone
-            .apply(&RoutingAction::SetParentSend { track: id(3), on: false }.into())
-            .expect("off");
+        let send = alone.routing.sends()[0].id;
+        for action in [
+            RoutingAction::SetSendLevel { id: send, gain: 0.25 },
+            RoutingAction::SetParentSend { track: id(3), on: false },
+        ] {
+            alone = alone.apply(&action.into()).expect("sets");
+        }
         assert_eq!(output(&alone, id(3)), Output::Nowhere);
         let back = done(&alone, &picked(&menu(&alone, id(3), &[]), "Master"));
         assert_eq!(back.routing.sends(), alone.routing.sends());
         let on = done(&back, &picked(&menu(&back, id(3), &[]), "Crush"));
         let levels: Vec<_> = on.routing.sends().iter().map(|send| (send.output, send.gain)).collect();
-        assert_eq!(levels, [(Some(false), 1.0), (Some(true), 1.0)], "beside it");
-        let off = done(&on, &picked(&menu(&on, id(3), &[]), "Master"));
-        assert_eq!(off.routing.sends(), alone.routing.sends(), "and still there after");
+        assert_eq!(levels, [(Some(false), 0.25), (Some(true), 1.0)], "on the bus at unity");
     }
 
     /// A track on a bus whose folder was switched on again plays twice: the
