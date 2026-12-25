@@ -49,7 +49,7 @@
 // merged (or, when it overlaps, kept as a second song). A song with a recording
 // beside it (KEYFLOW_SONGS, and tests/web/fixtures/keyflow-take.mp3 as TAKE_MP3, put in its
 // folder) plays both: the recording is fetched from the node by a signed URL,
-// decoded by the page and heard (its own meter), with the piano; a song whose
+// decoded a piece at a time in a worker and heard (its own meter), with the piano; a song whose
 // recording is missing plays the piano alone and says why. Without DRIVE_NODE
 // that pass is skipped, and says so.
 //
@@ -639,7 +639,7 @@ const engineState = (evaluate) =>
   evaluate(`(() => { const e = globalThis.keyflowEngine; if (!e) return null; return { levels: e.levels(), silent: e.silent(), position: e.position() }; })()`);
 
 // The sound's file requests so far: nothing of it is fetched before the first Play.
-const soundFetched = (evaluate) => evaluate(`performance.getEntriesByType("resource").filter((r) => /\\/engine\\/|keyflow-web-engine|signalpack/.test(r.name)).map((r) => new URL(r.name).pathname).join(",")`);
+const soundFetched = (evaluate) => evaluate(`performance.getEntriesByType("resource").filter((r) => /\\/engine\\/|studio-web-engine|signalpack/.test(r.name)).map((r) => new URL(r.name).pathname).join(",")`);
 
 // Play pressed as a person does it at `size`, and what comes of it, `heard` named by the meter.
 // A fault in the app, as a browser reports one: early on the page starts again
@@ -752,7 +752,7 @@ async function plays(origin, size) {
     // Every made-up chart counts in: its click is heard before the chart's first chord.
     check(at("the count-in clicked before the piano's first chord"), (await engineState(evaluate))?.levels.click > 0.1, JSON.stringify((await engineState(evaluate))?.levels));
     console.log(`  ${size.name}: press to the piano ready ${ready} ms, to its first sound ${sounded} ms (the chart's first note is later than the press)`);
-    check(at("what was fetched is the engine, its module and the piano, each once (the worklet file loads by addModule, out of the timeline)"), await evaluate(`(() => { const names = performance.getEntriesByType("resource").map((r) => new URL(r.name).pathname); return [/^\\/engine\\/keyflow-engine\\.js$/, /^\\/engine\\/sound\\.json$/, /^\\/assets\\/keyflow-web-engine\\.[0-9a-f]+\\.wasm$/, /^\\/assets\\/salamander-grand\\.[0-9a-f]+\\.signalpack$/].every((n) => names.filter((m) => n.test(m)).length === 1); })()`), await soundFetched(evaluate));
+    check(at("what was fetched is the engine, its module and the piano, each once (the worklet file loads by addModule, out of the timeline)"), await evaluate(`(() => { const names = performance.getEntriesByType("resource").map((r) => new URL(r.name).pathname); return [/^\\/engine\\/keyflow-engine\\.js$/, /^\\/engine\\/sound\\.json$/, /^\\/assets\\/studio-web-engine\\.[0-9a-f]+\\.wasm$/, /^\\/assets\\/salamander-grand\\.[0-9a-f]+\\.signalpack$/].every((n) => names.filter((m) => n.test(m)).length === 1); })()`), await soundFetched(evaluate));
     // Decoding the piano holds the audio thread, which then catches up in a burst: a chart let go into it loses a second.
     const [seconds, since] = await evaluate(`[globalThis.keyflowEngine.report.seconds, performance.now() - globalThis.keyflowEngine.readyAt]`);
     check(at("the chart waited for the piano, and none of it was raced through"), seconds < since / 1000 + 0.05, `${seconds.toFixed(2)} s in, ${Math.round(since)} ms after the piano was ready`);
@@ -995,7 +995,7 @@ async function playsARecording(root, node, put) {
     }
     check(at("the recording and the piano are both heard"), both !== null, both ? `${both.ms} ms from the press` : JSON.stringify(await state()));
     const now = await state();
-    check(at("the recording was fetched, decoded and landed once"), now?.recordings.length === 1 && now.recordings[0][1] === "ready", JSON.stringify(now?.recordings));
+    check(at("the recording is found, once"), now?.recordings.length === 1 && now.recordings[0][1] === "ready", JSON.stringify(now?.recordings));
     check(at("nothing is said of why it is silent"), now?.silent === null, JSON.stringify(now?.silent));
     console.log(`  recording: both heard ${both?.ms} ms from the press, the recording peak ${now?.levels.recording.toFixed(3)}, the piano's ${now?.levels.piano.toFixed(3)}`);
     // The take is a 440 Hz sine whose peak is -27.1 dB (0.0442; ffmpeg's volumedetect), 44.1 kHz in a 48 kHz
@@ -1011,7 +1011,7 @@ async function playsARecording(root, node, put) {
     await ben.click('[data-library-chart="Dune Way"]');
     check(at("the second song opens engraved"), await ben.until(ben.engraved));
     await nowait(500);
-    check(at("the first song's recording is let go"), await ben.until(`![...globalThis.keyflowEngine.recordings.keys()].some((id) => id.includes("take.mp3")) && globalThis.keyflowEngine.recordingsHeld === 0`, 5000));
+    check(at("the first song's recording is let go"), await ben.until(`![...globalThis.keyflowEngine.recordings.keys()].some((id) => id.includes("take.mp3"))`, 5000));
     await ben.evaluate(`globalThis.keyflowEngine.levels(true).piano`);
     await ben.click('[data-title-button="play"]');
     const said = await ben.until(`document.body.innerText.includes("gone.mp3")`, 20000);
@@ -1023,7 +1023,7 @@ async function playsARecording(root, node, put) {
     // Back to the first: what was wrong with the other song isn't said of it, and its recording comes again.
     await ben.home();
     await ben.click('[data-library-chart="Tide Table"]');
-    check(at("back on the first song, its recording is here again and the other's isn't spoken of"), await ben.until(`globalThis.keyflowEngine.recordingsHeld === 1 && globalThis.keyflowEngine.silent() === null`, 15000), JSON.stringify(await state()));
+    check(at("back on the first song, its recording is here again and the other's isn't spoken of"), await ben.until(`[...globalThis.keyflowEngine.recordings.values()].join() === "ready" && globalThis.keyflowEngine.silent() === null`, 15000), JSON.stringify(await state()));
   } finally {
     check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
     await ben.close();

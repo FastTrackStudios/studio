@@ -6,7 +6,7 @@
 # built from the main workspace.
 [workspace]
 resolver = "3"
-members = ["module", "keyflow-module"]
+members = ["module", "decoder-module"]
 
 [workspace.package]
 edition = "2024"
@@ -106,6 +106,10 @@ opt-level = 3
 [profile.release.package.strip-fader]
 opt-level = 3
 [profile.release.package.strip-meter]
+opt-level = 3
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.release.package.symphonia-codec-aac]
 opt-level = 3
 [profile.release.package.symphonia-codec-vorbis]
 opt-level = 3

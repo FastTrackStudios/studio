@@ -47,8 +47,10 @@ web-time.workspace = true
 tracing.workspace = true
 # One telling of the device at a time.
 futures-util.workspace = true
-# What it plays: the chart's voiced MIDI and recordings, told to the worklet as JSON.
-keyflow-playback.workspace = true
+# What it plays: the song with its chart's piano, told to the worklet as JSON.
+chart-playback.workspace = true
+audio-item.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 # Leaving the page with changes not kept: the browser's warning. The sound:
@@ -60,6 +62,10 @@ js-sys = "0.3.104"
 web-sys = { version = "0.3.104", features = ["Window", "Event", "BeforeUnloadEvent", "Location", "History", "Document", "Element", "Storage"] }
 
 [dev-dependencies]
+# The engine the page tells, run here: what a chart sounds.
+studio-web-engine.workspace = true
+transport.workspace = true
+midi-item.workspace = true
 # The files whose imports are kept.
 keyflow-import.workspace = true
 drive-access-fake.workspace = true
@@ -69,7 +75,6 @@ chart.workspace = true
 # The browser check's second song: a track added; its third: a recording on a Reference track.
 track.workspace = true
 item.workspace = true
-audio-item.workspace = true
 tempo-map.workspace = true
 # The random walk: the window with no screen, its Text panel drawn as a window draws it.
 headless-window.workspace = true

@@ -657,7 +657,7 @@ engine-into out:
     bash web/engine/build.sh
     test -f web/engine/dist/fixture/drums.wav || cargo run -q -p studio-web-engine --example fixture -- web/engine/dist/fixture
     mkdir -p {{out}}/media
-    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js {{out}}/
+    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/media-decoder.wasm web/engine/dist/*.js {{out}}/
     cp web/engine/dist/fixture/*.wav {{out}}/media/
 
 # Ignition's stage (apps/studio-web/stage-page, its own wasm, bundled by dx) beside the
@@ -814,24 +814,24 @@ keyflow-engine-into out hashed="files":
         echo "  <data dir>/FastTrackStudio/content/ (THIRD_PARTY.md says how it's made)." >&2
         exit 1
     fi
-    bash web/engine/build.sh --module keyflow
+    bash web/engine/build.sh
     mkdir -p "{{out}}/piano" "{{out}}/{{hashed}}"
-    cp web/engine/dist/keyflow-engine.js web/engine/dist/keyflow-processor.js "{{out}}/"
-    module=web/engine/dist/keyflow-web-engine.wasm
+    (cd web/engine/dist && cp keyflow-engine.js studio-engine.js engine-processor.js decoder-worker.js media-decoder.wasm "{{absolute_path(out)}}/")
+    module=web/engine/dist/studio-web-engine.wasm
     named() { echo "{{hashed}}/$1.$(sha256sum "$2" | cut -c1-16).$3"; }
-    wasm="$(named keyflow-web-engine "$module" wasm)"
+    wasm="$(named studio-web-engine "$module" wasm)"
     piano="$(named salamander-grand "$pack" signalpack)"
     cp "$module" "{{out}}/$wasm"
     cp "$pack" "{{out}}/$piano"
     # A brotli copy beside the module, as dx makes for the page's own (the pack is compressed as it is).
     node -e 'const { readFileSync, writeFileSync } = require("fs"); const [, file] = process.argv; writeFileSync(file + ".br", require("zlib").brotliCompressSync(readFileSync(file)));' "{{out}}/$wasm"
     printf '{"module":"%s","piano":"%s"}\n' "$wasm" "$piano" > "{{out}}/sound.json"
-    cp apps/keyflow/web-engine-assembly/piano/NOTICE.txt licenses/CC-BY-3.0-Salamander-Grand-Piano.txt "{{out}}/piano/"
+    cp apps/keyflow/piano/NOTICE.txt licenses/CC-BY-3.0-Salamander-Grand-Piano.txt "{{out}}/piano/"
 
 # Keyflow's web build served live with hot reload, on every interface (its sound
 # into apps/keyflow/public/engine, as dx serves the crate's public/).
 keyflow-serve port="8084":
-    [ -f apps/keyflow/public/engine/sound.json ] || just keyflow-engine-into apps/keyflow/public/engine
+    [ -f apps/keyflow/public/engine/media-decoder.wasm ] || just keyflow-engine-into apps/keyflow/public/engine
     cd apps/keyflow && dx serve --platform web -p keyflow-app --bin keyflow --addr 0.0.0.0 --port {{port}} --open false --hot-patch false
 
 # All five.

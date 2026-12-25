@@ -148,6 +148,32 @@ fn a_chunk_late_plays_as_silence_and_is_counted() {
 }
 
 #[test]
+fn a_recording_described_once_its_song_plays_is_heard_and_forgotten_is_let_go() {
+    let folder = tempfile::tempdir().unwrap();
+    let (project, _) = desktop(folder.path());
+    let mut engine = WebEngine::new(session::RATE).unwrap();
+    engine.load(project).unwrap();
+    engine.command(Command::Transport(TransportAction::Play)).unwrap();
+    let loud = |samples: &[f32]| samples.iter().fold(0.0f32, |most, s| most.max(s.abs()));
+    assert_eq!(loud(&engine.render_interleaved(4800, 128)), 0.0, "nobody has said what its recordings are");
+    let media = files(folder.path());
+    for (id, channels, samples) in &media {
+        let frames = samples.len() as u64 / u64::from(*channels);
+        engine.describe(id.clone(), *channels, frames, session::RATE).unwrap();
+        for n in 0..frames.div_ceil(CHUNK) {
+            engine.media.land(id, n, chunk(samples, *channels, n));
+        }
+    }
+    assert!(loud(&engine.render_interleaved(4800, 128)) > 0.1, "heard, still playing");
+    engine.load(ProjectState::default()).unwrap();
+    for (id, ..) in &media {
+        engine.media.forget(id);
+    }
+    engine.render_interleaved(4800, 128);
+    assert!(engine.media.wants().is_empty(), "nothing more is asked for");
+}
+
+#[test]
 fn a_mixer_edit_sounds_on_the_next_block() {
     let folder = tempfile::tempdir().unwrap();
     let (project, _) = desktop(folder.path());

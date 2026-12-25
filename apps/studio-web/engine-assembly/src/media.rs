@@ -147,8 +147,7 @@ impl File {
 pub struct WebMedia {
     rate: u32,
     files: Mutex<HashMap<MediaId, File>>,
-    /// Silent windows handed out for media nobody described: never
-    /// filled, kept for their underruns (none).
+    /// Where a window's samples are read on their way into it.
     scratch: Mutex<Vec<f32>>,
 }
 
@@ -166,10 +165,10 @@ impl WebMedia {
     }
 
     /// Say what `id` is: its channels and length in frames at the engine's
-    /// rate (its decoder resamples), and its own rate. Before a project
-    /// that plays it is loaded; saying it again with the same shape keeps
-    /// what's landed.
-    pub fn describe(&self, id: MediaId, channels: u16, frames: u64, source_rate: u32) {
+    /// rate (its decoder resamples), and its own rate. Whether that is new:
+    /// saying it again with the same shape keeps what's landed. The engine
+    /// says it ([`crate::WebEngine::describe`]), so what plays it is heard.
+    pub fn describe(&self, id: MediaId, channels: u16, frames: u64, source_rate: u32) -> bool {
         let info = MediaInfo {
             source_rate,
             rate: self.rate,
@@ -178,7 +177,7 @@ impl WebMedia {
         };
         let mut files = self.files();
         if files.get(&id).is_some_and(|file| file.info == info) {
-            return;
+            return false;
         }
         let chunks = Chunks {
             channels: usize::from(channels.max(1)),
@@ -196,6 +195,12 @@ impl WebMedia {
                 windows: Vec::new(),
             },
         );
+        true
+    }
+
+    /// Let go of `id` and all of it that landed: nothing plays it any more.
+    pub fn forget(&self, id: &MediaId) {
+        self.files().remove(id);
     }
 
     /// Chunk `chunk` of `id`, decoded: interleaved frames at the engine's
@@ -246,28 +251,6 @@ impl WebMedia {
     }
 }
 
-/// A file nobody described: no frames, so it plays as silence and is never
-/// asked for.
-struct Nothing;
-
-impl Frames for Nothing {
-    fn channels(&self) -> usize {
-        1
-    }
-
-    fn rate(&self) -> u32 {
-        48_000
-    }
-
-    fn frames(&self) -> u64 {
-        0
-    }
-
-    fn read(&mut self, _: u64, _: &mut [f32]) -> usize {
-        0
-    }
-}
-
 impl MediaStore for WebMedia {
     fn load(&self, id: MediaId) -> Result<MediaInfo, MediaError> {
         self.files().get(&id).map(|file| file.info).ok_or(MediaError::NotFound { id })
@@ -280,21 +263,12 @@ impl MediaStore for WebMedia {
 
     fn set_folder(&self, _: String) {}
 
-    /// A window onto `id`, filled by [`WebMedia::pump`]; for media nobody
-    /// described, a silent one (the desktop's player would load it, fail,
-    /// and time the failure with a clock `wasm32` hasn't).
+    /// A window onto `id`, filled by [`WebMedia::pump`]. `None` for media
+    /// nobody described yet: silent until it is ([`WebMedia::load_later`]).
     fn stream(&self, id: MediaId, from: u64, way: Way) -> Option<Arc<Window>> {
         let shape = Shape::seconds(self.rate);
         let mut files = self.files();
-        let Some(file) = files.get_mut(&id) else {
-            let info = MediaInfo {
-                source_rate: self.rate,
-                rate: self.rate,
-                channels: 1,
-                frames: 0,
-            };
-            return Some(Arc::new(Window::open_way(info, &mut Nothing, from, shape, way)));
-        };
+        let file = files.get_mut(&id)?;
         let window = Arc::new(Window::open_way(file.info, &mut file.source(), from, shape, way));
         file.windows.push(Arc::downgrade(&window));
         Some(window)
@@ -323,8 +297,14 @@ impl MediaStore for WebMedia {
         }
     }
 
+    /// Not described yet is on its way, never failed: a player would time
+    /// the failure with a clock `wasm32` hasn't.
     fn load_later(&self, id: MediaId) -> media::Loading {
-        media::load_now(self, id)
+        if self.files().contains_key(&id) {
+            media::load_now(self, id)
+        } else {
+            media::Loading::Pending
+        }
     }
 
     fn on_loaded(&self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
@@ -377,12 +357,17 @@ mod tests {
     }
 
     #[test]
-    fn media_nobody_described_streams_as_silence() {
+    fn media_nobody_described_is_on_its_way_and_forgotten_is_as_if_never_said() {
         let media = WebMedia::new(48_000);
-        let window = media
-            .stream("nowhere.wav".into(), 0, Way::FORWARD)
-            .expect("a silent window, not a failed load");
-        assert_eq!(window.frames(), 0);
-        assert_eq!(media.availability("nowhere.wav".into()), Availability::Offline);
+        let id = MediaId::from("later.wav");
+        let on_its_way = |media: &WebMedia| {
+            media.stream(id.clone(), 0, Way::FORWARD).is_none() && media.load_later(id.clone()) == media::Loading::Pending
+        };
+        assert!(on_its_way(&media));
+        assert!(media.describe(id.clone(), 1, CHUNK, 48_000));
+        assert!(!media.describe(id.clone(), 1, CHUNK, 48_000), "said again");
+        assert!(media.stream(id.clone(), 0, Way::FORWARD).is_some());
+        media.forget(&id);
+        assert!(on_its_way(&media));
     }
 }

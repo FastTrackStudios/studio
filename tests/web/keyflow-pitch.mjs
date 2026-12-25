@@ -22,7 +22,7 @@ export async function pitches({ rate, keys, dist = '/engine/' }) {
     if (engine.piano !== 'ready') throw new Error(`the piano: ${engine.piano} ${engine.pianoWhy ?? ''}`);
     await wait(500);
     const analyser = new AnalyserNode(context, { fftSize: 16384 });
-    engine.node.connect(analyser);
+    engine.studio.node.connect(analyser);
     const sound = new Float32Array(analyser.fftSize);
     const hz = (key) => 440 * 2 ** ((key - 69) / 12);
     const strength = (at) => {

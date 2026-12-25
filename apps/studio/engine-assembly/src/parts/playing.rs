@@ -57,7 +57,7 @@ impl Engine {
     /// Whether the song plays a click of its own (a click track): the
     /// metronome is off for it.
     pub fn song_has_a_click(&self) -> bool {
-        song_transport::has_its_own_click(&self.project.state())
+        chart_playback::has_its_own_click(&self.project.state())
     }
 
     /// The metronome, when it's on, only on the beats from `span`'s start to
