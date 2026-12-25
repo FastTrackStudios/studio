@@ -631,22 +631,49 @@ impl<F: Files> FolderStore<F> {
             }
         }
         for event in after.events().filter(|e| before.event(&e.id) != Some(*e)) {
+            let mut old = None;
             let path = match loaded.event_files.get(&event.id) {
                 Some(path) if has_extension(path, SERIES) => {
-                    let kept = path.with_extension(SERIES_KEPT);
-                    self.files.rename(path, &kept).map_err(files_error(&kept))?;
-                    path.with_extension(EVENT)
+                    old = Some(path);
+                    let folder = path.parent().unwrap_or(&self.folders.setlists);
+                    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                    self.free_file(folder, &name, EVENT, &[])
                 }
                 Some(path) => path.clone(),
                 None => self.new_file(&event.name, EVENT, &[]),
             };
             write_file(&self.files, &path, &text::event_to_text(event))?;
+            // The old file is put aside once the new one is written.
+            if let Some(old) = old {
+                let kept = old.with_extension(SERIES_KEPT);
+                self.files.rename(old, &kept).map_err(files_error(&kept))?;
+            }
         }
         Ok(())
     }
 
     fn write_library(&self, loaded: &Loaded, after: &Library) -> Result<(), SetlistError> {
         let before = &loaded.library;
+        // Where each goes, before anything is touched: one with nowhere to
+        // go refuses the whole change.
+        let mut moved: Vec<&PathBuf> = Vec::new();
+        let mut written: Vec<(PathBuf, &Song)> = Vec::new();
+        for placed in after.songs().filter(|p| before.get(&p.song.id) != Some(*p)) {
+            let folder = on_disk(&self.folders.songs, &placed.folder);
+            let was = loaded.song_files.get(&placed.song.id);
+            let file = match was.filter(|file| file.parent() == Some(folder.as_path())) {
+                Some(file) => file.clone(),
+                None => {
+                    self.no_unread_song(&folder, loaded)?;
+                    moved.extend(was);
+                    let name = folder
+                        .file_name()
+                        .map_or_else(|| "song".into(), |n| n.to_string_lossy().into_owned());
+                    folder.join(format!("{name}.{SONG}"))
+                }
+            };
+            written.push((file, &placed.song));
+        }
         for gone in before.songs().filter(|p| after.get(&p.song.id).is_none()) {
             match loaded.song_files.get(&gone.song.id) {
                 Some(file) => remove_file(&self.files, file)?,
@@ -660,22 +687,30 @@ impl<F: Files> FolderStore<F> {
                 }
             }
         }
-        for placed in after.songs().filter(|p| before.get(&p.song.id) != Some(*p)) {
-            let folder = on_disk(&self.folders.songs, &placed.folder);
-            let name = folder
-                .file_name()
-                .map_or_else(|| "song".into(), |n| n.to_string_lossy().into_owned());
-            let file = match loaded.song_files.get(&placed.song.id) {
-                Some(file) if file.parent() == Some(folder.as_path()) => file.clone(),
-                Some(moved_from) => {
-                    remove_file(&self.files, moved_from)?;
-                    folder.join(format!("{name}.{SONG}"))
-                }
-                None => folder.join(format!("{name}.{SONG}")),
-            };
-            write_file(&self.files, &file, &text::song_to_text(&placed.song))?;
+        for (file, song) in &written {
+            write_file(&self.files, file, &text::song_to_text(song))?;
+        }
+        // Only once it is where it goes: a full disk leaves it where it was.
+        for from in moved.into_iter().filter(|from| written.iter().all(|(file, _)| file != *from)) {
+            remove_file(&self.files, from)?;
         }
         Ok(())
+    }
+
+    /// No song file in `folder` but the ones read: one that didn't read (a
+    /// newer Studio's, one half synced) is somebody's song, never written over.
+    fn no_unread_song(&self, folder: &Path, loaded: &Loaded) -> Result<(), SetlistError> {
+        let there = self.files.entries(folder).unwrap_or_default();
+        let unread = there
+            .iter()
+            .find(|path| has_extension(path, SONG) && !loaded.song_files.values().any(|file| file == *path));
+        match unread {
+            Some(path) => Err(SetlistError::Files {
+                path: shown(path),
+                why: "a song file that couldn't be read is here already: it is left as it is".into(),
+            }),
+            None => Ok(()),
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, ()> {
