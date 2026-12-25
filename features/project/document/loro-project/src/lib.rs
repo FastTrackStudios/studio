@@ -38,8 +38,14 @@
 //! one step. An action that is no step ([`Undo::Unstepped`]) is committed
 //! under an origin the undo leaves out (`UNSTEPPED`): it takes such a
 //! change as it does someone else's, so the steps either side stay right.
+//!
+//! Two people making something at once take one number for two things, and
+//! a map keeps one of them: the copy whose thing is gone puts it back under
+//! a fresh number when it takes the other's change in (`rescue`).
 
-use std::collections::BTreeMap;
+mod rescue;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use automation::Envelope;
 use effect_chains::old::{ChainSlots, Slot};
@@ -61,7 +67,22 @@ const TRACKS: &str = "tracks";
 const ORDER: &str = "track-order";
 const ITEMS: &str = "items";
 const DATA: &str = "data";
+/// An item's takes as a document from before [`OWN_TAKE`] has them: one
+/// value. Read as the ground what's under `OWN_TAKE` is laid on, and never
+/// written.
 const TAKES: &str = "takes";
+/// A take's own fields, beside its item's. `take/<lane>` says which take is
+/// there, by an id of its own (null: none; missing: the older document's,
+/// [`OLDER`]), and `take/<lane>/<id>/<name>` is a fact of that take: a field
+/// of its data, or its `.offset`, `.rating` or `.markers` (null: it has
+/// none). One key a fact, so two people tuning, rating and marking one
+/// item's takes all keep what they did; an id a take, so one made where
+/// another was, or by two people at once, is never a mix of both.
+const OWN_TAKE: &str = "take/";
+const OLDER: &str = "0";
+/// The take made of an item's own content, as it's first rated or marked:
+/// the same whoever makes it.
+const OWN_CONTENT: &str = "own";
 const SONG: &str = "song";
 const TEMPO: &str = "tempo";
 const RECORDING: &str = "recording";
@@ -76,6 +97,9 @@ const EFFECT_ORDER: &str = "effect-order";
 const ENVELOPES: &str = "envelopes";
 /// Each envelope's points, by `<envelope>/<point>`.
 const ENVELOPE_POINTS: &str = "envelope-points";
+/// What was edited of the points an envelope from before holds in its own
+/// record, by `<envelope>/<point>` ([`envelopes_from_before`]).
+const POINT_EDITS: &str = "envelope-point-edits";
 const COMPINGS: &str = "compings";
 const GROUPS: &str = "groups";
 const SNAPSHOTS: &str = "mix-snapshots";
@@ -185,6 +209,10 @@ pub struct LoroProject {
     /// window and the engine each read the project every frame, and
     /// reading 25,000 items out of the document took 0.4 s each time.
     seen: std::sync::Mutex<Option<(loro::Frontiers, ProjectState)>>,
+    /// The project as it's shown where that isn't as read: a chart two people
+    /// changed at once, laid from the text that holds both changes
+    /// (`session_chart::together`). None: it's as read.
+    laid: std::sync::Mutex<Option<(loro::Frontiers, Option<ProjectState>)>>,
     /// The items as last read from the document, and whether the document's
     /// items have changed since (told by a subscription): an edit to
     /// anything else (a solo) reads the project again without reading
@@ -193,8 +221,15 @@ pub struct LoroProject {
     items_changed: std::sync::Arc<std::sync::Mutex<ItemsChanged>>,
     _items_watch: loro::Subscription,
     /// The top-level parts changed since the project was last read.
-    roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+    roots_changed: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>,
     _roots_watch: loro::Subscription,
+    /// What this copy made, to put back when somebody else's takes its
+    /// place ([`receive`](Self::receive)).
+    made: std::sync::Arc<std::sync::Mutex<rescue::Made>>,
+    _made_watch: loro::Subscription,
+    /// Where the document was before it first put something of ours back,
+    /// until that's handed on ([`take_put_back`](Self::take_put_back)).
+    put_back_since: Option<VersionVector>,
 }
 
 /// Which of the document's items changed since they were last read: those
@@ -203,12 +238,12 @@ pub struct LoroProject {
 #[derive(Debug, Clone, PartialEq)]
 enum ItemsChanged {
     All,
-    Keys(std::collections::BTreeSet<String>),
+    Keys(BTreeSet<String>),
 }
 
 impl ItemsChanged {
     fn none() -> ItemsChanged {
-        ItemsChanged::Keys(std::collections::BTreeSet::new())
+        ItemsChanged::Keys(BTreeSet::new())
     }
 
     fn add(&mut self, key: Option<String>) {
@@ -223,7 +258,7 @@ impl ItemsChanged {
 }
 
 /// A subscription that notes each top-level part that changes.
-fn watch_roots(doc: &LoroDoc, roots: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>) -> loro::Subscription {
+fn watch_roots(doc: &LoroDoc, roots: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>) -> loro::Subscription {
     doc.subscribe_root(std::sync::Arc::new(move |event: loro::event::DiffEvent<'_>| {
         let mut roots = roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for diff in &event.events {
@@ -277,23 +312,46 @@ impl LoroProject {
         undo.add_exclude_origin_prefix(UNSTEPPED);
         let items_changed = std::sync::Arc::new(std::sync::Mutex::new(ItemsChanged::All));
         let _items_watch = watch_items(&doc, items_changed.clone());
-        let roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> = std::sync::Arc::default();
+        let roots_changed: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>> = std::sync::Arc::default();
         let _roots_watch = watch_roots(&doc, roots_changed.clone());
+        let made: std::sync::Arc<std::sync::Mutex<rescue::Made>> = std::sync::Arc::default();
+        let _made_watch = rescue::watch_made(&doc, made.clone());
         LoroProject {
             doc,
             undo,
             grouping: false,
             seen: std::sync::Mutex::new(None),
+            laid: std::sync::Mutex::new(None),
             items: std::sync::Mutex::new(None),
             items_changed,
             _items_watch,
             roots_changed,
             _roots_watch,
+            made,
+            _made_watch,
+            put_back_since: None,
         }
     }
 
-    /// The project as this copy has it, made valid by the contract's rules.
+    /// The project as this copy has it, made valid by the contract's rules,
+    /// and a chart two people changed at once laid from both changes.
     pub fn state(&self) -> ProjectState {
+        let read = self.raw();
+        self.shown(&self.doc.state_frontiers(), read)
+    }
+
+    /// `read`, read at `at`, as it's shown: laid again once for each `at`.
+    fn shown(&self, at: &loro::Frontiers, read: ProjectState) -> ProjectState {
+        let mut laid = self.laid.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if laid.as_ref().is_none_or(|(of, _)| of != at) {
+            *laid = Some((at.clone(), settled(&read)));
+        }
+        laid.as_ref().and_then(|(_, laid)| laid.clone()).unwrap_or(read)
+    }
+
+    /// The project as it's read from the document, a chart two people changed
+    /// at once only [said](chart::MERGED) to be: what [`adopt`](Self::adopt) takes.
+    pub fn raw(&self) -> ProjectState {
         let now = self.doc.state_frontiers();
         let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((at, project)) = seen.as_ref()
@@ -360,11 +418,8 @@ impl LoroProject {
     /// The project as last read, if it has been, whatever has changed since:
     /// never a read.
     pub fn last_read(&self) -> Option<ProjectState> {
-        self.seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .map(|(_, project)| project.clone())
+        let seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        seen.map(|(at, read)| self.shown(&at, read))
     }
 
     /// Whether the last read is the project as it is now: [`state`](Self::state)
@@ -384,7 +439,7 @@ impl LoroProject {
         self.doc.state_frontiers().encode()
     }
 
-    /// `project`, read by another copy at `at` (its [`at`](Self::at)), taken as
+    /// `project`, [read](Self::raw) by another copy at `at` (its [`at`](Self::at)), taken as
     /// this copy's read when this copy is at the same state: a read made on
     /// another thread saves this one making it. Whether it was taken.
     pub fn adopt(&self, at: &[u8], project: ProjectState) -> bool {
@@ -414,7 +469,7 @@ impl LoroProject {
             (Some(items), ItemsChanged::Keys(keys)) => {
                 if !keys.is_empty() {
                     let map = self.doc.get_map(ITEMS);
-                    let ids: std::collections::BTreeSet<u64> = keys.iter().filter_map(|key| key.parse().ok()).collect();
+                    let ids: BTreeSet<u64> = keys.iter().filter_map(|key| key.parse().ok()).collect();
                     items.retain(|item| !ids.contains(&item.id.0));
                     items.extend(keys.iter().filter_map(|key| item_of(key, &map.get(key)?.get_deep_value())));
                 }
@@ -433,13 +488,21 @@ impl LoroProject {
     /// own; in a batch with other actions they're refused as nothing to undo.
     /// Actions that are all [`Undo::Unstepped`] make no step and keep redo.
     pub fn execute_all(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
+        self.executed(actions, false)
+    }
+
+    /// Run actions as [`execute_all`](Self::execute_all) does, but as no
+    /// step: a change nobody asked for (where the song's media is, now it
+    /// has moved), which an undo mustn't take back in place of what they did.
+    pub fn mend(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
+        self.executed(actions, true)
+    }
+
+    fn executed(&mut self, actions: &[ProjectAction], mending: bool) -> Result<Vec<u8>, ProjectError> {
         let version = self.doc.oplog_vv();
         match actions {
             [ProjectAction::History(history)] => {
-                let done = match history {
-                    HistoryAction::Undo => self.undo.undo(),
-                    HistoryAction::Redo => self.undo.redo(),
-                };
+                let done = self.step(*history);
                 // A step Loro couldn't take back isn't silence: it's said,
                 // and nothing has changed.
                 let done = done.unwrap_or_else(|error| {
@@ -454,18 +517,20 @@ impl LoroProject {
                 if let Some(ProjectAction::History(history)) = actions.iter().find(|action| matches!(action, ProjectAction::History(_))) {
                     return Err(nothing_to(*history));
                 }
-                let before = self.state();
-                let after = before.apply_all(actions)?;
+                // From what's shown, over what's there: a chart laid again is written with it.
+                let after = self.state().apply_all(actions)?;
+                let before = self.raw();
                 write(&self.doc, &before, &after).expect("an edit to our own document");
                 // Inside a group it joins the group's step: left out, it
                 // would cut the group in two.
-                let unstepped = !self.grouping && actions.iter().all(|action| action.undo() == Undo::Unstepped);
+                let unstepped = !self.grouping && (mending || actions.iter().all(|action| action.undo() == Undo::Unstepped));
                 if unstepped {
                     self.doc.set_next_commit_origin(UNSTEPPED);
                 }
                 self.doc.commit();
                 // What the rules made of it is what the document now reads
                 // as: kept, so the next read isn't the whole project again.
+                *self.laid.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.doc.state_frontiers(), None));
                 *self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.doc.state_frontiers(), after));
             }
         }
@@ -474,9 +539,15 @@ impl LoroProject {
 
     /// Take in changes from other copies (or from where they were kept),
     /// as one batch. Bytes that aren't changes (corrupt, or not ours) are
-    /// refused, and nothing of them is taken.
+    /// refused, and nothing of them is taken. For a history taken in whole:
+    /// nothing is put back, as [`receive`](Self::receive) does.
     pub fn import_all(&mut self, changes: &[Vec<u8>]) -> Result<(), LoroError> {
-        self.doc.import_batch(changes).map(drop)
+        let taken = self.doc.import_batch(changes).map(drop);
+        self.made
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .forget_replaced();
+        taken
     }
 
     /// What this copy has seen, encoded.
@@ -553,6 +624,10 @@ impl LoroProject {
     /// change is taken in (once, however often it comes), and the index of
     /// the first that isn't is returned. Loro refuses bytes that aren't
     /// changes before taking anything of them.
+    ///
+    /// Something made here that somebody else's, made at the same time,
+    /// took the place of is put back under a number of its own, as a step
+    /// of this copy's which nobody has yet: [`take_put_back`](Self::take_put_back).
     pub fn receive(&mut self, changes: &[Vec<u8>]) -> Result<(), RefusedChange> {
         let _span = tracing::info_span!(
             "project.receive",
@@ -560,6 +635,7 @@ impl LoroProject {
             bytes = changes.iter().map(Vec::len).sum::<usize>()
         )
         .entered();
+        let before = self.before_taking_in();
         let mut refused = None;
         for (index, change) in changes.iter().enumerate() {
             // What this copy has all of already (a whole session sent again
@@ -569,7 +645,20 @@ impl LoroProject {
                 refused = Some(RefusedChange { index });
             }
         }
+        if let Some(before) = before {
+            let taken_in = self.doc.oplog_vv();
+            self.put_back_lost(&before);
+            if self.doc.oplog_vv() != taken_in {
+                self.put_back_since.get_or_insert(taken_in);
+            }
+        }
         refused.map_or(Ok(()), Err)
+    }
+
+    /// What [`receive`](Self::receive) put back of ours since this was last
+    /// asked, for the others.
+    pub fn take_put_back(&mut self) -> Option<Vec<u8>> {
+        self.put_back_since.take().map(|since| changes_since(&self.doc, &since))
     }
 
     /// The whole document, history and all, as one value to keep: what a
@@ -598,7 +687,8 @@ impl LoroProject {
         }
         let at = self.doc.vv_to_frontiers(&vv);
         let fork = self.doc.fork_at(&at).ok()?;
-        Some(view(&fork))
+        let project = view(&fork);
+        Some(settled(&project).unwrap_or(project))
     }
 
     /// From now until [`end_group`](Self::end_group), this copy's steps undo
@@ -635,6 +725,18 @@ fn nothing_to(history: HistoryAction) -> ProjectError {
     })
 }
 
+/// `project` with a chart laid again, when the document says two people changed
+/// it at once. Only a MIDI item is a chart: the rest aren't looked into.
+fn settled(project: &ProjectState) -> Option<ProjectState> {
+    let merged = |item: &Item| item.kind == "midi" && item.data.contains_key(chart::MERGED);
+    project
+        .items
+        .all()
+        .iter()
+        .any(merged)
+        .then(|| session_chart::together::settled(project))?
+}
+
 /// `value` as JSON, each object's fields by name.
 fn by_name(value: &serde_json::Value, text: &mut String) {
     match value {
@@ -657,6 +759,32 @@ fn by_name(value: &serde_json::Value, text: &mut String) {
         }
         plain => text.push_str(&plain.to_string()),
     }
+}
+
+/// What `base` is with both what `ours` and what `theirs` changed of it, as
+/// two copies of one document would come together: each field its own, so
+/// only the same field changed in both is one or the other; two things made
+/// with one number are both there ([`rescue`]).
+#[must_use]
+pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -> ProjectState {
+    const OWN: &str = "a document of our own";
+    let mut copy = LoroProject::new(1);
+    write(&copy.doc, &ProjectState::default(), base).expect(OWN);
+    copy.doc.commit();
+    let mut other = LoroProject::new(2);
+    other.import_all(&[copy.snapshot()]).expect(OWN);
+    for (doc, state) in [(&copy.doc, ours), (&other.doc, theirs)] {
+        write(doc, base, state).expect(OWN);
+        doc.commit();
+    }
+    // Each puts back what it lost, which the other then has to hear: two
+    // at once keep one of the two each round, so it ends. (A version's bytes
+    // are in no order of their own: compared as what they say.)
+    while copy.doc.oplog_vv() != other.doc.oplog_vv() {
+        other.receive(&[copy.missing_from(&other.version())]).expect(OWN);
+        copy.receive(&[other.missing_from(&copy.version())]).expect(OWN);
+    }
+    copy.state()
 }
 
 fn changes_since(doc: &LoroDoc, version: &VersionVector) -> Vec<u8> {
@@ -761,22 +889,93 @@ fn write_records(map: &LoroMap, before: &BTreeMap<String, Fields>, after: &BTree
     Ok(())
 }
 
-/// Every envelope, its points read from their own records (by
-/// `<envelope>/<point>`, in time order, ties by id); one with none there
-/// keeps the points its record held (a document from before).
-fn read_envelopes(doc: &LoroDoc) -> Vec<Envelope> {
-    let mut points: BTreeMap<u64, Vec<(automation::PointId, curve::Point)>> = BTreeMap::new();
-    for (key, point) in read_records::<curve::Point>(doc, ENVELOPE_POINTS) {
+/// The envelopes (by key) of a document from before: their points are in
+/// their own records, and what's edited of them since is beside them
+/// ([`POINT_EDITS`]). They stay there: moved into records of their own by the
+/// first edit, undoing that edit would take away what others did to them
+/// since, and two people's first edits at once would move them twice.
+fn envelopes_from_before(doc: &LoroDoc) -> BTreeSet<String> {
+    let envelopes = doc.get_map(ENVELOPES);
+    let holds_points = |key: &str| {
+        let record = envelopes.get(key).and_then(|value| value.into_container().ok()?.into_map().ok());
+        record.is_some_and(|record| record.get("points").is_some())
+    };
+    let mut from_before: BTreeSet<String> = envelopes
+        .keys()
+        .filter(|key| holds_points(key.as_str()))
+        .map(|key| key.to_string())
+        .collect();
+    if !from_before.is_empty() {
+        // One edited before they were kept beside has only what has a record.
+        for key in doc.get_map(ENVELOPE_POINTS).keys() {
+            if let Some((envelope, _)) = key.split_once('/') {
+                from_before.remove(envelope);
+            }
+        }
+    }
+    from_before
+}
+
+/// Store what changed of the points of envelopes from before: each changed
+/// point whole, and each deleted one as gone.
+fn write_point_edits(doc: &LoroDoc, before: &BTreeMap<String, Fields>, after: &BTreeMap<String, Fields>) -> LoroResult<()> {
+    let edits = doc.get_map(POINT_EDITS);
+    for (key, fields) in after.iter().filter(|(key, fields)| before.get(*key) != Some(*fields)) {
+        write_fields(&edits.insert_container(key, LoroMap::new())?, None, fields)?;
+    }
+    for key in before.keys().filter(|key| !after.contains_key(*key)) {
+        edits.insert_container(key, LoroMap::new())?.insert("gone", true)?;
+    }
+    Ok(())
+}
+
+/// What became of a point of an envelope from before.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PointEdit {
+    Gone {
+        #[expect(dead_code, reason = "it's there, which says it")]
+        gone: bool,
+    },
+    Is(curve::Point),
+}
+
+/// The records of `map` by the envelope and the point they're of.
+fn by_envelope<T: DeserializeOwned>(doc: &LoroDoc, map: &str) -> BTreeMap<u64, Vec<(automation::PointId, T)>> {
+    let mut points: BTreeMap<u64, Vec<(automation::PointId, T)>> = BTreeMap::new();
+    for (key, point) in read_records::<T>(doc, map) {
         let Some((envelope, id)) = key.split_once('/') else { continue };
         let (Ok(envelope), Ok(id)) = (envelope.parse::<u64>(), id.parse::<u64>()) else {
             continue;
         };
         points.entry(envelope).or_default().push((automation::PointId(id), point));
     }
+    points
+}
+
+/// Every envelope, its points read from their own records (by
+/// `<envelope>/<point>`, in time order, ties by id); one with none there
+/// keeps the points its record held (a document from before), with what
+/// was edited of them since.
+fn read_envelopes(doc: &LoroDoc) -> Vec<Envelope> {
+    let mut points = by_envelope::<curve::Point>(doc, ENVELOPE_POINTS);
+    let mut edits = by_envelope::<PointEdit>(doc, POINT_EDITS);
     read_records::<Envelope>(doc, ENVELOPES)
         .into_iter()
         .map(|(_, mut envelope)| {
-            if let Some(mut own) = points.remove(&envelope.id.0) {
+            let own = points.remove(&envelope.id.0).or_else(|| {
+                let edits = edits.remove(&envelope.id.0)?;
+                envelope.number_points();
+                let mut held: BTreeMap<_, _> = envelope.identified().map(|(id, point)| (id, *point)).collect();
+                for (id, edit) in edits {
+                    match edit {
+                        PointEdit::Is(point) => held.insert(id, point),
+                        PointEdit::Gone { .. } => held.remove(&id),
+                    };
+                }
+                Some(held.into_iter().collect())
+            });
+            if let Some(mut own) = own {
                 own.sort_by(|a, b| a.1.at.total_cmp(&b.1.at).then(a.0.cmp(&b.0)));
                 envelope.point_ids = own.iter().map(|(id, _)| *id).collect();
                 envelope.points = own.into_iter().map(|(_, point)| point).collect();
@@ -879,7 +1078,11 @@ struct EffectRecord {
 }
 
 fn number(fields: &loro::LoroMapValue, name: &str) -> Option<f64> {
-    match fields.get(name)? {
+    as_number(fields.get(name)?)
+}
+
+fn as_number(value: &LoroValue) -> Option<f64> {
+    match value {
         LoroValue::Double(n) => Some(*n),
         LoroValue::I64(n) => Some(*n as f64),
         _ => None,
@@ -1373,42 +1576,46 @@ fn write_chart_document(
     write_records(&doc.get_map(CHART_BARS), &was.bars, &now.bars)?;
     write_records(&doc.get_map(CHART_CHORDS), &was.chords, &now.chords)?;
     write_records(&doc.get_map(CHART_CONTENTS), &was.contents, &now.contents)?;
-    // Each content's bars, where they changed; a content gone, emptied.
-    let content_bars = |d: Option<&chart_document::ChartDocument>, id: chart_document::ContentId| {
-        d.and_then(|d| d.content(id))
+    // Each content's bars; a content gone, emptied. Against the list as it's
+    // stored, not as it was read: one that names a bar another copy took away
+    // would show the next bar given that number twice.
+    let put_bars = |list: &str, now: Vec<String>| {
+        if read_list(doc, list) == now {
+            return Ok(());
+        }
+        write_order(&doc.get_movable_list(list), &now)
+    };
+    let content_bars = |id: chart_document::ContentId| {
+        after
+            .and_then(|d| d.content(id))
             .map(|c| c.bars.iter().map(|bar| bar.id.0.to_string()).collect::<Vec<_>>())
     };
-    let contents: std::collections::BTreeSet<chart_document::ContentId> = before
+    let contents: BTreeSet<chart_document::ContentId> = before
         .into_iter()
         .chain(after)
         .flat_map(|d| d.contents.iter().map(|c| c.id))
         .collect();
     for id in contents {
-        let (had, has) = (content_bars(before, id), content_bars(after, id));
-        if had != has {
-            write_order(&doc.get_movable_list(content_bar_order(id.0)), &has.unwrap_or_default())?;
-        }
+        put_bars(&content_bar_order(id.0), content_bars(id).unwrap_or_default())?;
     }
     let order: Vec<String> = after
         .into_iter()
         .flat_map(|d| d.sections.iter().map(|s| s.id.0.to_string()))
         .collect();
     write_order(&doc.get_movable_list(CHART_SECTION_ORDER), &order)?;
-    // Each section's bars, where they changed; a section gone, emptied.
-    let bars_of = |d: Option<&chart_document::ChartDocument>, id: chart_document::SectionId| {
-        d.and_then(|d| d.section(id))
+    // Each section's bars; a section gone, emptied.
+    let bars_of = |id: chart_document::SectionId| {
+        after
+            .and_then(|d| d.section(id))
             .map(|s| s.bars.iter().map(|bar| bar.id.0.to_string()).collect::<Vec<_>>())
     };
-    let ids: std::collections::BTreeSet<chart_document::SectionId> = before
+    let ids: BTreeSet<chart_document::SectionId> = before
         .into_iter()
         .chain(after)
         .flat_map(|d| d.sections.iter().map(|s| s.id))
         .collect();
     for id in ids {
-        let (was, now) = (bars_of(before, id), bars_of(after, id));
-        if was != now {
-            write_order(&doc.get_movable_list(bar_order(id.0)), &now.unwrap_or_default())?;
-        }
+        put_bars(&bar_order(id.0), bars_of(id).unwrap_or_default())?;
     }
     Ok(())
 }
@@ -2126,7 +2333,7 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
         muted: flag(fields, "muted"),
         data,
         lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
-        takes: fields.get(TAKES).and_then(read_record).unwrap_or_default(),
+        takes: takes_of(fields),
         timebase: field(fields, "timebase").unwrap_or_default(),
         beats: field(fields, "beats").unwrap_or_default(),
         ruler: field(fields, "ruler").unwrap_or_default(),
@@ -2141,6 +2348,112 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
         color: number(fields, "color").map(|color| color as u32),
         notes: text(fields, "notes").unwrap_or_default(),
     })
+}
+
+/// An item's takes: those of an older document, with what's been written
+/// since ([`OWN_TAKE`]) laid over them.
+fn takes_of(fields: &loro::LoroMapValue) -> Vec<item::Take> {
+    let mut takes: Vec<item::Take> = fields.get(TAKES).and_then(read_record).unwrap_or_default();
+    let own: Vec<(&str, &LoroValue)> = fields
+        .iter()
+        .filter_map(|(key, value)| Some((key.strip_prefix(OWN_TAKE)?, value)))
+        .collect();
+    let mut ids: BTreeMap<u64, &str> = takes.iter().map(|take| (take.lane.0, OLDER)).collect();
+    for (lane, there) in own.iter().filter_map(|(key, there)| Some((key.parse().ok()?, *there))) {
+        takes.retain(|take| take.lane.0 != lane);
+        ids.remove(&lane);
+        if let LoroValue::String(id) = there {
+            ids.insert(lane, id.as_str());
+            takes.push(item::Take::new(comping::LaneId(lane), 0.0, KindData::new()));
+        }
+    }
+    for (key, value) in own {
+        let mut parts = key.splitn(3, '/');
+        let (Some(lane), Some(id), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let Ok(lane) = lane.parse::<u64>() else { continue };
+        // What's left of a take that isn't there any more is passed over.
+        let take = takes.iter_mut().find(|take| take.lane.0 == lane);
+        let Some(take) = take.filter(|_| ids.get(&lane) == Some(&id)) else {
+            continue;
+        };
+        match name {
+            ".offset" => take.offset = as_number(value).unwrap_or(0.0),
+            ".rating" => take.rating = read_record(value).unwrap_or_default(),
+            ".markers" => take.markers = read_record(value).unwrap_or_default(),
+            name => match kind_value(value) {
+                Some(value) => {
+                    take.data.insert(name.into(), value);
+                }
+                None => {
+                    take.data.remove(name);
+                }
+            },
+        }
+    }
+    takes
+}
+
+/// `take` as the facts [`takes_of`] reads, by name.
+fn take_fields(take: &item::Take) -> BTreeMap<String, LoroValue> {
+    let mut fields: BTreeMap<String, LoroValue> = take.data.iter().map(|(name, value)| (name.clone(), loro_value(value))).collect();
+    fields.insert(".offset".into(), LoroValue::Double(take.offset));
+    if let Some(rating) = &take.rating {
+        fields.insert(".rating".into(), json(rating));
+    }
+    if !take.markers.is_empty() {
+        fields.insert(".markers".into(), json(&take.markers));
+    }
+    fields
+}
+
+/// Write what of `item`'s takes differs from `was` into its `record`; `peer`
+/// is the copy writing.
+fn write_takes(record: &LoroMap, was: &[item::Take], item: &Item, peer: u64) -> LoroResult<()> {
+    if was == item.takes {
+        return Ok(());
+    }
+    let LoroValue::Map(held) = record.get_deep_value() else {
+        unreachable!("a map's value is a map")
+    };
+    for take in &item.takes {
+        let lane = format!("{OWN_TAKE}{}", take.lane.0);
+        let before = was.iter().find(|was| was.lane == take.lane);
+        let id = match (before, held.get(&lane)) {
+            (Some(_), Some(LoroValue::String(id))) => id.to_string(),
+            (Some(_), _) => OLDER.to_owned(),
+            (None, _) => {
+                let id = if take.data == item.data && take.offset == item.offset {
+                    OWN_CONTENT.to_owned()
+                } else {
+                    // The first this copy hasn't used on this lane.
+                    (1..)
+                        .map(|n| format!("{peer:x}.{n}"))
+                        .find(|id| !held.keys().any(|key| key.starts_with(&format!("{lane}/{id}/"))))
+                        .expect("a lane has fewer takes")
+                };
+                record.insert(&lane, id.as_str())?;
+                id
+            }
+        };
+        let (old, new) = (before.map(take_fields).unwrap_or_default(), take_fields(take));
+        for (name, value) in new.iter().filter(|(name, value)| old.get(*name) != Some(*value)) {
+            record.insert(&format!("{lane}/{id}/{name}"), value.clone())?;
+        }
+        for name in old.keys().filter(|name| !new.contains_key(*name)) {
+            record.insert(&format!("{lane}/{id}/{name}"), LoroValue::Null)?;
+        }
+    }
+    for gone in was.iter().filter(|was| item.takes.iter().all(|take| take.lane != was.lane)) {
+        let lane = format!("{OWN_TAKE}{}", gone.lane.0);
+        record.insert(&lane, LoroValue::Null)?;
+        let own = format!("{lane}/");
+        for key in held.keys().filter(|key| key.starts_with(&own)) {
+            record.delete(key)?;
+        }
+    }
+    Ok(())
 }
 
 /// A field holding a value of its own (a shape, a ruler, a list), or
@@ -2298,8 +2611,6 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
         ("fade_out", LoroValue::Double(item.fade_out.seconds)),
         ("muted", LoroValue::Bool(item.muted)),
         ("lane", item.lane.map_or(LoroValue::Null, |lane| LoroValue::I64(lane.0 as i64))),
-        // A take's content and marks change together: one value.
-        (TAKES, to_loro(&serde_json::to_value(&item.takes).expect("takes serialize"))),
         ("fade_in_shape", json(&item.fade_in.shape)),
         ("fade_in_curve", LoroValue::Double(item.fade_in.curve)),
         ("fade_out_shape", json(&item.fade_out.shape)),
@@ -2426,6 +2737,20 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
                 })
                 .collect()
         };
+        let from_before = envelopes_from_before(doc);
+        // A new envelope with a gone one's number has none of its points.
+        let edits = doc.get_map(POINT_EDITS);
+        if !edits.is_empty() {
+            let is_new = |id: u64| {
+                let id = automation::EnvelopeId(id);
+                before.automation.get(id).is_none() && after.automation.get(id).is_some()
+            };
+            let of_new = |key: &str| key.split_once('/').and_then(|(id, _)| id.parse().ok()).is_some_and(is_new);
+            let old: Vec<String> = edits.keys().filter(|key| of_new(key.as_str())).map(|key| key.to_string()).collect();
+            for key in old {
+                edits.delete(&key)?;
+            }
+        }
         write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
         let points = |project: &ProjectState| -> BTreeMap<String, Fields> {
             project
@@ -2439,7 +2764,27 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
                 })
                 .collect()
         };
-        write_records(&doc.get_map(ENVELOPE_POINTS), &points(before), &points(after))?;
+        let (mut had, mut has) = (points(before), points(after));
+        if !from_before.is_empty() {
+            let of_old = |key: &str| key.split_once('/').is_some_and(|(envelope, _)| from_before.contains(envelope));
+            let (mut old_had, mut old_has) = (BTreeMap::new(), BTreeMap::new());
+            for (all, old) in [(&mut had, &mut old_had), (&mut has, &mut old_has)] {
+                old.extend(
+                    all.iter()
+                        .filter(|(key, _)| of_old(key))
+                        .map(|(key, point)| (key.clone(), point.clone())),
+                );
+                all.retain(|key, _| !of_old(key));
+            }
+            // One that's gone takes its points with it, in its own record.
+            let still = |key: &str| {
+                let envelope = key.split_once('/').and_then(|(envelope, _)| envelope.parse().ok());
+                envelope.is_some_and(|envelope| after.automation.get(automation::EnvelopeId(envelope)).is_some())
+            };
+            old_had.retain(|key, _| still(key));
+            write_point_edits(doc, &old_had, &old_has)?;
+        }
+        write_records(&doc.get_map(ENVELOPE_POINTS), &had, &has)?;
         let modes = |project: &ProjectState| -> BTreeMap<String, Fields> {
             project
                 .automation
@@ -2535,6 +2880,7 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
             (Some(_), Some(data)) => data,
             _ => record.insert_container(DATA, LoroMap::new())?,
         };
+        write_takes(&record, was.map_or(&[], |was| &was.takes), item, doc.peer_id())?;
         let old = was.map(|was| &was.data);
         for (name, value) in &item.data {
             if old.is_some_and(|old| old.get(name) == Some(value)) || name == chart::MERGED {
@@ -2595,6 +2941,10 @@ fn write_order(list: &LoroMovableList, ids: &[String]) -> LoroResult<()> {
                 current.insert(to, id.clone());
             }
         }
+    }
+    // Two people who each put in the same one left it twice.
+    if current.len() > ids.len() {
+        list.delete(ids.len(), current.len() - ids.len())?;
     }
     Ok(())
 }
@@ -2674,8 +3024,31 @@ pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, 
     if before == after {
         return Ok(());
     }
-    write_records(&doc.get_map(SIGNAL_CHAINS), &chain_records(before), &chain_records(after))?;
-    write_records(&doc.get_map(SIGNAL_BLOCKS), &block_records(before), &block_records(after))?;
+    let (chains, chains_after) = (chain_records(before), chain_records(after));
+    write_records(&doc.get_map(SIGNAL_CHAINS), &chains, &chains_after)?;
+    let blocks = doc.get_map(SIGNAL_BLOCKS);
+    let mut had = block_records(before);
+    if chains != chains_after {
+        // A block read out of a layer or a module that's gone still names it
+        // in the document: written as it's read, or one made by that name now
+        // would have it in every copy but this one.
+        let module = |block: Option<&LoroValue>| match block {
+            Some(LoroValue::Map(block)) => block.get("module").filter(|module| **module != LoroValue::Null).cloned(),
+            _ => None,
+        };
+        for (key, fields) in &mut had {
+            let Some(LoroValue::Map(held)) = blocks.get(key).map(|held| held.get_deep_value()) else {
+                continue;
+            };
+            if let Some(layer) = held.get("layer") {
+                fields.insert("layer".into(), layer.clone());
+            }
+            if let Some(block) = held.get("block").filter(|held| module(Some(held)) != module(fields.get("block"))) {
+                fields.insert("block".into(), block.clone());
+            }
+        }
+    }
+    write_records(&blocks, &had, &block_records(after))?;
     write_order(&doc.get_movable_list(SIGNAL_BLOCK_ORDER), &block_order(after))
 }
 
@@ -2761,8 +3134,11 @@ fn read_chain_records(doc: &LoroDoc) -> Vec<effect_chains::OwnedChain> {
                 owned.len() - 1
             }
         };
-        // A block whose layer a merge took away is left out.
-        if let Some(layer) = owned[at].chain.lanes.iter_mut().find(|layer| layer.name == record.layer) {
+        // One whose layer a merge took away (removed or renamed by one
+        // person as another put the effect in it) is in the first.
+        let lanes = &mut owned[at].chain.lanes;
+        let named = lanes.iter().position(|layer| layer.name == record.layer).unwrap_or(0);
+        if let Some(layer) = lanes.get_mut(named) {
             layer.blocks.push(record.block);
         }
     }
@@ -2961,6 +3337,103 @@ mod old_targets {
             .expect("it loads");
         assert_eq!(envelope.target, automation::Target::Volume(TrackId(1)).address());
         assert!(envelope.visible);
+    }
+
+    /// Its points were in the envelope's own record: the first edit gives
+    /// every one of them a record, not only the one edited.
+    #[test]
+    fn an_edit_to_an_envelope_from_before_keeps_its_other_points() {
+        use automation::{AutomationAction as A, EnvelopeId, PointId};
+        let mut project = LoroProject::new(1);
+        project
+            .execute_all(&[track::TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Vocal"),
+            }
+            .into()])
+            .unwrap();
+        let points: Vec<_> = (0..4).map(|n| serde_json::json!({"at": f64::from(n), "value": 0.5})).collect();
+        let target = automation::Target::Volume(TrackId(1)).address();
+        for id in [1, 2] {
+            let target = if id == 1 {
+                target.clone()
+            } else {
+                automation::Target::Pan(TrackId(1)).address()
+            };
+            let old = serde_json::json!({"id": id, "target": target, "points": points, "visible": true});
+            let record = project
+                .doc
+                .get_map(ENVELOPES)
+                .insert_container(&id.to_string(), LoroMap::new())
+                .unwrap();
+            for (name, value) in old.as_object().unwrap() {
+                record.insert(name, to_loro(value)).unwrap();
+            }
+        }
+        project.doc.commit();
+        let mut project = {
+            let mut opened = LoroProject::new(2);
+            opened.import_all(&[project.snapshot()]).unwrap();
+            opened
+        };
+        let read = |project: &LoroProject, id: u64| -> Vec<(f64, f64)> {
+            // As another copy opens it.
+            let mut other = LoroProject::new(9);
+            other.import_all(&[project.snapshot()]).unwrap();
+            assert_eq!(other.state(), project.state());
+            let state = other.state();
+            let envelope = state.automation.get(EnvelopeId(id)).expect("the envelope");
+            envelope.points.iter().map(|point| (point.at, point.value)).collect()
+        };
+        assert_eq!(read(&project, 1).len(), 4);
+        project
+            .execute_all(&[A::MovePoint {
+                id: EnvelopeId(1),
+                point: PointId(2),
+                to: curve::Point::new(1.0, 0.9),
+            }
+            .into()])
+            .unwrap();
+        assert_eq!(read(&project, 1), [(0.0, 0.5), (1.0, 0.9), (2.0, 0.5), (3.0, 0.5)]);
+        assert_eq!(read(&project, 2).len(), 4, "the other envelope's too");
+        project
+            .execute_all(&[A::DeletePoint {
+                id: EnvelopeId(2),
+                point: PointId(1),
+            }
+            .into()])
+            .unwrap();
+        assert_eq!(read(&project, 2), [(1.0, 0.5), (2.0, 0.5), (3.0, 0.5)]);
+        assert_eq!(read(&project, 1).len(), 4);
+        project.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        assert_eq!(read(&project, 2).len(), 4, "undone, all four again");
+
+        // Two people's first edits at once: each is there, once.
+        let mut other = LoroProject::new(3);
+        other.import_all(&[project.snapshot()]).unwrap();
+        let add = |person: u32, at: f64| -> ProjectAction {
+            A::PlacePoint {
+                id: EnvelopeId(2),
+                point_id: PointId::of_person(person, 1),
+                point: curve::Point::new(at, 0.7),
+            }
+            .into()
+        };
+        project.execute_all(&[add(1, 0.5)]).unwrap();
+        other.execute_all(&[add(2, 1.5)]).unwrap();
+        let (one, two) = (project.snapshot(), other.snapshot());
+        project.receive(&[two]).unwrap();
+        other.receive(&[one]).unwrap();
+        assert_eq!(project.state(), other.state());
+        assert_eq!(
+            read(&project, 2).iter().map(|point| point.0).collect::<Vec<_>>(),
+            [0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
+        );
+        // One's taken back, the other's stays with the rest.
+        project.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        assert_eq!(
+            read(&project, 2).iter().map(|point| point.0).collect::<Vec<_>>(),
+            [0.0, 1.0, 1.5, 2.0, 3.0]
+        );
     }
 
     /// Two people on one envelope (automation 14), two copies of the

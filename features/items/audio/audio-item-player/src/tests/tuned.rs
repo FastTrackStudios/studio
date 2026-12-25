@@ -5,7 +5,7 @@
 use std::{
     f64::consts::TAU,
     sync::{
-        Arc, LazyLock,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -280,4 +280,147 @@ fn an_item_plays_tuned_once_its_take_has_been_heard_and_is_asked_about_once() {
     .write_into(&item.data);
     assert_eq!(heard(&item)[..], SUNG.channel(0)[24_000..28_800]);
     assert_eq!(asked.load(Ordering::Relaxed), 2);
+}
+
+/// A song that plays as it opens: an item stretched by a guide that isn't
+/// loaded yet is silent, as one whose own sound isn't, and then starts as it
+/// always does. One whose guide can't be had, or that's playing already,
+/// plays by its own sound.
+#[test]
+fn an_item_waits_for_its_guide_and_starts_as_it_always_does() {
+    use media::Loading;
+    let guided = {
+        let mut slow = Item::new(ItemId(1), TrackId(1), audio_item::KIND, 0.0, 1.5);
+        (slow.rate, slow.preserve_pitch) = (0.8, true);
+        let mut audio = AudioItem::new("lead.wav");
+        audio.guide = Some(Guide {
+            source: "room.wav".into(),
+            later: 0.0,
+        });
+        slow.data = audio.to_data();
+        slow
+    };
+    let alone = Item {
+        data: AudioItem::new("lead.wav").to_data(),
+        ..guided.clone()
+    };
+    // Another take of the same, its turns at other times.
+    let room: Arc<Decoded> = Arc::new(Decoded::new(
+        HZ,
+        HZ,
+        vec![SUNG.channel(0).iter().rev().map(|sample| sample * sample).collect()],
+    ));
+    let player = |guide: Arc<Mutex<Loading>>| {
+        let (store, room) = (FakeMediaStore::new(), room.clone());
+        store
+            .on_stream(|_, _, _| None)
+            .on_load_later(move |source| {
+                if source.0 == "room.wav" {
+                    guide.lock().unwrap().clone()
+                } else {
+                    Loading::Ready
+                }
+            })
+            .on_audio(move |source| Some(if source.0 == "room.wav" { room.clone() } else { SUNG.clone() }));
+        AudioItems {
+            media: Arc::new(store),
+            rate: RATE,
+            keep_pitch: Default::default(),
+            tuner: Arc::new(FakeTuner::new()),
+        }
+        .player()
+    };
+    let (tempo, timebases) = (tempo_map::TempoMap::default(), timebase::Timebases::default());
+    let song = item::Song::new(&tempo, &timebases);
+    let heard = |guide: Loading, items: &[&Item]| {
+        let (mut processor, follower) = player(Arc::new(Mutex::new(guide)));
+        for item in items {
+            follower.follow(&[item], &song);
+        }
+        play(&mut *processor, 0, 48_000, || {})
+    };
+    let (ready, unguided) = (heard(Loading::Ready, &[&guided]), heard(Loading::Ready, &[&alone]));
+    assert_ne!(ready, unguided, "the guide is heard");
+    let failed = Loading::Failed {
+        why: media::MediaError::NotFound { id: "room.wav".into() },
+    };
+    assert_eq!(heard(failed, &[&guided]), unguided);
+    assert_eq!(heard(Loading::Pending, &[&alone, &guided]), unguided, "it goes on");
+    // Stretched otherwise by an edit too: it never stops for its guide.
+    let edited = Item {
+        rate: 0.9,
+        ..guided.clone()
+    };
+    let sounds = heard(Loading::Pending, &[&alone, &edited]).iter().any(|sample| *sample != 0.0);
+    assert!(sounds, "it goes on");
+
+    let guide = Arc::new(Mutex::new(Loading::Pending));
+    let (mut processor, follower) = player(guide.clone());
+    follower.follow(&[&guided], &song);
+    assert!(play(&mut *processor, 0, 48_000, || {}).iter().all(|sample| *sample == 0.0));
+    *guide.lock().unwrap() = Loading::Ready;
+    follower.follow(&[&guided], &song);
+    assert_eq!(play(&mut *processor, 0, 48_000, || {}), ready);
+}
+
+/// The note sung `seconds` later than it was.
+fn moved(seconds: f64) -> Arc<Plan> {
+    let mut tuning = TUNING.clone();
+    for note in &mut tuning.notes {
+        (note.edit.start, note.edit.end) = (seconds, seconds);
+    }
+    Arc::new(Plan::new(&Heard::listen(SUNG.channel(0), f64::from(HZ)), &tuning))
+}
+
+/// What's read to play a frame of a note moved in time is somewhere else in
+/// the file: a locate into the middle of it, streamed, has that read first,
+/// whichever way it plays and however many times round.
+#[test]
+fn a_streamed_item_backwards_or_looped_plays_on_in_a_moved_note() {
+    let backwards = Item { reversed: true, ..item() };
+    let looped = Item {
+        loop_source: true,
+        length: 4.0,
+        ..item()
+    };
+    for (item, plan, from) in [
+        (&backwards, moved(-0.05), 24_000),
+        (&backwards, moved(0.05), 24_000),
+        (&looped, moved(0.05), 112_000),
+        (&looped, moved(-0.05), 112_000),
+    ] {
+        let playing = |source: Source| {
+            let mut clip = tuned(item, source);
+            clip.tuned.as_mut().expect("tuned").take = plan.clone();
+            clip
+        };
+        let info = MediaInfo {
+            source_rate: HZ,
+            rate: HZ,
+            channels: 1,
+            frames: 72_000,
+        };
+        let shape = Shape {
+            head: 4_800,
+            ring: 24_000,
+            behind: 4_800,
+        };
+        let way = media::Way {
+            reversed: item.reversed,
+            looped: item.loop_source,
+        };
+        let first = if item.reversed { 71_999 } else { 0 };
+        let window = Arc::new(Window::open_way(info, &mut File(SUNG.clone()), first, shape, way));
+        let (controller, mut processor) = AudioItemPlayer::pair();
+        controller.play([playing(Source::Streamed(window.clone()))]);
+        let mut scratch = Vec::new();
+        let mut fill = || while window.fill(&mut File(SUNG.clone()), &mut scratch, 4_800) > 0 {};
+        // Landed: the reader comes to it.
+        play(&mut processor, from, from + i64::from(BLOCK), &mut fill);
+        let landing = window.underruns();
+        let heard = play(&mut processor, from, from + 16_000, &mut fill);
+        assert_eq!(window.underruns(), landing, "{way:?}");
+        assert!(heard == heard_of(playing(SUNG.clone().into()), from, from + 16_000), "{way:?}");
+        assert!(heard.iter().any(|sample| sample.abs() > 0.05), "it's the note");
+    }
 }

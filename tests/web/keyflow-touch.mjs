@@ -26,11 +26,13 @@ const run = async ([name, width, height]) => {
   const on = async (s) => { const r = await rect(s); if (!r) { check(`there is ${s}`, false); return; } await tap(r.cx, r.cy); };
   const row = async (id) => { await ev(`document.querySelector('[data-menu-row="${id}"]')?.scrollIntoView({ block: "center" })`); await on(`[data-menu-row="${id}"]`); };
   const key = (k) => on(`[data-touch-key="${k}"]`);
+  // The key that turns, pressed until it says `way`.
+  const turn = async (way) => { for (let i = 0; i < 3; i++) { await key("way"); await wait(150); if (await ev(`document.querySelector('[data-touch-key="way"]')?.dataset.now === "${way}"`)) return; } check(`the way of writing turns to ${way}`, false); };
   const lit = (k) => ev(`document.querySelector('[data-touch-key="${k}"]')?.dataset.lit === "true"`);
   const count = (kind) => ev(`document.querySelectorAll('[data-anchor][data-kind="${kind}"]').length`);
   const names = (kind) => ev(`[...document.querySelectorAll('[data-anchor][data-kind="${kind}"]')].map((e) => e.getAttribute("aria-label")).join("|")`);
   const drawn = () => until(`document.querySelector('[data-engraved-drawing="false"]')`);
-  const status = () => ev(`(() => { const t = document.body.innerText.match(/Bars? \\d+(( to |, |–)[^\\n]*)?/g); return t ? t.at(-1) : ""; })()`);
+  const status = () => ev(`(() => { const t = document.body.innerText.match(/Bars? \\d+(( to |, |–)[^\\n]*)?|\\d+\\.\\d\\.\\d\\d(–[\\d.]+)?/g); return t ? t.at(-1) : ""; })()`);
   const scroll = () => ev(`(() => { let e = document.querySelector("[data-engraved-press]"); while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; return e ? [e.scrollLeft, e.scrollTop] : null; })()`);
   // Held, dragged, looked at while held, lifted.
   const hold = async (x, y, dx, dy, look) => {
@@ -95,9 +97,9 @@ const run = async ([name, width, height]) => {
       await touch("touchStart", [[h.cx, h.y + h.h - 3]]); await wait(40);
       for (let i = 1; i <= 8; i++) { await touch("touchMove", [[h.cx + ((to.x + to.w * 0.8 - h.cx) * i) / 8, h.y + h.h]]); await wait(16); }
       await touch("touchEnd", []); await wait(300); await shot("2-handles");
-      check("a handle draws the selection to bar 3", /3/.test(await status()), await status());
+      check("a handle draws the selection to bar 3", /\b3\b/.test(await status()), await status());
       const far = await bar(4); await key("extend"); check("extend is lit", await lit("extend")); await tap(far.x + far.w * 0.6, far.cy);
-      check("a tap extends to bar 4", /4/.test(await status()), await status()); await key("extend");
+      check("a tap extends to bar 4", /\b4\b/.test(await status()), await status()); await key("extend");
       const before = await scroll(); await touch("touchStart", [[width / 2, height * 0.5]]);
       for (let i = 1; i <= 10; i++) { await touch("touchMove", [[width / 2, height * 0.5 - i * 12]]); await wait(16); }
       await touch("touchEnd", []); await wait(500); const said = await status();
@@ -109,7 +111,7 @@ const run = async ([name, width, height]) => {
       const was = await names("chord");
       const tall = async () => (await rect("[data-touch-bar]")).h, stands = await tall();
       for (const k of ["rest", "root-2", "sign-♯", "rest", "quality-m7", "rest", "quality-9", "rest"]) { await key(k); await drawn(); }
-      check("a chord written, the caret goes on by itself", /Next: bar 3/.test(await told()), await told());
+      check("a chord written, the caret goes on by itself", /Next: 3\.1\.00/.test(await told()), await told());
       await key("bass"); check("the keys say the bass is next", /Choose the bass/.test(await told()), await told()); await key("degree-3"); await drawn(); await wait(200); await shot("3-chords");
       check("the other keys take the first ones' place", (await tall()) === stands, `${stands} ${await tall()}`);
       const wide = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);
@@ -127,7 +129,7 @@ const run = async ([name, width, height]) => {
     });
     await step("notes", async () => {
       const b0 = await bar(3); await tap(b0.x + b0.w * 0.3, b0.cy);
-      await key("pane-Notes"); await until(`document.querySelector('[data-touch-bar="Notes"]')`); await wait(700); await drawn(); await shot("5-notes");
+      await turn("Notes"); await until(`document.querySelector('[data-touch-bar="Notes"]')`); await wait(700); await drawn(); await shot("5-notes");
       const small = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);
       check("notes: every key is 44 px", !small.length, JSON.stringify(small));
       const foot = await rect("[data-touch-bar]"); let b = await bar(3); check("the bar edited is clear of the keys", b && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify([b, foot]));
@@ -156,7 +158,7 @@ const run = async ([name, width, height]) => {
       const places = () => ev(`JSON.stringify([...document.querySelectorAll('[data-anchor][data-kind="note"]')].map((e) => [e.dataset.anchor, e.dataset.bar, e.dataset.beat]))`);
       const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'), was = await places(), b = await bar(3); await tap(note.cx, note.cy);
       const seen = await hold(note.cx, note.cy, b.x + b.w * 0.8 - note.cx, 0, async () => { await shot("12-note-carried"); return ev(`document.querySelector('[data-touch="loupe"]')?.dataset.note ?? ""`); });
-      check("a note carried says where it goes", /Bar \d+, beat \d/.test(seen), seen); check("and goes there", (await places()) !== was, was.slice(0, 200));
+      check("a note carried says where it goes", /\d+\.\d\.\d\d/.test(seen), seen); check("and goes there", (await places()) !== was, was.slice(0, 200));
       await on('[data-touch-key="open-(×)"]'); await wait(200); await shot("13-ornaments");
       const thin = await ev(`[...document.querySelectorAll("[data-touch-key]")].filter((e) => { const r = e.getBoundingClientRect(), face = e.firstElementChild; return r.width < 43.9 || r.height < 44 || face.scrollWidth > face.clientWidth; }).map((e) => e.dataset.touchKey)`);
       check("ornaments: every key is 44 px and holds its word", !thin.length, JSON.stringify(thin));
@@ -208,9 +210,25 @@ const run = async ([name, width, height]) => {
       check("a mark goes on in one press, and is lit", (await count("dynamic")) > had && (await lit("mark.dynamic.mf")), `${had} ${await count("dynamic")}`); await key("undo"); await drawn(); await wait(200); check("and is undone", (await count("dynamic")) === had);
       const m = await rect(box); await touch("touchStart", [[m.x + m.w * 0.8, m.cy]]); for (let i = 1; i <= 10; i++) { await touch("touchMove", [[m.x + m.w * (0.8 - i * 0.06), m.cy]]); await wait(16); } await touch("touchEnd", []); await wait(900);
       const along = await ev(`document.querySelector("${box}").scrollLeft`); check("a swipe brings the next marks, a page of them", along > m.w * 0.5, String(along)); check("and puts none", (await count("dynamic")) === had); await shot("24-marks-more");
-      await key("pane-Words"); await until('document.querySelector("[data-touch-typing] input")'); check("Words is one press, the keyboard's field open", await ev(`document.activeElement === document.querySelector("[data-touch-typing] input")`)); await shot("25-words"); await key("typing-leave"); await wait(300);
+      await key("pane-Words"); await until('document.querySelector("[data-touch-typing] input")'); check("Words is one press, the keyboard's field open", await ev(`document.activeElement === document.querySelector("[data-touch-typing] input")`)); await shot("25-words"); if (!(await rect('[data-touch-key="typing-leave"]'))) await key("typing-more"); await key("typing-leave"); await wait(300);
       await key("pane-Select"); await wait(400); const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'); await tap(note.cx, note.cy); await wait(200);
     });
+    if (name === "phone") await step("text", async () => {
+      const glass = (tall) => ev(`Object.defineProperty(visualViewport, "height", { configurable: true, get: () => ${tall} }); visualViewport.dispatchEvent(new Event("resize"))`), focused = () => ev(`!!document.activeElement?.closest("[data-text-lines]")`), line = "[data-text-lines] .cm-line";
+      // Turned to Text, its key is over the chart: the palette's is gone.
+      for (let i = 0; i < 3 && !(await rect("[data-text-lines]")); i++) { await key("way"); await wait(400); } await glass(538); await wait(700);
+      const box = await rect("[data-text-lines]"), tall = await ev(`Math.min(...[...document.querySelectorAll("${line}")].map((e) => e.getBoundingClientRect().height))`); check("text mode is four whole lines over the keyboard, and has it", box && Math.abs(box.h - 4 * tall) < 0.6 && Math.abs(box.y + box.h - 538) < 2 && await focused(), JSON.stringify([box, tall]));
+      check("no palette, progress or transport", !(await rect("[data-touch-bar]")) && !(await rect('[data-phone="progress"]')) && !(await rect('[data-phone="transport-row"]')));
+      // The caret in each section: its first bar is in sight; and it stays so within a word that doesn't read.
+      const put = async (n) => { await ev(`document.querySelectorAll("${line}")[${n}].scrollIntoView({ block: "center" })`); await wait(100); const at = await ev(`(() => { const r = document.querySelectorAll("${line}")[${n}].getBoundingClientRect(); return [r.x + 30, r.y + r.height / 2]; })()`); await tap(...at); await wait(900); };
+      const chart = () => ev(`(() => { const v = document.querySelector("[data-engraved-scroll]").getBoundingClientRect(); return [...document.querySelectorAll('[data-anchor][data-kind="section"]')].filter((e) => { const r = e.getBoundingClientRect(); return r.top >= v.top - 1 && r.bottom <= v.bottom; }).map((e) => e.dataset.section); })()`);
+      const heads = await ev(`[...document.querySelectorAll("${line}")].map((e, i) => /^(IN|VS|CH|BR|INST) /.test(e.innerText.trim()) ? i : -1).filter((i) => i >= 0)`), missed = [];
+      for (const [n, at] of heads.entries()) { await put(at); const seen = await chart(); if (!seen.length) missed.push([n, at, seen]); } check("the chart goes to the section the caret is in", heads.length > 1 && !missed.length, JSON.stringify([heads, missed]));
+      const last = await scroll(); await put(heads[0]); check("another section's is another place", (await scroll())[1] !== last[1], String(last)); await put(heads.at(-1));
+      const were = await scroll(); await page("Input.insertText", { text: "zz{" }); await wait(1200); check("a word that doesn't read yet leaves the chart where it is", Math.abs((await scroll())[1] - were[1]) < 30, `${were} ${await scroll()}`); await shot("26-text");
+      for (let i = 0; i < 3; i++) for (const type of ["keyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }); await wait(900); check("the text keeps the keyboard", await focused());
+      await glass(height); await wait(500); await on('[data-phone="edit"]'); await wait(500); check("the pencil goes back to the chart", !(await rect("[data-text-lines]")) && !!(await rect('[data-phone="transport-row"]')) && !!(await rect('[data-phone="progress"]')));
+      await on('[data-phone="edit"]'); await wait(500); await key("pane-Select"); await wait(400); const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'); await tap(note.cx, note.cy); await wait(200); });
     await step("typing", async () => {
       await key("more"); await wait(200); await row("chord.type"); await wait(400);
       const field = "[data-touch-typing] input"; check("a chord typed has a field with the keyboard's focus", await ev(`document.activeElement === document.querySelector("${field}") && document.activeElement !== null`));
@@ -224,7 +242,7 @@ const run = async ([name, width, height]) => {
       const slim = await ev(`[...document.querySelectorAll("[data-touch-typing] [data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`); check("the keys beside the field are 44 px", !slim.length, JSON.stringify(slim));
       await key("typing-back"); await wait(300); check("back, the word before is there", (await at()) === "Hold", String(await at())); check("and the field keeps the keyboard", await kept());
       await key("typing-on"); await wait(300); check("on, the next is empty again", (await at()) === "", String(await at()));
-      await page("Input.insertText", { text: "me" }); await wait(100); await key("typing-hyphen"); await wait(300); check("a hyphen goes on to the next note", (await at()) === "" && await kept(), String(await at()));
+      await page("Input.insertText", { text: "me" }); await wait(100); await key("typing-hyphen"); await wait(300); if (name === "phone") { const one = await rect("[data-touch-typing]"); check("words are one row over the keyboard", one.h < 46, JSON.stringify(one)); await key("typing-more"); check("its other keys are a press away, the field still typed in", !!(await rect('[data-touch-key="typing-hold"]')) && !!(await rect('[data-touch-key="typing-verse-below"]')) && await kept()); await key("typing-more"); } check("a hyphen goes on to the next note", (await at()) === "" && await kept(), String(await at()));
       await key("typing-back"); await wait(300); check("and is written", (await at()) === "me-", String(await at())); await shot("16b-words-keys");
       await key("typing-write"); await drawn(); await wait(300); await shot("16-words");
       const c = await rect('[data-anchor][data-kind="chord"][data-bar="4"]'); await tap(c.cx, c.cy); await wait(200); await key("more"); await wait(200); await row("chord.frets"); await wait(400);

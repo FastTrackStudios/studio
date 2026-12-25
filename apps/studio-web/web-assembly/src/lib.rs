@@ -80,6 +80,7 @@ pub fn unwritten_here() -> kept_drive_access::browser::Browser {
     kept_drive_access::browser::Browser {
         name: "studio-unwritten",
         signed_in: || None,
+        work: true,
     }
 }
 
@@ -108,6 +109,7 @@ pub fn kept_drive(base: &str) -> OnDevice {
     let device = Browser {
         name: "kept-drive",
         signed_in: sign_in::signed_in,
+        work: false,
     };
     Kept::new(web_drive(base, None), device)
 }

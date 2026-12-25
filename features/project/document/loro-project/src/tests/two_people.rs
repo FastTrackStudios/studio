@@ -1,0 +1,850 @@
+//! Two people making something at the same moment: both take the next free
+//! number, and both keep what they made (`rescue`). Each test edits copies
+//! that haven't heard of each other, lets them meet, and reads every copy.
+
+use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+use effect_chains::{EffectsAction, Owner};
+use item::{Item, ItemAction, ItemId};
+use marker::{MarkId, Marker, MarkerAction, Region};
+use mixer::MixerAction;
+use project::{HistoryAction, ProjectAction, ProjectState};
+use routing::{RoutingAction, Send, SendId};
+use track::{Track, TrackAction, TrackId};
+
+use crate::LoroProject;
+
+fn track(id: u64, name: &str) -> ProjectAction {
+    TrackAction::AddTrack {
+        track: Track::new(TrackId(id), name),
+    }
+    .into()
+}
+
+/// An item on `track`, told apart by where it starts.
+fn item(id: u64, track: u64, at: f64) -> ProjectAction {
+    ItemAction::AddItem {
+        item: Item::new(ItemId(id), TrackId(track), "audio", at, 1.0),
+    }
+    .into()
+}
+
+fn effect(id: u64, owner: Owner, kind: &str) -> ProjectAction {
+    EffectsAction {
+        owner,
+        action: signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: signal::Block::new(id.to_string(), signal::BlockKind::Signal(kind.into())),
+            at: None,
+        },
+    }
+    .into()
+}
+
+/// Copies of the one song `song` makes, each its own peer.
+fn copies<const N: usize>(song: &[ProjectAction]) -> [LoroProject; N] {
+    let mut made = LoroProject::new(100);
+    made.execute_all(song).expect("the song builds");
+    let whole = made.snapshot();
+    std::array::from_fn(|n| {
+        let mut copy = LoroProject::new(n as u64 + 1);
+        copy.import_all(std::slice::from_ref(&whole)).expect("the song opens");
+        copy
+    })
+}
+
+fn run(copy: &mut LoroProject, actions: &[ProjectAction]) {
+    copy.execute_all(actions).expect("the edit is taken");
+}
+
+/// What `to` lacks of `from`, or none.
+fn owed(from: &LoroProject, to: &LoroProject) -> Option<Vec<u8>> {
+    from.updates_since(&to.version()).expect("a version")
+}
+
+/// Everybody sends everybody what they lack until nobody lacks anything;
+/// the project every copy then reads.
+fn meet(copies: &mut [LoroProject]) -> ProjectState {
+    for _ in 0..20 {
+        let mut quiet = true;
+        for from in 0..copies.len() {
+            for to in 0..copies.len() {
+                let Some(update) = owed(&copies[from], &copies[to]) else { continue };
+                quiet = false;
+                copies[to].receive(&[update]).expect("changes");
+            }
+        }
+        if quiet {
+            let state = copies[0].state();
+            for copy in copies.iter() {
+                assert_eq!(copy.state(), state, "every copy reads the same project");
+                let mut whole = LoroProject::new(99);
+                whole.import_all(&[copy.snapshot()]).expect("a snapshot");
+                assert_eq!(whole.state(), state, "and so does one that opens it now");
+            }
+            return state;
+        }
+    }
+    panic!("the copies never agreed");
+}
+
+/// The tracks' names, sorted: which number each has is no promise.
+fn names(state: &ProjectState) -> Vec<&str> {
+    let mut names: Vec<&str> = state.tracks.all().iter().map(|track| track.name.as_str()).collect();
+    names.sort_unstable();
+    names
+}
+
+fn named(state: &ProjectState, name: &str) -> TrackId {
+    let named: Vec<TrackId> = state
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| track.name == name)
+        .map(|track| track.id)
+        .collect();
+    let [id] = named.as_slice() else {
+        panic!("one track called {name}, not {named:?}")
+    };
+    *id
+}
+
+/// Where the items on `track` start.
+fn starts(state: &ProjectState, track: TrackId) -> Vec<f64> {
+    let mut starts: Vec<f64> = state.items.on(track).map(|item| item.position).collect();
+    starts.sort_by(f64::total_cmp);
+    starts
+}
+
+#[test]
+fn two_tracks_added_at_once_are_both_there() {
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    let level = |id: u64, gain: f64| -> ProjectAction {
+        MixerAction::SetVolume {
+            id: mixer::StripId::Track(TrackId(id)),
+            gain,
+        }
+        .into()
+    };
+    run(&mut two[0], &[track(2, "Vocal"), level(2, 0.25)]);
+    run(&mut two[1], &[track(2, "Bass"), level(2, 0.75)]);
+    let state = meet(&mut two);
+    assert_eq!(names(&state), ["Bass", "Kick", "Vocal"]);
+    assert_eq!(state.mixer.strip(named(&state, "Vocal")).gain, 0.25);
+    assert_eq!(state.mixer.strip(named(&state, "Bass")).gain, 0.75);
+}
+
+#[test]
+fn two_items_added_at_once_are_both_there() {
+    let mut two = copies::<2>(&[track(1, "Kick"), item(1, 1, 0.0)]);
+    run(&mut two[0], &[item(2, 1, 10.0)]);
+    run(&mut two[1], &[item(2, 1, 20.0)]);
+    assert_eq!(starts(&meet(&mut two), TrackId(1)), [0.0, 10.0, 20.0]);
+}
+
+/// Splitting an item makes one: two people splitting two items at once
+/// each keep both halves of theirs.
+#[test]
+fn two_items_split_at_once_keep_all_their_halves() {
+    let mut two = copies::<2>(&[track(1, "Kick"), item(1, 1, 0.0), item(2, 1, 10.0)]);
+    let split = |id: u64, at: f64| -> ProjectAction {
+        ItemAction::SplitItem {
+            id: ItemId(id),
+            at,
+            new_id: ItemId(3),
+        }
+        .into()
+    };
+    run(&mut two[0], &[split(1, 0.5)]);
+    run(&mut two[1], &[split(2, 10.5)]);
+    let state = meet(&mut two);
+    assert_eq!(starts(&state, TrackId(1)), [0.0, 0.5, 10.0, 10.5]);
+    assert!(state.items.all().iter().all(|item| (item.length - 0.5).abs() < 1e-9));
+}
+
+/// A track lost to another's goes to its new number with all it has: its
+/// items (their numbers lost too, or not), its folder's children, its
+/// sends, its effects and its automation; and the other's keeps its own.
+#[test]
+fn a_track_takes_what_it_has_with_it() {
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    let volume = |id: u64, value: f64| -> ProjectAction {
+        AutomationAction::AddEnvelope {
+            envelope: Envelope {
+                points: vec![curve::Point::new(0.0, value)],
+                ..Envelope::new(EnvelopeId(id), Target::Volume(TrackId(2)))
+            },
+        }
+        .into()
+    };
+    let to_kick = |id: u64| -> ProjectAction {
+        RoutingAction::AddSend {
+            send: Send::to_track(SendId(id), TrackId(2), TrackId(1)),
+        }
+        .into()
+    };
+    run(
+        &mut two[0],
+        &[
+            track(2, "Vocal"),
+            item(1, 2, 1.0),
+            item(2, 2, 2.0),
+            item(3, 2, 3.0),
+            to_kick(1),
+            effect(1, Owner::Track(TrackId(2)), "eq"),
+            effect(2, Owner::Track(TrackId(2)), "comp"),
+            volume(1, 0.25),
+        ],
+    );
+    run(
+        &mut two[1],
+        &[
+            track(2, "Bass"),
+            item(1, 2, 10.0),
+            to_kick(1),
+            effect(1, Owner::Track(TrackId(2)), "reverb"),
+            volume(1, 0.75),
+        ],
+    );
+    let state = meet(&mut two);
+    let (vocal, bass) = (named(&state, "Vocal"), named(&state, "Bass"));
+    assert_eq!(starts(&state, vocal), [1.0, 2.0, 3.0]);
+    assert_eq!(starts(&state, bass), [10.0]);
+    let effects = |track: TrackId| -> Vec<signal::BlockKind> {
+        let chain = state.effects.chain(Owner::Track(track)).expect("its effects");
+        chain
+            .lanes
+            .iter()
+            .flat_map(|layer| &layer.blocks)
+            .map(|block| block.kind.clone())
+            .collect()
+    };
+    let kinds = |kinds: &[&str]| -> Vec<signal::BlockKind> { kinds.iter().map(|kind| signal::BlockKind::Signal((*kind).into())).collect() };
+    assert_eq!(effects(vocal), kinds(&["eq", "comp"]));
+    assert_eq!(effects(bass), kinds(&["reverb"]));
+    for (track, value) in [(vocal, 0.25), (bass, 0.75)] {
+        assert_eq!(state.routing.sends_from(track).count(), 1);
+        let target = Target::Volume(track).address();
+        let envelope = state.automation.on(&target).expect("its volume's envelope");
+        assert_eq!(envelope.points.iter().map(|point| point.value).collect::<Vec<_>>(), [value]);
+    }
+}
+
+/// A folder lost with what's in it is a folder with the same in it.
+#[test]
+fn a_folder_keeps_what_is_in_it() {
+    let inside = |id: u64, name: &str| -> ProjectAction {
+        TrackAction::AddTrack {
+            track: Track {
+                parent: Some(TrackId(2)),
+                ..Track::new(TrackId(id), name)
+            },
+        }
+        .into()
+    };
+    let mut two = copies::<2>(&[track(1, "Click")]);
+    run(&mut two[0], &[track(2, "Drums"), inside(3, "Kick"), inside(4, "Snare")]);
+    run(&mut two[1], &[track(2, "Vocals"), inside(3, "Lead")]);
+    let state = meet(&mut two);
+    assert_eq!(names(&state), ["Click", "Drums", "Kick", "Lead", "Snare", "Vocals"]);
+    for (name, folder) in [("Kick", "Drums"), ("Snare", "Drums"), ("Lead", "Vocals")] {
+        let parent = state.tracks.get(named(&state, name)).and_then(|track| track.parent);
+        assert_eq!(parent, Some(named(&state, folder)), "{name} is in {folder}");
+    }
+}
+
+/// What there is one of on a track (its automation mode) comes out right on
+/// both, whichever of the tracks and of the modes the document kept: the
+/// more somebody does before it, the later theirs counts.
+#[test]
+fn each_track_keeps_the_mode_set_on_it() {
+    for busy in 0..2 {
+        let mut two = copies::<2>(&[track(1, "Kick")]);
+        for (n, (name, mode)) in [("Vocal", automation::Mode::Read), ("Bass", automation::Mode::Touch)]
+            .into_iter()
+            .enumerate()
+        {
+            run(&mut two[n], &[track(2, name)]);
+            if n == busy {
+                run(&mut two[n], &[item(1, 1, 1.0), item(2, 1, 2.0)]);
+            }
+            let owner = automation::ModeOwner::Track(TrackId(2));
+            run(&mut two[n], &[AutomationAction::SetTrackMode { owner, mode }.into()]);
+        }
+        let state = meet(&mut two);
+        let mode = |name: &str| state.automation.modes().mode_of(automation::ModeOwner::Track(named(&state, name)));
+        assert_eq!((mode("Vocal"), mode("Bass")), (automation::Mode::Read, automation::Mode::Touch));
+    }
+}
+
+/// Two effects at once on one track are both on it, and a marker and a
+/// region (which share their numbers) at once are both on the ruler.
+#[test]
+fn effects_and_marks_made_at_once_are_both_there() {
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    let marker: ProjectAction = MarkerAction::AddMarker {
+        marker: Marker::new(MarkId(1), 1.0, "Stop"),
+    }
+    .into();
+    let region: ProjectAction = MarkerAction::AddRegion {
+        region: Region::new(MarkId(1), 2.0, 4.0, "Verse"),
+    }
+    .into();
+    run(&mut two[0], &[effect(1, Owner::Track(TrackId(1)), "eq"), region]);
+    run(&mut two[1], &[effect(1, Owner::Track(TrackId(1)), "comp"), marker]);
+    let state = meet(&mut two);
+    let chain = state.effects.chain(Owner::Track(TrackId(1))).expect("the effects");
+    assert_eq!(chain.lanes.iter().map(|layer| layer.blocks.len()).sum::<usize>(), 2);
+    assert!(state.effects.block(1).is_some(), "one of them is still effect 1");
+    assert_eq!(
+        state.marks.markers().iter().map(|mark| mark.name.as_str()).collect::<Vec<_>>(),
+        ["Stop"]
+    );
+    assert_eq!(
+        state.marks.regions().iter().map(|mark| mark.name.as_str()).collect::<Vec<_>>(),
+        ["Verse"]
+    );
+}
+
+#[test]
+fn three_people_at_once_all_keep_theirs() {
+    let mut three = copies::<3>(&[track(1, "Kick")]);
+    for (copy, (name, at)) in three.iter_mut().zip([("Vocal", 1.0), ("Bass", 2.0), ("Keys", 3.0)]) {
+        run(copy, &[track(2, name), item(1, 2, at)]);
+    }
+    let state = meet(&mut three);
+    assert_eq!(names(&state), ["Bass", "Keys", "Kick", "Vocal"]);
+    for (name, at) in [("Vocal", 1.0), ("Bass", 2.0), ("Keys", 3.0)] {
+        assert_eq!(starts(&state, named(&state, name)), [at], "{name}'s item");
+    }
+}
+
+/// However the changes arrive (late, twice, the last first), each thing is
+/// there once and every copy agrees.
+#[test]
+fn order_and_repeats_make_no_difference() {
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    let edits = |copy: &mut LoroProject, name: &str, at: f64| -> Vec<Vec<u8>> {
+        [vec![track(2, name)], vec![item(1, 2, at)], vec![item(2, 2, at + 1.0)]]
+            .iter()
+            .map(|step| copy.execute_all(step).expect("the edit is taken"))
+            .collect()
+    };
+    let ones = edits(&mut two[0], "Vocal", 1.0);
+    let twos = edits(&mut two[1], "Bass", 10.0);
+    for n in [2, 0, 0, 1, 2] {
+        two[0].receive(&[twos[n].clone()]).expect("changes");
+    }
+    two[1]
+        .receive(&[ones[1].clone(), ones[2].clone(), ones[0].clone(), ones[1].clone()])
+        .expect("changes");
+    let state = meet(&mut two);
+    assert_eq!(names(&state), ["Bass", "Kick", "Vocal"]);
+    assert_eq!(starts(&state, named(&state, "Vocal")), [1.0, 2.0]);
+    assert_eq!(starts(&state, named(&state, "Bass")), [10.0, 11.0]);
+}
+
+/// Somebody who saw a track took it out, and its number was used again:
+/// that's what they meant, and nothing comes back.
+#[test]
+fn what_was_replaced_on_purpose_stays_replaced() {
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    run(&mut two[0], &[track(2, "Vocal")]);
+    assert_eq!(names(&meet(&mut two)), ["Kick", "Vocal"]);
+    run(&mut two[1], &[TrackAction::RemoveTrack { id: TrackId(2) }.into()]);
+    assert_eq!(names(&meet(&mut two)), ["Kick"]);
+    run(&mut two[0], &[track(2, "Keys")]);
+    meet(&mut two);
+    run(&mut two[1], &[TrackAction::RemoveTrack { id: TrackId(2) }.into(), track(2, "Bass")]);
+    assert_eq!(names(&meet(&mut two)), ["Bass", "Kick"]);
+}
+
+/// Somebody who made a track of the same number and took it back empties
+/// the number: ours goes back where it was, with what it has.
+#[test]
+fn a_track_somebody_else_made_and_took_back_doesnt_take_ours() {
+    for theirs in 0..2 {
+        let mut two = copies::<2>(&[track(1, "Kick")]);
+        let ours = 1 - theirs;
+        run(&mut two[ours], &[track(2, "Vocal"), item(1, 2, 1.0)]);
+        run(&mut two[theirs], &[track(2, "Bass")]);
+        run(&mut two[theirs], &[ProjectAction::History(HistoryAction::Undo)]);
+        let state = meet(&mut two);
+        assert_eq!(names(&state), ["Kick", "Vocal"]);
+        assert_eq!(starts(&state, named(&state, "Vocal")), [1.0]);
+    }
+}
+
+/// Putting it back is no step of anybody's: undone, what each made is still
+/// there. (Its number is somebody else's by now, and Loro would empty it.)
+#[test]
+fn undo_after_putting_back_takes_nothing_of_anybodys() {
+    for back in 0..2 {
+        let mut two = copies::<2>(&[track(1, "Kick")]);
+        run(&mut two[0], &[track(2, "Vocal")]);
+        run(&mut two[1], &[track(2, "Bass")]);
+        let both = meet(&mut two);
+        // Whose was put back: the one that isn't number 2 any more.
+        let ours = if back == 0 { "Vocal" } else { "Bass" };
+        if named(&both, ours) == TrackId(2) {
+            continue;
+        }
+        // Refused, or nothing to see: either is right.
+        let _ = two[back].execute_all(&[ProjectAction::History(HistoryAction::Undo)]);
+        assert_eq!(names(&meet(&mut two)), ["Bass", "Kick", "Vocal"]);
+    }
+}
+
+/// A track made and taken back, whose number somebody else's has since:
+/// done again, or a removed one undone, it comes back beside theirs. Theirs
+/// keeps its items, whichever numbers they have, and what's edited of it
+/// after stays too, whatever is taken back next.
+#[test]
+fn a_step_taken_back_comes_beside_what_took_its_number() {
+    let [undo, redo] = [HistoryAction::Undo, HistoryAction::Redo].map(|step| [ProjectAction::History(step)]);
+    let vocal = [track(2, "Vocal"), item(1, 2, 1.0)];
+    let remove: [ProjectAction; 1] = [TrackAction::RemoveTrack { id: TrackId(2) }.into()];
+    let called = |name: &str| -> [ProjectAction; 1] {
+        let name = name.into();
+        [TrackAction::RenameTrack { id: TrackId(2), name }.into()]
+    };
+    for (away, back, again) in [(&undo, &redo, &undo), (&remove, &undo, &redo)] {
+        for theirs in [1, 7] {
+            let mut two = copies::<2>(&[track(1, "Kick")]);
+            run(&mut two[0], &vocal);
+            run(&mut two[0], away);
+            assert_eq!(names(&meet(&mut two)), ["Kick"]);
+            run(&mut two[1], &[track(2, "Bass"), item(theirs, 2, 10.0)]);
+            run(&mut two[1], &called("Synth"));
+            meet(&mut two);
+            run(&mut two[0], back);
+            let state = meet(&mut two);
+            assert_eq!(names(&state), ["Kick", "Synth", "Vocal"], "{away:?} {theirs}");
+            assert_eq!(starts(&state, named(&state, "Synth")), [10.0], "{away:?} {theirs}");
+            assert_eq!(starts(&state, named(&state, "Vocal")), [1.0], "{away:?} {theirs}");
+
+            run(&mut two[1], &called("Pad"));
+            meet(&mut two);
+            let _ = two[0].execute_all(again);
+            let state = meet(&mut two);
+            assert_eq!(starts(&state, named(&state, "Pad")), [10.0], "{away:?} {theirs}");
+        }
+    }
+}
+
+/// What a copy puts back is only in it: it's handed over once, for the
+/// others, and with it they have it all.
+#[test]
+fn what_was_put_back_is_handed_over_once() {
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    run(&mut two[0], &[track(2, "Vocal")]);
+    run(&mut two[1], &[track(2, "Bass")]);
+    let [first, second] = &mut two;
+    let (ones, twos) = (owed(first, second).unwrap(), owed(second, first).unwrap());
+    first.receive(&[twos]).unwrap();
+    second.receive(&[ones]).unwrap();
+    let back: Vec<Option<Vec<u8>>> = two.iter_mut().map(LoroProject::take_put_back).collect();
+    assert_eq!(back.iter().flatten().count(), 1, "one of the two lost theirs");
+    for (n, update) in back.into_iter().enumerate() {
+        if let Some(update) = update {
+            two[1 - n].receive(&[update]).unwrap();
+        }
+    }
+    for copy in &mut two {
+        assert_eq!(names(&copy.state()), ["Bass", "Kick", "Vocal"]);
+        assert_eq!(copy.take_put_back(), None);
+    }
+}
+
+/// Two layers put at once on a track both had, its first effects: both are
+/// there with what's on them.
+#[test]
+fn layers_made_at_once_on_a_track_both_had_are_both_there() {
+    let layer = |name: &str, block: u64, kind: &str| -> Vec<ProjectAction> {
+        let on_kick = |action: signal::ChainAction| -> ProjectAction {
+            EffectsAction {
+                owner: Owner::Track(TrackId(1)),
+                action,
+            }
+            .into()
+        };
+        vec![
+            on_kick(signal::ChainAction::AddLayer {
+                layer: signal::Layer {
+                    name: name.into(),
+                    ..signal::Layer::default()
+                },
+                at: None,
+            }),
+            on_kick(signal::ChainAction::AddBlock {
+                layer: name.into(),
+                block: signal::Block::new(block.to_string(), signal::BlockKind::Signal(kind.into())),
+                at: None,
+            }),
+        ]
+    };
+    // Whichever's chain is the document's, the other's second effect names a
+    // layer that isn't there until it's put back.
+    for more in 0..2 {
+        let mut two = copies::<2>(&[track(1, "Kick")]);
+        run(&mut two[0], &layer("Crush", 1, "comp"));
+        run(&mut two[1], &layer("Room", 1, "reverb"));
+        let second = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: signal::ChainAction::AddBlock {
+                layer: ["Crush", "Room"][more].into(),
+                block: signal::Block::new("2", signal::BlockKind::Signal("eq".into())),
+                at: None,
+            },
+        };
+        run(&mut two[more], &[second.into()]);
+        let state = meet(&mut two);
+        let chain = state.effects.chain(Owner::Track(TrackId(1))).expect("the effects");
+        let mut layers: Vec<(&str, usize)> = chain.lanes.iter().map(|layer| (layer.name.as_str(), layer.blocks.len())).collect();
+        layers.sort_unstable();
+        assert_eq!(layers, [("Crush", 2 - more), (signal::MAIN, 0), ("Room", 1 + more)]);
+    }
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    run(&mut two[0], &layer("Crush", 1, "comp"));
+    run(&mut two[1], &layer("Room", 1, "reverb"));
+    let state = meet(&mut two);
+    let chain = state.effects.chain(Owner::Track(TrackId(1))).expect("the effects");
+    for (name, kind) in [("Crush", "comp"), ("Room", "reverb")] {
+        let layer = chain
+            .lanes
+            .iter()
+            .find(|layer| layer.name == name)
+            .unwrap_or_else(|| panic!("{name} is there"));
+        let kinds: Vec<_> = layer.blocks.iter().map(|block| block.kind.clone()).collect();
+        assert_eq!(kinds, [signal::BlockKind::Signal(kind.into())]);
+    }
+}
+
+/// A track lost with its effects, one of its layers not on theirs: every
+/// effect goes with it, and a macro on two of them still moves both.
+#[test]
+fn a_track_takes_every_layer_with_it() {
+    let on = |action: signal::ChainAction| -> ProjectAction {
+        EffectsAction {
+            owner: Owner::Track(TrackId(2)),
+            action,
+        }
+        .into()
+    };
+    let into = |layer: &str, block: u64, kind: &str| {
+        on(signal::ChainAction::AddBlock {
+            layer: layer.into(),
+            block: signal::Block::new(block.to_string(), signal::BlockKind::Signal(kind.into())),
+            at: None,
+        })
+    };
+    let crush = on(signal::ChainAction::AddLayer {
+        layer: signal::Layer {
+            name: "Crush".into(),
+            ..signal::Layer::default()
+        },
+        at: None,
+    });
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    run(
+        &mut two[0],
+        &[track(2, "Vocal"), crush, into("Crush", 1, "eq"), into("Crush", 2, "comp")],
+    );
+    run(&mut two[1], &[track(2, "Bass"), into(signal::MAIN, 1, "reverb")]);
+    let state = meet(&mut two);
+    let kinds = |name: &str| -> Vec<signal::BlockKind> {
+        let chain = state.effects.chain(Owner::Track(named(&state, name))).expect("its effects");
+        chain
+            .lanes
+            .iter()
+            .flat_map(|layer| &layer.blocks)
+            .map(|block| block.kind.clone())
+            .collect()
+    };
+    let signal = |kind: &str| signal::BlockKind::Signal(kind.into());
+    assert_eq!(kinds("Vocal"), [signal("eq"), signal("comp")]);
+    assert_eq!(kinds("Bass"), [signal("reverb")]);
+}
+
+/// Marks put at once on two tracks share their numbers too: both are there.
+#[test]
+fn marks_made_at_once_on_two_tracks_are_both_there() {
+    let region = |track: u64, note: &str| -> ProjectAction {
+        marker::TrackMarkAction::AddTrackRegion {
+            track: TrackId(track),
+            region: marker::TrackRegion {
+                id: MarkId(1),
+                start: 1.0,
+                end: 2.0,
+                kind: marker::EditKind::Note,
+                origin: marker::Origin::default(),
+                note: note.into(),
+            },
+        }
+        .into()
+    };
+    let mut two = copies::<2>(&[track(1, "Kick"), track(2, "Snare")]);
+    run(&mut two[0], &[region(1, "Early")]);
+    run(&mut two[1], &[region(2, "Late")]);
+    let state = meet(&mut two);
+    let notes = |track: u64| -> Vec<String> {
+        let marks = state.track_marks.tracks().find(|(on, _)| *on == TrackId(track));
+        marks.map_or_else(Vec::new, |(_, marks)| {
+            marks.regions.iter().map(|region| region.note.clone()).collect()
+        })
+    };
+    assert_eq!((notes(1), notes(2)), (vec!["Early".to_owned()], vec!["Late".to_owned()]));
+}
+
+/// An item leveled as its number is lost is leveled under the new one.
+#[test]
+fn a_leveled_items_curves_go_with_it() {
+    let leveled = |item: u64, db: f64| -> ProjectAction {
+        let point = serde_json::json!([{ "t": 0.0, "db": db }]);
+        let action = serde_json::json!({
+            "action": "set_leveled_item",
+            "track": 1,
+            "leveled": { "item": item, "curves": { "de_ess": [], "de_breath": [], "ride": point, "gate": [] } },
+        });
+        ProjectAction::Levelers(serde_json::from_value(action).expect("a leveler's action"))
+    };
+    let mut two = copies::<2>(&[track(1, "Vocal"), item(1, 1, 0.0), leveled(1, -1.0)]);
+    run(&mut two[0], &[item(2, 1, 10.0), leveled(2, -10.0)]);
+    run(&mut two[1], &[item(2, 1, 20.0)]);
+    let state = meet(&mut two);
+    let leveler = state.levelers.leveler(TrackId(1)).expect("it's leveled");
+    let ride = |at: f64| {
+        let item = state.items.on(TrackId(1)).find(|item| item.position == at).expect("the item");
+        leveler.items.get(&item.id).map(|leveled| {
+            assert_eq!(leveled.item, item.id);
+            leveled.curves.ride[0].db
+        })
+    };
+    assert_eq!((ride(0.0), ride(10.0)), (Some(-1.0), Some(-10.0)));
+}
+
+/// A file changed outside and the song here, each with a new thing of one
+/// number: both are there.
+#[test]
+fn a_change_of_two_sides_keeps_what_both_made() {
+    let base = LoroProject::state(&copies::<1>(&[track(1, "Kick")])[0]);
+    let ours = base.apply_all(&[track(2, "Vocal"), item(1, 2, 1.0)]).unwrap();
+    let theirs = base.apply_all(&[track(2, "Bass")]).unwrap();
+    let both = crate::merged(&base, &ours, &theirs);
+    assert_eq!(names(&both), ["Bass", "Kick", "Vocal"]);
+    assert_eq!(starts(&both, named(&both, "Vocal")), [1.0]);
+    // From nothing too: neither copy has heard of the other's peer first.
+    let empty = ProjectState::default();
+    let ours_alone = empty.apply_all(&[track(1, "Vocal")]).unwrap();
+    let theirs_alone = empty.apply_all(&[track(1, "Bass")]).unwrap();
+    assert_eq!(names(&crate::merged(&empty, &ours_alone, &theirs_alone)), ["Bass", "Vocal"]);
+    assert_eq!(crate::merged(&base, &ours, &base), ours);
+    assert_eq!(crate::merged(&base, &base, &theirs), theirs);
+}
+
+/// Nothing lost: taking changes in writes nothing of this copy's.
+#[test]
+fn taking_changes_in_writes_nothing_when_nothing_is_lost() {
+    let mut two = copies::<2>(&[track(1, "Kick")]);
+    run(&mut two[0], &[track(2, "Vocal")]);
+    run(&mut two[1], &[item(1, 1, 1.0)]);
+    let update = owed(&two[1], &two[0]).expect("an item");
+    let mut both = LoroProject::new(3);
+    both.import_all(&[two[0].snapshot(), update.clone()]).expect("the two");
+    two[0].receive(&[update]).expect("changes");
+    assert!(owed(&both, &two[0]).is_none(), "it took the item in");
+    assert!(owed(&two[0], &both).is_none(), "and made no change of its own");
+}
+
+/// An item with a second take on lane 2, of a voice whose notes are known.
+fn two_takes() -> Vec<ProjectAction> {
+    let mut song = vec![track(1, "Lead")];
+    let mut lead = Item::new(ItemId(1), TrackId(1), "audio", 0.0, 4.0);
+    let text = |text: &str| item::KindValue::Text(text.into());
+    let data = [("source", "b.wav"), ("tune:1", "as sung"), ("tune:2", "as sung")];
+    let data = data.map(|(name, value)| (name.into(), text(value))).into_iter().collect();
+    lead.takes = vec![item::Take::new(comping::LaneId(2), 0.5, data)];
+    song.push(ItemAction::AddItem { item: lead }.into());
+    song.push(lane(2));
+    song
+}
+
+/// A lane of the item's own, for a take.
+fn lane(id: u64) -> ProjectAction {
+    ProjectAction::Lanes(project::lanes::LaneAction {
+        owner: project::lanes::Owner::Item(ItemId(1)),
+        action: comping::CompingAction::AddLane {
+            lane: comping::Lane::new(comping::LaneId(id), id.to_string()),
+            at: None,
+        },
+    })
+}
+
+fn take_of(copy: &LoroProject) -> item::Take {
+    copy.state().items.get(ItemId(1)).unwrap().takes[0].clone()
+}
+
+/// `copy`'s take with a field of its data changed.
+fn tuned(copy: &mut LoroProject, name: &str, to: &str) {
+    let mut take = take_of(copy);
+    take.data.insert(name.into(), item::KindValue::Text(to.into()));
+    run(copy, &[ItemAction::SetTake { id: ItemId(1), take }.into()]);
+}
+
+#[test]
+fn a_take_tuned_rated_and_marked_at_once_keeps_all_of_it() {
+    let mut copies: [LoroProject; 3] = copies(&two_takes());
+    let lane = comping::LaneId(2);
+    tuned(&mut copies[0], "tune:1", "up");
+    tuned(&mut copies[1], "tune:2", "down");
+    let rating = Some(item::Rating::Up(4));
+    let rate = ItemAction::RateTake {
+        id: ItemId(1),
+        lane,
+        rating,
+    };
+    run(&mut copies[2], &[rate.into()]);
+    let state = meet(&mut copies);
+    let take = &state.items.get(ItemId(1)).unwrap().takes[0];
+    let text = |name: &str| match take.data.get(name) {
+        Some(item::KindValue::Text(text)) => text.to_string(),
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!((text("tune:1"), text("tune:2")), ("up".into(), "down".into()));
+    assert_eq!((take.offset, take.rating), (0.5, rating));
+
+    // A step back is that person's own.
+    run(&mut copies[0], &[ProjectAction::History(HistoryAction::Undo)]);
+    let take = take_of(&copies[0]);
+    assert_eq!(take.data.get("tune:1"), Some(&item::KindValue::Text("as sung".into())));
+    assert_eq!(take.data.get("tune:2"), Some(&item::KindValue::Text("down".into())));
+}
+
+/// Two people each put a take of their own where one was: one of the two is
+/// there, whole, never a mix. One rates the item's own take as the other
+/// marks it, the first either does with it: both are kept.
+#[test]
+fn takes_made_at_once_are_never_a_mix() {
+    let mut two: [LoroProject; 2] = copies(&[two_takes(), vec![lane(3)]].concat());
+    let mut made = Vec::new();
+    for (copy, name) in two.iter_mut().zip(["x", "y"]) {
+        let text = item::KindValue::Text(name.into());
+        let data = [("source".to_owned(), text.clone()), (format!("tune:{name}"), text)];
+        let offset = if name == "x" { 1.0 } else { 2.0 };
+        let take = item::Take::new(comping::LaneId(2), offset, data.into_iter().collect());
+        let clear = ItemAction::ClearTake {
+            id: ItemId(1),
+            lane: comping::LaneId(2),
+        };
+        run(copy, &[clear.into()]);
+        let set = ItemAction::SetTake {
+            id: ItemId(1),
+            take: take.clone(),
+        };
+        run(copy, &[set.into()]);
+        made.push(take);
+    }
+    let (id, own) = (ItemId(1), comping::LaneId(3));
+    let rating = Some(item::Rating::Up(4));
+    run(&mut two[0], &[ItemAction::RateTake { id, lane: own, rating }.into()]);
+    let marker = item::TakeMarker {
+        id: item::TakeMarkerId(1),
+        at: 0.5,
+        name: "breath".into(),
+        color: None,
+    };
+    run(&mut two[1], &[ItemAction::AddTakeMarker { id, lane: own, marker }.into()]);
+    let state = meet(&mut two);
+    let item = state.items.get(id).unwrap();
+    assert!(made.contains(item.take(comping::LaneId(2)).unwrap()), "{:?}", item.takes);
+    let own = item.take(own).unwrap();
+    assert_eq!((own.rating, own.markers.len()), (rating, 1));
+}
+
+/// A document from before takes had fields of their own holds them as one
+/// value: read the same, and changed from there.
+#[test]
+fn an_older_documents_takes_are_read_and_changed() {
+    let mut made = LoroProject::new(100);
+    run(&mut made, &two_takes());
+    let takes = made.state().items.get(ItemId(1)).unwrap().takes.clone();
+    // As it was written then.
+    let record = made
+        .doc
+        .get_map(crate::ITEMS)
+        .get("1")
+        .unwrap()
+        .into_container()
+        .unwrap()
+        .into_map()
+        .unwrap();
+    let loro::LoroValue::Map(fields) = record.get_value() else {
+        panic!("a record")
+    };
+    for key in fields.keys().filter(|key| key.starts_with(crate::OWN_TAKE)) {
+        record.delete(key).unwrap();
+    }
+    let older = serde_json::to_value(&takes).unwrap();
+    record.insert(crate::TAKES, crate::to_loro(&older)).unwrap();
+    made.doc.commit();
+    let whole = made.snapshot();
+    let mut copies: [LoroProject; 2] = std::array::from_fn(|n| {
+        let mut copy = LoroProject::new(n as u64 + 1);
+        copy.import_all(std::slice::from_ref(&whole)).expect("it opens");
+        copy
+    });
+    assert_eq!(copies[0].state().items.get(ItemId(1)).unwrap().takes, takes);
+    tuned(&mut copies[0], "tune:1", "up");
+    tuned(&mut copies[1], "tune:2", "down");
+    let merged = meet(&mut copies).items.get(ItemId(1)).unwrap().takes[0].clone();
+    for (name, to) in [("tune:1", "up"), ("tune:2", "down"), ("source", "b.wav")] {
+        assert_eq!(merged.data.get(name), Some(&item::KindValue::Text(to.into())), "{name}");
+    }
+
+    // Removed, it's gone; made again, it has nothing of what was there.
+    let lane = comping::LaneId(2);
+    run(&mut copies[0], &[ItemAction::ClearTake { id: ItemId(1), lane }.into()]);
+    assert!(copies[0].state().items.get(ItemId(1)).unwrap().takes.is_empty());
+    let source = item::KindValue::Text("c.wav".into());
+    let new = item::Take::new(lane, 0.0, [("source".into(), source)].into_iter().collect());
+    let again = ItemAction::SetTake {
+        id: ItemId(1),
+        take: new.clone(),
+    };
+    run(&mut copies[0], &[again.into()]);
+    assert_eq!(meet(&mut copies).items.get(ItemId(1)).unwrap().takes, [new]);
+}
+
+/// One takes a layer away (or renames it) while the other puts an effect in
+/// it: the effect is in the first layer, not nowhere. A layer made by that
+/// name later doesn't take it back in one copy only.
+#[test]
+fn an_effect_put_in_a_layer_that_goes_is_in_the_first() {
+    let kick = Owner::Track(TrackId(1));
+    let on_kick = |action: signal::ChainAction| -> ProjectAction { EffectsAction { owner: kick, action }.into() };
+    let crush = || {
+        on_kick(signal::ChainAction::AddLayer {
+            layer: signal::Layer {
+                name: "Crush".into(),
+                ..signal::Layer::default()
+            },
+            at: None,
+        })
+    };
+    let mut two = copies::<2>(&[track(1, "Kick"), effect(1, kick, "eq"), crush()]);
+    run(&mut two[0], &[on_kick(signal::ChainAction::RemoveLayer { layer: "Crush".into() })]);
+    run(
+        &mut two[1],
+        &[on_kick(signal::ChainAction::AddBlock {
+            layer: "Crush".into(),
+            block: signal::Block::new("2", signal::BlockKind::Signal("comp".into())),
+            at: None,
+        })],
+    );
+    let layers = |state: &ProjectState| -> Vec<(String, usize)> {
+        let chain = state.effects.chain(kick).expect("the effects");
+        chain.lanes.iter().map(|layer| (layer.name.clone(), layer.blocks.len())).collect()
+    };
+    assert_eq!(layers(&meet(&mut two)), [(signal::MAIN.to_string(), 2)]);
+    run(&mut two[0], &[crush()]);
+    assert_eq!(layers(&meet(&mut two)), [(signal::MAIN.to_string(), 2), ("Crush".to_string(), 0)]);
+}

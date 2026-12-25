@@ -6,9 +6,9 @@ use app_frame::look::{DIM, FAINT, INK, PILL, RIM};
 use app_frame::slots::{Filled, Layout, Part, PartKind, Registry, Space};
 use chart::ChartPage;
 use dioxus::prelude::*;
-use notation_view::gesture::Selected;
+use notation_view::gesture::{Selected, on_beat, position_at};
 
-use crate::actions::{Action, InputMode, NOTE_VALUES, SpaceId, value_name};
+use crate::actions::{Action, NOTE_VALUES, SpaceId, value_name};
 use crate::state::Keyflow;
 use crate::theory::shown;
 
@@ -239,9 +239,7 @@ fn Toolbar() -> Element {
     rsx! {
         div { "data-toolbar": "keyflow", style: "display:flex; align-items:center; gap:8px; width:100%; min-width:0; color:{INK};",
             ToolPill {
-                for each in InputMode::SHOWN {
-                    Tool { key: "{each.name()}", action: Action::Input(each), label: each.name(), lit: lit(Action::Input(each)), wide: true }
-                }
+                crate::turning::WayButton { tall: 24.0 }
             }
             ToolPill {
                 for value in NOTE_VALUES {
@@ -424,6 +422,15 @@ pub(crate) fn text_hover(
 /// in the text selects what it's in on the chart).
 #[component]
 fn TextPanel() -> Element {
+    rsx! {
+        TextEditor {}
+    }
+}
+
+/// The chart's text in its editor, and what doesn't read in it. `entry`: a
+/// phone's few lines over its keyboard ([`crate::text_mode`]), by that id.
+#[component]
+pub(crate) fn TextEditor(#[props(default)] entry: Option<&'static str>) -> Element {
     use chord_chart_view::view::editor_state::{Range, Selection, TransactionSpec};
     use chord_chart_view::view::editor_view::DecorationSource;
     let keyflow: Keyflow = use_context();
@@ -558,6 +565,7 @@ fn TextPanel() -> Element {
             div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:hidden;",
                 chord_chart_view::view::KeyflowEditor {
                     initial,
+                    id: entry.map(str::to_owned),
                     state: Some(editor),
                     on_change: move |text: String| keyflow.type_in(text),
                     extra_decorations: Some(marked.clone()),
@@ -569,7 +577,7 @@ fn TextPanel() -> Element {
                     note: if count == 0 { "Reads".to_owned() } else if count == 1 { "1 problem".to_owned() } else { format!("{count} problems") },
                 }
             }
-            div { "data-text-problems": "{count}", style: if count == 0 { "display:none;" } else { "flex:none; max-height:30%; overflow-y:scroll; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};" },
+            div { "data-text-problems": "{count}", style: if count == 0 || entry.is_some() { "display:none;" } else { "flex:none; max-height:30%; overflow-y:scroll; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};" },
                 for (n, problem) in problems.into_iter().enumerate() {
                     div { key: "{n}", style: "display:flex; gap:8px; padding:2px 0;",
                         span { style: "flex:none; color:{FAINT}; font-variant-numeric:tabular-nums;", "Line {problem.line}" }
@@ -768,13 +776,12 @@ fn Inspector() -> Element {
         Selected::Bar(n) | Selected::Beat { bar: n, .. } | Selected::Bars { from: n, .. } => match bar_of(n) {
             Some((section, bar)) => {
                 let mut rows = vec![("Bar", n.to_string()), ("Section", section.name.clone())];
-                let beat_ticks = bar.beat_ticks().max(1);
                 rows.extend(bar.slots.iter().filter_map(|slot| match &slot.kind {
                     chart::SlotKind::Chord { symbol, pushed } => {
                         let push = pushed.map_or_else(String::new, |by| format!(", {}", by.said()));
-                        Some(("Chord", format!("{} on beat {}{push}", shown(symbol), slot.at / beat_ticks + 1)))
+                        Some(("Chord", format!("{} · {}{push}", shown(symbol), position_at(&page, n, slot.at))))
                     }
-                    chart::SlotKind::Rest => Some(("Rest", format!("beat {}", slot.at / beat_ticks + 1))),
+                    chart::SlotKind::Rest => Some(("Rest", position_at(&page, n, slot.at))),
                     chart::SlotKind::Hold => None,
                 }));
                 if let Some(words) = &bar.lyric {
@@ -782,7 +789,7 @@ fn Inspector() -> Element {
                 }
                 rows.extend(bar.verses.iter().map(|(n, words)| ("Verse", format!("{n}. {words}"))));
                 if let Selected::Beat { beat, .. } = selected {
-                    rows.insert(1, ("Beat", beat.to_string()));
+                    rows.insert(1, ("At", on_beat(&page, n, beat)));
                 }
                 rows
             }
@@ -851,7 +858,7 @@ fn Inspector() -> Element {
             if let Selected::Section(n) = selected
                 && let Some(section) = page.sections.get(n.saturating_sub(1) as usize)
             {
-                SectionBars { section: n, bars: section.bars.len() as u32 }
+                SectionBars { section: n, bars: section.bars.iter().filter(|bar| !bar.pickup).count() as u32 }
             }
             for (n, (name, value)) in rows.into_iter().enumerate().filter(|_| !keyflow.phone() || !matches!(selected, Selected::Nothing)) {
                 div { key: "{n}", style: "display:flex; gap:10px; padding:4px 0; border-bottom:1px solid {RIM}; font-size:13px;",

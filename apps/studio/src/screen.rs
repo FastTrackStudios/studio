@@ -364,6 +364,15 @@ pub struct Screen {
     pub missing_media: Signal<Option<media_finding::Finding>>,
     /// The song's effects that aren't running, as the engine last said.
     pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
+    /// Why the song's edits aren't being written to disk, while they aren't.
+    pub unwritten: Signal<Option<String>>,
+    /// What last happened to the song by itself (a recording that stopped),
+    /// until it's closed.
+    pub told: Signal<Option<String>>,
+    /// An edited song with no folder being saved in one of its own, where a
+    /// try that failed was, and when the next may be.
+    keeping: Rc<RefCell<Keeping>>,
+    kept_looked: Rc<Cell<f64>>,
     /// Which look that was (the engine numbers them).
     media_look: Rc<Cell<u64>>,
     /// What the open song is called: its folder's name, or the project
@@ -468,11 +477,11 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// What was copied or cut last, for the next paste.
+    held_items: Rc<RefCell<crate::held::Held>>,
     /// What the engine was asked apart from the frames (hits, a comp's
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
-    /// What was copied or cut last, for the next paste.
-    held_items: Rc<RefCell<Vec<item::Item>>>,
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -552,6 +561,21 @@ fn drawn_from_again<T: PartialEq + 'static>(last: &RefCell<Option<StageFrom>>, n
 /// times a second (Frame's `ThemeHost` cadence, `POLL`), whatever the
 /// frame rate.
 const THEME_EVERY_MS: f64 = 250.0;
+
+/// How often the window looks whether the song's edits are safe on disk.
+const KEPT_EVERY_MS: f64 = 1_000.0;
+
+/// How long after a song couldn't be given a folder it's tried again.
+const KEEP_AGAIN_MS: f64 = 30_000.0;
+
+/// An edited song with no folder of its own, on its way into one.
+#[derive(Default)]
+struct Keeping {
+    going: Option<crate::launcher::Keeping>,
+    /// The document the last try failed for, the folder it was to be in, and
+    /// when it may be tried again.
+    failed: Option<(u64, std::path::PathBuf, f64)>,
+}
 
 /// How often the Signal panel's taps are read: fifteen times a second.
 const LIVE_EVERY_FRAMES: u64 = 4;
@@ -644,7 +668,7 @@ impl Screen {
             audio_shown: Signal::new(audio_editor::AudioView::default()),
             audio_remote: audio_editor_view::AudioRemote::default(),
             tuning_shown: Signal::new(tuning_editor::TuningView::default()),
-            tuning_heard: Signal::new(tuning_editor_view::Heard::new()),
+            tuning_heard: Signal::new(tuning_editor_view::Heard::default()),
             tuning_hearing: Signal::new(0),
             tuning_remote: tuning_editor_view::TuningRemote::default(),
             midi_geometry: Rc::default(),
@@ -655,6 +679,10 @@ impl Screen {
             look_history: Rc::default(),
             missing_media: Signal::new(None),
             effects_not_running: Signal::new(Vec::new()),
+            unwritten: Signal::new(None),
+            told: Signal::new(None),
+            keeping: Rc::default(),
+            kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
             song_name: Signal::new(None),
             picking: Signal::new(None),
@@ -1200,6 +1228,11 @@ impl Screen {
         if let Action::Arrangement(timeline::ArrangementAction::ArmTool { tool }) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            // Its key held or let go of with no arrangement to arm it in (the
+            // mixer shown meanwhile): nothing to say.
+            if source == crate::studio::Source::Key && !self.agent_pointer.is_drawn() {
+                return Ok(None);
+            }
             return self.agent_pointer.arm(tool).map(|()| None).map_err(|why| {
                 actions::Refusal::Action(actions::ActionError::BadArguments {
                     name: action.name().to_string(),
@@ -1744,15 +1777,15 @@ impl Screen {
             let lanes = geometry
                 .as_deref()
                 .and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
-            // The project as this window last took it (`redraw`): asking
-            // the copy again was a clone of the whole project every frame.
-            let span = crate::song_views::span_of(part, &self.project.peek());
             let growing = if self.zooming.0.get().drag.time {
                 crate::song_views::Growing::Followed
             } else {
                 crate::song_views::Growing::Held
             };
             let mut views = self.song_views.borrow_mut();
+            // The project as this window last took it (`redraw`): asking
+            // the copy again was a clone of the whole project every frame.
+            let span = views.span_of(part, &self.project.peek());
             views.grow(growing);
             views.follow(key, span, now, lanes.as_ref()).map(|to| to.actions(&now))
         };
@@ -1871,14 +1904,22 @@ impl Screen {
             return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
         }
         let actions = {
+            use key_bindings::Command::{CopyItems, CutItems, PasteItems};
+            let here = matches!(command, CopyItems | CutItems | PasteItems)
+                .then(|| self.media_folder())
+                .flatten();
             let studio = self.platform.studio.borrow();
             let project = studio.project();
             let timeline = studio.timeline();
             let shown = *self.transport.peek();
             let state = studio.transport().state();
-            let mut held = self.held_items.borrow_mut();
+            let pasted = if command == PasteItems {
+                self.held_items.borrow().items_in(here.as_deref())
+            } else {
+                Vec::new()
+            };
             let now = timeline_view_model::commands::Now {
-                held: &held.clone(),
+                held: &pasted,
                 project: &project,
                 timeline,
                 playing: shown.playing,
@@ -1889,12 +1930,12 @@ impl Screen {
                     .loop_range
                     .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
-            let copied = matches!(command, key_bindings::Command::CopyItems | key_bindings::Command::CutItems)
+            let copied = matches!(command, CopyItems | CutItems)
                 .then(|| timeline_view_model::by_hand::held(&now))
                 .filter(|copied| !copied.is_empty());
             let asked = timeline_view_model::commands::resolve(command, &now);
             if let Some(copied) = copied {
-                *held = copied;
+                *self.held_items.borrow_mut() = crate::held::Held::new(copied, here);
             }
             crate::keys::actions(asked)
         };
@@ -2029,21 +2070,7 @@ impl Screen {
                     hearing += 1;
                 }
             }
-            Asked::Sung(item) => {
-                let source = self
-                    .project
-                    .peek()
-                    .items
-                    .get(item)
-                    .and_then(|item| audio_item::AudioItem::from_data(&item.data))
-                    .map(|audio| audio.source);
-                if let Some(source) = source {
-                    self.ask_apart(vec![(
-                        Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }),
-                        AskedFor::Sung(source),
-                    )]);
-                }
-            }
+            Asked::Sung(item) => self.ask_sung(item, 0),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
             Asked::Play => self.run(Edit::Transport(transport::TransportAction::Play)),
             Asked::Stop => self.run(Edit::Transport(transport::TransportAction::Stop)),
@@ -2052,6 +2079,26 @@ impl Screen {
                 refused.set(Some(why));
             }
         }
+    }
+
+    /// The pitch sung in what `item` plays, asked of the engine; `tries`
+    /// times already.
+    fn ask_sung(&self, item: item::ItemId, tries: u8) {
+        let source = {
+            let project = self.project.peek();
+            let takes = project.compings.get(project::lanes::Owner::Item(item));
+            project
+                .items
+                .get(item)
+                .and_then(|item| audio_item::AudioItem::from_data(audio_item::comp::played_data(item, takes)))
+                .map(|audio| audio.source)
+        };
+        let Some(source) = source else { return };
+        let song = self.tuning_heard.peek().song();
+        self.ask_apart(vec![(
+            Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }),
+            AskedFor::Sung { item, source, song, tries },
+        )]);
     }
 
     /// An item, or a folder's tracks, opened in the editor: shown if it
@@ -2535,10 +2582,17 @@ impl Screen {
                 hearing.set(left);
             }
             match (ran.answer, asked) {
-                (Ok(Some(value)), AskedFor::Sung(source)) => {
+                (Ok(Some(value)), AskedFor::Sung { item, source, song, tries }) => {
                     if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
                         let mut heard = self.tuning_heard;
-                        heard.write().insert(source, Rc::new((&curve).into()));
+                        // Another take was chosen here, and the engine hadn't
+                        // heard of it yet: asked again.
+                        if curve.source != source.0 && heard.peek().song() == song && tries < 50 {
+                            self.ask_sung(item, tries + 1);
+                        }
+                        heard
+                            .write()
+                            .take_in(song, media::MediaId(curve.source.clone()), Rc::new((&curve).into()));
                     }
                 }
                 (Ok(Some(value)), AskedFor::BestComp(folder)) => {
@@ -2568,6 +2622,12 @@ impl Screen {
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
                     if let Ok(finding) = serde_json::from_value(value) {
                         self.media_looked_for(finding);
+                    }
+                }
+                (Ok(Some(value)), AskedFor::Notes) => {
+                    if let Some(why) = unheard(&value) {
+                        let mut refused = self.refused;
+                        refused.set(Some(why));
                     }
                 }
                 (Ok(_), _) => {}
@@ -2602,6 +2662,84 @@ impl Screen {
         if *shown.peek() != now {
             shown.set(now);
         }
+    }
+
+    /// Whether the song's edits are safe on disk: said while they can't be
+    /// written, as is what the engine did by itself (a recording stopped);
+    /// and a song with no folder of its own given one once it's edited.
+    fn follow_kept(&self, now: f64) {
+        let Some(hub) = &self.platform.hub else { return };
+        let engine = hub.borrow().engine().clone();
+        if let std::task::Poll::Ready(why) = engine.unwritten() {
+            let mut shown = self.unwritten;
+            if *shown.peek() != why {
+                shown.set(why);
+            }
+        }
+        // The first window's to say and to do; a headless one leaves
+        // nothing behind.
+        let Some(places) = self.platform.home.as_ref().filter(|_| self.platform.kind != "headless") else {
+            return;
+        };
+        // One at a time: the next once this one is closed.
+        let mut line = self.told;
+        if line.peek().is_none()
+            && let Some(told) = engine.take_told()
+        {
+            line.set(Some(told));
+        }
+        // What's opening may be taking the place of the song looked at.
+        if hub.borrow().opening_in_window() {
+            return;
+        }
+        let mut keeping = self.keeping.borrow_mut();
+        if let Some(going) = &keeping.going {
+            let Some(over) = going.over() else { return };
+            let (document, folder) = (going.document, going.folder.clone());
+            keeping.going = None;
+            match over {
+                Ok(None) => {}
+                Ok(Some(folder)) => {
+                    keeping.failed = None;
+                    engine.tell(format!("This song is kept in {} from now on.", folder.display()));
+                }
+                Err(why) => {
+                    keeping.failed = Some((document, folder, now + KEEP_AGAIN_MS));
+                    engine.tell(format!("This song has no folder of its own, and couldn't be saved in one: {why}"));
+                }
+            }
+            return;
+        }
+        // Asked of the engine last: it's what costs something.
+        let document = engine.document();
+        if keeping
+            .failed
+            .as_ref()
+            .is_some_and(|(of, _, again)| *of == document && now < *again)
+        {
+            return;
+        }
+        let Some(folder) = engine.untitled_home() else { return };
+        // The same folder again, for the same song.
+        let folder = match keeping.failed.take() {
+            Some((of, before, _)) if of == document => before,
+            _ => folder,
+        };
+        match crate::launcher::keep_untitled(&engine, places, document, folder.clone()) {
+            Ok(going) => keeping.going = Some(going),
+            Err(why) => {
+                keeping.failed = Some((document, folder, now + KEEP_AGAIN_MS));
+                engine.tell(format!("This song has no folder of its own, and couldn't be saved in one: {why}"));
+            }
+        }
+    }
+
+    /// The folder the open song names its media from: its own, or the one
+    /// of the project file it was opened from.
+    fn media_folder(&self) -> Option<std::path::PathBuf> {
+        let hub = self.platform.hub.as_ref()?.borrow();
+        hub.session_folder()
+            .or_else(|| Some(hub.engine().imported_from()?.parent()?.to_path_buf()))
     }
 
     /// The open song's name, as its tab shows it.
@@ -2869,6 +3007,11 @@ impl Screen {
         // window follows before any takes in what arrived.
         self.follow_sets(now);
         self.follow_song_view();
+        let song = self.platform.studio.borrow().songs();
+        let mut heard = self.tuning_heard;
+        if heard.peek().song() != song {
+            heard.set(tuning_editor_view::Heard::of(song));
+        }
         if let Some(hub) = &self.platform.hub {
             let mut hub = hub.borrow_mut();
             {
@@ -2947,6 +3090,10 @@ impl Screen {
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
             self.follow_theme_files();
+        }
+        if now - self.kept_looked.get() >= KEPT_EVERY_MS {
+            self.kept_looked.set(now);
+            self.follow_kept(now);
         }
         // Requests from outside the process for this window (an agent's
         // tools), taken in as presses are.
@@ -3622,6 +3769,8 @@ pub fn App() -> Element {
             SetlistBarHere {}
             crate::missing_media::MissingMediaHere {}
             crate::effects_not_running::EffectsNotRunningHere {}
+            crate::unwritten::UnwrittenHere {}
+            crate::unwritten::ToldHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
@@ -4821,8 +4970,15 @@ enum AskedFor {
     Judged(u64),
     /// The note editor has a take's notes, or was refused them.
     Notes,
-    /// The pitch sung in this recording, for the note editor to draw.
-    Sung(media::MediaId),
+    /// The pitch sung in this recording of the window's song, by its number,
+    /// for the note editor to draw.
+    Sung {
+        item: item::ItemId,
+        source: media::MediaId,
+        song: u64,
+        /// How often it's been answered with another recording's.
+        tries: u8,
+    },
 }
 
 impl AskedFor {
@@ -4836,9 +4992,36 @@ impl AskedFor {
             | AskedFor::Preview(_)
             | AskedFor::Judged(_)
             | AskedFor::Notes
-            | AskedFor::Sung(_) => false,
+            | AskedFor::Sung { .. } => false,
         }
     }
+}
+
+/// Which takes `tuner.analyse_takes` heard no notes for, in words; none when
+/// it heard them all, or found nothing sung.
+pub(crate) fn unheard(answer: &serde_json::Value) -> Option<String> {
+    let of = |name: &str| {
+        answer
+            .get(name)
+            .and_then(serde_json::Value::as_array)
+            .filter(|some| !some.is_empty())
+    };
+    let takes = |count: usize| {
+        if count == 1 {
+            "One take".to_owned()
+        } else {
+            format!("{count} takes")
+        }
+    };
+    if let Some(unreadable) = of("unreadable") {
+        let why = unreadable[0].get("why").and_then(serde_json::Value::as_str).unwrap_or_default();
+        return Some(format!("{} couldn't be heard: {why}", takes(unreadable.len())));
+    }
+    let changed = of("changed_meanwhile")?;
+    Some(format!(
+        "{} changed while being listened to, and kept as changed",
+        takes(changed.len())
+    ))
 }
 
 /// A read's answer; refused, or not one, none and why in the log.

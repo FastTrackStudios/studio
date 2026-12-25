@@ -61,6 +61,11 @@ pub fn main() -> ExitCode {
     }
     let home = asked.is_empty().then(home_folder).flatten();
     asked.extend(home.clone());
+    // Whole: a chart's place says it is this device's, and not the account's.
+    let asked: Vec<PathBuf> = asked
+        .iter()
+        .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()))
+        .collect();
     let (library, open) = library(&asked);
     // iOS looks the scene delegate up by Info.plist's name.
     #[cfg(target_os = "ios")]
@@ -81,6 +86,7 @@ pub fn main() -> ExitCode {
     };
     app_shell_native::launch(window, popout, config);
     // The last edits are still being written.
+    keyflow_web_assembly::signing::leaving();
     if !SAVER.finish(std::time::Duration::from_secs(20)) {
         tracing::warn!("keyflow: closed with a chart still being written");
     }
@@ -101,13 +107,13 @@ type Launch = (Vec<Entry>, Option<Entry>, String, Option<PathBuf>);
 /// this binary's code as a shared object, where a thread-local can't be
 /// reached (`R_X86_64_TPOFF32`).
 // layout:allow(static) the files saved, for every chart open: written one at a time, never an older over a newer
-static SAVER: Saver = Saver::new();
+pub static SAVER: Saver = Saver::new();
 // layout:allow(static) the library and the chart to open, handed from `main` to the window, taken once
 static LAUNCH: std::sync::Mutex<Option<Launch>> = std::sync::Mutex::new(None);
 
 /// Where charts are kept when none are named: a phone's app has its own
 /// Documents, a computer's [`own_folder`].
-fn home_folder() -> Option<PathBuf> {
+pub fn home_folder() -> Option<PathBuf> {
     #[cfg(feature = "phone")]
     return Some(crate::phone::charts());
     #[cfg(not(feature = "phone"))]
@@ -132,7 +138,7 @@ fn own_folder(documents: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathB
 
 /// The charts `asked` names: each file, and each folder's charts, the last
 /// changed first. The first file named is the one to open.
-fn library(asked: &[PathBuf]) -> (Vec<Entry>, Option<Entry>) {
+pub fn library(asked: &[PathBuf]) -> (Vec<Entry>, Option<Entry>) {
     let mut library = Vec::new();
     let mut open = None;
     for path in asked {
@@ -169,7 +175,7 @@ fn changed(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|file| file.modified()).ok()
 }
 
-fn entry(path: &Path) -> Option<Entry> {
+pub fn entry(path: &Path) -> Option<Entry> {
     let stem = || path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     match std::fs::read_to_string(path) {
         // A session: its song, and the chart it has (none: not a chart).
@@ -265,6 +271,9 @@ fn window() -> Element {
         if chart.from.is_empty() {
             return;
         }
+        if keyflow_web_assembly::account::is_theirs(&chart.from) {
+            return keyflow_web_assembly::signing::changed(chart);
+        }
         // A chart alone left with no text is never written over its file.
         if chart.song.is_none() && chart.text.trim().is_empty() {
             tracing::warn!(keyflow.path = %chart.from, "keyflow: an empty chart isn't saved");
@@ -307,6 +316,12 @@ fn window() -> Element {
     let opener = use_hook(|| {
         let person = Person::here();
         keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry, start| {
+            // An account's song is shared with the account's devices: it's no file
+            // here for another program to.
+            if keyflow_web_assembly::account::is_theirs(&entry.from) {
+                let shared = keyflow_web_assembly::signing::live(entry);
+                return shared.map_or_else(|| live(entry, start, &person, Between::NoOne), Ok);
+            }
             live(entry, start, &person, Between::here())
         }))
     });
@@ -329,6 +344,9 @@ fn window() -> Element {
         )
     });
     let sets = crate::sets::use_setlists(folders, refused);
+    // The account's, beside them once someone is signed in.
+    let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == keyflow_pages::actions::SpaceId::Setlists));
+    let account_sets = keyflow_web_assembly::account::use_account_sets(looked.into(), refused);
     #[cfg(feature = "phone")]
     let phone_sets = sets.clone();
     // The person's own marks, in a file beside each chart: read and written off the window's thread.
@@ -378,7 +396,10 @@ fn window() -> Element {
         }
         // What the visitor sees of the page: all of it, less a phone's keyboard.
         div { style: "position:absolute; top:0; left:0; right:0; bottom:{covered}px; overflow:hidden;",
-        KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }
+        KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| {
+            state.set(Some(keyflow));
+            crate::signing::open(keyflow, account_sets.clone());
+        } }
         }
         telemetry_view::SettingsSheet { telemetry }
         // Clear of the status line.
@@ -444,6 +465,10 @@ fn use_phone(
             let Some(mut fronts) = crate::phone::fronts() else { return };
             while let Some(front) = fronts.next().await {
                 engine.front(front);
+                // Behind the others, it may be killed without a word.
+                if !front {
+                    keyflow_web_assembly::signing::behind();
+                }
                 // The Files app may have put setlists and projects in meanwhile.
                 if let Some(sets) = sets.as_ref().filter(|_| front) {
                     crate::sets::again(sets);
@@ -467,7 +492,7 @@ fn use_phone(
 /// # Errors
 ///
 /// It can't be had, in words: the page says so.
-fn live(entry: &Entry, start: Start, person: &Person, between: Between) -> Result<Live, String> {
+pub fn live(entry: &Entry, start: Start, person: &Person, between: Between) -> Result<Live, String> {
     let seed = || match &entry.song {
         Some(song) => session_text::import(&session_text::to_text(song), &project::ProjectState::default()).map_err(|why| why.to_string()),
         None if entry.text.trim().is_empty() => Ok(Vec::new()),

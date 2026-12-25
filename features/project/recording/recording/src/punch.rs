@@ -2,7 +2,8 @@
 //! plays where it was recorded; everything that was heard around it goes
 //! on playing. A pass over all there was is its lane alone; a punch into
 //! the middle of a song is a comp of what played before with the new pass
-//! in it.
+//! in it, and so is a loop stopped part of the way round, over the pass
+//! before it.
 
 use alloc::{format, string::String, vec, vec::Vec};
 
@@ -127,17 +128,28 @@ pub fn plays_after(
     name: &str,
     new_comp: impl FnOnce() -> CompId,
 ) -> Vec<CompingAction> {
+    // A pass stopped before anything of it was heard isn't played.
+    let recorded: Vec<Recorded> = recorded.iter().filter(|pass| pass.end - pass.start > NOTHING).cloned().collect();
     let Some(last) = recorded.last() else { return Vec::new() };
     let newest = vec![CompingAction::PlayLane { lane: last.lane }];
+    // A loop stopped part of the way round leaves the pass before it going
+    // on past the last.
+    let alone = recorded
+        .iter()
+        .all(|pass| pass.start >= last.start - NOTHING && pass.end <= last.end + NOTHING);
     let heard: Vec<Area> = match lanes.choice() {
-        None => return newest,
-        Some(Choice::Lane(lane)) if lane == last.lane => return newest,
+        None => Vec::new(),
+        Some(Choice::Lane(lane)) if lane == last.lane && alone => return newest,
         Some(Choice::Lane(lane)) => whole(before, lane).into_iter().collect(),
         Some(Choice::Comp(id)) => lanes.comp(id).map_or_else(Vec::new, |comp| comp.areas.clone()),
     };
-    if !heard.iter().any(|area| goes_on(area, before, recorded)) {
+    let heard = if heard.iter().any(|area| goes_on(area, before, &recorded)) {
+        heard
+    } else if alone {
         return newest;
-    }
+    } else {
+        Vec::new()
+    };
     let mut actions = Vec::new();
     let mut after = lanes.clone();
     let mut run = |after: &mut Comping, action: CompingAction| {
@@ -158,8 +170,11 @@ pub fn plays_after(
             id
         }
     };
-    for pass in recorded {
-        let fade = crossfade.min((pass.end - pass.start) / 4.0).max(0.0);
+    // One crossfade for them all: passes that start together do so in the
+    // comp too, however short the last one is.
+    let shortest = recorded.iter().map(|pass| pass.end - pass.start).fold(f64::INFINITY, f64::min);
+    let fade = crossfade.min(shortest / 4.0).max(0.0);
+    for pass in &recorded {
         let area = Area {
             fade_out: fade,
             ..Area::new(pass.start - fade / 2.0, pass.end - fade, pass.lane)

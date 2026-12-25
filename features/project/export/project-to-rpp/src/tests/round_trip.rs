@@ -71,6 +71,57 @@ fn what_it_cannot_write_is_listed() {
     );
 }
 
+/// An item of several takes is written as the one that plays; one tuned
+/// plays untuned in REAPER, and says so.
+#[test]
+fn the_take_that_plays_is_written_and_tuning_is_listed() {
+    use audio_item::AudioItem;
+    use comping::{CompingAction, Lane, LaneId};
+    use project::lanes::{LaneAction, Owner};
+    use track::{Track, TrackId};
+    use vocal_tuning::{Note, NoteEdit, NoteId, Tuning};
+
+    let note = Note {
+        id: NoteId(1),
+        start: 0.0,
+        end: 1.0,
+        sung: 57.2,
+        confidence: 0.9,
+        edit: NoteEdit {
+            shift: -0.2,
+            ..NoteEdit::NONE
+        },
+    };
+    let tuning = Tuning {
+        notes: vec![note],
+        bypass: false,
+    };
+    let mut item = AudioItem::new("Media/a.wav").item(item::ItemId(1), TrackId(1), 0.0, 4.0);
+    let second = tuning.write_into(&AudioItem::new("Media/b.wav").to_data());
+    item.takes = vec![item::Take::new(LaneId(2), 1.5, second)];
+    let lanes = |action| {
+        let owner = Owner::Item(item::ItemId(1));
+        project::ProjectAction::Lanes(LaneAction { owner, action })
+    };
+    let lane = |id, name: &str| CompingAction::AddLane {
+        lane: Lane::new(LaneId(id), name),
+        at: None,
+    };
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Lead")], [item]);
+    let song = song.apply_all(&[lanes(lane(1, "1")), lanes(lane(2, "2"))]).unwrap();
+    let first = write(&song.apply_all(&[lanes(CompingAction::PlayLane { lane: LaneId(1) })]).unwrap());
+    assert!(first.text.contains("a.wav") && !first.text.contains("b.wav"), "{}", first.text);
+    assert!(!first.not_written.iter().any(|entry| entry.what == What::Tuning));
+    let second = write(&song.apply_all(&[lanes(CompingAction::PlayLane { lane: LaneId(2) })]).unwrap());
+    assert!(second.text.contains("b.wav") && !second.text.contains("a.wav"), "{}", second.text);
+    assert!(second.text.contains("SOFFS 1.5"), "{}", second.text);
+    let said: Vec<&What> = second.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(
+        said.contains(&&What::Tuning) && said.contains(&&What::Takes { count: 1 }),
+        "{said:?}"
+    );
+}
+
 /// A folder whose tracks don't follow it can't be written as REAPER nests
 /// folders (by order), and says so.
 #[test]

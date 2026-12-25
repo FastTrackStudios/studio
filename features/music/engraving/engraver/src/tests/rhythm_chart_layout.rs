@@ -134,7 +134,7 @@ fn the_chorus_figure_puts_each_symbol_on_its_own_attack() {
     assert_eq!((beat.measure, beat.tick), (CHORUS_FIGURE, 960), "{b7:?}");
 }
 
-fn count_glyphs(node: &SceneNode, glyph: char) -> usize {
+pub(super) fn count_glyphs(node: &SceneNode, glyph: char) -> usize {
     let own = node
         .commands
         .iter()

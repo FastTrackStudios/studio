@@ -128,6 +128,14 @@ fn letters(symbol: &str, key: &Key, heard: &ChordInstance) -> Vec<String> {
 /// A note's place in `key`, by its letter: F♯ in C is `#4`, G♭ `b5`.
 fn degree(note: &MusicalNote, key: &Key) -> String {
     let at = |letter: char| "CDEFGAB".find(letter).unwrap_or(0);
+    // A note of the key is that one, however it's spelt: F over C♯ in F♯ is its 7.
+    let own = (1..=7).find(|place| {
+        key.get_scale_degree(*place)
+            .is_some_and(|own| own.semitone % 12 == note.semitone % 12)
+    });
+    if let Some(place) = own {
+        return place.to_string();
+    }
     let place = (at(note.letter()) + 7 - at(key.root.letter())) % 7 + 1;
     let own = u8::try_from(place).ok().and_then(|place| key.get_scale_degree(place));
     let off = own.map_or(0, |own| (note.semitone + 12 - own.semitone) % 12);
@@ -202,9 +210,7 @@ fn key_of(chart: &Chart, section: usize, bar: usize) -> Option<&Key> {
     last.map(|change| &change.to_key).or(chart.initial_key.as_ref())
 }
 
-/// That `after` is `before` bar for bar and chord for chord. A section that
-/// plays an earlier one again under another key isn't: its letters stay
-/// where they were, and numbers move with the key.
+/// That `after` is `before` bar for bar and chord for chord.
 fn same_music(before: &Chart, after: &Chart) -> Result<(), ChartRefusal> {
     let bars = |chart: &Chart| {
         chart
@@ -227,8 +233,7 @@ fn same_music(before: &Chart, after: &Chart) -> Result<(), ChartRefusal> {
     let (before, after) = (bars(before), bars(after));
     let wrong = |bar: usize| ChartRefusal::CannotEdit {
         bar: u32::try_from(bar + 1).unwrap_or(u32::MAX),
-        why: "it would be other music, as bars written in another key are when they are played again: write its chords out first"
-            .to_owned(),
+        why: "it would be other music: write its chords out first".to_owned(),
     };
     if before.len() != after.len() {
         return Err(wrong(0));

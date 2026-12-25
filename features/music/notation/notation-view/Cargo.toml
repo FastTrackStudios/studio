@@ -14,6 +14,8 @@ kind = "ui"
 annotations.workspace = true
 # What an edit is, and the chart as the chart view reads it.
 chart.workspace = true
+# How a position is written, as Session writes it.
+tempo-map.workspace = true
 # The engraver lays the music out; the language reads the text.
 # Its paint tier too: a selection draws the selected elements again, recoloured.
 engraver = { workspace = true, default-features = false, features = ["svg", "paint"] }
@@ -55,6 +57,5 @@ fontique.workspace = true
 [dev-dependencies]
 # Every tool runs the tool contract's promises.
 tool-conformance.workspace = true
-tempo-map.workspace = true
 # examples/landing_frames.rs writes its frames as JSON.
 serde_json.workspace = true

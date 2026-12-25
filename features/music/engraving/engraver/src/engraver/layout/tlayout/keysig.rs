@@ -146,9 +146,13 @@ pub fn layout_keysig(params: &KeySigParams, ctx: &LayoutContext) -> (LayoutData,
             params.clef.flat_positions()
         };
 
-        for i in 0..naturals {
-            let line = positions[i as usize];
-            let y = -line as f64 * spatium / 2.0;
+        // The signs the new key keeps come first, and stay.
+        let kept = match (prev_key, params.key) {
+            (KeySigType::Standard(prev), KeySigType::Standard(new)) if prev.signum() == new.signum() => new.unsigned_abs(),
+            _ => 0,
+        };
+        for line in positions.iter().skip(usize::from(kept)).take(usize::from(naturals)) {
+            let y = -(*line) as f64 * spatium / 2.0;
 
             commands.push(PaintCommand::glyph(ACCIDENTAL_NATURAL, Point::new(x, y), spatium, color));
 

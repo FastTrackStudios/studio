@@ -82,7 +82,7 @@ impl Live {
             listeners: Rc::default(),
         };
         let telling = live.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        crate::net::spawn(async move {
             while let Some(event) = events.next().await {
                 match event {
                     drive_client::Event::Changed(doc) => telling.tell(&doc),
@@ -137,10 +137,17 @@ impl Live {
         };
         let (listeners, drive) = (Rc::downgrade(&self.listeners), self.drive.clone());
         Subscription::new(move || {
-            if let Some(listeners) = listeners.upgrade() {
-                listeners.borrow_mut().each.remove(&number);
+            let others = listeners.upgrade().is_some_and(|listeners| {
+                let mut listeners = listeners.borrow_mut();
+                listeners.each.remove(&number);
+                listeners.each.values().any(|each| each.doc == doc_id)
+            });
+            // It holds nothing to come back to: whoever is in it hears of our leaving now.
+            if others {
+                drive.let_go(&doc_id);
+            } else {
+                drive.close(&doc_id);
             }
-            drive.let_go(&doc_id);
         })
     }
 
@@ -148,6 +155,17 @@ impl Live {
     pub fn say(&self, doc_id: &str, json: String) {
         self.drive.open(doc_id);
         self.drive.set_presence(doc_id, json);
+    }
+
+    /// Nobody is signed in any more: `orgs`' documents are closed here.
+    pub fn leave(&self, orgs: &[OrgId]) {
+        self.subscribers.borrow_mut().each.clear();
+        self.listeners.borrow_mut().each.clear();
+        for org in orgs {
+            self.drive.close(&tree::files_doc(&org.0));
+            self.drive.close(&crate::space::space_doc(org));
+        }
+        self.drive.set_token(None);
     }
 
     /// A fresh token, from the next handshake on.
@@ -276,7 +294,7 @@ impl Live {
         };
         let conflict = |now| DriveError::Conflict { path: path.0.clone(), now };
         if at().as_deref() != Some(hash) {
-            let now = js_sys::Date::now() as i64;
+            let now = crate::net::now_ms() as i64;
             tree::put_file(&doc, path.as_str(), size, hash, base, now).map_err(|found| conflict(found.now))?;
             self.drive.commit(&doc_id);
         }
@@ -309,13 +327,5 @@ impl Live {
             drive_client::sleep(50).await;
             waited += 50;
         }
-    }
-
-    /// A file's hash in the tree as this page holds it (none: not there).
-    pub async fn hash(&self, org: &OrgId, path: &DocPath) -> Result<Option<String>, DriveError> {
-        let (_, doc) = self.synced(org).await?;
-        Ok(tree::resolve(&doc, path.as_str())
-            .filter(|found| !found.dir)
-            .map(|found| found.hash))
     }
 }

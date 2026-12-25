@@ -13,6 +13,8 @@ fn letters_read_as_numbers_of_their_key() {
     assert_eq!(numbers("#G", "G | D/F# | Em7 | Cmaj7"), "1 | 5/7 | 6m7 | 4maj7");
     assert_eq!(numbers("#G", "'G_4. >C_8 C_2 | D // Em //"), "'1_4. >4_8 4_2 | 5 // 6m //");
     // Out of the key: by its letter, F# above the fourth, Gb under the fifth.
+    // The key's own notes, spelt as its transposer may.
+    assert_eq!(numbers("#F#", "C#/F | B"), "5/7 | 4");
     assert_eq!(numbers("#C", "Bb | F#dim | Gbmaj7 | Eb"), "b7 | #4dim | b5maj7 | b3");
     // What is a number already stays, and so do the words.
     assert_eq!(numbers("#G", "\"Go\" 1 | C | 6m | 5/7"), "\"Go\" 1 | 4 | 6m | 5/7");
@@ -43,13 +45,13 @@ fn numbers_read_as_letters() {
     assert_eq!(letters("bBb", "'2m7_4. >b7_8 5_2 | 1 // 3m //"), "'Cm7_4. >Ab_8 F_2 | Bb // Dm //");
 }
 
-/// Played again under another key, letters stay and numbers move: refused
-/// until its own chords are written.
+/// Played again under another key, letters move with it as numbers do.
 #[test]
-fn a_section_played_again_in_another_key_says_why() {
+fn a_section_played_again_in_another_key_is_the_same_in_numbers() {
     let text = "Song\n#C 100bpm 4/4\n\nVS 2\nC | F\n\nCH 2 #D\nD | G\n\nVS\n";
-    let why = spelled(text, Spelled::Numbers).expect_err("refused").to_string();
-    assert!(why.contains("another key"), "{why}");
+    let made = spelled(text, Spelled::Numbers).expect("in numbers");
+    assert!(made.ends_with("VS 2\n1 | 4\n\nCH 2 #D\n1 | 4\n\nVS\n"), "{made}");
+    assert_eq!(spelled(&made, Spelled::Letters).expect("in letters"), text);
     let written = format!("{text}C | F\n");
     let made = spelled(&written, Spelled::Numbers).expect("in numbers");
     assert!(made.ends_with("CH 2 #D\n1 | 4\n\nVS\nb7 | b3\n"), "{made}");

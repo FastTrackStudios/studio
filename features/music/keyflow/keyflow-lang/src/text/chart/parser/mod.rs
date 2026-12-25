@@ -479,7 +479,9 @@ impl<'a> ChartParser<'a> {
                 }
                 continue;
             }
-            if cells.len() != measures.len() {
+            // (Bars a line's `x2` plays again have no cell of their own, so with
+            // them the same count is chance.)
+            if cells.len() != measures.len() || measures.iter().any(|m| m.plays_back.is_some()) {
                 for (k, m) in measures.iter_mut().enumerate() {
                     if m.source_span.is_some() {
                         continue;
@@ -866,7 +868,18 @@ fn blank_directives(body: &str) -> String {
             .strip_prefix('@')
             .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));
         let dynamic = t.starts_with("dyn ") || chord_chart::chart::Pace::of_line(t).is_some();
-        if cue || dynamic {
+        // A line that sets something for the lines after it (not a bar that
+        // opens with a command: `\fermata C`, `\octave 4 m{ … }`).
+        let setting = t
+            .strip_prefix('\\')
+            .and_then(|rest| rest.split_whitespace().next())
+            .is_some_and(|name| {
+                ["duration", "octave", "chordlength", "alias", "dyn", "dynamic", "hairpin", "clef"]
+                    .iter()
+                    .any(|setting| name.eq_ignore_ascii_case(setting))
+            })
+            && !t.contains('{');
+        if cue || dynamic || setting {
             out.extend(line.chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
             // a multi-byte char blanked to one space would shift offsets
             let diff = line.len() - line.chars().count();
@@ -876,6 +889,28 @@ fn blank_directives(body: &str) -> String {
         }
     }
     out
+}
+
+/// `text` from the first thing in it that isn't words in quotes.
+fn after_words(text: &str) -> &str {
+    let mut rest = text.trim();
+    while let Some(words) = rest
+        .strip_prefix("^\"")
+        .or_else(|| rest.strip_prefix("_\""))
+        .or_else(|| rest.strip_prefix('"'))
+    {
+        let Some(end) = words.find('"') else { break };
+        rest = words[end + 1..].trim_start();
+    }
+    rest
+}
+
+/// Whether what a line has before its `|:` is words alone (`"Segno" |: A`):
+/// they are the repeated bar's, and no bar of their own. (After a barline
+/// they are one: `| "Drums" |: A`.)
+#[must_use]
+pub fn words_alone(cell: &str) -> bool {
+    !cell.trim().is_empty() && after_words(cell).is_empty()
 }
 
 /// The bars written in a section's `body`, as (byte offset, length) of
@@ -916,6 +951,11 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
             b'>' if bytes.get(i + 1) == Some(&b'>') => {
                 depth = (depth - 1).max(0);
                 i += 1;
+                // Two blocks side by side are two bars, a barline or not.
+                if depth == 0 && body[i + 1..].trim_start_matches([' ', '\t']).starts_with("<<") {
+                    push(start, i + 1, &mut cells);
+                    start = i + 1;
+                }
             }
             b'"' => {
                 let line = body[i + 1..].split('\n').next().unwrap_or_default();
@@ -937,7 +977,10 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
                 // A barline: `:`s and `|`s together, then a repeat count.
                 let is_bar = c == b'|' || bytes.get(i + 1) == Some(&b'|');
                 if is_bar {
-                    push(start, i, &mut cells);
+                    let opens_line = start == 0 || body[..start].ends_with('\n');
+                    if !(opens_line && body[i..].starts_with("|:") && words_alone(&body[start..i])) {
+                        push(start, i, &mut cells);
+                    }
                     while i < bytes.len() && matches!(bytes[i], b'|' | b':') {
                         i += 1;
                     }

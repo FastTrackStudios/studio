@@ -32,9 +32,13 @@ pub struct Tremolo {
     /// Crossover frequency for harmonic tremolo (Hz).
     pub crossover_freq: f64,
 
-    // Harmonic tremolo filters
-    lp: Biquad,
-    hp: Biquad,
+    /// Harmonic tremolo's low band, a channel each: the high band is what's
+    /// left of the sound, so the two always add up to it.
+    low: [f64; 2],
+    /// How far the low band moves to the sound a sample, for `split_at`.
+    follow: f64,
+    /// The crossover `follow` is made for.
+    split_at: f64,
 
     sample_rate: f64,
 }
@@ -46,16 +50,22 @@ impl Tremolo {
             depth: 0.5,
             mode: TremMode::Mono,
             crossover_freq: 800.0,
-            lp: Biquad::new(),
-            hp: Biquad::new(),
+            low: [0.0; 2],
+            follow: 0.0,
+            split_at: 0.0,
             sample_rate: 48000.0,
         }
     }
 
     pub fn update(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
-        self.lp.set(FilterType::Lowpass, self.crossover_freq, 0.707, sample_rate);
-        self.hp.set(FilterType::Highpass, self.crossover_freq, 0.707, sample_rate);
+        self.split();
+    }
+
+    /// The bands split at the crossover as it is.
+    fn split(&mut self) {
+        self.split_at = self.crossover_freq;
+        self.follow = 1.0 - (-std::f64::consts::TAU * self.crossover_freq / self.sample_rate).exp();
     }
 
     /// Apply tremolo to a sample given the modulation value (0..1).
@@ -72,16 +82,18 @@ impl Tremolo {
         match self.mode {
             TremMode::Mono | TremMode::Stereo => sample * gain,
             TremMode::Harmonic => {
-                let low = self.lp.tick(sample, ch);
-                let high = self.hp.tick(sample, ch);
-                low.mul_add(gain, high * gain_inv)
+                if self.split_at != self.crossover_freq {
+                    self.split();
+                }
+                let low = &mut self.low[ch.min(1)];
+                *low += (sample - *low) * self.follow;
+                low.mul_add(gain, (sample - *low) * gain_inv)
             }
         }
     }
 
     pub fn reset(&mut self) {
-        self.lp.reset();
-        self.hp.reset();
+        self.low = [0.0; 2];
     }
 }
 
@@ -190,6 +202,25 @@ mod tests {
         let input = 0.75;
         let out = t.tick(input, 0.5, 0);
         assert!((out - input).abs() < 1e-10, "Zero depth should pass through: {out}");
+    }
+
+    /// At rest the bands are the sound, so a mix with the dry sound has no
+    /// hole in it either; in between, they swing against each other.
+    #[test]
+    fn harmonic_tremolos_bands_add_up_to_the_sound() {
+        for hz in [100.0, 800.0, 5_000.0] {
+            let mut t = Tremolo::new();
+            t.mode = TremMode::Harmonic;
+            t.update(SR);
+            for (depth, level) in [(0.0, 1.0), (1.0, 0.5)] {
+                t.depth = depth;
+                for n in 0..4_800 {
+                    let sound = (2.0 * PI * hz * f64::from(n) / SR).sin();
+                    let out = t.tick(sound, 0.5, 0);
+                    assert!((out - level * sound).abs() < 1e-9, "{hz} Hz at {depth}: {sound} is {out}");
+                }
+            }
+        }
     }
 
     #[test]

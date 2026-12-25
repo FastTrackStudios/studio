@@ -683,6 +683,25 @@ pub struct MelodyNoteSegment {
 }
 
 impl MelodyNoteSegment {
+    /// The pitches it sounds, each with its octave as drawn: none for a rest,
+    /// a space or a note with no octave.
+    pub(super) fn heads(&self) -> Vec<(&str, u8)> {
+        let Some(octave) = self.octave.filter(|_| !self.is_rest && !self.is_space()) else {
+            return Vec::new();
+        };
+        let class = |pitch| parse_melody_pitch(pitch).map(|(class, _, _)| class);
+        let more = self.extra_pitches.iter().enumerate().map(|(idx, (pitch, own))| {
+            let near = || {
+                class(pitch).map_or(octave, |its| {
+                    let modifier = self.extra_pitch_modifiers.get(idx).copied().unwrap_or_default();
+                    resolve_relative_octave(its, class(&self.pitch).unwrap_or(its), octave, modifier)
+                })
+            };
+            (pitch.as_str(), own.unwrap_or_else(near))
+        });
+        std::iter::once((self.pitch.as_str(), octave)).chain(more).collect()
+    }
+
     /// A melody space (`s`): no written note, the rhythm slash shows.
     #[must_use]
     pub fn is_space(&self) -> bool {
@@ -844,6 +863,11 @@ pub struct BarAccidentals {
 }
 
 impl BarAccidentals {
+    /// Another voice's note at `line`, altered so: it holds for this one.
+    pub fn hear(&mut self, line: i32, alteration: i8) {
+        self.in_force.insert(line, alteration);
+    }
+
     /// The accidental to print on a note at `line` spelled `pitch`, given the
     /// key and what the bar has already shown; records it. `tied_in` is a
     /// note tied over the barline from the last bar, which prints none but

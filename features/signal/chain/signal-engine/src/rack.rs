@@ -18,16 +18,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-use signal::{FADE_MS, TAIL_SECONDS};
+use crate::ringing::{Lengths, Ringing, equal_power};
 
 /// How many rigs the rack holds.
 pub const SEATS: usize = 16;
-
-/// Below this a rig let go of is done ringing (about −100 dBFS).
-const QUIET: f32 = 1e-5;
-/// Once it has been for this long: between two repeats of a delay it's as
-/// quiet.
-const QUIET_SECONDS: f64 = 2.5;
 
 /// A rig as the rack runs it: the instrument (mono) in, left and right out,
 /// all of one length. Real-time safe.
@@ -50,12 +44,7 @@ struct Slot {
     play: Play,
     on: Arc<AtomicBool>,
     left: Arc<AtomicBool>,
-    /// How far into the fade it is: 0 silent, the fade's length full.
-    faded: u32,
-    /// Frames it has rung since it was let go of.
-    rung: u32,
-    /// The last of them it was quiet for.
-    quiet: u32,
+    ring: Ringing,
     /// It is run: sounding, fading, or ringing on.
     running: bool,
 }
@@ -63,6 +52,7 @@ struct Slot {
 /// The rack, from the control side.
 pub struct Rack {
     ends: Mutex<Ends>,
+    lengths: Lengths,
 }
 
 struct Ends {
@@ -117,9 +107,7 @@ impl Rack {
             play,
             on: seat.on.clone(),
             left: seat.left.clone(),
-            faded: 0,
-            rung: 0,
-            quiet: 0,
+            ring: Ringing::new(false, &self.lengths),
             running: false,
         };
         ends.joins.push(Box::new(slot)).map_err(|_| Full)?;
@@ -148,9 +136,7 @@ pub struct RackPlayer {
     slots: Vec<Box<Slot>>,
     joins: rtrb::Consumer<Box<Slot>>,
     returns: rtrb::Producer<Box<Slot>>,
-    fade: u32,
-    tail: u32,
-    quiet: u32,
+    lengths: Lengths,
     input: Vec<f32>,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -163,14 +149,13 @@ pub fn rack(rate: u32, max_frames: u32) -> (Rack, RackPlayer) {
     let (joins, joined) = rtrb::RingBuffer::new(SEATS);
     // One more than there are seats: handing one back never fails.
     let (returned, returns) = rtrb::RingBuffer::new(SEATS + 1);
+    let lengths = Lengths::at(f64::from(rate));
     let work = || vec![0.0; max_frames.max(1) as usize];
     let player = RackPlayer {
         slots: Vec::with_capacity(SEATS),
         joins: joined,
         returns: returned,
-        fade: ((f64::from(rate) * FADE_MS / 1000.0) as u32).max(1),
-        tail: (f64::from(rate) * TAIL_SECONDS) as u32,
-        quiet: (f64::from(rate) * QUIET_SECONDS) as u32,
+        lengths,
         input: work(),
         left: work(),
         right: work(),
@@ -178,6 +163,7 @@ pub fn rack(rate: u32, max_frames: u32) -> (Rack, RackPlayer) {
     (
         Rack {
             ends: Mutex::new(Ends { joins, returns, taken: 0 }),
+            lengths,
         },
         player,
     )
@@ -225,54 +211,34 @@ impl RackPlayer {
         right.fill(0.0);
         for slot in &mut self.slots {
             let on = slot.on.load(Relaxed) && !slot.left.load(Relaxed);
-            if on {
-                slot.running = true;
-                (slot.rung, slot.quiet) = (0, 0);
-            }
+            slot.running |= on;
             if !slot.running {
                 continue;
             }
             let (work, out_left, out_right) = (&mut self.input[..frames], &mut self.left[..frames], &mut self.right[..frames]);
-            let target = if on { self.fade } else { 0 };
-            if slot.faded == target {
-                if on {
-                    work.copy_from_slice(input);
-                } else {
-                    work.fill(0.0);
-                }
-            } else {
-                for (to, from) in work.iter_mut().zip(input) {
-                    slot.faded = if on {
-                        (slot.faded + 1).min(target)
-                    } else {
-                        slot.faded.saturating_sub(1)
-                    };
-                    *to = from * gain(slot.faded, self.fade);
-                }
+            let lengths = &self.lengths;
+            let before = slot.ring;
+            let steady = before.steady(on, lengths);
+            work.copy_from_slice(input);
+            if !steady {
+                let mut ring = before;
+                work.iter_mut().for_each(|sample| *sample *= equal_power(ring.next_in(on, lengths)));
             }
             (slot.play)(work, out_left, out_right);
             let mut loudest = 0.0_f32;
-            for (to, from) in left.iter_mut().zip(&*out_left).chain(right.iter_mut().zip(&*out_right)) {
-                *to += from;
-                loudest = loudest.max(from.abs());
+            for (into, from) in [(&mut *left, &*out_left), (&mut *right, &*out_right)] {
+                let mut ring = before;
+                for (to, from) in into.iter_mut().zip(from) {
+                    *to += from * if steady { 1.0 } else { ring.next_out(on, lengths) };
+                    loudest = loudest.max(from.abs());
+                }
             }
-            if !on && slot.faded == 0 {
-                slot.rung = slot.rung.saturating_add(frames as u32);
-                slot.quiet = if loudest < QUIET {
-                    slot.quiet.saturating_add(frames as u32)
-                } else {
-                    0
-                };
-                slot.running = slot.quiet < self.quiet && slot.rung < self.tail;
+            slot.ring.pass(on, frames as u32, lengths);
+            slot.ring.ran(on, frames as u32, loudest, lengths);
+            if !on && (slot.ring.is_quiet(lengths) || slot.ring.is_ended()) {
+                slot.running = false;
+                slot.ring = Ringing::new(false, lengths);
             }
         }
     }
-}
-
-/// The instrument's gain `faded` frames into a fade of `fade` (equal power).
-fn gain(faded: u32, fade: u32) -> f32 {
-    if faded >= fade {
-        return 1.0;
-    }
-    (f64::from(faded) / f64::from(fade) * std::f64::consts::FRAC_PI_2).sin() as f32
 }

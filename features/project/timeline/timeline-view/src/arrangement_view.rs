@@ -1778,11 +1778,12 @@ pub fn ArrangementView(
     let edge_held = use_hook(|| Rc::new(Cell::new(EdgeHeld::default())));
     let refeed = use_hook(|| Rc::new(std::cell::RefCell::new(None::<MoveFn>)));
     let drag_zooming = try_consume_context::<timeline_view_model::tools::ZoomingCell>();
-    let hold_at_edge: Rc<dyn Fn(At, ::tool::Held)> = {
+    // A callback of the view's: its loop ends with the view, whoever drags.
+    let hold_at_edge = {
         let (edge_held, refeed, origin, bounds, scene) = (edge_held.clone(), refeed.clone(), origin.clone(), bounds.clone(), scene.clone());
         let (rows_anchor, rows_laid) = (rows_anchor.clone(), rows_laid.clone());
         let header = f64::from(RULER_H + band_count * MARKER_BAND_H);
-        Rc::new(move |at: At, keys: ::tool::Held| {
+        use_callback(move |(at, keys): (At, ::tool::Held)| {
             let ((left, top), (width, height, _)) = (origin.get(), bounds.get());
             let lanes_left = left + f64::from(row_w);
             let push = edge::Push {
@@ -2063,7 +2064,7 @@ pub fn ArrangementView(
                 }
                 last_at.set(at);
                 if pressed && follows_edge(scene.borrow().holding) {
-                    hold_at_edge((client_x, client_y), keys);
+                    hold_at_edge.call(((client_x, client_y), keys));
                 }
                 let cursor = own.unwrap_or_else(|| cursor_of(tool, scene.borrow().holding.is_some()));
                 if *cursor_now.peek() != cursor {
@@ -2147,6 +2148,14 @@ pub fn ArrangementView(
     // same functions.
     let agent_at = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<At>)));
     let agent_down = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    // The feed served last, taken back when the arrangement goes.
+    let serving = use_hook(|| Rc::new(std::cell::RefCell::new(None::<crate::agent_pointer::Feed>)));
+    let leaving = (pointer.clone(), serving.clone());
+    use_drop(move || {
+        if let (Some(agent), Some(feed)) = (&leaving.0, leaving.1.borrow().as_ref()) {
+            agent.leave(feed);
+        }
+    });
     if let Some(agent) = &pointer {
         let (pointing, agent_at, agent_down) = (pointing.clone(), agent_at.clone(), agent_down.clone());
         let (drawn_geometry, origin, scrolled, scene, lanes_at) = (
@@ -2172,90 +2181,89 @@ pub fn ArrangementView(
                 armed: std::rc::Rc::new(move || reading.0.borrow().armed().map(str::to_owned)),
             }
         };
-        agent.serve(
-            std::rc::Rc::new(move |input: crate::PointerInput| {
-                let place = |target: &timeline_view_model::pointing::Target| -> Result<At, timeline_view_model::pointing::Unplaced> {
-                    if let timeline_view_model::pointing::Target::Window { x, y } = target {
-                        return Ok((*x, *y));
-                    }
-                    let geometry = drawn_geometry()
-                        .ok_or_else(|| timeline_view_model::pointing::Unplaced("the arrangement hasn't drawn yet".into()))?;
-                    let at = timeline_view_model::pointing::in_lanes(&geometry, target)?.unwrap_or_default();
-                    let (left, top) = origin.get();
-                    Ok(timeline_view_model::pointing::in_window(
-                        at,
-                        (left + lanes_corner.0, top + lanes_corner.1),
-                        scrolled.get(),
-                    ))
-                };
-                let from = agent_at.get();
-                let here = || {
-                    from.ok_or_else(|| {
-                        timeline_view_model::pointing::Unplaced("the pointer isn't anywhere yet: press or move it somewhere first".into())
-                    })
-                };
-                // Over a point first, as a mouse comes to where it presses or lets go.
-                let over = |at: At, held: ::tool::Held| {
-                    if from == Some(at) {
-                        Vec::new()
-                    } else {
-                        (pointing.motion)(at, held, agent_down.get())
-                    }
-                };
-                let (at, committed) = match input {
-                    crate::PointerInput::Place { at } => (place(&at)?, Vec::new()),
-                    crate::PointerInput::Press { at, held, button, clicks } => {
-                        let at = place(&at)?;
-                        let (left, top) = origin.get();
-                        if lanes_at(at.0, at.1).is_none() || at.0 > left + size.0 || at.1 > top + size.1 {
-                            return Err(timeline_view_model::pointing::Unplaced(format!(
-                                "({:.0}, {:.0}) isn't over the arrangement (scrolled away?)",
-                                at.0, at.1
-                            )));
-                        }
-                        let mut committed = over(at, held);
-                        committed.extend((pointing.press)(at, held, button));
-                        if clicks >= 2 {
-                            // The first press and release, then the double-click's own.
-                            committed.extend((pointing.release)(at, held));
-                            committed.extend((pointing.double)(at, held, button));
-                        }
-                        agent_down.set(clicks < 2);
-                        (at, committed)
-                    }
-                    crate::PointerInput::Move { to, held } => {
-                        let at = place(&to)?;
-                        (at, (pointing.motion)(at, held, agent_down.get()))
-                    }
-                    crate::PointerInput::Release { at, held } => {
-                        let at = match at {
-                            Some(at) => place(&at)?,
-                            None => here()?,
-                        };
-                        let mut committed = over(at, held);
-                        agent_down.set(false);
-                        committed.extend((pointing.release)(at, held));
-                        (at, committed)
-                    }
-                    crate::PointerInput::Wheel { at, lines, across, held } => {
-                        let at = match at {
-                            Some(at) => place(&at)?,
-                            None => here()?,
-                        };
-                        (at, (pointing.wheel)(at, (lines, across), held))
-                    }
-                };
-                agent_at.set(Some(at));
-                Ok(crate::Pointed {
-                    from,
+        let feed: crate::agent_pointer::Feed = std::rc::Rc::new(move |input: crate::PointerInput| {
+            let place = |target: &timeline_view_model::pointing::Target| -> Result<At, timeline_view_model::pointing::Unplaced> {
+                if let timeline_view_model::pointing::Target::Window { x, y } = target {
+                    return Ok((*x, *y));
+                }
+                let geometry =
+                    drawn_geometry().ok_or_else(|| timeline_view_model::pointing::Unplaced("the arrangement hasn't drawn yet".into()))?;
+                let at = timeline_view_model::pointing::in_lanes(&geometry, target)?.unwrap_or_default();
+                let (left, top) = origin.get();
+                Ok(timeline_view_model::pointing::in_window(
                     at,
-                    committed,
-                    holding: scene.borrow().holding,
-                    gesture: mine.peek().clone(),
+                    (left + lanes_corner.0, top + lanes_corner.1),
+                    scrolled.get(),
+                ))
+            };
+            let from = agent_at.get();
+            let here = || {
+                from.ok_or_else(|| {
+                    timeline_view_model::pointing::Unplaced("the pointer isn't anywhere yet: press or move it somewhere first".into())
                 })
-            }),
-            arm,
-        );
+            };
+            // Over a point first, as a mouse comes to where it presses or lets go.
+            let over = |at: At, held: ::tool::Held| {
+                if from == Some(at) {
+                    Vec::new()
+                } else {
+                    (pointing.motion)(at, held, agent_down.get())
+                }
+            };
+            let (at, committed) = match input {
+                crate::PointerInput::Place { at } => (place(&at)?, Vec::new()),
+                crate::PointerInput::Press { at, held, button, clicks } => {
+                    let at = place(&at)?;
+                    let (left, top) = origin.get();
+                    if lanes_at(at.0, at.1).is_none() || at.0 > left + size.0 || at.1 > top + size.1 {
+                        return Err(timeline_view_model::pointing::Unplaced(format!(
+                            "({:.0}, {:.0}) isn't over the arrangement (scrolled away?)",
+                            at.0, at.1
+                        )));
+                    }
+                    let mut committed = over(at, held);
+                    committed.extend((pointing.press)(at, held, button));
+                    if clicks >= 2 {
+                        // The first press and release, then the double-click's own.
+                        committed.extend((pointing.release)(at, held));
+                        committed.extend((pointing.double)(at, held, button));
+                    }
+                    agent_down.set(clicks < 2);
+                    (at, committed)
+                }
+                crate::PointerInput::Move { to, held } => {
+                    let at = place(&to)?;
+                    (at, (pointing.motion)(at, held, agent_down.get()))
+                }
+                crate::PointerInput::Release { at, held } => {
+                    let at = match at {
+                        Some(at) => place(&at)?,
+                        None => here()?,
+                    };
+                    let mut committed = over(at, held);
+                    agent_down.set(false);
+                    committed.extend((pointing.release)(at, held));
+                    (at, committed)
+                }
+                crate::PointerInput::Wheel { at, lines, across, held } => {
+                    let at = match at {
+                        Some(at) => place(&at)?,
+                        None => here()?,
+                    };
+                    (at, (pointing.wheel)(at, (lines, across), held))
+                }
+            };
+            agent_at.set(Some(at));
+            Ok(crate::Pointed {
+                from,
+                at,
+                committed,
+                holding: scene.borrow().holding,
+                gesture: mine.peek().clone(),
+            })
+        });
+        *serving.borrow_mut() = Some(feed.clone());
+        agent.serve(feed, arm);
     }
     rsx! {
         div {

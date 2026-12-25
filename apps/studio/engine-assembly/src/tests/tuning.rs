@@ -43,27 +43,32 @@ fn song(dir: &Path) -> Engine {
     let engine = offline();
     engine.new_session(&dir.join("Song")).expect("a session");
     let path = dir.join("Lead.wav");
+    sing(&path, SHARP);
+    run(&engine, "track.add_track", json!({ "track": Track::new(TrackId(1), "Lead") })).expect("a track");
+    let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.5);
+    run(&engine, "item.add_item", json!({ "item": item })).expect("an item");
+    engine
+}
+
+/// The take written to `path`, sung at `pitch`.
+fn sing(path: &Path, pitch: f64) {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: RATE,
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
     for n in 0..FRAMES {
         let t = f64::from(n) / f64::from(RATE);
         let level = ((n.min(FRAMES - n)) as f64 / 2_400.0).min(1.0);
-        let hz = vocal_tuning_dsp::to_hz(SHARP);
+        let hz = vocal_tuning_dsp::to_hz(pitch);
         let sample: f64 = (1..12)
             .map(|h| (std::f64::consts::TAU * f64::from(h) * hz * t).sin() / f64::from(h))
             .sum();
         writer.write_sample((0.15 * level * sample) as f32).unwrap();
     }
     writer.finalize().unwrap();
-    run(&engine, "track.add_track", json!({ "track": Track::new(TrackId(1), "Lead") })).expect("a track");
-    let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.5);
-    run(&engine, "item.add_item", json!({ "item": item })).expect("an item");
-    engine
 }
 
 /// The left side of the song from its start, and the pitch heard in it.
@@ -145,6 +150,104 @@ fn a_take_analysed_and_snapped_is_heard_tuned_undone_in_one_step_and_there_when_
     assert_eq!(render(&engine).0, recorded);
 }
 
+/// An item with a second take playing: that one is heard, tuned and written
+/// down, and the first is left as it was.
+#[test]
+fn the_take_an_item_plays_is_the_one_tuned() {
+    use comping::{CompingAction, Lane, LaneId};
+    use item::{ItemAction, Take};
+    use project::{ProjectAction, lanes};
+
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    let id = ItemId(1);
+    let sung = engine.project.state().items.get(id).unwrap().data.clone();
+    let first = AudioItem::new("Media/First take.wav").to_data();
+    let lanes = |action| {
+        ProjectAction::Lanes(lanes::LaneAction {
+            owner: lanes::Owner::Item(id),
+            action,
+        })
+    };
+    let lane = |n, name: &str| CompingAction::AddLane {
+        lane: Lane::new(LaneId(n), name),
+        at: None,
+    };
+    let second = ItemAction::SetTake {
+        id,
+        take: Take::new(LaneId(2), 0.0, sung),
+    };
+    let actions = vec![
+        lanes(lane(1, "1")),
+        lanes(lane(2, "2")),
+        ProjectAction::Item(second),
+        ProjectAction::Item(ItemAction::SetItemData { id, data: first.clone() }),
+        lanes(CompingAction::PlayLane { lane: LaneId(2) }),
+    ];
+    engine.project.execute_all(actions).unwrap();
+
+    let analysed = run(&engine, "tuner.analyse_takes", json!({ "items": [1] })).unwrap().unwrap();
+    assert_eq!(analysed, json!({ "analysed": [{ "item": 1, "notes": 1 }] }));
+    run(&engine, "tuning.set_tuned_pitch", json!({ "id": 1, "note": 1, "pitch": 57.0 })).unwrap();
+    let now = settled(&engine).1;
+    assert!((now - 57.0).abs() < 0.02, "it's sung at {now}");
+    let measured = run(&engine, "tuning_read.measure_tuning", json!({ "id": 1 })).unwrap().unwrap();
+    assert!(measured["most"].as_f64().unwrap() < 2.0, "{measured}");
+    assert_eq!(
+        engine.project.state().items.get(id).unwrap().data,
+        first,
+        "the other take is as it was"
+    );
+
+    // The first playing, whose file isn't here: it says so.
+    engine.project.execute(lanes(CompingAction::PlayLane { lane: LaneId(1) })).unwrap();
+    assert!(matches!(
+        run(&engine, "tuner.analyse_takes", json!({ "items": [1] })),
+        Err(Refusal::Tuner(TunerError::Unreadable { .. }))
+    ));
+}
+
+/// Listening takes a while: what was tuned meanwhile is kept, and a take
+/// playing another recording by then isn't given the old one's notes.
+#[test]
+fn what_was_heard_isnt_written_over_what_changed_meanwhile() {
+    use vocal_tuning::{Note, NoteEdit, NoteId, Tuning, TuningAction};
+
+    let note = Note {
+        id: NoteId(1),
+        start: 0.0,
+        end: 1.0,
+        sung: 57.4,
+        confidence: 0.9,
+        edit: NoteEdit::NONE,
+    };
+    let heard = |n| TuningAction::SetTunedNotes {
+        id: ItemId(n),
+        notes: vec![note],
+    };
+    let tuned = Tuning {
+        notes: vec![note],
+        bypass: false,
+    };
+    let state = |second, third: &str| {
+        let item = |n, data| item::Item {
+            data,
+            ..AudioItem::new("Media/a.wav").item(ItemId(n), TrackId(1), n as f64, 1.0)
+        };
+        let audio = |source: &str| AudioItem::new(source).to_data();
+        project::ProjectState::from_parts(
+            [Track::new(TrackId(1), "Lead")],
+            [item(1, audio("Media/a.wav")), item(2, second), item(3, audio(third))],
+        )
+    };
+    let untuned = AudioItem::new("Media/a.wav").to_data();
+    let before = state(untuned.clone(), "Media/a.wav");
+    let now = state(tuned.write_into(&untuned), "Media/other.wav");
+    let mut actions = vec![heard(1), heard(2), heard(3)];
+    let changed = crate::parts::project::drop_changed(&mut actions, &before, &now);
+    assert_eq!((actions, changed), (vec![heard(1)], vec![ItemId(2), ItemId(3)]));
+}
+
 #[test]
 fn a_take_is_refused_by_its_own_rules_and_written_to_a_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -169,4 +272,69 @@ fn a_take_is_refused_by_its_own_rules_and_written_to_a_file() {
         run(&engine, "tuner.render_tuned_take", json!({ "id": 1, "file": file })),
         Err(Refusal::Tuner(TunerError::Unwritten { .. }))
     ));
+}
+
+/// Two songs of a setlist, each with a `Media/Lead.wav` of its own, tuned: the
+/// second, made ready while the first is open, is heard tuned from its first
+/// frame, by its own notes, and so is the first when it's gone back to.
+#[test]
+fn a_setlists_songs_are_each_heard_tuned_by_their_own_notes() {
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().unwrap();
+    let folders = setlist_files::Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = offline();
+    // The second sung four semitones up.
+    for (n, sung) in [(1, SHARP), (2, SHARP + 4.0)] {
+        let folder = folders.songs.join(format!("Song {n}"));
+        engine.new_session(&folder).expect("a session");
+        std::fs::create_dir_all(folder.join("Media")).unwrap();
+        sing(&folder.join("Media/Lead.wav"), sung);
+        run(&engine, "track.add_track", json!({ "track": Track::new(TrackId(1), "Lead") })).expect("a track");
+        let item = AudioItem::new("Media/Lead.wav").item(ItemId(1), TrackId(1), 0.0, 1.5);
+        run(&engine, "item.add_item", json!({ "item": item })).expect("an item");
+        run(&engine, "tuner.analyse_takes", json!({ "items": [1] })).expect("analysed");
+        run(&engine, "tuning.move_tuned_notes", json!({ "id": 1, "semitones": 2.0 })).expect("tuned");
+        engine.save().expect("saved");
+    }
+    run(&engine, "transport.set_metronome", json!({ "on": false })).unwrap();
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    let create = SetlistAction::CreateSetlist {
+        id: id.clone(),
+        name: "Gig".into(),
+        details: Details::default(),
+    };
+    store.execute(create).unwrap();
+    for n in 1..=2 {
+        let piece = Piece::song(song::SongId(format!("song-{n}")), "");
+        let setlist = id.clone();
+        store.execute(SetlistAction::AddEntry { setlist, piece, at: None }).unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !engine.setlist_ready().unwrap().done {
+        assert!(std::time::Instant::now() < deadline, "made ready: {:?}", engine.setlist_ready());
+        std::thread::yield_now();
+    }
+    let kept = |song: &str| root.path().join("Songs").join(song).join("Peaks").exists();
+    assert!(!kept("Song 1") && !kept("Song 2"), "each heard for its own song");
+    // Whatever the first asked for has been answered by now.
+    engine.render_into(512, &mut Vec::new()).unwrap();
+    for (entry, sung) in [(2, SHARP + 4.0), (1, SHARP), (2, SHARP + 4.0)] {
+        performer.perform(PerformAction::GoToSong { entry: EntryId(entry) }).unwrap();
+        if !engine.transport.sent().playing {
+            run(&engine, "transport.play", json!({})).unwrap();
+        }
+        // All in one: between two, a render waits for takes asked for since.
+        let mut samples = Vec::new();
+        engine.render_into(48_000, &mut samples).unwrap();
+        let left: Vec<f32> = samples.iter().step_by(2).copied().collect();
+        let heard = Heard::listen(&left, f64::from(RATE)).centre(0.05, 0.4).expect("it's sung");
+        assert!((heard - sung - 2.0).abs() < 0.1, "song {entry}: {heard}, sung at {sung}");
+    }
 }

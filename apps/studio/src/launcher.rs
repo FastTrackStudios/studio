@@ -66,33 +66,43 @@ impl std::ops::Deref for Places {
 /// The lock on the session folder Home opened last (`.lock`, as a
 /// start-up open takes it): naming this Studio's relay, so another Studio
 /// started on the folder joins this one instead of opening it twice.
+///
+/// A handle: the engine holds one too, for the folder it gives a song that
+/// had none as it's recorded into.
+#[derive(Clone, Default)]
+pub struct FolderLocks(std::sync::Arc<std::sync::Mutex<Locks>>);
+
 #[derive(Default)]
-pub struct FolderLocks {
+struct Locks {
     /// The relay this Studio shares its session on: what a lock names.
     /// None: nothing shared, nothing locked (a test's hub).
-    socket: std::cell::RefCell<Option<PathBuf>>,
-    held: std::cell::RefCell<Option<(PathBuf, studio_assembly::FolderLock)>>,
+    socket: Option<PathBuf>,
+    held: Option<(PathBuf, studio_assembly::FolderLock)>,
 }
 
 impl std::fmt::Debug for FolderLocks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let held = self.held.borrow().as_ref().map(|(folder, _)| folder.clone());
+        let locks = self.locks();
         f.debug_struct("FolderLocks")
-            .field("socket", &self.socket.borrow())
-            .field("held", &held)
+            .field("socket", &locks.socket)
+            .field("held", &locks.held.as_ref().map(|(folder, _)| folder))
             .finish()
     }
 }
 
 impl FolderLocks {
+    fn locks(&self) -> std::sync::MutexGuard<'_, Locks> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Locks from now on name `socket`, the relay the session is shared on.
     pub fn share_on(&self, socket: PathBuf) {
-        *self.socket.borrow_mut() = Some(socket);
+        self.locks().socket = Some(socket);
     }
 
     /// The folder Home holds the lock on, if one.
     pub fn held(&self) -> Option<PathBuf> {
-        self.held.borrow().as_ref().map(|(folder, _)| folder.clone())
+        self.locks().held.as_ref().map(|(folder, _)| folder.clone())
     }
 
     /// Lock `folder` before it's opened: the folder held before is let go.
@@ -102,10 +112,11 @@ impl FolderLocks {
     /// Another Studio on this machine has it open (the words, its process),
     /// or the lock can't be written.
     pub fn take(&self, folder: &Path) -> Result<(), String> {
-        let Some(socket) = self.socket.borrow().clone() else {
+        let mut locks = self.locks();
+        let Some(socket) = locks.socket.clone() else {
             return Ok(());
         };
-        if self.held().as_deref() == Some(folder) {
+        if locks.held.as_ref().is_some_and(|(held, _)| held == folder) {
             return Ok(());
         }
         std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
@@ -115,7 +126,7 @@ impl FolderLocks {
                     tracing::info!(folder = %folder.display(), pid = dead.pid, "took the folder over from a Studio that had stopped");
                 }
                 // The folder held before goes with its lock, here.
-                *self.held.borrow_mut() = Some((folder.to_path_buf(), lock));
+                locks.held = Some((folder.to_path_buf(), lock));
                 Ok(())
             }
             studio_assembly::FolderClaim::Join(holder) => Err(format!(
@@ -289,6 +300,56 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
     span.record("folder", tracing::field::display(folder.display()));
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
     Ok(folder)
+}
+
+/// An edited song with no folder of its own being saved in one.
+#[derive(Debug)]
+pub struct Keeping {
+    /// The document it is.
+    pub document: u64,
+    /// Where; the same again if it fails.
+    pub folder: PathBuf,
+    done: std::sync::mpsc::Receiver<Result<Option<PathBuf>, String>>,
+}
+
+impl Keeping {
+    /// Where it's kept from now on, or why it isn't, once it's over; no
+    /// folder when another song was opened before it began.
+    pub fn over(&self) -> Option<Result<Option<PathBuf>, String>> {
+        use std::sync::mpsc::TryRecvError;
+        match self.done.try_recv() {
+            Ok(over) => Some(over),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("saving it stopped halfway".into())),
+        }
+    }
+}
+
+/// Save `document`, the song open, in `folder`, a song of its own from then on: one that
+/// was only in memory (a REAPER project imported) and has been edited.
+/// Locked first, then saved apart from the window's frames.
+///
+/// # Errors
+///
+/// The folder can't be made or locked, or there's no thread to save on.
+pub fn keep_untitled(
+    engine: &std::sync::Arc<studio_engine::Engine>,
+    places: &Places,
+    document: u64,
+    folder: PathBuf,
+) -> Result<Keeping, String> {
+    std::fs::create_dir_all(&places.songs).map_err(|why| format!("{}: {why}", places.songs.display()))?;
+    places.locks.take(&folder)?;
+    let (told, done) = std::sync::mpsc::channel();
+    let (engine, to) = (engine.clone(), folder.clone());
+    std::thread::Builder::new()
+        .name("keeping a song".into())
+        .spawn(move || {
+            // The window may be gone by now: nobody to tell is fine.
+            let _ = told.send(engine.keep_untitled_of(document, &to).map_err(|why| why.to_string()));
+        })
+        .map_err(|why| why.to_string())?;
+    Ok(Keeping { document, folder, done })
 }
 
 /// Open the session folder `path` (a recent project), every window
@@ -1814,7 +1875,11 @@ fn step_section(screen: &Screen, by: isize) {
         end: project.end(),
     };
     let pressed = if by < 0 { Press::Back } else { Press::Forward };
-    if let presses::Does::Transport(action) = presses::press(pressed, &song) {
+    let does = presses::press(pressed, &song);
+    // Let go of before the seek runs, which may write it (an edit that has
+    // just come in from someone else).
+    drop(project);
+    if let presses::Does::Transport(action) = does {
         screen.run_action(action.into());
     }
 }

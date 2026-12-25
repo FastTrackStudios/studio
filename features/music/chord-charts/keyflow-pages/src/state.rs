@@ -694,8 +694,18 @@ impl Keyflow {
                     self.step_marks(action == Action::Undo);
                     None
                 }
-                Action::Undo => self.history(project::HistoryAction::Undo),
-                Action::Redo => self.history(project::HistoryAction::Redo),
+                Action::Undo | Action::Redo => {
+                    // The chord just written may be what's undone.
+                    let mut touch = self.touch;
+                    if touch.peek().wrote.is_some() {
+                        touch.write().wrote = None;
+                    }
+                    self.history(if action == Action::Undo {
+                        project::HistoryAction::Undo
+                    } else {
+                        project::HistoryAction::Redo
+                    })
+                }
                 _ => None,
             },
         };
@@ -862,10 +872,14 @@ impl Keyflow {
     /// A section of `kind` after the selected one (the last with none
     /// selected), of the palette's bar count, and selected: Enter names it.
     fn add_section(self, kind: crate::actions::SectionKind) -> Result<(), String> {
+        self.add_section_of(kind, *self.section_bars.peek())
+    }
+
+    /// [`Self::add_section`], `bars` long.
+    pub(crate) fn add_section_of(self, kind: crate::actions::SectionKind, bars: u32) -> Result<(), String> {
         let after = self
             .selected_section()
             .unwrap_or_else(|| u32::try_from(self.last_page.peek().sections.len()).unwrap_or(0));
-        let bars = *self.section_bars.peek();
         let mut refused = None;
         self.change(|chart| {
             refused = chart
@@ -1596,7 +1610,7 @@ impl Keyflow {
         entry.title = chart.title;
         // A library whose charts are read when they're opened lists this one so too: opened
         // again it is read as kept, not as it began.
-        entry.unread = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
+        entry.unread = !on_disk && self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
         (entry.text, entry.song) = if entry.unread {
             (String::new(), None)
         } else {
@@ -1957,7 +1971,8 @@ impl Keyflow {
             .peek()
             .sections
             .get(section.saturating_sub(1) as usize)
-            .map(|s| s.bars.iter().map(|b| b.number).collect())
+            // A pickup isn't one of its bars.
+            .map(|s| s.bars.iter().filter(|b| !b.pickup).map(|b| b.number).collect())
             .unwrap_or_default();
         let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else {
             return;
@@ -2200,10 +2215,10 @@ impl Keyflow {
         }
     }
 
-    /// The chart told to `saved`, when this copy writes its file.
+    /// The chart told to `saved`, when this copy writes its file or looks after what's entered in it.
     fn save(self) {
         self.entered();
-        let writes = self.live.peek().as_ref().is_none_or(|live| live.keeper.is_here());
+        let writes = self.live.peek().as_ref().is_none_or(|live| live.keeper.is_told());
         if writes && let Some(saved) = self.saved {
             saved.call(self.chart.peek().clone());
         }
@@ -2254,7 +2269,8 @@ impl Keyflow {
             self.read_page();
         }
         // The one who kept the file closed: what it hadn't written is ours to.
-        if live.keeper.owed() || changed {
+        // What others changed is kept by whoever writes the file.
+        if live.keeper.owed() || (changed && live.keeper.is_here()) {
             self.save();
         }
     }

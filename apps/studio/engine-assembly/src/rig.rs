@@ -206,9 +206,19 @@ pub fn make_block(built_ins: BuiltInsRef) -> MakeBlock {
     })
 }
 
-/// Whether `block` is a NAM capture whose file isn't here.
+/// Whether `block` plays from a file that isn't here: a NAM capture, an
+/// amp's capture or cabinet, a cabinet's or a reverb's impulse response.
 fn missing_capture(block: &signal::Block) -> bool {
-    block.kind == signal::BlockKind::Signal("nam".into()) && block.state.as_deref().is_none_or(|path| !std::path::Path::new(path).exists())
+    let gone = |path: &str| !std::path::Path::new(path).exists();
+    let state = block.state.as_deref();
+    let state_gone = match &block.kind {
+        signal::BlockKind::Signal(kind) if kind == "nam" => state.is_none_or(gone),
+        signal::BlockKind::Signal(kind) if kind == "amp-sim" => state
+            .and_then(|text| serde_json::from_str::<amp_sim::Rig>(text).ok())
+            .is_some_and(|rig| gone(&rig.amp) || rig.cab.as_deref().is_some_and(gone)),
+        _ => false,
+    };
+    state_gone || block.asset.as_ref().is_some_and(|asset| gone(&asset.path))
 }
 
 /// The Signal fx with patches `block` made for `making`: its control, and
@@ -604,5 +614,20 @@ pub fn on_interface(config: crate::Config, rig: &signal_performance::setup::RigS
         inputs: 2,
         sound_card: Some(choice),
         ..config
+    }
+}
+
+#[cfg(test)]
+mod missing_files {
+    use super::missing_capture;
+
+    #[test]
+    fn a_block_whose_file_isnt_here_is_passed_by() {
+        let mut amp = signal::Block::signal("amp", "amp-sim");
+        assert!(!missing_capture(&amp), "it names none");
+        amp.state = Some(format!(r#"{{"amp":"{}","cab":"/nowhere/gone.wav"}}"#, env!("CARGO_MANIFEST_DIR")));
+        assert!(missing_capture(&amp));
+        assert!(missing_capture(&signal::Block::signal("amp", "nam")), "no capture picked");
+        assert!(!missing_capture(&signal::Block::signal("eq", "eq")));
     }
 }

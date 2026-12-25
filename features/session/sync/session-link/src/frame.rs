@@ -6,6 +6,7 @@
 //! | `Update` | changes to the project | found and sent again: see `Version` |
 //! | `Version` | "here is what I have" | the next one, a heartbeat later, does the job |
 //! | `Session` | someone joining, their presence, leaving | the next one replaces it |
+//! | `Document` | which document the session is of, from who shares it | the next one, a heartbeat later, does the job |
 //!
 //! The first byte says which; an update and a version are the document's
 //! own bytes after it, a session frame its author and actions as JSON. A
@@ -34,6 +35,9 @@ const SESSION: u8 = 2;
 const PART: u8 = 3;
 /// Before a frame: the document it's of (8 bytes, little-endian), then the frame.
 const DOCUMENT: u8 = 4;
+/// Which document the session is of: 8 bytes, little-endian. A program from
+/// before it drops it, as any frame it can't read.
+const SHOWN: u8 = 5;
 
 /// One message between the copies of a session.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +49,10 @@ pub enum Frame {
     /// Who is here and what they're doing: the session's own actions, by
     /// their author. Never saved.
     Session(Said),
+    /// The document the session is of now. Only whoever shares the session
+    /// says it, so a copy left on the last song is never taken for a song
+    /// they opened.
+    Document(u64),
 }
 
 /// Session actions, and who they're by.
@@ -60,6 +68,7 @@ impl Frame {
             Frame::Update(update) => (UPDATE, update.0.clone()),
             Frame::Version(version) => (VERSION, version.0.clone()),
             Frame::Session(said) => (SESSION, serde_json::to_vec(said).expect("session actions are plain data")),
+            Frame::Document(document) => (SHOWN, document.to_le_bytes().to_vec()),
         };
         [&[kind][..], &body].concat()
     }
@@ -71,13 +80,14 @@ impl Frame {
             UPDATE => Some(Frame::Update(Update(body.to_vec()))),
             VERSION => Some(Frame::Version(Version(body.to_vec()))),
             SESSION => serde_json::from_slice(body).ok().map(Frame::Session),
+            SHOWN => body.try_into().ok().map(|document| Frame::Document(u64::from_le_bytes(document))),
             _ => None,
         }
     }
 }
 
 /// `frame`'s bytes, an update or a version tagged with `document` (the
-/// document it's of) when it's known; a session frame is never tagged.
+/// document it's of) when it's known; the others never are.
 pub fn encode_for(frame: &Frame, document: Option<u64>) -> Vec<u8> {
     match (frame, document) {
         (Frame::Update(_) | Frame::Version(_), Some(document)) => [&[DOCUMENT][..], &document.to_le_bytes(), &frame.encode()].concat(),
@@ -251,6 +261,7 @@ mod tests {
             Frame::Update(Update(vec![0, 1, 255])),
             Frame::Update(Update(Vec::new())),
             Frame::Version(Version::NOTHING),
+            Frame::Document(u64::MAX - 1),
             Frame::Session(Said {
                 by,
                 actions: vec![SessionAction::SetPresence {

@@ -199,6 +199,7 @@ pub(super) fn tokenize_with_spans(line: &str) -> Vec<TextSpan> {
     let mut spans = Vec::new();
     let mut start = None;
     let (mut in_quote, mut escaped) = (false, false);
+    let mut mark_ends = 0;
     for (at, ch) in line.char_indices() {
         if start.is_none() {
             if ch.is_whitespace() {
@@ -206,6 +207,10 @@ pub(super) fn tokenize_with_spans(line: &str) -> Vec<TextSpan> {
             }
             start = Some(at);
             (in_quote, escaped) = (false, false);
+            mark_ends = at + marked(&line[at..]);
+        }
+        if at < mark_ends {
+            continue;
         }
         if escaped {
             escaped = false;
@@ -219,6 +224,15 @@ pub(super) fn tokenize_with_spans(line: &str) -> Vec<TextSpan> {
     }
     spans.extend(start.map(|start| TextSpan::new(start, line.len() - start)));
     spans
+}
+
+/// How long the words in angle brackets are that `text` opens with
+/// (`<Drum fill>`): 0 for none, and for a stack of notes (`<C:4 E:4>`).
+fn marked(text: &str) -> usize {
+    let words = text.strip_prefix('<').filter(|words| words.starts_with(char::is_alphabetic));
+    words
+        .and_then(|words| words.find('>').filter(|&end| !words[..end].contains([':', '<', '|', '"', '{'])))
+        .map_or(0, |end| end + 2)
 }
 
 #[cfg(test)]

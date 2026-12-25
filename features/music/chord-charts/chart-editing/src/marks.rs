@@ -43,6 +43,22 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         let chart = read_chart(&text).map_err(ChartRefusal::does_not_read)?;
         return set_bar_mark(&text, &chart, bar, mark, on);
     }
+    // A `%` has the meter of the bar it repeats: in another it's a bar of its own.
+    if let BarMark::Meter {
+        numerator, denominator, ..
+    } = mark
+        && on
+        && let Some(measure) = bars.get(bar.wrapping_sub(1) as usize)
+        && measure.simile
+        && measure.simile_run.is_none()
+        && measure.time_signature != (*numerator, *denominator)
+    {
+        let text = set_bar_mark(text, chart, bar, &BarMark::RepeatBar, false)?;
+        // And one after it repeats what it was.
+        let text = crate::bars::sign_written_out(&text, bar, bar)?;
+        let chart = read_chart(&text).map_err(ChartRefusal::does_not_read)?;
+        return set_bar_mark(&text, &chart, bar, mark, on);
+    }
     let above =
         |old: &dyn Fn(&str) -> bool, new: Option<String>| line_above(text, start, old, new).ok_or_else(|| on_a_line_of_its_own(bar));
     if let BarMark::Meter {

@@ -51,6 +51,7 @@ impl Song {
 
     fn heard_by(&self, tuner: impl FnOnce(MediaStoreRef) -> TakeTuner) -> Arc<Heard> {
         let media = FakeMediaStore::new();
+        media.on_availability(|_| media::Availability::Offline);
         let reads = self.reads.clone();
         media.on_read(move |_| {
             reads.fetch_add(1, Ordering::Relaxed);
@@ -181,4 +182,40 @@ fn a_recording_outside_the_song_is_kept_in_the_songs_own_folder() {
 
     assert!(Kept::of("", &source).is_none(), "no song, nowhere to keep it");
     assert!(song.kept(&"Media/Gone.wav".into()).is_none());
+}
+
+/// A setlist's next song, made ready while another is open: its take is
+/// heard and kept in its own folder, and once it's open what plays is that
+/// take, not one of the same name from the song before.
+#[test]
+fn a_song_made_ready_plays_its_own_take_from_the_moment_it_opens() {
+    let (open, next) = (Song::new(), Song::new());
+    let folder = |song: &Song| song.folder.path().to_str().unwrap().to_owned();
+    let asked = tuning(&after(
+        analysed(&self::tuner()),
+        &[TuningAction::SetTunedPitch {
+            id: ID,
+            note: NoteId(1),
+            pitch: 57.0,
+        }],
+    ));
+    let media = FakeMediaStore::new();
+    media.on_availability(|_| media::Availability::Offline);
+    media.on_read(|_| Ok(Box::new(take())));
+    let tuner = TakeTuner::new(Arc::new(media));
+    tuner.set_folder(folder(&open));
+    let ahead = tuner.take_ahead(folder(&next), lead(), asked.clone(), 48_000).expect("it's heard");
+    assert!(next.file().exists() && !open.path("Media/Peaks").exists() && !open.path("Peaks").exists());
+    let by_path = MediaId(next.path("Media/Lead.wav").to_str().unwrap().into());
+    let of_next = |source| {
+        let take = tuner.take(source, asked.clone(), 48_000);
+        take.is_some_and(|take| Arc::ptr_eq(&take, &ahead))
+    };
+    assert!(of_next(by_path), "its players, made ready");
+    assert!(!of_next(lead()), "the open song's is another");
+    assert!(tuner.wait_heard(Duration::from_secs(60)));
+
+    tuner.set_folder(folder(&next));
+    assert!(of_next(lead()));
+    assert_eq!(tuner.pending(), 0, "nothing to listen to again");
 }

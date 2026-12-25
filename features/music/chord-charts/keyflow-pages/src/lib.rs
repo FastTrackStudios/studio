@@ -24,6 +24,7 @@ pub mod arrangement;
 pub mod chart;
 pub mod chord_pad;
 mod clipboard;
+pub mod degree_tints;
 pub mod goto;
 pub mod handout;
 pub mod home;
@@ -54,16 +55,20 @@ pub mod state;
 pub mod strike;
 pub mod supply;
 pub mod tabs;
+pub mod text_mode;
 pub mod theory;
 pub mod touch_bar;
 pub mod touch_edit;
 pub mod transposing;
+pub mod turning;
 mod typing_line;
 mod unread;
 pub mod window;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_account;
 #[cfg(test)]
 mod tests_every_edit;
 #[cfg(test)]

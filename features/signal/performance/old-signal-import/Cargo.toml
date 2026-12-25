@@ -29,4 +29,7 @@ serde = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+# What the numbers written mean.
+comp.workspace = true
+eq.workspace = true
 serde_json.workspace = true

@@ -280,7 +280,7 @@ reasons! {
     }
     recording::RecordingError {
         Conflict: AlreadyRecording NotRecording;
-        Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange NothingArmed PunchPassed Backwards;
+        Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange NothingArmed PunchPassed Backwards NoSuchInput;
         Failed: Write NoRecorder;
     }
     group::GroupError {
@@ -679,7 +679,7 @@ reasons! {
     }
     render::RenderError {
         NotFound: NoSuchMark NoSuchTrack;
-        Conflict: NoTimeSelection NoRegions NoTracks NotRendering;
+        Conflict: NoTimeSelection OverMedia NoRegions NoTracks NotRendering;
         Refused: SampleRate FormatSample TailTooLong TailLevel Target EmptyName FolderOutside EmptyRange NothingToRender
             OutOfTurn;
         Busy(5000): Busy;

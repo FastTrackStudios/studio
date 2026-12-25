@@ -101,7 +101,7 @@ dependencies = [
 [[package]]
 name = "accesskit_unix"
 version = "0.24.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -412,6 +412,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -802,7 +803,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -3861,7 +3862,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -3872,7 +3873,7 @@ dependencies = [
  "color",
  "cssparser",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -3912,7 +3913,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3923,7 +3924,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -3935,7 +3936,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -3957,7 +3958,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -3984,7 +3985,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -6124,7 +6125,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 
 [[package]]
 name = "deesser"
@@ -7236,7 +7237,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.8.9",
+ "libloading 0.7.4",
 ]
 
 [[package]]
@@ -7673,6 +7674,7 @@ dependencies = [
  "atomic_float",
  "dsp-core",
  "ebur128",
+ "libm",
  "parking_lot",
  "realfft",
 ]
@@ -11996,14 +11998,17 @@ dependencies = [
 name = "kept-drive-access"
 version = "26.12.3"
 dependencies = [
+ "blake3",
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
+ "futures-timer",
  "futures-util",
  "js-sys",
  "pollster",
  "serde",
  "serde_json",
+ "tempfile",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -12068,12 +12073,15 @@ dependencies = [
  "audio-item",
  "audio-session",
  "block2 0.6.2",
+ "chart",
  "chart-playback",
  "crash-report",
  "deterministic",
  "dioxus",
  "dioxus-native",
  "dirs",
+ "drive-access",
+ "drive-access-fake",
  "fontique 0.12.0",
  "futures-channel",
  "futures-timer",
@@ -12082,6 +12090,7 @@ dependencies = [
  "hound",
  "item",
  "keyflow-desktop-assembly",
+ "keyflow-drive",
  "keyflow-pages",
  "keyflow-web-assembly",
  "launcher-home",
@@ -12095,6 +12104,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "pollster",
  "project",
  "serde_json",
  "session-chart",
@@ -12115,6 +12125,7 @@ dependencies = [
  "track",
  "transport",
  "web-sys",
+ "webbrowser",
 ]
 
 [[package]]
@@ -12206,6 +12217,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spelling",
+ "tempo-map",
  "thiserror 2.0.21",
  "tracing",
  "zip 2.6.1",
@@ -12355,6 +12367,7 @@ dependencies = [
  "web-page",
  "web-sys",
  "web-time",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -13563,6 +13576,7 @@ dependencies = [
  "routing",
  "serde",
  "serde_json",
+ "session-chart",
  "show",
  "signal",
  "song-chart",
@@ -16080,7 +16094,9 @@ dependencies = [
 name = "old-signal-import"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "delay",
+ "eq",
  "facet",
  "facet-styx",
  "modulation",
@@ -17194,6 +17210,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "midi",
  "parameters",
  "pitch-correction",
@@ -18016,6 +18033,7 @@ name = "project-document"
 version = "26.12.3"
 dependencies = [
  "automation-conformance",
+ "chart",
  "comping",
  "editing",
  "fixture",
@@ -18030,7 +18048,9 @@ dependencies = [
  "project",
  "project-conformance",
  "routing",
+ "session-chart",
  "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempo-map",
@@ -18137,6 +18157,7 @@ dependencies = [
  "time 26.12.3",
  "timebase",
  "track",
+ "vocal-tuning",
 ]
 
 [[package]]
@@ -18711,10 +18732,12 @@ dependencies = [
  "recording",
  "rtrb 0.4.1",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "time 26.12.3",
  "timebase",
+ "tracing",
  "track",
  "transport",
 ]
@@ -20362,6 +20385,8 @@ dependencies = [
  "serde_json",
  "session-text",
  "sha2 0.10.9",
+ "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempfile",
@@ -21229,6 +21254,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -21734,6 +21760,7 @@ dependencies = [
  "editing",
  "item",
  "track",
+ "vocal-tuning",
 ]
 
 [[package]]
@@ -22724,6 +22751,7 @@ dependencies = [
  "telemetry",
  "telemetry-view",
  "tempfile",
+ "tempo-map",
  "theme",
  "thiserror 2.0.21",
  "time 26.12.3",
@@ -23232,7 +23260,6 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
- "chord-chart",
  "device-link",
  "dioxus",
  "drive-access",
@@ -23494,7 +23521,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -24280,7 +24307,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -25445,6 +25472,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",
@@ -26878,6 +26906,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio-item",
+ "comping",
  "item",
  "media",
  "schemars",
@@ -27573,9 +27602,13 @@ dependencies = [
  "js-sys",
  "loro",
  "pollster",
+ "reqwest 0.13.5",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+ "tokio",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -28916,7 +28949,7 @@ dependencies = [
 [[package]]
 name = "winit-uikit"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/FastTrackStudios/vendor?rev=bd0c41059c579213627327c99b3a28f2d78b166b#bd0c41059c579213627327c99b3a28f2d78b166b"
+source = "git+https://github.com/FastTrackStudios/vendor?rev=b1e469c6bba9a50f5522931f42a303d7aa4a3ac1#b1e469c6bba9a50f5522931f42a303d7aa4a3ac1"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",

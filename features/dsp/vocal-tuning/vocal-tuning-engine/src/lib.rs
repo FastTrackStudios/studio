@@ -17,6 +17,7 @@ mod recording;
 
 use std::{
     collections::{HashMap, VecDeque},
+    path::Path,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -70,7 +71,8 @@ struct State {
     working: bool,
     /// Which project's recordings these are: one heard for the last is let go.
     folder: String,
-    /// The plans being played, by what they're of.
+    /// The plans being played, by what they're of: each recording by where
+    /// it is ([`place`]).
     plans: Vec<(MediaId, u32, Tuning, Weak<Plan>)>,
 }
 
@@ -148,16 +150,17 @@ impl TakeTuner {
             .map(|id| take_of(items, *id).map(|(source, tuning)| (*id, source, tuning)))
             .collect::<Result<Vec<_>, _>>()?;
         let wanted = takes.into_iter().filter(|(_, _, tuning)| again || tuning.is_none());
-        let (mut heard, mut silent) = (Vec::new(), None);
+        let (mut heard, mut without) = (Vec::new(), None);
         for (id, source, _) in wanted {
-            match self.heard(&source)?.notes() {
-                notes if notes.is_empty() => silent = silent.or(Some(id)),
-                notes => heard.push(TuningAction::SetTunedNotes { id, notes }),
+            match self.heard(&source).map(|heard| heard.notes()) {
+                Ok(notes) if notes.is_empty() => without = without.or(Some(TunerError::NothingSung { id })),
+                Ok(notes) => heard.push(TuningAction::SetTunedNotes { id, notes }),
+                Err(why) => without = without.or(Some(why)),
             }
         }
-        // One silent take among others is no reason to leave the others.
-        match silent {
-            Some(id) if heard.is_empty() => Err(TunerError::NothingSung { id }),
+        // One silent or missing take among others is no reason to leave the others.
+        match without {
+            Some(why) if heard.is_empty() => Err(why),
             _ => Ok(heard),
         }
     }
@@ -175,6 +178,13 @@ impl TakeTuner {
             channels,
         };
         Ok((recording, tuned))
+    }
+
+    /// `tuning` over what was `heard` in the recording at `place`.
+    fn plan(&self, heard: &Heard, place: MediaId, tuning: Tuning, rate: u32) -> Arc<Plan> {
+        let plan = Arc::new(Plan::new(&heard.at_rate(f64::from(rate)), &tuning));
+        self.shared.state().plans.push((place, rate, tuning, Arc::downgrade(&plan)));
+        plan
     }
 
     fn measure(&self, source: &MediaId, tuning: &Tuning) -> Result<TuningAnswer, TunerError> {
@@ -261,9 +271,11 @@ impl Tuner for TakeTuner {
                 self.measure(&source, &tuning)
             }
             TuningQuery::GetSungCurve { id } => {
-                let heard = self.heard(&take_of(&items, id)?.0)?;
+                let source = take_of(&items, id)?.0;
+                let heard = self.heard(&source)?;
                 let pitch = heard.curve.iter().map(|pitch| if pitch.is_nan() { 0.0 } else { *pitch }).collect();
                 Ok(TuningAnswer::Curve(Curve {
+                    source: source.0,
                     hop: CURVE_HOP,
                     pitch,
                     loudness: heard.loudness.clone(),
@@ -274,11 +286,8 @@ impl Tuner for TakeTuner {
 
     fn take(&self, source: MediaId, tuning: Tuning, rate: u32) -> Option<Arc<dyn TunedTake>> {
         let mut state = self.shared.state();
-        state.plans.retain(|(.., plan)| plan.strong_count() > 0);
-        let same = |(of, at, asked, plan): &(MediaId, u32, Tuning, Weak<Plan>)| {
-            (*of == source && *at == rate && *asked == tuning).then(|| plan.upgrade())?
-        };
-        if let Some(plan) = state.plans.iter().find_map(same) {
+        let place = place(&state.folder, &source);
+        if let Some(plan) = state.playing(&place, rate, &tuning) {
             return Some(plan);
         }
         if matches!(state.known.get(&source), Some(Known::Unreadable { tried, .. }) if tried.is_none_or(|tried| tried.elapsed() > RETRY)) {
@@ -291,9 +300,20 @@ impl Tuner for TakeTuner {
             return None;
         };
         drop(state);
-        let plan = Arc::new(Plan::new(&heard.at_rate(f64::from(rate)), &tuning));
-        self.shared.state().plans.push((source, rate, tuning, Arc::downgrade(&plan)));
-        Some(plan)
+        Some(self.plan(&heard, place, tuning, rate))
+    }
+
+    fn take_ahead(&self, folder: String, source: MediaId, tuning: Tuning, rate: u32) -> Option<Arc<dyn TunedTake>> {
+        let place = place(&folder, &source);
+        let playing = self.shared.state().playing(&place, rate, &tuning);
+        if let Some(plan) = playing {
+            return Some(plan);
+        }
+        // By its full path where it isn't here itself (its proxy may be):
+        // the media store is in another song's folder.
+        let named = Kept::of(&folder, &source).map_or(&place, |_| &source);
+        let heard = self.shared.hear(named, &folder).ok()?;
+        Some(self.plan(&heard, place, tuning, rate))
     }
 
     fn on_heard(&self, wake: Wake) {
@@ -325,7 +345,29 @@ impl Tuner for TakeTuner {
         }
         state.folder = folder;
         state.known.clear();
-        state.plans.clear();
+        // Those known by where they are stay what they are.
+        state.plans.retain(|(place, ..)| Path::new(&place.0).is_absolute());
+    }
+}
+
+impl State {
+    /// The plan being played already of the recording at `place`.
+    fn playing(&mut self, place: &MediaId, rate: u32, tuning: &Tuning) -> Option<Arc<Plan>> {
+        self.plans.retain(|(.., plan)| plan.strong_count() > 0);
+        self.plans
+            .iter()
+            .find(|(of, at, asked, _)| of == place && *at == rate && asked == tuning)
+            .and_then(|(.., plan)| plan.upgrade())
+    }
+}
+
+/// `source` of the song in `folder` by its full path, as a song made ready
+/// names it; as it's named where there's no folder to find it in.
+fn place(folder: &str, source: &MediaId) -> MediaId {
+    let named = Path::new(folder).join(&source.0);
+    match named.to_str() {
+        Some(path) if named.is_absolute() => path.into(),
+        _ => source.clone(),
     }
 }
 
@@ -409,7 +451,7 @@ impl Shared {
             .jobs
             .as_ref()
             .map(|jobs| (jobs, jobs.start(format!("Listening to {}", name(source)), 0, false)));
-        let heard = Recording::read(&self.media, file.as_ref().unwrap_or(source))
+        let heard = Recording::to_hear(&self.media, file.as_ref().unwrap_or(source))
             .map(|recording| Heard::listen(&recording.voice(), f64::from(recording.rate)));
         if let Some((jobs, id)) = job {
             jobs.finish(id);

@@ -18,7 +18,7 @@ use app_shell::gestures::{Detent, Settle};
 use app_shell::ui::{Icon, IconView, TopBar, icons};
 use dioxus::prelude::*;
 
-use crate::actions::{Action, InputMode, SpaceId};
+use crate::actions::{Action, SpaceId};
 use crate::arrangement::{self, Arrangement, Sheet, TOUCH};
 use crate::navigation;
 use crate::parts;
@@ -84,7 +84,31 @@ impl Keyflow {
     pub fn page_height(&self) -> Option<f64> {
         let (width, height) = (*self.viewport.read()).filter(|_| self.phone() && self.pages_turn())?;
         let measured = (*self.stage.read()).filter(|(at, _)| (at - width).abs() < 1.0);
-        Some(measured.map_or(height - PROGRESS_ROW - TRANSPORT_ROW, |(_, height)| height))
+        let rows = PROGRESS_ROW + TRANSPORT_ROW + if self.sideways() { 0.0 } else { TOP_ROW };
+        Some(measured.map_or(height - rows, |(_, height)| height))
+    }
+
+    /// Whether a phone held upright has the chart's own top bar over it: where
+    /// the song is, and the pencil, alike while it's read and edited.
+    #[must_use]
+    pub fn chart_top(&self) -> bool {
+        self.phone() && !self.sideways() && (self.chart_only() || self.touch_pane().is_some())
+    }
+
+    /// Whether the song's progress is over a phone's chart: always held
+    /// upright, so the chart stays put as what is round it changes, but
+    /// under a sheet, and edited where it would leave the chart no room.
+    #[must_use]
+    pub fn progress_over(&self) -> bool {
+        let tall = || (*self.viewport.read()).is_some_and(|(_, height)| height >= ROOM_FOR_PROGRESS);
+        self.chart_only()
+            || (!self.text_entry()
+                && self.phone()
+                && !self.sideways()
+                && self.space() == SpaceId::Chart
+                && (self.sheet)().is_none()
+                && self.pages_turn()
+                && (self.touch_pane().is_none() || tall()))
     }
 
     /// Whether a tap on the chart shows and hides the window's bars: with no
@@ -176,13 +200,18 @@ impl Keyflow {
 /// The rows over and under the chart alone, px, less the screen's own insets:
 /// the first as tall as the shell's top bar, so the chart stays put as they
 /// change places.
+const TOP_ROW: f64 = 45.0;
 const PROGRESS_ROW: f64 = 45.0;
 const TRANSPORT_ROW: f64 = 52.0;
 
-/// Over the chart alone: Session's song progress bar, its sections tapped or
-/// dragged along to go there, clear of a notch.
+/// The least height of a window whose chart keeps its progress while it's
+/// edited, px: a keyboard up leaves less.
+const ROOM_FOR_PROGRESS: f64 = 640.0;
+
+/// Over the chart: Session's song progress bar, its sections tapped or
+/// dragged along to go there; `first` in the window, clear of a notch.
 #[component]
-fn SongProgress() -> Element {
+fn SongProgress(first: bool) -> Element {
     let keyflow: Keyflow = use_context();
     let song = use_memo(move || {
         crate::playback::song_of(&keyflow.chart.read())
@@ -191,11 +220,16 @@ fn SongProgress() -> Element {
     });
     let at = use_memo(move || keyflow.at() as f32);
     let wide = (*keyflow.viewport.peek()).map(|(width, _)| width - 16.0);
+    // Written twice, for a renderer that can't read `env()`.
+    let clear = if first {
+        format!("padding-top:calc(env(safe-area-inset-top, 0px) + 4px); height:calc(env(safe-area-inset-top, 0px) + {PROGRESS_ROW}px);")
+    } else {
+        String::new()
+    };
     rsx! {
         div {
             "data-phone": "progress",
-            // Written twice, for a renderer that can't read `env()`.
-            style: "flex:none; box-sizing:border-box; padding:4px 8px 0; padding-top:calc(env(safe-area-inset-top, 0px) + 4px); height:{PROGRESS_ROW}px; height:calc(env(safe-area-inset-top, 0px) + {PROGRESS_ROW}px);",
+            style: "flex:none; box-sizing:border-box; padding:4px 8px 0; height:{PROGRESS_ROW}px; {clear}",
             progress_view::ProgressBar {
                 project: song,
                 playhead: at,
@@ -208,17 +242,12 @@ fn SongProgress() -> Element {
     }
 }
 
-/// Under the chart alone: where it is, the section before, Play or Stop and
-/// the next section, and the window's bars back; clear of a home indicator.
+/// Where the song is: its bar, how fast it's practised, its time. Pressed,
+/// what it's practised with shows and hides. `inline`: in one line.
 #[component]
-fn Transport() -> Element {
+fn Position(inline: bool) -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), keyflow.at());
-    let bar = at
-        .bar
-        .map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
-    let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
-    let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
     let mut practising = keyflow.practising;
     let practice = keyflow.practice();
     let slower = if practice.speed == 1.0 {
@@ -226,34 +255,107 @@ fn Transport() -> Element {
     } else {
         format!(" · {:.0}%", practice.speed * 100.0)
     };
+    let (lines, size) = if inline {
+        ("align-items:center; gap:10px;", 16)
+    } else {
+        ("flex-direction:column; justify-content:center;", 13)
+    };
+    rsx! {
+        div {
+            "data-phone": "practising",
+            role: "button",
+            "aria-label": "Practise: speed, loop and click",
+            style: "flex:1 1 0; min-width:0; overflow:hidden; min-height:{TOUCH}px; display:flex; {lines} font-size:{size}px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
+            onclick: move |_| practising.toggle(),
+            div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
+                span { "data-place": "", style: "font-variant-numeric:tabular-nums;", if at.place.is_empty() { "\u{2013}" } else { "{at.place}" } }
+                "{slower}"
+                if practice.looped.is_some() {
+                    IconView { icon: navigation::ROUND, size: 13.0 }
+                }
+            }
+            div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
+        }
+    }
+}
+
+/// Play, or Stop while it plays.
+#[component]
+fn PlayButton() -> Element {
+    let keyflow: Keyflow = use_context();
+    let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
+    let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
+    rsx! {
+        if let Some(round) = round {
+            TopButton { mark: "play", action: round.action(), icon: round.icon(), label: round.action().label() }
+        }
+    }
+}
+
+/// Over a phone's chart held upright, read or edited: back, where the song
+/// is, and the pencil, lit while its keys are up. The transport is under
+/// the keys then, so Play is here.
+#[component]
+fn ChartTop() -> Element {
+    let keyflow: Keyflow = use_context();
+    let back = navigation::back(SpaceId::Chart, keyflow.in_set().is_some());
+    rsx! {
+        div {
+            "data-phone": "chart-top",
+            // Pressed while text is typed, it leaves the text its keyboard.
+            onmousedown: move |event: MouseEvent| {
+                if keyflow.text_entry() {
+                    event.prevent_default();
+                }
+            },
+            style: "flex:none; box-sizing:border-box; display:flex; align-items:center; gap:2px; padding:0 8px; height:{TOP_ROW}px; padding-top:env(safe-area-inset-top, 0px); height:calc(env(safe-area-inset-top, 0px) + {TOP_ROW}px);",
+            if let Some(back) = back {
+                TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: format!("Back to {}", back.label()) }
+            }
+            if keyflow.text_entry() {
+                div { style: "flex:1 1 0;" }
+                crate::turning::WayButton { tall: 36.0 }
+                TopButton { mark: "undo", action: Action::Undo, icon: navigation::UNDO, label: "Undo".to_owned() }
+            } else {
+                Position { inline: true }
+                if keyflow.touch_pane().is_some() {
+                    PlayButton {}
+                }
+            }
+            EditButton {}
+        }
+    }
+}
+
+/// Under the chart alone: the section before, Play or Stop and the next
+/// section, the pen, and the window's bars back; clear of a home indicator.
+/// On its side there is no bar over the chart: where the song is and the
+/// pencil are here.
+#[component]
+fn Transport() -> Element {
+    let keyflow: Keyflow = use_context();
+    let sideways = keyflow.sideways();
     rsx! {
         div {
             "data-phone": "transport-row",
-            style: "position:relative; flex:none; box-sizing:border-box; display:flex; align-items:center; padding:0 8px 0 16px; border-top:1px solid var(--as-border);                     height:{TRANSPORT_ROW}px; height:calc(env(safe-area-inset-bottom, 0px) + {TRANSPORT_ROW}px); padding-bottom:env(safe-area-inset-bottom, 0px);",
-            div {
-                "data-phone": "practising",
-                role: "button",
-                "aria-label": "Practise: speed, loop and click",
-                style: "flex:1 1 0; min-width:0; overflow:hidden; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
-                onclick: move |_| practising.toggle(),
-                div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
-                    "{bar}{slower}"
-                    if practice.looped.is_some() {
-                        IconView { icon: navigation::ROUND, size: 13.0 }
-                    }
-                }
-                div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
+            style: "position:relative; flex:none; box-sizing:border-box; display:flex; align-items:center; padding:0 8px; border-top:1px solid var(--as-border); \
+                    height:{TRANSPORT_ROW}px; height:calc(env(safe-area-inset-bottom, 0px) + {TRANSPORT_ROW}px); padding-bottom:env(safe-area-inset-bottom, 0px);",
+            if sideways {
+                div { style: "flex:none; width:8px;" }
+                Position { inline: false }
+            } else {
+                div { style: "flex:1 1 0;" }
             }
-            div { style: "flex:none; display:flex; align-items:center; gap:clamp(0px, calc((100vw - 361px) / 2), 16px);",
+            div { style: "flex:none; display:flex; align-items:center; gap:16px;",
                 TopButton { mark: "previous", action: Action::PreviousSection, icon: navigation::PREVIOUS, label: "Previous section" }
-                if let Some(round) = round {
-                    TopButton { mark: "play", action: round.action(), icon: round.icon(), label: round.action().label() }
-                }
+                PlayButton {}
                 TopButton { mark: "next", action: Action::NextSection, icon: navigation::NEXT, label: "Next section" }
             }
             div { style: "flex:1 1 0; display:flex; justify-content:flex-end;",
-                EditButton {}
-                TopButton { mark: "pen", action: Action::Annotate, icon: navigation::PEN, label: Action::Annotate.label() }
+                if sideways {
+                    EditButton {}
+                }
+                TopButton { mark: "pen", action: Action::Annotate, icon: navigation::SCRIBBLE, label: Action::Annotate.label() }
                 TopButton { mark: "bars", action: Action::ChartOnly, icon: icons::MORE, label: "Show everything" }
             }
         }
@@ -314,18 +416,32 @@ fn Actions() -> Element {
     }
 }
 
-/// Into editing by finger.
+/// Into editing by finger and out again: lit while its keys are up.
 #[component]
 fn EditButton() -> Element {
     let keyflow: Keyflow = use_context();
+    let on = keyflow.touch_pane().is_some();
+    let (ground, ink) = if on {
+        (parts::ACCENT, "#ffffff")
+    } else {
+        ("transparent", "var(--as-text)")
+    };
     rsx! {
         div {
             "data-phone": "edit",
             role: "button",
             "aria-label": "Edit the chart",
-            style: "flex:none; width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border-radius:{TOUCH / 2.0}px; color:var(--as-text); cursor:pointer; touch-action:manipulation;",
-            onclick: move |_| keyflow.edit_by_touch(crate::touch_edit::Pane::Select),
-            IconView { icon: crate::touch_bar::EDIT, size: 20.0 }
+            "aria-pressed": "{on}",
+            "data-lit": "{on}",
+            style: "flex:none; width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border-radius:{TOUCH / 2.0}px; background:{ground}; background-clip:content-box; padding:3px; color:{ink}; cursor:pointer; touch-action:manipulation;",
+            onclick: move |_| {
+                if on {
+                    keyflow.touch_done();
+                } else {
+                    keyflow.edit_by_touch(crate::touch_edit::Pane::Select);
+                }
+            },
+            IconView { icon: navigation::PEN, size: 20.0 }
         }
     }
 }
@@ -453,36 +569,14 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     }
 }
 
-/// How notes go in (Text, Note, Duration): three segments in the Palette's
-/// header, one lit.
+/// How music is written, in the Palette's header.
 #[component]
 fn InputModes() -> Element {
-    let keyflow: Keyflow = use_context();
-    let page = keyflow.page.read().clone();
     rsx! {
         div {
             "data-phone": "input-modes",
             style: "flex:none; display:flex; padding:2px; border-radius:12px; background:var(--as-bg); border:1px solid var(--as-border);",
-            for each in InputMode::SHOWN {
-                {
-                    let lit = crate::palette::lit(Action::Input(each), &page, &[]);
-                    let (bg, ink) = if lit { ("var(--as-accent)", "#ffffff") } else { ("transparent", "var(--as-muted)") };
-                    let action = Action::Input(each);
-                    rsx! {
-                        div {
-                            key: "{each.name()}",
-                            "data-phone": "input",
-                            "data-action": "{action.id()}",
-                            "data-lit": "{lit}",
-                            role: "button",
-                            title: action.tip(&action.label()),
-                            style: "height:{TOUCH}px; min-width:{TOUCH + 8.0}px; box-sizing:border-box; padding:0 10px; display:flex; align-items:center; justify-content:center; border-radius:10px; background:{bg}; color:{ink}; font-size:13px; font-weight:650; cursor:pointer; touch-action:manipulation;",
-                            onclick: move |_| keyflow.run(action),
-                            "{each.name()}"
-                        }
-                    }
-                }
-            }
+            crate::turning::WayButton { tall: TOUCH }
         }
     }
 }
@@ -493,15 +587,12 @@ fn InputModes() -> Element {
 pub fn Playing() -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), (keyflow.playhead)().max(0.0));
-    let bar = at
-        .bar
-        .map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
     let width = at.fraction * 100.0;
     rsx! {
         div { "data-phone": "transport", style: "padding:10px 14px 0;",
             div { style: "display:flex; align-items:baseline; gap:10px; font-size:14px;",
                 span { style: "font-weight:700;", "Playing" }
-                span { style: "flex:1 1 0; color:var(--as-muted);", "{bar}" }
+                span { style: "flex:1 1 0; color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.place}" }
                 span { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
             div { style: "margin-top:8px; height:3px; border-radius:2px; background:var(--as-border);",
@@ -529,7 +620,7 @@ pub fn PhoneColumn(children: Element) -> Element {
     #[cfg(target_arch = "wasm32")]
     use_effect(move || {
         let (_room, _typing, open) = (area(), (keyflow.text_focused)(), (keyflow.sheet)());
-        if open == Some(Sheet::Text) {
+        if open == Some(Sheet::Text) || keyflow.text_entry() {
             // The sheet's height is animated: as it starts, and once it has settled.
             spawn(async move {
                 for wait in [80, 280] {
@@ -567,8 +658,11 @@ pub fn PhoneColumn(children: Element) -> Element {
                     area.set(size.height);
                 }
             },
-            if only {
-                SongProgress {}
+            if keyflow.chart_top() {
+                ChartTop {}
+            }
+            if keyflow.progress_over() {
+                SongProgress { first: keyflow.sideways() }
             }
             // Clipped: the chart is only what's above the sheet.
             div {

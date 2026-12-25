@@ -225,6 +225,7 @@ pub fn KeyflowWindow(
     let layout = keyflow.shown_layout();
     let space = keyflow.space();
     let phone = keyflow.phone();
+    let words_room = use_memo(move || keyflow.words_room());
     // Playing, as the foot's transport needs it: told when it starts and
     // stops, not at every tick of the playhead.
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
@@ -233,8 +234,9 @@ pub fn KeyflowWindow(
     // Edited by finger, its own bar is at the foot.
     let editing = keyflow.touch_pane().is_some();
     use_keyboard_kept(keyflow, editing);
-    // Over the pill: the playing, else the set's next and previous song.
-    let accessory = if playing() {
+    // Over the pill: the playing, else the set's next and previous song. The
+    // bar over a phone's chart says it already, and the keys stay where they are.
+    let accessory = if playing() && !keyflow.chart_top() {
         Some(rsx! { Playing {} })
     } else {
         (space == SpaceId::Chart && keyflow.in_set().is_some())
@@ -295,7 +297,7 @@ pub fn KeyflowWindow(
                         match space {
                             SpaceId::Home => rsx! { PhoneHome {} },
                             SpaceId::Setlists => rsx! { crate::setlists::SetlistsPage {} },
-                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
+                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { room: words_room(), ChartCentre {} } },
                         }
                     }
                 } else {
@@ -313,6 +315,7 @@ pub fn KeyflowWindow(
             crate::paste::Paste {}
             crate::paste::Listens {}
             crate::menu::ChartMenu {}
+            crate::turning::TurnList {}
         }
     }
 }
@@ -394,6 +397,12 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     if crate::menu::key_down(keyflow, &name) {
         return true;
     }
+    // The list of keys is over the page: Escape closes it, and only that.
+    let mut help = keyflow.help;
+    if name == "Escape" && *help.peek() {
+        help.set(false);
+        return true;
+    }
     if keyflow.length_key(&event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt }) {
         return true;
     }
@@ -427,7 +436,7 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     let keyflow = keyflow.0;
     let on = keyflow.space();
     let charts = keyflow.open_tabs();
-    let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
+    let has_sets = keyflow.has_sets();
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
             TabFace { title: "Home", colour: None, open: on == SpaceId::Home, onpress: move |()| keyflow.run(Action::Space(SpaceId::Home)) }
@@ -603,6 +612,7 @@ struct Around {
     help: bool,
     menu: bool,
     /// A field of its own has the keyboard while it's open.
+    entry: bool,
     field: bool,
 }
 
@@ -619,6 +629,7 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
         text: keyflow.shown_layout().right.showing() == Some(parts::TEXT),
         help: (keyflow.help)(),
         menu: (keyflow.menu)().is_some(),
+        entry: keyflow.text_entry(),
         field: (keyflow.naming)().is_some() || (keyflow.transposing)() || (keyflow.pasting)() || (keyflow.going_to)(),
     };
     let mut was = use_signal(|| around);
@@ -628,6 +639,10 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
             return;
         }
         let laid_out_anew = (before.arrangement, before.sideways) != (around.arrangement, around.sideways);
+        // The text's entry asks for it itself, and keeps it.
+        if around.entry {
+            return;
+        }
         // The text keeps it while its panel is there.
         if *keyflow.text_focused.peek() && around.text && !laid_out_anew {
             return;
@@ -697,6 +712,12 @@ fn ChartCentre() -> Element {
         (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
     });
     // What a finger opened is typed in a field of its own ([`crate::typing_line`]).
+    let last_at = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
+    let written_at = use_memo(move || {
+        let at = keyflow.written_at(last_at.get());
+        last_at.set(at);
+        at
+    });
     let typed_below = {
         let page = keyflow.page.read();
         page.typing.is_some() && (keyflow.phone() || page.touched)
@@ -706,6 +727,13 @@ fn ChartCentre() -> Element {
             "data-slot-centre": "chart",
             style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
             onpointerdown: move |_| pressed.set(Some(keyflow.chart.peek().revision)),
+            // Chosen by hand, a place is that place: no longer the one after the chord just written.
+            onclick: move |_| {
+                let mut touch = keyflow.touch;
+                if touch.peek().wrote.is_some() {
+                    touch.write().wrote = None;
+                }
+            },
             EngravedPage {
                 width: keyflow.chart_room(),
                 text,
@@ -730,7 +758,7 @@ fn ChartCentre() -> Element {
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
                 // A field over the page has the keyboard; the page takes it back when that closes.
-                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below,
+                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below && !keyflow.text_entry(),
                 keyboard_asked: (keyflow.keys_asked)(),
                 hint,
                 annotations: keyflow.marking.read().marks.clone(),
@@ -742,7 +770,7 @@ fn ChartCentre() -> Element {
                 onopening: (!only && !chart.snippet).then(|| EventHandler::new(move |part| keyflow.set_up_at(part))),
                 untitled: (!chart.snippet && crate::naming::title_in(&chart.text).is_none()).then(|| crate::naming::UNNAMED.to_owned()),
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
-                aim: keyflow.touch_aim(),
+                aim: keyflow.touch_aim(written_at()),
                 opened: (keyflow.charts_opened)(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
@@ -862,6 +890,9 @@ fn Home() -> Element {
     let empty = crate::home::nothing(all, &query.read(), "No charts yet");
     let first = library.first().cloned();
     let alone = keyflow.supply.read().as_ref().is_some_and(|supply| supply.alone);
+    let shelf = keyflow.supply.read().as_ref().and_then(|supply| supply.shelf.clone());
+    let (library, account) = crate::home::shelved(library, shelf.as_ref());
+    let heading = if account.is_some() { "On this device" } else { "Library" };
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow-y:scroll; padding:32px 40px; background:#0D0E10; color:{INK};",
             // Files dropped here are Import's.
@@ -880,7 +911,7 @@ fn Home() -> Element {
                 }
                 div {
                     div { style: "display:flex; align-items:center; margin-bottom:8px;",
-                        div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Library" }
+                        div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "{heading}" }
                         crate::import::ImportButton {}
                         crate::paste::PasteButton {}
                         button {
@@ -896,6 +927,17 @@ fn Home() -> Element {
                     }
                     for (n, entry) in library.into_iter().enumerate() {
                         LibraryRow { key: "{n}", entry }
+                    }
+                }
+                if let Some((name, songs)) = account {
+                    div { "data-library-account": "",
+                        div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "{name}" }
+                        if songs.is_empty() {
+                            div { style: "color:{DIM};", "{empty}" }
+                        }
+                        for (n, entry) in songs.into_iter().enumerate() {
+                            LibraryRow { key: "{n}", entry }
+                        }
                     }
                 }
                 div {
@@ -918,14 +960,16 @@ fn LibraryRow(entry: Entry) -> Element {
     let keyflow: Keyflow = use_context();
     let kind = if entry.snippet { "snippet" } else { "chart" };
     let beside = use_memo(use_reactive!(|entry| crate::home::beside(&entry, !cfg!(target_os = "ios"))));
+    let opens = entry.clone();
     rsx! {
         div {
             "data-library-chart": "{entry.title}",
             "data-library-kind": "{kind}",
             style: "display:flex; align-items:baseline; gap:12px; padding:10px 12px; border-radius:8px; cursor:pointer; border-bottom:1px solid {RIM};",
-            onclick: move |_| keyflow.open(&entry),
+            onclick: move |_| keyflow.open(&opens),
             span { style: "font-size:14px; font-weight:600;", "{entry.title}" }
             span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{beside}" }
+            crate::home::BringButton { entry: entry.clone() }
         }
     }
 }

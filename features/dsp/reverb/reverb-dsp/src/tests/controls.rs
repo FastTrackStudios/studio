@@ -251,6 +251,65 @@ fn the_reverb_stays_as_loud_whatever_the_bands_do() {
     assert!(with(&[PostEqBand { on: false, ..bell }]).abs() < 1e-9);
 }
 
+/// How sharp the sharpest corner in `x` is.
+fn corner(x: &[f64]) -> f64 {
+    x.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0, f64::max)
+}
+
+/// A band's gain dragged while the reverb rings: no click at each move, in
+/// its own filter or in one that isn't touched.
+#[test]
+fn an_eq_band_dragged_doesnt_click() {
+    let mut bands = [PostEqBand::default(); crate::chain::POST_EQ_BANDS];
+    bands[0] = PostEqBand {
+        shape: 3,
+        freq_hz: 150.0,
+        slope_db: 24,
+        ..PostEqBand::default()
+    };
+    bands[1].gain_db = 3.0;
+    let mut eq = PostEq::new();
+    let mut heard = Vec::new();
+    for n in 0..SECOND {
+        if n % 480 == 0 {
+            // From half way in.
+            bands[1].gain_db = 3.0 + (n.saturating_sub(SECOND / 2) / 480) as f64 * 0.1;
+            eq.set(&bands, RATE);
+        }
+        let x = (core::f64::consts::TAU * 200.0 * n as f64 / RATE).sin();
+        heard.push(eq.tick(x, x).0);
+    }
+    let (still, dragged) = (corner(&heard[SECOND / 4..SECOND / 2]), corner(&heard[SECOND / 2..]));
+    assert!(dragged < 4.0 * still, "{dragged} against {still}");
+}
+
+/// The pre-delay turned while it plays: the tail moves without a click.
+#[test]
+fn the_pre_delay_turned_doesnt_click() {
+    let mut chain = chain(profile("hall_concert"), |c| {
+        c.predelay_ms = 20.0;
+        c.params.modulation = 0.0;
+    });
+    let mut n = 0;
+    let mut tone = |chain: &mut ReverbChain, frames: usize| {
+        let mut left: Vec<f64> = (n..n + frames)
+            .map(|n| 0.5 * (core::f64::consts::TAU * 110.0 * n as f64 / RATE).sin())
+            .collect();
+        n += frames;
+        let mut right = left.clone();
+        for (left, right) in left.chunks_mut(512).zip(right.chunks_mut(512)) {
+            chain.process(left, right);
+        }
+        left
+    };
+    tone(&mut chain, 2 * SECOND);
+    let still = corner(&tone(&mut chain, SECOND / 2));
+    chain.predelay_ms = 93.0;
+    chain.update_params();
+    let turned = corner(&tone(&mut chain, SECOND / 2));
+    assert!(turned < 4.0 * still, "{turned} against {still}");
+}
+
 #[test]
 fn the_gate_shuts_the_tail_a_hold_after_the_input_stops() {
     let mut chain = chain(profile("hall_concert"), |c| {

@@ -111,6 +111,37 @@ fn a_text_with_no_history_builds_one() {
 }
 
 #[test]
+fn a_folder_renamed_and_sent_without_its_history_is_still_its_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song (1)");
+    fs::create_dir_all(&folder).unwrap();
+    let sent = folder.join("Song.session");
+    fs::write(&sent, session_text::to_text(&song())).unwrap();
+    assert!(matches!(
+        SessionHistory::new(1).create(&folder),
+        Err(SessionError::AlreadyASession { .. })
+    ));
+    let session = SessionHistory::new(1);
+    assert_eq!(session.open(&folder).unwrap(), Opened::Text);
+    assert_eq!(session.state(), song());
+    session.execute_all(&[volume(1, 0.5)]).unwrap();
+    let after = session.state();
+    let saved = session.save().unwrap();
+    assert_eq!(saved, folder.join("Song (1).session"));
+    assert_eq!(fs::read_to_string(&sent).unwrap(), session_text::to_text(&song()), "left as it was");
+    let again = SessionHistory::new(2);
+    assert_eq!(again.open(&folder).unwrap(), Opened::History);
+    assert_eq!(again.state(), after);
+    // Two of them, and none the folder's own: neither is guessed at.
+    let other = dir.path().join("Other");
+    fs::create_dir_all(&other).unwrap();
+    for name in ["A.session", "B.session"] {
+        fs::copy(&sent, other.join(name)).unwrap();
+    }
+    assert_eq!(SessionHistory::new(1).open(&other).unwrap(), Opened::New);
+}
+
+#[test]
 fn neither_is_a_new_empty_session_and_making_one_over_a_session_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("Empty");
@@ -306,4 +337,55 @@ fn a_group_tells_its_followers_once_when_it_closes() {
     session.begin_group();
     session.end_group();
     assert_eq!(count(), 2);
+}
+
+/// A change that couldn't be written, one written after it, and a third:
+/// the file has all three, and what waited for the first is done only then.
+#[test]
+fn a_change_the_disk_refused_is_written_with_the_next_whatever_was_queued_between() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    session.flush();
+    // The writer held, so what follows is queued before any of it is done.
+    let (go, wait) = mpsc::channel::<()>();
+    {
+        let mut inner = session.inner();
+        let crate::Inner { doc, folder, .. } = &mut *inner;
+        let folder = folder.as_mut().unwrap();
+        folder.store.after(move || wait.recv().unwrap());
+        // The first, as `Folder::keep` queues it, refused.
+        doc.execute_all(&[volume(1, 0.5)]).unwrap();
+        folder.last_append += 1;
+        folder.kept = crate::Upto {
+            append: folder.last_append,
+            version: doc.version(),
+        };
+        let failed = folder.append_failed.clone();
+        folder.store.write("a change", move |_| {
+            failed.store(true, Ordering::Release);
+            Err(crate::StoreError::Unwritten("the disk is full".into()))
+        });
+    }
+    session.execute_all(&[volume(2, 0.25)]).unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let told = done.clone();
+    session.once_written(move || told.store(true, Ordering::Release));
+    go.send(()).unwrap();
+    session.flush();
+    assert!(!done.load(Ordering::Acquire), "the first isn't on disk");
+    // Saving writes what the file lacks first.
+    session.save().unwrap();
+    assert!(done.load(Ordering::Acquire));
+    session.execute_all(&[volume(2, 0.75)]).unwrap();
+    drop(session);
+    let reopened = SessionHistory::new(1);
+    reopened.open(&folder).unwrap();
+    let mixer = reopened.state().mixer;
+    assert_eq!((mixer.strip(TrackId(1)).gain, mixer.strip(TrackId(2)).gain), (0.5, 0.75));
 }

@@ -171,6 +171,40 @@ fn set_pool_points_is_refused_out_of_any_envelopes_range() {
 }
 
 #[test]
+fn a_curve_next_to_nothing_long_is_laid_down_in_a_bounded_time() {
+    let auto = automation();
+    for combine in [Combine::Replace, Combine::Add] {
+        for (length, transition) in [(1e-20, 0.0), (1e-9, 1.0)] {
+            let items = AutomationItems::default()
+                .apply(
+                    &auto,
+                    &AddPool {
+                        pool: Pool {
+                            length,
+                            points: vec![Point::new(0.0, 0.5)],
+                            ..pool(7, 0.5)
+                        },
+                    },
+                )
+                .and_then(|items| {
+                    items.apply(
+                        &auto,
+                        &AddAutomationItem {
+                            item: AutomationItem {
+                                transition,
+                                combine,
+                                ..item(1, PAN, 7, 4.0)
+                            },
+                        },
+                    )
+                })
+                .unwrap();
+            assert!(flatten(auto.get(PAN).unwrap(), &items).len() <= MOST_POINTS);
+        }
+    }
+}
+
+#[test]
 fn set_pool_length() {
     let longer = items()
         .apply(

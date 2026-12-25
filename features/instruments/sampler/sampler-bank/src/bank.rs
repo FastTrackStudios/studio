@@ -202,6 +202,26 @@ pub struct SamplerBank {
     /// The free-standing instruments' left and right gains into the mix
     /// ([`set_playback`](Self::set_playback)'s gain and pan).
     output_gains: (f32, f32),
+    /// What the last block ended at (`None`: none played yet).
+    played_gains: Option<(f32, f32)>,
+}
+
+/// How far a turned gain moves a frame: silence to unity in 5 ms or so.
+const GAIN_STEP: f32 = 1.0 / 256.0;
+
+/// `from` moved `far` towards `to`, no further.
+fn toward(from: f32, to: f32, far: f32) -> f32 {
+    to.clamp(from - far, from + far)
+}
+
+/// The stereo `src` added into `output`, its left and right gains on their
+/// way from `from` to `to`.
+pub(crate) fn mix_gliding(output: &mut [f32], src: &[f32], from: (f32, f32), to: (f32, f32)) {
+    for (i, (m, s)) in output.as_chunks_mut::<2>().0.iter_mut().zip(src.as_chunks::<2>().0).enumerate() {
+        let far = (i + 1) as f32 * GAIN_STEP;
+        m[0] += s[0] * toward(from.0, to.0, far);
+        m[1] += s[1] * toward(from.1, to.1, far);
+    }
 }
 
 /// How the free-standing instruments play: the sampler's playback
@@ -253,6 +273,7 @@ impl SamplerBank {
             preload_generation: Arc::new(AtomicU64::new(0)),
             cache_budget_bytes,
             output_gains: (1.0, 1.0),
+            played_gains: None,
             // `FTS_PRELOAD_PROFILE` overrides (e.g. "fast-audition" on
             // phones, where a Performance-sized piano preload is GBs of
             // decoded PCM); unset/unknown = the normal default.
@@ -1474,6 +1495,26 @@ impl SamplerBank {
         }
     }
 
+    /// Where instrument `id`'s controller is already, put there before this
+    /// bank heard it: as [`cc`](Self::cc), with no sound of its own.
+    pub fn told_cc(&mut self, id: &str, controller: u8, value: u8) {
+        if let Some(slot) = self.instruments.get_mut(id) {
+            slot.engine.block.told_cc(controller, value);
+            return;
+        }
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+            && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id)
+        {
+            preset.engines[idx].block.told_cc(controller, value);
+        }
+    }
+
+    /// The pitch wheel of instrument `id`: 0 to 16 383, 8 192 at rest.
+    pub fn pitch_bend(&mut self, id: &str, raw: u16) {
+        self.with_block(id, |block| block.pitch_bend(raw));
+    }
+
     pub fn channel_aftertouch(&mut self, id: &str, value: u8) {
         if let Some(slot) = self.instruments.get_mut(id) {
             slot.engine.block.channel_aftertouch(value);
@@ -1553,6 +1594,7 @@ impl SamplerBank {
             0xB0 => self.cc(id, data1, data2),
             0xA0 => self.poly_aftertouch(id, data1, data2),
             0xD0 => self.channel_aftertouch(id, data1),
+            0xE0 => self.pitch_bend(id, u16::from(data2 & 127) << 7 | u16::from(data1 & 127)),
             _ => {}
         }
     }
@@ -1637,7 +1679,11 @@ impl SamplerBank {
     /// stereo, +=).
     pub fn render(&mut self, output: &mut [f32]) {
         let block_frames = output.len() / 2;
-        let (left, right) = self.output_gains;
+        // A gain or pan turned since the last block glides there.
+        let to = self.output_gains;
+        let from = self.played_gains.unwrap_or(to);
+        let far = block_frames as f32 * GAIN_STEP;
+        self.played_gains = Some((toward(from.0, to.0, far), toward(from.1, to.1, far)));
         // Free-standing instruments: each renders its EngineInstance,
         // then we sum its first port into master.
         for slot in self.instruments.values_mut() {
@@ -1647,10 +1693,7 @@ impl SamplerBank {
             slot.engine.render(block_frames);
             if let Some(port) = slot.engine.ports.first() {
                 let src = &slot.engine.layers[port.layer_index].out_buffer;
-                for (m, s) in output.as_chunks_mut::<2>().0.iter_mut().zip(src.as_chunks::<2>().0) {
-                    m[0] += s[0] * left;
-                    m[1] += s[1] * right;
-                }
+                mix_gliding(output, src, from, to);
             }
         }
         // Presets: full graph render.

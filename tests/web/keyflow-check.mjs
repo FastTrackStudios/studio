@@ -223,14 +223,16 @@ async function walk(origin, size) {
       for (const end = Date.now() + 15000; !there(tops) && Date.now() < end; tops = await pageTops()) await wait(100);
       return tops;
     };
-    const words = () => evaluate(`document.querySelector("[data-phone=transport-row]")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
+    const words = () => evaluate(`document.querySelector("[data-phone=practising]")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
     const { innerWidth: iw, innerHeight: ih } = await evaluate("({ innerWidth, innerHeight })");
     check(at("a chart opens alone: no bar and no foot of the window's"), (await alone()) && !(await present(".as-topbar")) && !(await present(".as-pill")));
     const progress = await rect("[data-progress-song]");
     const sections = await evaluate(`document.querySelectorAll("[data-progress-section]").length`);
     check(at("Session's progress bar is over it, with the song's sections"), !!progress && progress.y >= 0 && progress.w >= iw * 0.9 && sections >= 3, JSON.stringify({ progress, sections }));
     const buttons = await evaluate(`[...document.querySelectorAll("[data-phone=transport-row] [role=button]")].map((e) => { const r = e.getBoundingClientRect(); return { name: e.dataset.phone, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; })`);
-    check(at("the transport is under it: practise, previous, Play, next, edit, the pen, and everything"), buttons.map((b) => b.name).join(",") === "practising,previous,play,next,edit,pen,bars" && buttons.every((b) => b.w >= TOUCH - 0.5 && b.h >= TOUCH - 0.5 && b.right <= iw && b.bottom <= ih), JSON.stringify(buttons));
+    const upright = ih > iw, topped = await evaluate(`[...document.querySelectorAll("[data-phone=chart-top] [role=button]")].map((e) => e.dataset.phone).join(",")`);
+    check(at("over it back, where it is and the pencil; on its side they're in the transport"), topped === (upright ? "back,practising,edit" : ""), topped);
+    check(at("the transport is under it: previous, Play, next, the pen, and everything"), buttons.map((b) => b.name).join(",") === (upright ? "previous,play,next,pen,bars" : "practising,previous,play,next,edit,pen,bars") && buttons.every((b) => b.w >= TOUCH - 0.5 && b.h >= TOUCH - 0.5 && b.right <= iw && b.bottom <= ih), JSON.stringify(buttons));
     const { view } = await chartAt();
     const tops = await pageTops();
     check(at("a page is whole on the screen, with the start of the next under it"), tops.length >= 2 && tops[0].y >= view.y - 1 && tops[0].bottom < view.bottom && tops[1].y < view.bottom - 20 && tops[1].bottom > view.bottom, JSON.stringify({ view, tops: tops.slice(0, 3) }));
@@ -258,7 +260,7 @@ async function walk(origin, size) {
     await tapOn("[data-phone=next]");
     await wait(700);
     const stepped = await words();
-    check(at("Next section moves on, and says where"), stepped !== start && /Bar \d+/.test(stepped), `${start} → ${stepped}`);
+    check(at("Next section moves on, and says where"), stepped !== start && /\d+\.\d+\.\d\d/.test(stepped), `${start} → ${stepped}`);
     await tapOn(`[data-progress-section="${sections - 1}"]`);
     await wait(700);
     const last = await pagesOnce((now) => now[0].bottom < view.y);
@@ -268,7 +270,7 @@ async function walk(origin, size) {
     await wait(700);
     const home = await pageTops();
     await tap(centre);
-    check(at("a tap in the middle shows everything"), !(await alone()) && (await present(".as-topbar")) && (await present(".as-pill")) && !(await present("[data-phone=progress]")));
+    check(at("a tap in the middle shows everything"), !(await alone()) && (await present(".as-topbar")) && (await present(".as-pill")) && (await present("[data-phone=progress]")) === upright);
     check(at("and the music stays where it was"), Math.abs((await pageTops())[0].y - home[0].y) <= 3 && (await pageTops()).length === home.length, `${home[0].y} → ${(await pageTops())[0].y}`);
     const full = (await chartAt()).view;
     await tap({ x: full.x + full.w / 2, y: full.y + full.h / 2 });
@@ -335,14 +337,14 @@ async function walk(origin, size) {
       await shot("chart");
 
       const { view } = await chartAt();
-      const barsBottom = (await rect(".as-topbar"))?.bottom ?? 0;
+      const barsBottom = ((await rect("[data-phone=progress]")) ?? (await rect(".as-topbar")))?.bottom ?? 0;
       const footTop = Math.min(...(await tabs()).map((t) => t.y));
       const room = footTop - barsBottom;
       const seen = view ? Math.min(view.bottom, footTop) - Math.max(view.y, barsBottom) : 0;
       check(at("the chart fills the width"), !!view && view.w >= iw * 0.95, view && `${view.w} of ${iw}`);
       // The page itself, not only its view: a hairline of ground round it, and no empty strip over it.
       const paper = await evaluate(`(() => { const e = document.querySelector("[data-engraved-page] svg[data-page], [data-engraved-page] [data-anchor]")?.closest('[style*="margin"]'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; })()`);
-      if (size.width < size.height) check(at("the page is as wide as the screen, right under the top bar"), !!paper && paper.w >= iw * 0.96 && paper.x >= 0 && paper.y - barsBottom <= 12, JSON.stringify({ paper, barsBottom }));
+      if (size.width < size.height) check(at("the page is as wide as the screen, right under its progress"), !!paper && paper.w >= iw * 0.96 && paper.x >= 0 && paper.y - barsBottom <= 12, JSON.stringify({ paper, barsBottom }));
       check(at("the chart is most of the room between the top bar and the foot"), seen >= room * 0.9, `${Math.round(seen)} of ${Math.round(room)}`);
       if (size.width > size.height) check(at("turned, the chart shows clearly more than before (180 px)"), seen >= 230, `${Math.round(seen)}`);
       else check(at("upright, the chart shows most of the screen"), seen >= ih * 0.6, `${Math.round(seen)} of ${ih}`);
@@ -357,7 +359,7 @@ async function walk(origin, size) {
       const before = await selectedStatus();
       if (chord) await tap(middle(chord));
       const status = await selectedStatus();
-      check(at("a tap on a beat selects it"), !!chord && status !== before && /Bar 3/.test(status) && !!(await selectedMark()), status);
+      check(at("a tap on a beat selects it"), !!chord && status !== before && /\b3\.\d\.\d\d/.test(status) && !!(await selectedMark()), status);
       const was = await scrolled();
       await swipe(-260);
       const now = await scrolled();
@@ -391,9 +393,9 @@ async function walk(origin, size) {
         check(at(`${name}: the chart is undimmed and on top above it`), (await chartOnTop()) && !(await evaluate(`!!document.querySelector('.as-sheet-layer')`)));
         if (name === "Palette") {
           const modes = await rect('[data-phone="input-modes"]');
-          check(at("Palette: the input mode (Text, Note, Duration) is in its sheet"), !!modes && modes.y >= sheet.y - 1 && modes.bottom <= sheet.bottom + 1 && (await evaluate(`document.querySelectorAll('[data-phone="input"]').length`)) === 3);
-          const inputs = await evaluate(`[...document.querySelectorAll('[data-phone="input"]')].map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; })`);
-          check(at(`Palette: the input modes are ${TOUCH} px at least`), inputs.every((r) => r.w >= TOUCH - 0.5 && r.h >= TOUCH - 0.5), JSON.stringify(inputs));
+          check(at("Palette: the way of writing (Notes, Duration, Text: one key that turns) is in its sheet"), !!modes && modes.y >= sheet.y - 1 && modes.bottom <= sheet.bottom + 1 && (await evaluate(`document.querySelectorAll('[data-phone="input-modes"] [data-tool="way"]').length`)) === 1);
+          const inputs = await evaluate(`[...document.querySelectorAll('[data-phone="input-modes"] [data-tool="way"]')].map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; })`);
+          check(at(`Palette: that key is ${TOUCH} px at least`), inputs.length === 1 && inputs.every((r) => r.w >= TOUCH - 0.5 && r.h >= TOUCH - 0.5), JSON.stringify(inputs));
         }
         if (name === "Info") {
           check(at("Info: tempo, meter and key are in it"), (await present('[data-song="tempo"]')) && (await present('[data-song="meter"]')) && (await present('[data-song="key"]')));
@@ -430,8 +432,10 @@ async function walk(origin, size) {
       await evaluate(`document.querySelector('[data-palette="chord.degree-5"]')?.scrollIntoView({ block: "center" })`);
       await wait(200);
       await tapOn(`[data-palette="chord.degree-5"]`);
+      // A busy machine draws it later (a quarter of a second at a thirtieth of the speed).
+      await until(`document.querySelector("[data-phone-said]")?.innerText`, 5000);
       const why = await said();
-      check(at("a refused press says why, above the sheet"), why.length > 0 && (await rect("[data-phone-said]")).bottom <= (await rect('[data-sheet="palette"]')).y + 1, why);
+      check(at("a refused press says why, above the sheet"), why.length > 0 && (await rect("[data-phone-said]"))?.bottom <= (await rect('[data-sheet="palette"]')).y + 1, why);
       await tapOn(tab("Chart"));
       let wrote = false, shownAbove = false, where = "", undone = false, restored = "", marked = "";
       const tried = [];
@@ -476,21 +480,34 @@ async function walk(origin, size) {
 
       // Note input is in the Palette's sheet: pressing Note lights it.
       await tapOn(tab("Palette"));
-      await tapOn('[data-phone="input"][data-action="input.note"]');
-      const litModes = await evaluate(`[...document.querySelectorAll('[data-phone="input"][data-lit="true"]')].map((e) => e.innerText).join(",")`);
-      check(at("an input mode pressed in the Palette's sheet is lit"), litModes === "Note", litModes);
-      await tapOn('[data-phone="input"][data-action="input.note"]');
+      const way = '[data-phone="input-modes"] [data-tool="way"]';
+      await tapOn(way);
+      const litModes = await evaluate(`(() => { const e = document.querySelector('${way}'); return e.dataset.lit + " " + e.innerText.trim(); })()`);
+      check(at("the way of writing pressed in the Palette's sheet is lit"), litModes === "true Notes", litModes);
+      // The keys take the tabs' place: out of them again, by the keys' own Done, and the foot back.
+      await tapOn(tab("Chart")); await tapOn('[data-touch-key="pane-Select"]');
+      if (await until(`document.querySelector('[data-touch-key="done"]')`, 3000)) await tapOn('[data-touch-key="done"]');
+      if (await until(`document.querySelector("[data-phone=bars]")`, 3000)) await tapOn("[data-phone=bars]");
+      check(at("done with the keys, the tabs are back"), await until(`document.querySelector('.as-pill [role=tab]')`, 3000));
       await tapOn(tab("Chart"));
+      // A bar with text of its own selected, by finger, beside the Palette.
+      await tapOn(tab("Palette"));
+      await evaluate(`document.querySelector('[data-anchor][data-kind="bar"][data-bar="20"]')?.scrollIntoView({ block: "center" })`); await wait(300);
+      await tapOn('[data-anchor][data-kind="bar"][data-bar="20"]');
 
       // The Text sheet and a keyboard: a window made shorter keeps the caret's line in view.
       await tapOn(tab("Text"));
       const editor = await rect('[data-panel="text"]');
       check(at("the Text sheet holds the editor"), !!editor && editor.h > 60, editor && `${Math.round(editor.h)}`);
-      const pane = await evaluate(`(() => { const p = document.querySelector(".kf-code-editor-pane"), m = p?.querySelector(".kf-chart-picked"); if (!m) return null; const a = p.getBoundingClientRect(), b = m.getBoundingClientRect(); return { overflow: getComputedStyle(p).overflowY, pane: [a.top, a.bottom], picked: [b.top, b.bottom] }; })()`);
+      // The sheet comes up, then the text is scrolled in it: over a second at a thirtieth of the speed.
+      const inPane = `(() => { const p = document.querySelector(".kf-code-editor-pane"), m = p?.querySelector(".kf-chart-picked"); if (!m) return null; const a = p.getBoundingClientRect(), b = m.getBoundingClientRect(); return { overflow: getComputedStyle(p).overflowY, pane: [a.top, a.bottom], picked: [b.top, b.bottom] }; })()`;
+      await until(`((p) => p && p.picked[0] >= p.pane[0] && p.picked[1] <= p.pane[1])(${inPane})`, 5000);
+      const pane = await evaluate(inPane);
       check(at("the text scrolls, and the chord selected on the page is in view in it"), pane?.overflow === "auto" && pane.picked[0] >= pane.pane[0] && pane.picked[1] <= pane.pane[1], JSON.stringify(pane));
       const caret = (await rect('[data-panel="text"] [contenteditable]')) ?? (await rect('[data-panel="text"] textarea'));
       if (caret) {
-        await tap({ x: caret.x + 40, y: caret.y + Math.min(caret.h - 10, 120) });
+        // In what is seen of it: the text is scrolled.
+        const view = await rect(".kf-code-editor-pane"); await tap({ x: view.x + 40, y: view.y + Math.min(view.h - 10, 120) });
         await page("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
         await page("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
         const tall = size.height > size.width ? 520 : 300;
@@ -498,7 +515,7 @@ async function walk(origin, size) {
         const line = await evaluate(`(() => { const s = getSelection(); if (!s || !s.rangeCount) return null; const at = s.getRangeAt(0).startContainer, e = at.nodeType === 1 ? at : at.parentElement; const r = s.getRangeAt(0).getClientRects()[0] ?? (e?.closest(".cm-line") ?? e)?.getBoundingClientRect(); return r ? { y: r.y, bottom: r.bottom } : null; })()`);
         const shorter = await rect('[data-sheet="text"]');
         const footShort = Math.min(...(await tabs()).map((t) => t.y));
-        check(at("with a keyboard's height gone, the sheet fits what's left"), !!shorter && shorter.bottom <= tall + 1 && shorter.y >= 0 && shorter.bottom <= footShort + 2, shorter && `${Math.round(shorter.y)}–${Math.round(shorter.bottom)} of ${tall}`);
+        check(at("with a keyboard's height gone, the sheet fits what's left"), !!shorter && shorter.bottom <= tall + 1 && shorter.y >= 0 && shorter.bottom <= footShort + 2, !shorter ? await evaluate(`document.body.innerText.slice(0, 200)`) : `${Math.round(shorter.y)}–${Math.round(shorter.bottom)} of ${tall}`);
         check(at("and the caret's line is in view"), !line || (line.y >= 0 && line.bottom <= tall), JSON.stringify(line));
         await shot("keyboard");
         await resize(size.width, size.height);
@@ -1504,7 +1521,7 @@ async function editing(root, node, put, elsewhere) {
     };
     await grab();
     await second("T", "KeyT");
-    check(at("keys: Alt+Shift+T is the Text input mode"), await ben.until(`document.querySelector('[data-tool="input.text"]')?.dataset.lit === "true"`));
+    check(at("keys: Alt+Shift+T is the Text input mode"), await ben.until(`(({ lit, now } = {}) => lit === "true" && now === "Text")(document.querySelector('[data-tool="way"]')?.dataset)`));
     // The text pane follows the page's selection and must not take the keyboard with it.
     check(at("keys: the page still has the keyboard"), await ben.evaluate(`document.activeElement?.hasAttribute("data-engraved-page")`), await ben.evaluate(`document.activeElement?.className`));
     await grab();
@@ -2028,8 +2045,9 @@ async function typedOver(origin) {
       await nowait(500);
     };
     await ann.until(`document.querySelector('${rest}')`);
-    await ann.click('[data-phone="edit"]');
-    await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 5000);
+    // A new chart opens with its keys out: the pencil would put them away.
+    if (!(await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 3000))) await ann.click('[data-phone="edit"]');
+    check(at("a new chart has its keys out"), await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 5000));
     await ann.click('[data-touch-key="pane-Select"]');
     await nowait(500);
     await tap(rest);

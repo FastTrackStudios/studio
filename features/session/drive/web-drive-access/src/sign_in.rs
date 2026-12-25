@@ -8,16 +8,13 @@
 //! [`finish`] trades the code for tokens and goes back where it began.
 //! [`fresh_token`] is the access token, refreshed before it runs out.
 
-#![cfg_attr(
-    not(target_arch = "wasm32"),
-    allow(dead_code, reason = "natively only the tests use the flow: a page signs in")
-)]
-
 use drive_access::SignIn;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[cfg(target_arch = "wasm32")]
 const TOKENS: &str = "drive:auth";
+#[cfg(target_arch = "wasm32")]
 const PENDING: &str = "drive:auth-pending";
 const SCOPE: &str = "openid email profile offline_access";
 
@@ -124,6 +121,7 @@ fn after_refresh(sent: &Tokens, kept: Option<Tokens>, answer: Option<(u16, serde
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 #[derive(Serialize, Deserialize)]
 struct Pending {
     state: String,
@@ -224,6 +222,23 @@ fn parse_callback(search: &str, expected_state: Option<&str>) -> Result<String, 
     query_param(search, "code")
         .filter(|code| !code.is_empty())
         .ok_or_else(|| "the issuer sent no code".into())
+}
+
+/// The form that trades `code`, sent back to `redirect_uri`, for tokens.
+fn code_body(code: &str, redirect_uri: &str, client_id: &str, verifier: &str) -> String {
+    format!(
+        "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&code_verifier={}",
+        enc(code),
+        enc(redirect_uri),
+        enc(client_id),
+        enc(verifier)
+    )
+}
+
+/// Why the issuer gave no tokens, in its words.
+fn refusal(status: u16, answer: &serde_json::Value) -> String {
+    let said = answer["error_description"].as_str().or(answer["error"].as_str()).unwrap_or("");
+    format!("the issuer refused ({status}): {said}")
 }
 
 /// The tokens in the issuer's answer, `now` ms since the epoch.
@@ -402,19 +417,10 @@ mod page {
         let search = window().and_then(|window| window.location().search().ok()).unwrap_or_default();
         let code = super::parse_callback(&search, pending.as_ref().map(|pending| pending.state.as_str()))?;
         let pending = pending.ok_or("this browser didn't start that sign-in")?;
-        let body = format!(
-            "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&code_verifier={}",
-            super::enc(&code),
-            super::enc(&format!("{}{callback}", origin())),
-            super::enc(&pending.client_id),
-            super::enc(&pending.verifier)
-        );
+        let body = super::code_body(&code, &format!("{}{callback}", origin()), &pending.client_id, &pending.verifier);
         let (status, answer) = token_request(&pending.issuer, &body).await.ok_or("the issuer can't be reached")?;
         if status != 200 {
-            return Err(format!(
-                "the issuer refused ({status}): {}",
-                answer["error_description"].as_str().or(answer["error"].as_str()).unwrap_or("")
-            ));
+            return Err(super::refusal(status, &answer));
         }
         let mut tokens =
             super::tokens_from(&pending.issuer, &pending.client_id, &answer, None, now()).ok_or("the issuer sent no access token")?;
@@ -540,38 +546,10 @@ mod page {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-mod page {
-    //! Not a page: nobody to sign in.
-
-    use drive_access::SignIn;
-
-    pub fn is_callback(_callback: &str) -> bool {
-        false
-    }
-
-    pub fn begin(_issuer: &SignIn, _callback: &str, _home: &str) {}
-
-    pub fn sign_out() {}
-
-    /// # Errors
-    ///
-    /// Always: only a page signs in this way.
-    pub async fn finish(_callback: &str, _home: &str) -> Result<(), String> {
-        Err("only a page signs in this way".into())
-    }
-
-    pub fn has_signed_in() -> bool {
-        false
-    }
-
-    pub fn signed_in() -> Option<String> {
-        None
-    }
-
-    pub async fn fresh(_margin_ms: f64) -> Option<super::Fresh> {
-        None
-    }
-}
+#[path = "native_sign_in.rs"]
+mod page;
+#[cfg(not(target_arch = "wasm32"))]
+pub use page::{by_browser, by_sheet};
 
 #[cfg(test)]
 mod tests {

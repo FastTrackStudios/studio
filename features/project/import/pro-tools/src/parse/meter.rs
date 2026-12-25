@@ -69,7 +69,7 @@ pub fn parse_meter_events(blocks: &[Block], cursor: &Cursor<'_>, tempo_map: &[Te
         return Vec::new();
     }
 
-    let mut events = Vec::with_capacity(count);
+    let mut events = Vec::with_capacity(count.min(data.len() / ENTRY_SIZE));
 
     for i in 0..count {
         let entry_start = block_start + FIRST_ENTRY_OFFSET + i * ENTRY_SIZE;

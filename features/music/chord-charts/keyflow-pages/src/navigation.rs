@@ -12,6 +12,7 @@
 
 use app_shell::ui::{Icon, icons};
 use chart::ChartPage;
+use tempo_map::BarPosition;
 
 use crate::actions::{Action, SpaceId};
 use crate::arrangement::Sheet;
@@ -193,6 +194,10 @@ pub fn title(space: SpaceId, chart: &str) -> String {
 /// Where the playhead is in the chart: the transport over the pill says it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Position {
+    /// The bar, beat and hundredths of the beat, as Session writes them:
+    /// `4.2.25`. The count-in's bars go back from the first; empty when
+    /// nothing plays.
+    pub place: String,
     /// The bar it's in, as the chart numbers them; none before bar 1 (the
     /// count-in) and after the last.
     pub bar: Option<u32>,
@@ -241,6 +246,33 @@ pub fn clock(seconds: f64) -> String {
     format!("{}:{:02}", whole / 60, whole % 60)
 }
 
+/// The bar as it's called, the beat in the bar's own meter and how far
+/// through that beat, at `seconds`; past the end, the end.
+fn place(page: &ChartPage, seconds: f64) -> Option<BarPosition> {
+    // A beat's start comes out a hair under it as often as over.
+    const HAIR: f64 = 1e-6;
+    let mut plays: Vec<_> = page
+        .sections
+        .iter()
+        .flat_map(|section| &section.bars)
+        .flat_map(|bar| bar.plays.iter().map(move |(start, end)| (bar, *start, *end)))
+        .filter(|(_, start, end)| end > start)
+        .collect();
+    plays.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let (first, last) = (plays.first()?, plays.last()?);
+    let (bar, start, end) = plays.iter().rfind(|(_, start, _)| *start <= seconds + HAIR).unwrap_or(first);
+    let beats = f64::from(bar.meter.0.max(1));
+    let through = (seconds.min(last.2 - HAIR) - start) / (end - start) * beats + HAIR;
+    // Before the first bar, whole bars back from it.
+    let back = (through / beats).floor().min(0.0);
+    let within = (through - back * beats).min(beats - HAIR);
+    Some(BarPosition {
+        bar: page.counted(bar.number) + back as i32,
+        beat: within.floor() as i32 + 1,
+        fraction: within.fract(),
+    })
+}
+
 /// The playhead at `seconds` in `page`.
 #[must_use]
 pub fn position(page: &ChartPage, seconds: f64) -> Position {
@@ -255,6 +287,7 @@ pub fn position(page: &ChartPage, seconds: f64) -> Position {
         .find(|(_, (start, end))| (*start..*end).contains(&seconds))
         .map(|(number, _)| number);
     Position {
+        place: place(page, seconds).map(|at| at.to_string()).unwrap_or_default(),
         bar,
         at: clock(seconds),
         of: clock(length),
@@ -288,6 +321,8 @@ pub const PEN: Icon = Icon(&[
     "M4 20l1.2-5L16.5 3.7a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L9 18.8z",
     "M14.5 5.7l3.8 3.8",
 ]);
+/// Drawing on the page by hand, beside the pencil that edits it.
+pub const SCRIBBLE: Icon = Icon(&["M3 16C6 7 9 4 11 6s-5 11-2 11 5-7 7-7-2 7 1 7 3-2 4-4"]);
 /// The top bar's Redo.
 pub const REDO: Icon = Icon(&["m15 14 5-5-5-5", "M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"]);
 
@@ -419,6 +454,24 @@ mod tests {
         assert_eq!(position(&page, 8.5).bar, None, "past the end");
         assert!((position(&page, 4.0).fraction - 0.5).abs() < 1e-9);
         assert_eq!(position(&ChartPage::default(), 3.0).fraction, 0.0, "an empty chart");
+        // The beat and its hundredths, as Session's clock has them.
+        let mut page = page;
+        page.sections
+            .iter_mut()
+            .flat_map(|section| &mut section.bars)
+            .for_each(|bar| bar.meter = (4, 4));
+        let place = |seconds| position(&page, seconds).place;
+        assert_eq!(place(0.0), "1.1.00");
+        assert_eq!(place(1.0), "1.3.00");
+        assert_eq!(place(2.125), "2.1.25", "the second 16th");
+        assert_eq!(place(2.75), "2.2.50", "the and of 2");
+        assert_eq!(place(4.5), "1.2.00", "bar 1 again");
+        assert_eq!(place(9.0), "3.4.99", "stopped at the end");
+        assert_eq!(place(-1.0), "0.3.00", "counted in");
+        assert_eq!(position(&ChartPage::default(), 3.0).place, "");
+        let mut led_in = page.clone();
+        led_in.sections[0].bars[0].pickup = true;
+        assert_eq!(position(&led_in, 2.5).place, "1.2.00", "bar 1 is after the pickup");
         assert_eq!(clock(75.4), "1:15");
         assert_eq!(clock(-3.0), "0:00");
     }

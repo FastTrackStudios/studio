@@ -2,7 +2,7 @@ use chart_document::{ChartDocument, Event, Length, Push};
 use marker::MarkId;
 use tempo_map::{TempoMap, TimeSignature};
 
-use crate::{Read, read, reread, write};
+use crate::{Read, counted, read, reread, write};
 
 /// Every chart the round trip is held to, from this crate's folder.
 const CHARTS: &[&str] = &[
@@ -563,5 +563,66 @@ fn bars_on_a_heading_and_under_it_are_all_kept() {
         let once = written(&bound(&format!("Song - Band\n#C 120bpm 4/4\n\n{text}")));
         assert!(once.contains("VS 4\n"), "{once}");
         assert_eq!(page(&once).sections[0].bars.len(), 4, "{once}");
+    }
+}
+
+/// Every bar's meter, and its chords with their lengths.
+fn music(text: &str) -> Vec<((u8, u8), Vec<String>)> {
+    let chart = keyflow_lang::text::chart::parse_chart(text).unwrap_or_else(|why| panic!("{why}\n{text}"));
+    let bars = chart.sections.iter().flat_map(|section| section.measures());
+    bars.map(|bar| {
+        let chords = bar.chords.iter().map(|chord| format!("{} {:?}", chord.full_symbol, chord.duration));
+        (bar.time_signature, chords.collect())
+    })
+    .collect()
+}
+
+#[test]
+fn a_chart_written_has_the_bars_it_had() {
+    for (body, bars) in [
+        ("VS 4\nC | F x2", 4),
+        ("VS 1\n| C F |", 1),
+        ("VS 2\n| C F | G |", 2),
+        ("VS 3\nC | !T2/4 G | D", 3),
+        ("VS 3\nC\n!T2/4 G\nD", 3),
+        ("C | F\nG | A", 4),
+        ("<< C ; m{ C:51 } >> | F G | A", 3),
+        ("VS 1\n\"Softly\" C F |", 1),
+        ("C | F\n\nG | A", 4),
+        ("VS 1\n| r4 C |", 1),
+        ("VS 1\n| C F | ; soft", 1),
+        ("VS 1\n| C F | ; soft ; or | loud", 1),
+        ("VS 4\nC | F x^", 4),
+    ] {
+        let text = format!("Song - Band\n#C 120bpm 4/4\n\n{body}\n");
+        let once = written(&bound(&text));
+        assert_eq!(music(&text).len(), bars, "{text}");
+        assert_eq!(music(&once), music(&text), "{text}\nwritten as:\n{once}");
+        assert_eq!(written(&bound(&once)), once, "written again");
+    }
+}
+
+/// What two people's changes leave: `held` as the chart with its bars, `text`
+/// headed with either one's count.
+#[test]
+fn a_joined_chart_is_headed_with_the_bars_it_has() {
+    let held = |text: &str| read(text, &mut || 0).expect("it reads").document;
+    let head = "#C 120bpm 4/4\n\n";
+    for (joined, holds, headed) in [
+        // Both put bars in; both took one away.
+        ("VS 3\nC\nF\nG\nDm", "VS 4\nC\nF\nG\nDm", "VS 4\nC\nF\nG\nDm"),
+        ("VS 3\nC\nF", "VS 3\nC\nF\nG", "VS 2\nC\nF"),
+        // Bars not written yet stay, and slashes and rests are bars.
+        ("VS 4\nC\nF\nDm", "VS 8\nC\nF", "VS 8\nC\nF\nDm"),
+        ("VS 3\n/\nr1\nC\nC", "VS 4\n/\nr1\nC\nC", "VS 4\n/\nr1\nC\nC"),
+        // A line above a bar isn't one; a name's own number isn't a count.
+        ("[Tag 2] 1 (soft)\ndyn mf\nC\nF", "VS 2\nC\nF", "[Tag 2] 2 (soft)\ndyn mf\nC\nF"),
+        // Played again: as many as what it plays.
+        ("VS 1\nC\nF\n\nCH 1 = VS", "VS 2\nC\nF\n\nCH 2 = VS", "VS 2\nC\nF\n\nCH = VS"),
+    ] {
+        assert_eq!(
+            counted(&format!("{head}{joined}\n"), &held(&format!("{head}{holds}\n"))),
+            format!("{head}{headed}\n")
+        );
     }
 }

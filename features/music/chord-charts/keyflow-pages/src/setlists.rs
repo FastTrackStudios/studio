@@ -6,12 +6,13 @@
 
 use std::rc::Rc;
 
-use app_frame::look::{INK, RIM};
+use app_frame::look::{DIM, INK, RIM};
 use dioxus::prelude::*;
 use launcher_model::editing::{self, Open, Playing, Shelf};
 use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::{Does, Launcher, RunningOrder};
-use launcher_view::editing::{Change, Chart, Charts, Editing, SignIn};
+use launcher_view::editing::{Change, Chart, Charts, Editing, OnlyHere, SignIn};
+use launcher_view::theme::KEYFLOW as LOOK;
 use launcher_view::{I, Icon, LauncherPage};
 use setlist::{SetlistId, Transition};
 
@@ -19,7 +20,7 @@ use crate::actions::{Action, SpaceId};
 use crate::notes::OpeningSong;
 use crate::parts::ACCENT_TEXT;
 use crate::state::{Entry, Keyflow};
-use crate::supply::Opening;
+use crate::supply::{Opening, Supply};
 use crate::tabs::TabId;
 
 /// The project a song of a set opens, as an entry to open (read then, or
@@ -83,6 +84,18 @@ pub struct Setlists {
     pub read: Option<crate::supply::Reader>,
     /// Nobody is signed in: signs in, so there are setlists.
     pub sign_in: Option<Callback<()>>,
+    /// They are on this device and nowhere else: how they're kept, and a copy to take away.
+    pub only_here: Option<OnlyHere>,
+}
+
+/// An account's setlists, beside this device's own.
+#[derive(Clone, PartialEq)]
+pub struct AccountSets {
+    /// What the page calls them.
+    pub name: String,
+    pub sets: Setlists,
+    /// They are the ones shown, not the device's.
+    pub shown: Signal<bool>,
 }
 
 /// Where Keyflow's setlists start: all of them.
@@ -125,28 +138,78 @@ pub fn in_set(shelf: &Shelf, playing: &Playing) -> Option<InSet> {
     })
 }
 
+/// Those of `supply`, this device's first.
+fn every(supply: Option<&Supply>) -> Vec<Setlists> {
+    let own = supply.and_then(|supply| supply.sets.clone());
+    let account = supply
+        .and_then(|supply| supply.account_sets.as_ref())
+        .map(|account| account.sets.clone());
+    own.into_iter().chain(account).collect()
+}
+
+/// The one of `supply`'s the page has: the account's when they are `chosen`, or the only ones.
+fn shown(supply: &Supply, chosen: impl Fn(&AccountSets) -> bool) -> Option<Setlists> {
+    let account = supply.account_sets.as_ref();
+    let account = account.filter(|account| supply.sets.is_none() || chosen(account));
+    account.map(|account| account.sets.clone()).or_else(|| supply.sets.clone())
+}
+
 impl Keyflow {
-    /// The setlists, where the app has any.
+    /// The setlists the page shows, where the app has any.
     #[must_use]
     pub fn setlists(&self) -> Option<Setlists> {
-        self.supply.peek().as_ref().and_then(|supply| supply.sets.clone())
+        let supply = self.supply.peek();
+        shown(supply.as_ref()?, |account| *account.shown.peek())
+    }
+
+    /// Whether there is a page of setlists.
+    pub(crate) fn has_sets(&self) -> bool {
+        let supply = self.supply.read();
+        supply
+            .as_ref()
+            .is_some_and(|supply| supply.sets.is_some() || supply.account_sets.is_some())
+    }
+
+    /// This device's setlists and an account's, those there are.
+    fn every_sets(&self) -> Vec<Setlists> {
+        every(self.supply.read().as_ref())
+    }
+
+    /// The page given `sets` to show, of the two it may have.
+    fn show_sets(&self, sets: &Setlists) {
+        let account = self.supply.peek().as_ref().and_then(|supply| supply.account_sets.clone());
+        if let Some(mut account) = account {
+            account.shown.set(account.sets == *sets);
+        }
+    }
+
+    /// The setlists the open song, or the one on its way, was opened from,
+    /// whichever the page shows since; else those it shows.
+    fn playing_sets(&self) -> Option<Setlists> {
+        let every = every(self.supply.peek().as_ref());
+        let from = self.chart.peek().from.clone();
+        let coming = every.iter().find(|sets| sets.coming.peek().is_some());
+        let up = || every.iter().find(|sets| sets.up.peek().as_ref().is_some_and(|up| up.from == from));
+        coming.or_else(up).cloned().or_else(|| self.setlists())
     }
 
     /// Where the chart shown is in the set it was opened from; none when
     /// another chart is shown.
     #[must_use]
     pub fn in_set(&self) -> Option<InSet> {
-        let sets = self.supply.read().as_ref().and_then(|supply| supply.sets.clone())?;
-        let up = sets.up.read();
-        let up = up.as_ref().filter(|up| up.from == self.chart.read().from)?;
-        in_set(&sets.shelf.read(), &up.playing)
+        let from = self.chart.read().from.clone();
+        self.every_sets().iter().find_map(|sets| {
+            let up = sets.up.read();
+            let up = up.as_ref().filter(|up| up.from == from)?;
+            in_set(&sets.shelf.read(), &up.playing)
+        })
     }
 
     /// The set's song `by` places on opened, from the one on its way when one
     /// is; one that isn't here is gone past. What it couldn't do, said.
     pub(crate) fn step_song(self, by: isize) -> Option<String> {
         let nothing = || Some("No setlist is open".to_owned());
-        let Some(sets) = self.setlists() else { return nothing() };
+        let Some(sets) = self.playing_sets() else { return nothing() };
         let coming = sets.coming.peek().as_ref().and_then(|coming| coming.playing.clone());
         let Some(mut at) = coming.or_else(|| Some(sets.up.peek().as_ref()?.playing.clone())) else {
             return nothing();
@@ -222,7 +285,7 @@ impl Keyflow {
         if ends <= 0.0 || at < ends || self.practice_now().looped.is_some() {
             return false;
         }
-        let Some(sets) = self.setlists() else { return false };
+        let Some(sets) = self.playing_sets() else { return false };
         let up = sets.up.peek().clone().filter(|up| up.from == self.chart.peek().from);
         let runs = up.is_some_and(|up| {
             let shelf = sets.shelf.peek();
@@ -252,7 +315,7 @@ impl Keyflow {
     /// The song the one before ran on into, played once it's shown and heard
     /// as it is. Another chart opened meanwhile, it waits to be started.
     pub(crate) fn play_run_on(self) {
-        let Some(mut up) = self.setlists().map(|sets| sets.up) else {
+        let Some(mut up) = self.playing_sets().map(|sets| sets.up) else {
             return;
         };
         if !up.peek().as_ref().is_some_and(|up| up.plays) {
@@ -270,16 +333,20 @@ impl Keyflow {
 
     /// `from` is opened now: a set's song on its way that isn't it, isn't.
     pub(crate) fn only_coming(self, from: &str) {
-        let other = |sets: &Setlists| sets.coming.peek().as_ref().is_some_and(|coming| coming.from != from);
-        if self.setlists().is_some_and(|sets| other(&sets)) {
-            self.not_coming();
+        for mut sets in every(self.supply.peek().as_ref()) {
+            let other = sets.coming.peek().as_ref().is_some_and(|coming| coming.from != from);
+            if other {
+                sets.coming.set(None);
+            }
         }
     }
 
     /// The song on its way couldn't be read: the set stays where it is.
     pub(crate) fn not_coming(self) {
-        if let Some(mut coming) = self.setlists().map(|sets| sets.coming) {
-            coming.set(None);
+        for mut sets in every(self.supply.peek().as_ref()) {
+            if sets.coming.peek().is_some() {
+                sets.coming.set(None);
+            }
         }
     }
 }
@@ -288,7 +355,7 @@ impl Keyflow {
 pub(crate) fn use_arriving(keyflow: Keyflow) {
     use_effect(move || {
         let _opened = keyflow.chart.read().from.clone();
-        if let Some(sets) = keyflow.setlists() {
+        for sets in every(keyflow.supply.peek().as_ref()) {
             keyflow.arrived(&sets);
         }
     });
@@ -298,8 +365,63 @@ pub(crate) fn use_arriving(keyflow: Keyflow) {
 #[component]
 pub fn SetlistsPage() -> Element {
     let keyflow: Keyflow = use_context();
-    let Some(sets) = keyflow.setlists() else { return rsx! {} };
-    rsx! { Pages { sets } }
+    let supply = keyflow.supply.read();
+    let Some(supply) = supply.as_ref() else { return rsx! {} };
+    let Some(sets) = shown(supply, |account| (account.shown)()) else {
+        return rsx! {};
+    };
+    // Two lists: which of them, chosen above the list; a page narrow enough to be a set alone has it no more.
+    let both = supply.sets.as_ref().and(supply.account_sets.clone());
+    let which = both.as_ref().is_some_and(|account| (account.shown)());
+    let wide = keyflow.viewport.read().is_none_or(|(width, _)| width >= WIDE);
+    let choose = both.filter(|_| wide || *sets.at.read() == start());
+    rsx! {
+        div { style: "position:absolute; inset:0; display:flex; flex-direction:column;",
+            if let Some(account) = choose {
+                Whose { account }
+            }
+            div { style: "position:relative; flex:1 1 0; min-height:0;",
+                // The page holds the lists it was drawn with: another one for the others.
+                for sets in [sets] {
+                    Pages { key: "{which}", sets }
+                }
+            }
+        }
+    }
+}
+
+/// The page has the list beside a set from this width, logical px.
+const WIDE: f64 = 700.0;
+
+/// Whose setlists the page lists: this device's, or the account's.
+#[component]
+fn Whose(account: AccountSets) -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut shown = account.shown;
+    let one = |theirs: bool, name: String| {
+        let on = shown() == theirs;
+        let (ground, ink) = if on { (LOOK.surface_2, INK) } else { ("transparent", DIM) };
+        rsx! {
+            button {
+                "data-setlists-of": if theirs { "account" } else { "device" },
+                "aria-pressed": "{on}",
+                style: "flex:1 1 0; min-width:0; height:40px; display:flex; align-items:center; justify-content:center; box-sizing:border-box; padding:0 16px; border:none; border-radius:20px; background:{ground}; color:{ink}; font-size:14px; font-weight:600; white-space:nowrap; cursor:pointer;",
+                onclick: move |_| {
+                    shown.set(theirs);
+                    keyflow.page_takes_keys();
+                },
+                "{name}"
+            }
+        }
+    };
+    rsx! {
+        div { style: "flex:0 0 auto; display:flex; padding:12px 16px; background:{LOOK.desk};",
+            div { style: "display:flex; flex:1 1 auto; max-width:360px; padding:2px; border-radius:22px; border:1px solid {LOOK.rule}; background:{LOOK.surface};",
+                {one(false, "This device".to_owned())}
+                {one(true, account.name.clone())}
+            }
+        }
+    }
 }
 
 /// The charts of `keyflow`'s that are files of their own (`.kf`).
@@ -325,6 +447,9 @@ fn Pages(sets: Setlists) -> Element {
     use_hook(|| {
         if let Some(sign_in) = sets.sign_in {
             provide_context(SignIn(sign_in));
+        }
+        if let Some(only_here) = sets.only_here {
+            provide_context(only_here);
         }
         if let Some(act) = sets.act {
             provide_context(Editing {
@@ -449,7 +574,8 @@ pub fn SetStrip(#[props(default)] touch: bool) -> Element {
     let (side, ink) = if touch { (44.0, "var(--as-text)") } else { (24.0, ACCENT_TEXT) };
     let setlist = here.setlist.clone();
     let to_the_set = move |_| {
-        if let Some(sets) = keyflow.setlists() {
+        if let Some(sets) = keyflow.playing_sets() {
+            keyflow.show_sets(&sets);
             go(&sets, start().push(Opened::Setlist(setlist.clone())));
             keyflow.run(Action::Space(SpaceId::Setlists));
         }

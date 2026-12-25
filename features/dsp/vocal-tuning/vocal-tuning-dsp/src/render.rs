@@ -14,6 +14,13 @@ impl Plan {
         copies.chain(grains).min().unwrap_or(at)
     }
 
+    /// The last sample of the recording read to play sample `at`.
+    pub fn last_read(&self, at: i64) -> i64 {
+        let copies = self.copies_in(at, at + 1).map(|copy| at - copy.shift);
+        let grains = self.grains_in(at, at + 1).map(|grain| grain.reads(at, 1).1 - 1);
+        copies.chain(grains).max().unwrap_or(at)
+    }
+
     /// Play samples `from..from + out.len()` of one channel into `out`,
     /// over what was there. `recording` fills a slice with that channel's
     /// samples from one on (silence outside it); it's asked for a piece at a
@@ -116,6 +123,10 @@ impl Plan {
 impl vocal_tuning::TunedTake for Plan {
     fn first_read(&self, at: i64) -> i64 {
         Plan::first_read(self, at)
+    }
+
+    fn last_read(&self, at: i64) -> i64 {
+        Plan::last_read(self, at)
     }
 
     fn render(&self, from: i64, out: &mut [f32], scratch: &mut [f32], recording: &mut dyn FnMut(i64, &mut [f32])) {

@@ -69,7 +69,7 @@ use track::TrackId;
 
 pub use filter::{EventFilter, NoteFilter, Target};
 pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
-pub use rule::{LanePoint, MidiItemAction, MidiItemError, NewEvent, NewNote, action_schema};
+pub use rule::{LanePoint, MOST_RAMP_POINTS, MidiItemAction, MidiItemError, NewEvent, NewNote, action_schema};
 
 /// What the MIDI kind's items say they are.
 pub const KIND: &str = "midi";
@@ -571,12 +571,14 @@ impl MidiItem {
 
     /// The content, read from an item's data. `None` when a field of its
     /// own is unreadable or out of range. Fields that aren't its own are
-    /// left for whoever owns them.
+    /// left for whoever owns them; notation and expression on a note that
+    /// isn't there (one person deleted it as another wrote them) are left out.
     pub fn from_data(data: &KindData) -> Option<MidiItem> {
         let mut content = MidiItem::new();
         for (name, value) in data {
             content.read_field(name, value)?;
         }
+        content.drop_strays();
         Some(content)
     }
 
@@ -601,7 +603,34 @@ impl MidiItem {
             read += 1;
             content.forget_field(name)?;
         }
+        // A note back again (an undo) may have what was left out without it.
+        if now.keys().any(|name| name.starts_with(NOTE) && !was.contains_key(name)) {
+            for (name, value) in now.iter().filter(|(name, _)| self.left_out(name)) {
+                read += usize::from(was.get(name) == Some(value));
+                content.read_field(name, value)?;
+            }
+        }
+        content.drop_strays();
         Some((content, read))
+    }
+
+    /// Whether `name` is an event's or a note's notation this hasn't.
+    fn left_out(&self, name: &str) -> bool {
+        if let Some(id) = name.strip_prefix(EVENT) {
+            id.parse().is_ok_and(|id| !self.events.contains_key(&EventId(id)))
+        } else if let Some(id) = name.strip_prefix(NOTATION) {
+            id.parse().is_ok_and(|id| !self.notation.contains_key(&NoteId(id)))
+        } else {
+            false
+        }
+    }
+
+    /// Without the notation and expression of notes that aren't here.
+    fn drop_strays(&mut self) {
+        let notes = &self.notes;
+        self.notation.retain(|note, _| notes.contains_key(note));
+        self.events
+            .retain(|_, event| !matches!(&event.body, Body::Expression { note, .. } if !notes.contains_key(note)));
     }
 
     /// One of its own fields read into it; any other left alone.

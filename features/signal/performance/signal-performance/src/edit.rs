@@ -492,7 +492,8 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// An id from a name: lower case, words joined by `-`.
-fn slug(name: &str) -> String {
+#[must_use]
+pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for word in name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
         if !out.is_empty() {

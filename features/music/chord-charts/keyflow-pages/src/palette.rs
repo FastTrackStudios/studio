@@ -11,7 +11,7 @@ use app_frame::look::{DIM, FAINT, INK, PILL, RIM};
 use app_frame::song::NoteValue;
 use dioxus::prelude::*;
 use notation_view::PageState;
-use notation_view::gesture::Selected;
+use notation_view::gesture::{Selected, in_words, on_beat, position_at};
 
 use chart::{Articulation, BarMark, Navigation, NoteMark, Push, Swell};
 
@@ -387,13 +387,12 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
         let at = state.input.cursor;
         let bar = u32::try_from(at.bar).unwrap_or(u32::MAX).saturating_add(1);
         let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1);
-        // Past its last beat: the chart's last bar, full.
+        // Past its last beat, the chart's last bar full: where the next begins.
         let full = page.bar(bar).is_some_and(|bar| at.tick / beat >= bar.beats());
-        let called = page.called(bar);
         return if full {
-            format!("{called}, end")
+            position_at(page, bar + 1, 0)
         } else {
-            format!("{called}, beat {}", at.tick / beat + 1)
+            position_at(page, bar, at.tick)
         };
     }
     let over = state
@@ -402,8 +401,10 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
         .map(|notes| notes.over);
     match state.selected {
         _ if let Some([(from, _), (to, _)]) = over.filter(|[from, to]| from.0 != to.0) => page.called_from_to(from, to, "–"),
-        _ if let Some([(bar, from), (_, to)]) = over.filter(|[from, to]| from != to) => format!("{}, beats {from}–{to}", page.called(bar)),
-        Selected::Beat { bar, beat } => format!("{}, beat {beat}", page.called(bar)),
+        _ if let Some([(bar, from), (_, to)]) = over.filter(|[from, to]| from != to) => {
+            format!("{}–{}", on_beat(page, bar, u32::from(from)), on_beat(page, bar, u32::from(to)))
+        }
+        Selected::Beat { bar, beat } => on_beat(page, bar, beat),
         Selected::Bar(bar) => page.called(bar),
         Selected::Bars { from, to } => page.called_from_to(from, to, "–"),
         Selected::Section(n) => format!("Section {n}"),
@@ -563,7 +564,7 @@ pub fn Palette() -> Element {
                     },
                 }
             }
-            div { style: "font-size:11px; color:{DIM}; margin:0 2px 4px;", "{at}" }
+            div { style: "font-size:11px; color:{DIM}; margin:0 2px 4px; font-variant-numeric:tabular-nums;", role: "img", aria_label: in_words(&at), "{at}" }
             if shown_sections.is_empty() {
                 div { style: "padding:12px 2px; font-size:12px; color:{FAINT};", "Nothing in the palettes says “{query}”" }
             }
@@ -679,6 +680,16 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
     let keyflow: Keyflow = use_context();
     let action = cell.action;
     let (bg, ink, rim) = if lit { (ACCENT, "#ffffff", ACCENT) } else { (PILL, INK, RIM) };
+    // A degree's chord has the colour its key has.
+    let tint = match action {
+        Action::Degree(degree) if !lit => crate::degree_tints::of(degree),
+        _ => None,
+    };
+    let ink = tint.map_or(ink, |tint| tint.ink);
+    let breath = tint.map_or_else(String::new, |tint| {
+        let ground = tint.ground(crate::degree_tints::BREATH);
+        format!("background-image:linear-gradient({ground},{ground});")
+    });
     let opacity = if needs.is_some() { "0.45" } else { "1" };
     let title = needs.map_or_else(|| tooltip(&cell), |first| format!("{} — {first}", tooltip(&cell)));
     rsx! {
@@ -687,7 +698,7 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
             "data-lit": "{lit}",
             title: "{title}",
             style: "aspect-ratio:1; min-width:0; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 1px; \
-                    border-radius:6px; border:1px solid {rim}; background:{bg}; color:{ink}; opacity:{opacity}; cursor:pointer; overflow:hidden;",
+                    border-radius:6px; border:1px solid {rim}; background:{bg}; {breath} color:{ink}; opacity:{opacity}; cursor:pointer; overflow:hidden;",
             onclick: move |_| keyflow.run(action),
             match &cell.face {
                 Face::Glyph(glyph) => glyph.drawn(ink),

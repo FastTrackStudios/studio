@@ -46,14 +46,28 @@ pub fn an_unknown_touch_is_refused<W: Writer>(new: impl Fn() -> W) {
 /// not before.
 pub fn a_controller_without_touch_ends_after_the_timeout<W: Writer>(new: impl Fn() -> W) {
     let writer = new();
-    writer.untouched(fader(1), 0.5, 1.0).expect("a first value");
+    writer.untouched(fader(1), 0.5, 1.0, 50.0).expect("a first value");
     assert_eq!(writer.writing(), [fader(1)], "touched by its first value");
-    writer.untouched(fader(1), 0.4, 1.2).expect("one more");
-    writer.expire(1.5);
+    writer.untouched(fader(1), 0.4, 1.2, 50.2).expect("one more");
+    writer.expire(1.5, 50.5);
     assert_eq!(writer.writing(), [fader(1)], "0.3 s quiet: still touched");
-    writer.expire(1.8);
+    writer.expire(1.8, 50.8);
     assert!(writer.writing().is_empty(), "0.6 s quiet: let go");
     assert!(writer.begin(fader(1), 2.0).is_ok(), "free for a hand again");
+}
+
+/// The timeout is real time: with the song stopped, or gone back to its
+/// start, a quiet controller lets go all the same, and no sooner for a jump
+/// ahead.
+pub fn a_controller_lets_go_wherever_the_playhead_is<W: Writer>(new: impl Fn() -> W) {
+    for playhead in [30.0, 0.0] {
+        let writer = new();
+        writer.untouched(fader(1), 0.5, 30.0, 50.0).expect("a value");
+        writer.expire(90.0, 50.1);
+        assert_eq!(writer.writing(), [fader(1)], "a jump ahead isn't time");
+        writer.expire(playhead, 50.6);
+        assert!(writer.writing().is_empty(), "quiet, the playhead at {playhead}");
+    }
 }
 
 /// Every promise above as a `#[test]` of its own, in a module called
@@ -79,6 +93,11 @@ macro_rules! suite {
             #[test]
             fn a_controller_without_touch_ends_after_the_timeout() {
                 $crate::a_controller_without_touch_ends_after_the_timeout($new);
+            }
+
+            #[test]
+            fn a_controller_lets_go_wherever_the_playhead_is() {
+                $crate::a_controller_lets_go_wherever_the_playhead_is($new);
             }
 
             #[test]

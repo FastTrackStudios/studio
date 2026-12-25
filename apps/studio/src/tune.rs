@@ -110,10 +110,7 @@ fn run(ask: &Ask) -> Result<i32, String> {
 /// The action a command on an item of the song is, and its arguments.
 fn on_item(ask: &Ask, words: &[&str]) -> Result<(&'static str, Value), String> {
     let id = |word: &str| word.parse::<u64>().map_err(|_| format!("{word} isn't an item's id"));
-    let snap = Snap {
-        scale: ask.key.unwrap_or(Scale::CHROMATIC),
-        ..ask.snap
-    };
+    let snap = |scale| Snap { scale, ..ask.snap };
     Ok(match words {
         ["analyse", first, more @ ..] => {
             let items = std::iter::once(first)
@@ -123,15 +120,19 @@ fn on_item(ask: &Ask, words: &[&str]) -> Result<(&'static str, Value), String> {
             ("tuner.analyse_takes", json!({ "items": items }))
         }
         ["notes", item] => ("tuning_read.list_tuned_notes", json!({ "id": id(item)? })),
-        ["propose", item] if ask.key.is_none() && ask.snap == Snap::NATURAL => ("tuning_read.propose_tuning", json!({ "id": id(item)? })),
-        ["propose", item] => ("tuning_read.propose_tuning", json!({ "id": id(item)?, "snap": snap })),
+        ["propose", item] => match ask.key {
+            Some(key) => ("tuning_read.propose_tuning", json!({ "id": id(item)?, "snap": snap(key) })),
+            None if ask.snap == Snap::NATURAL => ("tuning_read.propose_tuning", json!({ "id": id(item)? })),
+            // The scale it fits best is the app's to say, and only with nothing else asked.
+            None => return Err("say the song's key with those: --key \"A major\" (or --key chromatic)".into()),
+        },
         ["apply", item] => {
-            if ask.key.is_none() {
+            let Some(key) = ask.key else {
                 return Err("say the song's key: --key \"A major\" (or --key chromatic)".into());
-            }
+            };
             (
                 "tuning.snap_tuned_notes",
-                json!({ "id": id(item)?, "notes": ask.notes, "snap": snap, "doubtful": ask.all }),
+                json!({ "id": id(item)?, "notes": ask.notes, "snap": snap(key), "doubtful": ask.all }),
             )
         }
         ["measure", item] => ("tuning_read.measure_tuning", json!({ "id": id(item)? })),
@@ -328,6 +329,10 @@ mod tests {
             actions::Action::from_value(value).unwrap_or_else(|why| panic!("{text}: {why}"));
         }
         assert!(called("apply|3").unwrap_err().contains("key"), "a guess at the key isn't applied");
+        assert!(
+            called("propose|3|--strength|0.5").unwrap_err().contains("key"),
+            "nor chromatic for want of one"
+        );
         assert!(called("render|lead|out.wav").is_err());
         assert!(called("notes|3|--sideways").is_err());
     }

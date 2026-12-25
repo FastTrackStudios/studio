@@ -329,7 +329,7 @@ fn live_input_played_along_with_the_timeline_plays_the_live_version_beside_it() 
             let e = match e {
                 LiveEvent::NoteOn { note, velocity } => LiveEvent::NoteOn { note: note + 12, velocity },
                 LiveEvent::NoteOff { note } => LiveEvent::NoteOff { note: note + 12 },
-                other @ LiveEvent::Cc { .. } => other,
+                other => other,
             };
             (at + behind, e)
         })
@@ -381,7 +381,7 @@ fn a_host_that_marks_live_events_gets_the_keys_live_and_the_track_once() {
             let e = match *e {
                 LiveEvent::NoteOn { note, velocity } => LiveEvent::NoteOn { note: note + 12, velocity },
                 LiveEvent::NoteOff { note } => LiveEvent::NoteOff { note: note + 12 },
-                other @ LiveEvent::Cc { .. } => other,
+                other => other,
             };
             (at + behind, e)
         })
@@ -498,4 +498,112 @@ fn a_host_that_marks_nothing_gets_the_keys_live_by_what_the_document_plays() {
     assert_eq!(legato::arrivals(&reference), expected, "the reference plays the track and the keys");
     let differ = audio.iter().zip(&reference).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "{differ} samples differ from the claimed host's");
+}
+
+/// A key held over the timeline, let go after it stopped: the note ends.
+#[test]
+fn a_key_held_when_the_timeline_stops_is_let_go_of_after_it() {
+    let patch = Patch::new("held");
+    let spec = patch.bank(true).instrument_spec(ID).expect("spec");
+    // A timeline with nothing on it.
+    let empty = TrackDocument {
+        notes: Vec::new(),
+        ..phrase()
+    };
+    let schedule = Arc::new(annotate(&empty, &spec, RATE));
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let key = phrase().notes[0].pitch;
+    let press = [
+        (0, LiveEvent::Cc { cc: 1, value: CC1 }),
+        (0, LiveEvent::NoteOn { note: key, velocity: 100 }),
+    ];
+    let _ = run(&mut player, Some(&schedule), true, &press, QN as usize / 2);
+    let _ = run(&mut player, Some(&schedule), false, &[], QN as usize / 4);
+    assert!(player.sounding().1 > 0, "it sounds while it's held");
+    let _ = run(
+        &mut player,
+        Some(&schedule),
+        false,
+        &[(0, LiveEvent::NoteOff { note: key })],
+        2 * QN as usize,
+    );
+    assert_eq!(player.sounding(), (0, 0), "let go of, it ends");
+}
+
+/// The pedal pressed before the timeline starts, and still down when it has
+/// stopped: a key let go of then is held by it.
+#[test]
+fn a_pedal_held_through_the_timeline_is_down_after_it() {
+    let patch = Patch::new("through");
+    let spec = patch.bank(true).instrument_spec(ID).expect("spec");
+    let schedule = Arc::new(annotate(&phrase(), &spec, RATE));
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let pedal = [(0, LiveEvent::Cc { cc: 1, value: CC1 }), (0, LiveEvent::Cc { cc: 64, value: 127 })];
+    let _ = run(&mut player, Some(&schedule), false, &pedal, QN as usize / 4);
+    let _ = run(&mut player, Some(&schedule), true, &[], QN as usize / 2);
+    let _ = run(&mut player, Some(&schedule), false, &[], 3 * QN as usize);
+    let key = phrase().notes[0].pitch;
+    let _ = run(
+        &mut player,
+        Some(&schedule),
+        false,
+        &[(0, LiveEvent::NoteOn { note: key, velocity: 100 })],
+        QN as usize / 4,
+    );
+    let _ = run(
+        &mut player,
+        Some(&schedule),
+        false,
+        &[(0, LiveEvent::NoteOff { note: key })],
+        QN as usize,
+    );
+    assert!(player.sounding().0 > 0, "the pedal holds it");
+}
+
+/// Reset All Controllers lets the pedal up: what it held ends.
+#[test]
+fn a_reset_of_the_controllers_lets_the_pedal_up() {
+    let patch = Patch::new("reset");
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let key = phrase().notes[0].pitch;
+    let struck = [
+        (0, LiveEvent::Cc { cc: 1, value: CC1 }),
+        (0, LiveEvent::Cc { cc: 64, value: 127 }),
+        (0, LiveEvent::NoteOn { note: key, velocity: 100 }),
+    ];
+    let _ = run(&mut player, None, false, &struck, QN as usize / 4);
+    let _ = run(&mut player, None, false, &[(0, LiveEvent::NoteOff { note: key })], QN as usize);
+    assert!(player.sounding().0 > 0, "the pedal holds it");
+    let _ = run(
+        &mut player,
+        None,
+        false,
+        &[(0, LiveEvent::Cc { cc: 121, value: 0 })],
+        2 * QN as usize,
+    );
+    assert_eq!(player.sounding(), (0, 0));
+}
+
+/// A patch loaded under a held pedal knows it's down.
+#[test]
+fn a_new_player_knows_the_pedal_is_down() {
+    let patch = Patch::new("pedal");
+    let mut heard = [0; 2];
+    for (down, heard) in heard.iter_mut().enumerate() {
+        let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+        let mut controllers = [crate::UNMOVED; 120];
+        (controllers[1], controllers[64]) = (CC1, if down == 1 { 127 } else { 0 });
+        player.meet(&controllers, 8192);
+        let key = phrase().notes[0].pitch;
+        let _ = run(
+            &mut player,
+            None,
+            false,
+            &[(0, LiveEvent::NoteOn { note: key, velocity: 100 })],
+            QN as usize / 4,
+        );
+        let _ = run(&mut player, None, false, &[(0, LiveEvent::NoteOff { note: key })], QN as usize);
+        *heard = player.sounding().0;
+    }
+    assert!(heard[0] == 0 && heard[1] > 0, "without the pedal, with it: {heard:?}");
 }

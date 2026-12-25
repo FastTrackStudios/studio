@@ -75,6 +75,9 @@ pub struct Listed {
 /// A pitch as sung, every `hop` seconds of the recording from its start.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Curve {
+    /// The recording it's of: the one the item plays as it's asked.
+    #[serde(default)]
+    pub source: String,
     pub hop: f64,
     /// MIDI note numbers; 0 where nothing's sung.
     pub pitch: Vec<f32>,
@@ -147,6 +150,10 @@ pub trait TunedTake: core::fmt::Debug + Send + Sync {
     /// The first frame of the recording read to play frame `at`.
     fn first_read(&self, at: i64) -> i64;
 
+    /// The last frame of the recording read to play frame `at`: where an
+    /// item played backwards reads down from.
+    fn last_read(&self, at: i64) -> i64;
+
     /// Play frames `from..from + out.len()` of one channel into `out`, over
     /// what was there. `recording` fills a slice with that channel's frames
     /// from one on; `scratch` is any room to work in, 8192 or more. As
@@ -172,6 +179,13 @@ pub trait Tuner {
     /// meanwhile, and [`on_heard`](Tuner::on_heard) says when to ask again).
     #[traced(skip)]
     fn take(&self, source: MediaId, tuning: Tuning, rate: u32) -> Option<Arc<dyn TunedTake>>;
+
+    /// [`take`](Tuner::take) of the song in `folder`, for one made ready to
+    /// play next: heard now, on this thread, if it hasn't been. While it's
+    /// held it's what `take` answers for that recording, whichever song is
+    /// open. None if the recording can't be read.
+    #[traced(skip)]
+    fn take_ahead(&self, folder: String, source: MediaId, tuning: Tuning, rate: u32) -> Option<Arc<dyn TunedTake>>;
 
     /// `wake` called each time a recording [`take`](Tuner::take) waited for
     /// has been heard, on the thread that heard it.

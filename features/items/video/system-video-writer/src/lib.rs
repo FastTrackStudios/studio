@@ -54,6 +54,13 @@ impl SystemWriter {
 impl VideoEncoder for SystemWriter {
     fn create(&self, file: &MediaId, width: u32, height: u32, rate: FrameRate) -> Result<Box<dyn VideoFileWriter>, EncodeError> {
         let path = self.path(file);
+        // Never over a file: it's likely the take before this one.
+        if path.exists() {
+            return Err(EncodeError::Failed {
+                file: file.clone(),
+                why: "there's already a file of that name; give this one another".into(),
+            });
+        }
         #[cfg(target_os = "macos")]
         return avfoundation::create(file, &path, width, height, rate).map(|writer| Box::new(writer) as Box<dyn VideoFileWriter>);
         #[cfg(not(target_os = "macos"))]
