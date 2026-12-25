@@ -151,7 +151,7 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, Refused> {
     let stem = stem_of(name);
     match format {
         Format::Keyflow => keyflow::import(&stem, &text_of(bytes)?),
-        Format::ChordPro => chordpro::import(&stem, &text_of(bytes)?),
+        Format::ChordPro => chordpro::import(&stem, &words_of(bytes)?),
         Format::MusicXml => musicxml::import(&stem, bytes),
         Format::IReal => ireal::import(&stem, &words_of(bytes)?),
         // Any of the formats may have been saved as plain text.
@@ -267,7 +267,21 @@ fn words_of(bytes: &[u8]) -> Result<String, Refused> {
 
 /// `bytes` as text: UTF-8 without a byte-order mark, lines ended by `\n`.
 fn text_of(bytes: &[u8]) -> Result<String, Refused> {
-    let text = std::str::from_utf8(bytes).map_err(|_| Refused::NotText)?;
+    // A byte-order mark says the text is UTF-16, as some editors on Windows save it.
+    let wide = match bytes {
+        [0xFF, 0xFE, rest @ ..] if rest.len().is_multiple_of(2) => Some((rest, u16::from_le_bytes as fn([u8; 2]) -> u16)),
+        [0xFE, 0xFF, rest @ ..] if rest.len().is_multiple_of(2) => Some((rest, u16::from_be_bytes as fn([u8; 2]) -> u16)),
+        _ => None,
+    };
+    let wide = wide.map(|(rest, unit)| {
+        let units = rest.chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
+        char::decode_utf16(units).collect::<Result<String, _>>()
+    });
+    let decoded = wide.transpose().map_err(|_| Refused::NotText)?;
+    let text = match &decoded {
+        Some(text) => text,
+        None => std::str::from_utf8(bytes).map_err(|_| Refused::NotText)?,
+    };
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.contains('\0') {
         return Err(Refused::NotText);

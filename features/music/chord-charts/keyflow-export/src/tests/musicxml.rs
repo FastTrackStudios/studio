@@ -250,6 +250,10 @@ fn chord_symbols_are_kinds_and_degrees() {
         ("Cmaj7#11", "major-seventh", &["add 11 1"]),
         ("C7b5", "dominant", &["alter 5 -1"]),
         ("C5", "power", &[]),
+        ("Caug", "augmented", &[]),
+        ("Cdim", "diminished", &[]),
+        ("Caugmaj7", "major-seventh", &["alter 5 1"]),
+        ("Cdimmaj7", "major-minor", &["alter 5 -1"]),
     ] {
         let (is, has, bass) = harmony(symbol);
         assert_eq!(
@@ -361,6 +365,7 @@ fn an_empty_chart_is_still_a_score() {
         for format in [Format::MusicXml, Format::Midi] {
             assert!(!export(&empty, format).bytes.is_empty());
         }
+        assert_eq!(count(text, "divisions"), 1, "a rest's length is counted in them");
         assert!(count(text, "measure") >= 1, "a part needs a bar");
     }
 }
@@ -451,4 +456,111 @@ fn a_tuplet_is_written_in_the_ratio_the_chart_gives() {
     let out = xml(text);
     let ties = opened(&out).descendants().filter(|node| node.has_tag_name("tie")).count();
     assert_eq!(ties, 0, "no note is cut in two");
+}
+
+/// The pitches of `text`'s melody notes, as `F#4`.
+fn pitches(text: &str) -> Vec<String> {
+    let out = xml(text);
+    let score = opened(&out);
+    let pitched = score.descendants().filter(|node| node.has_tag_name("pitch"));
+    pitched
+        .filter(|pitch| {
+            let note = pitch.parent().expect("a pitch is a note's");
+            !note.children().any(|node| node.has_tag_name("notehead"))
+        })
+        .map(|pitch| {
+            let sign = match child(pitch, "alter").and_then(|alter| alter.text()) {
+                Some("1") => "#",
+                Some("-1") => "b",
+                _ => "",
+            };
+            let text = |name| child(pitch, name).and_then(|node| node.text()).unwrap_or_default();
+            format!("{}{sign}{}", text("step"), text("octave"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_melody_in_scale_degrees_is_in_its_key_with_its_accidentals() {
+    let text = "Degrees - Nobody\n#D 100bpm 4/4\n\nVS\n<< D ; m{ 1_4 3_4 7b_4 4#_4 } >>\n";
+    assert_eq!(pitches(text), ["D4", "F#4", "C5", "G#4"]);
+    let changed = "Degrees - Nobody\n#C 100bpm 4/4\n\nVS\n<< C ; m{ 1_1 } >>\n\nCH\n#G\n<< G ; m{ 7_1 } >>\n";
+    assert_eq!(pitches(changed), ["C4", "F#3"]);
+}
+
+#[test]
+fn a_natural_is_its_letter() {
+    let text = "Naturals - Nobody\n#G 100bpm 4/4\n\nVS\n<< G ; m{ Fn:44 F#:44 G:44 A:44 } >>\n";
+    assert_eq!(pitches(text), ["F4", "F#4", "G4", "A4"]);
+}
+
+#[test]
+fn a_repeat_after_an_ending_opens_where_it_is_played_from() {
+    let out = xml("Repeats - Nobody\n#C 100bpm 4/4\n\nVS\n|: C | [1] G :| [2] D :| E | F :|\n");
+    let score = opened(&out);
+    let opening: Vec<_> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("measure"))
+        .enumerate()
+        .filter(|(_, bar)| {
+            bar.descendants()
+                .any(|node| node.has_tag_name("repeat") && node.attribute("direction") == Some("forward"))
+        })
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(opening, [0, 3]);
+}
+
+#[test]
+fn cue_notes_are_cues_beside_the_players_own_slashes() {
+    let out = xml("Cues - Nobody\n#C 100bpm 4/4\n\nVS\n<< C ; m{ cue C:52 G:42 } >>\n");
+    let score = opened(&out);
+    let notes: Vec<_> = score.descendants().filter(|node| node.has_tag_name("note")).collect();
+    let cues = notes.iter().filter(|note| child(**note, "cue").is_some()).count();
+    assert_eq!(cues, 2, "{out}");
+    assert!(
+        notes.iter().any(|note| child(*note, "notehead").is_some()),
+        "the chord's beats are there too"
+    );
+}
+
+#[test]
+fn the_marks_that_change_a_note_are_written() {
+    let out = xml("Marks - Nobody\n#C 100bpm 4/4\n\nVS 2\n\
+         << C ; m{ C:54-grace:B4 D:54-trem2 E:54-x F:54-ghost } >>\n\
+         << C ; m{ C:54-flam D:54-drag E:54-lv F:54-down } >>\n");
+    let score = opened(&out);
+    let notes: Vec<_> = score.descendants().filter(|node| node.has_tag_name("note")).collect();
+    let graces: Vec<_> = notes
+        .iter()
+        .filter(|note| child(**note, "grace").is_some())
+        .map(|note| {
+            let pitch = child(*note, "pitch").unwrap();
+            let read = |name: &str| child(pitch, name).unwrap().text().unwrap().to_owned();
+            read("step") + &read("octave")
+        })
+        .collect();
+    assert_eq!(graces, ["B4", "C5", "D5", "D5"], "{out}");
+    assert!(
+        notes
+            .iter()
+            .all(|note| child(*note, "grace").is_none() || child(*note, "duration").is_none())
+    );
+    assert!(out.contains("<tremolo type=\"single\">2</tremolo>"));
+    let heads: Vec<_> = notes.iter().filter_map(|note| child(*note, "notehead")).collect();
+    assert_eq!(heads[0].text(), Some("x"));
+    assert_eq!(heads[1].attribute("parentheses"), Some("yes"));
+    assert!(out.contains("let-ring") && out.contains("<stem>down</stem>"));
+}
+
+#[test]
+fn a_chord_pushed_into_a_simile_bar_is_named() {
+    let out = xml("Pushed - Nobody\n#C 100bpm 4/4\n\nVS\nC | % | 'F\n");
+    let score = opened(&out);
+    let shown: Vec<_> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("harmony") && node.attribute("print-object") != Some("no"))
+        .filter_map(|node| node.descendants().find(|node| node.has_tag_name("root-step"))?.text())
+        .collect();
+    assert_eq!(shown, ["C", "F"], "{out}");
 }

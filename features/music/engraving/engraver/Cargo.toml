@@ -21,6 +21,7 @@ svg = [
     "dep:kurbo",
     "dep:peniko",
     "dep:skrifa",
+    "dep:unicode-bidi",
     "dep:smufl",
     "dep:bitflags",
     "dep:serde_json",
@@ -83,6 +84,7 @@ kurbo = { version = "0.13", optional = true }
 peniko = { version = "0.6", optional = true }
 parley = { version = "0.2", optional = true, default-features = false, features = ["std"] }
 skrifa = { version = "0.26", optional = true }
+unicode-bidi = { version = "0.3.18", optional = true }
 smufl = { version = "0.2", optional = true }
 lyon = { version = "1.0", optional = true }
 bytemuck = { version = "1.14", features = ["derive"], optional = true }

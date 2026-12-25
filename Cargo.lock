@@ -8263,6 +8263,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "unicode-bidi",
  "usvg 0.45.1",
  "uuid",
  "vello",
