@@ -33,6 +33,7 @@ mod recording_together;
 mod render_window;
 mod rerenders;
 mod seeing;
+mod setlist_everywhere;
 mod setlist_show;
 mod settings_page;
 #[cfg(feature = "showcase")]
