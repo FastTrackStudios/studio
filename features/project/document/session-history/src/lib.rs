@@ -778,6 +778,15 @@ impl SessionHistory {
         Ok(())
     }
 
+    /// A blank session in place of what's open, its history let go: for an
+    /// app that keeps its songs itself, and has the next one played as the
+    /// first was.
+    pub fn start_over(&self) {
+        let last = std::mem::replace(&mut *self.inner(), Inner::empty(fresh_peer()));
+        self.changed();
+        drop(last);
+    }
+
     /// Make a new session in `folder` (made if it isn't there) and open it.
     /// Refused if the folder holds a session already.
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]

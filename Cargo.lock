@@ -1936,6 +1936,7 @@ name = "audio-session-ios"
 version = "26.12.3"
 dependencies = [
  "audio-session",
+ "block2 0.6.2",
  "objc2-avf-audio",
  "objc2-foundation 0.3.2",
  "tracing",
@@ -12291,6 +12292,7 @@ dependencies = [
  "js-sys",
  "kept-drive-access",
  "keyflow-drive",
+ "keyflow-export",
  "keyflow-import",
  "keyflow-pages",
  "keyflow-playback",
@@ -20541,6 +20543,7 @@ dependencies = [
  "setlist",
  "song",
  "text-files",
+ "tracing",
 ]
 
 [[package]]
@@ -23231,8 +23234,11 @@ dependencies = [
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
+ "kept-drive-access",
  "pollster",
  "setlist",
+ "setlist-conformance",
+ "setlist-drive",
  "setlist-files",
  "signal-rig-link",
  "text-files",

@@ -39,6 +39,24 @@ pub struct Live {
     /// What keeps it going (the pump, the carrier): dropped with the last
     /// clone, it stops.
     pub keep: Arc<dyn std::any::Any + Send + Sync>,
+    /// Told where the chart is kept, when that changes ([`Live::keep_at`]).
+    pub place: Arc<Places>,
+    /// Why no one else can join it, when they should be able to: said on the page.
+    pub unshared: Option<String>,
+}
+
+/// Takes a document to the place its chart is kept at from now on: whoever
+/// opens the chart there joins it. False: another document is there already.
+pub type Places = dyn Fn(&Live, &str) -> bool + Send + Sync;
+
+/// Whether a chart opened has anything kept at its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// A new chart: its document is its own from the first press, and has a
+    /// place only once something is entered ([`Live::keep_at`]).
+    New,
+    /// Read from its place: joined there, when someone has it open.
+    Kept,
 }
 
 /// Who writes a chart's file: this copy, or the program it's joined to.
@@ -107,6 +125,37 @@ impl PartialEq for Live {
 }
 
 impl Live {
+    /// A document no one else is on, and that has nothing to keep it going.
+    #[must_use]
+    pub fn alone(
+        project: project::ProjectRef,
+        host: session::SessionHostRef,
+        me: session::Author,
+        changes: Arc<AtomicU64>,
+        clock: Arc<dyn Fn() -> f64 + Send + Sync>,
+    ) -> Live {
+        Live {
+            project,
+            host,
+            me,
+            changes,
+            clock,
+            keeper: Keeper::default(),
+            open_already: false,
+            keep: Arc::new(()),
+            place: Arc::new(|_, _| true),
+            unshared: None,
+        }
+    }
+
+    /// The chart is kept at `place` from now on: the same document, its
+    /// history with it. False: another document is there, and this one
+    /// stays where it was.
+    #[must_use]
+    pub fn keep_at(&self, place: &str) -> bool {
+        (self.place)(self, place)
+    }
+
     /// How many changes the copy has had.
     #[must_use]
     pub fn changed(&self) -> u64 {
@@ -313,11 +362,58 @@ pub fn selected_of(selection: ChartSelection) -> Selected {
 }
 
 /// What `mine` (typed over `base`) becomes over `theirs` (`base` with
-/// someone else's edit that arrived meanwhile): my change made again on
-/// their text, moved along by theirs when theirs comes first. Two changes
-/// to the same stretch: mine, as typed.
+/// someone else's edits that arrived meanwhile): each of my changes made
+/// again on their text, line by line, so that theirs elsewhere (before, after,
+/// on every other line of a chart they transposed) are all kept. Two changes
+/// to the same stretch of the same lines: mine, as typed.
 #[must_use]
 pub fn rebase(base: &str, mine: &str, theirs: &str) -> String {
+    if theirs == base {
+        return mine.to_owned();
+    }
+    if mine == base {
+        return theirs.to_owned();
+    }
+    // Both typed at one place: mine after.
+    let mut all: Vec<(bool, Hunk)> = hunks(base, theirs).into_iter().map(|hunk| (false, hunk)).collect();
+    all.extend(hunks(base, mine).into_iter().map(|hunk| (true, hunk)));
+    all.sort_by_key(|(ours, hunk)| (hunk.at, hunk.end, *ours));
+    let mut out = String::with_capacity(theirs.len() + mine.len().saturating_sub(base.len()));
+    let mut from = 0;
+    let mut rest = all.as_slice();
+    while let Some((_, first)) = rest.first() {
+        let mut end = first.end;
+        let meet = 1 + rest[1..]
+            .iter()
+            .take_while(|(_, next)| {
+                let meets = next.at < end;
+                end = if meets { end.max(next.end) } else { end };
+                meets
+            })
+            .count();
+        let (together, after) = rest.split_at(meet);
+        let (at, stretch) = (first.at, &base[first.at..end]);
+        // The stretch as one of us has it.
+        let as_changed = |ours: bool| {
+            let mut text = String::new();
+            let mut from = at;
+            for (_, hunk) in together.iter().filter(|(whose, _)| *whose == ours) {
+                text.push_str(&base[from..hunk.at]);
+                text.push_str(hunk.put);
+                from = hunk.end;
+            }
+            text + &base[from..end]
+        };
+        out.push_str(&base[from..at]);
+        out.push_str(&over(stretch, &as_changed(true), &as_changed(false)));
+        from = end;
+        rest = after;
+    }
+    out + &base[from..]
+}
+
+/// [`rebase`] of a stretch both may have changed, each in one place of it.
+fn over(base: &str, mine: &str, theirs: &str) -> String {
     if theirs == base {
         return mine.to_owned();
     }
@@ -335,11 +431,119 @@ pub fn rebase(base: &str, mine: &str, theirs: &str) -> String {
     } else {
         return mine.to_owned();
     };
-    let mut out = String::with_capacity(theirs.len() + typed.len());
-    out.push_str(&theirs[..at]);
-    out.push_str(typed);
-    out.push_str(&theirs[end..]);
-    out
+    format!("{}{typed}{}", &theirs[..at], &theirs[end..])
+}
+
+/// Whole lines of a text changed: where they start and end in it, and what's there now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Hunk<'a> {
+    at: usize,
+    end: usize,
+    put: &'a str,
+}
+
+/// The lines that differ from `from` to `to`, first to last, the lines
+/// between them the same in both.
+fn hunks<'a>(from: &str, to: &'a str) -> Vec<Hunk<'a>> {
+    /// Past this many lines against lines the middle is one change: a chart is hundreds.
+    const MOST: usize = 4_000_000;
+    let (had, now): (Vec<&str>, Vec<&'a str>) = (from.split_inclusive('\n').collect(), to.split_inclusive('\n').collect());
+    let before = had.iter().zip(&now).take_while(|(a, b)| a == b).count();
+    let after = had[before..]
+        .iter()
+        .rev()
+        .zip(now[before..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (a, b) = (&had[before..had.len() - after], &now[before..now.len() - after]);
+    // How many lines the two have in common from here on, line by line.
+    let wide = b.len() + 1;
+    let mut common = vec![0_u32; if a.len() * b.len() > MOST { 0 } else { (a.len() + 1) * wide }];
+    if !common.is_empty() {
+        for i in (0..a.len()).rev() {
+            for j in (0..b.len()).rev() {
+                common[i * wide + j] = if a[i] == b[j] {
+                    common[(i + 1) * wide + j + 1] + 1
+                } else {
+                    common[(i + 1) * wide + j].max(common[i * wide + j + 1])
+                };
+            }
+        }
+    }
+    // Nearly every line another, and as many of them: each line changed where it was (a chart
+    // transposed), whatever line of the new one happens to say what another did.
+    if a.len() == b.len() && common.first().is_some_and(|&common| common as usize * 2 < a.len()) {
+        common.clear();
+    }
+    let length = |lines: &[&str]| lines.iter().map(|line| line.len()).sum::<usize>();
+    let (mut at, mut put_at) = (length(&had[..before]), length(&now[..before]));
+    let (mut i, mut j) = (0, 0);
+    let mut hunks = Vec::new();
+    while i < a.len() || j < b.len() {
+        let (mut end, mut put_end) = (at, put_at);
+        while (i < a.len() || j < b.len()) && !(i < a.len() && j < b.len() && !common.is_empty() && a[i] == b[j]) {
+            let theirs_first =
+                j == b.len() || (i < a.len() && !common.is_empty() && common[(i + 1) * wide + j] >= common[i * wide + j + 1]);
+            if theirs_first || (common.is_empty() && i < a.len()) {
+                end += a[i].len();
+                i += 1;
+            } else {
+                put_end += b[j].len();
+                j += 1;
+            }
+        }
+        if (end, put_end) != (at, put_at) {
+            let (old, new) = (&from[at..end], &to[put_at..put_end]);
+            if old.lines().count() == new.lines().count() {
+                // As many lines as there were: each is its own line changed.
+                let (mut at, mut put_at) = (at, put_at);
+                for (old, new) in old.split_inclusive('\n').zip(new.split_inclusive('\n')) {
+                    let put = &to[put_at..put_at + new.len()];
+                    if old != new {
+                        hunks.push(Hunk {
+                            at,
+                            end: at + old.len(),
+                            put,
+                        });
+                    }
+                    at += old.len();
+                    put_at += new.len();
+                }
+            } else {
+                hunks.push(Hunk { at, end, put: new });
+            }
+        }
+        (at, put_at) = (end, put_end);
+        while i < a.len() && j < b.len() && a[i] == b[j] {
+            at += a[i].len();
+            put_at += b[j].len();
+            i += 1;
+            j += 1;
+        }
+    }
+    hunks
+}
+
+/// Where `caret` in `from` is once it says `to`: moved along by what changed before it.
+pub(crate) fn carried(caret: usize, from: &str, to: &str) -> usize {
+    let mut moved = caret;
+    for hunk in hunks(from, to) {
+        if hunk.at > caret {
+            break;
+        }
+        let (at, end, put) = splice(&from[hunk.at..hunk.end], hunk.put);
+        let (at, end) = (hunk.at + at, hunk.at + end);
+        if caret >= end {
+            moved = moved + put.len() - (end - at);
+        } else if caret > at {
+            moved = moved - (caret - at) + (caret - at).min(put.len());
+        }
+    }
+    let mut moved = moved.min(to.len());
+    while !to.is_char_boundary(moved) {
+        moved -= 1;
+    }
+    moved
 }
 
 /// The one change that takes `from` to `to`: where it starts, where what
