@@ -252,8 +252,14 @@ impl RenderEngine {
         let text = std::fs::read_to_string(&on_disk).map_err(|why| ListenError::Failed {
             why: format!("{}: {why}", on_disk.display()),
         })?;
-        serde_json::from_str(&text).map_err(|why| ListenError::Failed {
+        let report: render::RenderReport = serde_json::from_str(&text).map_err(|why| ListenError::Failed {
             why: format!("{}: {why}", on_disk.display()),
+        })?;
+        // The song may have been moved since, or come from someone else: its
+        // files are in the folder it is in now.
+        Ok(render::RenderReport {
+            folder: self.mix.song().folder.clone(),
+            ..report
         })
     }
 
@@ -850,7 +856,11 @@ impl Listening for RenderEngine {
             .as_deref()
             .map(|name| std::path::Path::new(&folder).join(format!("{}.wav", render::safe_name(name))));
         files::over_no_media(&song, paths.iter().chain(&master).map(std::path::PathBuf::as_path))?;
-        if self.mix.rate() == rate && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())? {
+        let one_mix = master.is_none() || !self.mix.soloed();
+        if one_mix
+            && self.mix.rate() == rate
+            && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())?
+        {
             let mut out = Vec::with_capacity(paths.len());
             for (point, path) in request.points.iter().zip(&paths) {
                 let samples = files::read_float(path)?;

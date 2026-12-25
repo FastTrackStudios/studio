@@ -358,14 +358,22 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
     let mut region = spelling::Region::new(key.as_ref().and_then(signature));
     // Each key change on the first bar it names (its section's bar, or the
     // next section's first when it's written after the last).
-    let mut changes: BTreeMap<usize, &chord_chart::Key> = BTreeMap::new();
+    // Each with its place in that bar, in quarters.
+    let mut changes: BTreeMap<usize, Vec<(f64, &chord_chart::Key)>> = BTreeMap::new();
     for change in &chart.key_changes {
         let measure = usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0);
         let target = bars
             .iter()
             .position(|b| b.pass == 1 && ((b.section == change.section_index && b.index >= measure) || b.section > change.section_index));
         if let Some(k) = target {
-            changes.insert(k, &change.to_key);
+            let named = (bars[k].section, bars[k].index) == (change.section_index, measure);
+            let place = change.position.total_duration;
+            let beat = f64::from(place.beat) + f64::from(place.subdivision) / 1000.0;
+            let unit = chart.sections[bars[k].section].measures()[bars[k].index].time_signature.1.max(1);
+            let from = if named { beat * 4.0 / f64::from(unit) } else { 0.0 };
+            let here = changes.entry(k).or_default();
+            here.retain(|(at, _)| *at < from);
+            here.push((from, &change.to_key));
         }
     }
     let swung = chart.swung();
@@ -385,10 +393,10 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         let at = ticks(bar.at);
         let ts = measure.time_signature;
         let per_beat = 4.0 / f64::from(if ts.1 == 0 { 4 } else { ts.1 });
-        if let Some(change) = changes.get(&k) {
+        for (from, change) in changes.get(&k).into_iter().flatten() {
             key = Some((*change).clone());
             region = spelling::Region::new(signature(change));
-            write_key(&mut item, at, change);
+            write_key(&mut item, at + ticks(*from), change);
         }
         if bar.index == 0 && bar.pass == 1 {
             // A split section (`CH 2A`) says its number and letter.
@@ -419,6 +427,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                     changes
                         .range(..=first)
                         .next_back()
+                        .and_then(|(_, here)| here.last())
                         .map_or(chart.initial_key.as_ref(), |(_, key)| Some(*key))
                 });
             let own = own.flatten();
@@ -427,24 +436,15 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                     &mut item,
                     sounds(chart, bars, k),
                     measure,
-                    Some(own),
+                    chart,
                     &mut spelling::Region::new(signature(own)),
                     at,
                     bar,
                     &loudness,
                 ),
-                None => write_pass(
-                    &mut item,
-                    sounds(chart, bars, k),
-                    measure,
-                    key.as_ref(),
-                    &mut region,
-                    at,
-                    bar,
-                    &loudness,
-                ),
+                None => write_pass(&mut item, sounds(chart, bars, k), measure, chart, &mut region, at, bar, &loudness),
             }
-            write_melodies(&mut item, measure, own.or(key.as_ref()), at, bar, &loudness);
+            write_melodies(&mut item, measure, chart, at, bar, &loudness);
             continue;
         }
         let mut values = vec![format!("{}/{}", ts.0, ts.1)];
@@ -500,7 +500,8 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                     let velocity = struck(loudness.at(bar.section, bar.index, start) + chord_louder(&chord.commands));
                     let start = (at + ticks(start)).max(0);
                     let end = (at + ticks(end)).max(start + 1);
-                    write_chord(&mut item, chord, key.as_ref(), &mut region, (start, end - start, velocity), nth);
+                    let key = chart.key_of(bar.section, bar.index, chord);
+                    write_chord(&mut item, chord, key, &mut region, (start, end - start, velocity), nth);
                     nth += 1;
                 }
                 RhythmElement::Rest(rest) => add(&mut item, place, custom(names::REST, [rest_text(&rest.rhythm, unit)])),
@@ -508,7 +509,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             }
         }
         write_marks(&mut item, measure, at, per_beat);
-        write_melodies(&mut item, measure, key.as_ref(), at, bar, &loudness);
+        write_melodies(&mut item, measure, chart, at, bar, &loudness);
     }
     for change in &chart.tempo_changes {
         // Its place is its bar within its section, and the beat in that bar;
@@ -632,7 +633,7 @@ fn write_pass(
     item: &mut MidiItem,
     sounds: Vec<Sounds>,
     measure: &chord_chart::chart::types::Measure,
-    key: Option<&chord_chart::Key>,
+    chart: &Chart,
     region: &mut spelling::Region,
     at: i64,
     bar: &PlacedBar,
@@ -646,6 +647,7 @@ fn write_pass(
             let start = (at + ticks(start)).max(0);
             let end = (at + ticks(end)).max(start + 1);
             let first = item.notes.len() as u64;
+            let key = chart.key_of(bar.section, bar.index, chord);
             write_chord(item, chord, key, region, (start, end - start, velocity), 0);
             if let Some(notation) = item.notation.get_mut(&NoteId(first)) {
                 notation.retain(|n| n.kind == NotationKind::Articulation || [names::RHYTHM, names::BASS].contains(&n.name.as_str()));
@@ -743,20 +745,21 @@ fn sounding(note: &MelodyNote, key: Option<&chord_chart::Key>) -> Vec<(Spelling,
 fn write_melodies(
     item: &mut MidiItem,
     measure: &chord_chart::chart::types::Measure,
-    key: Option<&chord_chart::Key>,
+    chart: &Chart,
     at: i64,
     bar: &PlacedBar,
     loudness: &Loudness,
 ) {
+    let per_quarter = f64::from(measure.time_signature.1.max(1)) / 4.0;
     // Melodies one after another in a bar are one voice that runs on.
     let mut reached: BTreeMap<u8, f64> = BTreeMap::new();
     for melody in &measure.melodies {
         let voice = melody.voice;
         let beat = reached.entry(voice).or_default();
         for note in &melody.notes {
-            let length = 4.0 / f64::from(note.duration.max(1))
-                * if note.dotted { 1.5 } else { 1.0 }
-                * note.tuplet.map_or(1.0, |ratio| ratio.as_f64());
+            let length = note_length(note);
+            // A number is in the key where it is sung.
+            let key = chart.key_at(bar.section, bar.index, *beat * per_quarter);
             let sounds = sounding(note, key);
             // A slash, rest or space has no pitch: its octave (which the
             // parser gives a slash) isn't written.
@@ -790,6 +793,11 @@ fn write_melodies(
             *beat += length;
         }
     }
+}
+
+/// How long a melody's note is, in quarters.
+fn note_length(note: &MelodyNote) -> f64 {
+    4.0 / f64::from(note.duration.max(1)) * if note.dotted { 1.5 } else { 1.0 } * note.tuplet.map_or(1.0, |ratio| ratio.as_f64())
 }
 
 /// The lane a melody's note is written in: its voice, and whether it's cue notes.
@@ -1519,6 +1527,9 @@ fn text(
         for (at, text) in marks.get(&n).into_iter().flatten() {
             here.push((*at, text.clone()));
         }
+        for (at, k) in keys.iter().filter(|(at, _)| *at > bar.at && bar_index(bars, *at) == n) {
+            here.push((*at, header_key(k)));
+        }
         let mut items = elements.remove(&n).unwrap_or_default();
         items.sort_by_key(|(at, _)| *at);
         let mut tokens: Vec<(i64, String)> = items
@@ -1572,10 +1583,29 @@ fn text(
                     let mut notes = notes.clone();
                     notes.sort_by_key(|(at, _)| *at);
                     let cue = if *cue { "cue " } else { "" };
-                    // A lane that comes in later waits for it.
-                    let late = notes.first().map_or(0, |(at, _)| at - bar.at);
-                    let waits = waits(late as f64 / TICKS_PER_QUARTER as f64);
-                    let said: Vec<String> = waits.into_iter().chain(notes.into_iter().map(|(_, t)| t)).collect();
+                    // A lane that comes in later, or back after a gap, waits for it.
+                    let mut said: Vec<String> = Vec::new();
+                    let mut reached = Some(0.0);
+                    let mut length = 0.0;
+                    let mut plain: Vec<String> = Vec::new();
+                    for (at, token) in notes {
+                        let from = (at - bar.at) as f64 / TICKS_PER_QUARTER as f64;
+                        let gap = reached.map_or(0.0, |reached: f64| (from - reached).max(0.0));
+                        said.extend(waits(gap));
+                        if plain.is_empty() {
+                            plain.extend(waits(gap));
+                        }
+                        let read = chord_chart::chart::melody::Melody::parse(&token).ok();
+                        let own = read.and_then(|melody| Some(note_length(melody.notes.first()?)));
+                        reached = own.map(|own| from + own);
+                        length += gap + own.unwrap_or(0.0);
+                        plain.push(token.clone());
+                        said.push(token);
+                    }
+                    // Notes dragged over each other: the waits would push the last out of the bar.
+                    if length > quarters(bar.meter) + 0.01 {
+                        said = plain;
+                    }
                     format!("m{{ {cue}{} }}", said.join(" "))
                 })
                 .collect();

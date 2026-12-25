@@ -16,6 +16,7 @@ use dioxus::prelude::*;
 use signal_performance::{PatchFrom, Profile, ProfileEdit, free_name, layout};
 
 use super::menu::{Item, MoreButton, Picked, open_naming_under};
+use super::routing::{Holds, Place, places};
 use super::tokens::*;
 use crate::adapter::{NewProfile, Rig};
 
@@ -426,7 +427,7 @@ pub fn BuildSide() -> Element {
                 style: "min-height: {HIT}px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border: none; border-bottom: 1px solid {RULE}; background: transparent; color: {INK_2}; font-size: 15px; font-weight: 650; font-family: {FONT}; cursor: pointer; text-align: left;",
                 onmounted: move |e| adding.set(Some(e.data())),
                 onclick: add_stack,
-                "＋ Stack"
+                "+ Stack"
             }
         }
     }
@@ -483,12 +484,7 @@ pub fn BuildMain() -> Element {
         return rsx! { div { style: "flex: 1; display: flex; align-items: center; justify-content: center; color: {INK_3};", "No patch is playing." } };
     };
     let (stack, patch) = (&profile.stacks[s], &profile.stacks[s].patches[p]);
-    let modules = if profile.layout.is_empty() {
-        layout::guitar()
-    } else {
-        profile.layout.clone()
-    };
-    let blocks = crate::rig::blocks(&profile);
+    let modules = places(&profile);
     let new_preset = {
         let (rig, profile) = (rig.clone(), profile.clone());
         EventHandler::new(move |picked: Picked| act(&rig, new_preset_picked(&profile, &picked)))
@@ -509,8 +505,8 @@ pub fn BuildMain() -> Element {
                 }
             }
             div { style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; padding: 0 14px 14px;",
-                for module in modules.into_iter().filter(|m| !m.bare) {
-                    ModuleCard { key: "{module.name}", module, blocks: blocks.clone() }
+                for (module, places) in modules {
+                    ModuleCard { key: "{module.name}", module, places }
                 }
             }
         }
@@ -537,24 +533,18 @@ fn ToolButton(label: &'static str, on: bool, onclick: EventHandler<MouseEvent>) 
     }
 }
 
-/// One module of the patch: its name in its colour, its slots (a tap opens
-/// the block in the FX row; a slot the patch doesn't fill is dashed), and
-/// its presets to load.
+/// One module of the patch: its name in its colour, its blocks (a tap opens
+/// one in the FX row), its slots nothing fills (dashed: a tap fills one),
+/// and its presets to load.
 #[component]
-fn ModuleCard(module: layout::Module, blocks: Vec<signal::Block>) -> Element {
+fn ModuleCard(module: layout::Module, places: Vec<Place>) -> Element {
     let rig = use_context::<Rig>();
     let presets = module_presets(&rig, &module.name);
     let playing_preset = rig.module_applied(&module.name);
     let items = module_items(&module.name, &presets, playing_preset.as_deref());
     let on_pick = {
         let (rig, module) = (rig.clone(), module.clone());
-        EventHandler::new(move |picked: Picked| match module_picked(&picked) {
-            Some(ModulePick::Load { folder, name }) => rig.apply_module_preset(&folder, &name),
-            Some(ModulePick::Save(name)) => rig.save_module_preset(&module, &name),
-            Some(ModulePick::Rename { from, to }) => rig.rename_module_preset(&module.name, &from, &to),
-            Some(ModulePick::Delete(name)) => rig.delete_module_preset(&module.name, &name),
-            None => {}
-        })
+        EventHandler::new(move |picked: Picked| super::module_menu::run(&rig, &module, &picked))
     };
     rsx! {
         div { "data-build-module": "{module.name}", style: "min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 6px; border: 1px solid {RULE_STRONG}; border-radius: 10px; background: {SHEET};",
@@ -566,21 +556,30 @@ fn ModuleCard(module: layout::Module, blocks: Vec<signal::Block>) -> Element {
                 span { style: "font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden;", "{name}" }
             }
             div { style: "display: flex; flex-wrap: wrap; gap: 4px;",
-                for slot in module.slots.iter() {
+                for (at, Place { name, holds }) in places.into_iter().enumerate() {
                     {
-                        let block = blocks.iter().find(|b| slot.blocks.contains(&b.id)).cloned();
-                        let lit = block.as_ref().is_some_and(|b| !b.bypass);
-                        let selected = block.as_ref().is_some_and(|b| rig.selected.read().as_deref() == Some(b.id.as_str()));
-                        let (pick_rig, id) = (rig.clone(), block.as_ref().map(|b| b.id.clone()));
-                        let block_id = id.clone().unwrap_or_default();
-                        let edge = if block.is_some() { "solid" } else { "dashed" };
+                        let (id, lit) = match &holds {
+                            Holds::Block { id, on } => (id.clone(), *on),
+                            Holds::Nothing(_) => (String::new(), false),
+                        };
+                        let selected = !id.is_empty() && rig.selected.read().as_deref() == Some(id.as_str());
+                        let (edge, title) = match &holds {
+                            Holds::Block { .. } => ("solid", "Open in the FX row"),
+                            Holds::Nothing(Some(_)) => ("dashed", "Add"),
+                            Holds::Nothing(None) => ("dashed", "This patch has nothing here"),
+                        };
+                        let (rig, module) = (rig.clone(), module.name.clone());
                         rsx! {
-                            button { key: "{slot.name}", "data-build-slot": "{slot.name}", "data-build-block": "{block_id}",
-                                disabled: block.is_none(),
-                                title: if block.is_some() { "Open in the FX row" } else { "This patch has nothing here" },
+                            button { key: "{at}", "data-build-slot": "{name}", "data-build-block": "{id}",
+                                disabled: holds == Holds::Nothing(None),
+                                title,
                                 style: "min-height: {HIT}px; padding: 5px 10px; border: 1px {edge} {pick(selected, INK, RULE_STRONG)}; border-radius: 6px; background: {pick(lit, FILL_ON, CLEAR)}; color: {pick(lit, INK, INK_3)}; font-size: 12px; font-weight: 650; font-family: {FONT}; cursor: pointer;",
-                                onclick: move |_| pick_rig.select(id.clone()),
-                                "{slot.name}"
+                                onclick: move |_| match &holds {
+                                    Holds::Block { id, .. } => rig.select(Some(id.clone())),
+                                    Holds::Nothing(Some(slot)) => rig.fill_slot(&module, slot),
+                                    Holds::Nothing(None) => {}
+                                },
+                                "{name}"
                             }
                         }
                     }
@@ -680,7 +679,7 @@ pub fn module_picked(picked: &Picked) -> Option<ModulePick> {
 
 /// Module `module`'s presets as `(folder, name)`: its own folder's first
 /// (a folder of its name), then the rest, grouped by folder.
-fn module_presets(rig: &Rig, module: &str) -> Vec<(String, String)> {
+pub(super) fn module_presets(rig: &Rig, module: &str) -> Vec<(String, String)> {
     let files = &rig.live.files;
     let mut folders = files.modules();
     folders.sort_by_key(|folder| !folder.eq_ignore_ascii_case(module));

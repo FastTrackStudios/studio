@@ -212,21 +212,40 @@ impl Chart {
         }
     }
 
-    /// Get the active key at a specific position
-    pub fn key_at_position(&self, position: &AbsolutePosition) -> Option<&Key> {
-        // Start with initial key
-        let mut current_key = self.initial_key.as_ref();
+    /// The key at `beat` (the meter's, from 0) of bar `bar` of section `section`.
+    #[must_use]
+    pub fn key_at(&self, section: usize, bar: usize, beat: f64) -> Option<&Key> {
+        let at = |change: &KeyChange| {
+            let place = change.position.total_duration;
+            let bar = usize::try_from(place.measure).unwrap_or(0);
+            (
+                change.section_index,
+                bar,
+                i64::from(place.beat) * 1000 + i64::from(place.subdivision),
+            )
+        };
+        // A triplet's place is a hair under or over.
+        let here = (section, bar, ((beat * 1000.0).round() as i64).saturating_add(5));
+        let changes = self.key_changes.iter().filter(|change| at(change) <= here);
+        changes
+            .max_by_key(|change| at(change))
+            .map(|change| &change.to_key)
+            .or(self.initial_key.as_ref())
+    }
 
-        // Apply key changes up to this position
-        for change in &self.key_changes {
-            if change.position.total_duration.measure <= position.total_duration.measure {
-                current_key = Some(&change.to_key);
-            } else {
-                break;
-            }
-        }
-
-        current_key
+    /// The key `chord` of that bar is written in: one pushed ahead of a
+    /// change is in the new key, as it is written after it.
+    #[must_use]
+    pub fn key_of(&self, section: usize, bar: usize, chord: &ChordInstance) -> Option<&Key> {
+        let (over, under) = self.sections.get(section)?.measures().get(bar)?.time_signature;
+        let late = chord
+            .push_pull
+            .map_or(0.0, |(push, by)| if push { -by.to_beats() } else { by.to_beats() });
+        let place = chord.position.total_duration;
+        let sounds = f64::from(place.beat) + f64::from(place.subdivision) / 1000.0;
+        let written = sounds - late * f64::from(under) / 4.0;
+        let written = ((written * 1000.0).round() as i64).rem_euclid(i64::from(over.max(1)) * 1000);
+        self.key_at(section, bar, written as f64 / 1000.0)
     }
 
     /// Get the active time signature at a specific position
@@ -881,19 +900,6 @@ mod tests {
         assert_eq!(pos_mid_chorus.total_duration.measure, 8);
         assert_eq!(pos_mid_chorus.section_index, 2);
 
-        // Test 8: Verify key_at_position works correctly
-        let key_at_start = chart.key_at_position(&pos_start);
-        assert_eq!(key_at_start, Some(&c_major));
-
-        let key_before_change = chart.key_at_position(&AbsolutePosition::new(MusicalPosition::new(3, 0, 0), 1));
-        assert_eq!(key_before_change, Some(&c_major));
-
-        let key_after_change = chart.key_at_position(&pos_key_change);
-        assert_eq!(key_after_change, Some(&g_major));
-
-        let key_in_chorus = chart.key_at_position(&pos_mid_chorus);
-        assert_eq!(key_in_chorus, Some(&g_major));
-
         // Test 9: Verify time_signature_at_position works correctly
         let ts_at_start = chart.time_signature_at_position(&pos_start);
         assert_eq!(ts_at_start, Some(&time_4_4));
@@ -938,33 +944,27 @@ mod tests {
         let measures3 = vec![Measure::new(), Measure::new()];
         chart.sections.push(ChartSection::new(section3).with_measures(measures3));
 
-        // Key change at measure 2 (start of section 1)
-        chart.add_key_change(g_major.clone(), AbsolutePosition::new(MusicalPosition::new(2, 0, 0), 1), 1);
+        // Key change at the start of section 1
+        chart.add_key_change(g_major.clone(), AbsolutePosition::new(MusicalPosition::new(0, 0, 0), 1), 1);
 
-        // Key change at measure 4 (start of section 2)
-        chart.add_key_change(d_major.clone(), AbsolutePosition::new(MusicalPosition::new(4, 0, 0), 2), 2);
+        // Key change on beat 3 of section 2's first bar
+        chart.add_key_change(d_major.clone(), AbsolutePosition::new(MusicalPosition::new(0, 2, 0), 2), 2);
 
         // Test that we have 2 key changes recorded
         assert_eq!(chart.key_changes.len(), 2);
 
         // Test key at different positions
-        let pos_0 = AbsolutePosition::new(MusicalPosition::new(0, 0, 0), 0);
-        assert_eq!(chart.key_at_position(&pos_0), Some(&c_major));
-
-        let pos_1 = AbsolutePosition::new(MusicalPosition::new(1, 0, 0), 0);
-        assert_eq!(chart.key_at_position(&pos_1), Some(&c_major));
-
-        let pos_2 = AbsolutePosition::new(MusicalPosition::new(2, 0, 0), 1);
-        assert_eq!(chart.key_at_position(&pos_2), Some(&g_major));
-
-        let pos_3 = AbsolutePosition::new(MusicalPosition::new(3, 0, 0), 1);
-        assert_eq!(chart.key_at_position(&pos_3), Some(&g_major));
-
-        let pos_4 = AbsolutePosition::new(MusicalPosition::new(4, 0, 0), 2);
-        assert_eq!(chart.key_at_position(&pos_4), Some(&d_major));
-
-        let pos_5 = AbsolutePosition::new(MusicalPosition::new(5, 0, 0), 2);
-        assert_eq!(chart.key_at_position(&pos_5), Some(&d_major));
+        for (section, bar, beat, key) in [
+            (0, 0, 0.0, &c_major),
+            (0, 1, 3.0, &c_major),
+            (1, 0, 0.0, &g_major),
+            (1, 1, 0.0, &g_major),
+            (2, 0, 1.0, &g_major),
+            (2, 0, 2.0, &d_major),
+            (2, 1, 0.0, &d_major),
+        ] {
+            assert_eq!(chart.key_at(section, bar, beat), Some(key), "{section} {bar} {beat}");
+        }
     }
 
     #[test]

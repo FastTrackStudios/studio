@@ -213,6 +213,7 @@ pub(super) fn part(part: Node) -> Part {
         simile_run: None,
         struck: 0,
         late: None,
+        late_tempo: None,
         other_staves: Vec::new(),
         open_wedges: BTreeMap::new(),
     };
@@ -247,6 +248,8 @@ struct Reader {
     struck: Ticks,
     /// A chord symbol after the last beat of the bar before.
     late: Option<Symbol>,
+    /// A tempo at the end of the bar before: this one's.
+    late_tempo: Option<f64>,
     /// The chord symbols of the other staves, by bar: the part's own when the
     /// first staff has none.
     other_staves: Vec<(usize, Ticks, Symbol)>,
@@ -318,6 +321,12 @@ impl Reader {
             near if (near - full).abs() <= QUARTER / 128 => full,
             other => other,
         };
+        let own = !bar.tempos.iter().any(|(at, _)| *at == 0);
+        let late = bar.tempos.extract_if(.., |(at, _)| *at > 0 && *at >= bar.length).last();
+        if let Some(tempo) = self.late_tempo.take().filter(|_| own) {
+            bar.tempos.insert(0, (0, tempo));
+        }
+        self.late_tempo = late.map(|(_, tempo)| tempo);
         self.place_harmonies(&mut bar, &voices);
         for (name, mut notes) in voices {
             notes.sort_by_key(|note| note.start);
@@ -406,6 +415,9 @@ impl Reader {
                         _ => None,
                     };
                     self.clef = clef.or(self.clef);
+                }
+                "staff-details" if number_in::<u8>(child, "capo").is_some_and(|fret| fret > 0) => {
+                    self.lose("Capos (the chords are kept as written)");
                 }
                 "measure-style" => {
                     if let Some(bars) = number_in::<usize>(child, "multiple-rest") {

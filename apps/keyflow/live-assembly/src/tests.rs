@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use carrier::{Carrier, CarrierError, Event, PeerId, To};
+use carrier::{Carrier, CarrierError, Event, PeerId, Standing, To};
 use chart::ChartAction;
 use project::{HistoryAction, Project as _};
 use session::chart_presence::{ChartPresence, ChartSelection};
@@ -138,6 +138,8 @@ struct Table {
     network: Rough,
     now: f64,
     people: Vec<Together>,
+    /// What the node says of whoever came in by a link.
+    vouched: Arc<Mutex<BTreeMap<PeerId, Standing>>>,
 }
 
 fn someone(number: u64, edits: bool) -> Person {
@@ -149,6 +151,7 @@ fn someone(number: u64, edits: bool) -> Person {
         },
         device: session::DeviceKind::Desktop,
         edits,
+        keeps: edits,
     }
 }
 
@@ -158,15 +161,23 @@ impl Table {
             network: Rough::new(late, loses),
             now: 1_000.0,
             people: Vec::new(),
+            vouched: Arc::default(),
         }
     }
 
     fn opens(&mut self, file: &ProjectState, edits: bool) -> usize {
-        let person = someone(self.people.len() as u64 + 1, edits);
-        let together = Together::open(file, &person, self.now).expect("a document");
+        self.comes(file, &someone(self.people.len() as u64 + 1, edits), Standing::Member)
+    }
+
+    /// `person` opens it, let in as `standing` says, whatever their app thinks.
+    fn comes(&mut self, file: &ProjectState, person: &Person, standing: Standing) -> usize {
+        let together = Together::open(file, person, self.now).expect("a document");
         let me = PeerId(person.author.peer());
         self.network.connect(me);
-        together.enter(Arc::new(Wire(me, self.network.clone())), self.now);
+        let vouched = self.vouched.clone();
+        vouched.lock().expect("who came by a link").insert(me, standing);
+        let standings = move |peer: PeerId| vouched.lock().expect("who came by a link").get(&peer).copied().unwrap_or_default();
+        together.enter(Arc::new(Wire(me, self.network.clone())), Arc::new(standings), self.now);
         self.people.push(together);
         self.people.len() - 1
     }
@@ -464,15 +475,84 @@ fn whoever_keeps_the_file_hands_it_on_with_what_it_wrote() {
     table.chord(other, 2, 1, "Am");
     assert!(!table.people[other].room.is_handed_over());
     table.after(3_000);
-    assert!(table.people[other].room.is_handed_over());
+    assert_eq!(table.text(other), table.text(keeper), "heard");
+    assert!(
+        !table.people[other].room.is_handed_over(),
+        "but not written: the keeper may go before it is"
+    );
     let written = table.state(keeper);
+    table.people[keeper].room.writes(&written);
+    table.after(3_000);
+    assert!(!table.people[other].room.is_handed_over(), "nor while it's being written");
+    table.chord(other, 6, 1, "Dm");
+    table.after(1_000);
     table.people[keeper].room.wrote(&written);
     table.after(3_000);
+    assert!(!table.people[other].room.is_handed_over(), "what came after that write isn't in it");
+    let written = table.state(keeper);
+    table.people[keeper].room.writes(&written);
+    table.people[keeper].room.wrote(&written);
+    table.after(3_000);
+    assert!(table.people[other].room.is_handed_over());
+    // Changed and undone, the file has it as it is: nothing will be written.
+    table.chord(other, 6, 1, "Gm");
+    let undo = ProjectAction::History(HistoryAction::Undo);
+    table.people[other].room.song().execute(undo).expect("undone");
+    assert!(!table.people[other].room.is_handed_over());
+    table.after(5_000);
+    assert!(table.people[other].room.is_handed_over());
     assert!(table.people[other].room.includes(&session_text::to_text(&written)));
     table.network.cut(table.peer(keeper));
     table.after(8_000);
     assert!(table.people[other].room.keeps() && table.people[other].keeper.is_here());
     assert!(!table.people[2].room.keeps(), "who only looks on never writes it");
+}
+
+/// The room wrote the file twice, and somebody outside put the first version
+/// back: that is a change to take in, not one everybody had.
+#[test]
+fn a_version_put_back_from_outside_is_taken_in_by_everyone() {
+    let mut table = Table::new(100, 0);
+    let (ann, bob) = (table.opens(&song(), true), table.opens(&song(), true));
+    table.after(4_000);
+    let keeper = table.keepers()[0];
+    let other = if keeper == ann { bob } else { ann };
+    let writes = |table: &mut Table| {
+        let written = table.state(keeper);
+        table.people[keeper].room.writes(&written);
+        table.people[keeper].room.wrote(&written);
+        table.after(3_000);
+        written
+    };
+    table.chord(keeper, 1, 1, "Am");
+    let first = writes(&mut table);
+    table.chord(keeper, 2, 1, "Em");
+    let second = writes(&mut table);
+    let holds = |table: &Table, who: usize, file: &ProjectState| table.people[who].room.includes(&session_text::to_text(file));
+    for who in [keeper, other] {
+        assert!(holds(&table, who, &second) && !holds(&table, who, &first), "person {}", who + 1);
+    }
+    let tag = table.people[keeper].room.tag();
+    table.outside(keeper, &first);
+    table.chord(other, 6, 1, "Dm");
+    table.after(3_000);
+    let now = table.agreed();
+    assert!(now.contains("Am") && now.contains("Dm") && !now.contains("Em"), "{now}");
+    assert_eq!(table.people[other].room.tag(), tag, "still one history");
+    let third = writes(&mut table);
+    for who in [keeper, other] {
+        assert!(holds(&table, who, &third) && !holds(&table, who, &second), "person {}", who + 1);
+    }
+    // What was written and then undone is the newest again, though it was there before.
+    table.chord(keeper, 2, 1, "Em");
+    writes(&mut table);
+    let undo = ProjectAction::History(HistoryAction::Undo);
+    table.people[keeper].room.song().execute(undo).expect("undone");
+    let again = writes(&mut table);
+    assert_eq!(session_text::to_text(&again), session_text::to_text(&third));
+    for who in [keeper, other] {
+        assert!(holds(&table, who, &again), "person {}", who + 1);
+    }
 }
 
 #[test]
@@ -716,4 +796,144 @@ fn bars_before(before: u32) -> ChartAction {
         before,
         bars: "Dm\nGm".into(),
     }
+}
+
+/// Someone let in by an edit link, as their own app has them.
+fn guest(number: u64) -> Person {
+    Person {
+        keeps: false,
+        ..someone(number, true)
+    }
+}
+
+#[test]
+fn a_view_link_changes_nothing_whatever_its_holders_app_says() {
+    let mut table = Table::new(40, 0);
+    // First in, and an app that takes itself for a member's.
+    table.comes(&song(), &someone(1, true), Standing::Looks);
+    table.after(4_000);
+    let member = table.opens(&song(), true);
+    table.after(4_000);
+    table.chord(0, 1, 1, "Am");
+    table.chord(member, 6, 1, "Dm");
+    table.after(6_000);
+    assert_eq!(
+        table.text(member),
+        session_text::to_text(&edited(&song(), 6, "Dm")),
+        "only the member's own"
+    );
+    assert!(chart(&table.state(0)).contains("Dm"), "who looks on sees it change");
+    assert!(table.people[member].room.keeps(), "the file is the member's to write");
+    let session = table.people[member].host.session();
+    let seen: Vec<_> = session.people().iter().map(|person| (person.name.as_str(), person.role)).collect();
+    assert!(seen.contains(&("Person 1 (guest)", session::Role::Guest)), "{seen:?}");
+}
+
+#[test]
+fn an_edit_link_edits_with_the_others_and_never_keeps_the_file() {
+    let mut table = Table::new(200, 6);
+    // Lower than the member, whose place it would be to write the file.
+    let link = table.comes(&song(), &guest(1), Standing::Edits);
+    let member = table.opens(&song(), true);
+    table.after(6_000);
+    assert_eq!(table.keepers(), [member]);
+    table.chord(link, 1, 1, "Am");
+    table.chord(member, 1, 3, "Dm");
+    table.after(12_000);
+    let both = table.agreed();
+    assert!(both.contains("Am") && both.contains("Dm"), "{both}");
+    // Away, both go on; back, it's one chart, and the guest undoes only their own.
+    let away = table.peer(link);
+    table.network.cut(away);
+    table.chord(link, 2, 1, "Bdim");
+    table.chord(member, 7, 1, "Em");
+    table.after(4_000);
+    table.network.connect(away);
+    table.after(12_000);
+    let joined = table.agreed();
+    assert!(joined.contains("Bdim") && joined.contains("Em"), "{joined}");
+    table.people[link]
+        .room
+        .song()
+        .execute(ProjectAction::History(HistoryAction::Undo))
+        .expect("undone");
+    table.after(12_000);
+    let undone = table.agreed();
+    assert!(
+        !undone.contains("Bdim") && undone.contains("Em") && undone.contains("Am"),
+        "{undone}"
+    );
+    // The member gone, nobody writes it: the guest is told so.
+    let gone = table.peer(member);
+    table.network.cut(gone);
+    table.after(8_000);
+    assert!(!table.people[link].room.keeps() && table.people[link].room.keeper().is_none());
+}
+
+#[test]
+fn a_guest_is_nobody_else() {
+    let mut table = Table::new(0, 0);
+    let member = table.opens(&song(), true);
+    let other = table.opens(&song(), true);
+    // Come at the same moment. Another device of the first person's, by their own word.
+    let mut posing = someone(3, true);
+    posing.author.person = session::PersonId(1);
+    posing.name = "Somebody".to_owned();
+    table.comes(&song(), &posing, Standing::Edits);
+    table.after(6_000);
+    let session = table.people[other].host.session();
+    let first = session
+        .devices()
+        .iter()
+        .filter(|device| device.author.person == session::PersonId(1));
+    assert_eq!(first.map(|device| device.author).collect::<Vec<_>>(), [table.people[member].me]);
+    let mut names: Vec<&str> = session.people().iter().map(|person| person.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Person 1", "Person 2", "Somebody (guest)"]);
+}
+
+#[test]
+fn a_guest_signs_only_their_own_changes() {
+    let mut table = Table::new(0, 0);
+    let member = table.opens(&song(), true);
+    let other = table.opens(&song(), true);
+    table.after(4_000);
+    let from = PeerId(777_000);
+    let song = table.people[other].room.song();
+    // Changes signed with the member's number, which only the member makes.
+    let forged = copies(Arc::default())(table.peer(member).0);
+    let start = song_room::seed(&*copies(Arc::default()), &self::song()).expect("a start").change;
+    forged.shared.receive(start.clone()).expect("the same start");
+    let edit = session_chart::edit(&forged.project.state(), &at(1, 1, "Am")).expect("an edit");
+    forged.project.execute_all(edit.clone()).expect("done");
+    let update = forged
+        .shared
+        .updates_since(song.version())
+        .expect("a change")
+        .expect("something new");
+    assert!(!song.adds_only(&update, from));
+    assert!(song.adds_only(&update, table.peer(member)));
+    // The same as their own, also on a copy made after another.
+    let own = copies(Arc::default())(from.0 + 2);
+    own.shared.receive(start).expect("the same start");
+    own.project.execute_all(edit).expect("done");
+    let update = own.shared.updates_since(song.version()).expect("a change").expect("something new");
+    assert!(song.adds_only(&update, from));
+    assert!(!song.adds_only(&sync::Update(vec![1, 2, 3]), from), "no change at all");
+}
+
+#[test]
+fn a_guest_coming_and_going_keeps_nobody_from_saving() {
+    let mut table = Table::new(0, 0);
+    let member = table.opens(&song(), true);
+    let link = table.comes(&song(), &guest(2), Standing::Looks);
+    let peer = table.peer(link);
+    for _ in 0..8 {
+        table.network.cut(peer);
+        table.after(500);
+        table.network.connect(peer);
+        table.after(500);
+    }
+    let room = &table.people[member].room;
+    assert!(room.is_settled() && room.keeps());
 }

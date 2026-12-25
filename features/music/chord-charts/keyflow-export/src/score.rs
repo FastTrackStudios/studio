@@ -277,7 +277,7 @@ impl<'c> Score<'c> {
                     RhythmElement::Chord(chord) => {
                         chords.push(Sounding {
                             chord,
-                            key: bar.key,
+                            key: self.chart.key_of(bar.section, bar.index, chord),
                             simile: bar.measure.simile,
                             start: place.start,
                             end: place.end,
@@ -349,12 +349,16 @@ impl<'c> Score<'c> {
 
     fn place_melodies(&mut self) {
         let mut cut = 0;
+        let chart = self.chart;
         for bar in &mut self.bars {
+            let (section, index) = (bar.section, bar.index);
+            let whole = QUARTER as f64 * 4.0 / f64::from(bar.meter.1);
+            let key_at = |at: Ticks| chart.key_at(section, index, at as f64 / whole);
             let mut lanes: BTreeMap<u8, Vec<Tone>> = BTreeMap::new();
             for melody in &bar.measure.melodies {
                 let lane = lanes.entry(melody.voice).or_default();
                 let from = lane.last().map_or(0, |tone| tone.end);
-                lane.extend(tones(melody, from, bar.key));
+                lane.extend(tones(melody, from, key_at));
             }
             for lane in lanes.values_mut() {
                 let whole = lane.len();
@@ -458,13 +462,15 @@ impl<'c> Score<'c> {
                         continue;
                     }
                     let at = exact(f64::from(syllable.beat)) * 4 / i64::from(bar.meter.1);
+                    // A hyphen inside a syllable is kept from the lane as one that never breaks.
+                    let text = syllable.text.replace('\u{2011}', "-");
                     match bar.sung.last_mut().filter(|before| before.at == at && before.verse == verse) {
                         // Sung from one place: one text under one note.
                         Some(before) => {
                             if !before.hyphen {
                                 before.text.push(' ');
                             }
-                            before.text.push_str(&syllable.text);
+                            before.text.push_str(&text);
                             before.hyphen = syllable.hyphen_after;
                             before.ends_line = syllable.line_break_after;
                         }
@@ -472,7 +478,7 @@ impl<'c> Score<'c> {
                             bar.sung.push(Sung {
                                 at,
                                 verse,
-                                text: syllable.text.clone(),
+                                text,
                                 continues,
                                 hyphen: syllable.hyphen_after,
                                 held: false,
@@ -647,6 +653,8 @@ fn push_strokes(cuts: &[Ticks], place: &Place, step: Ticks, out: &mut Vec<Stroke
         if end > start {
             let pushed = end == place.written;
             let pulled_on = end == place.written_end && place.end > place.written_end;
+            // The rest of the beat a pull comes in on.
+            let late = step > 0 && start == place.start && start > place.written && end - start < step && end < place.end;
             // Off its beats, it's a value of its own.
             let beat = step > 0 && !pushed && start < place.written_end;
             out.push(Stroke {
@@ -654,7 +662,7 @@ fn push_strokes(cuts: &[Ticks], place: &Place, step: Ticks, out: &mut Vec<Stroke
                 end,
                 kind: Kind::Chord,
                 beat,
-                tied: pushed || pulled_on,
+                tied: pushed || pulled_on || late,
                 marks: Vec::new(),
             });
         }
@@ -697,8 +705,8 @@ fn silent_tone(start: Ticks, end: Ticks) -> Tone {
     }
 }
 
-/// A melody's notes from `from`.
-fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
+/// A melody's notes from `from`, its numbers in the key where each is.
+fn tones<'k>(melody: &Melody, from: Ticks, key_at: impl Fn(Ticks) -> Option<&'k Key>) -> Vec<Tone> {
     let mut melody = melody.clone();
     melody.resolve_absolute_octaves();
     let mut at = from;
@@ -708,6 +716,7 @@ fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
         .map(|note| {
             let start = at;
             at += note_length(note);
+            let key = key_at(start);
             let note = &key.map_or_else(|| note.clone(), |key| note.sounded_in(key));
             Tone {
                 start,

@@ -328,11 +328,28 @@ fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> V
 /// sound over all its channels (the engine's wide slot), its channels 3
 /// and up on lanes from effect to effect. None for any other.
 pub fn lanes_of(project: &ProjectState, chain: Chain) -> usize {
-    let Some(of) = project.effects.chain(chain) else { return 0 };
-    if of.inputs <= 2 || effects::plain(of).is_none() {
-        return 0;
-    }
-    lanes_for(of.inputs)
+    lanes_for(width_of(project, chain))
+}
+
+/// How many channels `chain`'s effects run over: a pair, or for a plain
+/// chain wider than one, its own, and as many more as what is sent to its
+/// track lands on (a second key picked in the window takes the next free
+/// pair, as REAPER widens a track a send is drawn onto).
+pub fn width_of(project: &ProjectState, chain: Chain) -> u16 {
+    let wide = project
+        .effects
+        .chain(chain)
+        .filter(|of| of.inputs > 2 && effects::plain(of).is_some());
+    let Some(of) = wide else { return 2 };
+    let sent = |send: &Send| match (chain, send.to) {
+        (Chain::Track(id), routing::Destination::Track { track, channels }) if id == track && send.audio.is_some() => {
+            channels.start.saturating_add(channels.count).next_multiple_of(2)
+        }
+        _ => 0,
+    };
+    let reached = project.routing.sends().iter().map(sent).max().unwrap_or(0);
+    let most = 2 * (MOST_LANES as u16 + 1);
+    of.inputs.max(u16::try_from(reached).unwrap_or(most)).min(most.max(of.inputs))
 }
 
 /// The most pairs a wide chain carries past its first: 64 channels.
@@ -737,18 +754,38 @@ fn keyed<'p, 's>(effects: &'p [Placed<'s>], makes: &Makes<'_>, channels: routing
     }
 }
 
+/// The channels the sidechain of `block`, on a wide `chain`, hears: those
+/// its key names, or where it hears any, the first past the pair that is
+/// already its pins' (3 and 4) that something is sent to. None: its pins say.
+pub fn key_of(project: &ProjectState, chain: Chain, block: &Block) -> Option<routing::Channels> {
+    let key = block.key.as_deref()?;
+    let sent = || {
+        project.routing.sends().iter().filter_map(|send| match (chain, send.to) {
+            (Chain::Track(id), routing::Destination::Track { track, channels })
+                if id == track && channels.start >= 2 && send.audio.is_some() =>
+            {
+                Some(channels)
+            }
+            _ => None,
+        })
+    };
+    named_by(key).or_else(|| sent().min_by_key(|channels| channels.start).filter(|channels| channels.start >= 4))
+}
+
 /// Whether a block whose key is `key` hears a send into `channels`: a
 /// `sidechain:a-b` (1-based) one where they overlap; any other, always.
 fn listens(key: &str, channels: routing::Channels) -> bool {
-    let Some(range) = key.strip_prefix("sidechain:") else { return true };
-    let Some((first, last)) = range
-        .split_once('-')
-        .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
-    else {
-        return true;
-    };
-    let (from, to) = (channels.start + 1, channels.start + channels.count);
-    from <= last && first <= to
+    named_by(key).is_none_or(|named| named.start < channels.start + channels.count && channels.start < named.start + named.count)
+}
+
+/// The channels a block's key names (`sidechain:5-6`), if it names any.
+pub fn named_by(key: &str) -> Option<routing::Channels> {
+    let (first, last) = key.strip_prefix("sidechain:")?.split_once('-')?;
+    let (first, last) = (first.parse::<u32>().ok()?, last.parse::<u32>().ok()?);
+    (1 <= first && first <= last).then(|| routing::Channels {
+        start: first - 1,
+        count: last - first + 1,
+    })
 }
 
 /// Every send that carries sound (its first pair: a plugin's own outputs

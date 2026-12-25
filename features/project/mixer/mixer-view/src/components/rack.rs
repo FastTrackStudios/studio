@@ -42,6 +42,7 @@ pub(super) struct Naming {
 
 /// What a list over a chain asks for, done.
 pub(super) fn done(
+    project: &ProjectState,
     ask: Ask,
     owner: Owner,
     execute: crate::controls::Execute,
@@ -51,12 +52,15 @@ pub(super) fn done(
 ) {
     match ask {
         Ask::Edit(edit) => run(execute, "inserts", edit),
+        Ask::Copy { blocks, onto } => run(execute, "inserts", inserts::copied(project, &blocks, &onto)),
         Ask::Added(block, edit) => {
             run(execute, "inserts", edit);
             if let Some(host) = host {
                 host.open.call(block);
             }
         }
+        // The mixer's own (`super::mixer`).
+        Ask::Faders(_) => {}
         Ask::Stage(wanted) => {
             if let Some(host) = host {
                 host.stage.call(wanted);
@@ -86,6 +90,12 @@ pub(super) fn done(
 /// than one mixer (the tracks' and the master's), so their racks agree.
 #[derive(Clone, Copy, PartialEq)]
 pub struct InsertsShown(pub Signal<Vec<BlockId>>);
+
+/// What the faders are ([`mixer_view_model::faders`]): the sends to a track,
+/// or none, the tracks' own levels. Kept by a host whose hand on a fader is
+/// written ([`super::touch::TouchHost`]); without one the mixer keeps its own.
+#[derive(Clone, Copy, PartialEq)]
+pub struct FadersShown(pub Signal<Option<TrackId>>);
 
 /// The rack over the strips shown (`owners`, in order), scrolled with them
 /// (`scroll`), in a mixer `room` wide and tall.
@@ -266,6 +276,7 @@ pub(super) fn InsertRack(
             if let Some((which, left, top)) = list() {
                 {
                     let owner = which.owner(&project);
+                    let asked_of = project.clone();
                     let rows: Vec<Row<Ask>> = match which {
                         Listed::Insert(insert) => inserts::menu(&project, insert, open.read().contains(&insert), &picked, &kept),
                         Listed::Add(owner) => inserts::add_menu(&project, owner, &kept),
@@ -280,7 +291,7 @@ pub(super) fn InsertRack(
                             aside,
                             onpick: move |ask: Ask| {
                                 if let Some(owner) = owner {
-                                    done(ask, owner, execute, host, open, naming);
+                                    done(&asked_of, ask, owner, execute, host, open, naming);
                                 }
                             },
                             onchosen: move |()| list.set(None),

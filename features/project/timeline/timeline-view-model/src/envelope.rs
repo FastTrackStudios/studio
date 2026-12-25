@@ -140,7 +140,7 @@ pub fn move_point(project: &ProjectState, id: EnvelopeId, index: usize, seconds:
 }
 
 /// The envelope button on `track`'s panel: its volume and pan lanes
-/// shown (each made where it has none), one step; both showing, every lane
+/// shown (each made where it has none, armed, so a ride is written), one step; both showing, every lane
 /// of the track's put away.
 pub fn show_envelopes(project: &ProjectState, track: track::TrackId) -> Option<Edit> {
     use automation::{Envelope, Target};
@@ -163,7 +163,7 @@ pub fn show_envelopes(project: &ProjectState, track: track::TrackId) -> Option<E
             None => {
                 next += 1;
                 let mut envelope = Envelope::new(EnvelopeId(next), target);
-                envelope.visible = true;
+                (envelope.visible, envelope.armed) = (true, true);
                 actions.push(project::ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
             }
         }

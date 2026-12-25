@@ -185,6 +185,10 @@ impl Processor for Watched {
         self.inner.automate(at, index, value);
     }
 
+    fn release_automation(&mut self) {
+        self.inner.release_automation();
+    }
+
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames as usize;
         let heard = self

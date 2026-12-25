@@ -73,6 +73,12 @@ fn StripFace(fx: EmbeddedFx) -> Element {
         return rsx! {};
     };
     let execute = faces.execute;
+    let holding = try_use_context::<crate::Holding>();
+    let on_hold = use_callback(move |holds: bool| {
+        if let Some(crate::Holding(hold)) = holding {
+            hold.call(holds);
+        }
+    });
     let (change_layer, change_id, bypass_layer, bypass_id) = (layer.clone(), block.id.clone(), layer.clone(), block.id.clone());
     let on_change = use_callback(move |(parameter, value)| {
         let _ = execute.call(edit::set_parameter(owner, &change_layer, &change_id, &parameter, value));
@@ -107,7 +113,7 @@ fn StripFace(fx: EmbeddedFx) -> Element {
                 effect_panel::window::ViewLabel { effect: effect.clone(), held: held.clone(), face: block.view.clone() }
                 div { style: "flex:1; min-height:0; overflow:auto;",
                     if wide {
-                        effect_panel::window::EffectView { effect, held, face: block.view.clone(), on_change: on_panel }
+                        effect_panel::window::EffectView { effect, held, face: block.view.clone(), on_change: on_panel, on_hold }
                     } else {
                         ProcessorFace {
                             registry: faces.registry.clone(),

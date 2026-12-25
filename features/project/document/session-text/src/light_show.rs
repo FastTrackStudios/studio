@@ -71,6 +71,25 @@ pub fn choosing(text: &str, name: &str) -> String {
     out
 }
 
+/// Whether `name` can name a show: a file in the song's own folder, nowhere
+/// else (a song may come from someone else).
+#[must_use]
+pub fn is_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', '\\']) && !name.starts_with('.')
+}
+
+/// The text of a song in `file` names a show that can't be one ([`is_name`]).
+#[must_use]
+pub fn no_name(file: &std::path::Path) -> Unread {
+    Unread::File {
+        path: file.to_path_buf(),
+        why: std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "its light show's name is no name of a file in the song's folder",
+        ),
+    }
+}
+
 /// A show's file in the song folder `song`.
 #[must_use]
 pub fn file(song: &std::path::Path, name: &str) -> std::path::PathBuf {
@@ -113,6 +132,9 @@ pub enum Unread {
 pub fn whole(file: &std::path::Path, raw: &str) -> Result<(Option<String>, String), Unread> {
     let (show, text) = chosen(raw);
     let Some(name) = show else { return Ok((None, text)) };
+    if !is_name(&name) {
+        return Err(no_name(file));
+    }
     let path = self::file(file.parent().unwrap_or(std::path::Path::new(".")), &name);
     let text = match std::fs::read_to_string(&path) {
         Ok(show) => join(&text, &show).map_err(|error| Unread::Text { path, error })?,

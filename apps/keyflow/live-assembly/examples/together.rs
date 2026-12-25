@@ -49,10 +49,12 @@ async fn main() {
         },
         device: session::DeviceKind::Desktop,
         edits: true,
+        keeps: true,
     };
     let together = Together::open(&song, &person, now_ms()).expect("a document");
     let carrier = DriveCarrier::new(carrier::PeerId(together.author().peer()));
-    together.enter(Arc::new(carrier.clone()), now_ms());
+    let vouched = carrier.clone();
+    together.enter(Arc::new(carrier.clone()), Arc::new(move |peer| vouched.standing(peer)), now_ms());
     let room = drive_carrier::room("test", "Studio/Songs/Together/Together.session");
     // Nothing of this computer's own Drive is read or kept.
     drive_client::set_data_dir(data);

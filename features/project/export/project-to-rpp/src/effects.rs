@@ -25,7 +25,9 @@
 //! - **one of REAPER's own effects the import plays as Studio's** (ReaEQ,
 //!   ReaComp, ReaVerbate): the block REAPER wrote, which its slot keeps
 //!   ([`rpp::original`]), while its values are the ones it was converted to.
-//!   Once one is changed it is Studio's own.
+//!   Once one is changed it is Studio's own. Its parameters' envelopes go
+//!   the same way, as REAPER wrote them while the lanes they became are
+//!   unchanged; once one is, they're listed as not written.
 //!
 //! Each of those proved with REAPER rendering what it saved and what this
 //! wrote from it: alike, sample for sample, every plug-in changing the
@@ -50,7 +52,7 @@
 //!
 //! Not yet, each listed: a chain holding anything else (Studio's own
 //! blocks, a VST2 played as its VST3), a slot set other than through its
-//! state (a parameter value, a wet below full), a chain that isn't a plain
+//! state (a parameter value), a chain that isn't a plain
 //! list (lanes, a key with no pins), an item's chain, an input chain switched off
 //! as one, a JS slider's envelope made here (no range read with it: the
 //! slider's is the script's).
@@ -65,7 +67,7 @@ use automation::{Envelope, EnvelopeTime, ParameterRange, SLOT_BYPASS, Target};
 use base64::Engine as _;
 use effect_chains::{Owner, old::Slot};
 use project::ProjectState;
-use rpp::original::Original;
+use rpp::original::{Original, digest};
 use track::TrackId;
 
 /// REAPER's base64 line width in a plug-in's block.
@@ -329,20 +331,75 @@ fn parameter_envelopes(project: &ProjectState, slot: &Slot, instances: &mut i32)
     text
 }
 
+/// The envelopes REAPER wrote for the effect of its own that `slot` was,
+/// while the lanes they became are as they were.
+fn original_envelopes(project: &ProjectState, slot: &Slot, instances: &mut i32) -> Option<Vec<String>> {
+    let original = Original::parse(slot.state.as_deref()?)?;
+    let lanes: Vec<(u32, &Envelope)> = project
+        .automation
+        .envelopes()
+        .iter()
+        .filter_map(|envelope| match Target::from_address(&envelope.target)? {
+            Target::Parameter { slot: of, index } if of == slot.id && index != SLOT_BYPASS => Some((index, envelope)),
+            _ => None,
+        })
+        .collect();
+    // An automation item put on one here plays over what REAPER's is.
+    if lanes
+        .iter()
+        .any(|(_, envelope)| project.automation_items.on(envelope.id).next().is_some())
+    {
+        return None;
+    }
+    let lanes = lanes.into_iter().map(|(index, envelope)| (index, lane(envelope))).collect();
+    let pool = |id| project.automation_items.pool(automation::PoolId(id)).map(played);
+    original.envelopes(&lanes, pool, instances)
+}
+
+/// `pool`'s [`digest`], as the import took it.
+fn played(pool: &automation::Pool) -> u64 {
+    let points = pool
+        .points
+        .iter()
+        .map(|point| [point.at, point.value, f64::from(point.shape.to_reaper()), point.tension]);
+    digest(true, points.chain([[pool.length, 0.0, 0.0, 0.0]]))
+}
+
+/// `envelope`'s [`digest`], as the import took it.
+fn lane(envelope: &Envelope) -> u64 {
+    let points = envelope
+        .points
+        .iter()
+        .map(|point| [point.at, point.value, f64::from(point.shape.to_reaper()), point.tension]);
+    digest(!envelope.bypassed, points)
+}
+
 /// Whether `envelope` is written with its slot's block in a written chain.
 pub(crate) fn parameter_written(project: &ProjectState, envelope: &Envelope) -> bool {
     project.effects.chains().iter().any(|owned| {
         matches!(written_chain(project, owned.owner), Some(Ok(_)))
-            && pinned_slots(&owned.chain).is_ok_and(|(slots, _)| slots.iter().any(|slot| parameter_of(slot, envelope).is_some()))
+            && pinned_slots(&owned.chain).is_ok_and(|(slots, _)| {
+                slots.iter().any(|slot| {
+                    parameter_of(slot, envelope).is_some()
+                        || matches!(Target::from_address(&envelope.target), Some(Target::Parameter { slot: of, index }) if of == slot.id && index != SLOT_BYPASS)
+                            && original_envelopes(project, slot, &mut 0).is_some()
+                })
+            })
     })
 }
 
 /// Slot `slot`'s block, if it's one this writes, set only through its
 /// state, with its parameters' envelopes.
 fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, instances: &mut i32) -> Option<String> {
-    if slot.wet != 1.0 || !slot.params.is_empty() {
+    if !slot.params.is_empty() {
         return None;
     }
+    // REAPER writes one only when it isn't all wet.
+    let wet = if slot.wet == 1.0 {
+        String::new()
+    } else {
+        format!("      WET {} 0\n", slot.wet)
+    };
     let effect = slot.effect.0.as_str();
     let (format, id) = effect.split_once(':')?;
     let plugin = match format {
@@ -358,11 +415,14 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
     };
     if let Some(plugin) = plugin {
         let plugin = plugin?;
+        let mut envelopes = parameter_envelopes(project, slot, instances);
+        for line in original_envelopes(project, slot, instances).into_iter().flatten() {
+            let _ = writeln!(envelopes, "      {line}");
+        }
         return Some(format!(
-            "      BYPASS {} {} 0\n{plugin}      FLOATPOS 0 0 0 0\n{}      WAK 0 0\n",
+            "      BYPASS {} {} 0\n{plugin}{wet}      FLOATPOS 0 0 0 0\n{envelopes}      WAK 0 0\n",
             u8::from(!slot.enabled),
             u8::from(slot.offline),
-            parameter_envelopes(project, slot, instances)
         ));
     }
     let path = slot.effect.0.strip_prefix("js:")?;
@@ -381,6 +441,7 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
         }
         text.push_str("      >\n");
     }
+    text.push_str(&wet);
     let _ = writeln!(text, "      FLOATPOS 0 0 0 0");
     text.push_str(&parameter_envelopes(project, slot, instances));
     let _ = writeln!(text, "      WAK 0 0");

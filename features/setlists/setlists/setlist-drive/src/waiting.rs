@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use setlist::{Details, EntryId, EventId, Piece, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists, Slot, SlotItem};
 use song::SongId;
 use text_files::{Files as _, InMemory};
@@ -25,6 +26,9 @@ struct Made {
     /// out and given its number to another.
     #[serde(default)]
     about: Option<String>,
+    /// What it wrote over whole ([`over`]).
+    #[serde(default)]
+    over: Option<Value>,
 }
 
 /// A chart of this device's that sets made here with nobody signed in play,
@@ -118,6 +122,8 @@ impl Waiting {
                 continue;
             }
             let set = subject(&action).map(|(set, _)| set);
+            let (action, is_whole) = on_top(store, action, was.over.as_ref());
+            lost += usize::from(!is_whole);
             match done(store, action) {
                 Ok(now) => {
                     if let (Some(set), Some(was), Some(new)) = (set, was.added, now.added) {
@@ -136,21 +142,29 @@ impl Waiting {
     /// Made beside what `store` has, for [`Waiting::again`]: a set or a show
     /// whose id is taken there gets one of its own, and people and teams
     /// there already stay as they are there.
-    /// Each chart is a song of its own with the project `project` makes of it.
-    pub(crate) fn beside<S: InMemory + SetlistStore>(&mut self, store: &S, project: &dyn Fn(&str) -> String) {
+    /// Each chart is a song of its own with the project `project` makes of it:
+    /// where that is, by the chart's key.
+    pub(crate) fn beside<S: InMemory + SetlistStore>(&mut self, store: &S, project: &dyn Fn(&str) -> String) -> Vec<(String, PathBuf)> {
         let there = store.setlists();
         let mut ids = Ids::default();
+        let mut went = Vec::new();
         for chart in std::mem::take(&mut self.charts) {
             let title = free_title(store, &chart.title);
             let text = project(&chart.key);
             let file = project_file(&title);
             put(store, &file, &text);
+            went.push((chart.key, file.clone()));
             self.projects.insert(file, text);
             if let Some(song) = song_called(store, &title) {
                 ids.songs.insert(chart.song.0, song.0);
             }
         }
-        self.made.retain_mut(|made| ids.renamed(&there, &mut made.action));
+        self.made.retain_mut(|made| {
+            // The song its entry plays is called as the entry has it.
+            made.about.iter_mut().for_each(|about| *about = called(&ids.songs, about));
+            ids.renamed(&there, &mut made.action)
+        });
+        went
     }
 
     /// Every file something waits to be written to.
@@ -195,7 +209,7 @@ fn done<S: InMemory + SetlistStore>(store: &S, action: SetlistAction) -> Result<
         SetlistAction::AddEntry { setlist, .. } | SetlistAction::AddReferenceSong { setlist, .. } => Some(setlist.clone()),
         _ => None,
     };
-    let (before, about) = (texts(), about(store, &action));
+    let (before, about, over) = (texts(), about(store, &action), over(store, &action));
     store.execute(action.clone())?;
     let files = texts().into_iter().filter(|(path, now)| before.get(path) != Some(now)).collect();
     Ok(Made {
@@ -203,7 +217,78 @@ fn done<S: InMemory + SetlistStore>(store: &S, action: SetlistAction) -> Result<
         added: adds.and_then(|set| last(&set)),
         files,
         about,
+        over,
     })
+}
+
+/// What `action` writes over whole: an entry's notes, or a person (`false`:
+/// there's none yet).
+fn over<S: SetlistStore>(store: &S, action: &SetlistAction) -> Option<Value> {
+    let sets = store.setlists();
+    match action {
+        SetlistAction::SetEntryNotes { setlist, entry, .. } => Some(Value::String(sets.get(setlist)?.entry(*entry)?.notes.clone())),
+        SetlistAction::PutPerson { person } => match sets.person(&person.key) {
+            Some(there) => serde_json::to_value(there).ok(),
+            None => Some(Value::Bool(false)),
+        },
+        _ => None,
+    }
+}
+
+/// `action`, done over `was`, as it is on top of what another device made of
+/// that since: with both. False: something of it had to give way.
+fn on_top<S: SetlistStore>(store: &S, action: SetlistAction, was: Option<&Value>) -> (SetlistAction, bool) {
+    let (Some(was), Some(there)) = (was, over(store, &action)) else {
+        return (action, true);
+    };
+    if *was == there {
+        return (action, true);
+    }
+    match (action, was, &there) {
+        (SetlistAction::SetEntryNotes { setlist, entry, notes }, Value::String(was), Value::String(there)) => {
+            let notes = both_notes(was, there, &notes);
+            (SetlistAction::SetEntryNotes { setlist, entry, notes }, true)
+        }
+        (SetlistAction::PutPerson { person }, was, Value::Object(there)) => {
+            let Ok(Value::Object(ours)) = serde_json::to_value(&person) else {
+                return (SetlistAction::PutPerson { person }, true);
+            };
+            let is_empty = |value: &Value| value.is_null() || value.as_str() == Some("") || value.as_array().is_some_and(Vec::is_empty);
+            let is_same = |one: &Value, other: &Value| one == other || (is_empty(one) && is_empty(other));
+            let (mut both, mut is_whole) = (there.clone(), true);
+            for (field, ours) in ours {
+                let (was, theirs) = (was.get(&field).unwrap_or(&Value::Null), there.get(&field).unwrap_or(&Value::Null));
+                if is_same(&ours, was) || is_same(&ours, theirs) {
+                    continue;
+                }
+                if is_same(theirs, was) {
+                    both.insert(field, ours);
+                } else if let ("notes", Some(theirs), Some(ours)) = (&*field, theirs.as_str(), ours.as_str()) {
+                    both.insert(field, both_notes(was.as_str().unwrap_or(""), theirs, ours).into());
+                } else {
+                    is_whole = false;
+                }
+            }
+            let person = serde_json::from_value(Value::Object(both)).unwrap_or(person);
+            (SetlistAction::PutPerson { person }, is_whole)
+        }
+        (action, ..) => (action, true),
+    }
+}
+
+/// `ours`, written over `was`, with what another device wrote `there` since:
+/// on one line, as the field they're typed in is.
+fn both_notes(was: &str, there: &str, ours: &str) -> String {
+    const AND: &str = " / ";
+    let theirs = there.strip_suffix(was).and_then(|there| there.strip_suffix(AND)).unwrap_or(there);
+    let has_ours = theirs.split(AND).any(|part| part == ours);
+    match (theirs, ours) {
+        ("", ours) => ours.to_owned(),
+        (theirs, "") => theirs.to_owned(),
+        // Written there already, the answer lost on its way.
+        (theirs, _) if has_ours => theirs.to_owned(),
+        (theirs, ours) => format!("{theirs}{AND}{ours}"),
+    }
 }
 
 /// What the entry `action` is about is now: its song, or what it's called.
@@ -415,4 +500,26 @@ fn mark(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |mark, byte| {
         (mark ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::both_notes;
+
+    #[test]
+    fn notes_written_on_two_devices_have_both_and_each_once() {
+        for (was, there, ours, both) in [
+            ("", "Slower", "Capo", "Slower / Capo"),
+            ("Capo", "Slower / Capo", "Capo 2", "Slower / Capo 2"),
+            ("Capo", "No Capo", "Capo 2", "No Capo / Capo 2"),
+            ("", "Slower", "", "Slower"),
+            ("Capo", "Slower / Capo", "", "Slower"),
+            ("Capo", "", "Capo 2", "Capo 2"),
+            // Both landed already, and are done again.
+            ("", "Capo 2", "Capo", "Capo 2 / Capo"),
+            ("Capo", "Capo 2 / Capo", "Capo 2", "Capo 2"),
+        ] {
+            assert_eq!(both_notes(was, there, ours), both, "{was:?} {there:?} {ours:?}");
+        }
+    }
 }

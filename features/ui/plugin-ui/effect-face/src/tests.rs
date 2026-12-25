@@ -258,13 +258,13 @@ fn a_newer_format_is_refused() {
 }
 
 #[test]
-fn a_pro_must_cover_every_parameter() {
+fn a_pro_made_before_a_parameter_still_opens_and_says_what_it_lacks() {
     let text = LA2A
         .replace("kind face", "kind pro")
         .replace("algorithm la2a\n", "")
         .replace("ignores (macro1)", "");
-    let all = load(&text, &schema(), "pro").unwrap_err().to_string();
-    assert!(all.contains("have none: threshold, ratio, lookahead, macro1, profile"), "{all}");
+    let pro = load(&text, &schema(), "pro").unwrap();
+    assert_eq!(pro.uncovered(), ["threshold", "ratio", "lookahead", "macro1", "profile"]);
 }
 
 #[test]

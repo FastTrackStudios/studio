@@ -29,6 +29,8 @@ fn org() -> OrgId {
 thread_local! {
     /// The Drive the test's windows reach.
     static DRIVE: RefCell<FakeDrive> = RefCell::new(FakeDrive::new());
+    /// How the last save of a chart of the device went.
+    static SAVED: RefCell<Result<(), String>> = const { RefCell::new(Ok(())) };
 }
 
 fn drive() -> FakeDrive {
@@ -91,6 +93,8 @@ fn there() -> usize {
 struct Asked {
     device: Memory,
     grants: Rc<Cell<bool>>,
+    /// How often what Drive's client keeps was forgotten.
+    forgot: Rc<Cell<usize>>,
 }
 
 impl Signs for Asked {
@@ -107,6 +111,9 @@ impl Signs for Asked {
     fn sign_out(&self) {
         self.device.left.set(true);
     }
+    fn ran_out(&self) {
+        self.forgot.set(self.forgot.get() + 1);
+    }
 }
 
 /// One device: its folder of charts, and what it keeps of the account.
@@ -117,6 +124,7 @@ struct Device {
     unsent: Memory,
     marks: Memory,
     grants: Rc<Cell<bool>>,
+    forgot: Rc<Cell<usize>>,
 }
 
 impl Device {
@@ -138,6 +146,7 @@ impl Device {
             unsent: Memory::default(),
             marks: Memory::default(),
             grants: Rc::new(Cell::new(true)),
+            forgot: Rc::default(),
         }
     }
 
@@ -151,6 +160,7 @@ impl Device {
             signs: Rc::new(Asked {
                 device: self.kept.clone(),
                 grants: self.grants.clone(),
+                forgot: self.forgot.clone(),
             }),
             drive,
             rooms: |_, org, who, account| Some(Rooms::met(Rc::new(meets), org.clone(), who, account.clone())),
@@ -160,7 +170,10 @@ impl Device {
             marks: self.marks.clone(),
             charts: Some(self.path()),
             entry: desktop::entry,
-            settled: || Box::pin(async {}),
+            settled: |_| {
+                let went = SAVED.with(|saved| saved.borrow().clone());
+                Box::pin(async move { went })
+            },
         }
     }
 
@@ -620,9 +633,63 @@ fn a_sign_in_that_runs_out_keeps_what_waits_for_the_same_person() {
             .is_some_and(|supply| supply.banner.as_ref().is_some_and(|banner| banner.text.contains("sign-in ran out")))
     });
     assert!(window.library().iter().all(|from| !is_theirs(from)));
+    assert_eq!(device.forgot.get(), 1, "Drive's own copies are for nobody else");
     drive().network(Network::Up);
     window.signs_in();
     window.until("sent", drive_has(HARBOR, "Am"));
+}
+
+/// Marks that aren't on Drive aren't the person's own only: another's wait
+/// here too, and a newer version's can't be sent by this one.
+#[test]
+fn signing_out_leaves_marks_that_are_not_on_drive() {
+    let device = Device::new();
+    let theirs = format!("marks/another/{HARBOR}");
+    let newer = format!("marks/someone/{HARBOR}");
+    let is_there = |key: &str| device.marks.things.borrow().contains_key(key);
+    device.marks.things.borrow_mut().insert(theirs.clone(), b"{}".to_vec());
+    let mut window = device.window();
+    window.signs_in();
+    device
+        .marks
+        .things
+        .borrow_mut()
+        .insert(newer.clone(), b"a newer version's".to_vec());
+    let list = serde_json::to_vec(&[HARBOR]).expect("json");
+    device.marks.things.borrow_mut().insert("marked/someone".into(), list);
+    window.press("Sign out");
+    window.until("asked", |keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.as_ref());
+        banner.is_some_and(|banner| banner.text.contains("still signed in"))
+    });
+    window.press("Keep it on this device and sign out");
+    window.signed_out();
+    assert!(is_there(&theirs) && is_there(&newer), "{}", device.holds());
+}
+
+/// A change its file hasn't: the older one isn't what moves, and the chart
+/// stays open with the change in it.
+#[test]
+fn a_chart_whose_last_save_failed_is_not_moved() {
+    let device = Device::new();
+    let mut window = device.window();
+    window.signs_in();
+    let mine = window.entry("Paper Boats", false);
+    window.opens(&mine);
+    SAVED.with(|saved| *saved.borrow_mut() = Err("the last change to it couldn't be saved".into()));
+    window.does(|keyflow| {
+        let supply = keyflow.supply.peek().clone();
+        (supply.and_then(|supply| supply.shelf).expect("a shelf").bring)(&mine);
+    });
+    window.until("refused", |keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.as_ref());
+        banner.is_some_and(|banner| banner.text.contains("couldn't be saved"))
+    });
+    assert!(device.path().join("mine.kf").exists());
+    assert!(window.does(|keyflow| keyflow.is_open(&mine.from)));
+    assert!(on_drive("Studio/Songs/Paper Boats/Paper Boats.session").is_none());
 }
 
 /// The chart open at `from` in a window has `what` in it.
@@ -804,4 +871,114 @@ fn a_change_to_a_setlist_that_cant_be_sent_is_said_and_waits_for_the_same_person
     let mut window = device.window();
     window.signs_in();
     window.until("on Drive", |_| set_on_drive("Harbor Night"));
+}
+
+fn made_here(keyflow: Keyflow) -> Option<keyflow_pages::made_here::MadeHere> {
+    keyflow.supply.peek().as_ref()?.made_here.clone()
+}
+
+/// The charts of this computer or iPhone may be another person's: they go
+/// only when whoever signed in says so, and it's asked once.
+#[test]
+fn the_devices_charts_are_asked_for_once_and_moved_only_when_told_to() {
+    let device = Device::new();
+    let path = device.path();
+    std::fs::write(path.join("second.kf"), "Quiet Harbor\n#C 100bpm 4/4\n\nVS 2\nC\nF\n").expect("written");
+    let mut window = device.window();
+    assert!(window.does(made_here).is_none(), "nobody is signed in");
+    window.signs_in();
+    window.until("asked", |keyflow| made_here(keyflow).is_some());
+    let asked = window.does(made_here).expect("asked");
+    assert_eq!((asked.asks, asked.sets, asked.charts), (true, 0, 2));
+    assert_eq!(asked.account, "someone");
+    window.does(|_| (asked.seen)());
+    window.until("known to be asked", |_| device.holds().contains("asked/band/someone"));
+    drop(window);
+
+    // Opened again: unanswered is no, and it isn't asked again.
+    let mut window = device.window();
+    window.until("offered", |keyflow| made_here(keyflow).is_some());
+    let offered = window.does(made_here).expect("offered");
+    assert!(!offered.asks && offered.charts == 2);
+    assert!(path.join("mine.kf").exists() && path.join("second.kf").exists());
+    assert_eq!(on_drive("Studio/Songs/Paper Boats/Paper Boats.session"), None);
+
+    window.does(|_| (offered.moves)());
+    window.until("moved", |keyflow| {
+        made_here(keyflow).is_some_and(|made| !made.moving && made.said.is_some())
+    });
+    let said = window.does(made_here).expect("said");
+    assert_eq!(said.charts, 0, "{:?}", said.said);
+    assert!(said.said.expect("said").contains("Moved to someone: 2 charts."));
+    for (title, file) in [("Paper Boats", "mine.kf"), ("Quiet Harbor", "second.kf")] {
+        assert!(on_drive(&format!("Studio/Songs/{title}/{title}.session")).is_some(), "{title}");
+        assert!(path.join(ASIDE).join(file).exists(), "{file} is deleted by nobody");
+    }
+    window.press("Sign out");
+    window.signed_out();
+    assert!(window.does(made_here).is_none());
+}
+
+/// Two windows of one device, or a sign-in finished twice as two people.
+#[test]
+fn another_person_signing_in_finds_nothing_of_the_first_ones_in_the_window() {
+    let device = Device::new();
+    let mut window = device.window();
+    window.signs_in();
+    window.opens(&window.entry("Harbor Lights", true));
+    drive().network(Network::Down);
+    window.types("Em", "Am");
+    drive().sign_in_as("another");
+    *device.kept.sign_in.borrow_mut() = "another".to_owned();
+    drive().network(Network::Up);
+    window.does(|_| window.theirs.run(Theirs::open));
+    window.until("the other's", |keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.clone());
+        banner.is_some_and(|banner| banner.text.contains("Signed in as another"))
+    });
+    assert!(window.does(|keyflow| !keyflow.is_open(HARBOR)), "the first one's tab is closed");
+    let song = window.entry("Harbor Lights", true);
+    window.opens(&song);
+    assert!(window.does(|keyflow| keyflow.chart.peek().text.contains("Em")), "as Drive has it");
+    assert!(on_drive(HARBOR).is_some_and(|text| !text.contains("Am")), "not sent as another's");
+    assert!(device.holds().contains("Am"), "it waits for who changed it");
+}
+
+#[test]
+fn a_change_drive_refuses_is_kept_until_the_person_decides() {
+    let device = Device::new();
+    let mut window = device.window();
+    window.signs_in();
+    let harbor = DocPath::new(HARBOR).expect("a place");
+    drive().read_only(&harbor, true);
+    window.opens(&window.entry("Harbor Lights", true));
+    window.types("Em", "Am");
+    window.until("refused", |keyflow| {
+        keyflow.saving.peek().said().is_some_and(|said| said.contains("read-only for you"))
+    });
+    assert!(device.holds().contains("Am"));
+    drop(window);
+    device.unsent.close_pages();
+
+    // The app opened again has it, and still doesn't throw it away.
+    let mut window = device.window();
+    window.until("listed", |keyflow| lists(keyflow, HARBOR));
+    window.until("refused again", |keyflow| {
+        keyflow.saving.peek().said().is_some_and(|said| said.contains("read-only for you"))
+    });
+    window.opens(&window.entry("Harbor Lights", true));
+    assert!(window.does(|keyflow| keyflow.chart.peek().text.contains("Am")));
+    assert!(device.holds().contains("Am"));
+    window.press("Sign out");
+    window.until("asked", |keyflow| {
+        let supply = keyflow.supply.peek();
+        supply
+            .as_ref()
+            .is_some_and(|supply| supply.also.iter().any(|offer| offer.label.starts_with("Keep it on")))
+    });
+    window.press("Keep it on this device and sign out");
+    window.signed_out();
+    let kept = desktop::entry(&device.path().join("Harbor Lights/Harbor Lights.session")).expect("a chart of this device");
+    assert!(kept.text.contains("Am"));
 }

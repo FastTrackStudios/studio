@@ -254,6 +254,18 @@ fn set_mute_mono_polarity_and_tap() {
     assert!(send(SetSendMute { id: s(10), muted: true }).muted);
     assert!(send(SetSendMono { id: s(10), mono: true }).mono);
     assert!(send(SetSendPolarity { id: s(10), inverted: true }).inverted);
+    assert_eq!(send(SetSendOutput { id: s(10), output: true }).output, Some(true));
+    let said: Vec<_> = [
+        (None, None),
+        (Some(true), None),
+        (Some(false), None),
+        (None, Some(false)),
+        (Some(true), Some(true)),
+    ]
+    .into_iter()
+    .map(|(now, wanted)| said_output(now, wanted))
+    .collect();
+    assert_eq!(said, [None, Some(false), None, Some(false), None]);
     assert_eq!(
         send(SetSendTap {
             id: s(10),
@@ -270,6 +282,7 @@ fn set_mute_mono_polarity_and_tap() {
             id: s(99),
             tap: Tap::PreFader,
         },
+        SetSendOutput { id: s(99), output: true },
     ] {
         assert_eq!(apply(action.clone()), Err(RoutingError::NoSuchSend { id: s(99) }), "{action:?}");
     }

@@ -410,6 +410,9 @@ fn bars_text_in(
             .or_else(|| own_text(source, &measures, &prefixes, index))
             .unwrap_or_else(|| source[a..b].to_owned());
         if *chords != ChordBar::from_measure(was) {
+            if chords.events.iter().map(|event| event.duration.ticks()).sum::<u32>() != chords.length {
+                return Err(too_short(index));
+            }
             let beat = super::music::TICKS_PER_WHOLE / u32::from(was.time_signature.1.max(1));
             let written = slashes
                 .then(|| in_slashes(&own, chords, beat))
@@ -418,11 +421,26 @@ fn bars_text_in(
             own = with_tie(&own, with_chords(&own, &written));
         }
         let _ = bar;
+        let of_voice = |voice: u8| {
+            score
+                .voice_bars(voice)
+                .get(index)
+                .filter(|line| **line != Bar::from_voice(was, voice))
+        };
+        // Chords that share the bar between its barlines (`| D E |`) are a
+        // bar each in a block: their lengths go with them into one.
+        let is_block = |cell: &str| cell.trim_start()[lead(cell).len()..].trim_start().starts_with("<<");
+        if !is_block(&own) && (0..4).any(|voice| of_voice(voice).is_some()) && shared_by_chords(&own, chords) {
+            own = with_tie(&own, with_chords(&own, &chords.to_text()?));
+        }
         for voice in 0..4u8 {
-            let Some(line) = score.voice_bars(voice).get(index) else {
-                continue;
-            };
-            if *line != Bar::from_voice(was, voice) {
+            if let Some(line) = of_voice(voice) {
+                // (A dotted sixty-fourth leaves a rest no value is short enough for.)
+                // One written so already is edited as it is.
+                let full = |line: &Bar| line.events.iter().map(|event| event.duration.ticks()).sum::<u32>() == line.length;
+                if !full(line) && full(&Bar::from_voice(was, voice)) {
+                    return Err(too_short(index));
+                }
                 let filler = Bar::empty(was.time_signature).to_melody();
                 own = if voice > 0 && !line.written {
                     super::voices::without_lane(&own, voice)
@@ -587,10 +605,26 @@ fn with_lead(own: &str, new: &str) -> String {
     }
     let lead = lead(own);
     let new = with_marks_inside(&own[own.len() - own.trim_start().len() + lead.len()..], new);
-    if lead.is_empty() || new.trim_start().starts_with(lead) {
+    // (A bar made a block has them in it.)
+    let opens = |bar: &str| bar.trim_start().starts_with(lead);
+    if lead.is_empty() || opens(&new) || new.trim_start().strip_prefix("<<").is_some_and(opens) {
         return new;
     }
     format!("{lead} {}", new.trim_start())
+}
+
+/// Whether several chords share `cell` with no length written on one of them
+/// (`D E`).
+fn shared_by_chords(cell: &str, chords: &ChordBar) -> bool {
+    let chords = chords.folded();
+    let symbol = |word: &str| {
+        chords
+            .iter()
+            .any(|(slot, _)| matches!(slot, super::chords::Slot::Chord(chord) if chord == word))
+    };
+    let words = words(cell);
+    let slashed = |at: usize| words.get(at + 1).is_some_and(|next| next.starts_with('/'));
+    chords.len() > 1 && words.iter().enumerate().any(|(at, word)| symbol(word) && !slashed(at))
 }
 
 /// `bar`'s words, a quoted one whole (`^"All in"`).

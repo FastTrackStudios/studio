@@ -11,12 +11,14 @@
 mod adapter;
 pub mod follow;
 pub mod history;
+mod keys_back;
 pub mod library;
 mod logic;
 mod rig;
 mod tablet;
 
 pub use adapter::{EditScope, Live, NewProfile, SongOverridesNow, new_profile};
+pub use keys_back::KeysBack;
 
 /// The box the FX row draws a block's face in: what the faces' gallery
 /// (`apps/signal/tests/blocks/gallery.rs`) draws each face at, so it shows
@@ -29,6 +31,8 @@ pub use tablet::audio::{AudioDevice, AudioHere, AudioPanel, LinkState, Live as L
 pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};
 // The foot bar and its buttons: Session's window has one too.
+#[cfg(not(target_arch = "wasm32"))]
+pub use tablet::use_block_faces;
 pub use tablet::{
     Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, SignalBrowser, SignalKept, SignalLive, SignalMacros, SignalProfile,
     SignalSwitches, SongSwitch, ViewPrefs,

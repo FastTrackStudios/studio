@@ -41,6 +41,19 @@ pub struct WindowSize(pub Signal<(f64, f64)>);
 
 // ── Frame ──────────────────────────────────────────────────────────────────
 
+/// The effects' Pros and faces, for the FX row's editor: read once in a
+/// window, on a thread of its own. The app has them at its root, so going to
+/// another rig's page reads nothing again; a page in a window without them
+/// brings its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn use_block_faces() -> effect_panel::window::Faces {
+    let there = use_hook(try_consume_context::<effect_panel::window::Faces>);
+    match there {
+        Some(faces) => faces,
+        None => effect_panel::window::use_faces_loading(|| face_library::standard(effect_schemas::all())),
+    }
+}
+
 /// The whole surface: a column — top bar, the middle, foot bar — on the
 /// desk, every button answering a press.
 #[component]
@@ -51,9 +64,8 @@ pub fn Frame(
     onkeydown: Option<EventHandler<KeyboardEvent>>,
     children: Element,
 ) -> Element {
-    // The effects' Pros and faces, for the FX row's editor.
     #[cfg(not(target_arch = "wasm32"))]
-    effect_panel::window::use_faces_provider(|| face_library::standard(effect_schemas::all()));
+    use_block_faces();
     #[cfg(not(target_arch = "wasm32"))]
     use_context_provider(|| effect_panel::window::Accent(LIVE));
     let page = try_use_context::<crate::PageGround>();
@@ -475,16 +487,6 @@ fn foot_title(label: &str) -> String {
     super::with_keys(label, command)
 }
 
-/// Setup's foot button, at the right edge.
-#[component]
-pub fn SetupButton(on: bool, onclick: EventHandler<MouseEvent>) -> Element {
-    rsx! {
-        FootButton { label: "Setup", on, pin: false, onclick: move |e| onclick.call(e),
-            Gear { colour: ink(on) }
-        }
-    }
-}
-
 /// Toggles that share one place, side by side in a well: one of them on
 /// at a time.
 #[component]
@@ -494,52 +496,41 @@ pub fn Group(children: Element) -> Element {
     }
 }
 
-/// A gear: teeth around a hub.
-#[component]
-pub fn Gear(colour: &'static str) -> Element {
-    let teeth = 8;
-    let points: String = (0..teeth * 4)
-        .map(|i| {
-            let a = (f64::from(i) / f64::from(teeth * 4)) * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
-            let r = if i % 4 == 1 || i % 4 == 2 { 7.6 } else { 5.9 };
-            format!("{:.2},{:.2}", 9.0 + r * a.cos(), 9.0 + r * a.sin())
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    rsx! {
-        polygon { points: "{points}", fill: "none", stroke: colour, stroke_width: "1.4", stroke_linejoin: "round" }
-        circle { cx: "9", cy: "9", r: "2.4", fill: "none", stroke: colour, stroke_width: "1.4" }
-    }
-}
-
-// ── Setup ──────────────────────────────────────────────────────────────────
-
-/// Setup's first cell: back to the app's instruments, when the app has a
-/// menu to go back to.
-#[component]
-pub fn InstrumentsBack() -> Element {
-    let Some(host) = try_use_context::<PhoneHost>() else {
-        return rsx! {};
-    };
-    rsx! {
-        button {
-            "aria-label": "Back to the instruments",
-            style: "height: 100%; min-width: {HIT}px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border: none; border-right: 1px solid {RULE}; background: transparent; color: {INK_2}; font-size: 15px; font-weight: 650; font-family: {FONT}; cursor: pointer;",
-            onclick: move |_| host.on_home.call(()),
-            svg { width: "9", height: "15", view_box: "0 0 9 15",
-                path { d: "M7.5 1.5 1.5 7.5l6 6", fill: "none", stroke: INK_2, stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round" }
-            }
-            "Instruments"
-        }
-    }
-}
-
-/// Whether the app provides the way back (Setup's header makes room).
-#[must_use]
-pub fn has_host() -> bool {
-    try_use_context::<PhoneHost>().is_some()
-}
-
 /// A pressed button sinks a little and lightens — over its own background,
 /// which is inline, hence `!important`.
 pub const PRESSABLE: &str = "button:not(:disabled):active { transform: scale(0.985); background-image: linear-gradient(rgba(255,255,255,0.07), rgba(255,255,255,0.07)) !important; }";
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use dioxus::prelude::*;
+    use effect_panel::window::{Faces, use_faces_provider};
+
+    use super::use_block_faces;
+
+    #[component]
+    fn Page(seen: Rc<RefCell<Vec<bool>>>) -> Element {
+        let given = use_context::<Faces>();
+        let faces = use_block_faces();
+        use_hook(|| seen.borrow_mut().push(Arc::ptr_eq(&faces.library, &given.library)));
+        rsx! {}
+    }
+
+    /// Two rigs' pages in one window: neither reads the faces again.
+    #[test]
+    fn a_rigs_page_has_the_windows_faces() {
+        fn window(seen: Rc<RefCell<Vec<bool>>>) -> Element {
+            use_faces_provider(|| face_library::Library::open(Vec::new(), Vec::new()));
+            rsx! {
+                Page { seen: seen.clone() }
+                Page { seen }
+            }
+        }
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        VirtualDom::new_with_props(window, seen.clone()).rebuild_in_place();
+        assert_eq!(*seen.borrow(), [true, true]);
+    }
+}

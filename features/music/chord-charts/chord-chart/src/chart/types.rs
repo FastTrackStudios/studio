@@ -122,10 +122,10 @@ impl ChordInstance {
     /// `Display`, so quality / extensions / bass survive unchanged.
     ///
     /// Callers that span key changes should pass the key in effect at this
-    /// chord's position (see [`Chart::key_at_position`]) rather than a single
+    /// chord's position (see [`Chart::key_of`]) rather than a single
     /// chart-level key.
     ///
-    /// [`Chart::key_at_position`]: crate::chart::Chart::key_at_position
+    /// [`Chart::key_of`]: crate::chart::Chart::key_of
     #[must_use]
     pub fn resolved_symbol(&self, key: &Key) -> Option<String> {
         if !self.root.is_key_relative() {

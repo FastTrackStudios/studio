@@ -323,6 +323,104 @@ fn a_recall_can_be_narrowed_further() {
     assert!(recall.changes.is_empty());
 }
 
+/// The trim, how a strip pans and how much of an effect is heard come back
+/// with the level, the pan and the settings they're part of. An older
+/// snapshot, without them, leaves them be.
+#[test]
+fn a_trim_a_pans_way_and_an_effects_mix_come_back() {
+    let mut kept = Song::new().snapshot(None, None);
+    let changed = || {
+        let mut song = Song::new();
+        song.run(&[
+            Change::Mixer(M::SetTrim { id: t(2), db: 6.0 }),
+            Change::Mixer(M::SetPanMode {
+                id: t(3).into(),
+                mode: Some(PanMode::DualPan),
+            }),
+            Change::Mixer(M::SetDualPan {
+                id: t(3).into(),
+                left: -0.2,
+                right: 0.7,
+            }),
+            Change::Mixer(M::SetPanLaw {
+                id: StripId::MASTER,
+                law: Some(0.5),
+            }),
+            Change::Effects(EffectsAction {
+                owner: Chain::Track(t(2)),
+                action: ChainAction::SetBlockWet {
+                    layer: signal::MAIN.into(),
+                    block: "1".into(),
+                    wet: 0.4,
+                },
+            }),
+        ]);
+        song
+    };
+    let mut song = changed();
+    let differing = differences(&kept, &song.snapshot(None, None), None);
+    let of: Vec<Category> = differing.iter().map(|one| one.category).collect();
+    assert_eq!(of, [Category::Volume, Category::Pan, Category::Pan, Category::FxParams]);
+    song.recall(&kept, None);
+    assert_eq!(song.mixer, Song::new().mixer);
+    assert_eq!(song.effects, Song::new().effects);
+
+    for strip in kept.strips.values_mut().chain(kept.master.as_mut()) {
+        (strip.trim, strip.panning) = (None, None);
+    }
+    for effect in kept.fx.values_mut() {
+        (effect.processor, effect.wet) = (None, None);
+    }
+    let mut song = changed();
+    let recall = song.recall(&kept, None);
+    assert_eq!((recall.changes, song), (Vec::new(), changed()));
+}
+
+/// An effect made another keeps its number: the first's settings aren't
+/// put on it.
+#[test]
+fn another_effect_in_ones_place_is_left_as_it_is() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[Change::Effects(EffectsAction {
+        owner: Chain::Track(t(2)),
+        action: ChainAction::ReplaceBlock {
+            layer: signal::MAIN.into(),
+            block: "1".into(),
+            kind: signal::BlockKind::Signal("gate".into()),
+            name: String::new(),
+            state: None,
+        },
+    })]);
+    let replaced = song.clone();
+    let recall = song.recall(&kept, None);
+    assert_eq!(recall.missing, [Missing::Effect(BlockId(1))]);
+    assert_eq!(song, replaced);
+}
+
+/// A send that has a kept one's number now, from a track the snapshot
+/// isn't about, stays; the kept one is put back beside it.
+#[test]
+fn a_recall_of_some_tracks_takes_off_no_others_send() {
+    let kept = Song::new().snapshot(Some(&[4]), None);
+    let mut song = Song::new();
+    song.run(&[
+        Change::Routing(RoutingAction::RemoveSend { id: SendId(1) }),
+        Change::Routing(RoutingAction::AddSend {
+            send: Send::to_track(SendId(1), t(3), t(5)),
+        }),
+    ]);
+    song.recall(&kept, None);
+    let sends: BTreeSet<(TrackId, Option<TrackId>)> = song.routing.sends().iter().map(|send| (send.from, send.to_track_id())).collect();
+    assert_eq!(
+        sends,
+        [(t(2), Some(t(5))), (t(3), Some(t(5))), (t(4), Some(t(5)))].into(),
+        "the bass's back, the snare's still there"
+    );
+    let again = song.recall(&kept, None);
+    assert_eq!(again.changes, [], "and is there the next time");
+}
+
 #[test]
 fn what_is_gone_is_named_not_made_again() {
     let kept = Song::new().snapshot(None, None);
@@ -526,6 +624,45 @@ fn compare_toggles_between_a_snapshot_and_the_mix_as_it_was() {
     );
 }
 
+/// From one snapshot to another that's about other tracks: only the second
+/// is heard, over the mix as it was, and that's what comes back.
+#[test]
+fn another_snapshot_compared_is_heard_over_the_mix_as_it_was() {
+    let of = |id: u64, name: &str, track: u64| TakeSnapshot {
+        id: s(id),
+        name: name.into(),
+        scope: Some([t(track)].into()),
+        only: None,
+        parent: None,
+    };
+    let mut song = Song::new();
+    let mut snapshots = MixSnapshots::default();
+    for take in [of(1, "Kick", 2), of(2, "Bass", 4)] {
+        snapshots = snapshots.apply(&take, song.mix()).expect("allowed").0;
+    }
+    song.run(&scramble());
+    let before = song.clone();
+    let mut press = |id: u64, song: &mut Song| {
+        let (next, recall) = snapshots.apply(&CompareSnapshot { id: s(id) }, song.mix()).expect("allowed");
+        song.run(&recall.changes);
+        snapshots = next;
+    };
+    press(1, &mut song);
+    press(2, &mut song);
+    let (gains, pans) = (
+        [2, 4].map(|n| song.mixer.strip(t(n)).gain),
+        [2, 4].map(|n| song.mixer.strip(t(n)).pan),
+    );
+    assert_eq!(
+        (gains, pans),
+        ([2.0, 1.0], [0.0, 0.0]),
+        "the kick as it was, the bass as it was kept"
+    );
+    press(2, &mut song);
+    assert!(same(&song.snapshot(None, None), &before.snapshot(None, None)));
+    assert_eq!(snapshots.comparing, None);
+}
+
 #[test]
 fn keep_stores_a_snapshot_as_it_is_and_building_makes_them_again() {
     let song = Song::new();
@@ -648,10 +785,15 @@ fn a_snapshot_saved_from_slots_loads_with_its_values_by_key() {
     let old = r#"{"chain": {"track": 2}, "name": "EQ", "enabled": true, "params": [{"index": 0, "value": 0.25}, {"index": 3, "value": 0.5}], "state": "eq-state"}"#;
     let read: FxMix = serde_json::from_str(old).unwrap();
     assert_eq!(read.params, BTreeMap::from([("0".into(), 0.25), ("3".into(), 0.5)]));
+    let now = Song::new().snapshot(None, None).fx[&BlockId(1)].clone();
     assert_eq!(
-        Song::new().snapshot(None, None).fx[&BlockId(1)],
+        FxMix {
+            processor: None,
+            wet: None,
+            ..now
+        },
         read,
-        "the same as one taken from the chains now"
+        "the same as one taken from the chains now, but for what wasn't kept"
     );
     let again: FxMix = serde_json::from_value(serde_json::to_value(&read).unwrap()).unwrap();
     assert_eq!(again, read, "and saved by key");
@@ -676,4 +818,81 @@ fn an_old_snapshot_of_a_delay_puts_its_milliseconds_back() {
     song.recall(&old, None);
     let back = params(&song);
     assert_eq!((back["1"], back["3"], back["4"], back["5"]), (0.4, 0.0, 0.5, 0.5));
+}
+
+// ── what a snapshot wasn't heard with ─────────────────────────────────
+
+/// A track sent out of an output of its own since is heard through its
+/// folder again, once; a snapshot from before that was kept leaves it.
+#[test]
+fn a_recall_puts_back_whether_a_track_plays_into_its_folder() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[Change::Routing(RoutingAction::SetParentSend { track: t(2), on: false })]);
+    let apart = song.clone();
+    let differs = differences(&kept, &song.snapshot(None, None), None);
+    assert_eq!(differs.len(), 1);
+    assert_eq!(
+        (differs[0].category, differs[0].subject),
+        (Category::Sends, Subject::Strip(t(2).into()))
+    );
+    song.recall(&kept, None);
+    assert!(song.routing.parent_send(t(2)));
+    let mut old = kept;
+    old.parents_off = None;
+    let mut left = apart.clone();
+    left.recall(&old, None);
+    assert_eq!(left, apart);
+}
+
+/// Moved since into the folder it's sent from, it would feed itself: the
+/// rest of the mix is put back.
+#[test]
+fn a_recall_goes_on_where_a_folder_would_close_a_loop() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[
+        Change::Routing(RoutingAction::SetParentSend { track: t(5), on: false }),
+        Change::Mixer(M::SetVolume {
+            id: t(2).into(),
+            gain: 1.0,
+        }),
+    ]);
+    let inside = track::TrackAction::MoveTrack {
+        id: t(5),
+        to: 4,
+        parent: Some(t(4)),
+    };
+    song.tracks = song.tracks.apply(&inside).expect("into the bass");
+    song.recall(&kept, None);
+    assert!(!song.routing.parent_send(t(5)), "it can't be");
+    assert_eq!(song.mixer.strip(t(2)).gain, 0.5);
+}
+
+/// An effect put in since wasn't heard in the kept mix: it's bypassed, and
+/// a chain bypassed whole since is on again.
+#[test]
+fn a_recall_bypasses_the_effects_added_since() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    let on = |owner, action| Change::Effects(EffectsAction { owner, action });
+    song.run(&[
+        on(
+            Chain::Track(t(2)),
+            ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: Block::new("9", signal::BlockKind::Signal("gate".into())),
+                at: None,
+            },
+        ),
+        on(Chain::Track(t(4)), ChainAction::BypassChain { bypass: true }),
+    ]);
+    let with = song.snapshot(None, None);
+    assert!(!same(&kept, &with));
+    song.recall(&kept, None);
+    let now = song.snapshot(None, None);
+    assert!(!now.fx[&BlockId(9)].enabled);
+    assert!(same(&kept, &now), "it sounds as it did");
+    song.recall(&with, None);
+    assert!(same(&with, &song.snapshot(None, None)), "and the later mix has it");
 }

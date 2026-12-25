@@ -113,3 +113,23 @@ fn saturation_insert_follows_settings_bypass_replacement_and_removal() {
     assert!(engine.inserts.is_empty());
     assert!(loudest(&mut engine, 2, 40) > 0.2);
 }
+
+/// A chain wider than a pair, as an import brings one: its effects run over
+/// its first pair here, and the song is still heard.
+#[test]
+fn a_wide_chain_s_effects_run_over_its_first_pair() {
+    use effect_chains::{EffectChains, OwnedChain, Owner};
+    let mut engine = WebEngine::new(RATE).unwrap();
+    let blocks = vec![signal::Block::signal("71", "eq"), signal::Block::signal("72", "saturation")];
+    let mut chain = signal::Chain::serial("input", blocks);
+    (chain.inputs, chain.outputs) = (4, 4);
+    let owned = OwnedChain {
+        owner: Owner::Track(TrackId(1)),
+        chain,
+    };
+    let mut song = project(Monitoring::On);
+    song.effects = EffectChains::from_parts([owned], |_| true);
+    assert_eq!(project_graph::width_of(&song, Owner::Track(TrackId(1))), 4);
+    engine.load(song).unwrap();
+    assert!(loudest(&mut engine, 2, 100) > 0.2);
+}

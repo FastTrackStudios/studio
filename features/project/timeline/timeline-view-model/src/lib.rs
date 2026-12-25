@@ -697,6 +697,9 @@ pub enum Refusal {
     /// there's no engine.
     #[error("there's no engine here to do that")]
     NoEngine,
+    /// Refused by what ran it, in its words.
+    #[error("{0}")]
+    Said(String),
 }
 
 impl From<mixer_view_model::Refusal> for Refusal {
@@ -704,6 +707,7 @@ impl From<mixer_view_model::Refusal> for Refusal {
         match refusal {
             mixer_view_model::Refusal::Project(error) => Refusal::Project(error),
             mixer_view_model::Refusal::Timeline(error) => Refusal::Timeline(error),
+            mixer_view_model::Refusal::Said(why) => Refusal::Said(why),
         }
     }
 }
@@ -714,6 +718,7 @@ pub fn mixer_refusal(refusal: Refusal) -> mixer_view_model::Refusal {
     match refusal {
         Refusal::Project(error) => mixer_view_model::Refusal::Project(error),
         Refusal::Timeline(error) => mixer_view_model::Refusal::Timeline(error),
+        Refusal::Said(why) => mixer_view_model::Refusal::Said(why),
         Refusal::Transport(error) => unreachable!("a mixer edit is never the transport's, yet it was refused: {error}"),
         Refusal::NoEngine => unreachable!("a mixer edit is never asked of the engine"),
     }

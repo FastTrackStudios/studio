@@ -87,8 +87,13 @@ pub fn apply_module(chain: &mut Chain, preset: &ModulePreset) -> Vec<String> {
             .find_map(|lane| lane.blocks.iter_mut().find(|b| b.id == from.id));
         match here {
             Some(here) => {
-                let id = here.id.clone();
-                *here = Block { id, ..from.clone() };
+                // Where it was put is the patch's, not the preset's.
+                *here = Block {
+                    id: here.id.clone(),
+                    module: here.module.take(),
+                    phase: here.phase,
+                    ..from.clone()
+                };
             }
             None => match lane(chain) {
                 Some(blocks) => {
@@ -308,6 +313,19 @@ mod tests {
 
     fn ids(chain: &Chain) -> Vec<&str> {
         chain.lanes[0].blocks.iter().map(|b| b.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_module_preset_leaves_a_block_where_it_was_put() {
+        let mut moved = Block::signal("verb", "reverb");
+        moved.module = Some("Drive".into());
+        let mut chain = Chain::serial("Lead", vec![moved, Block::signal("amp", "nam")]);
+        let mut hall = Block::signal("verb", "reverb");
+        hall.params.insert("mix".into(), 0.6);
+        assert_eq!(apply_module(&mut chain, &ModulePreset { blocks: vec![hall] }), ["verb"]);
+        let verb = &chain.lanes[0].blocks[0];
+        assert_eq!((verb.id.as_str(), verb.module.as_deref()), ("verb", Some("Drive")));
+        assert_eq!(verb.params.get("mix"), Some(&0.6));
     }
 
     #[test]

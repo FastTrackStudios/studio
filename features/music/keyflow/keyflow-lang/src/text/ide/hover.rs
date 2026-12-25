@@ -2,7 +2,7 @@
 //!
 //! Chord / scale-degree hovers consult the parsed `Chart`: the chord instance
 //! under the cursor is resolved against the key **in effect at its position**
-//! (`Chart::key_at_position`), so a `5` after a mid-song `#G` key change
+//! (`Chart::key_of`), so a `5` after a mid-song `#G` key change
 //! resolves in G, not the chart's initial key. `$`/`/` tokens and unparsed
 //! tokens fall back to the rule-based slice handling.
 
@@ -71,12 +71,12 @@ pub fn hover(text: &str, byte_offset: usize, chart: &Chart) -> Option<HoverInfo>
 
     // Chord / scale-degree resolved against the key IN EFFECT at this position.
     // Key changes can happen in any measure, so look up the chord instance
-    // covering the cursor and resolve against `key_at_position` — not the
+    // covering the cursor and resolve against its own key — not the
     // chart-level key. A key-relative symbol (Nashville / Roman) shows its
     // absolute letter-name chord; a note-name chord shows its scale degree.
-    if let Some(ci) = chord_at_offset(chart, offset) {
+    if let Some((section, bar, ci)) = chord_at_offset(chart, offset) {
         let span = ci.source_span.unwrap_or(range);
-        if let Some(key) = chart.key_at_position(&ci.position).or(chart.current_key.as_ref()) {
+        if let Some(key) = chart.key_of(section, bar, ci).or(chart.current_key.as_ref()) {
             let key_str = format!("{key}");
             let degree = ci.parsed.root.resolve(Some(key)).and_then(|n| key.degree_of_note(&n));
             let deg_str = degree.map(|d| format!(" · scale degree {d}")).unwrap_or_default();
@@ -129,14 +129,15 @@ pub fn hover(text: &str, byte_offset: usize, chart: &Chart) -> Option<HoverInfo>
 ///
 /// `ChordInstance::source_span` is document-absolute (assigned in
 /// `ChartParser::assign_chord_source_spans`), so a direct containment check
-/// maps a cursor offset to its chord.
-fn chord_at_offset(chart: &Chart, offset: usize) -> Option<&ChordInstance> {
-    chart
+/// maps a cursor offset to its chord, with its section and bar.
+fn chord_at_offset(chart: &Chart, offset: usize) -> Option<(usize, usize, &ChordInstance)> {
+    let bars = chart
         .sections
         .iter()
-        .flat_map(|section| section.measures())
-        .flat_map(|measure| measure.chords.iter())
-        .find(|ci| ci.source_span.is_some_and(|span| offset >= span.start && offset < span.end()))
+        .enumerate()
+        .flat_map(|(at, section)| section.measures().iter().enumerate().map(move |(bar, measure)| (at, bar, measure)));
+    bars.flat_map(|(at, bar, measure)| measure.chords.iter().map(move |ci| (at, bar, ci)))
+        .find(|(.., ci)| ci.source_span.is_some_and(|span| offset >= span.start && offset < span.end()))
 }
 
 #[cfg(test)]
