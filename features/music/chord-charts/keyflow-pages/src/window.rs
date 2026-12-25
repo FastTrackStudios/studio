@@ -396,6 +396,12 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     if crate::menu::key_down(keyflow, &name) {
         return true;
     }
+    // The list of keys is over the page: Escape closes it, and only that.
+    let mut help = keyflow.help;
+    if name == "Escape" && *help.peek() {
+        help.set(false);
+        return true;
+    }
     if keyflow.length_key(&event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt }) {
         return true;
     }
