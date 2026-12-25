@@ -132,6 +132,7 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             engine.host_plugins(folders);
         }
         drive_devices(engine.clone());
+        let is_private = address.ip().is_loopback();
         let app = Router::new()
             .route("/action", post(action))
             .route("/batch", post(batch))
@@ -159,9 +160,36 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
                 Router::new()
                     .route("/mcp", axum::routing::any(mcp))
                     .with_state(Arc::new(mcp_server(engine))),
-            );
+            )
+            .layer(axum::middleware::from_fn(
+                async move |request: axum::extract::Request, next: axum::middleware::Next| {
+                    if is_private && !is_from_here(request.headers()) {
+                        return (StatusCode::FORBIDDEN, "this engine answers programs on this computer only").into_response();
+                    }
+                    next.run(request).await
+                },
+            ));
         axum::serve(listener, app).await.map_err(|why| why.to_string())
     })
+}
+
+/// Whether a request to an engine that listens on this computer alone was
+/// meant for it: asked for by this computer's own name, and by no page of
+/// another site (one can point its own name at 127.0.0.1 and ask as itself).
+fn is_from_here(headers: &axum::http::HeaderMap) -> bool {
+    let is_here = |authority: &str| {
+        let host = match authority.strip_prefix('[') {
+            Some(rest) => rest.split(']').next(),
+            None => authority.split(':').next(),
+        };
+        host.is_some_and(|host| host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()))
+    };
+    let host = headers.get(header::HOST).is_none_or(|host| host.to_str().is_ok_and(is_here));
+    let origin = headers.get(header::ORIGIN).is_none_or(|origin| {
+        let site = origin.to_str().ok().and_then(|origin| origin.split_once("://"));
+        site.is_some_and(|(_, authority)| is_here(authority))
+    });
+    host && origin
 }
 
 /// How often the devices are ticked, as the window does: what a followed
@@ -554,7 +582,8 @@ async fn mcp(
 
 #[cfg(test)]
 mod tests {
-    use super::Options;
+    use super::{Options, is_from_here};
+    use axum::http::{HeaderMap, HeaderName, header};
     use std::path::PathBuf;
 
     fn parsed(args: &[&str]) -> Options {
@@ -581,5 +610,26 @@ mod tests {
             studio_engine::Config::default().block_frames,
             "live: as it was"
         );
+    }
+
+    #[test]
+    fn a_page_of_another_site_is_not_from_here() {
+        let asked = |what: &[(HeaderName, &str)]| {
+            let headers = what.iter().map(|(name, value)| (name.clone(), value.parse().expect("a header")));
+            is_from_here(&headers.collect::<HeaderMap>())
+        };
+        for host in ["127.0.0.1:7410", "localhost:7410", "[::1]:7410", "LOCALHOST"] {
+            assert!(asked(&[(header::HOST, host)]), "{host}");
+        }
+        assert!(asked(&[
+            (header::HOST, "localhost:7410"),
+            (header::ORIGIN, "http://localhost:8080")
+        ]));
+        // Its own name pointed at this computer, and one asking across sites.
+        assert!(!asked(&[(header::HOST, "elsewhere.example:7410")]));
+        assert!(!asked(&[(header::HOST, "127.0.0.1.elsewhere.example")]));
+        for origin in ["https://elsewhere.example", "null"] {
+            assert!(!asked(&[(header::HOST, "localhost:7410"), (header::ORIGIN, origin)]), "{origin}");
+        }
     }
 }
