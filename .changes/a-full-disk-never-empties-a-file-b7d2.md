@@ -6,6 +6,7 @@
 "library-bundle" = "patch"
 "show-import" = "patch"
 "signal-support" = "patch"
+"stage-3d" = "patch"
 "studio-engine" = "patch"
 "engine" = "patch"
 ---
@@ -19,3 +20,5 @@ An app update never takes a bundled song that can't be read just then (a locked 
 The engine no longer sends its address and device name with its metrics.
 
 An old Studio song that can't be brought in whole is refused before its files are moved.
+
+An app update leaves your edits to a song or setlist the app came with, unless the update changed that one too. Camera views and a plug-in's keys that can't be read are kept beside the new ones instead of being written over.

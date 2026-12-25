@@ -104,8 +104,9 @@ fn bundled_record(folders: &Folders) -> PathBuf {
 /// - one the phone hasn't: copied;
 /// - one as the bundle has it: left (so only what changed is copied);
 /// - one as the factory last gave it: the bundle's;
-/// - one changed on the phone, or with no record of what was given: the
-///   phone's copy kept as `<name>.user-<stamp>`, the bundle's in its place;
+/// - one changed on the phone, the bundle's still as it was given: left;
+/// - one changed in both, or with no record of what was given: the phone's
+///   copy kept as `<name>.user-<stamp>`, the bundle's in its place;
 /// - one the record has and the bundle hasn't: removed (kept as
 ///   `.user-<stamp>` if the phone changed it), and its folder if empty.
 ///
@@ -150,6 +151,8 @@ pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result
             (Some(now), _) if now == *print => Ok(()),
             (None, _) => place(from, &to).map(|()| done.copied += 1),
             (Some(now), Some(had)) if now == had => place(from, &to).map(|()| done.updated += 1),
+            // Changed on the phone, and by no factory since: the phone's stays.
+            (Some(_), Some(had)) if had == *print => Ok(()),
             (Some(_), _) => keep_users(&to, stamp).and_then(|()| place(from, &to)).map(|()| done.kept_user += 1),
         };
         if let Err(why) = result {
@@ -635,6 +638,25 @@ mod bundled_tests {
             read(folders.songs.join(format!("Fire/Fire.session.user-{STAMP}"))),
             "an older build's"
         );
+    }
+
+    /// Another file is new in the update: an edit to this one stays, until
+    /// the factory's own changes.
+    #[test]
+    fn an_edit_stays_when_the_update_didnt_change_its_file() {
+        let (built, _root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1")], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        let fire = folders.songs.join("Fire/Fire.session");
+        std::fs::write(&fire, "my edit").expect("written");
+        bundle(built.path(), &[("Fire", "v1")], Some(b"a proxy"));
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (1, 0, 0, 0), "the proxy copied");
+        assert_eq!(read(fire.clone()), "my edit");
+        bundle(built.path(), &[("Fire", "v2")], Some(b"a proxy"));
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (0, 0, 1, 0));
+        assert_eq!(read(fire), "v2");
     }
 
     #[test]

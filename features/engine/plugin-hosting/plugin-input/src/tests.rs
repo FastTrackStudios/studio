@@ -327,6 +327,11 @@ fn the_changes_are_kept_in_a_file_and_read_back() {
     assert_eq!(&saved::read(&file).expect("still there"), input.changes());
     std::fs::write(&file, "not json").expect("written");
     assert!(matches!(saved::read(&file), Err(saved::SavedError::Format { .. })));
+    // Written over, what didn't read is kept beside.
+    std::fs::remove_dir(file.with_extension("part")).expect("out of the way");
+    saved::write(&file, input.changes()).expect("written");
+    assert_eq!(std::fs::read_to_string(file.with_extension("unread-1")).expect("kept"), "not json");
+    assert_eq!(&saved::read(&file).expect("read"), input.changes());
     std::fs::remove_dir_all(&folder).expect("cleaned up");
 }
 

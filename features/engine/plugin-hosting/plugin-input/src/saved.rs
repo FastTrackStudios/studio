@@ -62,6 +62,15 @@ pub fn write(path: &Path, changes: &KeyBindings) -> Result<(), SavedError> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(io)?;
     }
+    // Ones that don't read (a newer version's, a slip by hand) are kept beside.
+    if matches!(read(path), Err(SavedError::Format { .. })) {
+        let aside = (1..)
+            .map(|n| path.with_extension(format!("unread-{n}")))
+            .find(|aside| !aside.exists())
+            .expect("some number is free");
+        std::fs::rename(path, &aside).map_err(io)?;
+        tracing::warn!(file = %aside.display(), "key bindings that don't read: kept beside the new ones");
+    }
     let text = serde_json::to_string_pretty(changes).expect("bindings are plain data");
     // Beside it first: a full disk must not leave the bindings empty.
     let part = path.with_extension("part");
