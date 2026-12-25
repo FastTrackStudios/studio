@@ -365,6 +365,11 @@ pub fn plan_thin(envelope: &Envelope, ids: Option<&[PointId]>, span: Option<Span
 /// Two times this close are one, rounded: 0.4 less 0.3 isn't 0.1.
 const ROUNDING: f64 = 1e-9;
 
+/// `at`, moved back to `from` or after it: on it when it's that near.
+fn landed(at: f64, from: f64) -> f64 {
+    if at - from < ROUNDING { from } else { at }
+}
+
 /// What the curve does from `from` on moved `by` in time (a ripple: `by`
 /// below 0 pulls it back, and a point pulled to before `from` is dropped).
 /// A point is pinned at `from` first, so the curve up to it is unchanged;
@@ -398,7 +403,7 @@ pub fn plan_shift(envelope: &Envelope, from: f64, by: f64) -> Result<Envelope, A
                 next.remove(n);
                 continue;
             }
-            next.points[n].at = moved.max(from);
+            next.points[n].at = landed(moved, from);
         }
         n += 1;
     }
@@ -423,7 +428,7 @@ pub fn plan_cut(envelope: &Envelope, span: Span, close: bool) -> Result<Envelope
         let length = span.to - span.from;
         // The edge at `to` lands on the one at `from`, after it: the later keeps the jump.
         for point in next.points.iter_mut().filter(|point| point.at >= span.to) {
-            point.at = (point.at - length).max(span.from);
+            point.at = landed(point.at - length, span.from);
         }
     }
     Ok(seamed(next))

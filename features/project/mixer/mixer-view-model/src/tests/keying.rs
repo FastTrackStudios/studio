@@ -241,6 +241,10 @@ fn two_effects_on_a_track_are_keyed_apart() {
 fn an_effect_keyed_without_saying_so_keeps_its_key() {
     let (comp, song) = song();
     let (gate, song) = with(&done(&song, sends::add_aside(&song, KICK, BASS)), "fts:gate");
+    assert_eq!(list(&song, comp).expect("a list").0, "Key from", "it listens to itself");
+    let (owner, layer, block) = song.effects.block(comp.0).expect("the compressor");
+    let listening = told(owner, layer, block).expect("isn't yet");
+    let song = song.apply(&listening).expect("allowed");
     assert_eq!(list(&song, comp).expect("a list").0, "Key from: Kick");
     let both = picked(&song, gate, "Snare");
     assert_eq!(heard(&both, comp).1.as_deref(), Some("sidechain:3-4"));

@@ -1,4 +1,4 @@
-# Every action, version 1.12
+# Every action, version 1.13
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -216,6 +216,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_send_mono` | Sum a send to mono, or not. | changes | `id`, `mono` | 1.0 |
 | `set_send_polarity` | Invert a send's polarity, or not. | changes | `id`, `inverted` | 1.0 |
 | `set_send_tap` | Where a send takes its sound: post-fader, pre-fader (post-FX) or pre-FX. | changes | `id`, `tap` | 1.0 |
+| `set_send_output` | Whether a send is its track's way out (what its output button says), not one beside it. | changes | `id`, `output` | 1.13 |
 | `set_send_channels` | The channels a send takes (none: MIDI only), and those it lands on (left as they are when not given). | changes | `audio`?, `id`, `to`? | 1.0 |
 | `set_send_midi` | The MIDI a send carries, or none. | changes | `id`, `midi`? | 1.0 |
 | `set_parent_send` | Whether a track goes to its folder (or the master) as well as its sends. | changes | `on`, `track` | 1.0 |
