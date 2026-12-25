@@ -359,6 +359,8 @@ pub struct Reverb {
     /// The block in `f64`, left and right.
     /// The tempo the playing values are resolved at (`None` before any).
     tempo: Option<f64>,
+    /// It has played a block: something may ring in it.
+    has_played: bool,
     /// The block's runs of the timeline (room for [`RUNS`]).
     follow: Follow,
     runs: Vec<Run>,
@@ -418,6 +420,7 @@ impl Reverb {
             chain,
             values,
             None,
+            false,
             Follow::default(),
             Vec::with_capacity(RUNS),
             vec![0.0; frames],
@@ -557,10 +560,16 @@ impl Processor for ReverbProcessor {
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut arrived = false;
+        let mut leaving = None;
         while let Some((chain, values)) = self.chains.pop() {
             let mut replaced = core::mem::replace(&mut self.chain, chain);
             self.chain.set_spectra(replaced.take_spectra());
-            self.returns.give(replaced);
+            // The first is the one sounding: it's let go of below.
+            if leaving.is_none() {
+                leaving = Some(replaced);
+            } else {
+                self.returns.give(replaced);
+            }
             self.playing = values;
             arrived = true;
         }
@@ -578,9 +587,28 @@ impl Processor for ReverbProcessor {
             }
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            if let Some(leaving) = leaving {
+                self.returns.give(leaving);
+            }
             return;
         };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
+        // What rang in the chain replaced fades over this block, under the
+        // new one's: cut at once, it would click.
+        if let Some(mut leaving) = leaving {
+            let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
+            left.fill(0.0);
+            right.fill(0.0);
+            leaving.process(left, right);
+            for (channel, buffer) in [(0, left), (1, right)] {
+                if channel < out.channels() {
+                    for (n, (into, from)) in out.channel_mut(channel)[..frames].iter_mut().zip(&*buffer).enumerate() {
+                        *into = (*from * (1.0 - (n + 1) as f64 / frames as f64)) as f32;
+                    }
+                }
+            }
+            self.returns.give(leaving);
+        }
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
             for (into, from) in buffer[..frames].iter_mut().zip(input.channel(channel.min(last))) {
@@ -606,7 +634,7 @@ impl Processor for ReverbProcessor {
                 (run.offset + run.frames) as usize
             };
             if self.tempo != Some(run.bpm) {
-                let first = self.tempo.is_none();
+                let first = self.tempo.is_none() && !self.has_played;
                 self.tempo = Some(run.bpm);
                 self.playing_at.set(run.bpm);
                 if first {
@@ -628,10 +656,11 @@ impl Processor for ReverbProcessor {
         if at < frames {
             self.chain.process(&mut self.left[at..frames], &mut self.right[at..frames]);
         }
+        self.has_played = true;
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {
-                    *into = *from as f32;
+                    *into += *from as f32;
                 }
             }
         }

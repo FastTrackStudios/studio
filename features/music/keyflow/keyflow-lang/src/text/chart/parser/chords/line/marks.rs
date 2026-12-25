@@ -149,14 +149,76 @@ impl<'a> ChartParser<'a> {
         skip_tokens
     }
 
+    /// The words and dynamics of `from`, put on `to`.
+    fn move_marks(from: &mut Measure, to: &mut Measure) {
+        to.staff_text.append(&mut from.staff_text);
+        to.text_cues.append(&mut from.text_cues);
+        to.dynamics.append(&mut from.dynamics);
+        to.classical_dynamics.append(&mut from.classical_dynamics);
+        to.hairpins.append(&mut from.hairpins);
+        to.pace.append(&mut from.pace);
+    }
+
+    /// Dynamics and tempo words with no music after them before the barline
+    /// or the line's end: on the bar before them.
+    pub(super) fn marks_to_last_bar(st: &mut LineState) {
+        let here = &mut st.current_measure;
+        let written = Self::has_music(here) || !here.staff_text.is_empty() || !here.text_cues.is_empty();
+        if !written
+            && !st.measure_was_created_by_separator
+            && let Some(last) = st.measures.last_mut()
+        {
+            Self::move_marks(here, last);
+        }
+    }
+
+    /// The bars read from one cell of a line, after those before it. Marks
+    /// alone in a cell are the bar before's, or (`opening`) the line's first.
+    pub(in crate::text::chart::parser::chords) fn add_cell(
+        &mut self,
+        measures: &mut Vec<Measure>,
+        mut read: Vec<Measure>,
+        opening: &mut Option<Measure>,
+    ) {
+        self.uneven_cells |= read.len() != 1 && !read.iter().all(|bar| bar.simile_run.is_some() || bar.rest_run.is_some());
+        self.uneven_cells |= read.is_empty();
+        measures.append(&mut read);
+        if let Some(mut marks) = self.loose_marks.take() {
+            match (measures.last_mut(), opening.as_mut()) {
+                (Some(last), _) => Self::move_marks(&mut marks, last),
+                (None, Some(before)) => Self::move_marks(&mut marks, before),
+                (None, None) => *opening = Some(marks),
+            }
+        }
+    }
+
+    /// Marks before the first bar of a line read by its cells: that bar's,
+    /// or the next line's when it has none.
+    pub(in crate::text::chart::parser::chords) fn open_line(&mut self, measures: &mut [Measure], opening: Option<Measure>) {
+        let Some(mut marks) = opening else { return };
+        match measures.first_mut() {
+            Some(first) => Self::move_marks(&mut marks, first),
+            None => self.loose_marks = Some(marks),
+        }
+    }
+
+    /// Whether anything is played in `bar`.
+    pub(super) fn has_music(bar: &Measure) -> bool {
+        !bar.chords.is_empty() || !bar.rhythm_elements.is_empty() || !bar.figured_bass.is_empty() || !bar.melodies.is_empty()
+    }
+
+    /// A fresh bar after a barline. Marks written before the line's first
+    /// barline (`dyn mf | C | F`) closed no bar: they open this one.
+    pub(super) fn open_bar(st: &mut LineState) {
+        let mut before = std::mem::replace(&mut st.current_measure, Self::fresh_measure(st.time_sig));
+        if st.measures.is_empty() {
+            Self::move_marks(&mut before, &mut st.current_measure);
+        }
+    }
+
     /// The bar being written closed, before a sign that opens the next.
     fn close_bar(st: &mut LineState) {
-        if !st.current_measure.chords.is_empty()
-            || !st.current_measure.rhythm_elements.is_empty()
-            || !st.current_measure.figured_bass.is_empty()
-            || !st.current_measure.staff_text.is_empty()
-            || !st.current_measure.text_cues.is_empty()
-        {
+        if Self::has_music(&st.current_measure) {
             st.measures.push(st.current_measure.clone());
             st.current_measure = Self::fresh_measure(st.time_sig);
             st.current_measure_beats = 0.0;
@@ -177,6 +239,7 @@ impl<'a> ChartParser<'a> {
             let mut played: Vec<Measure> = copies.cycle().take(bars * times).collect();
             // What is written before the sign is its first bar's.
             let first = &mut played[0];
+            Self::move_marks(&mut st.current_measure, first);
             first.starts = st.current_measure.starts.take();
             first.volta_start = st.current_measure.volta_start.take();
             first.start_repeat = std::mem::take(&mut st.current_measure.start_repeat);
@@ -200,13 +263,14 @@ impl<'a> ChartParser<'a> {
         if let Some(previous_measure) = previous_measure {
             let repeated = Self::simile_copy(&previous_measure);
             // What is written before the `%` is the first repeated bar's.
-            let opening = Measure {
+            let mut opening = Measure {
                 starts: st.current_measure.starts.take(),
                 volta_start: st.current_measure.volta_start.take(),
                 start_repeat: std::mem::take(&mut st.current_measure.start_repeat),
                 end_barline: std::mem::take(&mut st.current_measure.end_barline),
                 ..repeated.clone()
             };
+            Self::move_marks(&mut st.current_measure, &mut opening);
             st.measures
                 .extend(std::iter::once(opening).chain(std::iter::repeat(repeated)).take(repeats));
         }
@@ -237,8 +301,11 @@ impl<'a> ChartParser<'a> {
         };
         // Text written before more music on the line is a cue for
         // what follows it; text at the end of the line trails the
-        // bar before it.
-        let next_music = tokens_str[token_idx + 1..].iter().find(|t| Self::is_music_token(t));
+        // bar before it, as text at the end of a bar does.
+        let next_music = tokens_str[token_idx + 1..]
+            .iter()
+            .take_while(|t| !t.starts_with(['|', ':']) && !t.starts_with("@repeat"))
+            .find(|t| Self::is_music_token(t));
         // Slashes after a bare chord still belong to its bar
         // (`C#m "…" /.`): only a new chord opens the next one.
         let next_opens_a_bar = next_music.is_some_and(|t| !t.chars().all(|c| matches!(c, '/' | '.')));
@@ -354,10 +421,13 @@ impl<'a> ChartParser<'a> {
             .strip_prefix(':')
             .and_then(|n| n.parse().ok())
             .filter(|n| *n > 1)
-            .unwrap_or(2);
+            .unwrap_or(2)
+            // Every pass is written out to play it, as a line's `x256` is.
+            .min(crate::text::rests::MOST_BARS);
         if st.current_measure.chords.is_empty()
             && st.current_measure.rhythm_elements.is_empty()
             && st.current_measure.figured_bass.is_empty()
+            && st.current_measure.melodies.is_empty()
             && st.current_measure.volta_start.is_none()
         {
             if let Some(measure) = st.measures.last_mut() {

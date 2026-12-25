@@ -1,12 +1,14 @@
 //! Parallel containers (`<< ... >>`): joining multi-line containers,
 //! splitting branches and merging their measures.
 
+use super::line::is_chord;
 use crate::text::chart::melody::Melody;
 use crate::text::chart::notations::{BarlineStyle, RepeatMark};
 use crate::text::chart::parser::ChartParser;
 use crate::text::chart::parser::helpers::RepeatCount;
-use crate::text::chart::types::Measure;
+use crate::text::chart::types::{Measure, RhythmElement};
 use crate::text::chord::ChordRhythm;
+use crate::text::parsing::TextSpan;
 use crate::text::sections::SectionType;
 use crate::text::time::{MusicalDuration, TimeSignature, TimeSignatureExt};
 
@@ -79,18 +81,19 @@ impl<'a> ChartParser<'a> {
         line: &str,
         repeat_count: RepeatCount,
         section_type: &SectionType,
-        _section_measure_count: Option<usize>,
+        section_measure_count: Option<usize>,
         line_byte_offset: usize,
         default_chord_length: Option<(ChordRhythm, MusicalDuration)>,
         default_melody_duration: Option<String>,
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
         let separated = Self::separate_parallel_blocks(line);
+        let rewritten = separated != line;
         let line = separated.as_str();
         let trimmed_line = line.trim();
         if trimmed_line.starts_with("<<") && trimmed_line.ends_with(">>") && Self::top_level_blocks(trimmed_line) == 1 {
             let trim_left = line.len() - line.trim_start().len();
-            let mut measures = self.parse_parallel_sequence(
+            let measures = self.parse_parallel_sequence(
                 trimmed_line,
                 section_type,
                 line_byte_offset + trim_left,
@@ -98,17 +101,13 @@ impl<'a> ChartParser<'a> {
                 default_melody_duration.clone(),
                 default_melody_octave,
             )?;
-            if let RepeatCount::Fixed(count) = repeat_count
-                && count > 1
-                && let Some(last) = measures.last_mut()
-            {
-                last.repeat_count = count;
-            }
-            return Ok(measures);
+            let meter = self.last_meter(&measures);
+            return self.played_again(measures, repeat_count, meter, section_type, section_measure_count);
         }
 
         let measure_parts = Self::split_top_level_measures_spanned(line);
         let mut measures = Vec::new();
+        let mut opening = None;
 
         for (part_offset, part) in measure_parts {
             let trimmed_full = part.as_str();
@@ -122,14 +121,18 @@ impl<'a> ChartParser<'a> {
             let keys_before = self.key_changes.len();
 
             if trimmed.starts_with("<<") && trimmed.ends_with(">>") {
-                measures.push(self.parse_parallel_measure(
+                let mut read = self.parse_parallel_sequence(
                     trimmed,
                     section_type,
                     measure_offset,
                     default_chord_length.clone(),
                     default_melody_duration.clone(),
                     default_melody_octave,
-                )?);
+                )?;
+                if let [block] = read.as_mut_slice() {
+                    block.source_span = Some(TextSpan::with_location(measure_offset, trimmed.len(), 0, 0));
+                }
+                self.add_cell(&mut measures, read, &mut opening);
             } else {
                 // Handing a bar that still holds a block back to the line
                 // parser would land here again, forever.
@@ -150,8 +153,19 @@ impl<'a> ChartParser<'a> {
                     self.carried_measure = Some(previous.clone());
                 }
                 self.in_parallel_part = true;
+                let in_cell = std::mem::replace(&mut self.in_cell, true);
+                // Its chords share the bar, as between any two barlines (`| F G |`).
+                let said = trimmed.split('"').step_by(2).flat_map(str::split_whitespace);
+                let rest = |word: &str| {
+                    word.strip_prefix('r')
+                        .is_some_and(|by| by.starts_with(|c: char| c.is_ascii_digit()))
+                };
+                let chords = said
+                    .filter(|word| rest(word) || (is_chord(word) && !word.starts_with('%') && !word.contains("..")))
+                    .count();
+                let shared = (chords > 1).then(|| format!("{trimmed} |"));
                 let parsed = self.parse_chord_line_inner(
-                    trimmed,
+                    shared.as_deref().unwrap_or(trimmed),
                     section_type,
                     Some(1),
                     measure_offset,
@@ -162,11 +176,23 @@ impl<'a> ChartParser<'a> {
                 self.carried_measure = carried;
                 self.carried_bars = carried_bars;
                 self.in_parallel_part = false;
-                // One bar, or the bars of a sign that repeats several.
+                self.in_cell = in_cell;
+                // Every bar the cell holds (`F % | << … >>`), without the
+                // empty ones a line is filled up with.
                 let mut read = parsed?;
-                let bars = read.iter().take_while(|bar| bar.simile_run.is_some()).count().max(1);
-                read.truncate(bars);
-                measures.append(&mut read);
+                let holds = |bar: &Measure| {
+                    let sounds = |element: &RhythmElement| match element {
+                        RhythmElement::Chord(chord) => chord.full_symbol != "s",
+                        RhythmElement::Rest(_) => true,
+                        RhythmElement::Space(_) => false,
+                    };
+                    bar.simile_run.is_some()
+                        || !bar.melodies.is_empty()
+                        || !bar.staff_text.is_empty()
+                        || bar.rhythm_elements.iter().any(sounds)
+                };
+                read.truncate(read.iter().rposition(holds).map_or(1, |last| last + 1));
+                self.add_cell(&mut measures, read, &mut opening);
             }
             // A tempo or a key written in this bar was placed as if the line began here.
             let into = i32::try_from(bars_before).unwrap_or(i32::MAX);
@@ -178,14 +204,16 @@ impl<'a> ChartParser<'a> {
             }
         }
 
-        if let RepeatCount::Fixed(count) = repeat_count
-            && count > 1
-            && let Some(last) = measures.last_mut()
-        {
-            last.repeat_count = count;
+        self.open_line(&mut measures, opening);
+        // Places in a line rewritten above are not places in the one written.
+        if rewritten {
+            for bar in &mut measures {
+                bar.source_span = None;
+            }
         }
 
-        Ok(measures)
+        let meter = self.last_meter(&measures);
+        self.played_again(measures, repeat_count, meter, section_type, section_measure_count)
     }
 
     /// Top-level `<< … >>` blocks in `line` (quotes skipped).
@@ -354,6 +382,11 @@ impl<'a> ChartParser<'a> {
                 default_melody_duration.clone(),
                 default_melody_octave,
             )?;
+            // A lane of marks alone (`; dyn f`) is the block's first bar's.
+            let parsed = match self.loose_marks.take() {
+                Some(marks) if parsed.is_empty() => vec![marks],
+                _ => parsed,
+            };
             let parsed = self.split_long_melody_branch_measures(parsed);
 
             if merged.len() < parsed.len() {
@@ -372,65 +405,6 @@ impl<'a> ChartParser<'a> {
             for measure in merged.iter_mut().filter(|measure| measure.pickup.is_some()) {
                 measure.pickup = Some(after);
             }
-        }
-        Ok(merged)
-    }
-
-    fn parse_parallel_measure(
-        &mut self,
-        measure_text: &str,
-        section_type: &SectionType,
-        measure_byte_offset: usize,
-        default_chord_length: Option<(ChordRhythm, MusicalDuration)>,
-        default_melody_duration: Option<String>,
-        default_melody_octave: Option<u8>,
-    ) -> Result<Measure, String> {
-        let trimmed_outer = measure_text.trim();
-        // Offset of `trimmed_outer` within `measure_text`.
-        let outer_lead = measure_text.len() - measure_text.trim_start().len();
-
-        let inner_with_caps = trimmed_outer
-            .strip_prefix("<<")
-            .and_then(|s| s.strip_suffix(">>"))
-            .ok_or_else(|| format!("Invalid parallel container: {}", measure_text))?;
-        let inner = inner_with_caps.trim();
-        // Offset of `inner` within `measure_text`: outer trim + "<<" + inner trim.
-        let inner_lead = inner_with_caps.len() - inner_with_caps.trim_start().len();
-        let inner_offset = measure_byte_offset + outer_lead + 2 /* "<<" */ + inner_lead;
-
-        let branches = Self::split_top_level_parallel_branches_spanned(inner);
-        let meter_after = self.one_bar_meter_over_block(inner);
-        let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
-        let mut merged = Self::fresh_measure(time_sig);
-
-        for (branch_offset, branch) in branches {
-            let trim_left = branch.len() - branch.trim_start().len();
-            let trimmed = branch.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-
-            let parsed = self.parse_chord_line_inner(
-                trimmed,
-                section_type,
-                Some(1),
-                inner_offset + branch_offset + trim_left,
-                default_chord_length.clone(),
-                default_melody_duration.clone(),
-                default_melody_octave,
-            )?;
-            let Some(branch_measure) = parsed.into_iter().next() else {
-                continue;
-            };
-
-            Self::merge_parallel_branch_measure(&mut merged, branch_measure);
-        }
-
-        if let Some(after) = meter_after {
-            self.time_signature = after;
-            // The lanes were read in the block's own meter: a pickup is drawn in the one after it.
-            let after = after.map_or((4, 4), |meter| (meter.numerator as u8, meter.denominator as u8));
-            merged.pickup = merged.pickup.map(|_| after);
         }
         Ok(merged)
     }

@@ -29,6 +29,7 @@
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
+use dsp_core::Glide;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::modulation::tempo::TransportInfo;
 use dsp_core::playable;
@@ -265,6 +266,8 @@ pub struct Modulation {
     /// Where the transport is: in quarter notes, and the playhead that
     /// count was at.
     beats: Beats,
+    /// The output trim on its way to where it's set, on each side.
+    trims: [Glide; 2],
 }
 
 /// How many runs of a block are played apart; any after play at the last one's.
@@ -342,6 +345,7 @@ impl Modulation {
             Follow::default(),
             Vec::with_capacity(RUNS),
             Beats::default(),
+            [Glide::new(f64::from(rate.hz())); 2],
         )
     }
 }
@@ -506,11 +510,11 @@ impl Processor for ModulationProcessor {
         if at < frames {
             self.chains.play(&mut self.left[at..frames], &mut self.right[at..frames]);
         }
-        let gain = self.pointed.output_gain();
-        for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
+        let gain = f64::from(self.pointed.output_gain());
+        for ((channel, buffer), trim) in [(0, &self.left), (1, &self.right)].into_iter().zip(&mut self.trims) {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {
-                    *into = *from as f32 * gain;
+                    *into = *from as f32 * trim.next(gain) as f32;
                 }
             }
         }

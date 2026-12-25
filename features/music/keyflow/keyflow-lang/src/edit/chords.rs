@@ -225,13 +225,19 @@ impl ChordBar {
         let mut slots: Vec<(Slot, u32)> = Vec::new();
         // Its rhythm, when written, if it fills the bar (`C / / /` keeps its
         // chord at three beats there): else its chords by where they start.
+        // A rest at its end gives its time to a chord pushed from the next
+        // bar (`C // r2 | 'G`): it is written as long as it was.
+        let meter = TimeSignature::new(u32::from(time.0), u32::from(time.1));
+        let last = measure.rhythm_elements.len().saturating_sub(1);
+        let filled = measure.rhythm_elements.iter().map(|r| ticks_of(r.duration(), time)).sum::<u32>() == length;
+        let lasts = |i: usize, element: &RhythmElement| match element {
+            RhythmElement::Rest(rest) if i == last && !filled => ticks_of(&rest.rhythm.to_duration(meter), time),
+            RhythmElement::Space(space) if i == last && !filled => ticks_of(&space.rhythm.to_duration(meter), time),
+            element => ticks_of(element.duration(), time),
+        };
+        let elements = || measure.rhythm_elements.iter().enumerate();
         let rhythm_fills = !measure.rhythm_elements.is_empty()
-            && measure
-                .rhythm_elements
-                .iter()
-                .map(|r| ticks_of(r.duration(), time))
-                .sum::<u32>()
-                == length
+            && elements().map(|(i, element)| lasts(i, element)).sum::<u32>() == length
             // A pushed chord's rhythm reads its length from where it is
             // written; where it sounds is its place.
             && !chords.iter().any(|c| c.push_pull.is_some());
@@ -291,20 +297,20 @@ impl ChordBar {
                 how.push((Spelling::Value, String::new(), String::new(), false));
             }
         } else {
-            for r in &measure.rhythm_elements {
-                match r {
+            for (i, element) in elements() {
+                match element {
                     RhythmElement::Chord(c) => {
                         slots.push((Slot::Chord(token(&c.original_token)), ticks_of(&c.duration, time)));
                         let (before, after) = commands(c);
                         how.push((spelling(&c.rhythm), before, after, tied(&c.rhythm)));
                     }
                     RhythmElement::Rest(r) => {
-                        slots.push((Slot::Rest, ticks_of(&r.duration, time)));
+                        slots.push((Slot::Rest, lasts(i, element)));
                         let held = if r.fermata { "\\fermata" } else { "" };
                         how.push((Spelling::Value, String::new(), held.to_owned(), false));
                     }
-                    RhythmElement::Space(s) => {
-                        slots.push((Slot::Space, ticks_of(&s.duration, time)));
+                    RhythmElement::Space(_) => {
+                        slots.push((Slot::Space, lasts(i, element)));
                         how.push((Spelling::Value, String::new(), String::new(), false));
                     }
                 }

@@ -140,6 +140,7 @@ fn env_label(env: Environment) -> &'static str {
         Environment::Tab => "Tab",
         Environment::Grid => "Grid",
         Environment::Section => "Section",
+        Environment::Delegated => "Block",
     }
 }
 

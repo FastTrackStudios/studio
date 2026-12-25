@@ -69,7 +69,7 @@ pub(crate) fn LoupeOver(loupe: Signal<Option<Loupe>>, shown: Same<Option<Shown>>
         let top = (finger.y - 92.0).max(8.0);
         return rsx! {
             div { "data-touch": "carried", style: "{placed} top:{top:.0}px; width:{WIDE}px; display:flex; justify-content:center;",
-                div { style: "padding:8px 16px; border-radius:12px; background:{colour}; color:#fff; font:700 20px system-ui, sans-serif; box-shadow:0 6px 24px rgba(0,0,0,0.45);", "{word}" }
+                div { style: "padding:8px 16px; border-radius:12px; background:{colour}; color:#fff; font:700 20px system-ui, sans-serif; font-variant-numeric:tabular-nums; box-shadow:0 6px 24px rgba(0,0,0,0.45);", "{word}" }
             }
         };
     };
@@ -94,7 +94,7 @@ pub(crate) fn LoupeOver(loupe: Signal<Option<Loupe>>, shown: Same<Option<Shown>>
                 }
                 {note_ink(&shadow, &colour)}
             }
-            div { style: "position:absolute; left:0; right:0; bottom:0; height:26px; display:flex; align-items:center; justify-content:center; background:{colour}; color:#fff; font:700 14px system-ui, sans-serif;", "{word}" }
+            div { style: "position:absolute; left:0; right:0; bottom:0; height:26px; display:flex; align-items:center; justify-content:center; background:{colour}; color:#fff; font:700 14px system-ui, sans-serif; font-variant-numeric:tabular-nums;", "{word}" }
         }
     }
 }

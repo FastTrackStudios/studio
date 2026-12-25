@@ -35,15 +35,20 @@ pub(super) fn key_signature_fifths(chart: &Chart) -> i8 {
 /// system's prefix show the key actually sounding there rather than always the
 /// chart's opening key.
 pub(super) fn prevailing_fifths_at(chart: &Chart, section_idx: usize, local_measure: usize) -> i8 {
-    let mut fifths = chart.initial_key.as_ref().map(prefix_renderer::key_to_fifths).unwrap_or(0);
+    prevailing_key_at(chart, section_idx, local_measure).map_or(0, prefix_renderer::key_to_fifths)
+}
+
+/// The key a section's bar is in.
+pub(super) fn prevailing_key_at(chart: &Chart, section_idx: usize, local_measure: usize) -> Option<&crate::key::Key> {
+    let mut key = chart.initial_key.as_ref();
     for kc in &chart.key_changes {
         let kc_measure = kc.position.total_duration.measure as usize;
         let applies = kc.section_index < section_idx || (kc.section_index == section_idx && kc_measure <= local_measure);
         if applies {
-            fifths = prefix_renderer::key_to_fifths(&kc.to_key);
+            key = Some(&kc.to_key);
         }
     }
-    fifths
+    key
 }
 
 /// The clef, key signature and time signature that open a system, and the
@@ -89,6 +94,19 @@ pub(super) fn system_prefix(
 
     let (clef_width, key_sig_width, time_sig_width, prefix_width) =
         prefix_renderer::calculate_prefix_width(spatium, include_clef, include_key_sig, key_signature, include_time_sig);
+    let (time_sig_width, prefix_width) = if include_time_sig {
+        let meter = chart
+            .sections
+            .get(section_idx)
+            .and_then(|section| section.measures().get(system_first_measure));
+        let wider = meter.map_or(0.0, |bar| {
+            let (numerator, denominator) = bar.drawn_meter();
+            crate::engraver::layout::tlayout::timesig::wider_than_one_digit(numerator, denominator) * spatium
+        });
+        (time_sig_width + wider, prefix_width + wider)
+    } else {
+        (time_sig_width, prefix_width)
+    };
     // A key change on the line's first bar is printed in the
     // prefix, naturals first: B to C cancels five sharps rather
     // than silently dropping them.
@@ -151,9 +169,54 @@ pub(super) struct SectionPlan<'c> {
     pub(super) push_spillback_map: HashMap<usize, Vec<PushSpillback>>,
     /// Mid-chart key changes, keyed by section-local measure index.
     pub(super) key_changes_in_section: HashMap<usize, &'c KeyChange>,
+    pub(super) signs: Signs,
     pub(super) section_folded: bool,
     pub(super) systems: Vec<Vec<usize>>,
     pub(super) words: lyric_lane::WordWidths,
+}
+
+/// The room the signs printed in a section's bars take, by bar.
+pub(super) struct Signs {
+    pub(super) meters: Vec<f64>,
+    /// A line's first bar has its key in the line's prefix instead.
+    pub(super) keys: Vec<f64>,
+}
+
+impl Signs {
+    fn of(chart: &Chart, section_idx: usize, key_changes: &HashMap<usize, &KeyChange>, initial: (u8, u8), spatium: f64) -> Self {
+        let measures = chart.sections[section_idx].measures();
+        let drawn = |s: &&chord_chart::chart::ChartSection| {
+            !s.section.section_type.is_compact() && !matches!(s.section.section_type, SectionType::End)
+        };
+        let before = chart.sections[..section_idx]
+            .iter()
+            .rev()
+            .filter(drawn)
+            .find_map(|s| s.measures().last());
+        let mut meter = before.map_or(initial, Measure::drawn_meter);
+        let meters = measures
+            .iter()
+            .map(|bar| {
+                let before = std::mem::replace(&mut meter, bar.drawn_meter());
+                if before == meter {
+                    0.0
+                } else {
+                    super::system_widths::meter_sign_width(meter, spatium)
+                }
+            })
+            .collect();
+        let keys = (0..measures.len())
+            .map(|bar| {
+                let Some(change) = key_changes.get(&bar) else { return 0.0 };
+                let new = prefix_renderer::key_to_fifths(&change.to_key);
+                let naturals = change.from_key.as_ref().map_or(0.0, |from| {
+                    prefix_renderer::naturals_width(prefix_renderer::key_to_fifths(from), new, spatium)
+                });
+                naturals + (f64::from(new.unsigned_abs()) * 0.9 + 0.8) * spatium
+            })
+            .collect();
+        Self { meters, keys }
+    }
 }
 
 impl SectionPlan<'_> {
@@ -231,16 +294,18 @@ impl ChartLayoutEngine {
         // separate path around the loop.
         let section_folded = chart_section.folded && self.config.fold_sections;
         let words = lyric_lane::WordWidths::of(chart_section, &self.style, self.config.spatium, || self.measured_fonts().0);
+        let signs = Signs::of(chart, section_idx, &key_changes_in_section, time_signature, self.config.spatium);
         let systems = if section_folded {
             vec![Vec::new()]
         } else {
-            self.break_section_into_systems(chart, section_idx, breaking, &words)
+            self.break_section_into_systems(chart, section_idx, breaking, &words, &signs)
         };
 
         SectionPlan {
             melody_data_map,
             push_spillback_map,
             key_changes_in_section,
+            signs,
             section_folded,
             systems,
             words,
@@ -253,6 +318,7 @@ impl ChartLayoutEngine {
         section_idx: usize,
         breaking: &SectionBreaking<'_>,
         words: &lyric_lane::WordWidths,
+        signs: &Signs,
     ) -> Vec<Vec<usize>> {
         let chart_section = &chart.sections[section_idx];
         // The measuring pass's minimums: what each bar's printed
@@ -271,7 +337,10 @@ impl ChartLayoutEngine {
         let (_, _, _, prefix_width) =
             prefix_renderer::calculate_prefix_width(self.config.spatium, true, true, prevailing_fifths_at(chart, section_idx, 0), true);
         let room = breaking.content_width - prefix_width;
-        let systems = self.group_measures_into_systems(chart_section.measures(), room, &measured);
+        // The first bar's key is in the prefix.
+        let keys = signs.keys.iter().enumerate().map(|(bar, key)| if bar == 0 { 0.0 } else { *key });
+        let signs: Vec<f64> = signs.meters.iter().zip(keys).map(|(meter, key)| meter + key).collect();
+        let systems = self.group_measures_into_systems(chart_section.measures(), room, &measured, &signs);
         halve_for_words(systems, chart_section.measures(), |bars| words.fit(bars, room))
     }
 }
@@ -337,9 +406,9 @@ pub(super) fn change_highlight_color() -> peniko::Color {
     peniko::Color::from_rgba8(0xCC, 0x00, 0x00, 0xFF)
 }
 
-/// Build a red, in-place key-change indicator (cancelling naturals + the new
-/// key's accidentals, MuseScore-style) sitting in the barline gap just before
-/// `measure_x`, on the staff. Returns the positioned scene node.
+/// A red, in-place key-change indicator (cancelling naturals + the new key's
+/// accidentals, MuseScore-style) after the barline at `measure_x`, on the
+/// staff, and the room it takes there.
 pub(super) fn key_change_indicator_node(
     kc: &chord_chart::chart::types::KeyChange,
     measure_x: f64,
@@ -348,7 +417,7 @@ pub(super) fn key_change_indicator_node(
     clef: crate::engraver::layout::tlayout::clef::ClefType,
     ctx: &LayoutContext,
     id: u64,
-) -> SceneNode {
+) -> (SceneNode, f64) {
     use crate::engraver::layout::tlayout::keysig::{ClefContext, KeySigParams, KeySigType, layout_keysig};
     use prefix_renderer::key_to_fifths;
 
@@ -364,7 +433,6 @@ pub(super) fn key_change_indicator_node(
     };
     let (layout, mut node) = layout_keysig(&params, ctx);
     let width = layout.bbox.width();
-    let x = (measure_x - width - spatium * 0.5).max(0.0);
-    node.transform = Affine::translate((x, staff_y + 2.0 * spatium));
-    node
+    node.transform = Affine::translate((measure_x + spatium * 0.6, staff_y + 2.0 * spatium));
+    (node, width + spatium * 0.8)
 }

@@ -116,9 +116,9 @@ fn fixed_render() -> (u64, f32) {
     (hash, peak)
 }
 
-/// What the fixed render was, before the voice engine stopped allocating
-/// on the audio thread (commit d5479c0e5).
-const RECORDED: u64 = 0x3c98_7de2_b02b_3cba;
+/// What the fixed render is, since a voice that makes room for another fades
+/// out from where it is and the volume controller glides.
+const RECORDED: u64 = 0x8dc7_364c_fefd_3e8c;
 
 #[test]
 fn the_fixed_render_is_what_it_was_to_the_bit() {

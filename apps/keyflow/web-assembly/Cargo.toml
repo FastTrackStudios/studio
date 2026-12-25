@@ -54,6 +54,8 @@ futures-util.workspace = true
 # What it plays: the song with its chart's piano, told to the worklet as JSON.
 chart-playback.workspace = true
 audio-item.workspace = true
+# A person's work in this browser, all of it in one file.
+zip = { version = "2", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 

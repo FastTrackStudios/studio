@@ -29,7 +29,7 @@ signal-pages = ["dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
 lights-pages = ["dep:ignition-pages"]
 # FastTrackStudio's own pages (apps/fasttrackstudio): Home, a set's songs, lineup and Send, People.
-hub-pages = ["chart-pages", "dep:setlist-planner", "dep:setlist-send", "dep:song", "dep:song-key", "dep:chord-chart", "dep:tempo-map"]
+hub-pages = ["chart-pages", "dep:setlist-planner", "dep:setlist-send", "dep:song", "dep:song-key", "dep:tempo-map"]
 # The page in chunks (`just bundle-web`: `dx bundle --wasm-split`): the
 # Session views, Signal and Ignition each fetched when first opened (src/split.rs).
 split = ["dioxus/wasm-split", "chart-pages", "session-pages", "signal-pages", "lights-pages"]
@@ -51,7 +51,6 @@ setlist-send = { workspace = true, optional = true }
 song = { workspace = true, optional = true }
 # A musician's chart moved to the key they read it in, and laid out.
 song-key = { workspace = true, optional = true }
-chord-chart = { workspace = true, optional = true }
 tempo-map = { workspace = true, optional = true }
 # Drive, and where the set is playing.
 drive-access.workspace = true

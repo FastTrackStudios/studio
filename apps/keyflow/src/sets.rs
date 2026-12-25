@@ -231,6 +231,7 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
     });
     let found = sets.as_ref().map(|desk| Setlists {
         sign_in: None,
+        only_here: None,
         home,
         shelf,
         at,

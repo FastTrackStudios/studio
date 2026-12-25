@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use midi_item::{Body, MidiItem, Notation, NotationKind, Note, NoteId, TICKS_PER_QUARTER, TextKind};
 
-use crate::{MELODY_CHANNEL, names};
+use crate::{MELODY_CHANNEL, convention, names};
 
 /// Where a chord's bass note goes: D2 to C#3.
 const BASS: std::ops::RangeInclusive<u8> = 38..=49;
@@ -33,11 +33,15 @@ pub fn piano(item: &MidiItem) -> MidiItem {
     let mut chords: BTreeMap<i64, Vec<(&NoteId, &Note)>> = BTreeMap::new();
     let mut played: Vec<Note> = Vec::new();
     // Where each melody's last note on a pitch is among `played`.
-    let mut held: BTreeMap<(u8, u8), usize> = BTreeMap::new();
+    // With whether its token ties it on (`C:42~`).
+    let mut held: BTreeMap<(u8, u8), (usize, bool)> = BTreeMap::new();
     let mut melody: Vec<(&NoteId, &Note)> = Vec::new();
     for (id, note) in item.notes.iter().filter(|(_, note)| !note.muted) {
         if note.channel >= MELODY_CHANNEL {
-            melody.push((id, note));
+            // Cue notes are another player's.
+            if said(id, names::MELODY).is_none_or(|token| token.values.get(2).is_none()) {
+                melody.push((id, note));
+            }
         } else {
             chords.entry(note.start).or_default().push((id, note));
         }
@@ -48,14 +52,14 @@ pub fn piano(item: &MidiItem) -> MidiItem {
             .and_then(|token| token.values.get(1))
             .map_or("", String::as_str);
         let (start, end) = (felt.at(note.start), felt.at(note.end()));
-        // Tied from the one before: that one goes on.
-        if token.starts_with('~')
-            && let Some(before) = held
-                .get(&(note.channel, note.pitch))
-                .and_then(|n| played.get_mut(*n))
-                .filter(|before| before.end() == start)
+        let tied_on = token.trim_start_matches('~').contains('~');
+        // Tied from the one before, on either's token: that one goes on.
+        if let Some((n, on)) = held.get_mut(&(note.channel, note.pitch))
+            && (token.starts_with('~') || *on)
+            && let Some(before) = played.get_mut(*n).filter(|before| before.end() == start)
         {
             before.length = end - before.start;
+            *on = tied_on;
             continue;
         }
         let short = if token.contains("-!") {
@@ -65,7 +69,7 @@ pub fn piano(item: &MidiItem) -> MidiItem {
         } else {
             1
         };
-        held.insert((note.channel, note.pitch), played.len());
+        held.insert((note.channel, note.pitch), (played.len(), tied_on));
         played.push(Note {
             spelling: None,
             start,
@@ -81,7 +85,7 @@ pub fn piano(item: &MidiItem) -> MidiItem {
             Body::Text {
                 kind: TextKind::Text,
                 text,
-            } => Some((event.at, text.as_str())),
+            } if !text.starts_with(convention::KEY_PREFIX) => Some((event.at, text.as_str())),
             _ => None,
         })
         .collect();
@@ -145,11 +149,20 @@ pub fn chord_at(item: &MidiItem, at: i64) -> Vec<u8> {
         Body::Text {
             kind: TextKind::Text,
             text,
-        } if event.at == at => Some(text.as_str()),
+        } if event.at == at && !text.starts_with(convention::KEY_PREFIX) => Some(text.as_str()),
         _ => None,
     });
     let lowest = tones.iter().min().copied().unwrap_or(48);
-    let class = symbol.and_then(slash_bass).unwrap_or(lowest % 12);
+    let numbered = || {
+        let its = |id: &NoteId| {
+            item.notes
+                .get(id)
+                .is_some_and(|note| note.start == at && note.channel < MELODY_CHANNEL)
+        };
+        let bass = item.notation.iter().filter(|(id, _)| its(id)).flat_map(|(_, all)| all);
+        bass.filter(|n| n.name == names::BASS).find_map(|n| n.values.first()?.parse().ok())
+    };
+    let class = symbol.and_then(slash_bass).or_else(numbered).unwrap_or(lowest % 12);
     let voicing = chords
         .values()
         .fold(None, |last: Option<Vec<u8>>, tones| Some(voice(&classes(tones), last.as_deref())));

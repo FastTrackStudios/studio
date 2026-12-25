@@ -7,6 +7,7 @@
 //! Techniques from: rkrlv2/RyanWah (triple smoothing, sidechain HPF,
 //! variable Q tracking), tiagolr (MSEG pattern engine).
 
+use dsp_core::Glide;
 use dsp_core::audio::biquad::{Biquad, FilterType};
 use dsp_core::audio::envelope::EnvelopeFollower;
 use dsp_core::audio::{AudioConfig, Processor};
@@ -62,6 +63,8 @@ pub struct WahChain {
 
     transport: TransportInfo,
     env_value: f64,
+    /// The mix, the place and the amounts, on their way to where they're set.
+    glides: Glides,
     sample_rate: f64,
 }
 
@@ -127,6 +130,7 @@ impl WahChain {
             mix: 1.0,
             transport: TransportInfo::default(),
             env_value: 0.0,
+            glides: Glides::new(48000.0),
             sample_rate: 48000.0,
         }
     }
@@ -158,8 +162,29 @@ impl Default for WahChain {
     }
 }
 
+/// Its values that glide.
+struct Glides {
+    mix: Glide,
+    place: Glide,
+    follow: Glide,
+    pattern: Glide,
+}
+
+impl Glides {
+    fn new(rate: f64) -> Glides {
+        let glide = Glide::new(rate);
+        Glides {
+            mix: glide,
+            place: glide,
+            follow: glide,
+            pattern: glide,
+        }
+    }
+}
+
 impl Processor for WahChain {
     fn reset(&mut self) {
+        self.glides = Glides::new(self.sample_rate);
         self.filter_l.reset();
         self.filter_r.reset();
         self.modulator.reset();
@@ -171,6 +196,7 @@ impl Processor for WahChain {
 
     fn update(&mut self, config: AudioConfig) {
         self.sample_rate = config.sample_rate;
+        self.glides = Glides::new(config.sample_rate);
         self.filter_l.update(config.sample_rate);
         self.filter_r.update(config.sample_rate);
         self.modulator.update(config.sample_rate);
@@ -227,10 +253,13 @@ impl Processor for WahChain {
             let pattern_val = self.modulator.tick(&t, det_signal);
 
             // Combine sources
+            let place = self.glides.place.next(self.base_position);
+            let follow = self.glides.follow.next(self.env_amount);
+            let pattern = self.glides.pattern.next(self.pattern_amount);
             let mod_position = match self.source {
-                WahSource::Envelope => self.env_value.mul_add(self.env_amount, self.base_position),
-                WahSource::Pattern => self.base_position + pattern_val * self.pattern_amount,
-                WahSource::Both => self.env_value.mul_add(self.env_amount, self.base_position) + pattern_val * self.pattern_amount,
+                WahSource::Envelope => self.env_value.mul_add(follow, place),
+                WahSource::Pattern => place + pattern_val * pattern,
+                WahSource::Both => self.env_value.mul_add(follow, place) + pattern_val * pattern,
             };
 
             let position = mod_position.clamp(0.0, 1.0);
@@ -246,8 +275,9 @@ impl Processor for WahChain {
             let wet_l = self.filter_l.tick(left[i], 0);
             let wet_r = self.filter_r.tick(right[i], 1);
 
-            left[i] = dry_l.mul_add(1.0 - self.mix, wet_l * self.mix);
-            right[i] = dry_r.mul_add(1.0 - self.mix, wet_r * self.mix);
+            let mix = self.glides.mix.next(self.mix);
+            left[i] = dry_l.mul_add(1.0 - mix, wet_l * mix);
+            right[i] = dry_r.mul_add(1.0 - mix, wet_r * mix);
         }
     }
 }
@@ -264,6 +294,34 @@ mod tests {
             sample_rate: SR,
             max_buffer_size: 512,
         }
+    }
+
+    /// The pedal swept in the steps MIDI gives it doesn't step the sound.
+    #[test]
+    fn a_swept_pedal_and_mix_glide() {
+        let mut w = WahChain::new();
+        w.env_amount = 0.0;
+        w.update(config());
+        let mut at = 0;
+        let mut most = |w: &mut WahChain, blocks: usize| {
+            let mut most = 0.0_f64;
+            let mut before = None;
+            for block in 0..blocks {
+                w.mix = if block % 40 < 20 { 1.0 } else { 0.0 };
+                w.base_position = f64::from(u8::from(block % 10 < 5)) * 0.2 + 0.2;
+                let mut l: Vec<f64> = (0..64).map(|n| 0.3 * (2.0 * PI * 60.0 * (at + n) as f64 / SR).sin()).collect();
+                at += 64;
+                let mut r = l.clone();
+                w.process(&mut l, &mut r);
+                for now in l {
+                    most = most.max((now - before.unwrap_or(now)).abs());
+                    before = Some(now);
+                }
+            }
+            most
+        };
+        most(&mut w, 100);
+        assert!(most(&mut w, 400) < 0.02, "a step");
     }
 
     #[test]

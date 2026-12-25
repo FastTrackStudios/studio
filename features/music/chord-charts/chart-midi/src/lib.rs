@@ -40,7 +40,7 @@ use spelling::Spelling;
 use crate::loudness::{Loudness, chord_louder, louder, struck};
 
 /// A chart's melodies: by the melody's number, then each part's name, its notes (tick, text).
-type Melodies = BTreeMap<usize, BTreeMap<String, Vec<(i64, String)>>>;
+type Melodies = BTreeMap<usize, BTreeMap<(String, bool), Vec<(i64, String)>>>;
 
 pub mod loudness;
 pub mod piano;
@@ -87,7 +87,8 @@ pub mod names {
     pub const PULL: &str = "keyflow.pull";
     /// On a chord's root note: a stop or a mark with no common name.
     pub const COMMAND: &str = "keyflow.command";
-    /// A melody's note as written (`A:316`), its voice first: on the note
+    /// A melody's note as written (`A:316`), its voice first and `cue` after
+    /// it when it is another player's: on the note
     /// when it has a pitch, at its place when not (a rest, a slash).
     pub const MELODY: &str = "keyflow.melody";
     /// On a chord's root note, on a repeat's later pass: which pass. The
@@ -747,8 +748,11 @@ fn write_melodies(
     bar: &PlacedBar,
     loudness: &Loudness,
 ) {
-    for (voice, melody) in measure.melodies.iter().enumerate() {
-        let mut beat = 0.0;
+    // Melodies one after another in a bar are one voice that runs on.
+    let mut reached: BTreeMap<u8, f64> = BTreeMap::new();
+    for melody in &measure.melodies {
+        let voice = melody.voice;
+        let beat = reached.entry(voice).or_default();
         for note in &melody.notes {
             let length = 4.0 / f64::from(note.duration.max(1))
                 * if note.dotted { 1.5 } else { 1.0 }
@@ -762,17 +766,18 @@ fn write_melodies(
                 }
                 _ => note.to_string(),
             };
-            let token = Notation::custom(names::MELODY, [voice.to_string(), written]);
-            let start = at + ticks(beat);
+            let cue = melody.cue.then(|| "cue".to_owned());
+            let token = Notation::custom(names::MELODY, [voice.to_string(), written].into_iter().chain(cue));
+            let start = at + ticks(*beat);
             if sounds.is_empty() && bar.pass == 1 {
                 add(item, start, Body::Notation { notation: token.clone() });
             }
             for (nth, (spelt, pitch)) in sounds.into_iter().enumerate() {
                 let id = NoteId(item.notes.len() as u64);
-                let channel = MELODY_CHANNEL.saturating_add(u8::try_from(voice).unwrap_or(0)).min(15);
+                let channel = MELODY_CHANNEL.saturating_add(voice).min(15);
                 let marked = |name: &str| note.articulations.iter().any(|mark| mark == name);
                 // The tune over its chords.
-                let level = loudness.at(bar.section, bar.index, beat) + 10.0 + louder(marked("marcato"), marked("accent"));
+                let level = loudness.at(bar.section, bar.index, *beat) + 10.0 + louder(marked("marcato"), marked("accent"));
                 let sounding = Note {
                     channel,
                     spelling: Some(spelt),
@@ -782,9 +787,15 @@ fn write_melodies(
                 let pass = (bar.pass != 1 || nth > 0).then(|| Notation::custom(names::PASS, [bar.pass.to_string()]));
                 item.notation.insert(id, pass.into_iter().chain([token.clone()]).collect());
             }
-            beat += length;
+            *beat += length;
         }
     }
+}
+
+/// The lane a melody's note is written in: its voice, and whether it's cue notes.
+fn lane_of(token: &Notation) -> (String, bool) {
+    let voice = token.values.first().cloned().unwrap_or_else(|| "0".to_owned());
+    (voice, token.values.get(2).is_some_and(|kind| kind == "cue"))
 }
 
 /// A melody token with its pitch written as `note` now is (`A:316` → `Bb:316`).
@@ -1131,7 +1142,7 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                             melodies
                                 .entry(n)
                                 .or_default()
-                                .entry(v.first().copied().unwrap_or("0").to_string())
+                                .entry(lane_of(notation))
                                 .or_default()
                                 .push((*at, v.get(1).copied().unwrap_or("").to_string()));
                         }
@@ -1162,14 +1173,21 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                         }
                         (NotationKind::Text, _) if v.first() == Some(&"staff") => {
                             let above = if v.get(2) == Some(&"above") { "^" } else { "" };
-                            marks.entry(n).or_default().push((*at, format!("{above}\"{}\"", notation.name)));
+                            marks.entry(n).or_default().push((
+                                *at,
+                                format!("{above}\"{}\"", notation.name.replace('\\', "\\\\").replace('"', "\\\"")),
+                            ));
                         }
                         (NotationKind::Dynamic, _) if v.first() == Some(&"level") => {
                             let beat = v.get(1).filter(|b| **b != "1").map_or(String::new(), |b| format!("@{b}"));
                             let above = if v.get(2) == Some(&"above") { " above" } else { "" };
                             before.entry(n).or_default().push(format!("dyn {}{beat}{above}", notation.name));
                         }
-                        (NotationKind::Dynamic, _) => before.entry(n).or_default().push(format!("dyn {}", notation.name)),
+                        // `<Build>:3`
+                        (NotationKind::Dynamic, _) => {
+                            let beat = v.get(1).filter(|b| !b.is_empty()).map_or(String::new(), |b| format!(":{b}"));
+                            before.entry(n).or_default().push(format!("<{}>{beat}", notation.name));
+                        }
                         _ => {}
                     }
                 }
@@ -1199,12 +1217,11 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
             continue;
         }
         if let Some(token) = item.notation.get(id).and_then(|l| l.iter().find(|n| n.name == names::MELODY)) {
-            let voice = token.values.first().cloned().unwrap_or_default();
             let written = melody_token(token.values.get(1).map_or("", String::as_str), note);
             melodies
                 .entry(bar_of(note.start))
                 .or_default()
-                .entry(voice)
+                .entry(lane_of(token))
                 .or_default()
                 .push((note.start, written));
             continue;
@@ -1344,6 +1361,27 @@ fn written_length(quarters: f64) -> Option<String> {
         }
     }
     None
+}
+
+/// Spaces of a melody lasting `quarters` together, the longest first.
+fn waits(mut quarters: f64) -> Vec<String> {
+    let mut spaces = Vec::new();
+    while quarters > 0.01 {
+        // A melody's note has one dot at most.
+        if let Some(value) = written_length(quarters).filter(|value| !value.ends_with("..")) {
+            spaces.push(format!("s{value}"));
+            break;
+        }
+        let Some(value) = [1u32, 2, 4, 8, 16, 32]
+            .into_iter()
+            .find(|value| 4.0 / f64::from(*value) <= quarters + 0.01)
+        else {
+            break;
+        };
+        spaces.push(format!("s{value}"));
+        quarters -= 4.0 / f64::from(value);
+    }
+    spaces
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1529,11 +1567,16 @@ fn text(
         words.extend(pending.map(|(_, mark)| mark));
         if let Some(voices) = melodies.get(&n) {
             let lanes: Vec<String> = voices
-                .values()
-                .map(|notes| {
+                .iter()
+                .map(|((_, cue), notes)| {
                     let mut notes = notes.clone();
                     notes.sort_by_key(|(at, _)| *at);
-                    format!("m{{ {} }}", notes.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join(" "))
+                    let cue = if *cue { "cue " } else { "" };
+                    // A lane that comes in later waits for it.
+                    let late = notes.first().map_or(0, |(at, _)| at - bar.at);
+                    let waits = waits(late as f64 / TICKS_PER_QUARTER as f64);
+                    let said: Vec<String> = waits.into_iter().chain(notes.into_iter().map(|(_, t)| t)).collect();
+                    format!("m{{ {cue}{} }}", said.join(" "))
                 })
                 .collect();
             line.push_str(&format!("<< {opening}{} ; {} >>", words.join(" "), lanes.join(" ; ")));
@@ -1553,6 +1596,8 @@ fn text(
     }
     // Then the sections, a line of bars played `xN` written once.
     let mut section_start = 0;
+    // Where each bar's lines begin in `out`.
+    let mut began: BTreeMap<usize, usize> = BTreeMap::new();
     let mut n = 0;
     while n < bars.len() {
         let bar = &bars[n];
@@ -1581,6 +1626,7 @@ fn text(
             n += 1;
             continue;
         };
+        began.insert(n, out.len());
         for line in before_lines {
             let _ = writeln!(out, "{line}");
         }
@@ -1600,12 +1646,27 @@ fn text(
             };
             if let Some(group) = (1..=n + 1 - section_start).find_map(line_of) {
                 // The bars before this one in its line were written already: take them back.
-                let earlier = group.len() - 1;
-                for _ in 0..earlier {
-                    let cut = out.trim_end_matches('\n').rfind('\n').map_or(0, |i| i + 1);
-                    out.truncate(cut);
+                out.truncate(began.get(&group[0]).copied().unwrap_or(out.len()));
+                let mut words: Vec<&str> = Vec::new();
+                // A block is a bar of its own only between barlines.
+                let blocks = group
+                    .iter()
+                    .filter_map(|k| rendered[*k].as_ref())
+                    .any(|(_, line)| line.contains("<<"));
+                for (nth, (before, line)) in group.iter().filter_map(|k| rendered[*k].as_ref()).enumerate() {
+                    if nth > 0 && blocks {
+                        words.push("|");
+                    }
+                    if nth == 0 {
+                        for line in before {
+                            let _ = writeln!(out, "{line}");
+                        }
+                    } else {
+                        // A later bar's marks go in the line, before it.
+                        words.extend(before.iter().map(String::as_str));
+                    }
+                    words.push(line);
                 }
-                let words: Vec<&str> = group.iter().filter_map(|k| rendered[*k].as_ref().map(|r| r.1.as_str())).collect();
                 let _ = writeln!(out, "{} x{times}", words.join(" "));
                 n = group[0] + group.len() * times;
                 continue;

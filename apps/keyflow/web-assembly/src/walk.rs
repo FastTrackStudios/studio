@@ -792,7 +792,7 @@ fn Whole(chart: usize) -> Element {
         super::sets::reads(drive.clone(), org.clone(), device.clone(), None, super::here::Here::new(device))
     });
     let today = use_hook(super::sets::today);
-    let sets = super::sets::use_setlists(Some(reads), None, looked.into(), today, refused);
+    let sets = super::sets::use_setlists(Some(reads), None, None, looked.into(), today, refused);
     let supply = use_hook(|| {
         let (says, played) = mpsc::channel();
         KEYBOARD.with(|keyboard| keyboard.replace(Some(says)));

@@ -412,6 +412,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -7236,7 +7237,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.8.9",
+ "libloading 0.7.4",
 ]
 
 [[package]]
@@ -7673,6 +7674,7 @@ dependencies = [
  "atomic_float",
  "dsp-core",
  "ebur128",
+ "libm",
  "parking_lot",
  "realfft",
 ]
@@ -12215,6 +12217,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spelling",
+ "tempo-map",
  "thiserror 2.0.21",
  "tracing",
  "zip 2.6.1",
@@ -12364,6 +12367,7 @@ dependencies = [
  "web-page",
  "web-sys",
  "web-time",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -16090,7 +16094,9 @@ dependencies = [
 name = "old-signal-import"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "delay",
+ "eq",
  "facet",
  "facet-styx",
  "modulation",
@@ -17204,6 +17210,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "midi",
  "parameters",
  "pitch-correction",
@@ -21248,6 +21255,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -22743,6 +22751,7 @@ dependencies = [
  "telemetry",
  "telemetry-view",
  "tempfile",
+ "tempo-map",
  "theme",
  "thiserror 2.0.21",
  "time 26.12.3",
@@ -23251,7 +23260,6 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
- "chord-chart",
  "device-link",
  "dioxus",
  "drive-access",
@@ -24299,7 +24307,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -25464,6 +25472,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",
@@ -28940,7 +28949,7 @@ dependencies = [
 [[package]]
 name = "winit-uikit"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/FastTrackStudios/vendor?rev=bd0c41059c579213627327c99b3a28f2d78b166b#bd0c41059c579213627327c99b3a28f2d78b166b"
+source = "git+https://github.com/FastTrackStudios/vendor?rev=b1e469c6bba9a50f5522931f42a303d7aa4a3ac1#b1e469c6bba9a50f5522931f42a303d7aa4a3ac1"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",

@@ -1,5 +1,5 @@
 {
-"version": "1.12",
+"version": "1.13",
 "contracts": {
 "account": {
  "actions": {
@@ -404,8 +404,8 @@
   "rename_section": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "repeat_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "respell_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
-  "select_similar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "select_similar_in_range": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
+  "select_similar_notes": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "select_whole_chart": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
   "select_whole_chord": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "set_accidental": {"effect":"changes","input":{"properties":{"by":{"format":"int8","maximum":127,"minimum":-128,"type":"integer"}},"required":["by"],"type":"object"},"since":"1.0"},

@@ -217,10 +217,14 @@ fn loop_recording_through_the_engine_goes_round_and_leaves_a_take_a_pass() {
     );
     let lanes = state.compings.get(Owner::Track(TrackId(2))).unwrap();
     assert_eq!(lanes.lanes().len(), 4, "a lane a pass: they overlap");
+    let Some(comping::Choice::Comp(comp)) = lanes.active() else {
+        panic!("{lanes:?}")
+    };
+    let plays: Vec<_> = lanes.comp(comp).unwrap().areas.iter().map(|area| Some(area.lane)).collect();
     assert_eq!(
-        lanes.active(),
-        Some(comping::Choice::Lane(takes[3].lane.unwrap())),
-        "the last pass plays"
+        plays,
+        [takes[3].lane, takes[2].lane],
+        "the last pass plays, then the whole one before it"
     );
     // One step: undone, every take and lane goes.
     run(&engine, "history.undo", json!({})).unwrap();

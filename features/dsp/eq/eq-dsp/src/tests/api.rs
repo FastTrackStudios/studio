@@ -436,3 +436,31 @@ fn a_loaded_narrow_pass_filters_the_first_sample_before_makeup_gain() {
         insert.reset();
     }
 }
+
+/// The output gain turned while it plays glides there, and one that isn't
+/// touched is played exactly.
+#[test]
+fn the_output_gain_turned_makes_no_step() {
+    let mut values = stage::Values::default();
+    let output = eq::position(eq::id::OUTPUT).unwrap();
+    let mut insert = stage::stage(&values, 48_000_u32, 256);
+    let (mut last, mut step) = (0.5_f64, 0.0_f64);
+    for block in 0..20 {
+        if block == 4 {
+            values.0[output] = -20.0;
+            stage::sync(&mut insert, &values);
+        }
+        let (mut l, mut r) = ([0.5; 256], [0.5; 256]);
+        insert.process(&mut l, &mut r);
+        assert_eq!(l, r);
+        if block < 4 {
+            assert_eq!(l, [0.5; 256]);
+        }
+        for sample in l {
+            step = step.max((sample - last).abs());
+            last = sample;
+        }
+    }
+    assert!(step < 0.01, "a step of {step}");
+    assert!((last - 0.05).abs() < 1e-4, "{last}");
+}
