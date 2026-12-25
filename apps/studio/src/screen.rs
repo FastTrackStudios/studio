@@ -1102,6 +1102,14 @@ impl Screen {
         }
     }
 
+    /// `run`, and the refusal it said on the window's line, for the control
+    /// that asked: it shows what's there again.
+    pub(crate) fn answered(&self, run: impl FnOnce(&Self)) -> Result<(), String> {
+        self.unrefuse();
+        run(self);
+        self.refused.peek().clone().map_or(Ok(()), Err)
+    }
+
     /// Nothing refused now.
     fn unrefuse(&self) {
         let mut refused = self.refused;
@@ -5797,13 +5805,12 @@ fn use_face_hand(screen: &Screen) -> (Callback<signal_view_model::SignalEdit, Re
 
 /// A chain editor's edit, as the named action it is.
 fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
-    match edit {
+    screen.answered(|screen| match edit {
         signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
         signal_view_model::SignalEdit::Together(actions) => screen.run_actions(actions.into_iter().map(actions::Action::Effects).collect()),
         signal_view_model::SignalEdit::Presets(action) => screen.run_action(actions::Action::Presets(action)),
         signal_view_model::SignalEdit::Plugin(query) => screen.run_action(actions::Action::PluginQuery(query)),
-    }
-    Ok(())
+    })
 }
 
 /// The selected track's signal chain (the first track's when none is
@@ -6182,8 +6189,7 @@ pub fn MixerPanelHere() -> Element {
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
         let edit = mixer_view_model::modes::armed(&running.project.peek(), edit);
-        running.run(edit.into());
-        Ok(())
+        running.answered(|screen| screen.run(edit.into()))
     });
     // Each FX slot's embedded face: its block in the strip form.
     let chains = use_memo(move || screen.project.read().effects.clone());

@@ -324,6 +324,8 @@ pub fn MixerPanel(
         }
     };
     let gripped = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Gripped>)));
+    // Where the pointer last was in a drag, in the strips' coordinates.
+    let dragged = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<tool::Point>)));
     let apply = {
         let (shown, song, gripped, grouped) = (shown.clone(), song.clone(), gripped.clone(), grouped.clone());
         let aimed_now = aimed.clone();
@@ -545,14 +547,30 @@ pub fn MixerPanel(
     // A move or a release anywhere over the panel: to the tool host, placed
     // in the strips' coordinates against the surface found at the press.
     let follow = {
-        let (tools, aimed, surface_top, scroll, mut apply) =
-            (tools.clone(), aimed.clone(), surface_top.clone(), scroll.clone(), apply.clone());
+        let dragged = dragged.clone();
+        let (tools, aimed, surface_top, scroll, mut apply, gripped) = (
+            tools.clone(),
+            aimed.clone(),
+            surface_top.clone(),
+            scroll.clone(),
+            apply.clone(),
+            gripped.clone(),
+        );
         move |evt: MouseEvent, up: bool| {
             let client = evt.client_coordinates();
-            let at = tool::Point {
+            let mut at = tool::Point {
                 x: client.x + scroll.get(),
                 y: client.y - surface_top.get(),
             };
+            // Let go of where nobody told us (another window, a lock
+            // screen): the pointer comes back with no button down, and the
+            // control stays where the hand last had it.
+            let lost = !up && gripped.borrow().is_some() && evt.held_buttons().is_empty();
+            if lost {
+                at = dragged.get().unwrap_or(at);
+            }
+            dragged.set(Some(at));
+            let up = up || lost;
             let held = held_of(evt.modifiers());
             let raw = if up {
                 tool_host::host::Raw::Up { at, held }
