@@ -21,12 +21,13 @@ use vst3::{
     Steinberg::{
         FIDString, IBStream,
         IBStream_::IStreamSeekMode_,
-        IBStreamTrait, TUID,
+        IBStreamTrait, TBool, TUID,
         Vst::{
-            IAttributeList, IAttributeList_::AttrID, IAttributeListTrait, IComponentHandler, IComponentHandlerTrait, IHostApplication,
-            IHostApplicationTrait, IMessage, IMessageTrait, ParamID, ParamValue, RestartFlags_, String128, TChar,
+            IAttributeList, IAttributeList_::AttrID, IAttributeListTrait, IComponentHandler, IComponentHandler2, IComponentHandler2Trait,
+            IComponentHandlerTrait, IHostApplication, IHostApplicationTrait, IMessage, IMessageTrait, ParamID, ParamValue, RestartFlags_,
+            String128, TChar,
         },
-        int32, int64, kInvalidArgument, kNoInterface, kResultFalse, kResultOk, tresult, uint32,
+        int32, int64, kInvalidArgument, kNoInterface, kNotImplemented, kResultFalse, kResultOk, tresult, uint32,
     },
 };
 
@@ -283,13 +284,43 @@ impl IAttributeListTrait for Attributes {
 pub struct Told {
     pub changes: Mutex<Vec<ParameterChange>>,
     pub latency_changed: AtomicBool,
+    /// The host is giving it a state or a value: that its values changed is
+    /// no news.
+    giving: AtomicBool,
+}
+
+impl Told {
+    /// `give` the plug-in a state or a value, nothing it says of having
+    /// changed with it taken for a person's doing.
+    pub fn while_giving<R>(&self, give: impl FnOnce() -> R) -> R {
+        self.giving.store(true, Ordering::Release);
+        let given = give();
+        self.giving.store(false, Ordering::Release);
+        given
+    }
+
+    /// Something other than one parameter changed: its state is worth
+    /// keeping again. Said once until it's asked for.
+    pub fn state_changed(&self) {
+        let mut changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        if changes.last() != Some(&ParameterChange::State) {
+            changes.push(ParameterChange::State);
+        }
+    }
+
+    /// [`state_changed`](Self::state_changed), as the plug-in says it.
+    fn says_changed(&self) {
+        if !self.giving.load(Ordering::Acquire) {
+            self.state_changed();
+        }
+    }
 }
 
 /// The component handler, telling [`Told`].
 pub struct ComponentHandler(pub Arc<Told>);
 
 impl Class for ComponentHandler {
-    type Interfaces = (IComponentHandler,);
+    type Interfaces = (IComponentHandler, IComponentHandler2);
 }
 
 impl ComponentHandler {
@@ -323,6 +354,33 @@ impl IComponentHandlerTrait for ComponentHandler {
         if flags & RestartFlags_::kLatencyChanged as int32 != 0 {
             self.0.latency_changed.store(true, Ordering::Release);
         }
+        // A preset chosen in its window: many values at once, none told.
+        if flags & RestartFlags_::kParamValuesChanged as int32 != 0 {
+            self.0.says_changed();
+        }
+        kResultOk
+    }
+}
+
+impl IComponentHandler2Trait for ComponentHandler {
+    /// What it keeps changed, maybe none of its parameters (a sample chosen).
+    unsafe fn setDirty(&self, state: TBool) -> tresult {
+        if state != 0 {
+            self.0.says_changed();
+        }
+        kResultOk
+    }
+
+    unsafe fn requestOpenEditor(&self, _: FIDString) -> tresult {
+        kNotImplemented
+    }
+
+    /// Each edit in the group is told on its own.
+    unsafe fn startGroupEdit(&self) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn finishGroupEdit(&self) -> tresult {
         kResultOk
     }
 }

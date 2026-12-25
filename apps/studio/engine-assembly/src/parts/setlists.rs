@@ -817,6 +817,12 @@ impl SetStage {
 
 impl set_performance::Engine for SetStage {
     fn load(&self, folder: &Path) -> Result<(), String> {
+        let at = super::transport::playhead_of(&*self.transport);
+        // What a plug-in's window did and nobody has kept yet is the song's
+        // before (a set going on by itself leaves it nowhere else). Only
+        // those that said so are asked: it may be playing.
+        self.writing.hear_editors(&self.project, &self.mix, at, std::time::Instant::now());
+        self.writing.keep_changes(&self.project, &self.mix, Vec::new());
         self.media_moves(folder);
         // Its lights built ahead, offered to the build its coming in makes.
         if let Some(cooked) = self.lighting.take(folder) {
@@ -827,8 +833,7 @@ impl set_performance::Engine for SetStage {
         // takes where they belong).
         self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
-        self.writing
-            .end_rides(&self.project, &self.mix, super::transport::playhead_of(&*self.transport));
+        self.writing.end_rides(&self.project, &self.mix, at);
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.loading

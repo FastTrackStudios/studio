@@ -508,6 +508,19 @@ fn a_fabfilter_chunk_is_split_into_its_vst3_values_and_preset() {
     assert_eq!(controller, &chunk[20..], "its preset, the controller's");
 }
 
+/// Edited in its VST3's window, the VST2's block keeps what the VST3 saved:
+/// opened again, that isn't taken for a VST2's chunk and wrapped once more.
+#[test]
+fn what_the_vst3_saved_itself_is_its_state_as_it_is() {
+    for class in ["B0A765D64EFE42FA8C7EFA87BF5DA0A9", "56535437485F31736576656E74682068"] {
+        let saved = vst3_state(&fabfilter_chunk(), class);
+        assert_eq!(vst3_state(&saved.0, class), saved);
+        // A byte more, and it's some other chunk.
+        let longer = [saved.0.as_slice(), b"!"].concat();
+        assert_ne!(vst3_state(&longer, class).0, longer);
+    }
+}
+
 #[test]
 fn a_chunk_too_short_for_its_values_is_given_as_it_is() {
     let short = b"FFBS\x01\x00\x00\x00\xff\x00\x00\x00".to_vec();

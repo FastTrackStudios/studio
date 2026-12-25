@@ -386,15 +386,11 @@ impl Engine {
     /// What was done in a plug-in's window still open, or not yet kept, kept
     /// in the document.
     pub(crate) fn keep_windows_changes(&self, of: Windows) {
-        let mut blocks = match of {
+        let open = match of {
             Windows::All => self.blocks_with_open_editors(),
             Windows::Changed => Vec::new(),
         };
-        blocks.extend(self.writing.take_unkept());
-        blocks.extend(self.writing.take_window_edits(None));
-        blocks.sort_unstable();
-        blocks.dedup();
-        self.keep_plugin_states(&blocks);
+        self.writing.keep_changes(&self.project, &self.mix, open);
     }
 
     /// The app is ending: what the others in the session sent is taken in,

@@ -8,6 +8,7 @@
 
 use super::studio_parts;
 use std::{
+    collections::BTreeSet,
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -20,7 +21,7 @@ use effect_making::{EffectStatus, Hosting};
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{
     Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, ParameterChange, PluginCatalog, PluginError, PluginHost,
-    PluginId, ScanReport, State,
+    PluginId, PluginQuery, ScanReport, State,
 };
 use plugin_host_fake::FakeHost;
 use project::{Project, ProjectAction};
@@ -92,10 +93,13 @@ impl PluginCatalog for Scan {
 
 /// The fake host, its plug-ins not found until `scan` is done, as the VST3
 /// host finds them: a VST2, which it doesn't play, is no plug-in at all;
-/// once found, the fake's gain is also a VST3.
+/// once found, the fake's gain is also a VST3, whose state is framed as a
+/// VST3's: any other is refused.
 struct Scanning {
     host: Arc<FakeHost>,
     scan: Arc<Scan>,
+    /// The instances made as the VST3.
+    as_vst3: Mutex<BTreeSet<InstanceId>>,
 }
 
 impl Scanning {
@@ -104,6 +108,10 @@ impl Scanning {
             true => Err(PluginError::Scanning { id: id.to_string() }),
             false => Ok(as_the_fakes(id)),
         }
+    }
+
+    fn is_vst3(&self, instance: InstanceId) -> bool {
+        self.as_vst3.lock().unwrap().contains(&instance)
     }
 }
 
@@ -149,13 +157,22 @@ impl PluginHost for Scanning {
         self.host.find(self.found(id).ok()?)
     }
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
-        self.host.instantiate(self.found(id)?)
+        let vst3 = id.format == Format::Vst3;
+        let instance = self.host.instantiate(self.found(id)?)?;
+        if vst3 {
+            self.as_vst3.lock().unwrap().insert(instance);
+        }
+        Ok(instance)
     }
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
         self.host.release(instance)
     }
     fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError> {
-        self.host.instance(instance)
+        let mut now = self.host.instance(instance)?;
+        if self.is_vst3(instance) {
+            now.plugin.format = Format::Vst3;
+        }
+        Ok(now)
     }
     fn execute(&self, action: InstanceAction) -> Result<(), PluginError> {
         self.host.execute(action)
@@ -179,7 +196,12 @@ impl PluginHost for Scanning {
         self.host.changes(instance)
     }
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
-        self.host.save_state(instance)
+        let state = self.host.save_state(instance)?;
+        Ok(if self.is_vst3(instance) {
+            State::vst3(&state.0, &[])
+        } else {
+            state
+        })
     }
     fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
         self.host.set_main_channels(instance, channels)
@@ -188,7 +210,13 @@ impl PluginHost for Scanning {
         self.host.set_offline(instance, offline)
     }
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
-        self.host.load_state(instance, state)
+        if !self.is_vst3(instance) {
+            return self.host.load_state(instance, state);
+        }
+        let (component, _) = state.vst3_parts().ok_or(PluginError::BadState {
+            why: "not a VST3's".into(),
+        })?;
+        self.host.load_state(instance, State(component.to_vec()))
     }
     fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
         self.host.open_editor(instance)
@@ -213,6 +241,14 @@ fn engine(scan: &Arc<Scan>) -> Engine {
 /// An offline engine hosting the fake behind `scan`, with a track holding
 /// `processor`, named `name`.
 fn engine_holding(scan: &Arc<Scan>, processor: &PluginId, name: &str) -> Engine {
+    let mut block = Block::new("10".to_string(), signal::BlockKind::from_processor(processor, String::new()));
+    block.name = name.into();
+    engine_with(scan, block)
+}
+
+/// An offline engine hosting the fake behind `scan`, with a track holding
+/// `block`.
+fn engine_with(scan: &Arc<Scan>, block: Block) -> Engine {
     let host = Arc::new(FakeHost::new());
     // What the scan will have found: hidden by `Scanning` until it's done.
     host.scan(vec![Format::Clap]);
@@ -221,6 +257,7 @@ fn engine_holding(scan: &Arc<Scan>, processor: &PluginId, name: &str) -> Engine 
         host: Arc::new(Scanning {
             host,
             scan: Arc::clone(scan),
+            as_vst3: Mutex::default(),
         }) as plugin_host::PluginHostRef,
         sound: Box::new(move |instance, rate, _| sound.processor(instance, rate)),
         reloading: None,
@@ -245,8 +282,6 @@ fn engine_holding(scan: &Arc<Scan>, processor: &PluginId, name: &str) -> Engine 
             .into(),
         )
         .unwrap();
-    let mut block = Block::new("10".to_string(), signal::BlockKind::from_processor(processor, String::new()));
-    block.name = name.into();
     let action = ChainAction::AddBlock {
         layer: MAIN.into(),
         block,
@@ -314,6 +349,73 @@ fn a_vst2_waits_on_the_scan_and_is_made_by_its_vst3_when_it_is_found() {
         "{:?}",
         engine.effects().into_iter().map(|report| report.status).collect::<Vec<_>>()
     );
+}
+
+/// A VST2 played by its VST3: its own chunk, given to it live, is turned
+/// into the VST3's state; what's done in the VST3's window is kept as the
+/// VST3 saves it and comes back so, in this engine's undo and in another.
+#[test]
+fn a_vst2_played_by_its_vst3_keeps_what_was_done_in_its_window() {
+    use base64::Engine as _;
+    let scan = Arc::new(Scan::default());
+    scan.finish();
+    let engine = engine_holding(&scan, &PluginId::new(Format::Vst, "Gain.vst"), "VST: Gain (Example)");
+    assert!(ready(&engine));
+    let held = |engine: &Engine| {
+        let host = engine.plugin_host().unwrap();
+        let instance = (0..16).map(InstanceId).find(|instance| host.instance(*instance).is_ok()).unwrap();
+        let gain = host.parameters(instance).unwrap().remove(0);
+        let value = host.value(instance, gain.id.clone()).unwrap();
+        (host, instance, gain, value)
+    };
+    let block = |engine: &Engine| engine.project.state().effects.block(10).unwrap().2.clone();
+
+    // The VST2's chunk: the fake's own state, in no frame.
+    let vst2 = FakeHost::new();
+    let made = vst2.instantiate(plugin_host_fake::gain()).unwrap();
+    let (_, _, gain, _) = held(&engine);
+    let quieter = gain.normalize(-6.0);
+    vst2.set_value(made, gain.id.clone(), quieter).unwrap();
+    let chunk = base64::engine::general_purpose::STANDARD.encode(vst2.save_state(made).unwrap().0);
+    engine
+        .project
+        .execute(ProjectAction::Effects(EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::SetBlockState {
+                layer: MAIN.into(),
+                block: "10".into(),
+                state: Some(chunk.clone()),
+            },
+        }))
+        .unwrap();
+    let (host, instance, _, value) = held(&engine);
+    assert_eq!(value, quieter, "the VST2's chunk is taken by its VST3");
+
+    let ask = |query: PluginQuery| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::PluginQuery(query),
+            })
+            .unwrap()
+    };
+    ask(PluginQuery::OpenEditor { slot: 10 });
+    host.set_value(instance, gain.id.clone(), gain.normalize(3.0)).unwrap();
+    let edited = host.value(instance, gain.id.clone()).unwrap();
+    ask(PluginQuery::CloseEditor { slot: 10 });
+    assert_ne!(block(&engine).state.as_deref(), Some(chunk.as_str()), "kept");
+
+    let scan = Arc::new(Scan::default());
+    scan.finish();
+    let again = engine_with(&scan, block(&engine));
+    assert_eq!(held(&again).3, edited, "opened again, it's as it was left");
+
+    engine
+        .project
+        .execute(ProjectAction::History(project::HistoryAction::Undo))
+        .unwrap();
+    assert_eq!(block(&engine).state, Some(chunk));
+    assert_eq!(held(&engine).3, quieter, "undone, it's the VST2's again");
 }
 
 /// An album's song has three plug-ins this machine hasn't: every edit used

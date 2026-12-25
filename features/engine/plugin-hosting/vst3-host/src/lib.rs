@@ -249,13 +249,7 @@ fn tend_editors(state: &mut HostState, windows: &dyn EditorWindows) {
             if hosted.editor.as_ref().and_then(Editor::window) == Some(window) {
                 hosted.editor = None;
                 // Whatever was done in it is kept.
-                hosted
-                    .made
-                    .told
-                    .changes
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(ParameterChange::State);
+                hosted.made.told.state_changed();
             }
         }
     }

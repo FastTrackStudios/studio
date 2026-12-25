@@ -427,27 +427,10 @@ impl Engine {
         })
     }
 
-    /// Each of `blocks`' hosted plug-in's state as its instance holds it now,
-    /// kept in the document as the block's state (one step for them all,
-    /// `SetBlockState`), where it differs from the block's: what was done in
-    /// a plug-in's own window, saved with the session and undone like any
-    /// edit. The instance isn't made again or reloaded for it: its node
-    /// knows the state is its own already ([`EffectNode::kept`]). Asked off
-    /// the audio thread; a sandboxed plug-in that doesn't answer is given up
-    /// on within its sandbox's wait, its block left as it was.
-    pub(crate) fn keep_plugin_states(&self, blocks: &[u64]) {
-        // Not collected by their window yet: written here with the rest.
-        self.writing.take_window_edits(Some(blocks));
-        let steps: Vec<ProjectAction> = self.plugin_states(blocks).into_iter().map(|held| held.step).collect();
-        if !steps.is_empty()
-            && let Err(why) = self.project.execute_all(steps)
-        {
-            tracing::warn!(?why, "a plug-in's state not kept");
-        }
-    }
-
-    /// [`keep_plugin_states`](Self::keep_plugin_states), each a step of the
-    /// person's whose window it was done in, while they have one here.
+    /// What was done in the windows of `blocks`' plug-ins, kept
+    /// ([`Writing::keep_plugin_states`](super::writing::Writing::keep_plugin_states)),
+    /// each a step of the person's whose window it was done in, while they
+    /// have one here.
     pub(crate) fn keep_window_edits(&self, blocks: &[u64]) {
         // One on its way to the document is waited for: two of them there at
         // once, the first would come back into the plug-in under the hand.
@@ -457,88 +440,13 @@ impl Engine {
             .copied()
             .partition(|block| self.writing.handed_state(*block, written(&state, *block).flatten()).is_some());
         waited.into_iter().for_each(|block| self.writing.ask_again(block));
-        for held in self.plugin_states(&blocks) {
+        for held in self.writing.plugin_states(&self.project, &self.mix, &blocks) {
             if let Err(step) = self.writing.left_for_opener(held.block, held.state, vec![held.step])
                 && let Err(why) = self.project.execute_all(step)
             {
                 tracing::warn!(?why, "a plug-in's state not kept");
             }
         }
-    }
-
-    /// What keeps each of `blocks`' states that differs from its plug-in's,
-    /// each plug-in's node told that it's its own.
-    fn plugin_states(&self, blocks: &[u64]) -> Vec<HeldState> {
-        use base64::Engine as _;
-        use plugin_host::PluginHost as _;
-        if blocks.is_empty() {
-            return Vec::new();
-        }
-        let read: Vec<(u64, String)> = {
-            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(hosting) = mix.hosting.as_deref() else {
-                return Vec::new();
-            };
-            let host = Arc::clone(&hosting.host);
-            let instances: Vec<(u64, InstanceId)> = blocks
-                .iter()
-                .filter_map(|block| Some((*block, mix.effects.get(&Effect::Block(*block))?.instance?)))
-                .collect();
-            drop(mix);
-            instances
-                .into_iter()
-                .filter_map(|(block, instance)| {
-                    Some((
-                        block,
-                        base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).ok()?.0),
-                    ))
-                })
-                .collect()
-        };
-        let state = self.project.state();
-        let mut held = Vec::new();
-        for (block, text) in read {
-            let id = block.to_string();
-            let Some((owner, layer, was)) = state.effects.chains().iter().find_map(|owned| {
-                owned.chain.lanes.iter().find_map(|layer| {
-                    layer
-                        .blocks
-                        .iter()
-                        .find(|b| b.id == id)
-                        .map(|b| (owned.owner, layer.name.clone(), b.state.clone()))
-                })
-            }) else {
-                continue;
-            };
-            if was.as_deref() == Some(text.as_str()) {
-                // Turned back since: what was left of it is no more.
-                self.writing.take_window_edits(Some(&[block]));
-                continue;
-            }
-            if self.writing.is_as_opened(block, was.as_deref(), &text) {
-                continue;
-            }
-            let keep = effect_chains::EffectsAction {
-                owner,
-                action: signal::ChainAction::SetBlockState {
-                    layer,
-                    block: id,
-                    state: Some(text.clone()),
-                },
-            };
-            held.push(HeldState {
-                block,
-                state: text,
-                step: ProjectAction::Effects(keep),
-            });
-        }
-        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        for each in &held {
-            if let Some(node) = mix.effects.get_mut(&Effect::Block(each.block)) {
-                node.kept = Some(each.state.clone());
-            }
-        }
-        held
     }
 
     /// What `block`'s plug-in holds as its window opens: closed with nothing
@@ -832,7 +740,7 @@ fn waiting_slots(mix: &Mix) -> Vec<String> {
 }
 
 /// A plug-in's own state, which the document hasn't got.
-struct HeldState {
+pub(crate) struct HeldState {
     block: u64,
     state: String,
     step: ProjectAction,
@@ -842,4 +750,110 @@ struct HeldState {
 fn written(state: &project::ProjectState, block: u64) -> Option<Option<&str>> {
     let (.., block) = state.effects.block(block)?;
     Some(block.state.as_deref())
+}
+
+impl super::writing::Writing {
+    /// What was done in the windows of `blocks`' plug-ins, and in any other's
+    /// that isn't kept yet, kept in the document here.
+    pub(crate) fn keep_changes(&self, project: &ProjectRef, mix: &Mutex<Mix>, mut blocks: Vec<u64>) {
+        blocks.extend(self.take_unkept());
+        blocks.extend(self.take_window_edits(None));
+        blocks.sort_unstable();
+        blocks.dedup();
+        self.keep_plugin_states(project, mix, &blocks);
+    }
+
+    /// Each of `blocks`' hosted plug-in's state as its instance holds it now,
+    /// kept in the document as the block's state (one step for them all,
+    /// `SetBlockState`), where it differs from the block's: what was done in
+    /// a plug-in's own window, saved with the session and undone like any
+    /// edit. The instance isn't made again or reloaded for it: its node
+    /// knows the state is its own already ([`EffectNode::kept`]). Asked off
+    /// the audio thread; a sandboxed plug-in that doesn't answer is given up
+    /// on within its sandbox's wait, its block left as it was.
+    pub(crate) fn keep_plugin_states(&self, project: &ProjectRef, mix: &Mutex<Mix>, blocks: &[u64]) {
+        // Not collected by their window yet: written here with the rest.
+        self.take_window_edits(Some(blocks));
+        let steps: Vec<ProjectAction> = self.plugin_states(project, mix, blocks).into_iter().map(|held| held.step).collect();
+        if !steps.is_empty()
+            && let Err(why) = project.execute_all(steps)
+        {
+            tracing::warn!(?why, "a plug-in's state not kept");
+        }
+    }
+
+    /// What keeps each of `blocks`' states that differs from its plug-in's,
+    /// each plug-in's node told that it's its own.
+    pub(crate) fn plugin_states(&self, project: &ProjectRef, mix: &Mutex<Mix>, blocks: &[u64]) -> Vec<HeldState> {
+        use base64::Engine as _;
+        use plugin_host::PluginHost as _;
+        if blocks.is_empty() {
+            return Vec::new();
+        }
+        let read: Vec<(u64, String)> = {
+            let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(hosting) = mix.hosting.as_deref() else {
+                return Vec::new();
+            };
+            let host = Arc::clone(&hosting.host);
+            let instances: Vec<(u64, InstanceId)> = blocks
+                .iter()
+                .filter_map(|block| Some((*block, mix.effects.get(&Effect::Block(*block))?.instance?)))
+                .collect();
+            drop(mix);
+            instances
+                .into_iter()
+                .filter_map(|(block, instance)| {
+                    Some((
+                        block,
+                        base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).ok()?.0),
+                    ))
+                })
+                .collect()
+        };
+        let state = project.state();
+        let mut held = Vec::new();
+        for (block, text) in read {
+            let id = block.to_string();
+            let Some((owner, layer, was)) = state.effects.chains().iter().find_map(|owned| {
+                owned.chain.lanes.iter().find_map(|layer| {
+                    layer
+                        .blocks
+                        .iter()
+                        .find(|b| b.id == id)
+                        .map(|b| (owned.owner, layer.name.clone(), b.state.clone()))
+                })
+            }) else {
+                continue;
+            };
+            if was.as_deref() == Some(text.as_str()) {
+                // Turned back since: what was left of it is no more.
+                self.take_window_edits(Some(&[block]));
+                continue;
+            }
+            if self.is_as_opened(block, was.as_deref(), &text) {
+                continue;
+            }
+            let keep = effect_chains::EffectsAction {
+                owner,
+                action: signal::ChainAction::SetBlockState {
+                    layer,
+                    block: id,
+                    state: Some(text.clone()),
+                },
+            };
+            held.push(HeldState {
+                block,
+                state: text,
+                step: ProjectAction::Effects(keep),
+            });
+        }
+        let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+        for each in &held {
+            if let Some(node) = mix.effects.get_mut(&Effect::Block(each.block)) {
+                node.kept = Some(each.state.clone());
+            }
+        }
+        held
+    }
 }

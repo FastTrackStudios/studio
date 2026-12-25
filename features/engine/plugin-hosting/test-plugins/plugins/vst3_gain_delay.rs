@@ -9,7 +9,8 @@
 //!   the right the block's song position in samples; -1 on both with no
 //!   `ProcessContext`. What the host's song-position tests read.
 //! - Its state: Gain and Probe, two little-endian `f64`s, the same bytes
-//!   from the component and the controller.
+//!   from the component and the controller. Given one, the controller tells
+//!   the host its values changed, as many plug-ins do.
 #![allow(non_snake_case)]
 // The bindings' enum constants are `c_int` on Windows and `c_uint`
 // elsewhere: a cast that's a no-op here is needed there.
@@ -23,7 +24,7 @@ use std::{
 };
 
 use vst3::{
-    Class, ComRef, ComWrapper,
+    Class, ComPtr, ComRef, ComWrapper,
     Steinberg::{Vst::*, *},
     uid,
 };
@@ -359,6 +360,7 @@ impl IProcessContextRequirementsTrait for Component {
 struct Controller {
     gain: Cell<f64>,
     probe: Cell<f64>,
+    handler: RefCell<Option<ComPtr<IComponentHandler>>>,
 }
 
 impl Class for Controller {
@@ -373,6 +375,13 @@ impl Controller {
             GAIN => Some(&self.gain),
             PROBE => Some(&self.probe),
             _ => None,
+        }
+    }
+
+    fn values_changed(&self) {
+        if let Some(handler) = &*self.handler.borrow() {
+            // SAFETY: the host's live handler, kept until it's taken back.
+            unsafe { handler.restartComponent(RestartFlags_::kParamValuesChanged as int32) };
         }
     }
 }
@@ -394,6 +403,7 @@ impl IEditControllerTrait for Controller {
             Some((gain, probe)) => {
                 self.gain.set(gain);
                 self.probe.set(probe);
+                self.values_changed();
                 kResultOk
             }
             None => kResultFalse,
@@ -408,6 +418,7 @@ impl IEditControllerTrait for Controller {
             Some((gain, probe)) => {
                 self.gain.set(gain);
                 self.probe.set(probe);
+                self.values_changed();
                 kResultOk
             }
             None => kResultFalse,
@@ -490,7 +501,9 @@ impl IEditControllerTrait for Controller {
         kResultOk
     }
 
-    unsafe fn setComponentHandler(&self, _: *mut IComponentHandler) -> tresult {
+    unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        // SAFETY: the host's live handler, or null; kept as a reference of our own.
+        *self.handler.borrow_mut() = unsafe { ComRef::from_raw(handler) }.map(|handler| handler.to_com_ptr());
         kResultOk
     }
 
@@ -606,6 +619,7 @@ impl IPluginFactoryTrait for Factory {
             Controller::CID => ComWrapper::new(Controller {
                 gain: Cell::new(normalized_of(0.0)),
                 probe: Cell::new(0.0),
+                handler: RefCell::new(None),
             })
             .to_com_ptr::<FUnknown>(),
             _ => return kInvalidArgument,
