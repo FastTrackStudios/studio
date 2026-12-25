@@ -10,13 +10,23 @@ use setlist::{SetlistId, SetlistStore as _};
 use crate::library::{self, Library, Saved};
 use drive_access::DriveError;
 
+/// How what's said of a save that failed begins.
+pub const NOT_SAVED: &str = "Not saved to Drive";
+
 /// What to say of a save that didn't go through as asked; none when it did.
 pub fn wrong(saved: Result<Saved, DriveError>) -> Option<String> {
     match saved {
         Ok(saved) if saved.lost > 0 => Some("Changed elsewhere first, and part of what you changed is no longer in the set.".to_owned()),
+        Ok(saved) if !saved.copies.is_empty() => {
+            let copies: Vec<&str> = saved.copies.iter().map(|copy| copy.as_str()).collect();
+            Some(format!(
+                "Changed elsewhere in the same place: yours is saved, and theirs is kept as {}.",
+                copies.join(", ")
+            ))
+        }
         Ok(saved) if saved.conflicts.is_empty() => None,
         Ok(_) => Some("Changed elsewhere first: read again from Drive. Make the edit again.".to_owned()),
-        Err(why) => Some(format!("Not saved to Drive: {why}")),
+        Err(why) => Some(format!("{NOT_SAVED}: {why}")),
     }
 }
 

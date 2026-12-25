@@ -18,6 +18,8 @@ text-files.workspace = true
 futures-util.workspace = true
 # What was changed here, done again on another device's change.
 setlist.workspace = true
+# A session edited here and on another device, put together.
+session-text.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

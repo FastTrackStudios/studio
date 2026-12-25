@@ -127,6 +127,8 @@ pub struct Library<D, S> {
     waiting: Rc<RefCell<Waiting>>,
     /// How much of it couldn't be done again on another device's change.
     lost: Rc<Cell<usize>>,
+    /// Copies made of what another device's change couldn't be put together with.
+    copies: Rc<RefCell<Vec<DocPath>>>,
     away: Rc<Away>,
 }
 
@@ -144,6 +146,7 @@ impl<D: Clone, S> Clone for Library<D, S> {
             spawn: self.spawn,
             waiting: self.waiting.clone(),
             lost: self.lost.clone(),
+            copies: self.copies.clone(),
             away: self.away.clone(),
         }
     }
@@ -228,6 +231,7 @@ pub async fn open<D: DriveAccess + Clone, S>(
         spawn,
         waiting: Rc::default(),
         lost: Rc::default(),
+        copies: Rc::default(),
         away: Rc::default(),
     })
 }
@@ -288,6 +292,26 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
         }
     }
 
+    /// `text`, another's version of the session `path`, kept in a file beside
+    /// it, written with the next save.
+    pub fn keep_beside(&self, path: &Path, text: &str) {
+        let taken: BTreeSet<PathBuf> = self.store.in_memory().listed().into_iter().map(|(path, _)| path).collect();
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let copy = (1..)
+            .map(|number| path.with_file_name(format!("{stem} (changed elsewhere {number}).{SESSION}")))
+            .find(|copy| !taken.contains(copy));
+        if let Some(copy) = copy {
+            self.store.in_memory().fill(&copy, text.to_owned());
+            self.copies.borrow_mut().extend(doc_path(&copy));
+        }
+    }
+
+    /// Whether something changed here isn't on Drive: leaving loses it, unless it [`is_kept`](Self::is_kept).
+    pub fn unwritten(&self) -> bool {
+        let known = self.store.in_memory().listed().into_iter().filter(|(_, known)| *known);
+        self.waits() || known.map(|(path, _)| path).any(|path| self.edited(&path))
+    }
+
     /// `path`'s text here isn't what Drive had when it was last read or written.
     fn edited(&self, path: &Path) -> bool {
         self.store.in_memory().read(path).ok().as_ref() != self.saved.borrow().get(path)
@@ -303,6 +327,9 @@ pub struct Saved {
     pub conflicts: Vec<DocPath>,
     /// Things done here that couldn't be done again on top of another device's change.
     pub lost: usize,
+    /// Another device's sessions, changed there and here in one place: ours
+    /// stands, theirs is kept in these files.
+    pub copies: Vec<DocPath>,
 }
 
 /// Times a save is made over another device's newest change before it's left for the next.
@@ -342,6 +369,7 @@ pub async fn save<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<
         return Err(why);
     }
     saved.lost = library.lost.take();
+    saved.copies = library.copies.take();
     Ok(saved)
 }
 
@@ -430,7 +458,20 @@ async fn reread<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D,
         Err(why) => return Err(why),
     };
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    library.store.in_memory().fill(&path, text.clone());
+    let mut now = text.clone();
+    if is_session(&path)
+        && let Ok(here) = library.store.in_memory().read(&path)
+        && library.edited(&path)
+    {
+        // A session's edits are its text, not actions waiting to be done again.
+        let base = library.saved.borrow().get(&path).cloned();
+        let (both, certain) = session_text::together::texts(base.as_deref(), &here, &text);
+        if !certain {
+            library.keep_beside(&path, &text);
+        }
+        now = both;
+    }
+    library.store.in_memory().fill(&path, now);
     library.hashes.borrow_mut().insert(doc.clone(), library.drive.hash_of(&bytes));
     library.saved.borrow_mut().insert(path.clone(), text.clone());
     let mut waiting = library.waiting.borrow_mut();
@@ -452,6 +493,13 @@ fn gone<D, S: InMemory + SetlistStore>(library: &Library<D, S>, doc: &DocPath, p
         // Not here either: as wanted.
         let _ = library.store.in_memory().remove(path);
     }
+}
+
+/// A song's session: its text is edited in its page.
+const SESSION: &str = "session";
+
+fn is_session(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == SESSION)
 }
 
 /// Told, until dropped, each file another device changes in the

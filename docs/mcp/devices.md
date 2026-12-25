@@ -178,7 +178,7 @@ kept, so it works again when the device comes back.
 ### Web (a browser tab)
 
 - The page dials the relay named by its `config.json` (`"devices":
-  "wss://…"`, deployed beside `drive`), or `?device=<url>` in development,
+  "wss://…"`, deployed beside `drive`), or `?device=<url>` in development (only the deploy's relay is sent the page's sign-in),
   **only when the tab's consent says so** (`localStorage` `fts.device.access`:
   `off` by default, `read`, `control`). Built: the setting is read. *Designed*:
   the toggle in Settings that writes it.

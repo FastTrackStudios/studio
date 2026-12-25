@@ -13,7 +13,7 @@
 //!
 //! A file changed by something else since it was read or written here (Session
 //! saving the song, a sync) isn't written over: a song's changes from here are
-//! made on the song that is there ([`merged`]), and what can't be put together
+//! made on the song that is there ([`together`]), and what can't be put together
 //! for certain is kept in a copy beside it.
 
 use std::collections::BTreeMap;
@@ -23,8 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-use project::ProjectState;
-use session_text::light_show;
+use session_text::together;
 
 /// A save's place among all the saves asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -133,7 +132,7 @@ impl Saver {
                 let base = last.map(|last| last.here.clone()).or_else(read);
                 let song = path.extension().is_some_and(|ext| ext == "session");
                 let (file, certain) = match std::str::from_utf8(&there) {
-                    Ok(there) if song => merged(base.as_deref(), &here, there),
+                    Ok(there) if song => together::texts(base.as_deref(), &here, there),
                     Ok(there) => (here.clone(), base.as_deref() == Some(there) || here == there),
                     Err(_) => (here.clone(), false),
                 };
@@ -145,49 +144,13 @@ impl Saver {
             Some(there) if path.extension().is_some_and(|ext| ext == "session") => {
                 // Ours, as it was left: only the light show's name and the others' changes are in it alone.
                 let base = last.map(|last| last.here.clone());
-                merged(base.as_deref(), &here, &String::from_utf8_lossy(&there)).0
+                together::texts(base.as_deref(), &here, &String::from_utf8_lossy(&there)).0
             }
             _ => here.clone(),
         };
         replace(path, &file)?;
         written.insert(path.to_path_buf(), Written { ticket, here, file });
         Ok(true)
-    }
-}
-
-/// The song's text to write: what was changed `here` since `base`, made on the
-/// song that is `there` now; and whether nothing of either is lost by it. The
-/// light show `there` names stays named, its lighting in its own file.
-fn merged(base: Option<&str>, here: &str, there: &str) -> (String, bool) {
-    let (show, there) = light_show::chosen(there);
-    let song = |text: &str| {
-        let song = session_text::from_text(text).ok()?;
-        Some(if show.is_some() { light_show::split(&song).0 } else { song })
-    };
-    let named = |song: &ProjectState| {
-        let text = session_text::to_text(song);
-        match &show {
-            Some(name) => light_show::choosing(&text, name),
-            None => text,
-        }
-    };
-    let Some(mine) = song(here) else {
-        return (here.to_owned(), false);
-    };
-    let both = || {
-        let (base, theirs) = (song(base?)?, session_text::from_text(&there).ok()?);
-        if theirs == base || theirs == mine {
-            return Some((mine.clone(), true));
-        }
-        let changes = |song: &ProjectState| session_text::import(&session_text::to_text(song), &base).ok();
-        let on_theirs = theirs.apply_all(&changes(&mine)?).ok()?;
-        // The other way round comes to the same: neither undid the other.
-        let certain = mine.apply_all(&changes(&theirs)?).is_ok_and(|on_mine| on_mine == on_theirs);
-        Some((on_theirs, certain))
-    };
-    match both() {
-        Some((song, certain)) => (named(&song), certain),
-        None => (named(&mine), false),
     }
 }
 
