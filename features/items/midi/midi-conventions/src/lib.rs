@@ -227,6 +227,11 @@ pub mod chart {
     /// Studio's project ext state `FTS`/`chart_text`
     /// (`setlist/service/mod.rs:57`), now on the chart's own item.
     pub const SOURCE: &str = "chart:source";
+    /// Set by a shared document on a chart whose [`SOURCE`] two people changed
+    /// at once: the text holds both changes and the MIDI doesn't, until the
+    /// chart is laid from the text again (`session_chart::together`). Never
+    /// written to a file.
+    pub const MERGED: &str = "chart:merged";
     /// The prefix of a key change's text event (the old MIDI importer reads
     /// `KEY: Em`, `keyflow-lang/src/midi/import/midi_import.rs:1604`).
     pub const KEY_PREFIX: &str = "KEY: ";
