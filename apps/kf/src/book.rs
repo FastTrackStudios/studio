@@ -73,11 +73,17 @@ pub fn parse_setlist(text: &str, fallback_title: &str) -> Setlist {
             set.items.push(SetItem::Break(label));
             continue;
         }
-        // Optional "12." / "12)" numbering.
-        let body = if line.starts_with(|c: char| c.is_ascii_digit()) {
-            line.trim_start_matches(|c: char| c.is_ascii_digit())
-                .trim_start_matches(['.', ')'])
-                .trim()
+        // Optional "12." / "12)" numbering, or "12 " in its turn; `1999` and
+        // `25 or 6 to 4` are titles.
+        let after = line.trim_start_matches(|c: char| c.is_ascii_digit());
+        let number = &line[..line.len() - after.len()];
+        // Counted from the set's start or from the last break.
+        let before = |item: &&SetItem| matches!(item, SetItem::Song { .. });
+        let all = set.items.iter().filter(before).count();
+        let since = set.items.iter().rev().take_while(before).count();
+        let in_turn = after.starts_with(char::is_whitespace) && number.parse().is_ok_and(|nth: usize| nth == all + 1 || nth == since + 1);
+        let body = if !number.is_empty() && (after.starts_with(['.', ')']) || in_turn) {
+            after.trim_start_matches(['.', ')']).trim()
         } else {
             line
         };
@@ -442,6 +448,50 @@ fn svg_pdf(pages: &[String]) -> Result<Vec<u8>, String> {
     PdfSerializer::serialize_from_svg(pages, &faces).map_err(|e| e.to_string())
 }
 
+/// What a page has from the nodes over it in its file's page tree.
+const INHERITED: [&[u8]; 4] = [b"MediaBox", b"CropBox", b"Resources", b"Rotate"];
+
+/// `page` with what it inherits written on it: it leaves its tree.
+fn standing_alone(doc: &lopdf::Document, page: &lopdf::Object) -> lopdf::Object {
+    let Ok(own) = page.as_dict() else { return page.clone() };
+    let mut all = own.clone();
+    let over = |dict: &lopdf::Dictionary| dict.get(b"Parent").and_then(lopdf::Object::as_reference).ok();
+    let mut next = over(own);
+    // A tree that goes round in a ring ends too.
+    for _ in 0..64 {
+        let Some(node) = next.and_then(|id| doc.get_dictionary(id).ok()) else {
+            break;
+        };
+        for key in INHERITED {
+            if !all.has(key)
+                && let Ok(value) = node.get(key)
+            {
+                all.set(key, value.clone());
+            }
+        }
+        next = over(node);
+    }
+    lopdf::Object::Dictionary(all)
+}
+
+/// A book's program under its cover's heading: each line, and the page and
+/// height it stands at on pages `h` high.
+fn program<T>(lines: impl IntoIterator<Item = (bool, T)>, h: f64) -> Vec<(usize, f64, bool, T)> {
+    let (mut page, mut y) = (0, 230.0);
+    let mut out = Vec::new();
+    for (heads, line) in lines {
+        // A break's name isn't left at a page's foot.
+        let needs = if heads { 26.0 } else { 0.0 };
+        if y + needs > h - 40.0 {
+            page += 1;
+            y = 80.0;
+        }
+        out.push((page, y, heads, line));
+        y += if heads { 26.0 } else { 22.0 };
+    }
+    out
+}
+
 /// Concatenate PDFs, in order, into one document.
 fn merge_pdfs(parts: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     use lopdf::{Document, Object, ObjectId};
@@ -454,7 +504,7 @@ fn merge_pdfs(parts: &[Vec<u8>]) -> Result<Vec<u8>, String> {
         doc.renumber_objects_with(max_id);
         max_id = doc.max_id + 1;
         for (_, id) in doc.get_pages() {
-            let page = doc.get_object(id).map_err(|e| e.to_string())?.clone();
+            let page = standing_alone(&doc, doc.get_object(id).map_err(|e| e.to_string())?);
             pages.push((id, page));
         }
         objects.extend(doc.objects);
@@ -683,18 +733,17 @@ pub fn cmd_book(args: &BookArgs<'_>) -> Result<(), String> {
         let display = chair.display();
         let mut docs: Vec<Vec<u8>> = Vec::new();
         // Cover: show title, chair, and the program with TACET marks.
-        let mut lines: Vec<(f64, f64, f64, bool, String)> = vec![
+        let mut covers: Vec<Vec<(f64, f64, f64, bool, String)>> = vec![vec![
             (w / 2.0, 120.0, 24.0, true, set.title.clone()),
             (w / 2.0, 160.0, 20.0, false, display.clone()),
-        ];
-        let mut y = 230.0;
+        ]];
+        let mut lines: Vec<(bool, String)> = Vec::new();
         let mut n = 0;
         for item in &set.items {
             match item {
                 SetItem::Break(label) => {
                     if !label.is_empty() {
-                        lines.push((w / 2.0, y + 4.0, 13.0, true, label.clone()));
-                        y += 26.0;
+                        lines.push((true, label.clone()));
                     }
                 }
                 SetItem::Song { shown, .. } => {
@@ -704,14 +753,24 @@ pub fn cmd_book(args: &BookArgs<'_>) -> Result<(), String> {
                     } else {
                         format!("{}. {shown} — TACET", n + 1)
                     };
-                    lines.push((w / 2.0, y, 14.0, false, entry));
-                    y += 22.0;
+                    lines.push((false, entry));
                     n += 1;
                 }
             }
         }
-        let refs: Vec<(f64, f64, f64, bool, &str)> = lines.iter().map(|(x, y, s, b, t)| (*x, *y, *s, *b, t.as_str())).collect();
-        docs.push(svg_pdf(&[text_page(w, h, &refs)])?);
+        for (page, y, heads, text) in program(lines, h) {
+            covers.resize_with(covers.len().max(page + 1), Vec::new);
+            let (y, size) = if heads { (y + 4.0, 13.0) } else { (y, 14.0) };
+            covers[page].push((w / 2.0, y, size, heads, text));
+        }
+        let covers: Vec<String> = covers
+            .iter()
+            .map(|lines| {
+                let refs: Vec<(f64, f64, f64, bool, &str)> = lines.iter().map(|(x, y, s, b, t)| (*x, *y, *s, *b, t.as_str())).collect();
+                text_page(w, h, &refs)
+            })
+            .collect();
+        docs.push(svg_pdf(&covers)?);
 
         for (idx, (title, _, _)) in songs.iter().enumerate() {
             let got = parts_for_chair(chair, &song_parts[idx]);
@@ -740,6 +799,62 @@ pub fn cmd_book(args: &BookArgs<'_>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_that_starts_with_a_number_keeps_it() {
+        let set = parse_setlist("1999\n25 or 6 to 4\n3 Third\n4. 1979\n== Two ==\n1 Fifth\n2 Sixth\n", "x");
+        let shown: Vec<&str> = set
+            .items
+            .iter()
+            .filter_map(|item| {
+                if let SetItem::Song { shown, .. } = item {
+                    Some(shown.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(shown, ["1999", "25 or 6 to 4", "Third", "1979", "Fifth", "Sixth"]);
+    }
+
+    #[test]
+    fn a_long_program_goes_on_to_the_next_page() {
+        let lines = program((0..80).map(|nth| (nth % 10 == 0, nth)), 792.0);
+        assert_eq!(lines.len(), 80);
+        assert!(lines.iter().all(|(_, y, ..)| *y <= 752.0));
+        assert!(lines.last().is_some_and(|(page, ..)| *page > 1));
+        for two in lines.windows(2) {
+            assert!(!two[0].2 || two[0].0 == two[1].0, "a break's name is over its first song");
+        }
+    }
+
+    #[test]
+    fn a_page_keeps_the_size_and_fonts_of_its_tree() {
+        use lopdf::{Document, dictionary};
+        let mut doc = Document::with_version("1.5");
+        let pages = doc.new_object_id();
+        let page = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages });
+        doc.objects.insert(
+            pages,
+            dictionary! {
+                "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1, "Rotate" => 90,
+                "MediaBox" => vec![0.into(), 0.into(), 300.into(), 400.into()],
+                "Resources" => dictionary! { "Font" => dictionary! {} },
+            }
+            .into(),
+        );
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+        doc.trailer.set("Root", catalog);
+        let mut part = Vec::new();
+        doc.save_to(&mut part).unwrap();
+        let cover = svg_pdf(&[text_page(648.0, 864.0, &[(10.0, 10.0, 12.0, false, "A")])]).unwrap();
+        let book = Document::load_mem(&merge_pdfs(&[cover, part]).unwrap()).unwrap();
+        let last = *book.get_pages().get(&2).expect("two pages");
+        let dict = book.get_dictionary(last).unwrap();
+        for key in [&b"MediaBox"[..], b"Resources", b"Rotate"] {
+            assert!(dict.has(key), "{}", String::from_utf8_lossy(key));
+        }
+    }
 
     #[test]
     fn parses_setlists() {
