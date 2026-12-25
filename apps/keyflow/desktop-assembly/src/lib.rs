@@ -26,6 +26,7 @@
 //!
 //! And the chart as a file or on paper ([`paper`]).
 
+mod awake;
 mod chain;
 mod keyboards;
 pub mod live;
@@ -53,6 +54,7 @@ use timebase::Timebases;
 use transport::{TransportAction, TransportState};
 use transport_engine::TransportController;
 
+use awake::Awake;
 pub use chain::Mix;
 use chain::{Chain, MAX_FRAMES, PIANO};
 pub use keyboards::keyboards;
@@ -101,7 +103,35 @@ pub struct Piano {
     /// Why it's silent: still loading, no pack, no sound card.
     silent: Arc<Mutex<Option<String>>>,
     /// The open device: playing while it's held.
-    _card: Option<SoundCard>,
+    card: Option<Arc<Mutex<Awake>>>,
+}
+
+impl Piano {
+    /// On a phone: the app came to the front, or went behind the others. What
+    /// plays goes on playing there; with nothing playing the sound card rests.
+    pub fn front(&self, front: bool) {
+        if let Some(card) = &self.card {
+            let mut card = card.lock().unwrap_or_else(PoisonError::into_inner);
+            card.front = front;
+            // Behind, it's looked at in its turn.
+            if front && !card.running {
+                card.tend(self.transport.state().playing);
+            }
+        }
+    }
+}
+
+/// Looks after `card` on a phone, on a thread of its own.
+fn tended(card: Arc<Mutex<Awake>>, transport: TransportController) {
+    let spawned = std::thread::Builder::new().name("keyflow-card".into()).spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            card.lock().unwrap_or_else(PoisonError::into_inner).tend(transport.state().playing);
+        }
+    });
+    if let Err(why) = spawned {
+        tracing::warn!(%why, "keyflow: the sound card's thread didn't start");
+    }
 }
 
 /// The piano of `pack` on the default sound card: the device opened now
@@ -125,13 +155,9 @@ pub fn piano(pack: &Path) -> Piano {
         mix.clone(),
     );
     let strikes = chain.strikes();
-    // Heard with the ring switch on silent, as any player is.
-    #[cfg(target_os = "ios")]
-    if let Err(why) = audio_session::AudioSession::activate(&audio_session_ios::IosAudioSession, audio_session::Use::Playing) {
-        tracing::warn!(%why, "keyflow: the audio session wasn't set");
-    }
+    awake::session();
     let (card, chain) = match open(chain, rate) {
-        Ok(card) => (Some(card), None),
+        Ok(card) => (Some(Arc::new(Mutex::new(Awake::new(card)))), None),
         Err((why, chain)) => {
             *silent.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!("No sound card: {why}"));
             (None, Some(chain))
@@ -141,6 +167,9 @@ pub fn piano(pack: &Path) -> Piano {
     // dropped, so the chart still plays and the page follows.
     if let Some(chain) = chain {
         unheard(*chain, rate);
+    }
+    if let Some(card) = card.clone().filter(|_| cfg!(target_os = "ios")) {
+        tended(card, transport.clone());
     }
     load(pack.to_owned(), sampler, silent.clone());
     Piano {
@@ -154,7 +183,7 @@ pub fn piano(pack: &Path) -> Piano {
         followed: Mutex::default(),
         rate,
         silent,
-        _card: card,
+        card,
     }
 }
 

@@ -192,6 +192,7 @@ pub fn OverBar(children: Element) -> Element {
         let page = keyflow.page.read();
         page.typing.clone().filter(|_| keyflow.phone() || page.touched)
     });
+    let refused = use_memo(move || keyflow.page.read().said.clone().filter(|_| keyflow.phone()));
     // A phone being edited has no bar at its top: the chart goes up to the
     // screen's own edge, clear of a notch.
     let top = if keyflow.phone() && pane().is_some() {
@@ -204,9 +205,9 @@ pub fn OverBar(children: Element) -> Element {
             div { style: "position:relative; flex:1 1 0; min-height:0;", {children} }
             // A phone's keyboard takes half the window: the keys give way to it.
             if let Some(typing) = typing() {
-                // Why what was typed isn't taken: the keys' own line says it otherwise.
-                if keyflow.phone() && pane().is_some() {
-                    crate::phone::Said {}
+                // Why what was typed isn't taken: a phone's page has no line of its own for it.
+                if let Some(why) = refused() {
+                    div { "data-phone-said": "", role: "status", style: "flex:none; padding:8px 16px; background:#1b1c20; border-top:1px solid rgba(255,255,255,0.12); color:#FD7273; font-size:13px; line-height:1.3;", "{why}" }
                 }
                 crate::typing_line::TypingLine { typing }
             } else if let Some(pane) = pane() {

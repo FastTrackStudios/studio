@@ -11,8 +11,8 @@ use drive_access::{
 
 pub use drive_access_fake::FakeDrive;
 pub use setlist_files::Folders;
-use text_files::MemoryFiles;
 pub use signal_rig_link::{Command as RigCommand, Dialled, LinkedRig, RigDial, RigState as LinkedRigState, builtin_parameters};
+use text_files::MemoryFiles;
 /// Live mode's link to a machine's rig: the dial the screen polls, and the
 /// carrier and socket under it (`web-carrier`), kept by the page.
 #[cfg(target_arch = "wasm32")]

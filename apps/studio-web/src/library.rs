@@ -19,10 +19,10 @@ use launcher_model::navigation::Opened;
 use launcher_model::{Launcher, RowKind, RunningOrder, SessionCard};
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore as _};
-use setlist_drive::{fetch_files, store_path};
+pub use setlist_drive::{Progress, Saved, doc_path, save_soon};
 #[cfg(test)]
 pub use setlist_drive::{STUDIO, save};
-pub use setlist_drive::{Progress, Saved, doc_path, save_soon};
+use setlist_drive::{fetch_files, store_path};
 use studio_web_assembly::{AnyDrive, Store};
 use text_files::Files as _;
 

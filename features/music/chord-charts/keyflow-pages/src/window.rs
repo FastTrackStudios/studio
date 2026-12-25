@@ -852,6 +852,7 @@ fn Home() -> Element {
     let (snippets, library, all) = crate::home::listed(&keyflow.library.read(), &query.read());
     let empty = crate::home::nothing(all, &query.read(), "No charts yet");
     let first = library.first().cloned();
+    let alone = keyflow.supply.read().as_ref().is_some_and(|supply| supply.alone);
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow-y:scroll; padding:32px 40px; background:#0D0E10; color:{INK};",
             // Files dropped here are Import's.
@@ -860,10 +861,12 @@ fn Home() -> Element {
             div { style: "max-width:720px; display:flex; flex-direction:column; gap:24px;",
                 crate::notes::LibraryNotes {}
                 crate::import::ImportReport {}
-                div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#1D1E22;",
-                    div { style: "font-size:16px; font-weight:700;", "Edit together" }
-                    div { style: "margin-top:4px; color:{DIM};",
-                        "Open a song Session has open, or a chart open in another Keyflow: you edit the same chart, each with your own undo, and see where everyone is."
+                if !alone {
+                    div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#1D1E22;",
+                        div { style: "font-size:16px; font-weight:700;", "Edit together" }
+                        div { style: "margin-top:4px; color:{DIM};",
+                            "Open a song Session has open, or a chart open in another Keyflow: you edit the same chart, each with your own undo, and see where everyone is."
+                        }
                     }
                 }
                 div {
