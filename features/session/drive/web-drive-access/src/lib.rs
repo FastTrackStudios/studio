@@ -99,6 +99,10 @@ pub struct WebDrive {
     live: Rc<RefCell<Option<live::Live>>>,
 }
 
+/// How long until a page whose sign-in ran out tries again to hear of changes.
+#[cfg(target_arch = "wasm32")]
+const SIGNED_OUT_WAIT_MS: u32 = 5_000;
+
 impl WebDrive {
     /// Drive's API at `base` (no trailing `/`), opened through `share` if given.
     pub fn new(base: &str, share: Option<ShareLink>) -> WebDrive {
@@ -136,7 +140,8 @@ impl WebDrive {
         };
         let whose = self.whose.borrow().clone();
         // Opened with no network, for the sign-in here then: nobody else's.
-        if whose.is_none() && self.began.as_ref().is_some_and(|began| *began != fresh.sign_in) {
+        // (A share link opens to anyone.)
+        if whose.is_none() && self.share.is_none() && self.began.as_ref().is_some_and(|began| *began != fresh.sign_in) {
             return Err(DriveError::SignedOut);
         }
         if let Some(whose) = whose.filter(|whose| whose.sign_in != fresh.sign_in) {
@@ -240,7 +245,16 @@ impl WebDrive {
             });
             let saying = (drive.clone(), doc.clone());
             wasm_bindgen_futures::spawn_local(async move {
-                let Ok(live) = drive.live().await else { return };
+                let live = loop {
+                    if let Ok(live) = drive.live().await {
+                        break live;
+                    }
+                    // Nobody signed in just now: once they are, it is heard again.
+                    drive_client::sleep(SIGNED_OUT_WAIT_MS).await;
+                    if stopping.get() {
+                        return;
+                    }
+                };
                 if !stopping.get() {
                     *holding.borrow_mut() = Some(live.listen(&doc, told));
                 }
@@ -636,7 +650,16 @@ impl DriveAccess for WebDrive {
             let stopped = Rc::new(std::cell::Cell::new(false));
             let (holding, stopping) = (held.clone(), stopped.clone());
             wasm_bindgen_futures::spawn_local(async move {
-                let Ok(live) = drive.live().await else { return };
+                let live = loop {
+                    if let Ok(live) = drive.live().await {
+                        break live;
+                    }
+                    // Nobody signed in just now: once they are, it is heard again.
+                    drive_client::sleep(SIGNED_OUT_WAIT_MS).await;
+                    if stopping.get() {
+                        return;
+                    }
+                };
                 if !stopping.get() {
                     *holding.borrow_mut() = Some(live.subscribe(&org, &folder, changed));
                 }
@@ -758,8 +781,12 @@ impl WebDrive {
             let done = work(&doc)?;
             live.commit(&doc_id);
             // A link handed out before Drive has it opens nothing.
-            live.saved(&doc_id).await?;
-            Ok(done)
+            match live.saved(&doc_id).await? {
+                live::Answer::Saved => Ok(done),
+                live::Answer::Unsaid => Err(DriveError::Unreachable {
+                    why: "this browser has no room left, so whether Drive has it isn't known: look before trying again".into(),
+                }),
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
