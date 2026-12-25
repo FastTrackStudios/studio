@@ -194,17 +194,13 @@ impl Engine {
     /// with it, as any does.
     pub fn stop_silenced(&self) {
         use transport::Transport as _;
-        if self.recorder.state().recording() {
-            let by = self
-                .recording_by
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .unwrap_or(session::Author::LOCAL);
-            if let Err(why) = self.run_recorder(recording::RecorderAction::StopRecording, by) {
-                tracing::warn!(%why, "the recording the sound card went from under didn't end");
+        match self.stop_if_recording() {
+            Some(Err(why)) => tracing::warn!(%why, "the recording the sound card went from under didn't end"),
+            Some(Ok(_)) => {}
+            None if self.transport.sent().playing => {
+                let _ = self.transport.execute(TransportAction::Stop);
             }
-        } else if self.transport.sent().playing {
-            let _ = self.transport.execute(TransportAction::Stop);
+            None => {}
         }
     }
 

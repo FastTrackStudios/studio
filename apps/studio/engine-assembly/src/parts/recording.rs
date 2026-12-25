@@ -567,7 +567,7 @@ impl Engine {
 
     /// Stop the recording under way, as whoever started it; none when there
     /// is none (stopped by somebody else just now).
-    fn stop_if_recording(&self) -> Option<Result<Option<serde_json::Value>, recording::RecordingError>> {
+    pub(crate) fn stop_if_recording(&self) -> Option<Result<Option<serde_json::Value>, recording::RecordingError>> {
         let _step = self.recording_step();
         if !self.recorder.state().recording() {
             return None;
