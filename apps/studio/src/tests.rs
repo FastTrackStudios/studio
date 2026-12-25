@@ -36,6 +36,7 @@ mod rerenders;
 mod seeing;
 #[cfg(feature = "showcase")]
 mod setlist_everywhere;
+mod setlist_import;
 mod setlist_show;
 mod settings_page;
 #[cfg(feature = "showcase")]
