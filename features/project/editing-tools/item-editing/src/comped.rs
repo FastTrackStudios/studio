@@ -1,6 +1,7 @@
 //! What a comp plays of an item goes along when the item does. Without it a
 //! take moved, copied or deleted leaves its area behind: it falls silent,
-//! and nothing plays where it was.
+//! and nothing plays where it was. And a copy is given what the item has of
+//! its own outside itself: its takes' comp, its rides.
 
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -11,7 +12,7 @@ use alloc::{
 use comping::{Area, Choice, Comping, CompingAction, How, LaneId, Went};
 use item::{Item, ItemId};
 use project::{
-    ProjectAction, ProjectState,
+    ItemsOwn, ProjectAction, ProjectState,
     lanes::{LaneAction, Owner},
 };
 use track::TrackId;
@@ -25,6 +26,8 @@ pub struct Landed {
     pub now: Option<Item>,
     /// It is where it was as well.
     pub copy: bool,
+    /// What a copy is given of its own; nothing for an item that has it.
+    pub own: ItemsOwn,
 }
 
 impl Landed {
@@ -34,13 +37,17 @@ impl Landed {
             was: was.clone(),
             now: Some(now.clone()),
             copy: false,
+            own: ItemsOwn::default(),
         }
     }
 
+    /// `now` is another item, a copy of `was`, which has `own`
+    /// ([`ProjectState::own_of`]) outside itself.
     #[must_use]
-    pub fn copied(was: &Item, now: &Item) -> Landed {
+    pub fn copied(project: &ProjectState, was: &Item, now: &Item, own: ItemsOwn) -> Landed {
         Landed {
             copy: true,
+            own: own.moved(project.in_beats(), was, now.position),
             ..Landed::moved(was, now)
         }
     }
@@ -51,6 +58,7 @@ impl Landed {
             was: was.clone(),
             now: None,
             copy: false,
+            own: ItemsOwn::default(),
         }
     }
 
@@ -59,6 +67,11 @@ impl Landed {
         self.now
             .as_ref()
             .filter(|now| (now.track, now.lane) == (self.was.track, self.was.lane))
+    }
+
+    /// How much later it is on the lane it was on, if it is still on it.
+    fn later(&self) -> Option<f64> {
+        self.on_its_lane().map(|now| now.position - self.was.position)
     }
 
     /// Whether it still is where it was copied from: what was cut, or moved
@@ -73,8 +86,9 @@ impl Landed {
     }
 }
 
-/// The comps of the tracks `landed` came from and went to, their areas gone
-/// along: as they are once the items are where they landed.
+/// What goes along once the items are where they `landed`: the areas of the
+/// comps of the tracks they came from and went to, and what each copy has
+/// of its own.
 #[must_use]
 pub fn go_along(project: &ProjectState, landed: &[Landed]) -> Vec<ProjectAction> {
     let tracks: BTreeSet<TrackId> = landed
@@ -90,6 +104,11 @@ pub fn go_along(project: &ProjectState, landed: &[Landed]) -> Vec<ProjectAction>
         };
         out.extend(areas_as(owner, was, &on_track(project, track, was, landed)));
     }
+    let given: Vec<(ItemId, &ItemsOwn)> = landed
+        .iter()
+        .filter_map(|landed| Some((landed.now.as_ref()?.id, &landed.own)))
+        .collect();
+    out.extend(project.giving(&given));
     out
 }
 
@@ -187,6 +206,8 @@ struct Rows {
     staying: BTreeMap<LaneId, Vec<Span>>,
     /// That and what landed there.
     now: BTreeMap<LaneId, Vec<Span>>,
+    /// What goes, and how much later on its lane; none where it leaves it.
+    going: BTreeMap<LaneId, Vec<(Span, Option<f64>)>>,
 }
 
 impl Rows {
@@ -196,6 +217,15 @@ impl Rows {
             went.entry(landed.was.id).or_default().push((landed.was.position, landed.was.end()));
         }
         let mut rows = Rows::default();
+        for landed in landed.iter().filter(|landed| !landed.copy && landed.was.track == track) {
+            let was = &landed.was;
+            if let Some(lane) = was.lane {
+                rows.going
+                    .entry(lane)
+                    .or_default()
+                    .push(((was.position, was.end()), landed.later()));
+            }
+        }
         for item in project.items.on(track) {
             let Some(lane) = item.lane else { continue };
             let mut left = vec![(item.position, item.end())];
@@ -230,9 +260,9 @@ impl Rows {
     }
 
     /// The stretches of its lane that go with an item: its own, and the
-    /// quiet on both sides as far as what stays on the lane, where an area
-    /// may reach. Where something that stays overlaps it (a crossfade), the
-    /// area stays for that as well.
+    /// quiet on both sides as far as what stays on the lane or goes
+    /// somewhere else, where an area may reach. Where something that stays
+    /// overlaps it (a crossfade), the area stays for that as well.
     fn went(&self, landed: &Landed) -> Vec<Went> {
         let was = &landed.was;
         let Some(lane) = was.lane else { return Vec::new() };
@@ -264,14 +294,21 @@ impl Rows {
             from = from.max(end.min(was.end()));
         }
         went.push(stretch(from, was.end(), how, false));
-        let before = staying()
-            .take_while(|(start, _)| *start <= was.position)
-            .map(|(_, end)| end)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let after = staying()
-            .map(|(start, _)| start)
-            .find(|start| *start > was.position)
-            .unwrap_or(f64::INFINITY);
+        let later = landed.later();
+        let along = |by: Option<f64>| match (by, later) {
+            (Some(by), Some(later)) => (by - later).abs() <= SHORTEST,
+            (by, later) => by.is_none() && later.is_none(),
+        };
+        let going = self.going.get(&lane).into_iter().flatten();
+        let elsewhere = going.filter(|(_, by)| !along(*by)).map(|(span, _)| *span);
+        let (mut before, mut after) = (f64::NEG_INFINITY, f64::INFINITY);
+        for (start, end) in staying().chain(elsewhere) {
+            if start <= was.position {
+                before = before.max(end);
+            } else {
+                after = after.min(start);
+            }
+        }
         went.push(stretch(before, was.position, how, true));
         went.push(stretch(was.end(), after, how, true));
         went.retain(|went| went.until > went.from);

@@ -25,6 +25,7 @@ extern crate alloc;
 use alloc::{string::String, vec::Vec};
 
 use item::{FadeShape, Item, ItemAction, ItemId};
+use project::ItemsOwn;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
@@ -41,6 +42,7 @@ mod tests;
 
 pub use comped::{Landed, areas_as, go_along};
 pub use edited::{Edited, from_db, gain_of};
+pub use kits::groups_as;
 pub use plan::{cut, landing_lane, pieces, plan};
 pub use reach::{plays, reached, with_followers};
 
@@ -78,6 +80,27 @@ impl On {
     #[must_use]
     pub fn span(&self) -> (f64, f64) {
         (self.from.unwrap_or(0.0), self.to.unwrap_or(f64::INFINITY))
+    }
+}
+
+/// An item copied or cut, with what it had of its own outside the item:
+/// what a paste puts back, in this song or in another. As JSON the item's
+/// own fields, and `comping` and `rides` when it has any.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Piece {
+    #[serde(flatten)]
+    pub item: Item,
+    #[serde(flatten)]
+    pub own: ItemsOwn,
+}
+
+/// An item with nothing outside itself.
+impl From<Item> for Piece {
+    fn from(item: Item) -> Piece {
+        Piece {
+            item,
+            own: ItemsOwn::default(),
+        }
     }
 }
 
@@ -162,7 +185,7 @@ pub enum ArrangeRequest {
     },
     /// The same, of items given whole: what was cut or copied before.
     PasteItems {
-        items: Vec<Item>,
+        items: Vec<Piece>,
         to: f64,
         #[serde(default)]
         track: Option<TrackId>,

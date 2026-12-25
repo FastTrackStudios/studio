@@ -37,7 +37,7 @@ pub struct Now<'a> {
     /// The transport's loop, seconds from the start.
     pub loop_range: Option<(f64, f64)>,
     /// What was copied or cut last, for a paste.
-    pub held: &'a [item::Item],
+    pub held: &'a [item_editing::Piece],
 }
 
 /// One thing a command asks for, in order.
