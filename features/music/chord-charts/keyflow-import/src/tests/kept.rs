@@ -539,3 +539,40 @@ fn a_meter_of_two_units_is_their_sum() {
     let done = from_bars(&[format!("{time}{}{}", over('C'), quarter(16)), String::new()]);
     assert!(done.text.contains("8/8") && !done.text.contains("5/4"), "{}", done.text);
 }
+
+#[test]
+fn what_is_commented_out_stays_out() {
+    let text = text_of("a.cho", "{key: C}\n#{soc}\n# {key: A}\n[C]a [G]b\n");
+    assert_eq!(chords_of(&text), ["C", "G"], "{text}");
+    assert!(!text.contains("CH") && !text.contains("#A"), "{text}");
+}
+
+#[test]
+fn letters_in_brackets_over_a_chord_sheet_leave_it_one() {
+    let text = text_of("a.txt", "Form: [A] [B] [A]\n\nVerse\nG   C\nla  la\n");
+    assert!(
+        chords("a.txt", "Form: [A] [B] [A]\n\nVerse\nG   C\nla  la\n").ends_with("G | C"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_heading_in_a_comment_ends_an_unended_tab() {
+    let text = text_of("a.cho", "{sot}\ne|--0--|\n{c: Chorus}\n[G]Sing\n");
+    assert_eq!(chords_of(&text), ["G"], "{text}");
+    let text = text_of("a.cho", "{sot}\n{c: Intro}\ne|--3--|\n{eot}\n{cb}\n[G]Sing\n");
+    assert_eq!(chords_of(&text), ["G"], "{text}");
+    assert!(!text.contains("--3--") && !text.contains("\"\""), "{text}");
+}
+
+#[test]
+fn a_chord_whose_first_note_is_the_left_hands_is_on_its_beat() {
+    let done = from_bars(&[format!(
+        "{FOUR}{}{}{}{}",
+        pitched('C', 1, "", 4),
+        pitched('E', 1, "<staff>2</staff>", 4),
+        pitched('G', 1, "<chord/>", 4),
+        quarter(8)
+    )]);
+    assert!(done.text.contains("C:44 G:44"), "{}", done.text);
+}

@@ -48,6 +48,8 @@ pub struct ChartParser<'a> {
     /// Reading one bar of a line that holds a `<< … >>` block: a `.` there
     /// repeats the chord of the bar before it in the line.
     in_parallel_part: bool,
+    /// The marks of a chord line that had nothing else on it: the next line's.
+    loose_marks: Option<chord_chart::chart::types::Measure>,
     /// The words of the chord line being read that are no music, skipped.
     skipped: Vec<String>,
     /// Every line with skipped words, as written, in reading order.
@@ -76,6 +78,7 @@ impl<'a> ChartParser<'a> {
             section_bars_before: 0,
             line_texts: Vec::new(),
             in_parallel_part: false,
+            loose_marks: None,
             skipped: Vec::new(),
             unread: Vec::new(),
         }

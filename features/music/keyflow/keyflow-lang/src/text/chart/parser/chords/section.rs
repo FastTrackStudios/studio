@@ -195,6 +195,8 @@ impl<'a> ChartParser<'a> {
             } else if trimmed.starts_with('<')
                 && !trimmed.starts_with("<<")
                 && trimmed.contains('>')
+                // With music after it, it is read with that.
+                && (tokenize_with_spans(trimmed).len() == 1 || trimmed.find('>') == Some(trimmed.len() - 1))
                 && !tokenize_with_spans(trimmed)
                     .first()
                     .and_then(|span| trimmed[span.as_range()].strip_prefix('<').and_then(|token| token.strip_suffix('>')))
@@ -244,6 +246,15 @@ impl<'a> ChartParser<'a> {
                     });
                 }
 
+                if let Some(mut marks) = self.loose_marks.take() {
+                    pending_cues.append(&mut marks.text_cues);
+                    pending_dynamics.append(&mut marks.dynamics);
+                    pending_staff_text.append(&mut marks.staff_text);
+                    pending_classical_dynamics.append(&mut marks.classical_dynamics);
+                    pending_hairpins.append(&mut marks.hairpins);
+                    pending_pace.append(&mut marks.pace);
+                }
+
                 // If we have pending cues, attach them to the first new measure
                 if !pending_cues.is_empty() && !line_measures.is_empty() {
                     line_measures[0].text_cues.append(&mut pending_cues);
@@ -274,6 +285,16 @@ impl<'a> ChartParser<'a> {
                 }
                 measures.extend(line_measures);
             }
+        }
+
+        // Marks no line of music came after are the last bar's.
+        if let Some(last) = measures.last_mut() {
+            last.text_cues.append(&mut pending_cues);
+            last.dynamics.append(&mut pending_dynamics);
+            last.staff_text.append(&mut pending_staff_text);
+            last.classical_dynamics.append(&mut pending_classical_dynamics);
+            last.hairpins.append(&mut pending_hairpins);
+            last.pace.append(&mut pending_pace);
         }
 
         self.melody_octave_memory = section_melody_octave;

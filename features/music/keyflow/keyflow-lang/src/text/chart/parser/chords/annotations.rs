@@ -134,7 +134,7 @@ impl<'a> ChartParser<'a> {
             .map(|(level, beat)| (level, beat.parse::<u8>().ok().unwrap_or(1)))
             .unwrap_or((token, 1));
         let level = Self::parse_dynamic_level(level_token)?;
-        let placement = parts.next().and_then(Self::parse_placement).unwrap_or(Placement::Below);
+        let placement = Self::closing_placement(parts)?;
         Some(Dynamic { level, beat, placement })
     }
 
@@ -150,7 +150,7 @@ impl<'a> ChartParser<'a> {
         let (start, end) = span.split_once("..").or_else(|| span.split_once('-')).unwrap_or(("1", "1"));
         let start_beat = start.trim_start_matches('@').parse::<u8>().ok().unwrap_or(1);
         let (end_measure_offset, end_beat) = Self::parse_hairpin_end(end, start_beat);
-        let placement = parts.next().and_then(Self::parse_placement).unwrap_or(Placement::Below);
+        let placement = Self::closing_placement(parts)?;
         Some(Hairpin {
             kind,
             start_beat,
@@ -158,6 +158,16 @@ impl<'a> ChartParser<'a> {
             end_beat,
             placement,
         })
+    }
+
+    /// Where a mark's line puts it. None when more is on the line: that is
+    /// music, and the mark is read with it (`dyn mf C F G`).
+    fn closing_placement<'t>(mut parts: impl Iterator<Item = &'t str>) -> Option<Placement> {
+        let placement = match parts.next() {
+            Some(word) => Self::parse_placement(word)?,
+            None => Placement::Below,
+        };
+        parts.next().is_none().then_some(placement)
     }
 
     /// A hairpin's end: `4` is beat 4 of its own bar; `+2:3` is beat 3 two

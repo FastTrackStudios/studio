@@ -263,12 +263,29 @@ impl Song {
         // The key in force where the reading is.
         let mut key_now: Option<String> = None;
         let mut stanzas = 0usize;
-        for line in &document.lines {
+        for (at, line) in document.lines.iter().enumerate() {
             // A block nobody ended ends where the next begins.
             let begins = matches!(line, Line::Directive(directive) if match &directive.kind {
                 // Not the parser's own, for words with a colon (`Solo: e|--3--`).
                 DirectiveKind::StartOfEnvironment { label, .. } => label.as_deref().is_none_or(|label| !label.contains("sync=lines")),
                 DirectiveKind::ChorusRecall { .. } | DirectiveKind::NewSong { .. } => true,
+                DirectiveKind::Comment(text) | DirectiveKind::CommentBox(text) | DirectiveKind::CommentItalic(text) => {
+                    // Inside a block that does end, a comment is only that.
+                    let ends = |env: Environment| {
+                        document.lines[at..]
+                            .iter()
+                            .find_map(|line| match line {
+                                Line::Directive(directive) => match &directive.kind {
+                                    DirectiveKind::StartOfEnvironment { .. } => Some(false),
+                                    DirectiveKind::EndOfEnvironment { env: end } => Some(*end == env),
+                                    _ => None,
+                                },
+                                _ => None,
+                            })
+                            .unwrap_or(false)
+                    };
+                    heading_of(text).is_some() && !skipping.as_ref().is_some_and(|(env, _)| ends(*env))
+                }
                 _ => false,
             });
             if begins && let Some((env, lines)) = skipping.take() {
@@ -376,6 +393,8 @@ impl Song {
                                 open = Some(song.sections.len() - 1);
                                 by_blank = false;
                             }
+                            // `{cb}`, a column break to some, has no words.
+                            None if text.trim().is_empty() => {}
                             None => match open {
                                 Some(at) => song.sections[at].rows.push(Row::Cue(text.clone())),
                                 None => carried.push(Row::Cue(text.clone())),

@@ -70,12 +70,16 @@ pub fn parse_with_options(input: &str, opts: &ParseOptions) -> Result<Document, 
         };
         let line_span = Span::new(original_start, original_end - original_start);
 
-        for (at, piece) in pieces(line) {
+        // A line commented out is one thing, whatever is in it.
+        let commented = opts.allow_hash_comments && line.trim_start().starts_with('#');
+        let pieces = if commented { vec![(0, line)] } else { pieces(line) };
+        for (at, piece) in pieces {
             // The whole line keeps its own span, escapes and all.
             let span = if piece.len() == line.len() {
                 line_span
             } else {
-                Span::new(original_start + at, piece.len())
+                let place = |at: usize| pre.map.get(i + at).copied().unwrap_or(original_end);
+                Span::new(place(at), place(at + piece.len()).saturating_sub(place(at)))
             };
             let Some(parsed) = parse_one_line(piece, span, opts) else {
                 continue;

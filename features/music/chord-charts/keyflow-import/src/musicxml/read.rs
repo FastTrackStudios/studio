@@ -28,11 +28,13 @@ pub(super) struct Part {
 impl Part {
     /// The marks of `top` that are the whole score's, in the bars that have none.
     pub(super) fn take_marks(&mut self, top: Part) {
-        let whole = |words: &Words| {
-            let first: Vec<&str> = words.text.split_whitespace().collect();
-            chord_chart::chart::RoadSign::read(&words.text).is_some()
-                || Feel::read(&words.text).is_some()
-                || chord_chart::chart::Pace::read(&first).is_some()
+        // A jump, a feel and a change of pace: 1, 2 and 3.
+        let kind = |words: &Words| {
+            let each: Vec<&str> = words.text.split_whitespace().collect();
+            let sign = chord_chart::chart::RoadSign::read(&words.text).map(|_| 1);
+            let feel = Feel::read(&words.text).map(|_| 2);
+            let pace = chord_chart::chart::Pace::read(&each).map(|_| 3);
+            sign.or(feel).or(pace)
         };
         self.swing = self.swing.or(top.swing);
         for (bar, over) in self.bars.iter_mut().zip(top.bars) {
@@ -40,11 +42,16 @@ impl Part {
             if bar.tempos.is_empty() {
                 bar.tempos = over.tempos;
             }
-            let signed = !bar.signs.is_empty() || bar.words.iter().any(&whole);
-            if !signed {
-                bar.signs = over.signs;
-                bar.words.extend(over.words.into_iter().filter(&whole));
+            let mut own: Vec<u8> = bar.words.iter().filter_map(&kind).collect();
+            if !bar.signs.is_empty() {
+                own.push(1);
             }
+            if !own.contains(&1) {
+                bar.signs = over.signs;
+            }
+            let more = over.words.into_iter();
+            bar.words
+                .extend(more.filter(|words| kind(words).is_some_and(|kind| !own.contains(&kind))));
         }
     }
 }
@@ -204,6 +211,7 @@ pub(super) fn part(part: Node) -> Part {
         written_key: (0, false),
         simile: false,
         simile_run: None,
+        struck: 0,
         late: None,
         other_staves: Vec::new(),
         open_wedges: BTreeMap::new(),
@@ -235,6 +243,8 @@ struct Reader {
     simile: bool,
     /// The bars of the sign over the bars now, and the next of them.
     simile_run: Option<(usize, usize)>,
+    /// Where the last note that isn't a chord's second starts, in whatever staff.
+    struck: Ticks,
     /// A chord symbol after the last beat of the bar before.
     late: Option<Symbol>,
     /// The chord symbols of the other staves, by bar: the part's own when the
@@ -458,18 +468,9 @@ impl Reader {
         let length = self.duration(node);
         let cue = has("cue");
         let voice = format!("{}{}", if cue { CUE } else { "" }, text_in(node, "voice").unwrap_or("1"));
-        let start = if has("chord") {
-            // The note before it in its own voice, whatever another's are.
-            let own = voices.iter().filter(|(name, _)| *name == voice);
-            own.chain(voices.iter().rev())
-                .flat_map(|(_, notes)| notes.last())
-                .map(|note| note.start)
-                .find(|start| *start <= *at)
-                .unwrap_or(*at)
-        } else {
-            *at
-        };
+        let start = if has("chord") { self.struck } else { *at };
         if !has("chord") {
+            self.struck = start;
             *at += length;
         }
         if staff > 1 {

@@ -136,6 +136,9 @@ impl<'a> ChartParser<'a> {
     ) -> Result<Vec<Measure>, String> {
         let mut measures: Vec<Measure> = Vec::new();
         let mut split_found_something = false;
+        // The repeat signs are words of their bars, which splitting leaves whole.
+        let line = Self::normalize_repeat_barlines(line);
+        let line = line.as_str();
         // Each bar parses on its own, so a `%` bar finds no measure before it
         // inside its own parse and falls back to `carried_measure`. That has to
         // be the bar just before it on this line, not the last bar of the line

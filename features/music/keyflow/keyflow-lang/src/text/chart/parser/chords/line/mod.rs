@@ -95,16 +95,17 @@ impl<'a> ChartParser<'a> {
         }
 
         if default_chord_length.is_some() && line_to_parse.contains('|') {
+            let bars = self.parse_barred_line_with_default_chord_length(
+                &line_to_parse,
+                section_type,
+                section_measure_count,
+                outer_offset,
+                default_chord_length,
+                default_melody_duration,
+                default_melody_octave,
+            )?;
             return self
-                .parse_barred_line_with_default_chord_length(
-                    &line_to_parse,
-                    section_type,
-                    section_measure_count,
-                    outer_offset,
-                    default_chord_length,
-                    default_melody_duration,
-                    default_melody_octave,
-                )
+                .expand_phrase_repeats(bars, repeat_count, time_sig, beats_per_measure, section_type, section_measure_count)
                 .map(without_spans);
         }
 
@@ -148,7 +149,7 @@ impl<'a> ChartParser<'a> {
         // next bar. It waits here, with the bar count it was written at,
         // until that bar has been started.
         let mut pending_staff_text: Vec<(StaffText, usize)> = Vec::new();
-        let mut pending_dynamic: Option<DynamicMarking> = None;
+        let mut pending_dynamics: Vec<(usize, DynamicMarking)> = Vec::new();
         let mut pending_stop: Option<Command> = None;
         let mut in_melody_block = false; // Track if we're inside a m{...} block
         let mut melody_search_offset = 0usize; // Cursor for finding successive m{ blocks in line_to_parse
@@ -266,12 +267,12 @@ impl<'a> ChartParser<'a> {
             // chord parsing and inflate the measure count (e.g. `dyn mp C#m //.`
             // would parse as two measures). Mirrors the standalone-line forms
             // `parse_classical_dynamic_line` / `parse_hairpin_line`.
-            if *token_str == "dyn" || *token_str == "dynamic" {
+            if matches!(token_str.trim_start_matches('\\'), "dyn" | "dynamic") {
                 skip_tokens = Self::inline_dynamic(&mut st, &tokens_str, token_idx);
                 continue;
             }
 
-            if *token_str == "hairpin" {
+            if token_str.trim_start_matches('\\') == "hairpin" {
                 skip_tokens = Self::inline_hairpin(&mut st, &tokens_str, token_idx);
                 continue;
             }
@@ -305,6 +306,8 @@ impl<'a> ChartParser<'a> {
             // `%%`: the last two bars again, under one sign.
             if let Some((bars, times)) = Self::parse_bars_repeat(token_str) {
                 self.push_bars_repeat(&mut st, bars, times);
+                let first = st.measures.len().saturating_sub(bars * times);
+                attach(&mut st, first, &mut pending_cues, &mut pending_dynamics);
                 continue;
             }
 
@@ -312,12 +315,16 @@ impl<'a> ChartParser<'a> {
             // was. `%3` is three of them — `%` on its own is `%1`.
             if let Some(repeats) = Self::parse_measure_repeat(token_str) {
                 self.push_simile(&mut st, repeats);
+                let first = st.measures.len().saturating_sub(repeats);
+                attach(&mut st, first, &mut pending_cues, &mut pending_dynamics);
                 continue;
             }
 
             // `R1*4`: four bars of rest, drawn as one.
             if let Some(bars) = rests::parse_rest_run(token_str) {
                 self.push_rest_run(&mut st, bars);
+                let first = st.measures.len().saturating_sub(bars);
+                attach(&mut st, first, &mut pending_cues, &mut pending_dynamics);
                 continue;
             }
 
@@ -460,8 +467,9 @@ impl<'a> ChartParser<'a> {
             }
 
             if *token_str == "@repeat-start" {
+                Self::marks_to_last_bar(&mut st);
                 Self::finalize_measure_for_separator(&mut st.measures, &st.current_measure, false);
-                st.current_measure = Self::fresh_measure(st.time_sig);
+                Self::open_bar(&mut st);
                 st.current_measure.start_repeat = RepeatMark::Forward;
                 st.pending_start_repeat = true;
                 st.current_measure_beats = 0.0;
@@ -486,26 +494,27 @@ impl<'a> ChartParser<'a> {
                 // Find the cue in the original line starting from this position
                 if let Some(at_pos) = line_to_parse[cues_read..].find(token_str) {
                     let cue_start = &line_to_parse[cues_read + at_pos..];
-                    // Try to parse the cue
-                    if let Some(quote_start) = cue_start.find('"')
+                    // Its words are the next in quotes, with no chord between
+                    // (`@drums C F "Hold"` is no cue).
+                    let said = tokens_str[token_idx..].iter().position(|next| next.contains('"')).unwrap_or(0);
+                    if !tokens_str[token_idx + 1..][..said.saturating_sub(1)]
+                        .iter()
+                        .any(|word| is_chord(word))
+                        && let Some(quote_start) = cue_start.find('"')
                         && let Some(quote_end) = cue_start[quote_start + 1..].find('"')
                     {
                         let cue_str = &cue_start[..quote_start + 1 + quote_end + 1];
                         if let Ok(cue) = TextCue::parse(cue_str) {
                             pending_cues.push((st.measures.len(), cue));
-                            // Its words are the cue's, not staff text too.
-                            skip_next_token = tokens_str.get(token_idx + 1).is_some_and(|next| next.starts_with('"'));
+                            // Its words are the cue's, not staff text too:
+                            // the group's (`@lead gtr "solo"`) and those said.
+                            skip_tokens = said;
                         }
                         cues_read += at_pos + cue_str.len();
+                    } else {
+                        cues_read += at_pos + token_str.len();
+                        self.skipped.push((*token_str).to_string());
                     }
-                }
-                continue;
-            }
-
-            // Check for an inline cue (e.g., "@Build", "@Hit:3")
-            if token_str.len() > 1 && token_str.starts_with('@') {
-                if let Ok(dynamic) = DynamicMarking::parse(token_str) {
-                    pending_dynamic = Some(dynamic);
                 }
                 continue;
             }
@@ -513,7 +522,7 @@ impl<'a> ChartParser<'a> {
             // Check for inline dynamic marking (e.g., "<Build>", "<Down>", "<Hit>:3")
             if token_str.starts_with('<') && token_str.contains('>') {
                 if let Ok(dynamic) = DynamicMarking::parse(token_str) {
-                    pending_dynamic = Some(dynamic);
+                    pending_dynamics.push((st.measures.len(), dynamic));
                 }
                 continue;
             }
@@ -567,9 +576,10 @@ impl<'a> ChartParser<'a> {
                 // Finalize current measure if it has chords, or if it was created by a previous separator
                 // (This allows multiple | in a row to create empty measures)
                 // But don't push auto-created empty measures (created when a measure fills up)
+                Self::marks_to_last_bar(&mut st);
                 Self::finalize_measure_for_separator(&mut st.measures, &st.current_measure, st.measure_was_created_by_separator);
                 // Always start a new measure after |
-                st.current_measure = Self::fresh_measure(st.time_sig);
+                Self::open_bar(&mut st);
                 st.current_measure_beats = 0.0;
                 st.just_processed_separator = true; // Mark that we just processed a separator
                 st.measure_was_created_by_separator = true; // Mark that this measure was created by |
@@ -664,6 +674,8 @@ impl<'a> ChartParser<'a> {
             // Check for standalone rest token (r4, r8, r8t, r4t, r2, etc.)
             // These don't have a chord symbol but should be stored as rhythm elements
             if self.place_rest(&mut st, rest_token, &written_token) {
+                let bar = last_written(&st);
+                attach(&mut st, bar, &mut pending_cues, &mut pending_dynamics);
                 if no_chord.is_some() {
                     Self::name_no_chord(&mut st);
                 }
@@ -673,6 +685,8 @@ impl<'a> ChartParser<'a> {
             // Check for standalone space token (s1, s2, s4, s8, etc.)
             // These represent "invisible" duration - the measure will be filled with automatic slashes
             if self.place_space(&mut st, rest_token, &written_token) {
+                let bar = last_written(&st);
+                attach(&mut st, bar, &mut pending_cues, &mut pending_dynamics);
                 continue;
             }
 
@@ -808,9 +822,9 @@ impl<'a> ChartParser<'a> {
                     st.current_measure.text_cues.extend(pending_cues.drain(..).map(|(_, cue)| cue));
 
                     // Attach pending dynamic to this measure if present
-                    if let Some(dynamic) = pending_dynamic.take() {
-                        st.current_measure.dynamics.push(dynamic);
-                    }
+                    st.current_measure
+                        .dynamics
+                        .extend(pending_dynamics.drain(..).map(|(_, dynamic)| dynamic));
 
                     // If we've completed exactly one measure, start a new one
                     // (but only if we didn't just process a separator)
@@ -850,6 +864,23 @@ impl<'a> ChartParser<'a> {
             st.current_measure.staff_text.push(text);
         }
 
+        Self::marks_to_last_bar(&mut st);
+
+        // A line of marks alone, with no music: the next line's.
+        let here = &st.current_measure;
+        let marked = !(pending_cues.is_empty()
+            && pending_dynamics.is_empty()
+            && here.classical_dynamics.is_empty()
+            && here.hairpins.is_empty()
+            && here.pace.is_empty());
+        if marked && st.measures.is_empty() && !oneshot_bar_pending && !st.measure_was_created_by_separator && !Self::has_music(here) {
+            let bar = &mut st.current_measure;
+            bar.text_cues.extend(pending_cues.into_iter().map(|(_, cue)| cue));
+            bar.dynamics.extend(pending_dynamics.into_iter().map(|(_, dynamic)| dynamic));
+            self.loose_marks = Some(st.current_measure);
+            return Ok(Vec::new());
+        }
+
         // Add last measure if it has content
         // (If we just processed a separator, the empty measure was already pushed)
         if oneshot_bar_pending
@@ -868,6 +899,11 @@ impl<'a> ChartParser<'a> {
         for (bar, cue) in pending_cues {
             if let Some(measure) = st.measures.get_mut(bar.min(bars.saturating_sub(1))) {
                 measure.text_cues.push(cue);
+            }
+        }
+        for (bar, dynamic) in pending_dynamics {
+            if let Some(measure) = st.measures.get_mut(bar.min(bars.saturating_sub(1))) {
+                measure.dynamics.push(dynamic);
             }
         }
 
@@ -904,6 +940,31 @@ impl<'a> ChartParser<'a> {
         }
         Ok(measures)
     }
+}
+
+/// Whether a word before a cue's quote is plainly a chord and not its group's
+/// name (`@Bass gtr "…"`).
+fn is_chord(word: &str) -> bool {
+    let Some(rest) = word.strip_prefix(|c| matches!(c, 'A'..='G')) else {
+        return false;
+    };
+    let qualities = ["maj", "min", "dim", "aug", "sus", "add", "alt", "m", "M"];
+    let rest = qualities.iter().fold(rest.to_owned(), |rest, quality| rest.replace(quality, ""));
+    rest.chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, 'A'..='G' | '#' | 'b' | '/' | '+' | '-' | '(' | ')' | '_' | '.'))
+}
+
+/// The cues and words waiting for their music, on bar `bar` (the one being
+/// written, when it isn't closed yet).
+fn attach(st: &mut LineState, bar: usize, cues: &mut Vec<(usize, TextCue)>, dynamics: &mut Vec<(usize, DynamicMarking)>) {
+    let measure = st.measures.get_mut(bar).unwrap_or(&mut st.current_measure);
+    measure.text_cues.extend(cues.drain(..).map(|(_, cue)| cue));
+    measure.dynamics.extend(dynamics.drain(..).map(|(_, dynamic)| dynamic));
+}
+
+/// The bar the last thing read went into: the one being written, or the last closed.
+fn last_written(st: &LineState) -> usize {
+    st.measures.len() - usize::from(st.current_measure.rhythm_elements.is_empty() && !st.measures.is_empty())
 }
 
 /// `measures` with no text of their own claimed.
