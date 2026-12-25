@@ -2,6 +2,7 @@
 //! notes in a bar of any meter, more words than a line holds, a long
 //! subtitle, a heading with no bars, letters no face has.
 
+use super::rhythm_chart_layout::count_glyphs;
 use kurbo::{Affine, Rect};
 
 use crate::api::pipeline::{ChartPipeline, Paper, Preset, PresetOptions};
@@ -278,16 +279,16 @@ fn flat_keys_have_flats() {
 #[test]
 fn a_voice_shows_what_another_altered() {
     let signs = |upper: &str, lower: &str| {
-        let mut found = 0;
         let text = format!("S - B\n#C 100bpm 4/4 treble\n\nVS\n<< G ; m{{ {upper} }} ; m{{ {lower} }} >>\n");
-        visit(&laid_out(&text).scene, Affine::IDENTITY, &mut |node, _| {
-            found += usize::from(node.get_element_type() == Some("accidental"));
-        });
-        found
+        let page = laid_out(&text);
+        ['\u{E261}', '\u{E262}']
+            .map(|sign| count_glyphs(&page.scene, sign))
+            .iter()
+            .sum::<usize>()
     };
     let upper = "F#:54 E:54 D:52";
     assert_eq!(signs(upper, "B:42 E:54 E:54"), 1);
     assert_eq!(signs(upper, "B:42 F:54 E:54"), 2, "a natural for the lower F");
     // The upper C# is the one above its A: the lower's own is another line's.
-    assert_eq!(signs("<A:4 C#>4 r:4 r:2", "r:4 C#:44 r:2"), 2);
+    assert_eq!(signs("<A:4 C#>4 r4 r2", "r4 C#:44 r2"), 2);
 }
