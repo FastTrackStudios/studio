@@ -137,7 +137,11 @@ pub(crate) fn Key(
 ) -> Element {
     let keyflow: Keyflow = use_context();
     let high = if high == 0.0 { SIDE } else { high };
-    let holds = if onflick.is_some() || onslide.is_some() { "none" } else { "manipulation" };
+    let holds = if onflick.is_some() || onslide.is_some() {
+        "none"
+    } else {
+        "manipulation"
+    };
     // Only a length or a mark that is on is filled; a mode is underlined,
     // a degree keeps its own colour.
     let (ground, ink) = match (tint, lit, off) {

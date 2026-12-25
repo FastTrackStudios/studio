@@ -112,7 +112,7 @@ const run = async ([name, width, height]) => {
       await key("way"); await until(`document.querySelector('[data-touch-bar="Write"] [data-touch-key="kind-Chords"][data-lit="true"]')`); const b = await bar(2); await tap(b.x + 4, b.cy); await wait(150);
       const was = await names("chord");
       const tall = async () => (await rect("[data-touch-bar]")).h, stands = await tall();
-      for (const k of ["degree-2", "sharp", "rest", "qualities", "quality-7", "qualities-more", "quality-9", "qualities"]) { await key(k); await drawn(); }
+      for (const k of ["degree-2", "sharp", "rest", "qualities", "quality-7", "qualities-more", "quality-9", "qualities", "rest"]) { await key(k); await drawn(); }
       check("a chord written, the caret goes on by itself a bar", await until(`/3\\.1\\.00/.test(document.querySelector("[data-touch-told]")?.innerText ?? "")`), await told());
       await key("bass"); check("the keys say the bass is next", /Choose the bass/.test(await told()), await told()); await key("degree-3"); await drawn(); await wait(200); await shot("3-chords");
       await key("rest"); await wait(150); check("the other keys take the first ones' place", !!(await rect('[data-touch-key="up"]')) && (await tall()) === stands, `${stands} ${await tall()}`);

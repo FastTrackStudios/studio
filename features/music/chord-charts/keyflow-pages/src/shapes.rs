@@ -73,10 +73,21 @@ pub fn picks(own: &str, degree: u8, column: usize) -> [Pick; ACROSS * ROWS] {
         "dim" => S::Seventh,
         _ => S::MinorSeventh,
     };
-    let near = [Pick::Shape(second), turned, Pick::Shape(S::Sus4), either(S::MinorAddNine, S::AddNine)];
+    let near = [
+        Pick::Shape(second),
+        turned,
+        Pick::Shape(S::Sus4),
+        either(S::MinorAddNine, S::AddNine),
+    ];
     let mut near = near.into_iter();
     let column = column.min(ACROSS - 1);
-    let last: [Pick; ACROSS] = std::array::from_fn(|at| if at == column { Pick::Shape(best) } else { near.next().unwrap_or(turned) });
+    let last: [Pick; ACROSS] = std::array::from_fn(|at| {
+        if at == column {
+            Pick::Shape(best)
+        } else {
+            near.next().unwrap_or(turned)
+        }
+    });
     let dim = if own == "dim" { S::MajorSeventh } else { S::Diminished };
     let [a, b, c, d, e] = last;
     [
@@ -168,7 +179,11 @@ pub fn says(pick: Pick, name: &str, degree: u8, names: Names) -> String {
             Names::Letters => {
                 let root = theory::shown(root);
                 // A chart in numbers says its sign first: ♭5.
-                let (before, after) = if root.contains(|c: char| c.is_ascii_digit()) { (sign, "") } else { ("", sign) };
+                let (before, after) = if root.contains(|c: char| c.is_ascii_digit()) {
+                    (sign, "")
+                } else {
+                    ("", sign)
+                };
                 format!("{before}{root}{after}{}", short(quality))
             }
             Names::Numbers => format!("{sign}{degree}{}", short(quality)),
@@ -176,7 +191,11 @@ pub fn says(pick: Pick, name: &str, degree: u8, names: Names) -> String {
                 const ROMAN: [&str; 7] = ["I", "II", "III", "IV", "V", "VI", "VII"];
                 let numeral = ROMAN[usize::from(degree.clamp(1, 7)) - 1];
                 let numeral = if minor { numeral.to_lowercase() } else { numeral.to_owned() };
-                let rest = if minor && quality != "m7b5" { quality.trim_start_matches('m') } else { quality };
+                let rest = if minor && quality != "m7b5" {
+                    quality.trim_start_matches('m')
+                } else {
+                    quality
+                };
                 format!("{sign}{numeral}{}", short(rest))
             }
         }
@@ -260,7 +279,9 @@ impl Keyflow {
 
     fn pick_shape(mut self, shaping: Shaping, n: usize) {
         self.touch.write().shaping = None;
-        let Some(pick) = self.picks_of(shaping).get(n).copied() else { return };
+        let Some(pick) = self.picks_of(shaping).get(n).copied() else {
+            return;
+        };
         let degree = shaping.degree;
         let own = self.own_chord(degree);
         // The chord made of the key's own, or of the one in hand.
@@ -340,7 +361,10 @@ pub fn ShapeKeys() -> Element {
         .enumerate()
         .map(|(n, says)| {
             let over = shaping.over == Some(n);
-            let (ground, ink) = (tint.ground(if over { PRESSED * 2 } else { BREATH }), if over { "#ffffff" } else { tint.ink });
+            let (ground, ink) = (
+                tint.ground(if over { PRESSED * 2 } else { BREATH }),
+                if over { "#ffffff" } else { tint.ink },
+            );
             let size = if says.chars().count() > 5 { 15 } else { 18 };
             (n, says, format!("background:{ground}; color:{ink}; font-size:{size}px;"))
         })
@@ -456,7 +480,10 @@ mod tests {
         for across in [375.0, 393.0, 667.0, 852.0, 1180.0] {
             for x in [0, 160, across as i32 - 53] {
                 let (left, top, one) = placed([x, 480, 53, 56], across);
-                assert!(left >= 0.0 && left + one * 5.0 <= across && one >= 44.0 && top >= 0.0, "{across} {x}");
+                assert!(
+                    left >= 0.0 && left + one * 5.0 <= across && one >= 44.0 && top >= 0.0,
+                    "{across} {x}"
+                );
             }
         }
     }

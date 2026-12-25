@@ -2683,15 +2683,21 @@ mod import {
             window.settle_until_quiet(at, std::time::Duration::from_millis(60), std::time::Duration::from_secs(10));
         };
         let hand = |window: &mut Headless| window.in_runtime(|| keyflow.page.peek().hand.clone());
-        let text = |window: &mut Headless| window.in_runtime(|| keyflow.editor.peek().doc.to_string());
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
         done(&mut window, &|| {
             keyflow.choose_kind(keyflow_lang::edit::Kind::Chords);
         });
         let key = [230, 600, 54, 60];
         let middle = |own: &str, degree: u8, pick: Pick| {
             let (left, top, one) = placed(key, 393.0);
-            let n = picks(own, degree, column(key, 393.0)).iter().position(|other| *other == pick).expect("it is there");
-            (left + (n % ACROSS) as f64 * one + one / 2.0, top + (n / ACROSS) as f64 * 52.0 + 26.0)
+            let n = picks(own, degree, column(key, 393.0))
+                .iter()
+                .position(|other| *other == pick)
+                .expect("it is there");
+            (
+                left + (n % ACROSS) as f64 * one + one / 2.0,
+                top + (n / ACROSS) as f64 * 52.0 + 26.0,
+            )
         };
         let empty = text(&mut window);
         // Slid off everything and lifted.
@@ -2703,6 +2709,8 @@ mod import {
         assert_eq!((hand(&mut window), text(&mut window)), (None, empty.clone()));
         assert!(!drawn(&window, "[data-shapes]"));
         // Slid to the seventh and lifted: one step.
+        let revision = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().revision);
+        let was = revision(&mut window);
         let (x, y) = middle("", 5, Pick::Shape(ChordShape::Seventh));
         done(&mut window, &|| {
             for slide in [Slide::Open(key), Slide::To(x, y), Slide::Lift(x, y)] {
@@ -2710,11 +2718,10 @@ mod import {
             }
         });
         assert_eq!(hand(&mut window).as_deref(), Some("G7"));
-        done(&mut window, &|| keyflow.run(crate::actions::Action::Undo));
-        assert_eq!(text(&mut window), empty, "one undo takes it away");
+        let seventh = text(&mut window);
+        assert_ne!(seventh, empty);
+        assert_eq!(revision(&mut window), was + 1, "one step");
         // Its key lit, held and lifted on: the shapes stay, and one pressed shapes it.
-        done(&mut window, &|| keyflow.slides(5, Slide::Open(key), false));
-        done(&mut window, &|| keyflow.slides(5, Slide::Lift(x, y), false));
         done(&mut window, &|| keyflow.slides(5, Slide::Open(key), false));
         done(&mut window, &|| keyflow.slides(5, Slide::Lift(250.0, 630.0), false));
         assert!(drawn(&window, "[data-shapes]"), "they stay");
@@ -2723,7 +2730,7 @@ mod import {
         window.up(spot, 0.0);
         done(&mut window, &|| ());
         assert_eq!(hand(&mut window).as_deref(), Some("Gsus4"));
-        assert_eq!(text(&mut window).matches('G').count(), 1, "the chord there, not another");
+        assert_eq!(text(&mut window), seventh.replace("G7", "Gsus4"), "the chord there, not another");
         assert!(!drawn(&window, "[data-shapes]"));
     }
 

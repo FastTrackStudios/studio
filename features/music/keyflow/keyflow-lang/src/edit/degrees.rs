@@ -335,9 +335,7 @@ impl InputState {
         let scale = score.scale_at(bar);
         match kind {
             Kind::Rhythms => Outcome::refuse("A rhythm has no pitch: choose a length"),
-            Kind::Chords => {
-                self.enter_shape(score, degree, None, 0)
-            }
+            Kind::Chords => self.enter_shape(score, degree, None, 0),
             Kind::Notes => {
                 let mut pitch = scale.closest(degree, score.pitch_before(self.cursor).unwrap_or(score.middle));
                 pitch.octave += octave.clamp(-1, 1);
