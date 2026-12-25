@@ -329,16 +329,20 @@ pub fn routed(
     }
     // REAPER's JSFX, from its Effects folders: in the engine (the sandbox
     // doesn't take them; their code is a file's text, compiled by EEL2).
-    let jsfx = jsfx_host::JsfxHost::new(jsfx_folders());
-    in_the_engine.push((
-        Format::Js,
-        Backend {
-            host: Arc::new(jsfx.clone()),
-            sound: Arc::new(jsfx),
-            reloading: None,
-            feed: None,
-        },
-    ));
+    // Never on a phone: iOS stops an app that runs code it wrote itself.
+    #[cfg(not(target_os = "ios"))]
+    {
+        let jsfx = jsfx_host::JsfxHost::new(jsfx_folders());
+        in_the_engine.push((
+            Format::Js,
+            Backend {
+                host: Arc::new(jsfx.clone()),
+                sound: Arc::new(jsfx),
+                reloading: None,
+                feed: None,
+            },
+        ));
+    }
     // What the sandbox describes plug-ins by: every format's host here.
     let catalog = PluginRouter::new(plugin_router::Setup {
         formats: in_the_engine.clone(),
@@ -393,6 +397,7 @@ pub fn routed(
 
 /// Where JSFX are for this user: `FTS_JSFX_PATH`'s folders, then REAPER's
 /// `Effects` folders (`jsfx_host::folders::standard`).
+#[cfg(not(target_os = "ios"))]
 pub fn jsfx_folders() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))

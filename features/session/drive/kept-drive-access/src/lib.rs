@@ -22,49 +22,12 @@ use std::cell::Cell;
 use std::pin::pin;
 use std::rc::Rc;
 
+pub use drive_access::device::{Claim, Device};
 use drive_access::{
     ByteRange, Comment, DocPath, DriveAccess, DriveError, Entry, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
     ShareRequest, Shared, SignedUrl, Subscription,
 };
 use futures_util::future::{Either, select};
-
-/// Where things are kept, by key. A device that can't keep something doesn't:
-/// it is then not there the next time.
-#[allow(async_fn_in_trait, reason = "used generically, on one thread")]
-pub trait Device {
-    async fn get(&self, key: &str) -> Option<Vec<u8>>;
-    /// Whether it is kept.
-    async fn put(&self, key: &str, bytes: Vec<u8>) -> bool;
-    async fn remove(&self, key: &str);
-    /// Everything kept goes.
-    async fn clear(&self);
-    /// Returns when Drive has been waited for long enough, given that what it
-    /// was asked is kept here.
-    async fn patience(&self);
-    /// Whether whoever was signed in here has signed out (and is not only
-    /// taken for a stranger while their sign-in can't be renewed).
-    fn left(&self) -> bool;
-    /// `key` this page's own, until the claim is dropped or the page closed;
-    /// none while another page has it.
-    async fn claim(&self, key: &str) -> Option<Claim>;
-}
-
-/// A key only one page has at a time ([`Device::claim`]).
-pub struct Claim(Option<Box<dyn FnOnce()>>);
-
-impl Claim {
-    pub fn new(let_go: impl FnOnce() + 'static) -> Claim {
-        Claim(Some(Box::new(let_go)))
-    }
-}
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        if let Some(let_go) = self.0.take() {
-            let_go();
-        }
-    }
-}
 
 /// Drive `D`, what's read of it kept on `S`. Clones share both.
 #[derive(Debug, Clone)]

@@ -875,11 +875,11 @@ fn Window(chart: usize, supply: Supply, saved: EventHandler<OpenChart>, ready: E
     let open = library[chart % library.len()].clone();
     let player = use_hook(|| Player(Rc::<Silent>::default()));
     let opener = use_hook(|| {
-        Opener(Rc::new(|entry: &Entry| {
+        Opener(Rc::new(|entry: &Entry, _| {
             let (live, document) = super::live::held(entry)?;
             let pair = Pair::opened(document, entry.song.is_some());
             PAIRS.with(|pairs| pairs.borrow_mut().insert(entry.from.clone(), pair));
-            Some(live)
+            Ok(live)
         }))
     });
     rsx! {

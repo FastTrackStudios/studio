@@ -39,6 +39,24 @@ pub struct Live {
     /// What keeps it going (the pump, the carrier): dropped with the last
     /// clone, it stops.
     pub keep: Arc<dyn std::any::Any + Send + Sync>,
+    /// Told where the chart is kept, when that changes ([`Live::keep_at`]).
+    pub place: Arc<Places>,
+    /// Why no one else can join it, when they should be able to: said on the page.
+    pub unshared: Option<String>,
+}
+
+/// Takes a document to the place its chart is kept at from now on: whoever
+/// opens the chart there joins it. False: another document is there already.
+pub type Places = dyn Fn(&Live, &str) -> bool + Send + Sync;
+
+/// Whether a chart opened has anything kept at its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// A new chart: its document is its own from the first press, and has a
+    /// place only once something is entered ([`Live::keep_at`]).
+    New,
+    /// Read from its place: joined there, when someone has it open.
+    Kept,
 }
 
 /// Who writes a chart's file: this copy, or the program it's joined to.
@@ -107,6 +125,37 @@ impl PartialEq for Live {
 }
 
 impl Live {
+    /// A document no one else is on, and that has nothing to keep it going.
+    #[must_use]
+    pub fn alone(
+        project: project::ProjectRef,
+        host: session::SessionHostRef,
+        me: session::Author,
+        changes: Arc<AtomicU64>,
+        clock: Arc<dyn Fn() -> f64 + Send + Sync>,
+    ) -> Live {
+        Live {
+            project,
+            host,
+            me,
+            changes,
+            clock,
+            keeper: Keeper::default(),
+            open_already: false,
+            keep: Arc::new(()),
+            place: Arc::new(|_, _| true),
+            unshared: None,
+        }
+    }
+
+    /// The chart is kept at `place` from now on: the same document, its
+    /// history with it. False: another document is there, and this one
+    /// stays where it was.
+    #[must_use]
+    pub fn keep_at(&self, place: &str) -> bool {
+        (self.place)(self, place)
+    }
+
     /// How many changes the copy has had.
     #[must_use]
     pub fn changed(&self) -> u64 {

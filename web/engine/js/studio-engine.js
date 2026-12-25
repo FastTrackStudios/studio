@@ -90,11 +90,14 @@ export class StudioEngine {
   /**
    * Start the engine on `context` (an AudioContext, or an
    * OfflineAudioContext for a render). `dist` is where the module and
-   * these scripts are served from.
+   * these scripts are served from. `instrument` answers a sampled
+   * instrument's name with its `.signalpack`'s bytes (a Uint8Array), or null;
+   * `brought` is told each one's name when it's in, or its name and why not.
+   * `module` is the engine's, when it's served by another name.
    */
-  static async open({ context, media, dist = new URL('.', import.meta.url), workers = 2, reportEvery = 8 }) {
+  static async open({ context, media, instrument = null, brought = null, dist = new URL('.', import.meta.url), module: served = new URL('studio-web-engine.wasm', dist), workers = 2, reportEvery = 8 }) {
     const [module] = await Promise.all([
-      WebAssembly.compileStreaming(fetch(new URL('studio-web-engine.wasm', dist))),
+      WebAssembly.compileStreaming(fetch(served)),
       context.audioWorklet.addModule(new URL('engine-processor.js', dist)),
     ]);
     const state = globalThis.crossOriginIsolated ? new SharedArrayBuffer(6 * 8) : null;
@@ -109,13 +112,15 @@ export class StudioEngine {
       processorOptions: { module, state, reportEvery },
     });
     node.connect(context.destination);
-    return new StudioEngine(context, node, media, dist, workers, state);
+    return new StudioEngine(context, node, media, dist, workers, state, { instrument, brought });
   }
 
-  constructor(context, node, media, dist, workers, state) {
+  constructor(context, node, media, dist, workers, state, { instrument = null, brought = null } = {}) {
     this.context = context;
     this.node = node;
     this.media = media;
+    this.instrument = instrument;
+    this.brought = brought;
     this.state = state ? new Float64Array(state) : null;
     this.report = null;
     this.listeners = new Set();
@@ -148,6 +153,8 @@ export class StudioEngine {
     } else if (m.type === 'report') {
       this.report = m.report;
       this.listeners.forEach((listener) => listener(m.report));
+    } else if (m.type === 'instruments') {
+      m.list.forEach((name) => this.bring(name));
     } else if (m.type === 'done' || m.type === 'tapped') {
       const resolve = this.pending.get(m.ref);
       this.pending.delete(m.ref);
@@ -173,12 +180,26 @@ export class StudioEngine {
     }
   }
 
-  ask(message) {
+  ask(message, transfer = []) {
     const ref = ++this.ref;
     return new Promise((resolve) => {
       this.pending.set(ref, resolve);
-      this.node.port.postMessage({ ...message, ref });
+      this.node.port.postMessage({ ...message, ref }, transfer);
     });
+  }
+
+  /** The instrument `name` fetched and handed over: silent until it's in. */
+  async bring(name) {
+    try {
+      const pack = await this.instrument?.(name);
+      if (!pack) throw new Error('nobody has it');
+      const { refused } = await this.ask({ type: 'instrument', name, pack }, [pack.buffer]);
+      if (refused) throw new Error(refused.why);
+      this.brought?.(name, null);
+    } catch (why) {
+      this.failures.push({ instrument: name, why: String(why) });
+      this.brought?.(name, (why && why.message) || String(why));
+    }
   }
 
   /** Run a command; resolves with null, or the refusal. */

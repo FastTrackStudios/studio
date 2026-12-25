@@ -11,7 +11,7 @@
 //! Every button is an [`Action`] of the list, as the toolbar's and the
 //! palette's are.
 
-use app_frame::look::{DIM, FAINT, INK, RIM};
+use app_frame::look::{DIM, INK, RIM};
 use app_frame::slots::SlotAction;
 use app_frame::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use app_shell::gestures::{Detent, Settle};
@@ -136,6 +136,9 @@ impl Keyflow {
     pub(crate) fn show_panel(mut self, action: Action, slots: SlotAction) -> Option<String> {
         if self.phone() {
             // A panel is over the chart: from Home, the chart first.
+            if let Err(why) = self.some_chart() {
+                return Some(why);
+            }
             self.go(SpaceId::Chart);
             let open = *self.sheet.peek();
             self.sheet.set(arrangement::sheet_after(open, action));
@@ -595,6 +598,9 @@ pub fn PhoneColumn(children: Element) -> Element {
                     }
                     if keyflow.space() == SpaceId::Chart && sheet.is_none() && keyflow.touch_pane().is_none() {
                         crate::notes::PhoneSaveNote {}
+                    }
+                    if keyflow.space() == SpaceId::Chart {
+                        crate::notes::DocumentNote {}
                     }
                     if keyflow.touch_pane().is_none() {
                         Said {}

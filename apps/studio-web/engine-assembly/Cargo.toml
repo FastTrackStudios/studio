@@ -61,6 +61,15 @@ audio-item.workspace = true
 audio-item-player.workspace = true
 vocal-tuning-engine.workspace = true
 media.workspace = true
+# The samplers, and the notes that play them.
+effect-chains.workspace = true
+midi.workspace = true
+midi-item.workspace = true
+midi-item-player.workspace = true
+sampler.workspace = true
+sampler-bank.workspace = true
+sampler-dsp.workspace = true
+sampler-engine.workspace = true
 # Following another device's transport: the shared clock, the drift controller.
 transport-sync.workspace = true
 serde.workspace = true
@@ -68,8 +77,13 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-effect-chains.workspace = true
+# A song's chart as its page hands it over.
+chart-playback.workspace = true
+midi-conventions.workspace = true
+studio-assembly.workspace = true
 # The desktop engine: what the web engine must sound like (the null test).
 studio-engine.workspace = true
 hound.workspace = true
+# A small instrument packed for a test.
+sample-stream.workspace = true
 tempfile = "3.8"

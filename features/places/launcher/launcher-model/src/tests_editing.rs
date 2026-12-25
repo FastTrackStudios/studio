@@ -454,3 +454,17 @@ fn keyflow_shows_the_setlists_and_opens_a_song_of_one_in_its_own_window() {
     assert_eq!(pressed(Press::Song(EntryId(3))), opens(3));
     assert_eq!(pressed(Press::OpenSet), opens(1), "from its first song");
 }
+
+#[test]
+fn a_set_made_is_listed_beside_the_others_and_they_keep_their_art() {
+    let store = store();
+    let mut was = editing::listed(&shelf(&store), "/songs", THURSDAY);
+    let first = was.setlists[0].id.clone();
+    was.setlists[0].art = Some("art".to_owned());
+    let made = make(&store, &named("Gathering"));
+    let now = editing::relisted(was.clone(), &shelf(&store), None);
+    let art = |id: &SetlistId| now.setlists.iter().find(|card| card.id == *id).map(|card| card.art.clone());
+    assert_eq!(art(&made), Some(None));
+    assert_eq!(art(&first), Some(Some("art".to_owned())));
+    assert_eq!(now.songs_folder, was.songs_folder);
+}

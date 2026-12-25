@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use architect::Traced;
-use keyflow_pages::live::Live;
+use keyflow_pages::live::{Live, Start};
 use keyflow_pages::state::Entry;
 use project::{Project as _, ProjectAction};
 use project_document::ProjectDocument;
@@ -17,45 +17,40 @@ const ME: session::Author = session::Author {
     device: session::DeviceId(1),
 };
 
-/// `entry`'s document, holding what was read from its file. None: it
-/// doesn't read as one (edited without undo, said in the log).
-#[must_use]
-pub fn live(entry: &Entry) -> Option<Live> {
+/// `entry`'s document, holding what was read from its file; a new chart's
+/// the same, before it has one.
+///
+/// # Errors
+///
+/// It doesn't read as one, in words: it's then edited without undo.
+pub fn live(entry: &Entry, _: Start) -> Result<Live, String> {
     held(entry).map(|(live, _)| live)
 }
 
 /// [`live`], and the document itself: what another copy is joined to.
-pub(crate) fn held(entry: &Entry) -> Option<(Live, Arc<Traced<ProjectDocument>>)> {
+pub(crate) fn held(entry: &Entry) -> Result<(Live, Arc<Traced<ProjectDocument>>), String> {
     let document = Arc::new(Traced(ProjectDocument::new(ME.peer())));
     let changes = Arc::new(AtomicU64::new(0));
     let counted = changes.clone();
     document.0.on_change(move |_| {
         counted.fetch_add(1, Ordering::AcqRel);
     });
+    let refused = |why: String| {
+        tracing::warn!(keyflow.chart = %entry.title, %why, "keyflow: the chart has no document");
+        why
+    };
     // Made on a copy of its own and taken in: the chart as it opened is no
     // one's step to undo.
     let opened = ProjectDocument::new(ME.peer() ^ 0x5EED);
-    let seed = match seed(entry) {
-        Ok(seed) => seed,
-        Err(why) => {
-            tracing::warn!(keyflow.chart = %entry.title, %why, "keyflow: the song has no document");
-            return None;
-        }
-    };
-    match opened.execute_all(&seed) {
-        Ok(change) => document.0.import_all(&[change]),
-        Err(why) => {
-            tracing::warn!(keyflow.chart = %entry.title, %why, "keyflow: the chart has no document");
-            return None;
-        }
-    };
+    let seed = seed(entry).map_err(|why| refused(why.to_string()))?;
+    let change = opened.execute_all(&seed).map_err(|why| refused(why.to_string()))?;
+    document.0.import_all(&[change]);
     // What's edited is what's saved: a document that doesn't hold the whole
     // song is no document of it (the song is then edited as it was read).
     if let Some(song) = &entry.song
         && session_text::to_text(&document.latest().project) != session_text::to_text(song)
     {
-        tracing::warn!(keyflow.chart = %entry.title, "keyflow: the document doesn't hold the whole song");
-        return None;
+        return Err(refused("its document doesn't hold the whole song".to_owned()));
     }
     let me = session_host::Me {
         author: ME,
@@ -64,17 +59,8 @@ pub(crate) fn held(entry: &Entry) -> Option<(Live, Arc<Traced<ProjectDocument>>)
         device: session::DeviceKind::Desktop,
     };
     let host = session_host::Host::new(document.clone(), ME.peer(), Some(me), now_ms());
-    let live = Live {
-        project: document.clone(),
-        host: Arc::new(host),
-        me: ME,
-        changes,
-        clock: Arc::new(now_ms),
-        keeper: keyflow_pages::live::Keeper::default(),
-        open_already: false,
-        keep: Arc::new(()),
-    };
-    Some((live, document))
+    let live = Live::alone(document.clone(), Arc::new(host), ME, changes, Arc::new(now_ms));
+    Ok((live, document))
 }
 
 /// What `entry`'s file says, as the actions that make it.
