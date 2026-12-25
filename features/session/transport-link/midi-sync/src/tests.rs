@@ -656,6 +656,21 @@ fn a_small_gap_is_pulled_in_by_rate_and_only_a_large_one_seeks() {
     assert_eq!(by_rate.seeks(), 2);
 }
 
+/// From between two sixteenths (REAPER's cursor, a section off the grid):
+/// the pointer names the next, and the clock goes on as the song reaches it.
+#[test]
+fn a_clock_led_from_between_sixteenths_is_on_the_beat() {
+    let from = 31.9;
+    let out = led(123.0, from, 40);
+    assert_eq!(out[0], (0, [0xf2, 0, 1]), "sixteenth 128: beat 32");
+    let beat_32 = ((32.0 - from) * 60.0 / 123.0 * 48_000.0).round() as u64;
+    assert_eq!(out[1..3], [(beat_32, [0xfb, 0, 0]), (beat_32, [0xf8, 0, 0])]);
+    assert!(
+        led(120.0, 4.0 - 0.4 * 120.0 / 60.0 / 48_000.0, 1)[1] == (0, [0xfb, 0, 0]),
+        "a sample off is on it"
+    );
+}
+
 #[test]
 fn a_tempo_change_and_a_slower_play_speed_keep_the_clock_going() {
     // Half speed, a tempo that steps: each block starts on the beat the last

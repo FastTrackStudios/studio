@@ -595,11 +595,15 @@ pub struct ClockLeader {
     /// Where the last block ended, in beats: a block that starts elsewhere
     /// is a locate.
     until: Option<f64>,
+    /// The next tick, in 24ths of a beat from the top.
+    next: f64,
+    /// Told where it goes on (at [`next`](Self::next)), and not yet to go.
+    waiting: bool,
 }
 
-/// A position as a Song Position Pointer, in sixteenths.
-fn pointer(beats: f64) -> [u8; 3] {
-    let sixteenths = (beats.max(0.0) * 4.0).floor().min(16_383.0) as u16;
+/// A Song Position Pointer to a sixteenth.
+fn pointer(sixteenth: f64) -> [u8; 3] {
+    let sixteenths = sixteenth.clamp(0.0, 16_383.0) as u16;
     [0xf2, (sixteenths & 0x7f) as u8, (sixteenths >> 7) as u8]
 }
 
@@ -608,37 +612,46 @@ impl ClockLeader {
         ClockLeader::default()
     }
 
+    /// Whether the last block played.
+    pub fn playing(&self) -> bool {
+        self.playing
+    }
+
     /// The messages for one block, each with its frame of the block: a
     /// start (from the top) or a pointer and continue as play starts, a
     /// stop, a stop, pointer and continue on a locate while playing, and a
-    /// tick on every 24th of a beat while playing.
+    /// tick on every 24th of a beat while playing. A pointer names a
+    /// sixteenth, and the first tick after a continue is it: from between
+    /// two, what follows waits for the next.
     pub fn block(&mut self, run: &Run, mut out: impl FnMut(u32, [u8; 3])) {
-        let jumped = self.until.is_some_and(|until| (until - run.beats).abs() > 1e-6);
-        match (self.playing, run.playing) {
-            (false, true) if run.beats.abs() < 1e-9 => out(0, [0xfa, 0, 0]),
-            (false, true) => {
-                out(0, pointer(run.beats));
-                out(0, [0xfb, 0, 0]);
-            }
-            (true, false) => out(0, [0xfc, 0, 0]),
-            (true, true) if jumped => {
-                out(0, [0xfc, 0, 0]);
-                out(0, pointer(run.beats));
-                out(0, [0xfb, 0, 0]);
-            }
-            _ => {}
+        let sample = run.bpm * run.pace / 60.0 / f64::from(run.rate);
+        // Two samples off is a position rounded, not a locate.
+        let jumped = self.until.is_some_and(|until| (until - run.beats).abs() > 2.0 * sample);
+        let playing = std::mem::replace(&mut self.playing, run.playing);
+        if playing && (jumped || !run.playing) {
+            out(0, [0xfc, 0, 0]);
         }
-        self.playing = run.playing;
         if !run.playing {
             self.until = None;
             return;
         }
+        if jumped || !playing {
+            let sixteenth = ((run.beats - sample) * 4.0).ceil().max(0.0);
+            self.next = sixteenth * f64::from(PPQN) / 4.0;
+            self.waiting = true;
+            if sixteenth > 0.0 {
+                out(0, pointer(sixteenth));
+            }
+        }
         let end = run.beats + run.beats_long();
         let tick = 1.0 / f64::from(PPQN);
-        let mut k = (run.beats / tick - 1e-9).ceil();
-        while k * tick < end - 1e-9 {
-            out(run.offset_of_beats(k * tick), [0xf8, 0, 0]);
-            k += 1.0;
+        while self.next * tick < end - 1e-9 {
+            let offset = run.offset_of_beats(self.next * tick);
+            if std::mem::take(&mut self.waiting) {
+                out(offset, [if self.next > 0.0 { 0xfb } else { 0xfa }, 0, 0]);
+            }
+            out(offset, [0xf8, 0, 0]);
+            self.next += 1.0;
         }
         self.until = Some(end);
     }

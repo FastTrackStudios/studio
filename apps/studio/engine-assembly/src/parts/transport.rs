@@ -264,6 +264,7 @@ impl Engine {
             offset: link.offset,
             ..midi_ports::lead::Leading::NOWHERE
         };
+        let mut clock_port = None;
         if let (Mode::Lead { outputs }, Some(ports)) = (&link.mode, &ports) {
             let slot_of = |port: &str| {
                 let port = midi_device::PortId(port.to_string());
@@ -275,14 +276,17 @@ impl Engine {
             };
             for output in outputs {
                 match output {
-                    Output::MidiClock { port } => leading.clock = slot_of(port),
+                    Output::MidiClock { port } => {
+                        leading.clock = slot_of(port);
+                        clock_port = ports.plugged_as(&midi_device::PortId(port.clone()));
+                    }
                     Output::Mtc { port } => leading.mtc = slot_of(port),
                     Output::Link { .. } | Output::Studio | Output::ArtNet | Output::Ltc { .. } => {}
                 }
             }
         }
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.lead.set(leading);
+        mix.lead.set(leading, clock_port);
         mix.following = follow.is_some();
         // Following any clock (OSC included), the play rate is drift
         // correction: never heard as pitch.
@@ -315,12 +319,27 @@ impl Engine {
         }
     }
 
+    /// Whether the port the MIDI clock is led to was unplugged and in again,
+    /// as quickly as may be: what's there now hasn't heard it start.
+    fn clock_plugged_again(&self) -> bool {
+        use transport_link::{Mode, Output};
+        let mode = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.mode.clone();
+        let (Mode::Lead { outputs }, Some(ports)) = (mode, self.midi_ports()) else {
+            return false;
+        };
+        let clock = outputs.iter().find_map(|output| match output {
+            Output::MidiClock { port } => ports.plugged_as(&midi_device::PortId(port.clone())),
+            _ => None,
+        });
+        clock.is_some() && self.mix.lock().unwrap_or_else(PoisonError::into_inner).lead.clock_port != clock
+    }
+
     /// About once a second, off the loop [`link_tick`](Self::link_tick)
     /// runs on: a MIDI device plugged in again (a clock followed or led, a
     /// controller, a keyboard) heard and played as before it went.
     pub fn keep_links(&self) {
         self.midi_state();
-        if self.clock_unheard() {
+        if self.clock_unheard() || self.clock_plugged_again() {
             self.relink();
         }
         self.listen_surfaces();
@@ -1094,10 +1113,19 @@ const ROLL_ON_AHEAD_SECONDS: f64 = 0.75;
 pub(crate) struct Lead {
     pub(crate) leading: midi_ports::lead::Leading,
     pub(crate) node: Option<(midi_ports::live::OutId, rtrb::Producer<midi_ports::lead::Leading>)>,
+    /// Which plugging-in of the clock's port was last led to.
+    pub(crate) clock_port: Option<String>,
 }
 
 impl Lead {
-    pub(crate) fn set(&mut self, leading: midi_ports::lead::Leading) {
+    /// Lead there, the clock's port plugged in as `clock_port`
+    /// ([`midi_ports::MidiPorts::plugged_as`]).
+    pub(crate) fn set(&mut self, mut leading: midi_ports::lead::Leading, clock_port: Option<String>) {
+        leading.plugging = self.leading.plugging;
+        if clock_port.is_some() && self.clock_port != clock_port {
+            leading.plugging = leading.plugging.wrapping_add(1);
+            self.clock_port = clock_port;
+        }
         self.leading = leading;
         if let Some((_, tell)) = &mut self.node {
             let _ = tell.push(leading);

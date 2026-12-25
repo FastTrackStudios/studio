@@ -10,6 +10,7 @@
 "follower" = "patch"
 "show-follow" = "patch"
 "midi-sync" = "patch"
+"midi-ports" = "patch"
 "signal-assembly" = "patch"
 "surface-host" = "patch"
 ---
@@ -30,3 +31,5 @@ A set changed while it plays, and the click, hold up on stage.
 - A tempo set by hand ends with its song.
 - Timecode started again after a pause plays from there, and timecode ahead of the song waits at its start.
 - Opening another setlist lets go of the memory the one before used.
+- A note held on a synth outside ends when its song does, or when its track is sent to another port or channel.
+- Gear led by MIDI clock is on the beat after a start or a jump from anywhere, goes round a loop with the song, and goes on when its cable is put back.

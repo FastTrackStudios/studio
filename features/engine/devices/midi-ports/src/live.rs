@@ -114,6 +114,14 @@ struct Tap {
     to: Producer<MidiEvent>,
 }
 
+/// A sending node's ring, and what it has sounding out there.
+struct Out {
+    from: Consumer<ToPort>,
+    held: Held,
+    /// The slot that's held on.
+    slot: u16,
+}
+
 #[expect(
     clippy::large_enum_variant,
     reason = "sent to the audio thread whole through a queue; boxing here would allocate where it is made"
@@ -145,7 +153,7 @@ pub struct MidiIn {
     reader: Option<(InputReader, Clock)>,
     taps: [Option<Tap>; TAPS],
     writer: Option<OutputWriter>,
-    outs: [Option<Consumer<ToPort>>; OUTS],
+    outs: [Option<Out>; OUTS],
     /// When this block started, on the ports' clock.
     block_us: u64,
     changes: Consumer<ToAudio>,
@@ -228,13 +236,18 @@ impl MidiIn {
                     }
                 }
                 ToAudio::Out(at, from) => {
-                    if let Some(old) = self.outs.get_mut(at).and_then(|out| out.replace(from)) {
-                        let _ = self.back.push(FromAudio::Out(old));
+                    let out = Out {
+                        from,
+                        held: Held::default(),
+                        slot: 0,
+                    };
+                    if let Some(old) = self.outs.get_mut(at).and_then(|at| at.replace(out)) {
+                        self.gone(old, frames, rate);
                     }
                 }
                 ToAudio::Unout(at) => {
                     if let Some(old) = self.outs.get_mut(at).and_then(Option::take) {
-                        let _ = self.back.push(FromAudio::Out(old));
+                        self.gone(old, frames, rate);
                     }
                 }
             }
@@ -262,15 +275,29 @@ impl MidiIn {
     pub fn after(&mut self, frames: u32, rate: u32) {
         let (Some(writer), block_us) = (&mut self.writer, self.block_us) else {
             for out in self.outs.iter_mut().flatten() {
-                while out.pop().is_ok() {}
+                while out.from.pop().is_ok() {}
             }
             return;
         };
         for out in self.outs.iter_mut().flatten() {
-            while let Ok(ToPort { slot, event }) = out.pop() {
-                writer.send(usize::from(slot), block_us, frames, rate, event);
+            while let Ok(ToPort { slot, event }) = out.from.pop() {
+                if writer.send(usize::from(slot), block_us, frames, rate, event) {
+                    out.held.heard(&event);
+                    out.slot = slot;
+                }
             }
         }
+    }
+
+    /// A node that sent is gone: what it left sounding ends, straight after
+    /// the last block it sent.
+    fn gone(&mut self, mut out: Out, frames: u32, rate: u32) {
+        if let Some(writer) = &mut self.writer {
+            let (slot, block_us) = (usize::from(out.slot), self.block_us);
+            out.held
+                .let_go(frames.saturating_sub(1), |event| writer.send(slot, block_us, frames, rate, event));
+        }
+        let _ = self.back.push(FromAudio::Out(out.from));
     }
 }
 
@@ -543,6 +570,32 @@ mod tests {
         drop(to);
         assert_eq!(block(3_000), [(3, [0x81, 60, 0]), (3, [0xb1, 64, 0])]);
         assert!(block(4_000).is_empty(), "once");
+    }
+
+    /// A synth outside holds what it was last told: its song left with a
+    /// key and the pedal down, both come up.
+    #[test]
+    fn a_node_that_sent_lets_go_of_its_notes_as_it_goes() {
+        let (mut audio, mut control) = midi_in();
+        let (writer, mut sent) = crate::queues::writer(Arc::default());
+        assert!(control.give_writer(writer));
+        let (out, mut to) = control.out().unwrap();
+        audio.block(64, 48_000);
+        for bytes in [[0xb2, 64, 127], [0x92, 60, 100], [0x92, 64, 100], [0x82, 64, 0]] {
+            let event = MidiEvent { offset: 63, bytes };
+            to.push(ToPort { slot: 5, event }).unwrap();
+        }
+        audio.after(64, 48_000);
+        let mut heard = || {
+            let left = std::iter::from_fn(|| sent.pop().ok());
+            left.map(|out| (out.slot, out.due_us, out.bytes)).collect::<Vec<_>>()
+        };
+        let last = heard().last().unwrap().1;
+        assert!(control.unout(out));
+        audio.block(64, 48_000);
+        assert_eq!(heard(), [(5, last, [0x82, 60, 0]), (5, last, [0xb2, 64, 0])]);
+        audio.block(64, 48_000);
+        assert!(heard().is_empty(), "once");
     }
 
     #[test]

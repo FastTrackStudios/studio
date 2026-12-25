@@ -191,6 +191,64 @@ fn a_followed_clock_is_heard_again_when_its_cable_is_back() {
     }
 }
 
+/// Gear led by MIDI clock, its cable out and in mid-song (seen gone, or
+/// back before anyone looked): told where the song is and to go on.
+#[test]
+fn gear_led_by_clock_goes_on_when_its_cable_is_back() {
+    for seen_gone in [true, false] {
+        let clock = Clock::manual(0);
+        let computer = Computer::new();
+        let ports = Arc::new(computer.stepped("studio follow tests", clock.clone()).unwrap());
+        let engine = offline();
+        engine.open_midi(ports.clone());
+        let heard = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let plug = || {
+            let heard = heard.clone();
+            computer.destination("drums", "Drums", move |bytes| heard.lock().unwrap().push(bytes[0]))
+        };
+        let drums = plug();
+        engine.keep_links();
+        let id = ports
+            .state()
+            .devices(Direction::Output)
+            .find(|port| port.name == "Drums")
+            .unwrap()
+            .id
+            .0
+            .clone();
+        run(
+            &engine,
+            "transport_link.lead_clock",
+            json!({"outputs": [{"kind": "midi_clock", "port": id}]}),
+        )
+        .unwrap();
+        engine.transport.execute(transport::TransportAction::Play).unwrap();
+        let mut blocks = 0;
+        let mut told = || {
+            // Half a beat: a sixteenth and more to come.
+            engine.render_into(12_000, &mut Vec::new()).unwrap();
+            blocks += 1;
+            clock.set(blocks * 1_000_000);
+            ports.send_due();
+            std::mem::take(&mut *heard.lock().unwrap())
+        };
+        assert_eq!(told()[..2], [0xfa, 0xf8]);
+        assert!(told().iter().all(|status| *status == 0xf8), "going on, only ticks");
+        drop(drums);
+        if seen_gone {
+            engine.keep_links();
+            told();
+        }
+        let _drums = plug();
+        engine.keep_links();
+        let back = told();
+        let start = back.iter().position(|status| *status == 0xf2).expect("told where the song is");
+        assert_eq!(back[start..start + 3], [0xf2, 0xfb, 0xf8], "seen gone: {seen_gone}, {back:x?}");
+        engine.keep_links();
+        assert!(told().iter().all(|status| *status == 0xf8), "told once");
+    }
+}
+
 /// A control surface plugged in again is sent all it shows, and heard.
 #[test]
 fn a_surface_plugged_in_again_shows_the_project_and_is_heard() {

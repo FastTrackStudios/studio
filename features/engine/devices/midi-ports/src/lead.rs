@@ -18,6 +18,9 @@ use crate::live::ToPort;
 pub struct Leading {
     /// The output slot MIDI beat clock goes to, if any.
     pub clock: Option<u16>,
+    /// Another number once the clock's port was plugged in again: what's
+    /// there now has heard nothing.
+    pub plugging: u32,
     /// The output slot MIDI Time Code goes to, if any.
     pub mtc: Option<u16>,
     pub frame_rate: FrameRate,
@@ -28,6 +31,7 @@ pub struct Leading {
 impl Leading {
     pub const NOWHERE: Leading = Leading {
         clock: None,
+        plugging: 0,
         mtc: None,
         frame_rate: FrameRate::Smpte30,
         offset: 0.0,
@@ -78,39 +82,52 @@ impl Processor for ClockOut {
     /// One block. Real-time safe. Positions in beats go through
     /// the song's tempo changes, as the click does.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, _: &mut Outputs<'_>) {
+        let to = &mut self.to;
+        let mut send = |slot, offset, bytes| {
+            let _ = to.push(ToPort {
+                slot,
+                event: MidiEvent { offset, bytes },
+            });
+        };
         while let Ok(leading) = self.changes.pop() {
-            self.leading = leading;
+            let was = std::mem::replace(&mut self.leading, leading);
+            if (was.clock, was.plugging) != (leading.clock, leading.plugging) {
+                // The gear left behind would wait for its next tick.
+                if let (Some(slot), true) = (was.clock, self.clock.playing()) {
+                    send(slot, 0, [0xfc, 0, 0]);
+                }
+                self.clock = ClockLeader::new();
+            }
         }
-        let Some(now) = inputs.get::<Timeline>(0).and_then(|timeline| timeline.iter().next()) else {
-            return;
-        };
+        let Some(timeline) = inputs.get::<Timeline>(0) else { return };
         let rate = block.rate.hz();
-        let seconds = now.exact() / f64::from(rate);
-        let run = Run {
-            playing: now.playing,
-            beats: seconds * now.bpm / 60.0 + now.quarters_past,
-            seconds,
-            bpm: now.bpm,
-            pace: now.rate,
-            frames: block.frames,
-            rate,
-        };
-        let (to, leading) = (&mut self.to, self.leading);
-        if let Some(slot) = leading.clock {
-            self.clock.block(&run, |offset, bytes| {
-                let _ = to.push(ToPort {
-                    slot,
-                    event: MidiEvent { offset, bytes },
+        let leading = self.leading;
+        // Each stretch of the block: a loop goes round inside one.
+        let mut stretches = timeline.iter().peekable();
+        while let Some(now) = stretches.next() {
+            let from = now.offset;
+            let until = stretches.peek().map_or(block.frames, |next| next.offset);
+            if until <= from {
+                continue;
+            }
+            let seconds = now.exact() / f64::from(rate);
+            let run = Run {
+                playing: now.playing,
+                beats: seconds * now.bpm / 60.0 + now.quarters_past,
+                seconds,
+                bpm: now.bpm,
+                pace: now.rate,
+                frames: until - from,
+                rate,
+            };
+            if let Some(slot) = leading.clock {
+                self.clock.block(&run, |offset, bytes| send(slot, from + offset, bytes));
+            }
+            if let Some(slot) = leading.mtc {
+                self.mtc.block(&run, leading.frame_rate, leading.offset, |offset, bytes| {
+                    send(slot, from + offset, bytes)
                 });
-            });
-        }
-        if let Some(slot) = leading.mtc {
-            self.mtc.block(&run, leading.frame_rate, leading.offset, |offset, bytes| {
-                let _ = to.push(ToPort {
-                    slot,
-                    event: MidiEvent { offset, bytes },
-                });
-            });
+            }
         }
     }
 }
