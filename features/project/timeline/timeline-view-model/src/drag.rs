@@ -851,6 +851,30 @@ fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: Po
     along::with_groups(project, &items)
 }
 
+/// `areas`, and the same stretches of the other mics of their kits: every
+/// mic all of what any of them has.
+fn over_kits(project: &ProjectState, areas: &[RazorArea]) -> Vec<RazorArea> {
+    let mut over: Vec<RazorArea> = Vec::new();
+    for area in areas {
+        let kit = project.editing.group_of(area.track);
+        let mics = kit.iter().flat_map(|kit| kit.tracks.iter().map(|member| member.track));
+        for track in mics.filter(|track| *track != area.track).chain([area.track]) {
+            // What it touches there becomes one with it.
+            let mut range = area.range;
+            over.retain(|one| {
+                let apart = one.track != track || one.range.start > range.end || one.range.end < range.start;
+                if !apart {
+                    range.start = range.start.min(one.range.start);
+                    range.end = range.end.max(one.range.end);
+                }
+                apart
+            });
+            over.push(RazorArea { track, range });
+        }
+    }
+    over
+}
+
 /// What's in this person's razor areas, moved `by` seconds (or copied):
 /// each item split where an area's edge crosses it, the part inside moved
 /// (a copy of the part inside added, the original left whole), all as one
@@ -869,7 +893,7 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
     let mut actions = Vec::new();
     let mut landed = Vec::new();
     let lanes = TakeLanes::of(project, timeline);
-    for area in areas {
+    for area in &over_kits(project, areas) {
         let Range { start, end } = area.range;
         for item in project
             .items

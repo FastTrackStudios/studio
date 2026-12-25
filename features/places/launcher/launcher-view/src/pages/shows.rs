@@ -141,6 +141,7 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
     let sheets = use_sheets();
     let edits = use_editing().is_some();
     let signed_out = use_sign_in();
+    let any = !home.shows.is_empty() || !loose.is_empty();
     let mut every = use_signal(|| false);
     if every() {
         return rsx! { EveryView { home, on_press, on_back: move |()| every.set(false) } };
@@ -159,7 +160,7 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
             PlaceBar { phone, on_press, tools }
             div { class: "body",
                 div { class: "ln-page", "data-home-list": "all-setlists",
-                    if home.shows.is_empty() && loose.is_empty() {
+                    if !any {
                         if let Some(sign_in) = signed_out {
                             AskSignIn { sign_in }
                         } else {
@@ -266,6 +267,9 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
                                 }
                             }
                         }
+                    }
+                    if let Some(sign_in) = signed_out.filter(|_| any) {
+                        AskSignIn { sign_in, slim: true }
                     }
                 }
             }

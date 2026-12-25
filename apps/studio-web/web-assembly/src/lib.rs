@@ -10,6 +10,8 @@ use drive_access::{
 };
 
 pub use drive_access_fake::FakeDrive;
+use kept_drive_access::browser::Browser;
+use kept_drive_access::{Device, Kept};
 pub use setlist_files::Folders;
 pub use signal_rig_link::{Command as RigCommand, Dialled, LinkedRig, RigDial, RigState as LinkedRigState, builtin_parameters};
 use text_files::MemoryFiles;
@@ -99,19 +101,63 @@ pub fn guest_drive(base: &str) -> WebDrive {
     WebDrive::anonymous(base)
 }
 
-/// The Drive the page reads: the server's, or the one in memory.
+/// Drive's API at `base` for whoever is signed in here, what's read of it kept
+/// in this browser: with no network the page opens on what it last had. Gone
+/// when they sign out, or someone else signs in.
+pub fn kept_drive(base: &str) -> OnDevice {
+    let device = Browser {
+        name: "kept-drive",
+        left: || !sign_in::has_signed_in(),
+    };
+    Kept::new(web_drive(base, None), device)
+}
+
+/// Drive, kept in this browser.
+pub type OnDevice = Kept<WebDrive, Browser>;
+
+/// Files in a row that couldn't be read, after which [`keep_ahead`] stops.
+const MISSES: usize = 3;
+
+/// Each of `files` (and its version on Drive) kept on the device, one at a
+/// time: a song never opened here opens too when there's no network.
+pub async fn keep_ahead<D: DriveAccess, S: Device>(drive: &Kept<D, S>, org: &OrgId, files: Vec<(DocPath, String)>) {
+    let mut misses = 0;
+    for (path, hash) in files {
+        misses = if drive.keep(org, &path, &hash).await { 0 } else { misses + 1 };
+        if misses == MISSES {
+            return;
+        }
+    }
+}
+
+/// The Drive the page reads: the server's, the server's kept in this browser
+/// (one's own account), or the one in memory.
 #[derive(Clone)]
 pub enum AnyDrive {
     Web(WebDrive),
+    Kept(OnDevice),
     Fake(FakeDrive),
 }
 
 impl AnyDrive {
-    /// Everyone else in `org`'s tree, live (the demo's shared transport): none on the made-up library.
+    /// Whether it is a server's, not the made-up library.
+    #[must_use]
+    pub fn is_served(&self) -> bool {
+        !matches!(self, AnyDrive::Fake(_))
+    }
+
+    /// Whether the last answer was what this browser kept, Drive not having been reached.
+    #[must_use]
+    pub fn away(&self) -> bool {
+        matches!(self, AnyDrive::Kept(drive) if drive.away())
+    }
+
+    /// Everyone else in `org`'s tree, live (the demo's shared transport): none
+    /// on one's own account, nor on the made-up library.
     pub fn crowd(&self, org: &OrgId, heard: impl FnMut(Heard) + 'static) -> Option<Crowd> {
         match self {
             AnyDrive::Web(drive) => Some(drive.crowd(org, heard)),
-            AnyDrive::Fake(_) => None,
+            AnyDrive::Kept(_) | AnyDrive::Fake(_) => None,
         }
     }
 }
@@ -121,6 +167,7 @@ macro_rules! either {
     ($self:ident, $drive:ident => $call:expr) => {
         match $self {
             AnyDrive::Web($drive) => $call,
+            AnyDrive::Kept($drive) => $call,
             AnyDrive::Fake($drive) => $call,
         }
     };
@@ -261,6 +308,73 @@ mod tests {
         assert_eq!((songs(&next), next.waits()), (1, true), "done here again");
         pollster::block_on(setlist_drive::save(&next)).unwrap();
         assert_eq!(songs(&page(&drive, &Memory::default())), 1, "and on Drive");
+    }
+
+    /// A page opened on `drive`, what's read of it kept.
+    fn kept_page(drive: &Kept<FakeDrive, Memory>) -> setlist_drive::Library<Kept<FakeDrive, Memory>, Store> {
+        let org = OrgId("band".into());
+        pollster::block_on(setlist_drive::open(drive.clone(), org, Rc::new(|_| {}), now, |folders, files| {
+            let setlist_drive::Folders { songs, setlists } = folders;
+            store(Folders { songs, setlists }, files)
+        }))
+        .unwrap()
+    }
+
+    /// The band's Drive, with one set and a song's session no page has opened.
+    fn band() -> (FakeDrive, OrgId, DocPath, DocPath) {
+        let (drive, org) = (FakeDrive::new(), OrgId("band".into()));
+        drive.add_org(org.clone());
+        let set = DocPath::new(&format!("Studio/Setlists/{}", everywhere::FILE)).unwrap();
+        drive.put(&org, &set, everywhere::TEXT.as_bytes().to_vec());
+        let session = DocPath::new("Studio/Songs/Paper Boats/Paper Boats.session").unwrap();
+        drive.put(&org, &session, "a session");
+        (drive, org, set, session)
+    }
+
+    #[test]
+    fn opened_with_no_network_a_page_has_its_sets_and_catches_up_when_there_is_one() {
+        let (drive, org, set, _) = band();
+        let kept = Kept::new(drive.clone(), Memory::default());
+        drop(kept_page(&kept));
+        drive.network(Network::Down);
+        let here = kept_page(&kept);
+        let songs = || {
+            let id = setlist::SetlistId(everywhere::ID.into());
+            here.store.setlists().get(&id).map(|set| set.entries.len())
+        };
+        assert_eq!((songs(), kept.away()), (Some(2), true));
+        // Taken off by someone else meanwhile, and another set made.
+        drive.remove(&org, &set);
+        let other = DocPath::new("Studio/Setlists/Other.setlist").unwrap();
+        drive.put(&org, &other, everywhere::TEXT.replace(everywhere::ID, "other").into_bytes());
+        let told = Rc::new(std::cell::Cell::new(0));
+        let catch_up = || {
+            let told = told.clone();
+            pollster::block_on(setlist_drive::catch_up(&here, move || told.set(told.get() + 1))).unwrap();
+        };
+        catch_up();
+        assert_eq!((songs(), told.get()), (Some(2), 0), "still away: nothing is lost");
+        drive.network(Network::Up);
+        catch_up();
+        assert!(!kept.away());
+        assert_eq!((songs(), told.get()), (None, 2));
+        let other = setlist::SetlistId("other".into());
+        assert_eq!(here.store.setlists().get(&other).map(|set| set.entries.len()), Some(2));
+        catch_up();
+        assert_eq!(told.get(), 2, "nothing more");
+    }
+
+    #[test]
+    fn a_song_never_opened_here_is_kept_ahead_and_read_with_no_network() {
+        let (drive, org, _, session) = band();
+        let kept = Kept::new(drive.clone(), Memory::default());
+        let page = kept_page(&kept);
+        let hash = page.hashes.borrow()[&session].clone();
+        let gone = DocPath::new("Studio/Songs/Gone/Gone.session").unwrap();
+        let ahead = vec![(gone, "x".to_owned()), (session.clone(), hash)];
+        pollster::block_on(keep_ahead(&kept, &org, ahead));
+        drive.network(Network::Down);
+        assert_eq!(pollster::block_on(kept.read(&org, &session)).unwrap(), b"a session");
     }
 
     #[test]
