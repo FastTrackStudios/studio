@@ -16,7 +16,7 @@ use track::TrackId;
 
 use crate::edited::{SHORTEST, gain_of};
 use crate::{ArrangeError, ArrangeRequest, Edited, FOUND, FOUND_GAIN, On, Outcome, from_db, reached};
-use crate::{Landed, carried, comped, go_along, kits};
+use crate::{Landed, carried, comped, go_along, kits, rides::Rides};
 
 type Done = Result<(), ArrangeError>;
 
@@ -50,7 +50,7 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
         } => fade(project, to, on, (*fade_in, *fade_out), *shape, *curve)?,
         R::JoinPieces { on, across } => {
             let items = reached(project, on)?;
-            if join(to, items.iter().map(|item| item.id), *across)? == 0 {
+            if join(project, to, items.iter().map(|item| item.id), *across)? == 0 {
                 return Err(nothing("no two of these are pieces of one recording that still line up"));
             }
         }
@@ -599,8 +599,10 @@ fn fade(
 const LINES_UP: f64 = 0.000_5;
 
 /// Whether `b` goes on where `a` stopped, or would across the gap between:
-/// the same recording played the same way, at the same place in it.
-fn goes_on(song: InBeats<'_>, a: &Item, b: &Item) -> bool {
+/// the same recording played the same way, at the same place in it, under
+/// the same `rides`. One muted and one not don't: joined, both would be
+/// what the first is.
+fn goes_on(song: InBeats<'_>, rides: &Rides<'_>, a: &Item, b: &Item) -> bool {
     let plain = |item: &Item| {
         let mut data = item.data.clone();
         for field in ["gain", FOUND, FOUND_GAIN] {
@@ -609,7 +611,9 @@ fn goes_on(song: InBeats<'_>, a: &Item, b: &Item) -> bool {
         data
     };
     a.kind == b.kind
+        && a.muted == b.muted
         && a.rate == b.rate
+        && a.preserve_pitch == b.preserve_pitch
         && a.reversed == b.reversed
         && !a.reversed
         && !a.loop_source
@@ -622,18 +626,20 @@ fn goes_on(song: InBeats<'_>, a: &Item, b: &Item) -> bool {
             .part(a, b.position, b.end())
             .is_some_and(|there| (there.offset - b.offset).abs() < LINES_UP)
         && plain(a) == plain(b)
+        && rides.go_on(a, b)
 }
 
 /// Neighbours among `ids` that go on from each other made one, over gaps
 /// up to `across`: how many went.
-fn join(to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Result<u32, ArrangeError> {
+fn join(project: &ProjectState, to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Result<u32, ArrangeError> {
+    let rides = Rides::of(project);
     let mut joined = 0;
     for row in to.rows(ids) {
         let mut kept: Option<Item> = None;
         for item in row {
             let Some(a) = kept
                 .take()
-                .filter(|a| item.position - a.end() <= across && goes_on(to.in_beats(), a, &item) && gain_of(a) == gain_of(&item))
+                .filter(|a| item.position - a.end() <= across && goes_on(to.in_beats(), &rides, a, &item) && gain_of(a) == gain_of(&item))
             else {
                 kept = Some(item);
                 continue;
@@ -730,7 +736,7 @@ fn restore(project: &ProjectState, to: &mut Edited, on: &On, across: f64) -> Don
             to.make(ItemAction::SetItemData { id: item.id, data })?;
         }
     }
-    join(to, items.iter().map(|item| item.id), across)?;
+    join(project, to, items.iter().map(|item| item.id), across)?;
     if to.actions.is_empty() {
         Err(nothing("nothing here was cut or turned down"))
     } else {
