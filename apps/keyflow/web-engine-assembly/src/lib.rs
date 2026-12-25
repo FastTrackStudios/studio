@@ -360,7 +360,7 @@ impl KeyflowEngine {
         samples.is_some_and(|samples| {
             self.notes
                 .iter()
-                .any(|&(note, velocity)| samples.in_steps(note, velocity).is_some())
+                .any(|&(note, velocity)| !samples.in_steps(note, velocity).is_empty())
         })
     }
 
@@ -388,7 +388,8 @@ impl KeyflowEngine {
             return;
         }
         while let Some((note, velocity)) = coming.left.pop() {
-            coming.decoding = samples.in_steps(note, velocity);
+            // The piano has one sample a key and loudness.
+            coming.decoding = samples.in_steps(note, velocity).pop();
             if coming.decoding.is_some() {
                 return;
             }

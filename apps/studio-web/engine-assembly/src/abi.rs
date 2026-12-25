@@ -15,6 +15,11 @@
 //!   to 4 bytes, then the chunk's interleaved `f32` samples;
 //! - `command()`, the inbox holding a [`Command`](crate::Command) as JSON;
 //!   0 if it ran, 1 if refused (the refusal as JSON in the outbox);
+//! - `wants_instruments()`: the instruments its tracks play that aren't in,
+//!   as JSON `["name", …]` in the outbox;
+//! - `instrument()`, the inbox holding the name's length (u32), the name,
+//!   then the `.signalpack`'s bytes; 0 if it's played, 1 if not (why, as
+//!   JSON in the outbox);
 //! - `clock_at(frame)` before the first block: the context's frame;
 //! - `render(frames)`, then `left()` and `right()`: where the block's
 //!   samples are;
@@ -105,6 +110,32 @@ pub extern "C" fn land(chunk: u32) {
 pub extern "C" fn command() -> u32 {
     let json = INBOX.with_borrow(|inbox| String::from_utf8_lossy(inbox).into_owned());
     match with(|engine| engine.command_json(&json)) {
+        Some(Ok(())) => 0,
+        Some(Err(refused)) => {
+            reply(serde_json::to_vec(&refused).unwrap_or_default());
+            1
+        }
+        None => 1,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wants_instruments() -> u32 {
+    let wanted = with(|engine| serde_json::to_vec(&engine.instruments_wanted()).unwrap_or_default());
+    reply(wanted.unwrap_or_default())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn instrument() -> u32 {
+    // Taken, not copied: a pack is tens of megabytes.
+    let mut inbox = INBOX.take();
+    let name = inbox
+        .first_chunk()
+        .map(|len| 4 + u32::from_le_bytes(*len) as usize)
+        .and_then(|end| Some((end, String::from_utf8_lossy(inbox.get(4..end)?).into_owned())));
+    let Some((end, name)) = name else { return 1 };
+    inbox.drain(..end);
+    match with(|engine| engine.install_instrument(&name, inbox)) {
         Some(Ok(())) => 0,
         Some(Err(refused)) => {
             reply(serde_json::to_vec(&refused).unwrap_or_default());
