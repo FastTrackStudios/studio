@@ -3,6 +3,10 @@
 //! on a thread of its own, so the window never waits for it; it is handed
 //! the song as a value and opens no session, so nothing is saved.
 
+// Their paths said: the phone's program takes this file by a path of its own.
+#[path = "player/awake.rs"]
+mod awake;
+
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -37,6 +41,8 @@ enum Ask {
     Stop,
     Level(f32),
     Strike(Vec<u8>),
+    #[cfg_attr(not(feature = "phone"), allow(dead_code))]
+    Front(bool),
 }
 
 /// What both threads read and set.
@@ -85,6 +91,12 @@ impl EnginePlayer {
             *lock(&shared.silent) = Some(format!("Nothing plays: {why}"));
         }
         EnginePlayer { asks, shared }
+    }
+
+    /// On a phone: the app came to the front, or went behind the others.
+    #[cfg(feature = "phone")]
+    pub fn front(&self, front: bool) {
+        self.ask(Ask::Front(front));
     }
 
     fn ask(&self, ask: Ask) {
@@ -188,17 +200,21 @@ fn start(config: Config, pack: &Path, shared: &Arc<Shared>) -> Option<Engine> {
     }
 }
 
+/// A phone's: heard with the ring switch on silent, as any player is. Nothing
+/// on a desktop.
+fn heard_on_silent() {
+    if let Err(why) = studio_assembly::audio_session().activate(audio_session::Use::Playing) {
+        tracing::warn!(%why, "keyflow: the audio session wasn't set");
+    }
+}
+
 /// The engine's thread: what the window asks, in order, until it's gone.
 fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>) {
     if !pack.is_file() {
         *lock(&shared.piano) = Some(format!("No piano: put the Salamander Grand pack at {}", pack.display()));
     }
-    // A phone's: heard with the ring switch on silent, as any player is.
-    // Nothing on a desktop.
-    if matches!(config.output, Output::SoundCard)
-        && let Err(why) = studio_assembly::audio_session().activate(audio_session::Use::Playing)
-    {
-        tracing::warn!(%why, "keyflow: the audio session wasn't set");
+    if matches!(config.output, Output::SoundCard) {
+        heard_on_silent();
     }
     let Some(engine) = start(config, pack, shared) else {
         // Nothing plays here: said (`silent`), and never shown as playing.
@@ -272,6 +288,7 @@ struct Desk {
     /// Whether plug-ins are hosted: from the first song that has any.
     hosting: bool,
     reported: Instant,
+    awake: awake::Awake,
 }
 
 impl Desk {
@@ -301,6 +318,7 @@ impl Desk {
             ends: None,
             hosting: false,
             reported: Instant::now(),
+            awake: awake::Awake::new(),
         }
     }
 
@@ -345,6 +363,7 @@ impl Desk {
             Ask::Stop => self.told(TransportAction::Stop),
             Ask::Level(level) => self.level(level),
             Ask::Strike(pitches) => self.strike(pitches),
+            Ask::Front(front) => self.awake.front(front, &self.engine),
         }
     }
 
@@ -442,10 +461,12 @@ impl Desk {
             self.reported = Instant::now();
             self.engine.report();
         }
+        if cfg!(target_os = "ios") {
+            self.awake.look(&self.engine);
+        }
     }
 }
 
-// Its path said: the phone's program takes this file by a path of its own.
 #[cfg(test)]
 #[path = "player/tests.rs"]
 mod tests;

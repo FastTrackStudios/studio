@@ -12049,6 +12049,7 @@ dependencies = [
  "audio-device",
  "audio-item",
  "audio-session",
+ "block2 0.6.2",
  "crash-report",
  "deterministic",
  "dioxus",
@@ -12285,6 +12286,8 @@ dependencies = [
  "keyflow-import",
  "keyflow-pages",
  "keyflow-playback",
+ "launcher-model",
+ "launcher-view",
  "library-bundle",
  "pollster",
  "project",
@@ -12294,8 +12297,12 @@ dependencies = [
  "session-chart",
  "session-host",
  "session-text",
+ "setlist",
+ "setlist-drive",
+ "setlist-files",
  "song-chart",
  "tempo-map",
+ "text-files",
  "tracing",
  "track",
  "wasm-bindgen",
@@ -20511,6 +20518,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-drive"
+version = "26.12.3"
+dependencies = [
+ "drive-access",
+ "drive-access-fake",
+ "drive-walk",
+ "futures-util",
+ "pollster",
+ "serde",
+ "serde_json",
+ "setlist",
+ "song",
+ "text-files",
+]
+
+[[package]]
 name = "setlist-fake"
 version = "26.12.3"
 dependencies = [
@@ -20533,6 +20556,7 @@ dependencies = [
  "song-key",
  "styx-tree",
  "tempfile",
+ "text-files",
  "thiserror 2.0.21",
 ]
 
@@ -23136,7 +23160,6 @@ dependencies = [
  "device-link",
  "dioxus",
  "drive-access",
- "drive-walk",
  "futures-channel",
  "futures-timer",
  "futures-util",
@@ -23161,6 +23184,7 @@ dependencies = [
  "session-text",
  "session-touch",
  "setlist",
+ "setlist-drive",
  "setlist-planner",
  "setlist-send",
  "show-position",
@@ -23172,6 +23196,7 @@ dependencies = [
  "studio-web-assembly",
  "telemetry",
  "tempo-map",
+ "text-files",
  "time 26.12.3",
  "timeline",
  "timeline-view-model",
@@ -23197,6 +23222,7 @@ dependencies = [
  "setlist",
  "setlist-files",
  "signal-rig-link",
+ "text-files",
  "web-carrier",
  "web-drive-access",
 ]
@@ -24249,6 +24275,10 @@ dependencies = [
  "num-traits",
  "regex",
 ]
+
+[[package]]
+name = "text-files"
+version = "26.12.3"
 
 [[package]]
 name = "text-size"

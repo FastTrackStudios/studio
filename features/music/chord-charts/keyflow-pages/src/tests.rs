@@ -2205,6 +2205,45 @@ mod import {
     }
 
     #[test]
+    fn a_chord_typed_on_a_phone_that_isnt_one_says_why_until_it_is_typed_on() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut until = |window: &mut Headless, done: &dyn Fn(&mut Headless) -> bool| {
+            while !done(window) {
+                std::thread::yield_now();
+                at += 10.0;
+                window.settle(at);
+                assert!(at < 60_000.0, "it comes");
+            }
+        };
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        until(&mut window, &|window| {
+            window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
+        });
+        window.in_runtime(|| keyflow.run(crate::actions::Action::TypeChord));
+        until(&mut window, &|window| drawn(window, "[data-touch-typing] input"));
+        let press = |window: &mut Headless, key: &str| {
+            window.in_runtime(|| {
+                keyflow.keys().type_key(key, notation_view::keys::Held::default());
+            });
+        };
+        for key in ["C", "D", "m"] {
+            press(&mut window, key);
+        }
+        assert!(!drawn(&window, "[data-phone-said]"), "nothing to say yet");
+        press(&mut window, "Enter");
+        until(&mut window, &|window| drawn(window, "[data-phone-said]"));
+        let said = window.in_runtime(|| keyflow.page.peek().said.clone());
+        assert!(said.as_deref().is_some_and(|said| said.contains("isn't a chord")), "{said:?}");
+        assert!(drawn(&window, "[data-touch-typing] input"), "and it is still there to mend");
+        press(&mut window, "Backspace");
+        until(&mut window, &|window| !drawn(window, "[data-phone-said]"));
+    }
+
+    #[test]
     fn a_window_that_is_told_to_opens_on_home_though_it_has_charts() {
         BLOCKED.with(|cell| *cell.borrow_mut() = None);
         #[component]

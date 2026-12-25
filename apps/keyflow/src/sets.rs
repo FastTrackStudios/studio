@@ -22,6 +22,7 @@ use setlist::{SetlistAction, SetlistId, SetlistStoreRef};
 
 /// Where the songs and the setlists are, as the apps' configuration says;
 /// none when it says nothing, or can't be read.
+#[cfg_attr(feature = "phone", allow(dead_code))]
 pub fn folders(
     env: &dyn Fn(&str) -> Option<String>,
     data: Option<PathBuf>,
@@ -59,6 +60,32 @@ pub struct Folders {
 }
 
 impl Folders {
+    /// `Songs` and `Setlists` in `documents`, made when they aren't there: a
+    /// phone's, where the Files app shows them and projects are put in them.
+    #[cfg_attr(not(feature = "phone"), allow(dead_code))]
+    pub fn within(documents: &Path) -> Option<Self> {
+        let folders = Self {
+            songs: documents.join("Songs"),
+            setlists: documents.join("Setlists"),
+        };
+        for folder in [&folders.songs, &folders.setlists] {
+            if let Err(why) = std::fs::create_dir_all(folder) {
+                tracing::warn!(keyflow.path = %folder.display(), %why, "keyflow: no folder for setlists");
+                return None;
+            }
+        }
+        Some(folders)
+    }
+
+    /// Where the setlists are, as a person finds them.
+    fn found_in(&self) -> String {
+        if cfg!(feature = "phone") {
+            "Keyflow's Setlists folder in the Files app".to_owned()
+        } else {
+            self.setlists.display().to_string()
+        }
+    }
+
     /// A song's project as an entry to open, read when it's opened.
     ///
     /// # Errors
@@ -79,7 +106,10 @@ impl Folders {
     }
 
     fn listed(&self, shelf: &Shelf) -> Launcher {
-        editing::listed(shelf, &self.songs.display().to_string(), launcher_home::today())
+        Launcher {
+            setlists_folder: self.found_in(),
+            ..editing::listed(shelf, &self.songs.display().to_string(), launcher_home::today())
+        }
     }
 }
 
@@ -101,6 +131,17 @@ pub fn read(entry: &Entry) -> Result<Entry, String> {
         unread: false,
         ..entry.clone()
     })
+}
+
+/// The setlists read again: what was put in their folder meanwhile.
+#[cfg_attr(not(feature = "phone"), allow(dead_code))]
+pub fn again(sets: &Setlists) {
+    if let Some(act) = sets.act {
+        act.call(Change {
+            actions: Vec::new(),
+            then: None,
+        });
+    }
 }
 
 /// The setlists in `folders`, for the window; `said` tells what couldn't be done.
@@ -269,5 +310,14 @@ mod tests {
         let found = folders(&env, None, None, None).expect("it says where");
         assert_eq!((found.songs, found.setlists), (at.path().join("Songs"), at.path().join("Setlists")));
         assert_eq!(folders(&|_| None, None, None, None), None, "it says nothing");
+    }
+
+    #[test]
+    fn a_phones_folders_are_made_in_its_documents() {
+        let at = tempfile::tempdir().unwrap();
+        let found = Folders::within(at.path()).expect("made");
+        assert!(at.path().join("Songs").is_dir() && at.path().join("Setlists").is_dir());
+        assert_eq!(Folders::within(at.path()), Some(found.clone()), "and found again");
+        assert!(!found.listed(&Shelf::default()).setlists_folder.is_empty(), "the page says where");
     }
 }

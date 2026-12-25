@@ -89,9 +89,10 @@ crash-report = { workspace = true, optional = true }
 # iOS: the UIScene lifecycle iOS 27 requires, the file picker, the share
 # sheet and the keyboard's height (src/phone/ios.rs).
 [target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6.2"
 objc2 = "0.6.4"
-objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSDictionary", "NSGeometry", "NSNotification", "NSSet", "NSString", "NSURL"] }
-objc2-ui-kit = { version = "0.3.2", features = ["UIActivity", "UIActivityViewController", "UIApplication", "UIDocumentPickerViewController", "UIGeometry", "UIOpenURLContext", "UIOrientation", "UIPopoverPresentationController", "UIPresentationController", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIScreen", "UIView", "UIViewController", "UIWindow", "UIWindowScene"] }
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSDictionary", "NSGeometry", "NSItemProvider", "NSNotification", "NSSet", "NSString", "NSURL"] }
+objc2-ui-kit = { version = "0.3.2", features = ["UIActivity", "UIActivityViewController", "UIApplication", "UIControl", "UIDocumentPickerViewController", "UIGeometry", "UIOpenURLContext", "UIOrientation", "UIPasteConfiguration", "UIPasteConfigurationSupporting", "UIPasteControl", "UIPopoverPresentationController", "UIPresentationController", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIScreen", "UIView", "UIViewController", "UIWindow", "UIWindowScene", "objc2-core-foundation"] }
 
 # In a browser: the same screens, the charts from the account.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

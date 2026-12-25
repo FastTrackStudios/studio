@@ -17,10 +17,11 @@ use std::ptr::NonNull;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
-use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSSet, NSString, NSURL};
+use objc2_foundation::{NSArray, NSItemProvider, NSNotification, NSNotificationCenter, NSSet, NSString, NSURL};
 use objc2_ui_kit::{
     UIActivityViewController, UIApplication, UICoordinateSpace, UIDocumentPickerDelegate, UIDocumentPickerViewController,
-    UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification, UIOpenURLContext, UIResponder, UIScene, UISceneConnectionOptions,
+    UIKeyboardFrameEndUserInfoKey, UIKeyboardWillChangeFrameNotification, UIOpenURLContext, UIPasteConfiguration,
+    UIPasteConfigurationSupporting, UIPasteControl, UIPasteControlConfiguration, UIResponder, UIScene, UISceneConnectionOptions,
     UISceneDelegate, UISceneSession, UIView, UIViewController, UIWindow, UIWindowScene, UIWindowSceneDelegate,
 };
 
@@ -70,6 +71,16 @@ define_class!(
             attach(MainThreadMarker::from(scene));
         }
 
+        #[unsafe(method(sceneWillEnterForeground:))]
+        fn will_enter_foreground(&self, _scene: &UIScene) {
+            super::front(true);
+        }
+
+        #[unsafe(method(sceneDidEnterBackground:))]
+        fn did_enter_background(&self, _scene: &UIScene) {
+            super::front(false);
+        }
+
         #[unsafe(method(scene:openURLContexts:))]
         fn open_urls(&self, _scene: &UIScene, urls: &NSSet<UIOpenURLContext>) {
             opened(urls);
@@ -96,7 +107,38 @@ define_class!(
     }
 );
 
+define_class!(
+    // SAFETY: a plain UIResponder subclass with no ivars; the one method
+    // overridden is UIResponder's to override.
+    #[unsafe(super(UIResponder))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "KeyflowPasteTarget"]
+    struct PasteTarget;
+
+    impl PasteTarget {
+        /// The paste button was pressed: the text it hands over, told to [`super::pastes`].
+        #[unsafe(method(pasteItemProviders:))]
+        fn paste(&self, providers: &NSArray<NSItemProvider>) {
+            for provider in providers {
+                let told = block2::RcBlock::new(|text: *mut NSString, _why: *mut AnyObject| {
+                    // SAFETY: the string asked for, or nil.
+                    if let Some(text) = unsafe { text.as_ref() } {
+                        super::pasted(text.to_string());
+                    }
+                });
+                // SAFETY: as Apple declares it (iOS 11); NSString is a class a provider reads.
+                let _: Option<Retained<AnyObject>> =
+                    unsafe { msg_send![&provider, loadObjectOfClass: NSString::class(), completionHandler: &*told] };
+            }
+        }
+    }
+
+    unsafe impl NSObjectProtocol for PasteTarget {}
+);
+
 thread_local! {
+    // layout:allow(static) the paste button on screen, and its target, which it holds weakly (UIKit's main thread)
+    static PASTING: RefCell<Option<(Retained<UIPasteControl>, Retained<PasteTarget>)>> = const { RefCell::new(None) };
     // layout:allow(static) winit's window, once the app's root has handed it over (UIKit's main thread)
     static WINDOW: RefCell<Option<Retained<UIWindow>>> = const { RefCell::new(None) };
     // layout:allow(static) the picker's delegate, which the picker holds weakly (UIKit's main thread)
@@ -220,6 +262,43 @@ pub fn pick() {
     picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     PICKING.with(|kept| *kept.borrow_mut() = Some(delegate));
     root.presentViewController_animated_completion(&picker, true, None);
+}
+
+/// iOS's own paste button over this rectangle of the page, or gone: pressing
+/// it is the only way to the clipboard that iOS doesn't stop to ask about.
+pub fn paste_button(at: Option<[f64; 4]>) {
+    let Some([left, top, width, height]) = at else {
+        if let Some((button, _)) = PASTING.with(|kept| kept.borrow_mut().take()) {
+            button.removeFromSuperview();
+        }
+        return;
+    };
+    let Some((window, root, mtm)) = root() else { return };
+    let Some(view) = root.view() else { return };
+    // The page is laid out inside the safe area.
+    let inset = window.safeAreaInsets();
+    let frame = objc2_foundation::NSRect::new(
+        objc2_foundation::NSPoint::new(left + inset.left, top + inset.top),
+        objc2_foundation::NSSize::new(width, height),
+    );
+    let there = PASTING.with(|kept| kept.borrow().as_ref().map(|(button, _)| button.clone()));
+    if let Some(button) = there {
+        button.setFrame(frame);
+        return;
+    }
+    let look = UIPasteControlConfiguration::new(mtm);
+    look.setCornerRadius(10.0);
+    // SAFETY: UIResponder's own `init`, and its paste configuration: plain text.
+    let target: Retained<PasteTarget> = unsafe { msg_send![PasteTarget::alloc(mtm), init] };
+    let text = NSArray::from_retained_slice(&[NSString::from_str("public.text")]);
+    let takes = UIPasteConfiguration::initWithAcceptableTypeIdentifiers(UIPasteConfiguration::alloc(mtm), &text);
+    target.setPasteConfiguration(Some(&takes));
+    let button = UIPasteControl::initWithConfiguration(UIPasteControl::alloc(mtm), &look);
+    // SAFETY: the target is a UIResponder, which every paste target may be.
+    let () = unsafe { msg_send![&button, setTarget: &*target] };
+    button.setFrame(frame);
+    view.addSubview(&button);
+    PASTING.with(|kept| *kept.borrow_mut() = Some((button, target)));
 }
 
 /// iOS's share sheet for the file at `path`: print it, save it to Files, send it.

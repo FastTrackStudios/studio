@@ -66,6 +66,33 @@ impl Engine {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).metronome.only_between(span);
     }
 
+    /// The sound card closed for now, the engine kept as it is: on a phone,
+    /// behind the others with nothing playing, where an open card would keep
+    /// the app awake. Another output than a card has nothing to rest.
+    ///
+    /// # Errors
+    ///
+    /// The card's thread is gone.
+    pub fn rest_output(&self) -> Result<(), DeviceError> {
+        match &mut *self.device.lock().unwrap_or_else(PoisonError::into_inner) {
+            Device::SoundCard(card) => card.rest(),
+            _ => Ok(()),
+        }
+    }
+
+    /// The sound card opened again after [`rest_output`](Self::rest_output),
+    /// or after the system closed it (a phone call).
+    ///
+    /// # Errors
+    ///
+    /// It doesn't open: the next call tries again.
+    pub fn wake_output(&self) -> Result<(), DeviceError> {
+        match &mut *self.device.lock().unwrap_or_else(PoisonError::into_inner) {
+            Device::SoundCard(card) => card.wake(),
+            _ => Ok(()),
+        }
+    }
+
     /// Whether played slower or faster the recordings keep their pitch
     /// (practising), or go down and up with it (varispeed).
     pub fn keep_pitch(&self, on: bool) {
