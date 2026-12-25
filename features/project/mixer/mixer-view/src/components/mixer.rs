@@ -877,7 +877,7 @@ fn rows_of(
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
     match (which, strip) {
         (hit::Menu::Sends, StripId::Track(track)) => {
-            let mut rows = edits(sends::menu(project, track));
+            let mut rows: Vec<_> = edits(sends::menu(project, track));
             rows.extend(mixer_view_model::faders::menu(project, track, sends_to));
             rows
         }
