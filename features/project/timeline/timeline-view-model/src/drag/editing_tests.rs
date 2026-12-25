@@ -562,6 +562,18 @@ fn a_razored_piece_of_a_punch_is_heard_where_it_is_put() {
     let mut razored = Timeline::default();
     razored.presence.razor = vec![RazorArea {
         track: VOX,
+        range: Range { start: 1.0, end: 2.0 },
+    }];
+    let edits = move_razor(&song, &razored, 20.0, false);
+    let Some(Edit::Together(actions)) = edits.first() else {
+        panic!("one step: {edits:?}")
+    };
+    let after = song.apply_all(actions).unwrap();
+    let expected = [(0.0, 1.0, 1), (2.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 10.0, 1), (21.0, 22.0, 1)];
+    assert_eq!(heard_areas(&after), expected, "the rest of the take plays on");
+    let mut razored = Timeline::default();
+    razored.presence.razor = vec![RazorArea {
+        track: VOX,
         range: Range { start: 4.5, end: 5.5 },
     }];
     let edits = move_razor(&song, &razored, 10.0, true);

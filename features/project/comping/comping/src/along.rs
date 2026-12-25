@@ -29,6 +29,10 @@ pub struct Went {
     pub under: bool,
 }
 
+/// How far apart two things on a lane may be and still be one after the
+/// other: a crossfade's length, s.
+const CLOSE: f64 = 0.02;
+
 /// The part of an area that goes, with the fades of what touched it.
 struct Lifted {
     area: Area,
@@ -39,9 +43,10 @@ struct Lifted {
 
 impl Comping {
     /// Every comp's areas gone along with `went`, each landing over what is
-    /// there. Where one was lifted from, the area beside it whose lane has
-    /// something `there` (a lane, from, until) plays on.
-    pub fn gone_along(&self, went: &[Went], there: impl Fn(LaneId, f64, f64) -> bool) -> Comping {
+    /// there. Where one was lifted and nothing landed, the areas beside it
+    /// play on as far as their lanes have something `there` (a lane's
+    /// stretches in time order, once all has landed).
+    pub fn gone_along(&self, went: &[Went], there: impl Fn(LaneId) -> Vec<(f64, f64)>) -> Comping {
         let mut moved = self.clone();
         for comp in &mut moved.comps {
             comp.areas = along(&comp.areas, went, &there);
@@ -75,17 +80,25 @@ fn meet(a: &Area, b: &Area) -> bool {
     a.end == b.start && a.lane == b.lane
 }
 
-fn along(was: &[Area], went: &[Went], there: &impl Fn(LaneId, f64, f64) -> bool) -> Vec<Area> {
+fn along(was: &[Area], went: &[Went], there: &impl Fn(LaneId) -> Vec<(f64, f64)>) -> Vec<Area> {
     let mut areas = was.to_vec();
     let mut landing: Vec<Lifted> = Vec::new();
     let mut holes: Vec<(f64, f64)> = Vec::new();
     let mut kept: Vec<f64> = seams(was).collect();
+    // Quiet goes with the take it is beside, not from an area without one.
+    let has_take = |area: &Area| {
+        let over = |went: &Went| !went.under && went.lane == area.lane;
+        went.iter()
+            .any(|went| over(went) && went.until > area.start && went.from < area.end)
+    };
     for stretch in went {
-        let parts = was.iter().enumerate().filter_map(|(n, area)| lifted(was, n, area, stretch));
-        for mut part in parts {
+        let from = was.iter().enumerate().filter(|(_, area)| !stretch.under || has_take(area));
+        for mut part in from.filter_map(|(n, area)| lifted(was, n, area, stretch)) {
             if !matches!(stretch.how, How::Copied(_)) {
                 take_out(&mut areas, &part.area);
-                holes.push((part.area.start, part.area.end));
+                if !stretch.under {
+                    holes.push((part.area.start, part.area.end));
+                }
             }
             if let How::Moved(by) | How::Copied(by) = stretch.how {
                 kept.extend(
@@ -93,21 +106,33 @@ fn along(was: &[Area], went: &[Went], there: &impl Fn(LaneId, f64, f64) -> bool)
                         .filter(|at| (stretch.from..=stretch.until).contains(at))
                         .map(|at| at + by),
                 );
-                part.area.start += by;
-                part.area.end += by;
+                part.area = Area {
+                    start: part.area.start + by,
+                    end: part.area.end + by,
+                    ..part.area
+                }
+                .fitted();
                 landing.push(part);
             }
         }
     }
-    for hole in joined(holes) {
-        fill(&mut areas, hole, there);
-    }
+    landing.retain(|part| check_span(part.area.start, part.area.end).is_ok());
     let (under, over): (Vec<Lifted>, Vec<Lifted>) = landing.into_iter().partition(|part| part.under);
-    for part in over {
-        land(&mut areas, part);
+    for part in &over {
+        swipe(&mut areas, part.area);
+    }
+    for hole in joined(holes) {
+        for gap in free(&areas, hole) {
+            fill(&mut areas, gap, there);
+        }
+    }
+    for part in &over {
+        fade_beside(&mut areas, part);
     }
     for part in under {
-        land_between(&mut areas, part.area);
+        let gaps = free(&areas, (part.area.start, part.area.end));
+        areas.extend(gaps.into_iter().map(|(start, end)| Area::new(start, end, part.area.lane)));
+        areas.sort_by(|a, b| a.start.total_cmp(&b.start));
     }
     areas.dedup_by(|later, earlier| {
         let one = meet(earlier, later) && earlier.fade_out == 0.0 && later.fade_in == 0.0 && !kept.contains(&later.start);
@@ -189,57 +214,57 @@ fn joined(mut holes: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     out
 }
 
-/// The area before `hole`, or the one after, goes on through it: the one
-/// that is on both sides of it, else the one whose lane has something there.
-fn fill(areas: &mut Vec<Area>, (start, end): (f64, f64), there: &impl Fn(LaneId, f64, f64) -> bool) {
+/// The stretches from `start` to `end` with no area.
+fn free(areas: &[Area], (start, end): (f64, f64)) -> Vec<(f64, f64)> {
+    let mut from = start;
+    let mut free = Vec::new();
+    for area in areas.iter().filter(|area| area.end > start && area.start < end) {
+        free.push((from, area.start));
+        from = area.end;
+    }
+    free.push((from, end));
+    free.retain(|(from, until)| check_span(*from, *until).is_ok());
+    free
+}
+
+/// The area before a gap goes on into it as far as its lane has something
+/// `there`, and the one after starts as early as its lane does.
+fn fill(areas: &mut [Area], (start, end): (f64, f64), there: &impl Fn(LaneId) -> Vec<(f64, f64)>) {
     let before = areas.iter().position(|area| area.end == start);
     let after = areas.iter().position(|area| area.start == end);
+    let mut reached = start;
+    if let Some(before) = before {
+        for (from, until) in there(areas[before].lane) {
+            if from <= reached + CLOSE {
+                reached = reached.max(until);
+            }
+        }
+        reached = if reached >= end - CLOSE { end } else { reached };
+        areas[before].end = reached;
+    }
+    if let Some(after) = after.filter(|_| reached < end) {
+        let mut back = end;
+        for (from, until) in there(areas[after].lane).into_iter().rev() {
+            if until >= back - CLOSE {
+                back = back.min(from);
+            }
+        }
+        areas[after].start = if back <= reached + CLOSE { reached } else { back };
+    }
     if let (Some(before), Some(after)) = (before, after)
-        && areas[before].lane == areas[after].lane
+        && meet(&areas[before], &areas[after])
     {
-        areas[before] = Area {
-            end: areas[after].end,
-            fade_out: areas[after].fade_out,
-            ..areas[before]
-        };
-        areas.remove(after);
-    } else if let Some(before) = before.filter(|n| there(areas[*n].lane, start, end)) {
-        areas[before].end = end;
-    } else if let Some(after) = after.filter(|n| there(areas[*n].lane, start, end)) {
-        areas[after].start = start;
+        (areas[before].fade_out, areas[after].fade_in) = (0.0, 0.0);
     }
 }
 
-/// `part` put over what is there, whatever it touches fading as what it
-/// touched did.
-fn land(areas: &mut Vec<Area>, part: Lifted) {
-    let Lifted { area, before, after, .. } = part;
-    if check_span(area.start, area.end).is_err() {
-        return;
-    }
-    swipe(areas, area);
-    for other in areas.iter_mut() {
-        if other.end == area.start {
-            other.fade_out = before.min(other.length() - other.fade_in).max(0.0);
-        } else if other.start == area.end {
-            other.fade_in = after.min(other.length() - other.fade_out).max(0.0);
+/// What touches `part` where it landed fades as what it touched did.
+fn fade_beside(areas: &mut [Area], part: &Lifted) {
+    for other in areas {
+        if other.end == part.area.start {
+            other.fade_out = part.before.min(other.length() - other.fade_in).max(0.0);
+        } else if other.start == part.area.end {
+            other.fade_in = part.after.min(other.length() - other.fade_out).max(0.0);
         }
     }
-}
-
-/// `area` where no other is.
-fn land_between(areas: &mut Vec<Area>, area: Area) {
-    let mut from = area.start;
-    let mut free = Vec::new();
-    for other in areas.iter().filter(|other| other.end > area.start && other.start < area.end) {
-        free.push((from, other.start));
-        from = other.end;
-    }
-    free.push((from, area.end));
-    let laid = free
-        .into_iter()
-        .filter(|(start, end)| check_span(*start, *end).is_ok())
-        .map(|(start, end)| Area::new(start, end, area.lane));
-    areas.extend(laid);
-    areas.sort_by(|a, b| a.start.total_cmp(&b.start));
 }

@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use item::{Item, ItemAction, ItemId, MAX_RATE, MIN_RATE};
-use item_editing::{Landed, go_along, landing_lane};
-use project::{ProjectAction, ProjectState};
+use item_editing::{Landed, go_along, landing_lane, plays};
+use project::{ProjectAction, ProjectState, lanes::Owner};
 use timeline::{Gesture, Reshape, Timeline};
 use track::TrackId;
 
@@ -258,7 +258,7 @@ pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, T
                 .and_then(|row| order.get(usize::try_from(row + down).ok()?))
                 .copied()
                 .unwrap_or(item.track);
-            landed.lane = landing_lane(project, item, landed.track, landed.position);
+            landed.lane = lane_onto(project, item, landed.track, landed.position);
             if copy {
                 landed.id = ItemId(next);
                 next += 1;
@@ -309,6 +309,15 @@ pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, T
         last.actions.extend(go_along(project, &landed));
     }
     landings
+}
+
+/// The lane `item` is on when it is put on `track` at `at`. One that isn't
+/// heard stays on the lane of its number where the track has it (a kit's
+/// recordings beside their slices).
+fn lane_onto(project: &ProjectState, item: &Item, track: TrackId, at: f64) -> Option<comping::LaneId> {
+    let theirs = project.comping(Owner::Track(track));
+    let own = item.lane.filter(|lane| !plays(project, item) && theirs.lane(*lane).is_some());
+    own.or_else(|| landing_lane(project, item, track, at))
 }
 
 /// The fades that crossfade `landed` with the items staying where they are,

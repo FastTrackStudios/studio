@@ -4,6 +4,7 @@
 
 use alloc::{
     collections::{BTreeMap, BTreeSet},
+    vec,
     vec::Vec,
 };
 
@@ -15,9 +16,7 @@ use project::{
 };
 use track::TrackId;
 
-/// How far short of an area's edge a lane's items may end and still be
-/// there all of it: a crossfade's length.
-const CLOSE: f64 = 0.02;
+use crate::edited::SHORTEST;
 
 /// An item as it was, and as it is now if it is anywhere.
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +60,17 @@ impl Landed {
             .as_ref()
             .filter(|now| (now.track, now.lane) == (self.was.track, self.was.lane))
     }
+
+    /// Whether it still is where it was copied from: what was cut, or moved
+    /// away since, is not.
+    fn is_there(&self, project: &ProjectState) -> bool {
+        let was = &self.was;
+        project.items.get(was.id).is_some_and(|item| {
+            (item.track, item.lane) == (was.track, was.lane)
+                && item.position <= was.position + SHORTEST
+                && item.end() >= was.end() - SHORTEST
+        })
+    }
 }
 
 /// The comps of the tracks `landed` came from and went to, their areas gone
@@ -92,7 +102,7 @@ pub(crate) fn retimed(
     to: impl Fn(TrackId, LaneId, f64) -> f64,
 ) -> Vec<ProjectAction> {
     let mut out = Vec::new();
-    for track in tracks.iter().copied().filter(|track| has_comps(project, *track)) {
+    for track in tracks.iter().copied() {
         let owner = Owner::Track(track);
         let was = project.comping(owner);
         let now = on_track(project, track, &was, gone).retimed(|lane, at| to(track, lane, at));
@@ -101,11 +111,13 @@ pub(crate) fn retimed(
     out
 }
 
-/// Whether `track` has comps: time put in or taken out goes through every
-/// lane of it, or they would play the wrong moments.
-pub(crate) fn has_comps(project: &ProjectState, track: TrackId) -> bool {
-    let comping = project.compings.get(Owner::Track(track));
-    comping.is_some_and(|comping| !comping.comps().is_empty())
+/// Those of `tracks` with comps: time put in or taken out goes through every
+/// lane of them, or they would play the wrong moments.
+pub(crate) fn with_comps<'a>(project: &'a ProjectState, tracks: &'a [TrackId]) -> impl Iterator<Item = TrackId> + 'a {
+    tracks.iter().copied().filter(|track| {
+        let comping = project.compings.get(Owner::Track(*track));
+        comping.is_some_and(|comping| !comping.comps().is_empty())
+    })
 }
 
 /// The actions that give the comps of `was` the areas they have in `now`.
@@ -114,17 +126,14 @@ pub fn areas_as(owner: Owner, was: &Comping, now: &Comping) -> impl Iterator<Ite
 }
 
 fn on_track(project: &ProjectState, track: TrackId, comping: &Comping, landed: &[Landed]) -> Comping {
-    let rows = Rows::of(project, track);
-    let gone: BTreeSet<ItemId> = landed.iter().filter(|landed| !landed.copy).map(|landed| landed.was.id).collect();
-    let went: Vec<Went> = landed
-        .iter()
-        .filter(|landed| landed.was.track == track)
-        .flat_map(|landed| rows.went(landed))
-        .collect();
-    let mut after = comping.gone_along(&went, |lane, from, until| rows.has(lane, from, until, &gone));
-    // What comes from another track or lane is heard where it was heard there.
+    let rows = Rows::of(project, track, landed);
+    let here = |landed: &&Landed| landed.was.track == track && landed.is_there(project);
+    let went: Vec<Went> = landed.iter().filter(here).flat_map(|landed| rows.went(landed)).collect();
+    let mut after = comping.gone_along(&went, |lane| rows.now(lane));
+    // What comes from elsewhere is heard where it was heard there.
     if let Some(Choice::Comp(comp)) = comping.choice() {
-        for landed in landed.iter().filter(|landed| landed.on_its_lane().is_none()) {
+        let from_elsewhere = |landed: &&Landed| landed.on_its_lane().is_none() || (landed.copy && !landed.is_there(project));
+        for landed in landed.iter().filter(from_elsewhere) {
             let Some((now, lane)) = landed
                 .now
                 .as_ref()
@@ -134,7 +143,7 @@ fn on_track(project: &ProjectState, track: TrackId, comping: &Comping, landed: &
                 continue;
             };
             let by = now.position - landed.was.position;
-            for (from, until) in heard(project, &landed.was) {
+            for (from, until) in heard(project, landed) {
                 let area = Area::new(from + by, until + by, lane);
                 if let Ok(next) = after.apply(&CompingAction::AddCompArea { comp, area }) {
                     after = next;
@@ -145,13 +154,14 @@ fn on_track(project: &ProjectState, track: TrackId, comping: &Comping, landed: &
     after
 }
 
-/// Where `item` is heard, of its own length. One that is not in the song
-/// (cut, and now pasted) is all heard.
-fn heard(project: &ProjectState, item: &Item) -> Vec<(f64, f64)> {
+/// Where what `landed` was heard, of its own length: all of it when it is
+/// not there any more.
+fn heard(project: &ProjectState, landed: &Landed) -> Vec<(f64, f64)> {
+    let item = &landed.was;
     let all = (item.position, item.end());
     let comping = project.compings.get(Owner::Track(item.track));
-    let (Some(lane), Some(comping), Some(_)) = (item.lane, comping, project.items.get(item.id)) else {
-        return alloc::vec![all];
+    let (Some(lane), Some(comping), true) = (item.lane, comping, landed.is_there(project)) else {
+        return vec![all];
     };
     match comping.choice() {
         None => Vec::new(),
@@ -167,64 +177,104 @@ fn heard(project: &ProjectState, item: &Item) -> Vec<(f64, f64)> {
     }
 }
 
-/// A track's items by lane, in time order.
-struct Rows<'a>(BTreeMap<LaneId, Vec<&'a Item>>);
+/// A stretch of time, seconds.
+type Span = (f64, f64);
 
-impl<'a> Rows<'a> {
-    fn of(project: &'a ProjectState, track: TrackId) -> Rows<'a> {
-        let mut rows: BTreeMap<LaneId, Vec<&Item>> = BTreeMap::new();
+/// What is on each lane of a track, by time.
+#[derive(Default)]
+struct Rows {
+    /// What stays where it is: of an item that went in part, the rest.
+    staying: BTreeMap<LaneId, Vec<Span>>,
+    /// That and what landed there.
+    now: BTreeMap<LaneId, Vec<Span>>,
+}
+
+impl Rows {
+    fn of(project: &ProjectState, track: TrackId, landed: &[Landed]) -> Rows {
+        let mut went: BTreeMap<ItemId, Vec<Span>> = BTreeMap::new();
+        for landed in landed.iter().filter(|landed| !landed.copy) {
+            went.entry(landed.was.id).or_default().push((landed.was.position, landed.was.end()));
+        }
+        let mut rows = Rows::default();
         for item in project.items.on(track) {
-            if let Some(lane) = item.lane {
-                rows.entry(lane).or_default().push(item);
+            let Some(lane) = item.lane else { continue };
+            let mut left = vec![(item.position, item.end())];
+            for (from, until) in went.get(&item.id).into_iter().flatten() {
+                left = left
+                    .into_iter()
+                    .flat_map(|(start, end)| [(start, end.min(*from)), (start.max(*until), end)])
+                    .filter(|(start, end)| end - start > SHORTEST)
+                    .collect();
+            }
+            rows.staying.entry(lane).or_default().extend(left);
+        }
+        rows.now = rows.staying.clone();
+        for now in landed
+            .iter()
+            .filter_map(|landed| landed.now.as_ref())
+            .filter(|now| now.track == track)
+        {
+            if let Some(lane) = now.lane {
+                rows.now.entry(lane).or_default().push((now.position, now.end()));
             }
         }
-        for row in rows.values_mut() {
-            row.sort_by(|a, b| a.position.total_cmp(&b.position));
+        for row in rows.staying.values_mut().chain(rows.now.values_mut()) {
+            row.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
-        Rows(rows)
+        rows
+    }
+
+    /// Where `lane` has something, once all has landed.
+    fn now(&self, lane: LaneId) -> Vec<Span> {
+        self.now.get(&lane).cloned().unwrap_or_default()
     }
 
     /// The stretches of its lane that go with an item: its own, and the
-    /// quiet on both sides as far as the next item, where an area may reach.
+    /// quiet on both sides as far as what stays on the lane, where an area
+    /// may reach. Where something that stays overlaps it (a crossfade), the
+    /// area stays for that as well.
     fn went(&self, landed: &Landed) -> Vec<Went> {
         let was = &landed.was;
         let Some(lane) = was.lane else { return Vec::new() };
-        let how = match (landed.on_its_lane(), landed.copy) {
-            (Some(now), true) => How::Copied(now.position - was.position),
-            (Some(now), false) => How::Moved(now.position - was.position),
+        let (how, also) = match (landed.on_its_lane(), landed.copy) {
+            (Some(now), true) => (How::Copied(now.position - was.position), None),
+            (Some(now), false) => {
+                let by = now.position - was.position;
+                (How::Moved(by), Some(How::Copied(by)))
+            }
             (None, true) => return Vec::new(),
-            (None, false) => How::Gone,
+            (None, false) => (How::Gone, None),
         };
-        let stretch = |from: f64, until: f64, under: bool| Went {
+        let stretch = |from: f64, until: f64, how: How, under: bool| Went {
             lane,
             from,
             until,
             how,
             under,
         };
-        let mut went = alloc::vec![stretch(was.position, was.end(), false)];
-        if !landed.copy {
-            let others = || self.0.get(&lane).into_iter().flatten().filter(|item| item.id != was.id);
-            let before = others()
-                .take_while(|item| item.position <= was.position)
-                .map(|item| item.end())
-                .fold(f64::NEG_INFINITY, f64::max);
-            let after = others()
-                .map(|item| item.position)
-                .find(|position| *position > was.position)
-                .unwrap_or(f64::INFINITY);
-            went.push(stretch(before, was.position, true));
-            went.push(stretch(was.end(), after, true));
+        if landed.copy {
+            return vec![stretch(was.position, was.end(), how, false)];
         }
+        let staying = || self.staying.get(&lane).into_iter().flatten().copied();
+        let mut went = Vec::new();
+        let mut from = was.position;
+        for (start, end) in staying().filter(|(start, end)| *end > was.position && *start < was.end()) {
+            went.push(stretch(from, start.max(from), how, false));
+            went.extend(also.map(|also| stretch(start.max(from), end.min(was.end()), also, false)));
+            from = from.max(end.min(was.end()));
+        }
+        went.push(stretch(from, was.end(), how, false));
+        let before = staying()
+            .take_while(|(start, _)| *start <= was.position)
+            .map(|(_, end)| end)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let after = staying()
+            .map(|(start, _)| start)
+            .find(|start| *start > was.position)
+            .unwrap_or(f64::INFINITY);
+        went.push(stretch(before, was.position, how, true));
+        went.push(stretch(was.end(), after, how, true));
         went.retain(|went| went.until > went.from);
         went
-    }
-
-    /// Whether `lane` has something all the way from `from` to `until`,
-    /// what is `gone` from it left out.
-    fn has(&self, lane: LaneId, from: f64, until: f64, gone: &BTreeSet<ItemId>) -> bool {
-        let row = self.0.get(&lane).into_iter().flatten().filter(|item| !gone.contains(&item.id));
-        let reached = row.fold(from, |at, item| if item.position <= at + CLOSE { at.max(item.end()) } else { at });
-        reached >= until - CLOSE
     }
 }

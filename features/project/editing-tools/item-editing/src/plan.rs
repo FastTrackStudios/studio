@@ -349,15 +349,13 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     }
     // Every lane of a track with comps closes up, what is hidden too.
     let rows: BTreeSet<(TrackId, Option<LaneId>)> = items.iter().map(|item| (item.track, item.lane)).collect();
-    let comped: Vec<TrackId> = tracks
-        .iter()
-        .copied()
-        .filter(|track| close && comped::has_comps(project, *track))
-        .collect();
+    let reached: BTreeSet<ItemId> = items.iter().map(|item| item.id).collect();
+    let comped: Vec<TrackId> = comped::with_comps(project, &tracks).filter(|_| close).collect();
+    comps_unlocked(project, &comped, taken.first().map_or(from, |first| first.0))?;
     for item in project.items.all().iter().filter(|item| !item.locked) {
         if let Some((group, stretches)) = kit_of(item) {
             gone.extend(kits::cut_out(to, group, item, stretches)?);
-        } else if comped.contains(&item.track) && item.lane.is_some() && !rows.contains(&(item.track, item.lane)) {
+        } else if comped.contains(&item.track) && item.lane.is_some() && !reached.contains(&item.id) {
             gone.extend(cut_out(to, item, &taken)?);
         }
     }
@@ -379,7 +377,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
             let by: f64 = match kit_of(&item) {
                 Some((group, stretches)) => kits::earlier(group, stretches, &item),
                 None if rows.contains(&(item.track, item.lane)) || (comped.contains(&item.track) && item.lane.is_some()) => {
-                    taken.iter().map(|(start, end)| (item.position.min(*end) - start).max(0.0)).sum()
+                    taken.iter().map(|span| moves_up(&item, *span)).sum()
                 }
                 None => 0.0,
             };
@@ -404,12 +402,25 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     Ok(())
 }
 
+/// How much earlier `item` comes once a stretch is gone. One that only fades
+/// in over its end is after it, as far as the rest.
+fn moves_up(item: &Item, (start, end): (f64, f64)) -> f64 {
+    if item.position > start && item.position + item.fade_in.seconds >= end {
+        end - start
+    } else {
+        (item.position.min(end) - start).max(0.0)
+    }
+}
+
 /// `item` cut at the ends of every stretch of `taken` (in order) in it: the
-/// pieces inside them, to be removed.
+/// pieces inside them, to be removed. Where it only fades in or out over an
+/// end it is left whole.
 fn cut_out(to: &mut Edited, item: &Item, taken: &[(f64, f64)]) -> Result<Vec<ItemId>, ArrangeError> {
     let mut out = Vec::new();
     let mut piece = item.id;
-    let over = |(from, until): &&(f64, f64)| item.end() > from + SHORTEST && item.position < until - SHORTEST;
+    let over = |(from, until): &&(f64, f64)| {
+        item.end() > from + item.fade_out.seconds + SHORTEST && item.position < until - item.fade_in.seconds - SHORTEST
+    };
     for (from, until) in taken.iter().filter(over) {
         let inside = to.split(piece, *from)?.unwrap_or(piece);
         out.push(inside);
@@ -435,13 +446,33 @@ fn closed_up(gone: &[(f64, f64, f64)], at: f64) -> f64 {
     at - by
 }
 
+/// Refused where a take after `at` on a track of `comped` is locked: the
+/// comp would move on without it.
+fn comps_unlocked(project: &ProjectState, comped: &[TrackId], at: f64) -> Done {
+    let held = |item: &&Item| item.locked && item.lane.is_some() && item.end() > at && comped.contains(&item.track);
+    match project
+        .items
+        .all()
+        .iter()
+        .find(held)
+        .and_then(|item| project.tracks.get(item.track))
+    {
+        Some(track) => Err(is_locked(&track.name)),
+        None => Ok(()),
+    }
+}
+
+fn is_locked(track: &str) -> ArrangeError {
+    ArrangeError::NothingToDo {
+        why: format!("an item on {track} is locked: unlock it before moving time"),
+    }
+}
+
 /// Refused where an item of `kit` after `at` is locked: it would stay while
 /// what is cut from it moves.
 fn unlocked(project: &ProjectState, kit: &kits::Kit<'_>, at: f64) -> Done {
     match kit.locked(project, at) {
-        Some(track) => Err(ArrangeError::NothingToDo {
-            why: format!("an item on {track} is locked: unlock it before moving time"),
-        }),
+        Some(track) => Err(is_locked(&track)),
         None => Ok(()),
     }
 }
@@ -473,6 +504,8 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
             seams.push((kit.group, seam));
         }
     }
+    let comped: Vec<TrackId> = comped::with_comps(project, &tracks).collect();
+    comps_unlocked(project, &comped, at)?;
     let place = |item: &Item| kits::place(&seams, item, at);
     let across: Vec<Item> = project
         .items
@@ -502,7 +535,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
     }
     to.carried = carried::opened(project, &tracks, at, seconds);
     to.carried.extend(kits::opened(project, &seams, seconds));
-    to.carried.extend(comped::retimed(project, &tracks, &[], |track, lane, there| {
+    to.carried.extend(comped::retimed(project, &comped, &[], |track, lane, there| {
         let after = there >= kits::place_on(&seams, (track, lane), at) - SHORTEST;
         if after { there + seconds } else { there }
     }));

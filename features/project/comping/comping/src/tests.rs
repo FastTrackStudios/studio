@@ -945,8 +945,12 @@ fn quiet(lane: u64, from: f64, until: f64, how: How) -> Went {
 }
 
 /// Lane 1 has something from 0 to 10.
-fn take_1(lane: LaneId, from: f64, until: f64) -> bool {
-    lane == l(1) && from >= 0.0 && until <= 10.0
+fn take_1(lane: LaneId) -> Vec<(f64, f64)> {
+    if lane == l(1) { vec![(0.0, 10.0)] } else { vec![] }
+}
+
+fn nothing(_: LaneId) -> Vec<(f64, f64)> {
+    vec![]
 }
 
 #[test]
@@ -978,7 +982,7 @@ fn everything_moved_is_as_it_was_later_and_the_quiet_beside_it_hides_nothing() {
         quiet(1, 10.0, f64::INFINITY, by),
         went(2, 4.0, 6.0, by),
     ];
-    let moved = punched().gone_along(&all, |_, _, _| false);
+    let moved = punched().gone_along(&all, nothing);
     assert_eq!(spans(&moved, 10), [(4.0, 9.0, 1), (9.0, 11.0, 2), (11.0, 16.0, 1)]);
     // The take deleted under the punch: only the punch is left.
     let gone = [
@@ -986,10 +990,42 @@ fn everything_moved_is_as_it_was_later_and_the_quiet_beside_it_hides_nothing() {
         went(1, 0.0, 10.0, How::Gone),
         quiet(1, 10.0, f64::INFINITY, How::Gone),
     ];
-    assert_eq!(spans(&punched().gone_along(&gone, |_, _, _| false), 10), [(4.0, 6.0, 2)]);
+    assert_eq!(spans(&punched().gone_along(&gone, nothing), 10), [(4.0, 6.0, 2)]);
     // Quiet that would land on the punch leaves it.
-    let beside = punched().gone_along(&[quiet(1, 10.0, f64::INFINITY, How::Moved(-5.0))], take_1);
-    assert_eq!(spans(&beside, 10), [(-1.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 10.0, 1)]);
+    let back = How::Moved(-5.0);
+    let beside = [went(1, 0.0, 10.0, back), quiet(1, 10.0, f64::INFINITY, back)];
+    let moved = punched().gone_along(&beside, nothing);
+    assert_eq!(spans(&moved, 10), [(-5.0, -1.0, 1), (-1.0, 0.0, 1), (1.0, 5.0, 1), (5.0, 6.0, 2)]);
+}
+
+#[test]
+fn the_take_under_a_punch_nudged_leaves_no_hole_beside_it() {
+    let nudged = punched().gone_along(&[went(1, 0.0, 10.0, How::Moved(0.1))], |lane| {
+        if lane == l(1) { vec![(0.1, 10.1)] } else { vec![(4.0, 6.0)] }
+    });
+    let areas = spans(&nudged, 10);
+    let (last, punch) = (areas[areas.len() - 1], areas[areas.len() - 2]);
+    assert_eq!((punch.1, punch.2, last.0, last.2), (6.0, 2, 6.0, 1), "{areas:?}");
+}
+
+#[test]
+fn a_punch_past_the_end_deleted_brings_back_the_take_as_far_as_it_goes() {
+    let clear = punched()
+        .apply(&CompWholeLane {
+            comp: c(10),
+            lane: l(1),
+            start: -1.0,
+            end: 11.0,
+        })
+        .unwrap();
+    let past = clear
+        .apply(&AddCompArea {
+            comp: c(10),
+            area: Area::new(8.0, 13.0, l(2)),
+        })
+        .unwrap();
+    let gone = past.gone_along(&[went(2, 8.0, 12.0, How::Gone), quiet(2, 12.0, f64::INFINITY, How::Gone)], take_1);
+    assert_eq!(spans(&gone, 10), [(-1.0, 10.0, 1)]);
 }
 
 #[test]
@@ -1002,7 +1038,7 @@ fn one_of_two_takes_in_an_area_nudged_leaves_it_one_area() {
             end: 20.0,
         })
         .unwrap();
-    let nudged = one.gone_along(&[went(1, 0.0, 10.0, How::Moved(0.01))], |_, _, _| true);
+    let nudged = one.gone_along(&[went(1, 0.0, 10.0, How::Moved(0.01))], |_| vec![(0.01, 20.0)]);
     assert_eq!(spans(&nudged, 10), [(0.0, 20.0, 1)]);
 }
 

@@ -543,7 +543,7 @@ mod comps {
         let (copied, _) = after(&punched(), &copy);
         assert_eq!(areas(&copied), [(-1.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 11.0, 1), (20.0, 22.0, 2)]);
         let (twice, _) = after(&punched(), &R::DuplicateItems { on: all(), times: 1 });
-        assert_eq!(areas(&twice)[3..], [(11.0, 14.0, 1), (14.0, 16.0, 2), (16.0, 20.0, 1)]);
+        assert_eq!(areas(&twice)[2..], [(6.0, 14.0, 1), (14.0, 16.0, 2), (16.0, 20.0, 1)]);
     }
 
     #[test]
@@ -596,6 +596,39 @@ mod comps {
     }
 
     #[test]
+    fn a_take_locked_in_place_refuses_time_and_a_hidden_piece_of_the_lane_heard_closes_up() {
+        let lock = ItemAction::SetItemLock {
+            id: ItemId(1),
+            locked: true,
+        };
+        let locked = punched().apply(&lock.into()).unwrap();
+        let open = R::InsertTime {
+            at: 5.0,
+            seconds: 2.0,
+            tracks: vec![AMP],
+        };
+        assert!(matches!(plan(&locked, &open), Err(ArrangeError::NothingToDo { .. })));
+        // The take in two pieces: the later one isn't heard where the bar is.
+        let split = ItemAction::SplitItem {
+            id: ItemId(1),
+            at: 5.0,
+            new_id: ItemId(9),
+        };
+        let cut = punched().apply(&split.into()).unwrap();
+        let bar = On {
+            from: Some(4.5),
+            to: Some(5.5),
+            ..all()
+        };
+        let (closed, _) = after(&cut, &R::RemoveItems { on: bar, close: true });
+        assert_eq!(
+            places(&closed)[1..],
+            [(1, 4.0, 0.5, 100.0), (1, 4.5, 0.5, 101.5), (1, 4.5, 4.5, 5.5)]
+        );
+        assert_eq!(areas(&closed), [(-1.0, 4.0, 1), (4.0, 5.0, 2), (5.0, 10.0, 1)]);
+    }
+
+    #[test]
     fn time_goes_from_and_into_every_lane_and_the_comp_with_it() {
         let bar = On {
             from: Some(5.0),
@@ -619,7 +652,7 @@ mod comps {
         assert_eq!(opened.comping(Owner::Track(AMP)).active(), Some(Choice::Comp(COMP)));
         assert_eq!(
             places(&opened),
-            [(1, 0.0, 5.0, 0.0), (1, 4.0, 1.0, 100.0), (1, 7.0, 1.0, 101.0), (1, 7.0, 5.0, 5.0)]
+            [(1, 0.0, 5.0, 0.0), (1, 4.0, 1.0, 100.0), (1, 7.0, 5.0, 5.0), (1, 7.0, 1.0, 101.0)]
         );
     }
 }
