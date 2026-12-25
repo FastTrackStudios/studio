@@ -46,8 +46,9 @@ pub fn fill_it(person: &mut impl Person) {
         person.press(&format!("[data-set-add={id}]"));
     }
     person.press("[data-set-press=done]");
-    person.press("[data-set-press=key-2]");
-    person.press("[data-set-sheet] [data-set-key=D]");
+    // In the song's own sheet: a narrow row has no key to press.
+    person.press("[data-set-edit=\"2\"]");
+    person.press("[data-set-key=D]");
 }
 
 fn typed(person: &mut impl Person, words: &str) {

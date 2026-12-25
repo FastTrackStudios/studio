@@ -7,12 +7,13 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use setlist::SetPerformer as _;
 use setlist_conformance::everywhere::{self, Person as _};
 
 use crate::harness::{Harness, Mode, Options};
 use crate::launch::Product;
 
-const MOST: Duration = Duration::from_secs(60);
+const MOST: Duration = Duration::from_secs(25);
 
 struct Person {
     harness: Harness,
@@ -70,8 +71,44 @@ impl Person {
             if done(self) {
                 return;
             }
-            assert!(started.elapsed() < MOST, "{what} never came; on screen:\n{}", self.window().snapshot());
+            if started.elapsed() >= MOST {
+                self.picture(what);
+            }
+            assert!(
+                started.elapsed() < MOST,
+                "{what} never came; the engine has {:?}; on screen:\n{}",
+                self.performance(),
+                self.marks()
+            );
         }
+    }
+
+    /// The window as it is, where `SETLIST_PICTURES` says to keep them.
+    fn picture(&mut self, name: &str) {
+        if let Some(folder) = std::env::var_os("SETLIST_PICTURES") {
+            let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            let file = Path::new(&folder).join(format!("late-{name}-{}.png", std::process::id()));
+            headless_window::write_png(&file, &self.harness.people[0].window.pixels()).expect("written");
+        }
+    }
+
+    fn performance(&self) -> Option<setlist::Performance> {
+        self.harness.engine.performer()?.performance()
+    }
+
+    /// The window's marks, for what a wait that ran out says.
+    fn marks(&self) -> String {
+        let tree = self.window().tree();
+        let marked = |(name, _): &&(String, String)| name.starts_with("data-");
+        let marks = |attrs: &[(String, String)]| {
+            attrs
+                .iter()
+                .filter(marked)
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+        };
+        let lines = tree.elements.iter().map(|element| marks(&element.attrs).join(" "));
+        lines.filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
     }
 
     fn press_at(&mut self, spot: (f32, f32)) {
@@ -87,17 +124,25 @@ impl Person {
         let row = tree
             .elements
             .iter()
-            .find(|element| element.shown.3 > 0.0 && element.attrs.iter().any(named));
+            // The page over the show: the last drawn.
+            .rfind(|element| element.shown.3 > 0.0 && element.attrs.iter().any(named));
         row.map(|element| (element.shown.0 + 110.0, element.shown.1 + element.shown.3 / 2.0))
     }
 }
 
 impl everywhere::Person for Person {
     fn press(&mut self, selector: &str) {
-        self.until(selector, |person| person.window().middle(selector).is_some());
-        // Where it rests, once a sheet is up.
-        self.harness.frames(4);
-        let spot = self.window().middle(selector).expect("still there");
+        // Where it rests: a sheet slides in, and another goes from under it.
+        let mut last = None;
+        let spot = loop {
+            self.until(selector, |person| person.window().middle(selector).is_some());
+            self.harness.frames(4);
+            let now = self.window().middle(selector);
+            if now.is_some() && now == last {
+                break now.expect("it's there");
+            }
+            last = now;
+        };
         self.press_at(spot);
     }
 
@@ -142,8 +187,9 @@ fn made_in(product: Product, at: &str, to_new: impl FnOnce(&mut Person), to_page
 }
 
 /// Made in another app, opened in `product`: `to_page` brings its page up.
-/// A song of it pressed is the project the engine has.
-fn opened_in(product: Product, at: &str, to_page: impl FnOnce(&mut Person)) {
+/// A song of it pressed, then played (`play`: looking at a song never
+/// replaces the project open), is the project the engine has.
+fn opened_in(product: Product, at: &str, to_page: impl FnOnce(&mut Person), play: Option<&str>) {
     let root = tempfile::tempdir().expect("a folder");
     let folders = library(root.path());
     std::fs::write(folders.setlists.join(everywhere::FILE), everywhere::TEXT).expect("written");
@@ -151,10 +197,14 @@ fn opened_in(product: Product, at: &str, to_page: impl FnOnce(&mut Person)) {
     to_page(&mut person);
     let (_, second) = everywhere::SONGS[1];
     person.press_song(second);
+    if let Some(play) = play {
+        person.press(play);
+    }
     let (set, entry) = (setlist::SetlistId(everywhere::ID.into()), setlist::EntryId(2));
     person.until("its song, open", |person| {
-        let performance = person.harness.engine.performer().and_then(|performer| performer.performance());
-        performance.is_some_and(|performance| performance.setlist == set && performance.current == entry)
+        person
+            .performance()
+            .is_some_and(|performance| performance.setlist == set && performance.current == entry)
     });
 }
 
@@ -164,26 +214,39 @@ fn page_of_it(person: &mut Person) {
     person.press(&format!("[data-home-setlist={}]", everywhere::NAME));
 }
 
+/// Ignition's sheet of sets, from its Home.
+fn choose(person: &mut Person) {
+    if !person.has("[data-home-press=load-set]") {
+        person.press("[data-strip-press=home]");
+    }
+    person.press("[data-home-press=load-set]");
+}
+
 /// Ignition is its view alone: its sheet of sets, and the page over it.
 fn look_at_it(person: &mut Person) {
-    person.press("[data-home-press=sets]");
+    choose(person);
     person.press(&format!("[data-home-set-look={}]", everywhere::ID));
 }
 
 #[test]
 fn a_setlist_made_in_session_is_the_file_every_app_writes() {
-    made_in(Product::Session, SETLISTS, |person| person.press("[data-home-press=new-set]"), |_| {});
+    made_in(
+        Product::Session,
+        SETLISTS,
+        |person| person.press("[data-home-press=new-set]"),
+        |_| {},
+    );
 }
 
 #[test]
 fn a_setlist_another_app_made_opens_in_session_on_its_song() {
-    opened_in(Product::Session, SETLISTS, page_of_it);
+    opened_in(Product::Session, SETLISTS, page_of_it, Some("[data-title-button=play]"));
 }
 
 #[test]
 fn a_setlist_made_in_ignition_is_the_file_every_app_writes() {
     let new = |person: &mut Person| {
-        person.press("[data-home-press=sets]");
+        choose(person);
         person.press("[data-home-set=new]");
     };
     made_in(Product::Ignition, "setlist=sunday-morning", new, look_at_it);
@@ -191,5 +254,5 @@ fn a_setlist_made_in_ignition_is_the_file_every_app_writes() {
 
 #[test]
 fn a_setlist_another_app_made_opens_in_ignition_on_its_song() {
-    opened_in(Product::Ignition, "setlist=sunday-morning", look_at_it);
+    opened_in(Product::Ignition, "setlist=sunday-morning", look_at_it, None);
 }

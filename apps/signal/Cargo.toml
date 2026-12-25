@@ -102,6 +102,8 @@ deterministic.workspace = true
 signal-live.workspace = true
 # The made-up library, in a folder of the test's own.
 library-bundle.workspace = true
+# tests/integration/setlists.rs: the setlist every app makes and opens.
+setlist-conformance.workspace = true
 setlist.workspace = true
 launcher-model.workspace = true
 # A rig with no sound card, and Session's side of the show link.

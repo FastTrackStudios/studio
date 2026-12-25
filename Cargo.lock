@@ -20990,6 +20990,7 @@ dependencies = [
  "serde",
  "serde_json",
  "setlist",
+ "setlist-conformance",
  "show-follow",
  "show-link",
  "show-position",

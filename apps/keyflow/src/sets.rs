@@ -428,7 +428,7 @@ mod tests {
     fn library(root: &Path) -> library_bundle::Folders {
         let folders = library_bundle::Folders::in_root(root);
         let store = keyflow_desktop_assembly::setlists(folders.songs.clone(), folders.setlists.clone());
-        library_bundle::give_made_up(&folders, 20_000, &*store).expect("the made-up library");
+        library_bundle::give_made_up(&folders, 20_000, &store).expect("the made-up library");
         folders
     }
 

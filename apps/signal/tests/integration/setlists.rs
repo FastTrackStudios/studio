@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use setlist::EntryId;
+use setlist_conformance::everywhere::{self, Person as _};
 use signal_pages::Mode;
 
 use crate::common::{Run, desktop, library};
@@ -46,6 +47,14 @@ fn tap_song(run: &mut Run, title: &str) {
     run.frame();
 }
 
+/// The sidebar's list has the song `title` as the one now.
+fn is_up(run: &Run, title: &str) -> bool {
+    let tree = run.window.tree();
+    let has = |attrs: &[(String, String)], name: &str, value: &str| attrs.iter().any(|(n, v)| n == name && v == value);
+    let up = |attrs: &[(String, String)]| has(attrs, "data-signal-setlist-mark", "now") && has(attrs, "data-signal-setlist-song", title);
+    tree.elements.iter().any(|element| up(&element.attrs))
+}
+
 #[test]
 fn a_set_is_opened_and_changed_from_the_sidebar_and_a_song_pressed_is_up() {
     let root = tempfile::tempdir().expect("a folder");
@@ -86,13 +95,7 @@ fn a_set_is_opened_and_changed_from_the_sidebar_and_a_song_pressed_is_up() {
     tap_song(&mut run, &title);
     run.until("the sidebar's own list again", SOON, |run| run.has("[data-signal-setlist=set]"));
     assert_eq!(listed(&run), before - 1);
-    run.until("it's up", SOON, |run| {
-        let tree = run.window.tree();
-        let has = |attrs: &[(String, String)], name: &str, value: &str| attrs.iter().any(|(n, v)| n == name && v == value);
-        let up =
-            |attrs: &[(String, String)]| has(attrs, "data-signal-setlist-mark", "now") && has(attrs, "data-signal-setlist-song", &title);
-        tree.elements.iter().any(|element| up(&element.attrs))
-    });
+    run.until("it's up", SOON, |run| is_up(run, &title));
 }
 
 /// A phone has them as its Overview: the set's page, changed the same way.
@@ -110,15 +113,78 @@ fn a_phone_changes_the_set_on_its_overview() {
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, (390, 844));
     run.until("the way back", SOON, |run| run.has("[data-home-press=back]"));
-    run.tap("[data-home-press=back]");
+    run.press("[data-home-press=back]");
     run.until("the set's page", SOON, |run| run.has("[data-set-edit]"));
     picture(&mut run, "phone-set");
     let was = titles();
     let EntryId(second) = library.entries[1].0;
-    run.tap(&format!("[data-set-edit=\"{second}\"]"));
+    run.press(&format!("[data-set-edit=\"{second}\"]"));
     run.until("the song's sheet", SOON, |run| run.has("[data-set-press=up]"));
     picture(&mut run, "phone-entry");
-    run.tap("[data-set-press=up]");
+    run.press("[data-set-press=up]");
     run.until("it's kept", SOON, |_| titles() != was);
     assert_eq!(titles()[..2], [was[1].clone(), was[0].clone()]);
+}
+
+impl everywhere::Person for Run {
+    fn press(&mut self, selector: &str) {
+        self.until(selector, SOON, |run| run.window.middle(selector).is_some());
+        // Where it rests, once a sheet is up.
+        let now = self.now();
+        self.window
+            .settle_until_quiet(now, Duration::from_millis(100), Duration::from_secs(2));
+        self.tap(selector);
+    }
+
+    fn press_song(&mut self, title: &str) {
+        self.until(title, SOON, |run| run.has_value("data-home-song", title));
+        tap_song(self, title);
+    }
+
+    fn key(&mut self, name: &str) {
+        let now = self.now();
+        self.window.key(name, now);
+        self.frame();
+    }
+
+    fn has(&self, selector: &str) -> bool {
+        Run::has(self, selector)
+    }
+}
+
+/// Signal's window on the library in `root`, its sidebar on every set.
+fn every_set(root: &std::path::Path, library: &crate::common::Library) -> Run {
+    std::fs::create_dir_all(root.join("signal-home")).expect("Signal's home");
+    let (host, _rigs) = desktop(root, library, Mode::Standalone, None);
+    let mut run = Run::open(host, (1280, 900));
+    run.opened();
+    run.press("[data-side-tab=Setlist]");
+    run.press("[data-signal-setlist-sets]");
+    run
+}
+
+#[test]
+fn a_setlist_made_in_signal_is_the_file_every_app_writes() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let mut run = every_set(root.path(), &library);
+    run.press("[data-home-press=new-set]");
+    everywhere::name_it(&mut run);
+    everywhere::fill_it(&mut run);
+    let text = || std::fs::read_to_string(library.setlists.join(everywhere::FILE)).unwrap_or_default();
+    run.until("the key, kept", SOON, |_| text().contains("key D"));
+    everywhere::is_it(&text());
+}
+
+#[test]
+fn a_setlist_another_app_made_opens_in_signal_on_its_song() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    std::fs::write(library.setlists.join(everywhere::FILE), everywhere::TEXT).expect("written");
+    let mut run = every_set(root.path(), &library);
+    run.press(&format!("[data-home-setlist={}]", everywhere::NAME));
+    let (_, second) = everywhere::SONGS[1];
+    run.press_song(second);
+    run.until("its song, up", SOON, |run| is_up(run, second));
+    assert!(run.text("[data-signal-setlist-name]").contains(everywhere::NAME));
 }
