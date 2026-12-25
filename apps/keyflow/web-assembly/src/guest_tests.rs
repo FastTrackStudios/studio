@@ -225,6 +225,12 @@ fn guests_by_link_meet_the_charts_own_people_over_a_real_drive() {
             until(&mut pages, &mut now, 10_000.0, |pages| pages.iter().all(both)).await,
             "everyone has both edits"
         );
+        // Heard isn't kept: that takes the owner's write.
+        assert!(!pages[1].together.room().is_handed_over());
+        let room = pages[0].together.room().clone();
+        let song = room.song().state();
+        room.writes(&song);
+        room.wrote(&song);
         assert!(
             until(&mut pages, &mut now, 10_000.0, |pages| pages[1].together.room().is_handed_over()).await,
             "whoever keeps it has the guest's edit"
