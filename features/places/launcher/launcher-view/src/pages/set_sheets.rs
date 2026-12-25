@@ -121,7 +121,7 @@ fn Field(
 ) -> Element {
     let (mut text, done) = use_typed(&value, takes, on_done);
     rsx! {
-        label { class: "fieldrow",
+        label { class: "fieldrow", onclick: move |event| event.stop_propagation(),
             span { "{label}" }
             input {
                 r#type: kind,
@@ -148,6 +148,7 @@ fn Notes(value: String, on_done: EventHandler<String>) -> Element {
         div { class: "fsec", "Notes" }
         textarea {
             class: "ednotes",
+            onclick: move |event| event.stop_propagation(),
             rows: "3",
             aria_label: "Notes",
             "data-set-field": "Notes",
@@ -344,7 +345,7 @@ fn AddSongs(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
             b { "Add to {now.name}" }
             button { "data-set-press": "done", onclick: move |_| sheets.close(), "Done" }
         }
-        label { class: "search lib",
+        label { class: "search lib", onclick: move |event| event.stop_propagation(),
             Icon { name: I::Search, size: 16 }
             input {
                 r#type: "search",
@@ -427,6 +428,7 @@ fn AddSongs(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
         div { class: "addrow",
             input {
                 class: "edtitle",
+                onclick: move |event| event.stop_propagation(),
                 placeholder: "{editing::else_words(item())}: a name (optional)",
                 aria_label: "Name",
                 "data-set-field": "else",
@@ -630,7 +632,7 @@ fn NewSetSheet(editing: Editing, sheets: Sheets, event: Option<EventId>, date: O
                 }
             }
             div { class: "settings",
-                label { class: "fieldrow",
+                label { class: "fieldrow", onclick: move |event| event.stop_propagation(),
                     span { "Title" }
                     input {
                         value: "{title}",
@@ -640,7 +642,7 @@ fn NewSetSheet(editing: Editing, sheets: Sheets, event: Option<EventId>, date: O
                     }
                 }
                 if kind() != Kind::Template {
-                    label { class: "fieldrow",
+                    label { class: "fieldrow", onclick: move |event| event.stop_propagation(),
                         span { "Date" }
                         input {
                             r#type: DAY,
@@ -881,7 +883,7 @@ fn Tempo(value: Option<f64>, on_done: EventHandler<Option<f64>>) -> Element {
         }),
     );
     rsx! {
-        label {
+        label { onclick: move |event| event.stop_propagation(),
             span { "Tempo" }
             input {
                 r#type: "number",

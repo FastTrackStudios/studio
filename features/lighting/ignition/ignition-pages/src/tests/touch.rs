@@ -17,6 +17,7 @@ const PAGES: &[&str] = &[
     "show",
     "black",
     "home",
+    "home,signed-out",
     "home,link=up",
     "link=lost",
     "tab=show,at=40,show",
@@ -118,6 +119,16 @@ fn home_opens_the_settings() {
     let at = window.middle("[data-home-press=settings]").expect("Settings on Home");
     press(&mut window, at, 1000.0);
     assert_eq!(*asked.borrow(), ["Settings"]);
+}
+
+/// With nobody signed in (a browser) Home says how to keep setlists where
+/// the set's songs would be.
+#[test]
+fn signed_out_home_signs_in_where_the_set_would_be() {
+    let (mut window, asked) = open_at("home,signed-out", (402, 1400));
+    let at = window.middle("[data-home-press=sign-in]").expect("Sign in on Home");
+    press(&mut window, at, 1000.0);
+    assert_eq!(*asked.borrow(), ["SignIn"]);
 }
 
 /// A tap on BLACK OUT blacks nothing out: it opens the two keys, and a tap

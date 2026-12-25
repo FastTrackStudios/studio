@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use comping::{Area, Choice, CompId, CompingAction, Edge, LaneId};
 use item::{Item, ItemAction, ItemId, Items};
-use item_editing::{ArrangeError, Edited};
+use item_editing::{ArrangeError, Edited, Landed, go_along};
 use project::{ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, Range, RazorArea, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
@@ -313,8 +313,8 @@ pub fn press(
 pub fn on_seam(project: &ProjectState, grab: Grab, near: f64) -> Grab {
     if let Grab::Pull { item, from, .. } = grab {
         let group = along::with_groups(project, &[item]);
-        let items = group.iter().filter_map(|id| project.items.get(*id));
-        let note = pull::marker_near(items, from, near).unwrap_or(from);
+        let items: Vec<&Item> = group.iter().filter_map(|id| project.items.get(*id)).collect();
+        let note = pull::marker_near(&items, from, near).unwrap_or(from);
         return Grab::Pull { item, from, note };
     }
     let Grab::Swipe { track, comp, lane, from } = grab else {
@@ -945,6 +945,16 @@ fn razored(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> 
             .iter()
             .flat_map(|(range, tracks)| razor_items(&edited.items, &lanes, *range, tracks))
             .collect();
+        // What of each went where, for the comps that play them.
+        let went = stretches.iter().flat_map(|(range, tracks)| {
+            let crossed = razor_items(&project.items, &lanes, *range, tracks);
+            let to = |part: Item| Landed::moved(&part, &project.in_beats().moved(&part, (part.position + by).max(0.0)));
+            crossed.into_iter().filter_map(move |item| {
+                let (start, end) = (item.position.max(range.start), item.end().min(range.end));
+                project.in_beats().part(&item, start, end).map(to)
+            })
+        });
+        edited.landed.extend(went);
         for piece in inside {
             edited.make(ItemAction::MoveItem {
                 id: piece.id,
@@ -953,6 +963,8 @@ fn razored(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> 
             })?;
         }
     }
+    let along = go_along(project, &edited.landed);
+    edited.carried.extend(along);
     let outcome = edited.outcome();
     Ok(outcome.items.into_iter().map(ProjectAction::from).chain(outcome.carried).collect())
 }
@@ -983,10 +995,10 @@ fn copy_inside(project: &ProjectState, to: &mut Edited, items: &[Item], range: R
         let copy = Item {
             id,
             group: item.group.map(|own| *groups.entry(own).or_insert_with(|| to.fresh_group())),
-            position: (piece.position + by).max(0.0),
             beats: None,
-            ..piece
+            ..project.in_beats().moved(&piece, (piece.position + by).max(0.0))
         };
+        to.landed.push(Landed::copied(&piece, &copy));
         to.make(ItemAction::AddItem { item: copy })?;
     }
     Ok(())

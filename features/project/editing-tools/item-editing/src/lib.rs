@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use track::TrackId;
 
 mod carried;
+mod comped;
 mod copied;
 mod edited;
 mod kits;
@@ -38,8 +39,9 @@ mod reach;
 #[cfg(test)]
 mod tests;
 
+pub use comped::{Landed, areas_as, go_along};
 pub use edited::{Edited, Groups, from_db, gain_of};
-pub use plan::{cut, paste, pieces, plan};
+pub use plan::{cut, landing_lane, paste, pieces, plan};
 pub use reach::{plays, reached};
 
 /// The field an item's data carries while it's a found sound turned down:

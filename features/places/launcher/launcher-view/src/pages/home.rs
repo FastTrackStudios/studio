@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use launcher_model::{Launcher, Press, SetlistCard, days_of, when_words};
 
 use crate::chrome::{NewProject, OpenRealtime, PlaceBar};
+use crate::editing::{AskSignIn, use_sign_in};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pages::shows::Art;
@@ -37,6 +38,7 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
     coming.truncate(COMING);
     let listed = |n: usize| next.as_ref().is_some_and(|next| next.at == n) || coming.iter().any(|(at, _, _)| *at == n);
     let shelf_sets: Vec<(usize, &SetlistCard)> = home.loose().filter(|(n, _)| !listed(*n)).collect();
+    let signed_out = use_sign_in();
     let nothing = next.is_none() && home.recent.is_empty() && home.setlists.is_empty() && home.shows.is_empty() && home.records.is_empty();
     let tools = Some(rsx! {
         // Realtime is the lights': only an app with them offers it.
@@ -97,9 +99,13 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
                         }
                     }
                     if nothing {
-                        div { class: "ln-empty", "data-home-empty": "",
-                            p { "Nothing here yet." }
-                            NewProject { on_press }
+                        if let Some(sign_in) = signed_out {
+                            AskSignIn { sign_in }
+                        } else {
+                            div { class: "ln-empty", "data-home-empty": "",
+                                p { "Nothing here yet." }
+                                NewProject { on_press }
+                            }
                         }
                     }
                     div { class: "ln-shelf", "data-home-list": "shelf",
@@ -182,6 +188,7 @@ pub fn LightShowsView(home: Launcher, phone: bool, on_press: EventHandler<Press>
         .enumerate()
         .filter(|(_, card)| !card.studio && home.setlist_here(card))
         .collect();
+    let signed_out = use_sign_in();
     let tools = Some(rsx! {
         OpenRealtime { on_press }
     });
@@ -190,8 +197,12 @@ pub fn LightShowsView(home: Launcher, phone: bool, on_press: EventHandler<Press>
             PlaceBar { phone, on_press, tools }
             div { class: "body",
                 if sets.is_empty() {
-                    div { class: "ln-empty",
-                        p { "No setlists with light shows yet." }
+                    if let Some(sign_in) = signed_out {
+                        AskSignIn { sign_in }
+                    } else {
+                        div { class: "ln-empty",
+                            p { "No setlists with light shows yet." }
+                        }
                     }
                 }
                 div { class: "agenda", "data-home-list": "light-shows",

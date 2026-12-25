@@ -11630,8 +11630,10 @@ dependencies = [
  "serde",
  "serde_json",
  "signal",
+ "tempo-map",
  "thiserror 2.0.21",
  "time 26.12.3",
+ "timebase",
  "track",
 ]
 
@@ -12292,6 +12294,7 @@ dependencies = [
  "js-sys",
  "kept-drive-access",
  "keyflow-drive",
+ "keyflow-export",
  "keyflow-import",
  "keyflow-pages",
  "keyflow-playback",

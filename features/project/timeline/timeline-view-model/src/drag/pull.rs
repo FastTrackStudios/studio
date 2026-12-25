@@ -24,10 +24,11 @@ struct Part<'a> {
 }
 
 impl<'a> Part<'a> {
-    /// Nothing for an item played backwards, or one that hasn't the note.
-    fn with(item: &'a Item, note: f64) -> Option<Part<'a>> {
-        let has = !item.reversed && item.kind == audio_item::KIND && (item.position..item.end()).contains(&note);
-        has.then(|| Part {
+    /// None for an item played backwards, or one whose takes start at other
+    /// places of their recordings: its markers are of its own alone.
+    fn of(item: &'a Item) -> Option<Part<'a>> {
+        let can = !item.reversed && item.takes.iter().all(|take| take.offset == item.offset);
+        can.then(|| Part {
             item,
             warp: Warp::of(item),
         })
@@ -47,17 +48,23 @@ impl<'a> Part<'a> {
     }
 
     /// Where its sound stops giving before `note` and after: the nearest
-    /// marker, or as far as it reaches.
+    /// marker, or as far as it reaches. A note that has its marker goes
+    /// between the ones beside it, however far: a pin between would hold
+    /// sound that was stretched already. So does one where the speed changes
+    /// on the way from one marker to the next.
     fn gives(&self, note: f64) -> (f64, f64) {
         let before = self.markers().filter(|at| *at < note - SAME).fold(f64::NEG_INFINITY, f64::max);
         let after = self.markers().filter(|at| *at > note + SAME).fold(f64::INFINITY, f64::min);
-        // A marker a little past the reach (this note's own, once pulled) will do.
-        let low = if note - before <= 2.0 * REACH {
+        let slanted = self
+            .marker_at(before)
+            .is_some_and(|index| self.item.stretch_markers[index].slope != 0.0);
+        let whole = self.marker_at(note).is_some() || slanted;
+        let low = if before.is_finite() && (whole || note - before <= 2.0 * REACH) {
             before
         } else {
             (note - REACH).max(self.item.position)
         };
-        let high = if after - note <= 2.0 * REACH {
+        let high = if after.is_finite() && (whole || after - note <= 2.0 * REACH) {
             after
         } else {
             (note + REACH).min(self.item.end())
@@ -113,28 +120,46 @@ fn place(item: &Item, marker: &StretchMarker) -> f64 {
 }
 
 /// The marker of `items` nearest `at`, no further off than `near` seconds:
-/// where it is on the timeline.
-pub fn marker_near<'a>(items: impl Iterator<Item = &'a Item>, at: f64, near: f64) -> Option<f64> {
+/// where it is on the timeline. One at an end of any of them can't be pulled.
+pub fn marker_near(items: &[&Item], at: f64, near: f64) -> Option<f64> {
+    let is = |a: f64, b: f64| (a - b).abs() <= SAME;
     items
+        .iter()
         .filter(|item| !item.reversed)
         .flat_map(|item| {
             let inside = move |place: &f64| (item.position..item.end()).contains(place);
             item.stretch_markers.iter().map(move |marker| place(item, marker)).filter(inside)
         })
         .filter(|place| (place - at).abs() <= near)
+        .filter(|place| !items.iter().any(|item| is(*place, item.position) || is(*place, item.end())))
         .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
 }
 
 /// What pulls the sound of `items` at `note` to `to` (both on the timeline),
-/// as far as all of them give, each with what's done to it. Nothing for an
-/// item played backwards or without the note, nor for no pull.
+/// as far as all of them give, each with what's done to it. Nothing for no
+/// pull, nor where one that has the note can't be: they'd come apart.
 #[must_use]
 pub fn pulled<'a>(items: &[&'a Item], note: f64, to: f64) -> Vec<(&'a Item, Vec<ItemAction>)> {
-    let parts: Vec<Part<'a>> = items.iter().filter_map(|item| Part::with(item, note)).collect();
+    let recordings: Vec<&'a Item> = items.iter().copied().filter(|item| item.kind == audio_item::KIND).collect();
+    let has = |item: &&'a Item| (item.position..item.end()).contains(&note);
+    let Some(parts) = recordings
+        .iter()
+        .copied()
+        .filter(has)
+        .map(Part::of)
+        .collect::<Option<Vec<Part<'a>>>>()
+    else {
+        return Vec::new();
+    };
+    // One that starts later or has ended isn't pulled, so the rest stay
+    // with it while it plays.
+    let ended = recordings.iter().map(|item| item.end()).filter(|end| *end <= note);
+    let starts = recordings.iter().map(|item| item.position).filter(|start| *start > note);
+    let beside = (ended.fold(f64::NEG_INFINITY, f64::max), starts.fold(f64::INFINITY, f64::min));
     let (low, high) = parts
         .iter()
         .map(|part| part.gives(note))
-        .fold((f64::NEG_INFINITY, f64::INFINITY), |a, b| (a.0.max(b.0), a.1.min(b.1)));
+        .fold(beside, |a, b| (a.0.max(b.0), a.1.min(b.1)));
     // Right at an end, or on a marker, there's nothing to pull it from.
     if parts.is_empty() || note - low <= SAME || high - note <= SAME {
         return Vec::new();
@@ -253,9 +278,51 @@ mod tests {
     }
 
     #[test]
+    fn a_mic_that_starts_after_the_note_isnt_left_behind() {
+        let later = take(1.0);
+        let sooner = Item {
+            id: ItemId(2),
+            position: 9.5,
+            offset: 4.5,
+            ..take(1.0)
+        };
+        let now = all_after(&[later, sooner], 9.9, 9.95);
+        assert!(now[0].stretch_markers.is_empty());
+        assert!(close(heard(&now[1], 9.95), 4.9));
+        for at in [10.0, 10.05, 11.0] {
+            assert!(close(heard(&now[0], at), heard(&now[1], at)), "together at {at}");
+        }
+    }
+
+    #[test]
+    fn a_marker_far_from_the_ones_beside_it_goes_back_all_the_way() {
+        let marked = Item {
+            stretch_markers: [1.5, 2.0, 2.5].map(|at| StretchMarker::new(at, 5.0 + at)).to_vec(),
+            ..take(1.0)
+        };
+        let there = after(&marked, 12.0, 12.2);
+        assert_eq!(places(&there), [11.5, places(&there)[1], 12.5]);
+        let back = after(&there, places(&there)[1], 12.0);
+        assert_eq!(back.stretch_markers.len(), 3);
+        for at in [11.6, 11.95, 12.0, 12.3] {
+            assert!(close(heard(&back, at), heard(&marked, at)), "at {at}");
+        }
+    }
+
+    #[test]
+    fn takes_that_start_elsewhere_in_their_recordings_arent_pulled() {
+        let other = item::Take::new(comping::LaneId(2), 9.0, AudioItem::new("second.wav").to_data());
+        let comped = Item {
+            takes: vec![other],
+            ..take(1.0)
+        };
+        assert!(pulled(&[&comped], 12.0, 12.1).is_empty());
+    }
+
+    #[test]
     fn a_marker_is_taken_by_how_near_it_is_and_one_out_of_the_item_never() {
         let mut now = after(&take(1.0), 12.0, 12.05);
-        let near = |item: &Item, at, near| marker_near(std::iter::once(item), at, near);
+        let near = |item: &Item, at, near| marker_near(&[item], at, near);
         assert!(near(&now, 12.07, 0.03).is_some_and(|at| close(at, 12.05)));
         assert_eq!(near(&now, 12.07, 0.01), None);
         now.length = 2.0;
