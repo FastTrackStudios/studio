@@ -1004,6 +1004,8 @@ fn escape_xml(text: &str) -> String {
             '&' => escaped.push_str("&amp;"),
             '"' => escaped.push_str("&quot;"),
             '\'' => escaped.push_str("&apos;"),
+            // No XML has these, escaped or not: a page with one can't be read.
+            '\u{0}'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => {}
             _ => escaped.push(c),
         }
     }
@@ -1259,6 +1261,7 @@ mod tests {
     #[test]
     fn test_escape_xml() {
         assert_eq!(escape_xml("a < b"), "a &lt; b");
+        assert_eq!(escape_xml("a\u{b}b\u{1}\tc"), "ab\tc");
         assert_eq!(escape_xml("a > b"), "a &gt; b");
         assert_eq!(escape_xml("a & b"), "a &amp; b");
         assert_eq!(escape_xml(r#"a "b""#), "a &quot;b&quot;");
