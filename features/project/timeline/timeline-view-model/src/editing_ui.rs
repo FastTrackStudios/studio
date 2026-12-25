@@ -181,8 +181,8 @@ fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<Eng
     (ids, joined.chain(made).collect())
 }
 
-/// `asks`, with what a kit they quantize is to be joined by first: a mic
-/// put in its folder since would play beside the others out of step.
+/// `asks`, with what a drum kit they quantize is to be joined by first: a
+/// mic put in its folder since would play beside the others out of step.
 #[must_use]
 pub fn with_joining(project: &ProjectState, asks: Vec<EngineAsk>) -> Vec<EngineAsk> {
     let quantized = asks.iter().find_map(|ask| match ask {
@@ -190,7 +190,9 @@ pub fn with_joining(project: &ProjectState, asks: Vec<EngineAsk>) -> Vec<EngineA
         _ => None,
     });
     let joined = quantized.and_then(|id| {
-        let folder = kit::folder_of(project.editing.group(id)?, &project.tracks)?;
+        // Another part is only what was opened: a bass isn't its song's.
+        let kit = project.editing.group(id).filter(|group| group.preset.name == "drums")?;
+        let folder = kit::folder_of(kit, &project.tracks)?;
         let is_its = |ask: &EngineAsk| matches!(ask, EngineAsk::Editing(EditingAction::SetGroupTracks { id: of, .. }) if *of == id);
         let joins = groups(project, folder).1.into_iter().find(is_its)?;
         Some([joins, EngineAsk::Edit(EditRequest::SetUpLanes { group: id, reset: false })])
@@ -515,6 +517,24 @@ mod tests {
             panic!("{asks:?}");
         };
         assert!(tracks.iter().any(|mic| mic.track == TrackId(9)));
+        // A part of another kind is quantized alone, whatever is beside it.
+        let part = EditGroup {
+            tracks: vec![GroupTrack::new(TrackId(4), None)],
+            ..EditGroup::new(EditGroupId(7), "Bass", editing::Preset::plain())
+        };
+        let beside = [(5, None), (4, Some(TrackId(5))), (6, Some(TrackId(5)))];
+        let mut song = ProjectState::default();
+        for (id, parent) in beside {
+            let track = Track {
+                parent,
+                ..Track::new(TrackId(id), "Part")
+            };
+            let item = Item::new(ItemId(id), TrackId(id), "audio", 0.0, 8.0);
+            let actions: [ProjectAction; 2] = [TrackAction::AddTrack { track }.into(), ItemAction::AddItem { item }.into()];
+            song = song.apply_all(&actions).unwrap();
+        }
+        let song = song.apply_all(&[EditingAction::AddEditGroup { group: part }.into()]).unwrap();
+        assert_eq!(with_joining(&song, quantize(7)).len(), 1);
     }
 
     /// The shaker in the drums' folder found first: the kit is still made,

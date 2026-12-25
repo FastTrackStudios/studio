@@ -968,7 +968,7 @@ fn written(
 /// The mics recorded in the kit's folder that aren't of the kit: they stay
 /// as they are while it moves, and flam against it.
 fn left_beside(song: &Song, group: &EditGroup) -> Option<String> {
-    let folder = edit_classes_dsp::kit::folder_of(group, &song.tracks)?;
+    let folder = edit_classes_dsp::kit::folder_of(group, &song.tracks).filter(|_| group.preset.name == "drums")?;
     let recorded = |track| {
         song.items.on(track).any(|item| editing::service::source_of(item).is_some())
             && song.editing.groups().iter().all(|other| !other.has(track))

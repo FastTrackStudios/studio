@@ -195,6 +195,39 @@ fn a_stroke_put_back_leaves_the_recording_whole_again() {
 }
 
 #[test]
+fn a_muted_stroke_and_the_one_beside_it_put_back_together_are_two_still() {
+    let (song, _, _, engine) = prepared();
+    let g = group(&song);
+    let (muted, beside) = (stroke(&song, 3.0), stroke(&song, 3.5));
+    let apart = moved(&engine, &song, &muted, 6.0);
+    let mut apart = moved(&engine, &apart, &beside, -6.0);
+    for track in &g.tracks {
+        let id = slice_at(&apart, track, plays(&apart, &muted)).id;
+        change(&mut apart, ItemAction::SetItemMute { id, muted: true });
+    }
+    // Both where they were recorded, at once.
+    let targets = [&muted, &beside].map(|id| (id.0.clone(), group(&song).event(id).unwrap().at));
+    let back = EditRequest::Apply {
+        group: GROUP,
+        decisions: editing::request::Decisions {
+            targets: targets.map(|(id, at)| (editing::EventId(id), at)).into(),
+            ..Default::default()
+        },
+        list: None,
+    };
+    let (back, ..) = run(&engine, &apart, back);
+    for track in &g.tracks {
+        let is_muted = |id| slice_at(&back, track, plays(&back, id)).muted;
+        assert!(
+            is_muted(&muted) && !is_muted(&beside),
+            "track {}: {:?}",
+            track.track.0,
+            cuts(&back, track)
+        );
+    }
+}
+
+#[test]
 fn a_stroke_with_a_ride_of_its_own_put_back_is_a_slice_still() {
     let (song, _, _, engine) = prepared();
     let id = stroke(&song, 3.0);
@@ -1061,6 +1094,56 @@ fn a_hit_deleted_or_dragged_by_hand_takes_its_note_with_it() {
 }
 
 #[test]
+fn bars_copied_with_their_notes_have_each_note_once() {
+    let (song, _) = with_notes();
+    // 2.9 to 3.9 s, the notes too, copied to where nothing is.
+    let copied = |song: &Song, with_the_notes: bool| {
+        let mut next = song.clone();
+        let mut id = 30_000;
+        let kit = group(song).tracks.into_iter().flat_map(|track| song.edit_items(&track));
+        let notes = song.items.on(TrackId(4)).filter(|_| with_the_notes).cloned();
+        for mut item in kit.chain(notes).filter(|item| item.position < 3.9 && item.end() > 2.9) {
+            let by = if item.track == TrackId(4) {
+                (2.9, 3.9)
+            } else {
+                (item.position.max(2.9), item.end().min(3.9))
+            };
+            item.cut_to(by.0, by.1);
+            item.position += 9.0;
+            item.id = ItemId(id);
+            id += 1;
+            change(&mut next, ItemAction::AddItem { item });
+        }
+        with_notes_along(song, next)
+    };
+    for with_the_notes in [true, false] {
+        let next = copied(&song, with_the_notes);
+        assert!(heard_notes(&next).len() > heard_notes(&song).len());
+        assert!(is_heard_in_step(&next), "{with_the_notes}: {:?}", heard_notes(&next));
+    }
+}
+
+#[test]
+fn a_muted_hit_keeps_its_note() {
+    let (song, engine) = with_notes();
+    let mut muted = song.clone();
+    for track in &group(&song).tracks {
+        let id = slice_at(&song, track, 3.0).id;
+        change(&mut muted, ItemAction::SetItemMute { id, muted: true });
+    }
+    let muted = with_notes_along(&song, muted);
+    assert_eq!(heard_notes(&muted), heard_notes(&song), "the sample alone is heard");
+    // And it goes where the hit goes.
+    let there = moved(&engine, &muted, &stroke(&muted, 3.0), 20.0);
+    assert_eq!(heard_notes(&there).len(), heard_notes(&song).len());
+    assert!(
+        heard_notes(&there).iter().any(|at| (at - 3.02).abs() < 0.003),
+        "{:?}",
+        heard_notes(&there)
+    );
+}
+
+#[test]
 fn notes_cut_where_bars_were_put_in_go_on_following_their_hits() {
     let (mut song, engine) = with_notes();
     // Two seconds put in at 4.25 s: everything split there and moved.
@@ -1100,6 +1183,23 @@ fn notes_cut_where_bars_were_put_in_go_on_following_their_hits() {
     };
     let (song, ..) = run(&engine, &song, delete);
     assert!(is_heard_in_step(&song), "deleted: {:?}", heard_notes(&song));
+    // One dragged from the first stretch of them into the second.
+    let mut dragged = song.clone();
+    for track in &group(&song).tracks {
+        let slice = slice_at(&song, track, 3.0);
+        let position = slice.position + 5.25;
+        change(
+            &mut dragged,
+            ItemAction::MoveItem {
+                id: slice.id,
+                track: track.track,
+                position,
+            },
+        );
+    }
+    let dragged = with_notes_along(&song, dragged);
+    assert_eq!(heard_notes(&dragged).len(), heard_notes(&song).len());
+    assert!(is_heard_in_step(&dragged), "dragged: {:?}", heard_notes(&dragged));
 }
 
 /// `from..to` of every mic with the `by` seconds later part of its

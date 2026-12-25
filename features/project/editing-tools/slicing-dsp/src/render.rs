@@ -215,7 +215,7 @@ pub fn render_changed(
         while let Some(slice) = ahead.pop_front_if(|slice| slice.item.position <= to + EDGE) {
             touched.push(slice);
         }
-        let seams = seams_by_hand(&laid, &touched);
+        let seams = seams(&laid, &touched, &lanes.ridden);
         while new.get(first).is_some_and(|item| item.end() < from - EDGE) {
             first += 1;
         }
@@ -473,8 +473,8 @@ fn without(item: &Item, gone: &[Stretch]) -> Vec<Item> {
         .collect()
 }
 
-/// Where a hand cut a slice in two and set one part otherwise: its ring
-/// muted, a cough in it turned down.
+/// Where one slice ends and the next starts with something else set on it:
+/// a hit's ring muted, or a muted hit before one that isn't.
 struct Seam {
     file: String,
     /// What of the recording the part before plays to, and the one after
@@ -482,26 +482,47 @@ struct Seam {
     until: f64,
     from: f64,
     fades: (Fade, Fade),
+    /// For two hits that lie apart: what of the recording has to play as
+    /// one for the seam to be needed, half of each at least.
+    both: Option<(f64, f64)>,
 }
 
-/// The seams of `slices`, in order, that the layout they were cut by
-/// (`laid`) has not, with something set on one side only.
-fn seams_by_hand(laid: &[Item], slices: &[Slice]) -> Vec<Seam> {
+/// The seams of `slices`, in order: those a hand cut, which the layout they
+/// were cut by (`laid`) has not, and those between two hits.
+fn seams(laid: &[Item], slices: &[Slice], ridden: &BTreeSet<ItemId>) -> Vec<Seam> {
     let of_the_layout = |at: f64| {
         let next = laid.partition_point(|item| item.position < at - NEAR);
         laid.get(next).is_some_and(|item| item.position <= at + NEAR)
     };
+    let has_ride = |item: &Item| ridden.contains(&item.id);
     slices
         .windows(2)
         .filter_map(|pair| {
             let (one, other) = (&pair[0].item, &pair[1].item);
+            let differ = !alike(one, other) || (one.id != other.id && (has_ride(one) || has_ride(other)));
+            if !differ || one.backwards() || other.backwards() || source_of(one) != source_of(other) {
+                return None;
+            }
+            let file = source_of(one)?.to_owned();
             let at = other.position;
+            let (first, last) = (content_of(one), content_of(other));
             let goes_on = (one.end() - at).abs() <= one.fade_out.seconds + HOLE && continues(one, other, at);
-            (goes_on && !one.backwards() && !alike(one, other) && !of_the_layout(at)).then(|| Seam {
-                file: source_of(one).unwrap_or_default().to_owned(),
-                until: content_of(one).1,
-                from: content_of(other).0,
-                fades: (one.fade_out, other.fade_in),
+            if goes_on && !of_the_layout(at) {
+                return Some(Seam {
+                    file,
+                    until: first.1,
+                    from: last.0,
+                    fades: (one.fade_out, other.fade_in),
+                    both: None,
+                });
+            }
+            let fade = Fade::linear(HOLE_FADE);
+            (first.0 < last.0 && last.0 - first.1 < SKIPPED).then(|| Seam {
+                file,
+                until: last.0 + HOLE_FADE,
+                from: last.0,
+                fades: (fade, fade),
+                both: Some((f64::midpoint(first.0, last.0), f64::midpoint(last.0, last.1))),
             })
         })
         .collect()
@@ -510,12 +531,15 @@ fn seams_by_hand(laid: &[Item], slices: &[Slice]) -> Vec<Seam> {
 /// `item` cut again at the `seams` in what it plays, so each part gets what
 /// was set on it.
 fn in_parts(item: Item, seams: &[Seam]) -> Vec<Item> {
+    let whole = content_of(&item);
     let mut out = vec![item];
     for seam in seams {
         let Some(last) = out.last_mut() else { continue };
         let (from, to) = content_of(last);
         let inside = from + NEAR < seam.from && seam.until < to - NEAR;
-        if !inside || last.backwards() || source_of(last) != Some(seam.file.as_str()) {
+        // The ring of one drawn on over the start of the next is its own.
+        let as_one = seam.both.is_none_or(|(from, to)| whole.0 < from && to < whole.1);
+        if !inside || !as_one || last.backwards() || source_of(last) != Some(seam.file.as_str()) {
             continue;
         }
         let mut after = last.clone();

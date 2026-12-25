@@ -352,9 +352,10 @@ impl Engine {
         let edit = match action {
             actions::Action::Arrange(request) => {
                 let outcome = self.arranger().arrange(&project, request).map_err(actions::Refusal::Arrange)?;
+                let actions = outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried);
                 return Ok(WorkedOut {
                     answer: serde_json::to_value(outcome.report).expect("our own values serialize"),
-                    actions: outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried).collect(),
+                    actions: with_written_notes(&project, actions.collect()),
                 });
             }
             actions::Action::Edit(edit) => edit,
@@ -616,13 +617,46 @@ pub fn unless_compared(state: &ProjectState, actions: &[ProjectAction]) -> Resul
     Ok(())
 }
 
+/// Whether `action` may change where a kit's hits are heard: it adds,
+/// removes, moves or trims what one of its mics plays, or changes its hits.
+fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
+    use item::ItemAction;
+    let on_a_kit = |track| state.editing.group_of(track).is_some();
+    let is_kits = |id: &item::ItemId| state.items.get(*id).is_some_and(|item| on_a_kit(item.track));
+    match action {
+        ProjectAction::Editing(
+            editing::EditingAction::RemoveEditEvents { .. }
+            | editing::EditingAction::AddEvent { .. }
+            | editing::EditingAction::MoveEvent { .. }
+            | editing::EditingAction::MarkEvents { .. }
+            | editing::EditingAction::ReplaceFound { .. }
+            | editing::EditingAction::RenameEvents { .. }
+            | editing::EditingAction::ForgetEvents { .. },
+        ) => true,
+        ProjectAction::Lanes(action) => matches!(action.owner, Owner::Track(track) if on_a_kit(track)),
+        ProjectAction::Item(action) => match action {
+            ItemAction::AddItem { item } => on_a_kit(item.track),
+            ItemAction::MoveItem { id, track, .. } | ItemAction::PlaceItem { id, track, .. } => on_a_kit(*track) || is_kits(id),
+            ItemAction::RemoveItem { id }
+            | ItemAction::TrimItem { id, .. }
+            | ItemAction::SplitItem { id, .. }
+            | ItemAction::SlipItem { id, .. }
+            | ItemAction::SetItemOffset { id, .. }
+            | ItemAction::SetRate { id, .. }
+            | ItemAction::SetReverse { id, .. }
+            | ItemAction::SetItemLane { id, .. } => is_kits(id),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// `actions`, by hand or by name, with what they come to for the notes
 /// written from a kit's hits: a hit deleted takes its sample's note away,
 /// one dragged takes it along.
 #[must_use]
 pub fn with_written_notes(state: &ProjectState, mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
-    let moves_hits =
-        |action: &ProjectAction| matches!(action, ProjectAction::Editing(_) | ProjectAction::Item(_) | ProjectAction::Lanes(_));
+    let moves_hits = |action: &ProjectAction| changes_places(state, action);
     if !actions.iter().any(moves_hits) || !editing_engine::follow::any_written(&state.items) {
         return actions;
     }
