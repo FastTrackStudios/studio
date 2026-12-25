@@ -2,27 +2,22 @@
 # Build the web engine's wasm module into web/engine/dist/:
 #   studio-web-engine.wasm  the engine (instantiated in the AudioWorklet)
 #   *.js                    the worklet, the decoder worker, the page's API
-#   keyflow-web-engine.wasm Keyflow's sound (with `--module keyflow`; apps/keyflow/web-engine-assembly)
-# Usage: web/engine/build.sh [--debug] [--module studio|keyflow]
-# One module a time: Studio's by default, so its recipes are as they were.
+#   media-decoder.wasm      a compressed recording decoded a piece at a time (in the workers)
+# Usage: web/engine/build.sh [--debug] [--module studio|decoder]
+# Both by default; `--module` builds the one named.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 profile=release
-module=studio
+modules=(studio decoder)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) profile=dev ;;
-    --module) module="${2:?--module studio|keyflow}"; shift ;;
-    *) echo "usage: build.sh [--debug] [--module studio|keyflow]" >&2; exit 2 ;;
+    --module) modules=("${2:?--module studio|decoder}"); shift ;;
+    *) echo "usage: build.sh [--debug] [--module studio|decoder]" >&2; exit 2 ;;
   esac
   shift
 done
-case "$module" in
-  studio) package=studio-web-engine-module; artifact=studio_web_engine_module; into=studio-web-engine.wasm ;;
-  keyflow) package=keyflow-web-engine-module; artifact=keyflow_web_engine_module; into=keyflow-web-engine.wasm ;;
-  *) echo "no module $module: studio or keyflow" >&2; exit 2 ;;
-esac
 
 # 1. architect, as pinned, made wasm-safe.
 src="$(cd "$root" && cargo metadata --format-version 1 --offline 2>/dev/null \
@@ -53,17 +48,30 @@ PY
   echo "$stamp" > "$out/.stamp"
 fi
 
-# 2. The module.
+# 2. The modules.
 cp -n "$root/Cargo.lock" "$here/Cargo.lock" 2>/dev/null || true
-(cd "$here" && cargo build --offline --target wasm32-unknown-unknown --profile "$profile" -p "$package")
 dir=release; [[ "$profile" == dev ]] && dir=debug
 mkdir -p "$here/dist"
-wasm="$here/target/wasm32-unknown-unknown/$dir/$artifact.wasm"
-if [[ "$profile" == release ]] && command -v wasm-opt >/dev/null; then
-  wasm-opt -O3 --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int \
-    --enable-sign-ext --enable-mutable-globals "$wasm" -o "$here/dist/$into"
-else
-  cp "$wasm" "$here/dist/$into"
-fi
+build() { # <package> <artifact> <into>
+  (cd "$here" && cargo build --offline --target wasm32-unknown-unknown --profile "$profile" -p "$1")
+  local wasm="$here/target/wasm32-unknown-unknown/$dir/$2.wasm" made="$here/target/$3.made"
+  # Optimising takes minutes: only a module that changed.
+  local now; now="$profile $(sha256sum "$wasm" | cut -c1-64)"
+  [[ -f "$here/dist/$3" && "$(cat "$made" 2>/dev/null)" == "$now" ]] && return
+  if [[ "$profile" == release ]] && command -v wasm-opt >/dev/null; then
+    wasm-opt -O3 --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int \
+      --enable-sign-ext --enable-mutable-globals "$wasm" -o "$here/dist/$3"
+  else
+    cp "$wasm" "$here/dist/$3"
+  fi
+  echo "$now" > "$made"
+}
+for module in "${modules[@]}"; do
+  case "$module" in
+    studio) build studio-web-engine-module studio_web_engine_module studio-web-engine.wasm ;;
+    decoder) build media-decoder-module media_decoder_module media-decoder.wasm ;;
+    *) echo "no module $module: studio or decoder" >&2; exit 2 ;;
+  esac
+done
 cp "$here"/js/*.js "$here/dist/"
 ls -l "$here/dist"

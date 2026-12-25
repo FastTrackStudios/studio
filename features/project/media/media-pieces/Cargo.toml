@@ -1,0 +1,18 @@
+[package]
+name = "media-pieces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A sound file decoded a piece at a time, in any order, never held whole"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+symphonia = { version = "0.5", default-features = false, features = ["aac", "flac", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+hound.workspace = true
+tempfile = "3.8"

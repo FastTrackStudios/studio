@@ -17,6 +17,8 @@
 // without it.
 
 export const CHUNK = 16384;
+/** How many failures are kept, to be looked at. */
+const FAILURES = 50;
 
 /** Media read by HTTP range requests under `base`. */
 /** The engine's input channels (`INPUT_CHANNELS` in the crate). */
@@ -128,6 +130,8 @@ export class StudioEngine {
     this.ref = 0;
     this.inFlight = 0;
     this.failures = [];
+    // The files whose chunks fail, how many times running.
+    this.failing = new Map();
     this.described = new Map();
     this.decoders = Array.from({ length: workers }, () => {
       const worker = new Worker(new URL('decoder-worker.js', dist), { type: 'module' });
@@ -165,19 +169,46 @@ export class StudioEngine {
   fromDecoder(m) {
     if (m.type === 'chunk') {
       this.inFlight -= 1;
+      if (this.failing.delete(m.id)) this.media.trouble?.(m.id, null);
       this.node.port.postMessage({ type: 'land', id: m.id, chunk: m.chunk, samples: m.samples }, [m.samples.buffer]);
     } else if (m.type === 'described') {
       this.described.get(m.id)?.resolve(m);
     } else if (m.type === 'failed') {
       this.failures.push(m);
+      if (this.failures.length > FAILURES) this.failures.shift();
       if (m.chunk !== undefined) {
         this.inFlight -= 1;
-        // Landed empty: the engine asks for it again when it next misses it.
-        this.node.port.postMessage({ type: 'land', id: m.id, chunk: m.chunk, samples: new Float32Array(0) });
+        this.again(m);
       } else {
         this.described.get(m.id)?.reject(new Error(m.why));
       }
     }
+  }
+
+  /**
+   * A chunk that couldn't be had: `media` says anew where its file is (a
+   * signed URL runs out), and the engine asks for it again, each time a
+   * while later.
+   */
+  async again({ id, chunk, why }) {
+    const times = (this.failing.get(id) ?? 0) + 1;
+    this.failing.set(id, times);
+    if (times > 1) this.media.trouble?.(id, why);
+    await new Promise((later) => setTimeout(later, Math.min(8000, 250 * 2 ** (times - 1))));
+    try {
+      await this.media.renew?.(id);
+      this.access();
+    } catch {
+      // Not to be had now: said by the next chunk that fails.
+    }
+    // Landed empty, it is asked for again when it's next missed.
+    this.node.port.postMessage({ type: 'land', id, chunk, samples: new Float32Array(0) });
+  }
+
+  /** The workers told how media is read now. */
+  access() {
+    const access = this.media.access();
+    for (const worker of this.decoders) worker.postMessage({ type: 'access', access });
   }
 
   ask(message, transfer = []) {
@@ -215,16 +246,35 @@ export class StudioEngine {
       const promise = new Promise((yes, no) => ((resolve = yes), (reject = no)));
       this.described.set(id, { promise, resolve, reject });
       this.decoder().postMessage({ type: 'probe', id });
-      promise.then((m) => this.node.port.postMessage({ type: 'describe', id, channels: m.channels, frames: m.frames, sourceRate: m.sourceRate }));
+      promise.then((m) => this.node.port.postMessage({ type: 'describe', id, channels: m.channels, frames: m.frames, sourceRate: m.sourceRate }), () => {});
     }
     return this.described.get(id).promise;
+  }
+
+  /** `id` described from where `media` says it is now; one that failed is probed again. */
+  async found(id) {
+    this.access();
+    try {
+      return await this.describe(id);
+    } catch (why) {
+      this.described.delete(id);
+      throw why;
+    }
+  }
+
+  /** Let go of `id`, here, in the workers and in the engine: nothing plays it any more. */
+  forget(id) {
+    this.described.delete(id);
+    this.failing.delete(id);
+    for (const worker of this.decoders) worker.postMessage({ type: 'forget', id });
+    this.node.port.postMessage({ type: 'forget', id });
   }
 
   /** Play `project` (a ProjectState as JSON): its media described first. */
   async load(project) {
     if (this.media.prepare) {
       await this.media.prepare(mediaOf(project));
-      for (const worker of this.decoders) worker.postMessage({ type: 'access', access: this.media.access() });
+      this.access();
     }
     await Promise.all(mediaOf(project).map((id) => this.describe(id).catch((why) => this.failures.push({ id, why: String(why) }))));
     await this.settled();
@@ -250,7 +300,7 @@ export class StudioEngine {
   /** Resolves once no chunk is being fetched. */
   async settled() {
     // A round trip through the worklet first, so its last asks are out.
-    await this.command({ transport: { action: 'cancel_seek' } });
+    await this.ask({ type: 'ping' });
     while (this.inFlight > 0) await new Promise((resolve) => setTimeout(resolve, 5));
   }
 

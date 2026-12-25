@@ -7,7 +7,6 @@
 #[path = "player/awake.rs"]
 mod awake;
 
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -17,8 +16,7 @@ use audio_session::{News, Use};
 use keyflow_pages::playback::{Heard, Playback};
 use midi_device::{MidiDevice as _, MidiDeviceAction};
 use midi_ports::{Clock, MidiPorts};
-use mixer::MixerAction;
-use project::{ProjectAction, ProjectState};
+use project::ProjectState;
 use studio_assembly::effects::Loading;
 use studio_engine::{ChartPiano, Config, Engine, Output};
 use time::Seconds;
@@ -240,17 +238,6 @@ fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>)
     }
 }
 
-/// `song` with no track of its own listening to the keyboard: the notes
-/// struck are the piano's, and nothing is recorded here.
-fn played_only(song: &ProjectState) -> Cow<'_, ProjectState> {
-    let armed = song.mixer.strips().filter(|(_, strip)| strip.armed);
-    let disarm: Vec<ProjectAction> = armed.map(|(id, _)| MixerAction::SetRecordArm { id, armed: false }.into()).collect();
-    match song.apply_all(&disarm) {
-        Ok(song) if !disarm.is_empty() => Cow::Owned(song),
-        _ => Cow::Borrowed(song),
-    }
-}
-
 /// Whether `song` is mixed with plug-ins of others' making.
 fn has_plugins(song: &ProjectState) -> bool {
     let layers = song.effects.chains().iter().flat_map(|owned| &owned.chain.lanes);
@@ -461,7 +448,7 @@ impl Desk {
             self.hosting = true;
             self.engine.host_plugins(plugin_folders());
         }
-        if let Err(why) = self.engine.play_project(&played_only(&heard.song), &heard.folder) {
+        if let Err(why) = self.engine.play_project(&chart_playback::played_only(&heard.song), &heard.folder) {
             tracing::warn!(%why, "keyflow: the song isn't played");
             return;
         }
