@@ -61,7 +61,6 @@ pub(crate) fn create(file: &MediaId, path: &Path, width: u32, height: u32, rate:
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|why| failed(file, why.to_string()))?;
     }
-    let _ = std::fs::remove_file(path);
     // SAFETY: AVFoundation calls on objects made here, on this thread; the
     // keys and types are AVFoundation's and CoreVideo's constants.
     unsafe {

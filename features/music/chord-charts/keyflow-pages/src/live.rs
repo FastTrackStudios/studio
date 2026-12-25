@@ -524,6 +524,33 @@ fn hunks<'a>(from: &str, to: &'a str) -> Vec<Hunk<'a>> {
     hunks
 }
 
+/// Where each line of `from` is in `to`; none: taken out.
+pub(crate) fn lines_moved(from: &str, to: &str) -> Vec<Option<usize>> {
+    let mut moved = Vec::new();
+    let mut lines = from.split_inclusive('\n');
+    let mut changed = hunks(from, to).into_iter().peekable();
+    let (mut at, mut now) = (0, 0);
+    loop {
+        if let Some(hunk) = changed.next_if(|hunk| hunk.at == at) {
+            let put = hunk.put.split_inclusive('\n').count();
+            let mut old = 0;
+            while at < hunk.end {
+                let Some(line) = lines.next() else { break };
+                moved.push((old < put).then_some(now + old));
+                at += line.len();
+                old += 1;
+            }
+            now += put;
+        } else if let Some(line) = lines.next() {
+            moved.push(Some(now));
+            at += line.len();
+            now += 1;
+        } else {
+            return moved;
+        }
+    }
+}
+
 /// Where `caret` in `from` is once it says `to`: moved along by what changed before it.
 pub(crate) fn carried(caret: usize, from: &str, to: &str) -> usize {
     let mut moved = caret;

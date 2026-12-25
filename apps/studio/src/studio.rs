@@ -226,6 +226,8 @@ pub struct Studio {
     shut_once: std::collections::HashSet<track::TrackId>,
     /// The project's version when the folders to shut were last looked for.
     shut_looked: Option<sync::Version>,
+    /// How many songs it has followed the engine to.
+    songs: u64,
     /// The project wasn't read yet when last pruned against: prune again.
     prune_behind: bool,
     /// While a history step is open on this copy (an agent's batch, a
@@ -491,6 +493,7 @@ impl Studio {
             playhead: None,
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
+            songs: 0,
             prune_behind: false,
             grouped: None,
             dragging: false,
@@ -528,6 +531,7 @@ impl Studio {
         self.gesture = None;
         self.shut_once.clear();
         self.shut_looked = None;
+        self.songs += 1;
         self.prune();
         // Who we are, now; what we have (nothing) waits for the next
         // heartbeat: the engine sends the song to everyone as it opens it,
@@ -540,6 +544,12 @@ impl Studio {
     /// says): frames of another document are dropped, never merged.
     pub fn set_document(&self, document: Option<u64>) {
         self.host.set_document(document);
+    }
+
+    /// Which song this window is on, counted from the one it opened with:
+    /// what's kept by the name of a song's recording is that song's only.
+    pub fn songs(&self) -> u64 {
+        self.songs
     }
 
     /// Frames of another document (another song) this window dropped.

@@ -305,13 +305,89 @@ fn a_file_is_renamed_never_over_another_and_only_inside_the_folder() {
     ));
     assert_eq!(disk::rename(&folder.0, "Media/a.wav", "Media/c.wav"), Ok(()));
     assert!(media.join("c.wav").exists() && !media.join("a.wav").exists());
-    let deleted = disk::delete(&folder.0, &["Media/c.wav".to_owned(), "/etc/passwd".to_owned()]);
-    assert_eq!(deleted[0].1, Ok(()));
-    assert!(
-        matches!(deleted[1].1, Err(disk::DiskError::Outside { .. })),
-        "never outside the session"
+}
+
+fn ids(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+#[test]
+fn whats_put_aside_is_still_there_and_never_over_another() {
+    let folder = Folder::new("aside");
+    let media = folder.0.join("Media");
+    for (name, seconds) in [("a.wav", 1), ("b.wav", 1)] {
+        std::fs::write(media.join(name), wav(seconds)).expect("written");
+    }
+    let done = disk::put_aside(&folder.0, &ids(&["Media/a.wav", "/etc/passwd", "../x.wav"]), &[]);
+    assert_eq!(done[0].1, Ok(()));
+    for refused in &done[1..] {
+        assert!(matches!(refused.1, Err(disk::DiskError::Outside { .. })), "{refused:?}");
+    }
+    let aside = folder.0.join(disk::ASIDE);
+    assert!(aside.join("Media/a.wav").exists() && !media.join("a.wav").exists() && media.join("b.wav").exists());
+    // Another of the same name keeps it, in a folder of its own.
+    std::fs::write(media.join("a.wav"), wav(2)).expect("written");
+    assert_eq!(disk::put_aside(&folder.0, &ids(&["Media/a.wav"]), &[])[0].1, Ok(()));
+    assert_eq!(std::fs::read(aside.join("Media/a.wav")).expect("read"), wav(1));
+    assert_eq!(std::fs::read(aside.join("2/Media/a.wav")).expect("read"), wav(2));
+    // Found again and played from there, the others put aside are left be.
+    let scan = disk::scan(&folder.0, &ids(&["Unused Media/Media/a.wav"]), &|_| Availability::Here);
+    assert_eq!(scan.unused.keys().collect::<Vec<_>>(), ["Media/b.wav"]);
+}
+
+/// "Find" names a file by its whole path, inside the song's folder too: it
+/// was listed as unused, and deleted.
+#[test]
+fn a_file_the_song_names_by_its_whole_path_is_used() {
+    let folder = Folder::new("whole");
+    let media = folder.0.join("Media");
+    std::fs::write(media.join("Take.wav"), wav(1)).expect("written");
+    std::fs::write(media.join("Old.wav"), wav(1)).expect("written");
+    let used = [media.join("Take.wav").display().to_string()];
+    let scan = disk::scan(&folder.0, &used, &|_| Availability::Here);
+    assert_eq!(scan.unused.keys().collect::<Vec<_>>(), ["Media/Old.wav"]);
+    // Asked for by a list made before the song played it.
+    let done = disk::put_aside(&folder.0, &ids(&["Media/Take.wav"]), &used);
+    assert_eq!(
+        done[0].1,
+        Err(disk::DiskError::Used {
+            id: "Media/Take.wav".into()
+        })
     );
-    assert!(!media.join("c.wav").exists() && media.join("b.wav").exists());
+    assert!(media.join("Take.wav").exists());
+}
+
+/// Two songs whose `Media` is one folder: what this one doesn't play, the
+/// other may.
+#[cfg(unix)]
+#[test]
+fn nothing_in_a_media_folder_linked_from_elsewhere_is_unused() {
+    let (song, shared) = (Folder::new("linked"), Folder::new("shared"));
+    std::fs::remove_dir(song.0.join("Media")).expect("an empty folder");
+    std::os::unix::fs::symlink(shared.0.join("Media"), song.0.join("Media")).expect("linked");
+    let theirs = shared.0.join("Media/Theirs.wav");
+    std::fs::write(&theirs, wav(1)).expect("written");
+    let scan = disk::scan(&song.0, &[], &|_| Availability::Here);
+    assert!(scan.unused.is_empty(), "{:?}", scan.unused);
+    let done = disk::put_aside(&song.0, &ids(&["Media/Theirs.wav"]), &[]);
+    assert!(matches!(done[0].1, Err(disk::DiskError::Outside { .. })), "{done:?}");
+    let renamed = disk::rename(&song.0, "Media/Theirs.wav", "Media/Mine.wav");
+    assert!(matches!(renamed, Err(disk::DiskError::Outside { .. })), "{renamed:?}");
+    assert!(theirs.exists());
+}
+
+/// A stretched item keeps its phase with another file, which is used too.
+#[test]
+fn a_stretched_items_guide_is_used() {
+    let mut project = golden();
+    let (_, item) = first_audio(&project);
+    let guided = project.items.get(item).expect("the item").clone();
+    let mut data = guided.data.clone();
+    data.insert("guide".into(), item::KindValue::Text("Media/Guide.wav".into()));
+    project = project
+        .apply_all(&[ItemAction::SetItemData { id: item, data }.into()])
+        .expect("applies");
+    assert_eq!(uses(&project)["Media/Guide.wav"].items, [item]);
 }
 
 #[derive(Clone, Default)]
@@ -390,7 +466,7 @@ fn the_bay_draws_the_songs_files_and_selects_the_items_of_the_one_picked() {
 }
 
 #[test]
-fn a_file_nothing_uses_is_deleted_from_disk_only_when_asked_twice() {
+fn a_file_nothing_uses_is_put_aside_only_when_asked_twice() {
     let mut scan = Scan {
         done: true,
         ..Scan::default()

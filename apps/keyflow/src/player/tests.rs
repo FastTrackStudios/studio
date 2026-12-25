@@ -16,7 +16,7 @@ use time::SampleRate;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport as _, TransportAction};
 
-use super::{Desk, EnginePlayer, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, lock, playing, seconds_at, tell_piano};
+use super::{Desk, EnginePlayer, GONE, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, lock, playing, seconds_at, tell_piano};
 
 const RATE: u32 = 48_000;
 
@@ -156,7 +156,7 @@ fn a_session_sounds_as_session_plays_it_and_nothing_is_written_near_it() {
     assert!(song.has_tracks() && song.ends >= 4.5);
     let mut desk = desk(Path::new("no.signalpack"));
     desk.level(0.0);
-    desk.follow(&song);
+    desk.follow(song.clone());
     desk.play(0.0);
     assert_eq!(listen(&desk.engine, RATE, 5.0), as_session, "sample for sample");
     assert!(desk.engine.session_folder().is_none(), "no session is opened");
@@ -175,7 +175,7 @@ fn another_song_s_recording_of_the_same_name_is_its_own() {
     let mut desk = desk(Path::new("no.signalpack"));
     desk.level(0.0);
     for (file, sounds) in songs.iter().zip([true, false]) {
-        desk.follow(&heard(&opened(file)).expect("heard"));
+        desk.follow(heard(&opened(file)).expect("heard"));
         desk.play(0.0);
         let loud = loudest(&listen(&desk.engine, RATE, 2.0));
         assert_eq!(loud > 0.05, sounds, "{}: {loud}", file.display());
@@ -200,7 +200,7 @@ fn a_note_is_struck_with_nothing_written_and_only_on_the_piano() {
     };
     song.song = std::sync::Arc::new(song.song.apply(&armed.into()).expect("armed"));
     let mut quiet = desk(Path::new("no.signalpack"));
-    quiet.follow(&song);
+    quiet.follow(song);
     let mixer = quiet.engine.project.state().mixer;
     assert!(mixer.strips().all(|(_, strip)| !strip.armed), "the song's own hear no keys");
 
@@ -236,13 +236,13 @@ fn an_edit_is_heard_with_the_song_playing_on() {
     let file = session(folder.path());
     let mut desk = desk(Path::new("no.signalpack"));
     let song = heard(&opened(&file)).expect("heard");
-    desk.follow(&song);
+    desk.follow(song.clone());
     desk.play(0.0);
     listen(&desk.engine, RATE, 1.0);
     // Its bass taken away: what is left goes on from where it was.
     let mut edited = (*song.song).clone();
     edited = edited.apply(&ItemAction::RemoveItem { id: ItemId(901) }.into()).expect("removed");
-    desk.follow(&Heard {
+    desk.follow(Heard {
         song: std::sync::Arc::new(edited.clone()),
         ..song
     });
@@ -260,13 +260,13 @@ fn practised_slower_and_round_the_place_is_the_songs_and_it_stops_at_its_end() {
     let song = heard(&opened(&file)).expect("heard");
     let mut desk = desk(Path::new("no.signalpack"));
     let slow = Practice::default().at(0.5);
-    desk.follow(&song.clone().practised(slow, None));
+    desk.follow(song.clone().practised(slow, None));
     desk.play(1.0);
     listen(&desk.engine, RATE, 1.0);
     let at = seconds_at(&desk.engine.transport);
     assert!((at - 1.5).abs() < 0.02, "a second at half speed is half a second of the song: {at}");
 
-    desk.follow(&song.clone().practised(Practice::default(), Some((1.0, 2.0))));
+    desk.follow(song.clone().practised(Practice::default(), Some((1.0, 2.0))));
     for _ in 0..5 {
         listen(&desk.engine, RATE, 0.7);
         let at = seconds_at(&desk.engine.transport);
@@ -275,7 +275,7 @@ fn practised_slower_and_round_the_place_is_the_songs_and_it_stops_at_its_end() {
     desk.look(&Shared::default());
     assert!(desk.engine.transport.state().playing);
 
-    desk.follow(&song.clone().practised(Practice::default(), None));
+    desk.follow(song.clone().practised(Practice::default(), None));
     desk.play(song.ends - 0.5);
     listen(&desk.engine, RATE, 0.6 + RING_OUT);
     desk.look(&Shared::default());
@@ -290,7 +290,7 @@ fn a_note_struck_sounds_for_a_moment_and_none_is_while_the_song_plays() {
     let chart = heard(&OpenChart::new("Struck", "Struck - Test\n#C 120bpm 4/4\n\nVS 1\nr\n"))
         .or_else(|_| heard(&OpenChart::new("Struck", "Struck - Test\n#C 120bpm 4/4\n\nVS 1\nC\n")))
         .expect("a chart");
-    desk.follow(&chart.practised(
+    desk.follow(chart.practised(
         Practice {
             plays: Plays::Melody,
             ..Practice::default()
@@ -330,7 +330,7 @@ fn a_chart_s_recording_is_on_a_track_of_its_own_in_the_song() {
 /// A song playing, one second in.
 fn a_second_in() -> (Desk, Shared) {
     let mut desk = desk(Path::new("none"));
-    desk.follow(&heard(&OpenChart::new("Held", "Held - Test\n#G 96bpm 4/4\n\nVS 4\nG\nEm7\nCmaj7\nD\n")).expect("it plays"));
+    desk.follow(heard(&OpenChart::new("Held", "Held - Test\n#G 96bpm 4/4\n\nVS 4\nG\nEm7\nCmaj7\nD\n")).expect("it plays"));
     desk.play(0.0);
     listen(&desk.engine, RATE, 1.0);
     assert!(desk.engine.transport.state().playing);
@@ -375,4 +375,41 @@ fn stopped_during_a_call_it_doesnt_go_on_after() {
     desk.news(News::GivenBack { resume: true }, &shared);
     listen(&desk.engine, RATE, 0.5);
     assert!(!desk.engine.transport.state().playing);
+}
+
+#[test]
+fn on_another_card_the_same_song_plays_at_the_same_level() {
+    let folder = tempfile::tempdir().unwrap();
+    let song = heard(&opened(&session(folder.path()))).expect("heard");
+    let mut first = desk(Path::new("none"));
+    first.level(0.0);
+    first.follow(song);
+    first.play(0.0);
+    let on_the_first = listen(&first.engine, RATE, 2.0);
+    assert!(loudest(&on_the_first) > 0.1, "it sounds");
+
+    let mut next = first.moved_to(offline(RATE, 256), Path::new("none"));
+    assert!(next.piano.muted && !next.cardless);
+    assert!(!next.engine.transport.state().playing, "until it's asked");
+    next.play(0.0);
+    assert_eq!(listen(&next.engine, RATE, 2.0), on_the_first);
+}
+
+#[test]
+fn a_card_that_asks_for_nothing_is_gone() {
+    let (mut desk, _) = a_second_in();
+    let now = Instant::now();
+    assert!(!desk.lost_its_card(now), "it has just asked");
+    assert!(!desk.lost_its_card(now + GONE / 2));
+    listen(&desk.engine, RATE, 0.1);
+    assert!(!desk.lost_its_card(now + GONE), "it asked again");
+    assert!(desk.lost_its_card(now + GONE * 2));
+
+    desk.told(TransportAction::Stop);
+    listen(&desk.engine, RATE, 0.1);
+    assert!(!desk.lost_its_card(now + GONE * 3));
+    assert!(desk.lost_its_card(now + GONE * 4), "whether a song plays or not");
+
+    desk.cardless = true;
+    assert!(!desk.lost_its_card(now + GONE * 9), "there's none to lose");
 }

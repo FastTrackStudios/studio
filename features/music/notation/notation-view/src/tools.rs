@@ -85,6 +85,8 @@ pub struct Context {
     /// The rest of an edit that is several (bars taken out), after the one
     /// given back: whoever does that one takes these too.
     pub more: Vec<ChartAction>,
+    /// How often an edit made elsewhere moved the bars ([`Context::renumber`]).
+    pub renumbered: u32,
 }
 
 impl Context {
@@ -146,6 +148,8 @@ pub struct ChartTool {
     symbol: Option<symbols::Grabbed>,
     /// A press in Normal mode a drag may come of, until the release.
     pressed: Option<Pressed>,
+    /// The bars' numbers these were pressed by ([`Context::renumbered`]).
+    renumbered: u32,
 }
 
 /// Where a drag starts: on a note, which moves the notes selected, or away
@@ -178,6 +182,7 @@ impl ChartTool {
             label: None,
             symbol: None,
             pressed: None,
+            renumbered: 0,
         }
     }
 
@@ -613,6 +618,12 @@ impl Tool for ChartTool {
     }
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
+        // What was pressed isn't where it was: let go of, nothing done.
+        let renumbered = self.context.borrow().renumbered;
+        if renumbered != std::mem::replace(&mut self.renumbered, renumbered) {
+            (self.label, self.symbol, self.pressed) = (None, None, None);
+            self.context.borrow_mut().dragging = None;
+        }
         // A press away from what's being typed writes it first.
         if matches!(input, Input::Press { .. }) {
             let mut context = self.context.borrow_mut();

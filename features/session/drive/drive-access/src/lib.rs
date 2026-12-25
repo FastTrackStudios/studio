@@ -283,6 +283,11 @@ pub enum DriveError {
     NotFound { path: String },
     #[error("not allowed: sign in, or ask for a link that opens it")]
     Denied,
+    /// Nobody is signed in on this page any more (the sign-in ran out, or
+    /// somebody else signed in in another tab). Nothing is wrong with what
+    /// was asked: it is good again once this person has signed in.
+    #[error("you're not signed in: sign in to go on")]
+    SignedOut,
     #[error("this link has expired")]
     Expired,
     #[error("Drive can't be reached: {why}")]
@@ -374,8 +379,8 @@ pub trait DriveAccess {
     ///
     /// # Errors
     ///
-    /// Refused ([`DriveError::Denied`]) when nobody is signed in, or the
-    /// drive was opened with a share link; so are all of the project and
+    /// Refused when nobody is signed in ([`DriveError::SignedOut`]), or the
+    /// drive was opened with a share link (`Denied`); so are all of the project and
     /// link calls below.
     async fn projects(&self, org: &OrgId) -> Result<Vec<ProjectInfo>, DriveError>;
 

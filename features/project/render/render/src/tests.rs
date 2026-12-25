@@ -494,3 +494,22 @@ fn a_tail_that_ends_at_silence_ends_under_a_level_a_file_can_have() {
     assert_eq!(check(&ask(3.0)), Err(RenderError::TailLevel { db: 3.0 }));
     assert_eq!(check(&ask(-200.0)), Err(RenderError::TailLevel { db: -200.0 }));
 }
+
+/// One file, on a disk that has one name for both: the second track's stem
+/// took the first's place.
+#[test]
+fn stems_named_alike_but_for_capitals_are_two_files() {
+    let tracks = Tracks::from_tracks([Track::new(t(1), "Kick"), Track::new(t(2), "kick")]);
+    let request = RenderRequest {
+        source: Source::Stems {
+            tracks: [t(1), t(2)].into(),
+        },
+        naming: Naming {
+            folder: "Out".into(),
+            pattern: "$track".into(),
+        },
+        ..RenderRequest::default()
+    };
+    let files = plan(&request, song(&tracks, &Marks::default(), 1.0)).expect("planned");
+    assert_eq!(paths(&files), ["Out/Kick.wav", "Out/kick-2.wav"]);
+}

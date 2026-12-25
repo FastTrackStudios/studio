@@ -162,6 +162,10 @@ impl SharedDocument for FakeDocument {
         }
         refused.map_or(Ok(()), Err)
     }
+
+    fn put_back(&self) -> Option<Update> {
+        None // Nothing here takes another's place.
+    }
 }
 
 #[cfg(test)]

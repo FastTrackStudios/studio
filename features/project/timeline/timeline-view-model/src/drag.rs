@@ -342,6 +342,22 @@ pub fn on_seam(project: &ProjectState, grab: Grab, near: f64) -> Grab {
     })
 }
 
+/// Which of `areas` the seam held is the `edge` of: the one it was `at`,
+/// wherever another person's edit has put it in the list since it was
+/// pressed (at `index`). None when they moved it or took it away.
+fn held_seam(areas: &[Area], index: u32, edge: Edge, at: f64) -> Option<u32> {
+    let edge_of = |area: &Area| match edge {
+        Edge::Start => area.start,
+        Edge::End => area.end,
+    };
+    areas
+        .iter()
+        .zip(0_u32..)
+        .filter(|(area, _)| edge_of(area) == at)
+        .map(|(_, there)| there)
+        .min_by_key(|there| there.abs_diff(index))
+}
+
 /// Where a seam pulled to `to` seconds lands: neither it nor the area beside
 /// it left shorter than [`SHORTEST`], nor an area it doesn't touch crossed.
 fn seam_to(areas: &[Area], index: u32, edge: Edge, to: f64) -> f64 {
@@ -677,13 +693,15 @@ pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, b
             at: was,
         } => {
             let comping = project.comping(Owner::Track(track));
-            let area = comping.comp(comp)?.areas.get(index as usize)?;
+            let areas = &comping.comp(comp)?.areas;
+            let index = held_seam(areas, index, edge, was)?;
+            let area = areas.get(index as usize)?;
             let range = if held.ctrl {
                 // The crossfade, as far out as the pointer on both sides.
                 let length = (at.seconds - was).abs();
                 (was - length, was + length)
             } else {
-                let to = seam_to(&comping.comp(comp)?.areas, index, edge, at.seconds);
+                let to = seam_to(areas, index, edge, at.seconds);
                 match edge {
                     Edge::Start => (to, area.end),
                     Edge::End => (area.start, to),
@@ -779,7 +797,11 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             at: was,
         } => {
             let comping = project.comping(Owner::Track(track));
-            let to = seam_to(comping.comp(comp).map_or(&[][..], |comp| &comp.areas), index, edge, at.seconds);
+            let areas = comping.comp(comp).map_or(&[][..], |comp| &comp.areas);
+            let Some(index) = held_seam(areas, index, edge, was) else {
+                return Vec::new();
+            };
+            let to = seam_to(areas, index, edge, at.seconds);
             let actions = if held.ctrl {
                 seam_fades(project, track, comp, index, edge, (at.seconds - was).abs())
             } else if to == was {
@@ -1711,6 +1733,54 @@ mod tests {
                 Area::new(34.0, 40.0, RENDERED),
             ]
         );
+    }
+
+    /// The seam held is the one that moves, though someone comped before it
+    /// while it was dragged; taken away by them, none does.
+    #[test]
+    fn a_seam_dragged_stays_the_one_held_whoever_comps_before_it() {
+        let area = |start, end| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(GUITAR),
+                action: CompingAction::AddCompArea {
+                    comp: COMP,
+                    area: Area::new(start, end, TAKE_2),
+                },
+            })
+        };
+        let areas = |project: &ProjectState| project.comping(Owner::Track(GUITAR)).comp(COMP).map(|comp| comp.areas.clone());
+        let pressed = project().apply_all(&[area(40.0, 44.0)]).expect("builds");
+        let held = Grab::Swipe {
+            track: GUITAR,
+            comp: COMP,
+            lane: TAKE_2,
+            from: 44.0,
+        };
+        let grab = on_seam(&pressed, held, 0.1);
+        assert!(matches!(grab, Grab::Seam { edge: Edge::End, .. }), "{grab:?}");
+        let let_go = |project: &ProjectState| {
+            release(
+                project,
+                &Timeline::default(),
+                grab,
+                at(46.0, GUITAR),
+                Held::NONE,
+                &Bindings::default(),
+            )
+        };
+
+        let theirs = pressed.apply_all(&[area(30.0, 32.0)]).expect("theirs");
+        let edits = let_go(&theirs);
+        let [Edit::Project(action)] = &edits[..] else {
+            panic!("the seam alone: {edits:?}")
+        };
+        let done = areas(&theirs.apply(action).expect("applies")).expect("the comp");
+        let ours = done.iter().find(|area| area.start == 40.0).expect("ours");
+        assert_eq!(ours.end, 46.0, "{done:?}");
+        assert!(done.contains(&Area::new(30.0, 32.0, TAKE_2)), "theirs as it was: {done:?}");
+
+        let gone = pressed.apply_all(&[area(39.0, 45.0)]).expect("theirs over it");
+        assert_eq!(let_go(&gone), []);
     }
 
     #[test]
