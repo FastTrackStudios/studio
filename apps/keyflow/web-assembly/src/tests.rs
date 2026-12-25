@@ -2,6 +2,8 @@
 
 use project::{HistoryAction, Project as _, ProjectAction};
 
+mod pitches;
+
 #[test]
 fn every_made_up_chart_reads_and_has_its_document() {
     let library = super::made_up();
@@ -693,12 +695,16 @@ fn write_the_browser_checks_songs_out() {
 /// What the page tells the worklet: the files it names, and what it hears.
 mod playback {
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
-    use item::ItemId;
-    use keyflow_pages::playback::{Heard, Reference};
-    use track::TrackId;
+    use chart_playback::piano_track;
+    use item::{ItemAction, ItemId};
+    use keyflow_pages::chart::OpenChart;
+    use keyflow_pages::playback::Heard;
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackAction, TrackId};
 
-    use super::super::playback::{follow_of, media_id};
+    use super::super::playback::{Telling, media_id};
 
     #[test]
     fn a_recordings_id_is_its_path_in_the_tree() {
@@ -716,30 +722,94 @@ mod playback {
         assert_eq!(media_id(Path::new("/Studio/a.wav")), "Studio/a.wav", "a root is no folder either");
     }
 
-    #[test]
-    fn what_is_heard_names_each_recording_by_its_id() {
-        let reference = |file: &str| Reference {
-            item: audio_item::AudioItem::new(file).item(ItemId(9), TrackId(9), 0.0, 6.0),
-            file: PathBuf::from(file),
-        };
-        let midi = audio_item::AudioItem::new("x").item(ItemId(1), TrackId(1), 0.0, 8.0);
-        let heard = Heard {
-            item: midi.clone(),
-            references: vec![reference("Studio/Songs/A/./Media/take.mp3")],
-            count_in: Some((0.0, 2.4)),
-            ..Heard::nothing()
-        };
-        let told = follow_of(&heard);
-        assert_eq!(told.item, midi);
-        assert_eq!(told.count_in, Some((0.0, 2.4)), "the count-in is told as it is");
-        assert_eq!(told.references.len(), 1);
-        assert_eq!(told.references[0].media, "Studio/Songs/A/Media/take.mp3");
-        assert_eq!(told.references[0].item, heard.references[0].item, "the item is told as it is");
-        let none = follow_of(&Heard {
-            references: Vec::new(),
+    /// `text`'s chart in the folder of song A, beside a recording there.
+    fn heard(text: &str) -> Heard {
+        let chart = OpenChart::new("Tide", &format!("Tide\n120bpm 4/4 #C\n\nVS 2\n{text}\n"));
+        let heard = keyflow_pages::playback::heard(&chart).expect("it plays");
+        let made: [ProjectAction; 2] = [
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(900), "Bass"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: audio_item::AudioItem::new("./Media/take.mp3").item(ItemId(900), TrackId(900), 0.0, 4.0),
+            }
+            .into(),
+        ];
+        Heard {
+            song: Arc::new(heard.song.apply_all(&made).expect("a recording beside it")),
+            folder: PathBuf::from("Studio/Songs/A"),
             ..heard
-        });
-        assert!(none.references.is_empty(), "a chart with no recording names none");
+        }
+    }
+
+    /// `before` as the engine has it once `edits` are in.
+    fn edited(before: &ProjectState, edits: &[ProjectAction]) -> ProjectState {
+        before.apply_all(edits).expect("edits it takes")
+    }
+
+    #[test]
+    fn a_song_is_told_whole_once_and_then_what_changed_of_it() {
+        let mut telling = Telling::default();
+        let first = telling.next(&heard("C\nF"), 1.0);
+        let song = first.song.expect("whole, the first time");
+        assert!(first.edits.is_empty());
+        assert_eq!(first.media, ["Studio/Songs/A/Media/take.mp3"], "named by its id");
+        assert!(audio_item::sources(song.items.all()).eq(["Studio/Songs/A/Media/take.mp3"]));
+        let piano = piano_track(&heard("C\nF").song);
+        assert!(song.items.on(piano).next().is_some(), "its chart on the piano");
+
+        let again = telling.next(&heard("C\nF"), 1.0);
+        assert!(again.song.is_none() && again.edits.is_empty(), "nothing changed: nothing is told");
+
+        let changed = telling.next(&heard("C\nG"), 1.0);
+        assert!(changed.song.is_none(), "an edit isn't another song");
+        let after = edited(&song, &changed.edits);
+        let whole = Telling::default().next(&heard("C\nG"), 1.0).song.expect("whole");
+        assert_eq!(after.items.all(), whole.items.all(), "and brings it to the same");
+
+        let elsewhere = Heard {
+            folder: PathBuf::from("Studio/Songs/B"),
+            ..heard("C\nG")
+        };
+        assert!(telling.next(&elsewhere, 1.0).song.is_some(), "another folder's is another song");
+    }
+
+    #[test]
+    fn the_pianos_level_is_an_edit_of_its_own_track_only() {
+        let mut telling = Telling::default();
+        let song = telling.next(&heard("C\nF"), 1.0).song.expect("whole");
+        let level = |song: &ProjectState, track: TrackId| {
+            let strip = song.mixer.strip(track);
+            (strip.gain, strip.muted)
+        };
+        let piano = piano_track(&heard("C\nF").song);
+        let halved = telling.next(&heard("C\nF"), 0.5);
+        assert!(halved.song.is_none(), "a fader is no other song");
+        let quieter = edited(&song, &halved.edits);
+        assert_eq!(level(&quieter, piano), (0.5, false));
+        assert_eq!(
+            level(&quieter, TrackId(900)),
+            level(&song, TrackId(900)),
+            "the song's own as it was"
+        );
+        let silent = telling.next(&heard("C\nF"), 0.0);
+        assert!(level(&edited(&quieter, &silent.edits), piano).1, "at nothing it's muted");
+    }
+
+    #[test]
+    fn how_its_practised_is_told_beside_the_song() {
+        let heard = Heard {
+            speed: 0.5,
+            looped: Some((2.0, 4.0)),
+            count_in: Some((0.0, 2.4)),
+            ..heard("C\nF")
+        };
+        let told = Telling::default().next(&heard, 1.0);
+        assert_eq!((told.speed, told.looped, told.count_in), (0.5, Some((2.0, 4.0)), Some((0.0, 2.4))));
+        assert!(told.counts, "with no click of its own, the metronome's counts it in");
+        assert!(!told.click);
+        assert_eq!(told.song.expect("whole").tempo, heard.song.tempo, "the song as it was written");
     }
 }
 

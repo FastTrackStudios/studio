@@ -134,7 +134,7 @@ if [ "$APP" = keyflow ]; then
     rm -rf "$app/piano"
     mkdir -p "$app/piano"
     cp "$pack" "$app/piano/Salamander Grand.signalpack"
-    cp "$ROOT/apps/keyflow/web-engine-assembly/piano/NOTICE.txt" "$ROOT/licenses/CC-BY-3.0-Salamander-Grand-Piano.txt" "$app/piano/"
+    cp "$ROOT/apps/keyflow/piano/NOTICE.txt" "$ROOT/licenses/CC-BY-3.0-Salamander-Grand-Piano.txt" "$app/piano/"
     echo "piano: $(shasum -a 256 "$app/piano/Salamander Grand.signalpack" | cut -c1-16)" >&2
 fi
 

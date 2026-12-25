@@ -3,7 +3,6 @@
 "keyflow-desktop-assembly" = "minor"
 "keyflow-pages" = "minor"
 "keyflow-web-assembly" = "patch"
-"keyflow-web-engine-assembly" = "patch"
 "chart-playback" = "minor"
 "studio-assembly" = "patch"
 "studio-engine" = "minor"

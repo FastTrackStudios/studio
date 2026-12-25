@@ -3,12 +3,17 @@
 //! the rates a browser or a sound card runs at. (Until 2026-12-24 the tests
 //! only heard that something sounded, while middle C sounded a C#.)
 
+use chart_playback::piano_track;
 use keyflow_pages::chart::OpenChart;
-use keyflow_pages::playback::heard;
+use keyflow_pages::playback::{Heard, heard};
 use midi_item::MidiItem;
+use studio_web_engine::{Command, WebEngine};
+use transport::TransportAction;
 
-use super::{QUANTUM, follow_of, piano_pack};
-use crate::KeyflowEngine;
+use super::super::playback::{PIANO, Telling};
+
+/// The frames an AudioWorklet renders at a time.
+const QUANTUM: u32 = 128;
 
 const RATES: [u32; 2] = [44_100, 48_000];
 
@@ -29,14 +34,34 @@ fn hz(pitch: f64) -> f64 {
 }
 
 /// `seconds` of the engine's left side.
-fn left(engine: &mut KeyflowEngine, rate: u32, seconds: f64) -> Vec<f32> {
+fn left(engine: &mut WebEngine, rate: u32, seconds: f64) -> Vec<f32> {
     let frames = (seconds * f64::from(rate)) as u64;
     engine.render_interleaved(frames, QUANTUM).into_iter().step_by(2).collect()
 }
 
-fn piano(rate: u32) -> Option<KeyflowEngine> {
-    let mut engine = KeyflowEngine::new(rate).expect("an engine");
-    engine.install_piano(piano_pack()?).expect("the pack loads");
+/// The Salamander Grand's pack, where Keyflow looks for it (`KEYFLOW_PIANO`,
+/// else the content folder, Linux's or a Mac's).
+fn piano_pack() -> Option<Vec<u8>> {
+    let home = std::env::home_dir()?;
+    let content = |data: &str| home.join(data).join("FastTrackStudio/content/Salamander Grand.signalpack");
+    let places = match std::env::var_os("KEYFLOW_PIANO") {
+        Some(named) => vec![named.into()],
+        None => vec![content(".local/share"), content("Library/Application Support")],
+    };
+    let bytes = places.iter().find_map(|place| std::fs::read(place).ok());
+    if bytes.is_none() {
+        eprintln!("skipped: no piano at {places:?}");
+    }
+    bytes
+}
+
+/// The browser's engine told `heard` as the page tells it, the piano in.
+fn piano(rate: u32, heard: &Heard) -> Option<WebEngine> {
+    let pack = piano_pack()?;
+    let mut engine = WebEngine::new(rate).expect("an engine");
+    let song = Telling::default().next(heard, 1.0).song.expect("the first is whole");
+    engine.command(Command::Load(Box::new(song))).expect("it plays");
+    engine.install_instrument(PIANO, pack).expect("the pack loads");
     Some(engine)
 }
 
@@ -45,10 +70,10 @@ fn piano(rate: u32) -> Option<KeyflowEngine> {
 #[test]
 fn every_key_of_the_piano_sounds_its_own_pitch() {
     for rate in RATES {
-        let Some(mut engine) = piano(rate) else { return };
+        let Some(mut engine) = piano(rate, &Heard::nothing()) else { return };
         let mut wrong = Vec::new();
         for key in 28..=88_u8 {
-            engine.strike(&[key]);
+            engine.command(Command::Strike(vec![key])).expect("struck");
             left(&mut engine, rate, 0.06);
             let sound = left(&mut engine, rate, 0.4);
             let at = |off: f64| -> f64 {
@@ -185,7 +210,9 @@ fn class(name: &str) -> u8 {
 }
 
 /// What sounds from where: each start in quarters, and its notes, the lowest first.
-fn strokes(item: &item::Item) -> Vec<(f64, Vec<u8>)> {
+fn strokes(heard: &Heard) -> Vec<(f64, Vec<u8>)> {
+    let song = Telling::default().next(heard, 1.0).song.expect("the first is whole");
+    let item = song.items.on(piano_track(&heard.song)).next().expect("the piano's item");
     let midi = MidiItem::of(item).expect("MIDI");
     let mut by: std::collections::BTreeMap<i64, Vec<u8>> = std::collections::BTreeMap::new();
     for note in midi.notes.values() {
@@ -227,7 +254,7 @@ fn a_chart_is_handed_over_as_the_notes_its_chords_say() {
     let mut wrong = Vec::new();
     for (what, text, wanted) in CASES {
         let chart = OpenChart::new("Pitches", &format!("Pitches - Test\n{text}"));
-        let got = strokes(&heard(&chart).expect(what).item);
+        let got = strokes(&heard(&chart).expect(what));
         let right = got.len() == wanted.len()
             && got.iter().zip(*wanted).all(|((at, notes), (on, name))| {
                 let said = said(name);
@@ -257,11 +284,10 @@ fn every_note_written_is_heard_at_its_pitch_until_the_next() {
     for rate in RATES {
         let mut wrong = Vec::new();
         for (what, text, _) in &CASES[..4] {
-            let Some(mut engine) = piano(rate) else { return };
             let heard = heard(&OpenChart::new("Pitches", &format!("Pitches - Test\n{text}"))).expect(what);
-            let strokes = strokes(&heard.item);
-            engine.follow(follow_of(&heard));
-            engine.play(heard.item.position);
+            let Some(mut engine) = piano(rate, &heard) else { return };
+            let strokes = strokes(&heard);
+            engine.command(Command::Transport(TransportAction::Play)).expect("it plays");
             let sound = left(&mut engine, rate, strokes.len() as f64 * 2.0 + 0.5);
             for (at, notes) in &strokes {
                 // A quarter is half a second at 120.
