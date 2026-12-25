@@ -3033,7 +3033,11 @@ fn trimmed_lighting_moved_to_another_tempo_starts_on_its_beat() {
             ItemAction::AddItem { item: lights }.into(),
         ])
         .unwrap();
-    let to = |position: f64| ItemAction::MoveItem { id: ItemId(10), position };
+    let to = |position: f64| ItemAction::MoveItem {
+        id: ItemId(10),
+        track: TrackId(1),
+        position,
+    };
     let moved = before.apply(&to(30.0).into()).unwrap();
     let now = moved.items.get(ItemId(10)).unwrap();
     assert!(same(now.offset, 4.0), "four beats in, as before: {}", now.offset);
