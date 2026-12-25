@@ -1916,7 +1916,7 @@ mod import {
                 "an empty one is shown again"
             );
             chord("G");
-            assert_eq!(listed().last(), Some(&first), "listed once a chord is in it");
+            assert_eq!(listed().first(), Some(&first), "listed once a chord is in it");
             new();
             let second = from();
             assert!(second.ends_with("untitled-2.kf"), "a name taken gets a number: {second}");
@@ -1937,7 +1937,7 @@ mod import {
                 now.text
             );
             assert_eq!(
-                keyflow.library.peek().last().map(|entry| entry.title.clone()),
+                keyflow.library.peek().first().map(|entry| entry.title.clone()),
                 Some("Lantern Road".into())
             );
             assert_eq!(keyflow.open_tabs().len(), 1);
@@ -2042,7 +2042,7 @@ mod import {
             first.text.lines().skip(1).collect::<Vec<_>>(),
             "and the chart is the same"
         );
-        assert_eq!(library[0], first);
+        assert_eq!(library[1], first, "below the copy, which was made last");
     }
 
     #[test]

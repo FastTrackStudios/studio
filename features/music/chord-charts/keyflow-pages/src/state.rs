@@ -1532,7 +1532,8 @@ impl Keyflow {
             (chart.text, chart.song)
         };
         let mut library = self.library;
-        library.write().push(entry);
+        // First, where it is after a reload too: it is what was made last.
+        library.write().insert(0, entry);
     }
 
     /// The chart kept at `from` closed: one nothing was entered in is gone.
