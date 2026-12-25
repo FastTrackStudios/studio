@@ -40,7 +40,7 @@ fn held(chart: &Chart, on: Fretted) -> Vec<(&ChordInstance, Shape)> {
         if is_placeholder_chord(symbol) {
             continue;
         }
-        let key = super::section_plan::prevailing_key_at(chart, section, bar);
+        let key = chart.key_of(section, bar, chord);
         let root = chord.parsed.root.resolve(key).map(|note| note.semitone % 12);
         let known = named
             .iter()
@@ -191,6 +191,7 @@ mod tests {
             held(&chart, Fretted::Guitar).iter().map(|(_, shape)| shape.to_string()).collect()
         };
         assert_eq!(shapes("#C", "4\n#G 4"), ["x33211", "x32010"]);
+        assert_eq!(shapes("#C", "4 // #G 4 //\n1"), ["x33211", "x32010", "320003"]);
         assert!(!shapes("#D", "4\n4").contains(&"x33211".to_owned()));
     }
 }

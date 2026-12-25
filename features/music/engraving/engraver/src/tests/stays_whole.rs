@@ -395,3 +395,68 @@ fn long_words_round_the_page_are_set_smaller() {
     let (size, _) = text(&page, "Copyright");
     assert!(upright().horizontal_advance(foot.trim(), size) < sheet, "{size}");
 }
+
+const LONG_NOTE: &str = "\"Drums out and bass on the root while keys swell into the chorus with guitars muted until the end\"";
+
+/// The section labels' ink, in order.
+fn labels(page: &ChartLayoutResult) -> Vec<Rect> {
+    use crate::engraver::scene::id::ElementType;
+    let mut found = Vec::new();
+    visit(&page.scene, Affine::IDENTITY, &mut |node, at| {
+        if node.id.as_ref().is_some_and(|id| id.element_type == ElementType::RehearsalMark) {
+            found.extend(scene_ink_bounds(node, at * node.transform.inverse()));
+        }
+    });
+    found
+}
+
+#[test]
+fn a_long_section_note_stays_off_the_next_label_and_on_the_page() {
+    let bars = "C | F | G | C\n";
+    for lines in 1..=12 {
+        let source = format!(
+            "S - B\n#C 100bpm 4/4\n\nIN {}\n{}\nVS 4 {LONG_NOTE}\n{bars}\nCH 4\n{bars}",
+            lines * 4,
+            bars.repeat(lines)
+        );
+        let page = laid_out(&source);
+        let labels = labels(&page);
+        assert_eq!(labels.len(), 3);
+        let sheet = &page.pages[0];
+        assert!(
+            labels[1].y1 <= sheet.y_offset + sheet.height - sheet.margins.bottom + 5.0,
+            "{lines}: {labels:?}"
+        );
+        let same_page = (labels[1].x0 - labels[2].x0).abs() < 100.0;
+        assert!(!same_page || labels[2].y0 >= labels[1].y1, "{lines}: {labels:?}");
+    }
+}
+
+#[test]
+fn a_section_longer_than_its_note_keeps_its_spacing() {
+    let staves = |note: &str| {
+        let page = laid_out(&format!(
+            "S - B\n#C 100bpm 4/4\n\nVS 12 {note}\n{}\nCH 4\nC | F | G | C\n",
+            "C | F | G | C\n".repeat(3)
+        ));
+        page.beat_positions.iter().map(|beat| beat.staff_y).collect::<Vec<_>>()
+    };
+    assert_eq!(staves(LONG_NOTE), staves(""));
+}
+
+#[test]
+fn a_folded_charts_footer_stays_at_the_foot() {
+    use crate::api::pipeline::ChartMode;
+    let source = format!(
+        "S - B\n#C 100bpm 4/4\n\n{}",
+        "VS 4\nC | F | G | C\n\nCH 4\nF | G | C | C\n\n".repeat(3)
+    );
+    let chart = keyflow_lang::text::chart::parse_chart(&source).expect("parses");
+    let options = PresetOptions::for_export().with_paper(Paper::A4).with_mode(ChartMode::Folded);
+    let page = ChartPipeline::shared()
+        .expect("builds")
+        .layout_preset(&chart, Preset::Page, options);
+    let (_, foot) = text(&page, "Created with");
+    let sheet = &page.pages[0];
+    assert!((foot.y - (sheet.y_offset + sheet.height - 15.0)).abs() < 0.01, "{foot:?}");
+}
