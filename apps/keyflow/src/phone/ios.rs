@@ -288,6 +288,20 @@ pub fn pick() {
     root.presentViewController_animated_completion(&picker, true, None);
 }
 
+/// `text` put on the clipboard: whether it is there.
+pub fn copy(text: &str) -> bool {
+    if MainThreadMarker::new().is_none() {
+        return false;
+    }
+    // SAFETY: `+[UIPasteboard generalPasteboard]`, and its `string` set, as Apple declares them.
+    unsafe {
+        let board: Option<Retained<AnyObject>> = msg_send![class!(UIPasteboard), generalPasteboard];
+        let Some(board) = board else { return false };
+        let () = msg_send![&*board, setString: &*NSString::from_str(text)];
+    }
+    true
+}
+
 /// iOS's own paste button over this rectangle of the page, or gone: pressing
 /// it is the only way to the clipboard that iOS doesn't stop to ask about.
 pub fn paste_button(at: Option<[f64; 4]>) {

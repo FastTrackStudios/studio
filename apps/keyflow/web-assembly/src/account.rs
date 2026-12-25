@@ -35,6 +35,7 @@ use keyflow_pages::live::Live;
 use keyflow_pages::made_here::MadeHere;
 use keyflow_pages::naming::filed;
 use keyflow_pages::setlists::Setlists;
+use keyflow_pages::sharing::Sharing;
 use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_pages::supply::{Banner, MarksKept, Offer, Reader, Reading, Shelf};
 use launcher_model::editing::{self, Playing};
@@ -82,6 +83,8 @@ pub struct Place<D, S> {
     pub drive: fn() -> D,
     /// The rooms `who`'s songs are shared in, over that Drive; none: they aren't.
     pub rooms: fn(&D, &OrgId, &str, &Account<Kept<D, S>>) -> Option<Rooms>,
+    /// What shares `who`'s charts by link, over that Drive; none: nothing does.
+    pub sharing: fn(&D, &OrgId, &str) -> Option<Sharing>,
     /// `orgs` let go of on it, before they're forgotten here.
     pub leave: fn(&D, &[OrgId]),
     /// What was read of Drive, for when it can't be reached.
@@ -470,6 +473,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
                 shown: *shown,
             });
             supply.whose = Some(format!("{}/{}", open.org.0, open.who));
+            supply.sharing = (self.place.sharing)(&open.drive, &open.org, &open.who);
             supply.read = Some(Reader(Rc::new(read)));
             supply.marks = Some(MarksKept(Rc::new(marks)));
             supply.shelf = Some(Shelf {
@@ -844,6 +848,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             supply.account_sets = None;
             supply.made_here = None;
             supply.whose = None;
+            supply.sharing = None;
             supply.marks.clone_from(&self.own_marks);
         }
         let AccountSets { whose, mut shown } = self.place.sets.clone();
