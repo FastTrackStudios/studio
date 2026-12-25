@@ -65,28 +65,73 @@ pub fn kit_folder(preset: &Preset, tracks: &Tracks) -> Option<TrackId> {
 }
 
 /// What `folder` (a track on its own as well) is edited as: a drum kit when
-/// it's named one or has a kick, a snare or a tom in it, else percussion.
+/// it's named one or has a kick, a snare or a tom in it, else (or when it's
+/// named percussion) percussion.
 #[must_use]
 pub fn preset_of(tracks: &Tracks, folder: TrackId) -> Preset {
     let (drums, percussion) = (presets::drums(), presets::percussion());
     let within = || tracks.all().iter().filter(|t| t.id == folder || is_under(tracks, t.id, folder));
     let named = |preset: &Preset, name: &str| class_of_name(preset, name).is_some_and(|class| class.detects);
     // A clap is a snare's in a kit, its own instrument out of one.
-    let kit = tracks.get(folder).is_some_and(|t| is_group_folder(&drums, &t.name))
-        || within().any(|t| named(&drums, &t.name) && !named(&percussion, &t.name));
+    let is = |preset: &Preset| tracks.get(folder).is_some_and(|t| is_group_folder(preset, &t.name));
+    if is(&percussion) {
+        return percussion;
+    }
+    let kit = is(&drums) || within().any(|t| named(&drums, &t.name) && !named(&percussion, &t.name));
     if kit { drums } else { percussion }
+}
+
+/// The folders under a drum kit's `folder` that aren't its mics: percussion,
+/// played apart from the kit, and every kit but the first of those with the
+/// most drums (an electronic one beside the real one).
+fn not_its_own(preset: &Preset, tracks: &Tracks, folder: TrackId) -> Vec<TrackId> {
+    if preset.name != "drums" {
+        return Vec::new();
+    }
+    let percussion = presets::percussion();
+    let is_folder = |id: TrackId| tracks.all().iter().any(|t| t.parent == Some(id));
+    let under = || tracks.all().iter().filter(|t| is_folder(t.id) && is_under(tracks, t.id, folder));
+    let is_kit = |name: &str| {
+        name.to_ascii_lowercase()
+            .split_whitespace()
+            .next_back()
+            .is_some_and(|word| word == "kit" || word == "drumkit")
+    };
+    let drums_in = |kit: TrackId| {
+        let inside: Vec<(&str, bool)> = tracks
+            .all()
+            .iter()
+            .filter(|t| is_under(tracks, t.id, kit))
+            .map(|t| (t.name.as_str(), is_folder(t.id)))
+            .collect();
+        score_group(preset, &inside).lanes
+    };
+    let kits: Vec<(TrackId, usize)> = under().filter(|t| is_kit(&t.name)).map(|t| (t.id, drums_in(t.id))).collect();
+    let most = kits.iter().map(|(_, drums)| *drums).max();
+    let first = kits.iter().find(|(_, drums)| Some(*drums) == most).map(|(id, _)| *id);
+    let others = kits.iter().map(|(id, _)| *id).filter(|id| Some(*id) != first);
+    // One inside the first is a part of it.
+    let others = others.filter(|id| first.is_none_or(|first| !is_under(tracks, *id, first) && !is_under(tracks, first, *id)));
+    under()
+        .filter(|t| is_group_folder(&percussion, &t.name))
+        .map(|t| t.id)
+        .chain(others)
+        .collect()
 }
 
 /// The edit group of everything under `folder`: its tracks that hold
 /// anything (`holds`) and aren't folders, with their classes, keys and
-/// kinds. Its lanes aren't set up.
+/// kinds. A drum kit's leaves out percussion and other kits in folders of
+/// their own. Its lanes aren't set up.
 #[must_use]
 pub fn group_of_folder(id: EditGroupId, preset: Preset, tracks: &Tracks, folder: TrackId, holds: &dyn Fn(TrackId) -> bool) -> EditGroup {
     let is_folder = |id: TrackId| tracks.all().iter().any(|t| t.parent == Some(id));
+    let apart = not_its_own(&preset, tracks, folder);
     let members = tracks
         .all()
         .iter()
         .filter(|t| !is_folder(t.id) && (t.id == folder || is_under(tracks, t.id, folder)))
+        .filter(|t| !apart.iter().any(|other| is_under(tracks, t.id, *other)))
         .filter(|t| holds(t.id))
         .map(|t| {
             let class = class_of_track(&preset, &t.name, &folders(tracks, t.id, folder)).filter(|_| !is_parked_name(&preset, &t.name));

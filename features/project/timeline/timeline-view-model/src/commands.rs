@@ -374,10 +374,18 @@ fn rate_takes(project: &ProjectState, timeline: &timeline::Timeline, stars: u8) 
 /// track hasn't, as REAPER names a comp's, so a recording takes it for no
 /// take. A track with no comp playing, or with no audio under it, is left as
 /// it is.
+/// A mic's whole kit is flattened with it: on a lane of its own, one would
+/// be left out of every edit of the others.
 fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectAction> {
     let mut item_id = fresh_ids(project.items.all().iter().map(|item| item.id.0));
     let mut out = Vec::new();
-    for track in tracks {
+    let kits = tracks.iter().filter_map(|track| project.editing.group_of(*track));
+    let mics = kits.flat_map(|kit| kit.tracks.iter().map(|member| member.track));
+    let mut all = tracks.to_vec();
+    all.extend(mics);
+    let mut seen = std::collections::BTreeSet::new();
+    all.retain(|track| seen.insert(*track));
+    for track in &all {
         let owner = Owner::Track(*track);
         let comping = project.comping(owner);
         if comping.active_comp().is_none() {

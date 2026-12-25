@@ -763,6 +763,25 @@ fn a_fix_by_bar_and_beat_moves_the_event_there() {
         },
     );
     assert!((plays(&fixed, &first.id) - (now + 0.005)).abs() < 1e-6);
+    let placed = group(&fixed).event(&first.id).unwrap().placed;
+    assert!(
+        placed.is_some_and(|at| (at - now - 0.005).abs() < 1e-6),
+        "a hand's, as a place is: {placed:?}"
+    );
+    // One that is no hit goes, and only its marker.
+    let (without, ..) = run(
+        &engine,
+        &song,
+        EditRequest::Fix {
+            group: GROUP,
+            fixes: vec![editing::request::Fix::Remove {
+                at: "1.3".into(),
+                class: Some(ClassLabel::new("Kick")),
+            }],
+        },
+    );
+    assert!(group(&without).event(&first.id).is_none());
+    assert_eq!(without.items, song.items, "the sound stays");
     let nowhere = engine.edit(
         song,
         EditRequest::Fix {

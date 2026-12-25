@@ -300,12 +300,12 @@ fn named_spans(song: &Song, place: &Where) -> Result<Vec<(String, f64, f64)>, Re
         .map(|s| (format!("{:.2}–{:.2}", s.from, s.to), s.from, s.to))
         .collect();
     for name in &place.sections {
-        let section = song
-            .sections
-            .iter()
-            .find(|s| &s.name == name)
-            .ok_or_else(|| RequestError::NoSuchSection { name: name.clone() })?;
-        out.push((section.name.clone(), section.span.from, section.span.to));
+        let before = out.len();
+        let named = song.sections.iter().filter(|s| &s.name == name);
+        out.extend(named.map(|s| (s.name.clone(), s.span.from, s.span.to)));
+        if out.len() == before {
+            return Err(RequestError::NoSuchSection { name: name.clone() });
+        }
     }
     Ok(out)
 }
@@ -706,6 +706,26 @@ fn bars_over(song: &Song, group: &EditGroup, span: (f64, f64)) -> Vec<BarLine> {
     out
 }
 
+/// When each beat of `bars` is, and the one after the last; none when every
+/// bar's are even, as [`BarLine::beat`] says.
+fn beats_of(song: &Song, bars: &[BarLine]) -> Vec<f64> {
+    let at = |bar: &BarLine, beat: u32| {
+        let there = BarPosition {
+            bar: bar.bar,
+            beat: beat + 1,
+            fraction: 0.0,
+        };
+        song.tempo.seconds_at_bar(there).0
+    };
+    let even = |bar: &BarLine| (1..bar.beats).all(|beat| (at(bar, beat) - bar.at - f64::from(beat) * bar.beat).abs() < 1e-4);
+    if bars.iter().all(even) {
+        return Vec::new();
+    }
+    let last = bars.last().map(|bar| bar.at + f64::from(bar.beats) * bar.beat);
+    let beats = bars.iter().flat_map(|bar| (0..bar.beats).map(move |beat| at(bar, beat)));
+    beats.chain(last).collect()
+}
+
 /// The plan of where every playing event goes (old `DRUMS_PLAN`,
 /// `drum_plan.rs:46`): the request built from the song (its events as
 /// they play in the stretch, the written part mapped to classes where
@@ -755,6 +775,7 @@ pub fn plan(
         }
         None => Vec::new(),
     };
+    let bars = bars_over(song, group, span);
     let zones = group
         .zones
         .iter()
@@ -772,7 +793,8 @@ pub fn plan(
     let request = editing::PlanRequest {
         hits,
         notes,
-        bars: bars_over(song, group, span),
+        beats: beats_of(song, &bars),
+        bars,
         sections: song
             .sections
             .iter()

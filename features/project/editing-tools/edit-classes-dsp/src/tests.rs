@@ -197,3 +197,21 @@ fn percussion_is_read_by_instrument_and_a_kit_stays_a_kit() {
     assert_eq!(kit::preset_of(&tracks, TrackId(7)).name, "drums");
     assert_eq!(kit::preset_of(&tracks, TrackId(8)).name, "drums", "a kick on its own too");
 }
+
+#[test]
+fn a_percussion_folder_is_percussion_whatever_is_in_it() {
+    let track = |id, name: &str, parent: Option<u64>| track::Track {
+        parent: parent.map(TrackId),
+        ..track::Track::new(TrackId(id), name)
+    };
+    let tracks = Tracks::from_tracks([
+        track(1, "Percussion", None),
+        track(2, "Stomps", Some(1)),
+        track(3, "Kick Loop", Some(1)),
+        track(4, "Extras", None),
+        track(5, "Stomps", Some(4)),
+        track(6, "Shaker", Some(4)),
+    ]);
+    assert_eq!(kit::preset_of(&tracks, TrackId(1)).name, "percussion");
+    assert_eq!(kit::preset_of(&tracks, TrackId(4)).name, "percussion", "a stomp is no tom");
+}
