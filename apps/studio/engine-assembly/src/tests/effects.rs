@@ -1450,6 +1450,41 @@ fn the_one_instance(host: &FakeHost) -> plugin_host::InstanceId {
         .expect("the engine made an instance")
 }
 
+/// It would stay silent (or dry) till the song is opened again.
+#[test]
+fn a_plug_in_that_crashes_is_made_again_until_it_is_blocked() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    let mut instance = the_one_instance(&host);
+    for _ in 1..plugin_host::CRASHES_TO_BLOCK {
+        host.crash(instance, "it fell over").unwrap();
+        engine.report();
+        assert!(
+            matches!(statuses(&engine)[..], [EffectStatus::Ready { .. }]),
+            "{:?}",
+            statuses(&engine)
+        );
+        let again = (0..16)
+            .map(plugin_host::InstanceId)
+            .rfind(|instance| host.instance(*instance).is_ok())
+            .unwrap();
+        assert_ne!(again, instance, "another one");
+        instance = again;
+    }
+    host.crash(instance, "it fell over").unwrap();
+    engine.report();
+    let made = engine.effects_made();
+    assert!(
+        matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]),
+        "{:?}",
+        statuses(&engine)
+    );
+    engine.report();
+    assert_eq!(engine.effects_made(), made, "not tried for ever");
+}
+
 /// Asking what a plug-in changed is a round trip to a sandboxed one's
 /// process, every few milliseconds: only an instance whose editor is open
 /// is asked (a mix's hundreds were, and a render's copy doubled them).

@@ -21,6 +21,8 @@ pub(crate) struct PluginSays {
     pub(crate) latency: u32,
     /// It plays its timeline's notes itself.
     pub(crate) claims: bool,
+    /// It crashed: nothing is heard of it any more.
+    pub(crate) crashed: bool,
 }
 
 /// The graph, and the processors in it by what each is for.
@@ -1346,6 +1348,26 @@ impl Mix {
             self.let_leave(leaving);
         }
         self.release_gone();
+    }
+
+    /// Have the plug-ins that crashed made again at the next
+    /// [`follow`](Self::follow): whether there are any. One that goes on
+    /// crashing is blocked by its host, and isn't made.
+    pub(crate) fn make_crashed_again(&mut self, now: &BTreeMap<InstanceId, PluginSays>) -> bool {
+        let mut any = false;
+        // Not while a song is rolled into: the next report has them.
+        for node in self.effects.values_mut().filter(|_| !self.levels_wait) {
+            if node
+                .instance
+                .and_then(|instance| now.get(&instance))
+                .is_some_and(|said| said.crashed)
+            {
+                tracing::warn!(effect = %node.made.kind.processor(), "a plug-in crashed: made again");
+                node.made.kind = signal::BlockKind::Signal(String::new());
+                any = true;
+            }
+        }
+        any
     }
 
     /// The plug-ins of nodes gone from the graph let go of, on a thread of

@@ -239,8 +239,10 @@ impl Engine {
         instances
             .into_iter()
             .filter_map(|instance| {
+                let now = host.instance(instance).ok()?;
                 let said = super::mix::PluginSays {
-                    latency: host.instance(instance).ok()?.latency.0,
+                    latency: now.latency.0,
+                    crashed: matches!(now.lifecycle, plugin_host::Lifecycle::Crashed { .. }),
                     claims: feed.as_ref().is_some_and(|feed| feed.playback_claimed(instance).unwrap_or(false)),
                 };
                 Some((instance, said))
@@ -264,7 +266,8 @@ impl Engine {
         let state = self.project.state();
         // And the loop the transport plays round: in every timeline.
         let looped = mix.set_looping(looping_of(&self.transport.state()));
-        if mix.read_claims(&state) || looped {
+        let crashed = mix.make_crashed_again(&said);
+        if mix.read_claims(&state) || looped || crashed {
             mix.follow(&state);
         }
         mix.graph.collect();
