@@ -473,6 +473,157 @@ fn what_ends_where_a_stretch_starts_stays() {
     assert_eq!(places(&cut), [(1, 0.0, 2.0005, 0.0), (1, 2.0, 1.0005, 5.9995)]);
 }
 
+// ── a track with a comp ─────────────────────────────────────────────────
+
+mod comps {
+    use comping::{Area, Choice, Comp, CompId, Comping};
+
+    use super::*;
+
+    const TAKE: LaneId = LaneId(1);
+    const PUNCH: LaneId = LaneId(2);
+    const COMP: CompId = CompId(1);
+
+    fn on_lane(lane: LaneId, item: Item) -> Item {
+        Item { lane: Some(lane), ..item }
+    }
+
+    /// The amp: a take from 0 to 10 with a punch over it from 4 to 6, comped.
+    /// The DI has no lanes.
+    fn punched() -> ProjectState {
+        let mut comping = vec![TAKE, PUNCH]
+            .into_iter()
+            .map(|lane| CompingAction::AddLane {
+                lane: Lane::new(lane, "take"),
+                at: None,
+            })
+            .collect::<Vec<_>>();
+        comping.push(CompingAction::CreateComp {
+            id: COMP,
+            name: "Comp".to_string(),
+        });
+        for area in [Area::new(-1.0, 4.0, TAKE), Area::new(4.0, 6.0, PUNCH), Area::new(6.0, 11.0, TAKE)] {
+            comping.push(CompingAction::AddCompArea { comp: COMP, area });
+        }
+        comping.push(CompingAction::SetActiveComp { id: Some(COMP) });
+        let owner = Owner::Track(AMP);
+        let lanes: Vec<ProjectAction> = comping.into_iter().map(|action| LaneAction { owner, action }.into()).collect();
+        let items = [
+            on_lane(TAKE, piece(1, AMP, 0.0, 10.0, 0.0)),
+            on_lane(PUNCH, piece(2, AMP, 4.0, 2.0, 100.0)),
+        ];
+        let items: Vec<ProjectAction> = items.into_iter().map(|item| ItemAction::AddItem { item }.into()).collect();
+        song().apply_all(&lanes).unwrap().apply_all(&items).unwrap()
+    }
+
+    fn areas(project: &ProjectState) -> Vec<(f64, f64, u64)> {
+        let comping: Comping = project.comping(Owner::Track(AMP));
+        let comp: &Comp = comping.comp(COMP).unwrap();
+        comp.areas.iter().map(|area| (area.start, area.end, area.lane.0)).collect()
+    }
+
+    fn all() -> On {
+        On {
+            tracks: vec![AMP],
+            ..On::default()
+        }
+    }
+
+    #[test]
+    fn a_punch_nudged_or_copied_is_heard_where_it_is() {
+        let (moved, _) = after(&punched(), &R::NudgeItems { on: on(&[2]), by: 1.0 });
+        assert_eq!(areas(&moved), [(-1.0, 5.0, 1), (5.0, 7.0, 2), (7.0, 11.0, 1)]);
+        let (moved, _) = after(&punched(), &R::NudgeItems { on: all(), by: 1.0 });
+        assert_eq!(areas(&moved), [(0.0, 5.0, 1), (5.0, 7.0, 2), (7.0, 12.0, 1)]);
+        let copy = R::CopyItems {
+            on: on(&[2]),
+            to: 20.0,
+            track: None,
+        };
+        let (copied, _) = after(&punched(), &copy);
+        assert_eq!(areas(&copied), [(-1.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 11.0, 1), (20.0, 22.0, 2)]);
+        let (twice, _) = after(&punched(), &R::DuplicateItems { on: all(), times: 1 });
+        assert_eq!(areas(&twice)[3..], [(11.0, 14.0, 1), (14.0, 16.0, 2), (16.0, 20.0, 1)]);
+    }
+
+    #[test]
+    fn what_was_cut_and_what_comes_from_another_track_is_heard_where_its_pasted() {
+        let paste = |items| R::PasteItems {
+            items,
+            to: 2.0,
+            track: Some(AMP),
+        };
+        let (pasted, _) = after(&punched(), &paste(vec![piece(90, DI, 0.0, 1.0, 0.0)]));
+        assert_eq!(
+            areas(&pasted),
+            [(-1.0, 2.0, 1), (2.0, 3.0, 1), (3.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 11.0, 1)]
+        );
+        let cut = punched().items.get(ItemId(2)).unwrap().clone();
+        let (without, _) = after(
+            &punched(),
+            &R::RemoveItems {
+                on: on(&[2]),
+                close: false,
+            },
+        );
+        let (back, _) = after(&without, &paste(vec![cut]));
+        assert_eq!(areas(&back), [(-1.0, 2.0, 1), (2.0, 4.0, 2), (4.0, 11.0, 1)]);
+    }
+
+    #[test]
+    fn a_punch_deleted_brings_back_the_take_and_a_stretch_deleted_is_quiet() {
+        let (gone, _) = after(
+            &punched(),
+            &R::RemoveItems {
+                on: on(&[2]),
+                close: false,
+            },
+        );
+        assert_eq!(areas(&gone), [(-1.0, 11.0, 1)]);
+        let stretch = On {
+            from: Some(4.5),
+            to: Some(5.5),
+            ..all()
+        };
+        let (quiet, outcome) = after(&punched(), &R::RemoveItems { on: stretch, close: false });
+        assert_eq!(areas(&quiet), areas(&punched()));
+        assert_eq!(
+            quiet.items.get(ItemId(1)).unwrap().length,
+            10.0,
+            "the take under it is whole: {outcome:?}"
+        );
+        assert_eq!(places(&quiet), [(1, 0.0, 10.0, 0.0), (1, 4.0, 0.5, 100.0), (1, 5.5, 0.5, 101.5)]);
+    }
+
+    #[test]
+    fn time_goes_from_and_into_every_lane_and_the_comp_with_it() {
+        let bar = On {
+            from: Some(5.0),
+            to: Some(7.0),
+            ..all()
+        };
+        let (closed, _) = after(&punched(), &R::RemoveItems { on: bar, close: true });
+        assert_eq!(areas(&closed), [(-1.0, 4.0, 1), (4.0, 5.0, 2), (5.0, 9.0, 1)]);
+        assert_eq!(places(&closed), [(1, 0.0, 5.0, 0.0), (1, 4.0, 1.0, 100.0), (1, 5.0, 3.0, 7.0)]);
+        // A punch closed up: the take after it is still that take's time.
+        let (closed, _) = after(&punched(), &R::RemoveItems { on: on(&[2]), close: true });
+        assert_eq!(areas(&closed), [(-1.0, 9.0, 1)]);
+        assert_eq!(places(&closed), [(1, 0.0, 4.0, 0.0), (1, 4.0, 4.0, 6.0)]);
+        let open = R::InsertTime {
+            at: 5.0,
+            seconds: 2.0,
+            tracks: vec![AMP],
+        };
+        let (opened, _) = after(&punched(), &open);
+        assert_eq!(areas(&opened), [(-1.0, 4.0, 1), (4.0, 8.0, 2), (8.0, 13.0, 1)]);
+        assert_eq!(opened.comping(Owner::Track(AMP)).active(), Some(Choice::Comp(COMP)));
+        assert_eq!(
+            places(&opened),
+            [(1, 0.0, 5.0, 0.0), (1, 4.0, 1.0, 100.0), (1, 7.0, 1.0, 101.0), (1, 7.0, 5.0, 5.0)]
+        );
+    }
+}
+
 // ── an edited kit ───────────────────────────────────────────────────────
 
 mod kits {

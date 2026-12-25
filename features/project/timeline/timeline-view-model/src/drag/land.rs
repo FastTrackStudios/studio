@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use item::{Item, ItemAction, ItemId, MAX_RATE, MIN_RATE};
+use item_editing::{Landed, go_along, landing_lane};
 use project::{ProjectAction, ProjectState};
 use timeline::{Gesture, Reshape, Timeline};
 use track::TrackId;
@@ -212,7 +213,7 @@ fn least(items: &[&Item], of: impl Fn(&Item) -> f64) -> f64 {
 /// `items` moved (or copied) as the first goes to `to`: the others as far
 /// from it in time and in tracks as they were, all kept on the timeline and
 /// among the tracks.
-fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), copy: bool) -> Vec<Landing> {
+pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), copy: bool) -> Vec<Landing> {
     let Some(first) = items.first() else { return Vec::new() };
     let how = if copy { Reshape::Copy } else { Reshape::Move };
     if items.len() == 1 && first.lane.is_none() && !(copy && first.group.is_some()) {
@@ -257,6 +258,7 @@ fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), co
                 .and_then(|row| order.get(usize::try_from(row + down).ok()?))
                 .copied()
                 .unwrap_or(item.track);
+            landed.lane = landing_lane(project, item, landed.track, landed.position);
             if copy {
                 landed.id = ItemId(next);
                 next += 1;
@@ -275,26 +277,36 @@ fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), co
         .iter()
         .zip(&landed)
         .map(|(item, landed)| {
-            let action = if copy {
-                ItemAction::AddItem { item: landed.clone() }
+            let id = landed.id;
+            let place = ItemAction::MoveItem {
+                id,
+                track: landed.track,
+                position: landed.position,
+            };
+            let on_lane = |lane| ItemAction::SetItemLane { id, lane };
+            let actions = if copy {
+                vec![ItemAction::AddItem { item: landed.clone() }]
+            } else if (landed.track, landed.lane) == (item.track, item.lane) {
+                vec![place]
             } else {
-                ItemAction::MoveItem {
-                    id: landed.id,
-                    track: landed.track,
-                    position: landed.position,
-                }
+                // Let go of its lane where it is, then moved: the other
+                // track may not have it.
+                vec![on_lane(None), place, on_lane(landed.lane)]
             };
             Landing {
                 track: landed.track,
                 start: landed.position,
                 end: landed.end(),
-                ..Landing::staying(item, how, [action])
+                ..Landing::staying(item, how, actions)
             }
         })
         .collect();
     let faded = crossfades(project, &landed);
+    let went = if copy { Landed::copied } else { Landed::moved };
+    let landed: Vec<Landed> = items.iter().zip(&landed).map(|(was, now)| went(was, now)).collect();
     if let Some(last) = landings.last_mut() {
         last.actions.extend(faded.into_iter().map(ProjectAction::from));
+        last.actions.extend(go_along(project, &landed));
     }
     landings
 }

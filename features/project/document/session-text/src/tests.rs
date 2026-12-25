@@ -1363,11 +1363,12 @@ fn comping_actions() -> Vec<ProjectAction> {
     ]
 }
 
-/// The text says what plays, not that it's an audition: the song's own text
-/// taken in changes nothing, and going back to a project brings its choice
-/// and its audition both.
+/// The text says what's chosen, whatever is auditioned over it (saved and
+/// opened again, the comp is still the choice): the song's own text taken in
+/// changes nothing, and going back to a project brings its choice and its
+/// audition both.
 #[test]
-fn a_lane_auditioned_is_what_the_text_plays_and_stays_an_audition() {
+fn a_lane_auditioned_leaves_the_choice_in_the_text_and_stays_an_audition() {
     use comping::{Choice, CompId, CompingAction as C, LaneId};
     use project::lanes::{LaneAction, Owner};
     let track = Owner::Track(TrackId(2));
@@ -1390,7 +1391,7 @@ fn a_lane_auditioned_is_what_the_text_plays_and_stays_an_audition() {
         )
         .unwrap();
     let text = to_text(&heard);
-    assert_eq!(from_text(&text).unwrap().comping(track).active(), Some(Choice::Lane(LaneId(1))));
+    assert_eq!(from_text(&text).unwrap().comping(track).active(), Some(Choice::Comp(CompId(1))));
     assert_eq!(import(&text, &heard), Ok(vec![]));
     for (from, to) in [(&chosen, &heard), (&heard, &chosen)] {
         assert_eq!(from.apply_all(&crate::diff::changes(from, to)).as_ref(), Ok(to));

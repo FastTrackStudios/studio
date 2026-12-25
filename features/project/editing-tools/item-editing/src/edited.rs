@@ -18,6 +18,8 @@ pub struct Edited {
     pub actions: Vec<ItemAction>,
     /// What goes with them ([`crate::carried`]).
     pub carried: Vec<project::ProjectAction>,
+    /// The items that went somewhere, for the comps that play them.
+    pub landed: Vec<crate::Landed>,
     pub report: Report,
     next: u64,
     next_group: u32,
@@ -33,6 +35,7 @@ impl Edited {
             items: project.items.clone(),
             actions: Vec::new(),
             carried: Vec::new(),
+            landed: Vec::new(),
             report: Report::default(),
         }
     }
@@ -44,6 +47,21 @@ impl Edited {
     pub fn make(&mut self, action: ItemAction) -> Result<(), ItemError> {
         self.items.apply_in_place(&action)?;
         self.actions.push(action);
+        Ok(())
+    }
+
+    /// Move `item` along its track.
+    ///
+    /// # Errors
+    /// What the item contract refuses.
+    pub fn shift(&mut self, item: &Item, position: f64) -> Result<(), ItemError> {
+        self.make(ItemAction::MoveItem {
+            id: item.id,
+            track: item.track,
+            position,
+        })?;
+        let now = Item { position, ..item.clone() };
+        self.landed.push(crate::Landed::moved(item, &now));
         Ok(())
     }
 
