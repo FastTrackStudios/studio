@@ -750,6 +750,39 @@ pub enum EditingAction {
     },
 }
 
+impl EditingAction {
+    /// The group it edits.
+    #[must_use]
+    pub fn group(&self) -> EditGroupId {
+        match self {
+            EditingAction::AddEditGroup { group } => group.id,
+            EditingAction::RemoveEditGroup { id }
+            | EditingAction::RenameEditGroup { id, .. }
+            | EditingAction::SetGroupTracks { id, .. }
+            | EditingAction::SetTrackLanes { id, .. }
+            | EditingAction::SetTrackKind { id, .. }
+            | EditingAction::LinkGroup { id, .. }
+            | EditingAction::SetPreset { id, .. }
+            | EditingAction::SetSettings { id, .. }
+            | EditingAction::SetDetectSettings { id, .. }
+            | EditingAction::SetNoteMap { id, .. }
+            | EditingAction::SetPlan { id, .. }
+            | EditingAction::AcceptPlaces { id, .. }
+            | EditingAction::AddEvent { id, .. }
+            | EditingAction::RemoveEditEvents { id, .. }
+            | EditingAction::MoveEvent { id, .. }
+            | EditingAction::MarkEvents { id, .. }
+            | EditingAction::RenameEvents { id, .. }
+            | EditingAction::ReplaceFound { id, .. }
+            | EditingAction::SetPlaced { id, .. }
+            | EditingAction::AddZone { id, .. }
+            | EditingAction::EditZone { id, .. }
+            | EditingAction::RemoveZone { id, .. }
+            | EditingAction::ReplaceFoundZones { id, .. } => *id,
+        }
+    }
+}
+
 /// Why an editing action was refused.
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]

@@ -10,7 +10,7 @@ use tempo_map::TempoMap;
 use track::TrackId;
 
 use crate::copied::{Origin, copies};
-use crate::{Left, Outcome, Report};
+use crate::{CopiedFrom, Left, Outcome, Report};
 
 /// The shortest piece an edit leaves.
 pub const SHORTEST: f64 = 0.001;
@@ -32,8 +32,9 @@ pub struct Edited {
     next_group: u32,
     /// The project before the edit: what hangs on its items.
     project: ProjectState,
-    /// The project copies are taken from, when it isn't that one.
-    source: Option<ProjectState>,
+    /// The project copies are taken from, when it isn't that one, and
+    /// whether that's another song.
+    source: Option<(ProjectState, bool)>,
     /// What each item made was made of.
     origins: BTreeMap<ItemId, Origin>,
 }
@@ -114,19 +115,25 @@ impl Edited {
     }
 
     /// Take what hangs on the items copied from `source`.
-    pub(crate) fn copying_from(&mut self, source: &ProjectState) {
-        self.source = Some(source.clone());
+    pub(crate) fn copying_from(&mut self, source: CopiedFrom<'_>) {
+        self.source = Some((source.project.clone(), source.elsewhere));
+    }
+
+    /// Whether copies are taken from another song.
+    pub(crate) fn is_from_elsewhere(&self) -> bool {
+        self.source.as_ref().is_some_and(|(_, elsewhere)| *elsewhere)
     }
 
     /// The project copies are taken from.
     pub(crate) fn source(&self) -> &ProjectState {
-        self.source.as_ref().unwrap_or(&self.project)
+        self.source.as_ref().map_or(&self.project, |(source, _)| source)
     }
 
     /// Say `made` was added as a copy of `of` from `starts` seconds into it,
     /// so that it gets `of`'s envelopes, effects and choice of take.
     pub fn copied(&mut self, made: ItemId, of: ItemId, starts: f64) {
-        let origin = self.origin(of);
+        // Held items have the ids they had: one just made may have the same.
+        let origin = if self.source.is_some() { itself(of) } else { self.origin(of) };
         let starts = origin.starts + starts;
         self.origins.insert(
             made,
@@ -140,12 +147,7 @@ impl Edited {
 
     /// Where `id` comes from: itself, when it was there before the edit.
     fn origin(&self, id: ItemId) -> Origin {
-        let itself = Origin {
-            from: id,
-            starts: 0.0,
-            added: false,
-        };
-        self.origins.get(&id).copied().unwrap_or(itself)
+        self.origins.get(&id).copied().unwrap_or(itself(id))
     }
 
     /// Put `later`, cut off an item that was in group `was`, in a group with
@@ -384,6 +386,15 @@ impl Edited {
             carried: self.carried,
             report: self.report,
         }
+    }
+}
+
+/// An item that is of nothing but itself.
+fn itself(id: ItemId) -> Origin {
+    Origin {
+        from: id,
+        starts: 0.0,
+        added: false,
     }
 }
 

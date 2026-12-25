@@ -262,7 +262,10 @@ fn split(now: &Now<'_>) -> Vec<ArrangeRequest> {
 
 /// What was copied or cut, at the cursor.
 fn paste(now: &Now<'_>) -> Vec<Asked> {
-    let from = now.held_from.unwrap_or(now.project);
+    let from = now.held_from.unwrap_or(item_editing::CopiedFrom {
+        project: now.project,
+        elsewhere: false,
+    });
     let to = now.timeline.presence.edit_cursor;
     match item_editing::paste(now.project, from, now.held, to, onto(now)) {
         Ok(outcome) => Planned::of(outcome).pasted(),

@@ -200,6 +200,16 @@ pub fn pieces(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeError
     Ok(pieces)
 }
 
+/// Where held items were copied or cut.
+#[derive(Debug, Clone, Copy)]
+pub struct CopiedFrom<'a> {
+    /// The song they were in, as it was then.
+    pub project: &'a ProjectState,
+    /// Whether it's another one than they are pasted in: the ids of its
+    /// items, lanes and comps say nothing there.
+    pub elsewhere: bool,
+}
+
 /// `items`, held since they were in `from`, put at `at` with the envelopes,
 /// effects and choice of take they had there: cut, the project has them no
 /// more.
@@ -208,7 +218,7 @@ pub fn pieces(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeError
 /// Nothing held, a value out of range, what the item contract refuses.
 pub fn paste(
     project: &ProjectState,
-    from: &ProjectState,
+    from: CopiedFrom<'_>,
     items: &[Item],
     at: f64,
     track: Option<TrackId>,
@@ -245,7 +255,12 @@ fn put(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: 
             to.leave(item.id, "its track is gone");
             continue;
         };
-        let lane = landing_lane(project, item, track, item.position + by);
+        let elsewhere = to.is_from_elsewhere();
+        let lane = if elsewhere {
+            playing_lane(project, track, item.position + by)
+        } else {
+            landing_lane(project, item, track, item.position + by)
+        };
         let group = item.group.map(|group| *groups.entry(group).or_insert_with(|| to.fresh_group()));
         let id = to.fresh();
         if let Some(starts) = starts_in(to.source(), item) {
@@ -260,7 +275,14 @@ fn put(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: 
             locked: false,
             ..project.in_beats().moved(item, item.position + by)
         };
-        to.landed.push(Landed::copied(item, &landed));
+        // Never taken for the one here that has the id and lane it had there.
+        let (its, was_on) = if elsewhere { (id, None) } else { (item.id, item.lane) };
+        let was = Item {
+            id: its,
+            lane: was_on,
+            ..item.clone()
+        };
+        to.landed.push(Landed::copied(&was, &landed));
         to.make(ItemAction::AddItem { item: landed })?;
         to.report.made.push(id);
     }

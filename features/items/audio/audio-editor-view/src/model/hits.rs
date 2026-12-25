@@ -156,7 +156,9 @@ pub fn locked(group: &EditGroup, ids: &Picked) -> Vec<EditingAction> {
 }
 
 /// The hits that `after`, an edit made by hand, plays somewhere else than
-/// `before`: held there, so a quantise leaves them where they were put.
+/// `before`: held there, so a quantise leaves them where they were put. A
+/// kit that isn't cut yet has nothing to hold: its hits are where they were
+/// recorded, and went along with that.
 #[must_use]
 pub fn placed(before: &ProjectState, after: &ProjectState) -> Vec<EditingAction> {
     let song = |project: &ProjectState| Song {
@@ -167,6 +169,9 @@ pub fn placed(before: &ProjectState, after: &ProjectState) -> Vec<EditingAction>
     let (before, after) = (song(before), song(after));
     let went = |group: &EditGroup| {
         let earlier = before.editing.group(group.id)?;
+        if group.tracks.iter().all(|mic| mic.lanes.is_none()) {
+            return None;
+        }
         let (was, now) = (Playing::of(&before, earlier), Playing::of(&after, group));
         let placed: BTreeMap<EventId, Option<f64>> = group
             .events

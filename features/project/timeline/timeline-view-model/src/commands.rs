@@ -40,7 +40,7 @@ pub struct Now<'a> {
     pub held: &'a [item::Item],
     /// The project it was copied or cut from: what hangs on those items is
     /// there, wherever they are by now.
-    pub held_from: Option<&'a ProjectState>,
+    pub held_from: Option<item_editing::CopiedFrom<'a>>,
 }
 
 /// One thing a command asks for, in order.

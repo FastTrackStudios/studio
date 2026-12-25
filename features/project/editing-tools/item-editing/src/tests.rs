@@ -11,7 +11,7 @@ use item::{Fade, Item, ItemAction, ItemId, KindValue};
 use project::{ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use track::{Track, TrackAction, TrackId};
 
-use crate::{ArrangeError, ArrangeRequest as R, FOUND_GAIN, On, Outcome, gain_of, paste, pieces, plan};
+use crate::{ArrangeError, ArrangeRequest as R, CopiedFrom, FOUND_GAIN, On, Outcome, gain_of, paste, pieces, plan};
 
 const AMP: TrackId = TrackId(1);
 const DI: TrackId = TrackId(2);
@@ -854,7 +854,11 @@ fn what_was_cut_is_pasted_with_its_ride_though_another_item_has_its_id_now() {
     let (cut, _) = after(&cut, &halves);
     assert!(cut.items.get(ItemId(2)).is_some(), "the new half's");
     let ridden = |song: &ProjectState, held: &[Item]| {
-        let outcome = paste(song, &project, held, 10.0, None).unwrap();
+        let from = CopiedFrom {
+            project: &project,
+            elsewhere: !song.items.all().iter().any(|item| item.id == ItemId(1)),
+        };
+        let outcome = paste(song, from, held, 10.0, None).unwrap();
         let made = outcome.report.made[0];
         let actions: Vec<ProjectAction> = outcome.items.into_iter().map(Into::into).chain(outcome.carried).collect();
         let pasted = song.apply_all(&actions).unwrap();
@@ -873,6 +877,68 @@ fn what_was_cut_is_pasted_with_its_ride_though_another_item_has_its_id_now() {
     let another = with([]);
     assert_eq!(ridden(&another, &named("/songs/first/")), ride);
     assert_eq!(ridden(&another, &named("not ")), None, "another recording's");
+}
+
+/// Two items cut out, the later one first: each is pasted with its own ride,
+/// though the first one made has the id the other had.
+#[test]
+fn what_was_cut_together_is_pasted_each_with_its_own_ride() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    use curve::Point;
+    let ride = |id: u64, value| {
+        let mut envelope = Envelope::new(EnvelopeId(id), Target::ItemVolume(ItemId(id)));
+        envelope.points = vec![Point::new(0.0, value)];
+        AutomationAction::AddEnvelope { envelope }.into()
+    };
+    let items = [piece(1, AMP, 0.0, 1.0, 0.0), piece(2, DI, 0.0, 1.0, 0.0)];
+    let project = with(items.clone()).apply_all(&[ride(1, 0.25), ride(2, 0.5)]).unwrap();
+    let [first, second] = items;
+    let from = CopiedFrom {
+        project: &project,
+        elsewhere: false,
+    };
+    let outcome = paste(&with([]), from, &[second, first], 0.0, None).unwrap();
+    assert_eq!(outcome.report.made, [ItemId(1), ItemId(2)]);
+    let actions: Vec<ProjectAction> = outcome.items.into_iter().map(Into::into).chain(outcome.carried).collect();
+    let pasted = with([]).apply_all(&actions).unwrap();
+    let rides = [1, 2].map(|id| {
+        let track = pasted.items.get(ItemId(id)).unwrap().track;
+        let envelope = pasted.automation.on(&Target::ItemVolume(ItemId(id)).address()).unwrap();
+        (track, envelope.points[0].value)
+    });
+    assert_eq!(rides, [(DI, 0.5), (AMP, 0.25)]);
+}
+
+/// A take of another song's lane is put on the lane that plays here, not on
+/// the one that has that number: that may be a kit's recording, unheard.
+#[test]
+fn an_item_of_another_song_is_pasted_on_the_lane_that_plays() {
+    let lane = |id| {
+        ProjectAction::from(LaneAction {
+            owner: Owner::Track(AMP),
+            action: CompingAction::AddLane {
+                lane: Lane::new(LaneId(id), "Take"),
+                at: None,
+            },
+        })
+    };
+    let plays = LaneAction {
+        owner: Owner::Track(AMP),
+        action: CompingAction::PlayLane { lane: LaneId(2) },
+    };
+    let here = song().apply_all(&[lane(1), lane(2), plays.into()]).unwrap();
+    let held = Item {
+        lane: Some(LaneId(1)),
+        ..piece(1, AMP, 0.0, 1.0, 0.0)
+    };
+    let lands_on = |elsewhere| {
+        let from = CopiedFrom { project: &here, elsewhere };
+        let outcome = paste(&here, from, core::slice::from_ref(&held), 4.0, None).unwrap();
+        let actions: Vec<ProjectAction> = outcome.items.into_iter().map(Into::into).chain(outcome.carried).collect();
+        here.apply_all(&actions).unwrap().items.all()[0].lane
+    };
+    assert_eq!(lands_on(false), Some(LaneId(1)), "its own song's");
+    assert_eq!(lands_on(true), Some(LaneId(2)));
 }
 
 #[test]

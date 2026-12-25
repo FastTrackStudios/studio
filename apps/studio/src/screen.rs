@@ -477,9 +477,9 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
-    /// What was copied or cut last, for the next paste, and the project it
-    /// was in then.
-    held_items: Rc<RefCell<(crate::held::Held, Option<ProjectState>)>>,
+    /// What was copied or cut last, for the next paste, the project it was
+    /// in then, and which of the songs opened here that was.
+    held_items: Rc<RefCell<(crate::held::Held, Option<(ProjectState, u64)>)>>,
     /// What the engine was asked apart from the frames (hits, a comp's
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
@@ -1971,7 +1971,10 @@ impl Screen {
             };
             let now = timeline_view_model::commands::Now {
                 held: &pasted,
-                held_from: held_from.as_ref(),
+                held_from: held_from.as_ref().map(|(project, song)| item_editing::CopiedFrom {
+                    project,
+                    elsewhere: *song != studio.songs(),
+                }),
                 project: &project,
                 timeline,
                 playing: shown.playing,
@@ -1987,7 +1990,7 @@ impl Screen {
                 .filter(|copied| !copied.is_empty());
             let mut asked = timeline_view_model::commands::resolve(command, &now);
             if let Some(copied) = copied {
-                *self.held_items.borrow_mut() = (crate::held::Held::new(copied, here), Some(project.clone()));
+                *self.held_items.borrow_mut() = (crate::held::Held::new(copied, here), Some((project.clone(), studio.songs())));
             }
             let asks = crate::keys::engine_asks(&mut asked);
             (asks, crate::keys::actions(asked))
@@ -2505,41 +2508,29 @@ impl Screen {
     /// Asks of the engine, in order (each on its own copy, so the next sees
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
-        use timeline_view_model::editing_ui::EngineAsk;
-        // One gesture's edits are one step: lanes set up for the cut that
-        // needs them, a drum's sensitivity and its hits found again.
-        let edit = |ask: &EngineAsk| match ask {
-            EngineAsk::Editing(action) => Some(Action::Editing(action.clone())),
-            EngineAsk::Edit(request) => Some(Action::Edit(request.clone())),
-            _ => None,
+        use timeline_view_model::editing_ui::{EngineAsk, steps};
+        let action = |ask: EngineAsk| match ask {
+            EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
+            EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
+            EngineAsk::Arrange(request) => {
+                let action = Action::Arrange(request);
+                let asked = AskedFor::step_of(&action);
+                (action, asked)
+            }
+            EngineAsk::NextAttack { tracks, at, back } => (
+                Action::ArrangeRead(item_editing::ArrangeQuery::NextAttack { tracks, at, back }),
+                AskedFor::Cursor,
+            ),
+            EngineAsk::CompAnalysis { group, action } => (
+                Action::CompAnalysis(actions::CompAnalysisRequest { group, action }),
+                AskedFor::BestComp(group),
+            ),
         };
-        if asks.len() > 1
-            && let Some(edits) = asks.iter().map(edit).collect::<Option<Vec<Action>>>()
-        {
-            self.ask_steps(vec![(edits, AskedFor::Done)]);
-            return;
-        }
-        self.ask_apart(
-            asks.into_iter()
-                .map(|ask| match ask {
-                    EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
-                    EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
-                    EngineAsk::Arrange(request) => {
-                        let action = Action::Arrange(request);
-                        let asked = AskedFor::step_of(&action);
-                        (action, asked)
-                    }
-                    EngineAsk::NextAttack { tracks, at, back } => (
-                        Action::ArrangeRead(item_editing::ArrangeQuery::NextAttack { tracks, at, back }),
-                        AskedFor::Cursor,
-                    ),
-                    EngineAsk::CompAnalysis { group, action } => (
-                        Action::CompAnalysis(actions::CompAnalysisRequest { group, action }),
-                        AskedFor::BestComp(group),
-                    ),
-                })
-                .collect(),
-        );
+        let step = |step: Vec<EngineAsk>| {
+            let (actions, asked): (Vec<Action>, Vec<AskedFor>) = step.into_iter().map(action).unzip();
+            Some((actions, asked.into_iter().next()?))
+        };
+        self.ask_steps(steps(asks).into_iter().filter_map(step).collect());
     }
 
     /// Each of `asks` run by the engine in order, on a thread of its own;
@@ -3141,6 +3132,8 @@ impl Screen {
             let mut refused = self.refused;
             refused.set(Some(why));
         }
+        // What the engine is done with is the song's that is open still.
+        self.take_engine_answers();
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);

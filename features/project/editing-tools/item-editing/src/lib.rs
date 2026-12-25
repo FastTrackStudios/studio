@@ -43,7 +43,7 @@ pub use comped::{Landed, areas_as, go_along};
 pub use copied::hangs_on;
 pub use edited::{Edited, Groups, from_db, gain_of};
 pub use kits::hits_go_along;
-pub use plan::{cut, landing_lane, paste, pieces, plan};
+pub use plan::{CopiedFrom, cut, landing_lane, paste, pieces, plan};
 pub use reach::{plays, reached, with_followers};
 
 /// The field an item's data carries while it's a found sound turned down:

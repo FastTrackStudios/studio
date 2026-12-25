@@ -760,6 +760,15 @@ fn a_slice_slid_by_hand_holds_the_hits_that_went_with_it_until_theyre_let_go() {
     assert_eq!(placed.keys().collect::<Vec<_>>(), [&EventId::new("k2")]);
     assert!((placed[&EventId::new("k2")].expect("a place") - 2.3).abs() < 1e-6, "{placed:?}");
     assert!(hits::placed(&project, &project).is_empty());
+    // Before the first cut they're where the recording is, held nowhere.
+    let uncut = |project: &ProjectState| {
+        let mut project = project.clone();
+        let mut kit = project.editing.group(EditGroupId(1)).expect("the kit").clone();
+        kit.tracks.iter_mut().for_each(|mic| mic.lanes = None);
+        project.editing = editing::Editing::from_groups([kit]);
+        project
+    };
+    assert!(hits::placed(&uncut(&project), &uncut(&slid)).is_empty());
 
     let done = slid.apply_all(&held.into_iter().map(Into::into).collect::<Vec<_>>()).expect("held");
     let kit = done.editing.group(EditGroupId(1)).expect("the kit");
