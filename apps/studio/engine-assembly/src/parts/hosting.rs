@@ -670,7 +670,10 @@ impl Engine {
         let library = self.presets.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let changed = library.apply(chain_of(project, owner), preset.clone()).map_err(Refusal::Presets)?;
         let mut after = project.clone();
-        after.effects = project.effects.loaded(owner, changed).map_err(Refusal::Effects)?;
+        after.effects = project
+            .effects
+            .loaded(owner, changed, project.next_block())
+            .map_err(Refusal::Effects)?;
         Ok(crate::WorkedOut {
             answer: serde_json::to_value(chain_of(&after, owner)).expect("our own values serialize"),
             actions: session_text::changes(project, &after),

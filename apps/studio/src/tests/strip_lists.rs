@@ -176,6 +176,83 @@ fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
     assert!(window.find("[data-effect-window]").is_none(), "closed by Escape");
 }
 
+/// The kick through an EQ with a cut in it and a compressor, the EQ's window
+/// open.
+fn an_effects_window() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    let (room, cody, mut window, screen) = mixing();
+    for (n, effect) in ["EQ", "Compressor"].into_iter().enumerate() {
+        let at = 200.0 + n as f64 * 400.0;
+        click(&mut window, "[data-fx-add=Track(TrackId(2))]", at);
+        click(&mut window, &format!("[data-menu-item={effect}]"), at + 100.0);
+        settle(&mut window, at + 200.0);
+        click(&mut window, "[data-float-close]", at + 300.0);
+        settle(&mut window, at + 350.0);
+    }
+    let cut = signal::ChainAction::EditBlock {
+        layer: signal::MAIN.into(),
+        block: "1".into(),
+        changes: vec![("gain_1".into(), -6.0)],
+        editor: None,
+    };
+    window.in_runtime(|| {
+        screen.run_action(actions::Action::Effects(effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(KICK),
+            action: cut,
+        }))
+    });
+    click(&mut window, "[data-fx-slot-named=EQ]", 1_100.0);
+    settle(&mut window, 1_150.0);
+    (room, cody, window, screen)
+}
+
+/// The other of the EQ's two settings isn't the compressor's, shown next in
+/// the same window.
+#[test]
+fn an_effects_other_setting_isnt_the_next_ones() {
+    let (_room, cody, mut window, _screen) = an_effects_window();
+    let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
+    let before = comp();
+    click(&mut window, "[data-effect-compare]", 1_300.0);
+    settle(&mut window, 1_350.0);
+    click(&mut window, "[data-effect-after]", 1_500.0);
+    settle(&mut window, 1_550.0);
+    assert!(window.find("[data-effect-window=2]").is_some(), "the compressor's");
+    for at in [1_700.0, 1_900.0] {
+        click(&mut window, "[data-effect-compare]", at);
+        settle(&mut window, at + 50.0);
+        assert_eq!(comp(), before, "its own settings");
+    }
+}
+
+/// A knob dragged on an effect's face is one undo, however many values it
+/// went through.
+#[test]
+fn a_knob_dragged_on_an_effects_face_is_one_undo() {
+    let (_room, cody, mut window, _screen) = an_effects_window();
+    click(&mut window, "[data-effect-after]", 1_300.0);
+    settle(&mut window, 1_350.0);
+    let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
+    let before = comp();
+    let (left, top, width, height) = window.find("[data-effect-window=2]").expect("open");
+    // Wherever its face has a knob: the first spot a drag up changes a value.
+    let spots = (1..8).flat_map(|row| (1..16).map(move |column| (row, column)));
+    let turned = spots.into_iter().any(|(row, column)| {
+        let (x, y) = (left + width * column as f32 / 16.0, top + 40.0 + (height - 40.0) * row as f32 / 8.0);
+        let at = 2_000.0 + f64::from(row * 16 + column) * 1_000.0;
+        window.down((x, y), at);
+        for n in 1..=6_u8 {
+            window.move_to((x, y - f32::from(n) * 6.0), true, at + f64::from(n) * 60.0);
+            settle(&mut window, at + f64::from(n) * 60.0);
+        }
+        window.up((x, y - 36.0), at + 500.0);
+        settle(&mut window, at + 520.0);
+        comp().params != before.params
+    });
+    assert!(turned, "a knob on its face");
+    super::common::run(&cody, project::HistoryAction::Undo).expect("one step back");
+    assert_eq!(comp(), before, "the drag taken back whole");
+}
+
 /// The master's panel is one strip wide: its insert list opens beside it,
 /// whole, and an effect is picked there with the pointer.
 #[test]

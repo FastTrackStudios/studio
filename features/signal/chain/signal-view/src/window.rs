@@ -73,7 +73,9 @@ pub fn EffectWindow(
         let (layer, now) = (layer.clone(), now.clone());
         move |_| {
             let was = compare.peek().clone();
-            if let Some(then) = &was.other
+            // Another effect in its place since: the first's settings aren't its.
+            let other = was.other.filter(|then| then.kind.processor() == now.kind.processor());
+            if let Some(then) = &other
                 && let Some(back) = edit::restore(owner, &layer, &now, then)
                 && execute.call(back).is_err()
             {
@@ -121,7 +123,10 @@ pub fn EffectWindow(
                 button { "data-effect-bypass": "{bypassed}", style: "{button} {lit(!bypassed)}", onclick: bypass, if bypassed { "Off" } else { "On" } }
             }
             div { style: "flex:1 1 0; min-height:0; overflow:auto; padding:0 8px 8px; opacity:{shade};",
-                MovingFace { key: "{now.id}:{shown.processor}", whose: owner, layer, block: shown, registry, played, focus, execute: turn }
+                // Listed, for its key to be heeded: another effect's face is made anew.
+                for processor in [shown.processor.clone()] {
+                    MovingFace { key: "{processor}", whose: owner, layer: layer.clone(), block: shown.clone(), registry: registry.clone(), played, focus, execute: turn }
+                }
             }
         }
     }

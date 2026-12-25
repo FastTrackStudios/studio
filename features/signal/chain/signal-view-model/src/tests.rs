@@ -233,7 +233,23 @@ fn a_blocks_other_setting_is_put_back_whole() {
     );
     let block = |chains: &EffectChains| chains.block(1).expect("there").2.clone();
     assert_eq!(edit::restore(GUITAR, "Main", &block(&a), &block(&a)), None);
-    for (now, then) in [(&b, &a), (&a, &b)] {
+    let on = |action| effect_chains::EffectsAction { owner: GUITAR, action };
+    let c = [
+        ChainAction::SetBlockAsset {
+            layer: "Main".into(),
+            block: "1".into(),
+            asset: Some(signal::AssetRef::path("ir.wav")),
+        },
+        ChainAction::SetBlockAlgorithm {
+            layer: "Main".into(),
+            block: "1".into(),
+            algorithm: Some("ssl".into()),
+        },
+    ];
+    let c = c
+        .into_iter()
+        .fold(a.clone(), |chains, action| chains.apply(&on(action), |_| true).expect("allowed"));
+    for (now, then) in [(&b, &a), (&a, &b), (&a, &c), (&c, &a)] {
         let Some(SignalEdit::Together(actions)) = edit::restore(GUITAR, "Main", &block(now), &block(then)) else {
             panic!("a step")
         };

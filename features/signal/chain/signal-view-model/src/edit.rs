@@ -299,7 +299,7 @@ pub fn load_preset(owner: Owner, level: PresetLevel, id: &str) -> SignalEdit {
 
 /// Block `now` made to sound as `then`, an earlier or another setting of
 /// the same effect (the other side of an A/B), as one step: its state, its
-/// values, its face, how much of it is heard. `None` when it already does.
+/// values, its face, its file and its algorithm, how much of it is heard. `None` when it already does.
 pub fn restore(owner: Owner, layer: &str, now: &Block, then: &Block) -> Option<SignalEdit> {
     let action = |action: ChainAction| EffectsAction { owner, action };
     let (layer, block) = (|| layer.to_owned(), || now.id.clone());
@@ -343,6 +343,20 @@ pub fn restore(owner: Owner, layer: &str, now: &Block, then: &Block) -> Option<S
             layer: layer(),
             block: block(),
             face: then.face.clone(),
+        }));
+    }
+    if now.algorithm != then.algorithm {
+        actions.push(action(ChainAction::SetBlockAlgorithm {
+            layer: layer(),
+            block: block(),
+            algorithm: then.algorithm.clone(),
+        }));
+    }
+    if now.asset != then.asset {
+        actions.push(action(ChainAction::SetBlockAsset {
+            layer: layer(),
+            block: block(),
+            asset: then.asset.clone(),
         }));
     }
     if now.wet != then.wet {

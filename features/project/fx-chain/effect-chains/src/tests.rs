@@ -376,13 +376,13 @@ fn a_preset_loaded_onto_another_track_leaves_the_one_it_was_saved_from() {
         action: C::ReplaceChain { chain: wide },
     };
     let before = chains().apply(&replace, there).unwrap();
-    let after = before.loaded(T2, saved.clone()).unwrap();
+    let after = before.loaded(T2, saved.clone(), 0).unwrap();
     let ids = |owner| -> Vec<String> { blocks(after.chain(owner).unwrap()).map(|block| block.id.clone()).collect() };
     assert_eq!((ids(T1), ids(T2)), (vec!["1".into(), "2".into()], vec!["4".into(), "5".into()]));
     let there = after.chain(T2).unwrap();
     assert_eq!(there.macros[0].targets[0].block, "5");
     assert_eq!((there.name.as_str(), there.inputs), ("track 2", 4), "its own name and channels");
-    let back = before.loaded(T1, saved).unwrap();
+    let back = before.loaded(T1, saved, 0).unwrap();
     assert_eq!(
         blocks(back.chain(T1).unwrap()).map(|block| block.id.as_str()).collect::<Vec<_>>(),
         ["1", "2"]
@@ -392,7 +392,7 @@ fn a_preset_loaded_onto_another_track_leaves_the_one_it_was_saved_from() {
     // number of its own, not that one's envelopes.
     let mut other = before.chain(T1).unwrap().clone();
     other.lanes[0].blocks[1].kind = BlockKind::Signal("level".into());
-    let swapped = before.loaded(T1, other).unwrap();
+    let swapped = before.loaded(T1, other, 0).unwrap();
     assert_eq!(
         blocks(swapped.chain(T1).unwrap())
             .map(|block| block.id.as_str())
@@ -403,7 +403,7 @@ fn a_preset_loaded_onto_another_track_leaves_the_one_it_was_saved_from() {
     // A module's preset names its blocks by words: numbered too.
     let worded = Chain::serial("", vec![eq("amp"), eq("cab")]);
     assert_eq!(
-        chains().loaded(T2, worded).unwrap().chain(T2).map(|chain| blocks(chain).count()),
+        chains().loaded(T2, worded, 0).unwrap().chain(T2).map(|chain| blocks(chain).count()),
         Some(2)
     );
 }

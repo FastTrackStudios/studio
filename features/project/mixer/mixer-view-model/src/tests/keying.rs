@@ -300,3 +300,37 @@ fn a_keys_send_taken_off_or_its_effect_copied_beside_it_shuts_no_gate() {
         .collect();
     assert_eq!(keys, vec![Some("sidechain:3-4".to_owned()); 2]);
 }
+
+/// `song` with a preset loaded over effect `id`: every switch of it `on`,
+/// as where it was saved.
+fn loading(song: &ProjectState, id: BlockId, on: bool) -> ProjectState {
+    let (owner, layer, block) = song.effects.block(id.0).expect("there");
+    let saved = Block {
+        params: switches(block).into_iter().filter(|_| on).map(|switch| (switch, 1.0)).collect(),
+        ..block.clone()
+    };
+    let mut chain = song.effects.chain(owner).expect("its chain").clone();
+    let there = chain.lanes.iter_mut().find(|each| each.name == layer).expect("its layer");
+    there.blocks = vec![saved];
+    let load = crate::inserts::effects(owner, ChainAction::ReplaceChain { chain });
+    song.apply_all(&loaded(song, vec![load])).expect("allowed")
+}
+
+/// A preset saved from an effect keyed, or from one that wasn't, is loaded
+/// onto one that is, or isn't: it listens as its track has it.
+#[test]
+fn a_preset_loaded_listens_as_its_track_has_it() {
+    let tracks = [Track::new(KICK, "Kick"), Track::new(BASS, "Bass")];
+    let empty = ProjectState::from_parts(tracks, []);
+    for effect in ["fts:comp", "fts:gate", "fts:de-esser", "fts:eq"] {
+        let (id, song) = with(&empty, effect);
+        let keyed = picked(&song, id, "Kick");
+        for saved_keyed in [true, false] {
+            let alone = loading(&song, id, saved_keyed);
+            assert!(!listening(&alone, id), "{effect}: nothing feeds it here");
+            let still = loading(&keyed, id, saved_keyed);
+            assert!(listening(&still, id), "{effect}: the kick keys it still");
+            assert_eq!(heard(&still, id), heard(&keyed, id), "{effect}");
+        }
+    }
+}

@@ -763,7 +763,8 @@ impl Studio {
                 let engine = self.recorder.as_ref().expect("looked at just now");
                 let loaded = engine.work_out(self.project.state(), &action)?;
                 if !loaded.actions.is_empty() {
-                    self.project.execute_all(loaded.actions)?;
+                    let actions = mixer_view_model::keying::loaded(&self.project.state(), loaded.actions);
+                    self.project.execute_all(actions)?;
                     self.stepped(before);
                 }
                 Ok(Some(loaded.answer))
@@ -978,7 +979,7 @@ impl Studio {
     /// holds its edits back until it closes). In a step open already it's
     /// that step's.
     pub fn drag(&mut self, on: bool) {
-        if on && self.grouped.is_none() {
+        if on && self.grouped.is_none() && !self.dragging {
             self.dragging = true;
             self.project.begin_group();
         } else if !on && std::mem::take(&mut self.dragging) && self.grouped.is_none() {

@@ -404,6 +404,45 @@ pub(crate) fn replaced(project: &ProjectState, owner: Owner, block: &Block, repl
     actions
 }
 
+/// `loading` put a preset's effects in a chain, set as where they were
+/// saved: it, and what makes each listen as its track has it. One keyed here
+/// stays keyed; one saved keyed that nothing feeds here listens to itself.
+#[must_use]
+pub fn loaded(project: &ProjectState, loading: Vec<ProjectAction>) -> Vec<ProjectAction> {
+    let mut actions = loading;
+    // Refused already, it's refused when it's run, with its reason.
+    let Ok(now) = project.apply_all(&actions) else {
+        return actions;
+    };
+    // A key can be a layer of the chain itself, which came with it.
+    let within = |block: &Block| block.key.as_deref().is_some_and(|key| !key.starts_with("sidechain"));
+    let changed = |owned: &&effect_chains::OwnedChain| project.effects.chain(owned.owner) != Some(&owned.chain);
+    for owned in now.effects.chains().iter().filter(changed) {
+        let fed: Vec<&str> = match owned.owner {
+            Owner::Track(track) => keyed(&now, track)
+                .into_iter()
+                .filter(|each| !each.hears.is_empty())
+                .map(|each| each.block.id.as_str())
+                .collect(),
+            _ => Vec::new(),
+        };
+        for layer in &owned.chain.lanes {
+            for block in layer.blocks.iter().filter(|block| !within(block)) {
+                let was = block.id.parse().ok().and_then(|id| project.effects.block(id));
+                let was = was.filter(|(owner, ..)| *owner == owned.owner).map(|(.., was)| was);
+                if !fed.contains(&block.id.as_str()) {
+                    if is_keyed(block) {
+                        actions.extend(left_alone(owned.owner, &layer.name, block));
+                    }
+                } else if was.is_some_and(|was| is_keyed(was) && listens(was)) {
+                    actions.extend(told(owned.owner, &layer.name, block));
+                }
+            }
+        }
+    }
+    actions
+}
+
 /// What only send `id` keyed lets go of its key: run with its removal.
 pub(crate) fn send_gone(project: &ProjectState, id: SendId) -> Vec<ProjectAction> {
     let to = project.routing.send(id).and_then(Send::to_track_id);

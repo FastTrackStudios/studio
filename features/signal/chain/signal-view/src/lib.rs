@@ -599,7 +599,7 @@ fn Block(
 /// Told when the hand takes hold of an effect's face, and when it lets go:
 /// what an effect's own window gives its face.
 #[derive(Clone, Copy)]
-pub(crate) struct Holding(pub(crate) Callback<bool>);
+pub struct Holding(pub Callback<bool>);
 
 /// A block's face in `form`: a control moved sends the parameter by its
 /// id, and is remembered as the last touched (for a macro's "assign").

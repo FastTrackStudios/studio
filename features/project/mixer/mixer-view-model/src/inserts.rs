@@ -105,16 +105,6 @@ pub(crate) fn effects(owner: Owner, action: ChainAction) -> ProjectAction {
     ProjectAction::Effects(EffectsAction { owner, action })
 }
 
-/// The number of the next block: past every one in the song.
-fn fresh(project: &ProjectState) -> u64 {
-    let blocks = project
-        .effects
-        .chains()
-        .iter()
-        .flat_map(|owned| owned.chain.lanes.iter().flat_map(|layer| &layer.blocks));
-    blocks.filter_map(|block| block.id.parse::<u64>().ok()).max().unwrap_or(0) + 1
-}
-
 /// The layer an effect is added to: the chain's first.
 fn first_layer(project: &ProjectState, owner: Owner) -> String {
     project
@@ -129,7 +119,7 @@ fn first_layer(project: &ProjectState, owner: Owner) -> String {
 #[must_use]
 pub fn add(project: &ProjectState, owner: Owner, processor: &str) -> Option<(BlockId, Edit)> {
     let id = PluginId::parse(processor).ok()?;
-    let number = fresh(project);
+    let number = project.next_block();
     let block = Block::new(number.to_string(), BlockKind::from_processor(&id, effect_name(processor)));
     let add = ChainAction::AddBlock {
         layer: first_layer(project, owner),
@@ -191,7 +181,7 @@ pub fn toggle_bypass(project: &ProjectState, id: BlockId) -> Option<Edit> {
 pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy: bool) -> Option<Edit> {
     let (owner, layer, at, block) = found(project, id)?;
     if copy {
-        let id = fresh(project).to_string();
+        let id = project.next_block().to_string();
         let layer = if onto == owner { layer } else { first_layer(project, onto) };
         let add = ChainAction::AddBlock {
             layer,
@@ -247,7 +237,7 @@ pub fn copied(project: &ProjectState, blocks: &[BlockId], onto: &[Owner]) -> Edi
         .iter()
         .filter_map(|id| project.effects.block(id.0).map(|(owner, _, block)| (owner, block)))
         .collect();
-    let mut number = fresh(project);
+    let mut number = project.next_block();
     let mut actions = Vec::new();
     let mut placed = Vec::new();
     for owner in onto {
@@ -607,6 +597,30 @@ mod tests {
             "EQ",
         ];
         assert_eq!(names.map(product), ["Comp 3", "Verb", "Keys", "Vocal: Air (wide)", "EQ"]);
+    }
+
+    /// An effect deleted that a kept mix has settings for leaves its number
+    /// to nothing: the next one added isn't taken for it.
+    #[test]
+    fn a_deleted_effects_number_kept_in_a_mix_isnt_given_again() {
+        use project::ProjectAction;
+        let song = song();
+        let keep = mix_snapshot::SnapshotAction::TakeSnapshot {
+            id: mix_snapshot::SnapshotId(1),
+            name: "Mix 1".into(),
+            scope: None,
+            only: None,
+            parent: None,
+        };
+        let kept = song.apply(&ProjectAction::Snapshot(keep)).expect("kept");
+        let delete = ChainAction::RemoveBlock {
+            layer: MAIN.into(),
+            block: "2".into(),
+        };
+        let without = kept.apply(&effects(KICK, delete)).expect("deleted");
+        let (id, edit) = add(&without, SNARE, "fts:comp").expect("offered");
+        assert_eq!(id, BlockId(3));
+        assert!(done(&without, Some(edit)).effects.block(3).is_some());
     }
 
     fn on(project: &ProjectState, owner: Owner) -> Vec<String> {

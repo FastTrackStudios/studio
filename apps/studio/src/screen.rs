@@ -5709,7 +5709,9 @@ struct KnobTouches {
 impl KnobTouches {
     /// The hand took hold of the face, or let go of it.
     fn hold(&mut self, screen: &Screen, holds: bool) {
-        self.holds = holds;
+        if std::mem::replace(&mut self.holds, holds) != holds {
+            screen.platform.studio.borrow_mut().drag(holds);
+        }
         if !holds {
             for (_, touch) in self.open.drain(..) {
                 let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
@@ -5743,7 +5745,9 @@ impl KnobTouches {
             Some(touch) => WritingAction::TouchValue { touch, value, at: None },
             None => WritingAction::UntouchedValue { address, value, at: None },
         };
-        screen.run_on_engine(Action::AutomationWriting(ride)).is_ok()
+        // A hold whose ride ended under it (another song opened) moves nothing
+        // more till it's let go of: least of all what the next song has there.
+        screen.run_on_engine(Action::AutomationWriting(ride)).is_ok() || known.is_some()
     }
 }
 
@@ -5777,6 +5781,20 @@ fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit:
     }
 }
 
+/// What an effect's face does under this window's hand: its edits
+/// ([`turn_signal`]), and what's told of its being held. All a hand turns
+/// between taking hold and letting go is one undo.
+fn use_face_hand(screen: &Screen) -> (Callback<signal_view_model::SignalEdit, Result<(), String>>, Callback<bool>) {
+    let touches = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(KnobTouches::default())));
+    let (turning, turned) = (screen.clone(), touches.clone());
+    let turn = use_callback(move |edit: signal_view_model::SignalEdit| turn_signal(&turning, &turned, edit));
+    let (holding, held) = (screen.clone(), touches.clone());
+    let hold = use_callback(move |holds: bool| held.borrow_mut().hold(&holding, holds));
+    let leaving = screen.clone();
+    use_drop(move || touches.borrow_mut().hold(&leaving, false));
+    (turn, hold)
+}
+
 /// A chain editor's edit, as the named action it is.
 fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
     match edit {
@@ -5804,8 +5822,8 @@ pub(crate) fn SignalPanelHere() -> Element {
         .copied()
         .or_else(|| project.tracks.all().first().map(|track| track.id));
     let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
-    let running = screen.clone();
-    let execute = use_callback(move |edit: signal_view_model::SignalEdit| turn_signal(&running, &std::cell::RefCell::default(), edit));
+    let (execute, hold) = use_face_hand(&screen);
+    use_context_provider(|| signal_view::Holding(hold));
     // The chain shown, for the taps: a plain chain is tapped out of each
     // block; one the engine runs as one node only before its effects.
     let shown = track.map(|track| {
@@ -5904,13 +5922,9 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         None => String::new(),
     };
     let (registry, catalog) = use_hook(signal_parts);
-    let (running, turning) = (screen.clone(), screen.clone());
+    let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
-    let touches = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(KnobTouches::default())));
-    let (holding, held, leaving, left) = (screen.clone(), touches.clone(), screen.clone(), touches.clone());
-    let turn = use_callback(move |edit: signal_view_model::SignalEdit| turn_signal(&turning, &touches, edit));
-    let hold = use_callback(move |holds: bool| held.borrow_mut().hold(&holding, holds));
-    use_drop(move || left.borrow_mut().hold(&leaving, false));
+    let (turn, hold) = use_face_hand(&screen);
     if screen.platform.hub.is_some() {
         let reading = screen.clone();
         let of = use_callback(move |block: String| {
@@ -5921,7 +5935,11 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
     }
     rsx! {
-        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+        // Listed, though there's one: only a list's keys are heeded, and what
+        // one effect's window holds (its other setting) isn't the next one's.
+        for id in [block()] {
+            signal_view::window::EffectWindow { key: "{id}", chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog.clone(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+        }
     }
 }
 
@@ -6169,8 +6187,8 @@ pub fn MixerPanelHere() -> Element {
     // Each FX slot's embedded face: its block in the strip form.
     let chains = use_memo(move || screen.project.read().effects.clone());
     let (registry, catalog) = use_hook(signal_parts);
-    let signal_running = screen.clone();
-    let signal_execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&signal_running, edit));
+    let (signal_execute, hold) = use_face_hand(&screen);
+    use_context_provider(|| signal_view::Holding(hold));
     use_context_provider(|| signal_view::strip::StripFaces {
         chains: chains.into(),
         registry,

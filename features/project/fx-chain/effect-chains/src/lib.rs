@@ -361,20 +361,25 @@ impl EffectChains {
     /// These with `chain`, loaded from a preset, as `owner`'s. A block whose
     /// number another chain has (the one it was saved from), or another
     /// effect of `owner`'s (whose envelopes it would take), or that has no
-    /// number, gets one of its own, and what names it (a macro, a send of one
+    /// number, gets one of its own (`from` or past it), and what names it (a macro, a send of one
     /// of its outputs) names that. The owner keeps its name, and its channels
     /// past what the preset was saved with: they're its track's.
     ///
     /// # Errors
     /// What the chain's own rule refuses.
-    pub fn loaded(&self, owner: Owner, mut chain: Chain) -> Result<EffectChains, EffectsError> {
+    pub fn loaded(&self, owner: Owner, mut chain: Chain, from: u64) -> Result<EffectChains, EffectsError> {
         let others = self.chains.iter().filter(|owned| owned.owner != owner);
         let mut taken: BTreeSet<String> = others
             .flat_map(|owned| blocks(&owned.chain))
             .map(|block| block.id.clone())
             .collect();
         let every = self.chains.iter().flat_map(|owned| blocks(&owned.chain)).chain(blocks(&chain));
-        let mut next = every.filter_map(|block| block.id.parse::<u64>().ok()).max().unwrap_or(0) + 1;
+        let mut next = every
+            .filter_map(|block| block.id.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1)
+            .max(from);
         let own = self.chain(owner).into_iter().flat_map(blocks);
         let own: BTreeMap<&str, &signal::BlockKind> = own.map(|block| (block.id.as_str(), &block.kind)).collect();
         // Each renumbered block, by its layer and what it was called there.
