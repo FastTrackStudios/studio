@@ -223,3 +223,15 @@ fn a_chord_pushed_into_a_line_is_right_of_its_clef() {
         .fold(f64::MAX, f64::min);
     assert!(restated > first - 12.0, "{restated} {first}: {symbols:?}");
 }
+
+#[test]
+fn a_number_is_named_again_in_a_new_key() {
+    let named = |bars: &str| -> Vec<String> {
+        let page = render(&format!("Song - Band\n#C 100bpm 4/4\n\nVS 4\n{bars}\n"));
+        symbols(&page.scene).into_iter().map(|symbol| symbol.0).collect()
+    };
+    assert_eq!(named("1 | #G 1 | 1 | 4"), ["1", "1", "4"]);
+    assert_eq!(named("4 | 1 // #G 1 // | 1 | 4"), ["4", "1", "1", "4"]);
+    assert_eq!(named("1 // #G 1 // | 1 | 4 | 5"), ["1", "1", "4", "5"]);
+    assert_eq!(named("C | #G C | C | F"), ["C", "F"], "a letter is the same chord in any key");
+}

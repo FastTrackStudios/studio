@@ -422,6 +422,20 @@ fn a_backup_says_whats_missing_and_replaces_nothing_in_it() {
     assert!(named.iter().all(|source| Path::new(source).is_relative()), "all its own: {named:?}");
 }
 
+/// A song from someone else may name any file here: a backup, whose folder
+/// may be shared, takes sound and video only.
+#[test]
+fn a_backup_takes_no_file_that_isnt_media() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = in_folder(&dir.path().join("Song"));
+    let private = dir.path().join("id_key");
+    std::fs::write(&private, "private").unwrap();
+    playing(&session, &[&private.display().to_string()]);
+    let report = backed_up(&session, &dir.path().join("Copies"));
+    assert!(report.check.why.unwrap().contains("id_key"));
+    assert!(!Path::new(&report.path).join("media").exists());
+}
+
 /// A copy's text saved elsewhere looked for the media beside itself.
 #[test]
 fn a_copy_saved_elsewhere_plays_the_songs_own_media() {

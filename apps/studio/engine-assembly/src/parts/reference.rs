@@ -8,6 +8,16 @@ use reference_compare::{Compared, ReferenceAction, Refused};
 use render::{Listening as _, Span, Tap};
 
 impl Engine {
+    /// Another song is open: its mix is heard, its reference at its own
+    /// level, its loudness measured from nothing.
+    pub(crate) fn heard_afresh(&self) {
+        let project = self.project.state();
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.compare(reference_compare::following(Compared::default(), &project), &project);
+        drop(mix);
+        self.meters.measure_master_afresh();
+    }
+
     /// The mix against its reference, as it's set now. Never waits.
     pub fn compared(&self) -> Compared {
         *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner)
@@ -26,6 +36,15 @@ impl Engine {
     fn compare(&self, action: &ReferenceAction) -> Result<Compared, Refused> {
         let project = self.project.state();
         let mut next = reference_compare::after(self.compared(), &project, action)?;
+        if let ReferenceAction::Choose { track } = action
+            && project.mixer.reference != *track
+        {
+            // The song's to keep: the mix follows it as any change of it.
+            self.project
+                .execute(mixer::MixerAction::SetReference { track: *track }.into())
+                .map_err(|why| Refused::NotKept { why: why.to_string() })?;
+            return Ok(self.compared());
+        }
         if let ReferenceAction::Match { from, to, mix_lufs } = action {
             let span = Span {
                 from: from.unwrap_or(0.0),
@@ -33,8 +52,15 @@ impl Engine {
             };
             let reference = self.reference_lufs(&project, next.track, span)?;
             let mix = mix_lufs.map_or_else(|| self.mix_lufs(span), Ok)?;
-            next.db = reference_compare::matched(mix, reference)?;
+            let db = reference_compare::matched(mix, reference)?;
+            // Measuring takes a while: another may have been chosen since.
+            let now = self.compared();
+            if now.track != next.track {
+                return Ok(now);
+            }
+            next = Compared { db, ..now };
         }
+        let project = self.project.state();
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).compare(next, &project);
         Ok(next)
     }
@@ -78,7 +104,7 @@ impl Engine {
 
     /// The reference over `span`, as it's heard with no level of the
     /// comparison's on it: each of its tracks that plays something, before
-    /// its effects (a muted track is heard there too), and its fader's gain.
+    /// its effects (a muted track is heard there too), and its faders' gain.
     fn hear_reference(
         &self,
         project: &ProjectState,
@@ -111,7 +137,7 @@ impl Engine {
         Ok(heard
             .points
             .into_iter()
-            .map(|point| (project.mixer.strip(point.point.track).gain, point.figures))
+            .map(|point| (reference_compare::faders(project, point.point.track), point.figures))
             .collect())
     }
 

@@ -187,7 +187,11 @@ impl SavedPreset {
 pub fn save_preset(path: impl AsRef<Path>, preset: &Preset) -> std::io::Result<()> {
     let saved = SavedPreset::from_preset(preset);
     let json = serde_json::to_string_pretty(&saved)?;
-    std::fs::write(path, json)
+    // Beside it first: a full disk must not leave the preset empty.
+    let part = path.as_ref().with_extension("part");
+    std::fs::write(&part, json)
+        .and_then(|()| std::fs::rename(&part, path))
+        .inspect_err(|_| _ = std::fs::remove_file(&part))
 }
 
 /// Load every `*.json` preset in a directory (non-recursive).

@@ -153,7 +153,11 @@ fn a_new_send_goes_post_fader_at_unity_and_one_for_a_sidechain_before_the_fader_
     let project = project();
     let list = sends::menu(&project, KICK);
     let plain = after(&project, &pick(inside(inside(&list, "Send to"), "Drums"), "Snare"));
-    assert_eq!(send(&plain, 10), Send::to_track(SendId(10), KICK, SNARE));
+    let beside = Send {
+        output: Some(false),
+        ..Send::to_track(SendId(10), KICK, SNARE)
+    };
+    assert_eq!(send(&plain, 10), beside);
     let keyed = send(
         &after(&project, &pick(inside(&list, "Send to channels 3/4, for a sidechain"), "Bass")),
         10,

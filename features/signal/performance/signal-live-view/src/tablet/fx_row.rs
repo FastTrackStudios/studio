@@ -290,6 +290,8 @@ fn packaged_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -
     let signal::BlockKind::Signal(effect) = &block.kind else {
         return None;
     };
+    // Drawn again once the library's read.
+    let _ = faces.generation.read();
     faces.library.read().ok()?.pro(effect)?;
     // Everything the block holds (Signal's parameter list for a kind can be
     // a subset: the profile isn't on it), its listed parameters' defaults

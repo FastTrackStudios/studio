@@ -984,6 +984,11 @@ fn a_solo_safe_track_is_heard_through_anothers_solo() {
     let safe = apply(&soloed, SetSoloSafe { id: t(4), safe: true }).expect("allowed");
     assert_eq!(safe.pass(&tracks(), &routing(), t(4)), Pass::On);
     assert_eq!(safe.pass(&tracks(), &routing(), t(3)), Pass::Off);
+    // In a folder nobody soloed, it's still heard: the folder plays it.
+    let bass = after(SetSolo { id: t(4), soloed: true });
+    let kick = apply(&bass, SetSoloSafe { id: t(2), safe: true }).expect("allowed");
+    let passes = kick.passes(&tracks(), &routing()).expect("soloing");
+    assert_eq!(passes[..3], [Pass::On, Pass::On, Pass::Off]);
     assert_eq!(
         apply(&soloed, SetSoloSafe { id: t(9), safe: true }),
         Err(MixerError::NoSuchTrack { id: t(9) })
@@ -999,6 +1004,8 @@ fn soloing_ignoring_routing_listens_to_only_whats_soloed() {
     let soloed = apply(&mixer, SetSolo { id: t(2), soloed: true }).expect("allowed");
     let passes = soloed.passes(&tracks(), &routing()).expect("soloing");
     assert_eq!(passes, [Pass::Off, Pass::Monitor, Pass::Off, Pass::Off, Pass::Off]);
+    let safe = apply(&soloed, SetSoloSafe { id: t(3), safe: true }).expect("allowed");
+    assert_eq!(safe.pass(&tracks(), &routing(), t(3)), Pass::Monitor, "a safe one too");
 }
 
 #[test]
@@ -1131,8 +1138,10 @@ fn settings_go_out_and_come_back() {
         },
     )
     .expect("allowed");
+    let mixer = apply(&mixer, SetReference { track: Some(t(3)) }).expect("allowed");
     let settings = mixer.settings();
-    assert_eq!(Mixer::default().with_settings(settings.clone()).settings(), settings);
+    assert_eq!(settings.reference, Some(t(3)));
+    assert_eq!(Mixer::default().with_settings(settings.clone(), &tracks()).settings(), settings);
     let rebuilt = Mixer::default()
         .settings_actions(&settings)
         .into_iter()
@@ -1142,7 +1151,25 @@ fn settings_go_out_and_come_back() {
         pan_law: 9.0,
         ..Settings::default()
     };
-    assert_eq!(Mixer::default().with_settings(wild).pan_law, 1.0);
+    assert_eq!(Mixer::default().with_settings(wild, &tracks()).pan_law, 1.0);
+}
+
+#[test]
+fn the_reference_is_a_track_of_the_song_and_goes_with_it() {
+    let mixer = after(SetReference { track: Some(t(2)) });
+    assert_eq!(mixer.reference, Some(t(2)));
+    assert_eq!(mixer.without_track(t(3)).reference, Some(t(2)));
+    assert_eq!(mixer.without_track(t(2)).reference, None);
+    assert_eq!(apply(&mixer, SetReference { track: None }).map(|mixer| mixer.reference), Ok(None));
+    assert_eq!(
+        apply(&mixer, SetReference { track: Some(t(99)) }),
+        Err(MixerError::NoSuchTrack { id: t(99) })
+    );
+    let elsewhere = Settings {
+        reference: Some(t(99)),
+        ..Settings::default()
+    };
+    assert_eq!(Mixer::default().with_settings(elsewhere, &tracks()).reference, None);
 }
 
 /// Monitoring is an armed track's only (the owner, 2026-12-02): unarmed,

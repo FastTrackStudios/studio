@@ -107,6 +107,7 @@ const SNAPSHOT_ORDER: &str = "mix-snapshot-order";
 const MIXING: &str = "mixing";
 const GANGING: &str = "ganging";
 const SNAPSHOT_HEAD: &str = "mix-snapshot-head";
+const SNAPSHOT_COMPARING: &str = "mix-snapshot-comparing";
 const EDIT_GROUPS: &str = "edit-groups";
 const EDIT_GROUP_ORDER: &str = "edit-group-order";
 const EDIT_EVENTS: &str = "edit-events";
@@ -1196,6 +1197,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             .collect(),
     );
     let head = value(SNAPSHOT_HEAD).and_then(|value| read_record::<SnapshotId>(&value));
+    let comparing = value(SNAPSHOT_COMPARING).and_then(|value| read_record::<(SnapshotId, Snapshot)>(&value));
     let markers = read_records::<Marker>(doc, MARKERS).into_iter().map(|(_, marker)| marker);
     let regions = read_records::<Region>(doc, REGIONS).into_iter().map(|(_, region)| region);
     Parts {
@@ -1229,7 +1231,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         recording,
         mixing,
         groups,
-        snapshots: MixSnapshots::from_parts(snapshots, head),
+        snapshots: MixSnapshots::from_parts(snapshots, head).comparing(comparing),
         timebase,
         editing: tracing::info_span!("project.parts.editing").in_scope(|| read_editing(doc)),
         fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t))
@@ -2737,12 +2739,16 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         write_chains(doc, before, after)?;
     }
     if before.automation != after.automation {
+        // Those the edit left alone turn into no records: a song has
+        // thousands of points, and a ride writes a few of one's.
+        let touched = |project: &ProjectState, other: &ProjectState| -> Vec<Envelope> {
+            let edited = |envelope: &&Envelope| other.automation.get(envelope.id) != Some(*envelope);
+            project.automation.envelopes().iter().filter(edited).cloned().collect()
+        };
+        let (was, is) = (touched(before, after), touched(after, before));
         // An envelope's record without its points; its points records of their own.
-        let envelopes = |project: &ProjectState| -> BTreeMap<String, Fields> {
-            project
-                .automation
-                .envelopes()
-                .iter()
+        let envelopes = |of: &[Envelope]| -> BTreeMap<String, Fields> {
+            of.iter()
                 .map(|envelope| {
                     let mut fields = fields_of(envelope);
                     fields.remove("points");
@@ -2765,12 +2771,9 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
                 edits.delete(&key)?;
             }
         }
-        write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
-        let points = |project: &ProjectState| -> BTreeMap<String, Fields> {
-            project
-                .automation
-                .envelopes()
-                .iter()
+        write_records(&doc.get_map(ENVELOPES), &envelopes(&was), &envelopes(&is))?;
+        let points = |of: &[Envelope]| -> BTreeMap<String, Fields> {
+            of.iter()
                 .flat_map(|envelope| {
                     envelope
                         .identified()
@@ -2778,7 +2781,7 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
                 })
                 .collect()
         };
-        let (mut had, mut has) = (points(before), points(after));
+        let (mut had, mut has) = (points(&was), points(&is));
         if !from_before.is_empty() {
             let of_old = |key: &str| key.split_once('/').is_some_and(|(envelope, _)| from_before.contains(envelope));
             let (mut old_had, mut old_has) = (BTreeMap::new(), BTreeMap::new());
@@ -2841,7 +2844,14 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         )?;
     }
     let settings = |project: &ProjectState| project.mixer.settings();
-    if settings(before) != settings(after) || song.get(MIXING).is_none() && settings(after) != mixer::Settings::default() {
+    // One set as its track went, on two devices, reads as none until a new
+    // track takes the number: taken out as tracks change.
+    let stale = before.tracks != after.tracks
+        && song
+            .get(MIXING)
+            .and_then(|value| read_record::<mixer::Settings>(&value.into_value().ok()?))
+            .is_some_and(|kept| kept.reference != after.mixer.reference);
+    if stale || settings(before) != settings(after) || song.get(MIXING).is_none() && settings(after) != mixer::Settings::default() {
         song.insert(MIXING, to_loro(&serde_json::to_value(settings(after)).expect("settings serialize")))?;
     }
     if before.groups.ganging != after.groups.ganging || song.get(GANGING).is_none() && !after.groups.ganging {
@@ -2851,6 +2861,14 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         song.insert(
             SNAPSHOT_HEAD,
             to_loro(&serde_json::to_value(after.snapshots.head).expect("an id serializes")),
+        )?;
+    }
+    // The mix as it was, to go back to: read again after another's edit,
+    // the compare is still on.
+    if before.snapshots.comparing != after.snapshots.comparing {
+        song.insert(
+            SNAPSHOT_COMPARING,
+            to_loro(&serde_json::to_value(&after.snapshots.comparing).expect("a snapshot serializes")),
         )?;
     }
     // Edit groups: a group's fields one per fact, each event and zone a
@@ -2986,9 +3004,8 @@ fn chain_key(owner: effect_chains::Owner) -> String {
 }
 
 /// A chain's own fields: everything but its layers' blocks.
-fn chain_records(chains: &effect_chains::EffectChains) -> BTreeMap<String, Fields> {
+fn chain_records(chains: &[&effect_chains::OwnedChain]) -> BTreeMap<String, Fields> {
     chains
-        .chains()
         .iter()
         .map(|owned| {
             let mut chain = owned.chain.clone();
@@ -3000,9 +3017,8 @@ fn chain_records(chains: &effect_chains::EffectChains) -> BTreeMap<String, Field
         .collect()
 }
 
-fn block_records(chains: &effect_chains::EffectChains) -> BTreeMap<String, Fields> {
+fn block_records(chains: &[&effect_chains::OwnedChain]) -> BTreeMap<String, Fields> {
     chains
-        .chains()
         .iter()
         .flat_map(|owned| {
             owned.chain.lanes.iter().flat_map(move |layer| {
@@ -3033,15 +3049,27 @@ fn block_order(chains: &effect_chains::EffectChains) -> Vec<String> {
         .collect()
 }
 
+/// The chains of `chains` that aren't in `other` as they are.
+fn edited_chains<'c>(chains: &'c effect_chains::EffectChains, other: &effect_chains::EffectChains) -> Vec<&'c effect_chains::OwnedChain> {
+    let edited = |owned: &&effect_chains::OwnedChain| other.chain(owned.owner) != Some(&owned.chain);
+    chains.chains().iter().filter(edited).collect()
+}
+
 /// Store the difference between two sets of chains.
 pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, after: &effect_chains::EffectChains) -> LoroResult<()> {
     if before == after {
         return Ok(());
     }
-    let (chains, chains_after) = (chain_records(before), chain_records(after));
+    // The chains the edit left alone turn into no records: a song has
+    // hundreds of effects, and a knob is one's.
+    let (mut was, mut is) = (edited_chains(before, after), edited_chains(after, before));
+    let (chains, chains_after) = (chain_records(&was), chain_records(&is));
     write_records(&doc.get_map(SIGNAL_CHAINS), &chains, &chains_after)?;
     let blocks = doc.get_map(SIGNAL_BLOCKS);
-    let mut had = block_records(before);
+    if chains != chains_after {
+        (was, is) = (before.chains().iter().collect(), after.chains().iter().collect());
+    }
+    let mut had = block_records(&was);
     if chains != chains_after {
         // A block read out of a layer or a module that's gone still names it
         // in the document: written as it's read, or one made by that name now
@@ -3062,7 +3090,7 @@ pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, 
             }
         }
     }
-    write_records(&blocks, &had, &block_records(after))?;
+    write_records(&blocks, &had, &block_records(&is))?;
     write_order(&doc.get_movable_list(SIGNAL_BLOCK_ORDER), &block_order(after))
 }
 
@@ -4241,6 +4269,32 @@ mod declared_findings {
         let mut again = LoroProject::new(3);
         again.import_all(&[project.snapshot()]).unwrap();
         assert!(again.state().declared.declared.is_empty());
+    }
+
+    /// Hearing a kept mix against the one as it was is still on once the
+    /// document is read again, so pressed again it goes back.
+    #[test]
+    fn a_compare_is_still_on_when_the_document_is_read_again() {
+        use mix_snapshot::{SnapshotAction, SnapshotId};
+        let mut project = LoroProject::new(1);
+        let id = SnapshotId(1);
+        let take = SnapshotAction::TakeSnapshot {
+            id,
+            name: "Mix 1".into(),
+            scope: None,
+            only: None,
+            parent: None,
+        };
+        project
+            .execute_all(&[take.into(), SnapshotAction::CompareSnapshot { id }.into()])
+            .unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        let comparing = |project: &LoroProject| project.state().snapshots.comparing.clone();
+        assert_eq!(comparing(&copy).map(|(id, _)| id), Some(id));
+        assert_eq!(comparing(&copy), comparing(&project));
+        copy.execute_all(&[SnapshotAction::CompareSnapshot { id }.into()]).unwrap();
+        assert!(comparing(&copy).is_none());
     }
 
     /// The seek pre-roll is the project's: another copy has it.

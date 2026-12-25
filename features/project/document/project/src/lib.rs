@@ -273,6 +273,30 @@ impl ProjectState {
         .into()
     }
 
+    /// The number the next effect gets: past every one in the song, and
+    /// past those a mix kept has settings for or an envelope is still on,
+    /// or the next effect would be taken for one deleted.
+    #[must_use]
+    pub fn next_block(&self) -> u64 {
+        let chains = self.effects.chains().iter().flat_map(|owned| &owned.chain.lanes);
+        let there = chains.flat_map(|layer| &layer.blocks).filter_map(|block| block.id.parse().ok());
+        let kept = self
+            .snapshots
+            .all()
+            .flat_map(|(_, snapshot)| snapshot.fx.keys())
+            .map(|block| block.0);
+        let envelopes = self.automation.envelopes().iter();
+        let automated = envelopes.filter_map(|envelope| match envelope.target.holder {
+            parameters::Holder::Slot(block) => Some(block),
+            _ => None,
+        });
+        there
+            .chain(kept)
+            .chain(automated)
+            .max()
+            .map_or(1, |last: u64| last.saturating_add(1))
+    }
+
     /// Whether what holds the parameter at `address` is there: the track,
     /// send, item (or the item's take), or effect block, by its id; the
     /// master, the project and the lighting and video systems always are.

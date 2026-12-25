@@ -281,6 +281,18 @@ fn copy_tree(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::R
     Ok(())
 }
 
+/// Whether `path` is a sound, a video or MIDI by its name. A song from
+/// someone else may name any file of this computer: only these are taken
+/// into a folder that may be shared.
+fn is_media(path: &Path) -> bool {
+    const MEDIA: &[&str] = &[
+        "wav", "wave", "wma", "mxf", "w64", "rf64", "bwf", "flac", "ogg", "oga", "opus", "mp3", "mp2", "m4a", "aac", "aif", "aiff", "aifc",
+        "caf", "wv", "ape", "mid", "midi", "mp4", "m4v", "mov", "mkv", "webm", "avi",
+    ];
+    let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase());
+    extension.is_some_and(|extension| MEDIA.contains(&extension.as_str()))
+}
+
 fn size_of(path: &Path) -> u64 {
     match fs::metadata(path) {
         Ok(meta) if meta.is_dir() => fs::read_dir(path)
@@ -310,7 +322,7 @@ fn left_out(missing: &BTreeSet<&str>) -> Option<String> {
     let more = if count > NAMED { ", …" } else { "" };
     (count > 0).then(|| {
         format!(
-            "{count} of the song's sound files weren't there to copy: {}{more}",
+            "{count} of the song's sound files weren't copied (not there, or not sound by their name): {}{more}",
             named.join(", ")
         )
     })
@@ -384,7 +396,7 @@ impl SessionHistory {
                 continue;
             }
             let source_path = folder.join(source_path);
-            if !source_path.is_file() {
+            if !source_path.is_file() || !is_media(&source_path) {
                 missing.insert(source);
                 continue;
             }
@@ -403,10 +415,12 @@ impl SessionHistory {
             .into_iter()
             .map(ProjectAction::Item)
             .collect();
-        let state = state.apply_all(&repoint).map_err(|why| ProjectFileError::Disk {
+        let mut state = state.apply_all(&repoint).map_err(|why| ProjectFileError::Disk {
             path: target.display().to_string(),
             why: why.to_string(),
         })?;
+        // A compare in progress isn't the song's text's.
+        state.snapshots.comparing = None;
         let text = session_text::to_text(&state);
         let file = target.join(format!("{}.{EXTENSION}", name_of(&target)));
         fs::write(&file, &text).map_err(disk(&file))?;

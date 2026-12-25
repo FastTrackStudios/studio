@@ -412,7 +412,8 @@ pub fn press_track(track: TrackId, how: TrackPress, anchor: Option<TrackId>, sho
 
 /// `tracks` deleted, as one step: those inside them too, every item on
 /// them first, then each track with nothing left inside it (a folder after
-/// what's in it). Nothing for no tracks.
+/// what's in it). A track that went out through one of them is on its
+/// folder or the master again, not silent. Nothing for no tracks.
 pub fn remove_tracks(project: &project::ProjectState, tracks: &[TrackId]) -> Vec<project::ProjectAction> {
     let all = project.tracks.all();
     let going: Vec<TrackId> = all
@@ -427,6 +428,9 @@ pub fn remove_tracks(project: &project::ProjectState, tracks: &[TrackId]) -> Vec
         .filter(|item| going.contains(&item.track))
         .map(|item| item::ItemAction::RemoveItem { id: item.id }.into())
         .collect();
+    actions.extend(mixer_view_model::output::buses_gone(project, &going));
+    // A gate they opened would never open again.
+    actions.extend(mixer_view_model::sources_gone(project, &going));
     let mut left = going;
     while !left.is_empty() {
         let (leaves, folders): (Vec<TrackId>, Vec<TrackId>) = left

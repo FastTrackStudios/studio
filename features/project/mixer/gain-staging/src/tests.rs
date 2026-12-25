@@ -8,6 +8,8 @@ fn heard(track: u64, integrated_lufs: f64, true_peak_dbtp: f64, set_db: f64) -> 
         integrated_lufs,
         true_peak_dbtp,
         set_db,
+        received: false,
+        nested: false,
     }
 }
 
@@ -67,6 +69,50 @@ fn together_they_keep_their_balance() {
         by(&staged),
         [(3.0, None), (3.0, None), (0.0, Some(Held::Silent))],
         "the loudest reaches it"
+    );
+}
+
+/// A drum bus under a trim: its trim is on none of what it plays. Its fader is.
+#[test]
+fn a_track_that_plays_what_it_is_sent_is_staged_by_its_fader_alone() {
+    let bus = Heard {
+        received: true,
+        ..heard(1, -30.0, -20.0, 0.0)
+    };
+    let own = heard(2, -26.0, -20.0, 0.0);
+    let staged = |heard: &[Heard], control, together| moves(heard, Target::default(), control, together);
+    assert_eq!(
+        by(&staged(&[bus, own], Where::Trim, false)),
+        [(0.0, Some(Held::Received)), (3.0, None)]
+    );
+    assert_eq!(
+        by(&staged(&[bus, own], Where::Trim, true)),
+        [(0.0, Some(Held::Received)), (3.0, None)],
+        "it holds no other back"
+    );
+    assert_eq!(by(&staged(&[bus], Where::Fader, false)), [(7.0, None)]);
+    let of = |moves| Staged {
+        control: Where::Trim,
+        target: Target::default(),
+        moves,
+        done: true,
+    };
+    assert!(of(staged(&[bus], Where::Trim, false)).none_in_reach());
+    assert!(!of(staged(&[bus, own], Where::Trim, false)).none_in_reach());
+}
+
+/// A folder asked for with its tracks: moved once, not by both faders.
+#[test]
+fn what_another_asked_for_moves_isnt_moved_twice() {
+    let inside = Heard {
+        nested: true,
+        ..heard(1, -20.0, -10.0, 0.0)
+    };
+    let staged = moves(&[inside, heard(2, -26.0, -20.0, 0.0)], Target::default(), Where::Fader, true);
+    assert_eq!(
+        by(&staged),
+        [(0.0, Some(Held::Nested)), (3.0, None)],
+        "nor does it hold the folder back"
     );
 }
 

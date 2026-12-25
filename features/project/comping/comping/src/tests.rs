@@ -343,6 +343,114 @@ fn a_swipe_replaces_what_it_covers() {
 }
 
 #[test]
+fn a_swipe_that_fades_crosses_with_what_it_meets() {
+    let fading = |length| Area {
+        fade_in: length,
+        fade_out: length,
+        ..Area::new(3.0, 5.0, l(3))
+    };
+    let swiped = apply(AddCompArea {
+        comp: c(10),
+        area: fading(0.01),
+    })
+    .unwrap();
+    let fades: Vec<(f64, f64)> = swiped
+        .comp(c(10))
+        .unwrap()
+        .areas
+        .iter()
+        .map(|area| (area.fade_in, area.fade_out))
+        .collect();
+    assert_eq!(fades, [(0.0, 0.01), (0.01, 0.01), (0.01, 0.0)]);
+}
+
+/// Where what's left of a take is shorter than the fades, all that meet it
+/// fade as short: two takes are never both full where they cross.
+#[test]
+fn takes_that_cross_fade_alike_however_little_is_left_of_one() {
+    let fading = |start, end| Area {
+        fade_in: 0.01,
+        fade_out: 0.01,
+        ..Area::new(start, end, l(3))
+    };
+    let areas = |spans: &[(f64, f64)]| {
+        let swiped = spans.iter().fold(comping(), |comping, (start, end)| {
+            let area = fading(*start, *end);
+            comping.apply(&AddCompArea { comp: c(10), area }).expect("swipes")
+        });
+        swiped.comp(c(10)).expect("the comp").areas.clone()
+    };
+    // 4 ms of take 1 left between two of take 3.
+    let left = areas(&[(1.0, 2.0), (2.004, 3.0)]);
+    assert_eq!(left.len(), 6);
+    for pair in left.windows(2) {
+        assert_eq!(pair[0].fade_out, pair[1].fade_in, "{left:?}");
+        assert!(pair[0].fade_out > 0.0);
+    }
+}
+
+/// Whatever was done to a comp, it's the same read back from its parts and
+/// made again by its actions, its fades to the bit.
+#[test]
+fn a_comp_is_kept_exactly_whatever_was_done_to_it() {
+    let mut seed = 7_u64;
+    let mut dice = |sides: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % sides
+    };
+    let comp = c(10);
+    let mut now = comping();
+    let mut unlike = 0;
+    for _ in 0..4_000 {
+        let areas = now.comp(comp).expect("the comp").areas.len() as u64;
+        let index = dice(areas.max(1)) as u32;
+        let at = |dice: &mut dyn FnMut(u64) -> u64| dice(8_000) as f64 * 0.001_3;
+        let action = match dice(8) {
+            0..3 => {
+                let start = at(&mut dice);
+                let end = start + 0.001 + dice(900) as f64 * 0.001_7;
+                let fade = (dice(3) as f64 * 0.005).min((end - start) / 2.0);
+                let area = Area {
+                    fade_in: fade,
+                    fade_out: if dice(4) == 0 { 0.0 } else { fade },
+                    ..Area::new(start, end, l(1 + dice(3)))
+                };
+                AddCompArea { comp, area }
+            }
+            3 | 4 => MoveCompAreaEdge {
+                comp,
+                index,
+                edge: if dice(2) == 0 { Edge::Start } else { Edge::End },
+                to: at(&mut dice),
+            },
+            5 => SetCompAreaFades {
+                comp,
+                index,
+                fade_in: dice(9) as f64 * 0.001_1,
+                fade_out: dice(9) as f64 * 0.001_7,
+            },
+            6 => SplitCompArea {
+                comp,
+                index,
+                at: at(&mut dice),
+            },
+            _ => RemoveCompArea { comp, index },
+        };
+        // One that makes no sense there is refused.
+        let Ok(next) = now.apply(&action) else { continue };
+        now = next;
+        let made = now.comp(comp).expect("the comp");
+        unlike += usize::from(made.areas.windows(2).any(|pair| pair[0].fade_out != pair[1].fade_in));
+        let read = Comping::from_parts(now.lanes().to_vec(), now.record_lane(), now.comps().to_vec(), now.active());
+        assert_eq!(read, now, "after {action:?}");
+        let empty = now.apply(&ClearComp { id: comp }).expect("clears");
+        let again = made.laying().iter().try_fold(empty, |comping, action| comping.apply(action));
+        assert_eq!(again.as_ref(), Ok(&now), "after {action:?}");
+    }
+    assert!(unlike > 100, "seams with fades that differ were tried: {unlike}");
+}
+
+#[test]
 fn a_swipe_is_refused_on_a_missing_lane_or_comp_with_no_length_or_fades_that_dont_fit() {
     assert_eq!(
         apply(AddCompArea {

@@ -754,13 +754,6 @@ fn ChartCentre() -> Element {
                     *presses.write() += 1;
                 }
             },
-            // Chosen by hand, a place is that place: no longer the one after the chord just written.
-            onclick: move |_| {
-                let mut touch = keyflow.touch;
-                if touch.peek().wrote.is_some() {
-                    touch.write().wrote = None;
-                }
-            },
             EngravedPage {
                 width: keyflow.chart_room(),
                 text,
@@ -1007,7 +1000,7 @@ fn LibraryRow(entry: Entry) -> Element {
 pub(crate) const NOTE_KEYS: [(&str, &str); 42] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Pitch first: a digit writes the note"),
-    ("Shift+M", "Duration mode: 1 – 7 are the key's notes"),
+    ("Shift+M", "By degree: 1 – 7 are the key's notes"),
     ("Shift+1 – 7", "There, the length: 64th to whole"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),

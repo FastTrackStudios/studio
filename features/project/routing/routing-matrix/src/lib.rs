@@ -206,7 +206,7 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
     };
     // The open list as it is now: a send's is gone with it, by whoever takes it off.
     let open = listed().and_then(|(of, at)| match of {
-        Listed::Send(id) => Some((sends::send_rows(&sends::row_of(&project, id)?), at)),
+        Listed::Send(id) => Some((sends::send_rows(&project, &sends::row_of(&project, id)?), at)),
         Listed::Sends(track) => project.tracks.get(track).map(|_| (sends::menu(&project, track), at)),
     });
     let room = (window.room.0 + NAMES, window.room.1 + 34.0 + HEADER);
@@ -349,10 +349,8 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
                     top,
                     room,
                     onpick: move |ask| {
-                        if let Ask::Edit(edit) = ask
-                            && let Some(action) = action(edit)
-                        {
-                            execute.call(vec![action]);
+                        if let Ask::Edit(edit) = ask {
+                            execute.call(model::actions(edit));
                         }
                     },
                     onchosen: move |()| listed.set(None),

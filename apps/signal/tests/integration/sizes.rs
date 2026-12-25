@@ -29,6 +29,15 @@ fn missed(run: &Run, mark: &str) -> Vec<String> {
         .collect()
 }
 
+/// What's drawn as a box: a character the window's font hasn't.
+fn boxes(run: &Run) -> Vec<String> {
+    let missing = run.window.missing_glyphs();
+    missing
+        .into_iter()
+        .map(|(text, glyph)| format!("no {glyph:?} for {text:?}"))
+        .collect()
+}
+
 #[test]
 fn the_bars_and_the_stage_fit_a_finger_at_every_size() {
     let mut wrong = Vec::new();
@@ -46,6 +55,12 @@ fn the_bars_and_the_stage_fit_a_finger_at_every_size() {
         });
         picture(&mut run, name);
         wrong.extend(missed(&run, "data-foot").into_iter().map(|each| format!("{name}: foot {each}")));
+        for view in ["alt+2", "alt+3", "alt+4", "alt+5", "alt+6"] {
+            let now = run.now();
+            run.window.press(view, now);
+            run.frame();
+            wrong.extend(boxes(&run).into_iter().map(|each| format!("{name}, {view}: {each}")));
+        }
         // A phone upright has it as a page of its own.
         if name == "phone" {
             run.tap("[data-home-tab=Switches]");
@@ -54,6 +69,7 @@ fn the_bars_and_the_stage_fit_a_finger_at_every_size() {
             run.window.press("alt+7", now);
         }
         run.frame();
+        wrong.extend(boxes(&run).into_iter().map(|each| format!("{name}: {each}")));
         if run.has("[data-signal-stage]") {
             picture(&mut run, &format!("{name}-stage"));
             wrong.extend(missed(&run, "data-stage").into_iter().map(|each| format!("{name}: stage {each}")));

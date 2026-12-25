@@ -29,6 +29,16 @@ fn copy(from: &Path, to: &Path) {
 fn the_factory_faces_load_without_a_refusal() {
     let library = Library::open(vec![(factory(), Origin::Factory)], effect_schemas::all());
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
+    for schema in effect_schemas::all() {
+        if let Some(pro) = library.pro(&schema.effect) {
+            assert_eq!(
+                pro.face.uncovered(),
+                [""; 0],
+                "{}'s Pro has a control for every parameter",
+                schema.effect
+            );
+        }
+    }
     let la2a = library.find("fts.comp.la2a-gray").expect("the LA-2A face");
     assert_eq!(la2a.origin, Origin::Factory);
     assert_eq!(library.faces("comp", "la2a").count(), 1);
@@ -239,6 +249,28 @@ fn a_tails_times_lie_on_the_spectrums_band() {
     let (bins, f_min, f_max, _) = band("spectrum_wet").expect("a spectrum");
     assert_eq!(band("tail_curve"), Some((bins, f_min, f_max, 0.0)));
     assert_eq!(band("tail_seconds"), None, "one time for the whole");
+}
+
+/// The window goes on while the library is read, and has it once it is.
+#[test]
+fn a_library_loaded_is_empty_until_its_read() {
+    let local = scratch("loaded");
+    copy(&factory().join("comp/pro"), &local.join("mine"));
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let read = move || {
+        wait.recv().expect("told to go");
+        Library::open(vec![(local, Origin::Local)], effect_schemas::all())
+    };
+    let (library, reads) = load(read, Duration::from_millis(1));
+    assert!(library.read().unwrap().packages().is_empty());
+    assert_eq!(reads.load(Ordering::Acquire), 0);
+    go.send(()).expect("it waits");
+    let given_up = std::time::Instant::now() + Duration::from_secs(60);
+    while reads.load(Ordering::Acquire) == 0 {
+        assert!(std::time::Instant::now() < given_up, "it never came");
+        std::thread::yield_now();
+    }
+    assert!(!library.read().unwrap().packages().is_empty());
 }
 
 #[test]

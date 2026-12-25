@@ -7,10 +7,24 @@ use crate::*;
 use gain_staging::{GainStagingAction, Heard, MatchLoudness, Refused, Staged, Where, moves};
 use render::{Listening as _, Tap};
 
-/// What makes `staged`'s moves: each track's trim or fader set.
+/// Where a control of `strip` stands, dB.
+fn set_db(strip: &mixer::Strip, control: Where) -> f64 {
+    match control {
+        Where::Trim => strip.trim,
+        Where::Fader => 20.0 * strip.gain.max(1e-8).log10(),
+    }
+}
+
+/// What makes `staged`'s moves on the song as it is `now`: each track's trim
+/// or fader set. Measuring takes a while: one somebody moved since stays
+/// where they put it, one taken out is no one's.
 #[must_use]
-pub fn gain_staged(staged: &Staged) -> Vec<project::ProjectAction> {
-    let moved = staged.moves.iter().filter(|moved| moved.by_db != 0.0);
+pub fn gain_staged(staged: &Staged, now: &project::ProjectState) -> Vec<project::ProjectAction> {
+    let as_measured = |moved: &gain_staging::Move| {
+        let is = set_db(&now.mixer.strip(moved.track), staged.control);
+        now.tracks.get(moved.track).is_some() && (is - (moved.to_db - moved.by_db)).abs() < 1e-6
+    };
+    let moved = staged.moves.iter().filter(|moved| moved.by_db != 0.0 && as_measured(moved));
     moved
         .map(|moved| {
             project::ProjectAction::Mixer(match staged.control {
@@ -27,6 +41,54 @@ pub fn gain_staged(staged: &Staged) -> Vec<project::ProjectAction> {
         .collect()
 }
 
+/// Whether `track` plays what other tracks give it: a folder with something
+/// in it, or one that's sent sound (a key isn't heard).
+fn receives(state: &project::ProjectState, track: track::TrackId) -> bool {
+    let into = |send: &routing::Send| match send.to {
+        routing::Destination::Track { track: to, channels } => to == track && channels.start < 2 && send.audio.is_some() && !send.muted,
+        routing::Destination::Hardware { .. } => false,
+    };
+    let inside = |one: &track::Track| one.parent == Some(track) && state.routing.parent_send(one.id);
+    state.tracks.all().iter().any(inside) || state.routing.sends().iter().any(into)
+}
+
+/// Whether `track`'s fader moves another of `asked`, or another's moves it,
+/// by the folders and buses sound goes on through: moved `together`, a track inside
+/// one asked for goes with it; each alone, the folder's level is what the
+/// tracks inside it make it.
+fn nested(state: &project::ProjectState, asked: &MatchLoudness, track: track::TrackId) -> bool {
+    if asked.control == Where::Trim {
+        return false;
+    }
+    // Every track `id`'s fader is heard through: its folder, what it's sent
+    // to after its fader, and what those go on to. Moved together, only a
+    // bus that is all its way out carries it; an effect's send beside its
+    // folder leaves the sound itself where it was.
+    let over = |id: track::TrackId| {
+        let mut through = std::collections::BTreeSet::new();
+        let mut next = vec![id];
+        while let Some(id) = next.pop() {
+            let parent = state.tracks.get(id).and_then(|track| track.parent);
+            let sent = state.routing.sends_from(id).filter_map(|send| match send.to {
+                routing::Destination::Track { track, channels } => {
+                    let carries = !asked.together || !state.routing.parent_send(id) && send.output != Some(false);
+                    let heard = carries && channels.start < 2 && send.audio.is_some() && !send.muted && send.tap == routing::Tap::PostFader;
+                    heard.then_some(track)
+                }
+                routing::Destination::Hardware { .. } => None,
+            });
+            let on = parent.filter(|_| state.routing.parent_send(id)).into_iter().chain(sent);
+            next.extend(on.filter(|track| through.insert(*track)));
+        }
+        through
+    };
+    if asked.together {
+        over(track).iter().any(|on| *on != track && asked.tracks.contains(on))
+    } else {
+        asked.tracks.iter().any(|inside| *inside != track && over(*inside).contains(&track))
+    }
+}
+
 impl Engine {
     /// [`run`](Self::run)'s gain-staging actions.
     pub(crate) fn run_gain_staging(
@@ -39,7 +101,7 @@ impl Engine {
         };
         let staged = self.match_loudness(asked).map_err(actions::Refusal::GainStaging)?;
         if staged.done {
-            let made = gain_staged(&staged);
+            let made = gain_staged(&staged, &self.project.state());
             if !made.is_empty() {
                 self.project.execute_all(made)?;
             }
@@ -89,10 +151,9 @@ impl Engine {
                     track: point.point.track,
                     integrated_lufs: point.figures.loudness.integrated_lufs,
                     true_peak_dbtp: point.figures.loudness.true_peak_dbtp,
-                    set_db: match asked.control {
-                        Where::Trim => strip.trim,
-                        Where::Fader => 20.0 * strip.gain.max(1e-8).log10(),
-                    },
+                    set_db: set_db(&strip, asked.control),
+                    received: receives(&state, point.point.track),
+                    nested: nested(&state, asked, point.point.track),
                 }
             })
             .collect();

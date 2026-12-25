@@ -5,7 +5,7 @@
 //! document: every track, in order and in its folder, with its timebase,
 //! every audio item with its media reference and every MIDI item with its
 //! notes and events ([`midi`]), each with its timebase, snap offset, loop,
-//! pitch, fade shapes, stretch markers and colour, the project's timebase, the tempo map, markers and regions, the sends,
+//! pitch, fade shapes, stretch markers, take ratings and colour, the project's timebase, the tempo map, markers and regions, the sends,
 //! parent sends and hardware outputs, every track's strip and the
 //! master's, every effect (its id and its raw state) and every envelope
 //! ([`carry`]). Opening a file is applying those actions, so the document
@@ -49,6 +49,7 @@ mod moved;
 mod notation;
 mod pro_q;
 mod section;
+mod take_markers;
 mod words;
 
 /// A REAPER project, opened.
@@ -104,6 +105,14 @@ pub enum What {
         kept: Option<String>,
         near: Option<String>,
     },
+    /// Envelopes on parameters of one of REAPER's effects that its Studio
+    /// effect has none like: `held` where they start, or `left` out.
+    StockAutomation {
+        slot: u64,
+        name: String,
+        held: Vec<String>,
+        left: Vec<String>,
+    },
     /// An enabled detector asks for an external signal on disconnected pins.
     EqKeyUnmapped { slot: u64 },
     /// A unique stereo receive supplies a previously disconnected detector.
@@ -117,6 +126,13 @@ pub enum What {
     /// inside: its effects play in the chain, in order, on the first two
     /// channels (`project/fx-chain`, to become the block system's).
     FxContainer { name: String, channels: i32 },
+    /// A container mixed with what goes in, or heard for only what it
+    /// changes: its effects play in the chain, in full.
+    ContainerWet { name: String, wet: f64 },
+    /// An effect of which only what it changes is heard (REAPER's delta).
+    DeltaSolo { name: String },
+    /// An envelope on REAPER's own wet or delta knob for an effect.
+    KnobAutomation { name: String, knob: String },
     /// An effect run in parallel with the one before it.
     ParallelFx { name: String },
     /// A fade's curve on a shape whose bending isn't measured yet
@@ -146,8 +162,22 @@ pub enum What {
     TakePolarity,
     /// Items outside any track.
     ItemsOutsideTracks { count: usize },
+    /// Effects on a take (`TAKEFX`): the item plays without them.
+    TakeEffects { names: Vec<String> },
     /// A take's own colour (`TAKECOLOR`): no take holds one (`items/item`).
     TakeColor,
+    /// Take markers, ratings of only a place or a part of a take among
+    /// them: `kept` where they are, by the take, which the timeline doesn't
+    /// draw yet; or left out, the item being on no lane or the take the
+    /// playing one of several (`items/item`).
+    TakeMarkers { count: usize, kept: bool },
+    /// A part of the file that couldn't be read, and why: left out.
+    Unread { part: String },
+    /// A track whose media plays later or earlier (`PLAYOFFS`): in seconds,
+    /// or in samples.
+    PlayOffset { by: f64, samples: bool },
+    /// A project played at a rate other than 1 (`PLAYRATE`).
+    ProjectRate { rate: f64 },
     /// Pooled MIDI (`POOLEDEVTS`): each item keeps its own copy of the
     /// events, so editing one no longer edits the others (`items/midi`).
     PooledMidi,
@@ -202,7 +232,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     };
     project_notes(file, &mut notes);
     let parents = parents(&file.tracks);
-    let mut numbers = carry::Numbers::default();
+    let mut numbers = carry::Numbers::over(carry::pools(file, carry::tempo(file).bpm));
     let mut parts = Parts {
         tempo: carry::tempo(file),
         marks: carry::marks(file),
@@ -229,6 +259,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
         carry::Inputs {
             channels: 2,
             key_source: None,
+            fed: false,
         },
         &mut numbers,
         &mut items,
@@ -267,6 +298,19 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             // BEAT: -1 (or none) is the project's.
             timebase: from.beat.and_then(|mode| Timebase::from_reaper(mode, false)),
         });
+        for part in &from.unread {
+            notes.add(&place, What::Unread { part: part.clone() });
+        }
+        // Flag 1: switched off.
+        if let Some((by, flags)) = from.play_offset.filter(|(by, flags)| *by != 0.0 && flags & 1 == 0) {
+            notes.add(
+                &place,
+                What::PlayOffset {
+                    by,
+                    samples: flags & 2 != 0,
+                },
+            );
+        }
         let (lanes, lane_ids) = carry::lanes(from, &mut numbers, &place, &mut notes);
         if let Some(comping) = lanes {
             parts.compings.push(OwnedComping {
@@ -275,15 +319,15 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             });
         }
         if let Some(chain) = &from.fx_chain {
-            let (mut owned, envelopes) = carry::chain(
-                Chain::Track(id),
-                &chain.nodes,
-                carry::Inputs::for_track(id, from.channel_count, &sends),
-                &mut numbers,
-                &mut items,
-                &place,
-                &mut notes,
-            );
+            let mut inputs = carry::Inputs::for_track(id, from.channel_count, &sends);
+            inputs.fed |= file.tracks.iter().zip(&parents).any(|(child, parent)| {
+                *parent == Some(n)
+                    && child
+                        .master_send
+                        .as_ref()
+                        .is_some_and(|send| send.enabled && (send.unknown_field_2 >= 2 || child.channel_count > 2))
+            });
+            let (mut owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, inputs, &mut numbers, &mut items, &place, &mut notes);
             // FX 0: the track's effects switched off as one (its chain's bypass).
             owned.chain.bypass = !from.fx_enabled;
             parts.effects.push(owned);
@@ -298,6 +342,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 carry::Inputs {
                     channels: from.channel_count,
                     key_source: None,
+                    fed: false,
                 },
                 &mut numbers,
                 &mut items,
@@ -346,7 +391,13 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 .and_then(|lane| lane_ids.get(lane).copied());
             let take_blocks = playing_take(item).map_or(&[][..], |take| take.extra_blocks.as_slice());
             let take_count = item.takes.len();
-            if let Some((item, takes)) = carried_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
+            let names = take_effects(item);
+            if !names.is_empty() {
+                notes.add(&place, What::TakeEffects { names });
+            }
+            let from = item;
+            if let Some((mut item, takes)) = carried_item(from, next, id, lane, &mut numbers, &place, &mut notes) {
+                take_markers::carry(from, &mut item, takes.as_ref(), &place, &mut notes);
                 parts.envelopes.extend(carry::item_envelopes(
                     item.id,
                     take_blocks,
@@ -368,7 +419,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     parts.sends = sends;
     // Automation items, on the pools the project holds (an item whose pool
     // isn't there is left out, and noted).
-    let mut pools = carry::pools(file, carry::tempo(file).bpm);
+    let mut pools = std::mem::take(&mut numbers.pools);
     carry::pools_as_amplitudes(&mut pools, &items, &parts.envelopes);
     let kept = automation::AutomationItems::from_parts(pools, items.iter().copied());
     let lost = items.len() - kept.items().len();
@@ -429,6 +480,12 @@ fn project_notes(file: &ReaperProject, notes: &mut Notes) {
     {
         notes.add(&Place::Project, What::PanLaw { law });
     }
+    for part in &file.unread {
+        notes.add(&Place::Project, What::Unread { part: part.clone() });
+    }
+    if let Some((rate, ..)) = properties.play_rate.filter(|(rate, ..)| (rate - 1.0).abs() > 1e-6) {
+        notes.add(&Place::Project, What::ProjectRate { rate });
+    }
     if !file.items.is_empty() {
         notes.add(&Place::Project, What::ItemsOutsideTracks { count: file.items.len() });
     }
@@ -481,6 +538,27 @@ fn track(from: &rpp::Track, n: usize, parent: Option<TrackId>, place: &Place, no
         parent,
         ..Track::new(track_id(n), from.name.clone())
     }
+}
+
+/// The names of the effects on `item`'s takes.
+fn take_effects(item: &rpp::Item) -> Vec<String> {
+    item.takes
+        .iter()
+        .flat_map(|take| &take.extra_blocks)
+        .filter(|block| block.trim_start().starts_with("<TAKEFX"))
+        .flat_map(|block| block.lines().map(str::trim))
+        .filter_map(|line| {
+            let (format, rest) = line.strip_prefix('<')?.split_once(' ')?;
+            if !matches!(format, "VST" | "AU" | "CLAP" | "JS" | "DX" | "LV2" | "VIDEO_EFFECT") {
+                return None;
+            }
+            let name = match rest.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next(),
+                None => rest.split_whitespace().next(),
+            };
+            Some(name.unwrap_or(format).to_owned())
+        })
+        .collect()
 }
 
 /// The item's playing take: the one marked `TAKE SEL`, or the first.
