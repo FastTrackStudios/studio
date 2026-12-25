@@ -5,7 +5,7 @@ use track::TrackId;
 
 use slicing_dsp::seams::{Edge, Mic};
 
-use crate::model::cuts::{Ids, edge, faded, left_open, on_whole, sliced, slipped, trimmed, whole};
+use crate::model::cuts::{Ids, edge, faded, left_open, on_whole, sliced, slipped, taken_out, trimmed, whole};
 
 const MICS: [TrackId; 2] = [TrackId(1), TrackId(2)];
 
@@ -93,6 +93,46 @@ fn a_slip_moves_the_sound_between_its_cuts_and_crossfades_both() {
     assert_eq!((mid.fade_in.seconds, mid.fade_out.seconds), (0.004, 0.004));
     // The first has a second before it, and no more.
     assert_eq!(heard(&after(&kit(), |mics, _| slipped(mics, 1.0, 5.0)))[0], (0.0, 2.004, 0.0));
+}
+
+/// A trigger track has seams of its own inside the mics' slices.
+#[test]
+fn a_mic_cut_finer_goes_with_the_slice_whole_and_one_that_plays_past_it_stops_it() {
+    let mut items = kit();
+    let split = ItemAction::SplitItem {
+        id: ItemId(21),
+        at: 3.2,
+        new_id: ItemId(99),
+    };
+    items.apply_in_place(&split).expect("a seam of its own");
+    let mics = on(&items);
+    let mics: Vec<&[Item]> = mics.iter().map(Vec::as_slice).collect();
+    let mut slid = items.clone();
+    for action in slipped(&mics, 3.0, 0.25) {
+        slid.apply_in_place(&action).expect("slid");
+    }
+    let hears = |items: &Items, id: u64, at: f64| items.get(ItemId(id)).expect("it").content_time(at);
+    for (id, at) in [(11, 2.5), (21, 2.5), (99, 3.5)] {
+        assert!((hears(&slid, id, at) - (at + 1.0 - 0.25)).abs() < 1e-9, "item {id}");
+    }
+    let gone = |mics: &[&[Item]], at: f64| {
+        let items = Items::from_items(mics.iter().flat_map(|on| on.iter().cloned()));
+        taken_out(mics, &items, at).len()
+    };
+    assert_eq!(gone(&mics, 3.0), 3, "every piece of it");
+    // One nobody has cut plays on past the slice: nothing is done to it.
+    let whole = [Item {
+        offset: 1.0,
+        ..Item::new(ItemId(50), MICS[1], audio_item::KIND, 0.0, 10.0)
+    }];
+    let uneven = [mics[0], &whole[..]];
+    assert!(slipped(&uneven, 3.0, 0.25).is_empty());
+    assert_eq!(gone(&uneven, 3.0), 0);
+    // The last slice of a recording that ends later goes on to its own end.
+    let mut longer = on(&items);
+    longer[1].last_mut().expect("the last").length += 1.0;
+    let longer: Vec<&[Item]> = longer.iter().map(Vec::as_slice).collect();
+    assert_eq!((gone(&longer, 5.0), slipped(&longer, 5.0, 0.25).is_empty()), (2, false));
 }
 
 #[test]

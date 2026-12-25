@@ -94,3 +94,30 @@ fn with_the_guide_its_click_is_heard_too_and_still_no_stem() {
     let on: Vec<u64> = heard.items.all().iter().map(|item| item.track.0).collect();
     assert_eq!(on, [2, 6, 9, 10], "the references, the click, the lights");
 }
+
+fn keyed(key: Option<Key>) -> ProjectState {
+    let set = |key| {
+        ProjectAction::SongKey(SongKeyAction::SetKeyChange {
+            change: KeyChange { at: 0.0, key },
+        })
+    };
+    key.map_or_else(ProjectState::default, |key| {
+        ProjectState::default().apply(&set(key)).expect("a key")
+    })
+}
+
+#[test]
+fn the_key_moves_from_the_session_s_key_or_the_song_s() {
+    let in_e = keyed(Some(Key::major(4)));
+    assert_eq!(key_actions(&in_e, None, Key::major(4)), vec![], "already in it");
+    assert_eq!(
+        key_actions(&in_e, None, Key::major(2)),
+        vec![ProjectAction::SongKey(SongKeyAction::ChangeSongKey { root: 2, sharps: false })]
+    );
+    let keyless = keyed(None);
+    assert_eq!(key_actions(&keyless, None, Key::major(2)), vec![], "nothing to move from");
+    assert_eq!(key_actions(&keyless, Some(Key::major(4)), Key::major(2)).len(), 2);
+    // Played: in the key, and as it is when there's nothing to move from.
+    assert_eq!(in_key(&in_e, None, Key::major(2)).key.key(), Some(Key::major(2)));
+    assert_eq!(in_key(&keyless, None, Key::major(2)), keyless);
+}

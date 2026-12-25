@@ -26,7 +26,7 @@ use signal_rig_link::{Asked, Dialled, LinkedRig, RigDial, RigServer};
 
 use crate::agents::{Agents, Ask};
 use crate::card::MakeRig;
-use crate::own_song::{Asked as SongAsked, SongPlayer};
+use crate::own_song::{Asked as SongAsked, InKey, SongPlayer};
 use crate::pedal::Pedal;
 use signal_cues::{AutoPatches, Change, ChangePoint, CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH, Spot};
 use song_base::SongBase;
@@ -1269,7 +1269,7 @@ impl Desktop {
     /// The song the set is at (its first, before any is chosen), from
     /// `from`: where its entry starts it when that's the very start.
     fn song_to_play(&self, from: f64) -> Option<SongAsked> {
-        let (entry, session, hear, end) = {
+        let (entry, session, hear, end, key) = {
             let state = self.state.borrow();
             let at = state.place.map_or(0, |place| place.song);
             let entry = state.songs.get(at)?.0;
@@ -1277,12 +1277,17 @@ impl Desktop {
             let sets = self.store.setlists();
             let set = state.set.as_ref().and_then(|set| sets.get(set));
             let piece = set.and_then(|set| Some(&set.entries.iter().find(|each| each.id == entry)?.piece));
-            let end = match piece {
-                Some(setlist::Piece::Song { part, .. }) => part.map(|part| part.end),
-                _ => None,
+            let (end, key) = match piece {
+                Some(setlist::Piece::Song {
+                    part, song, title, key, ..
+                }) => {
+                    let own = || self.store.library().get_or_titled(song, title).and_then(|placed| placed.song.key);
+                    (part.map(|part| part.end), key.map(|key| InKey { key, own: own() }))
+                }
+                _ => (None, None),
             };
             let hear = set.map(|set| set.details.hear).unwrap_or_default();
-            (entry, session_file(Path::new(folder.as_deref()?))?, hear, end)
+            (entry, session_file(Path::new(folder.as_deref()?))?, hear, end, key)
         };
         let start = self.entry_start(entry).max(0.0);
         Some(SongAsked {
@@ -1291,6 +1296,7 @@ impl Desktop {
             from: from.max(start),
             part: (start, end),
             hear,
+            key,
         })
     }
 

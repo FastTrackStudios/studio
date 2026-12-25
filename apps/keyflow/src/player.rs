@@ -7,13 +7,19 @@
 #[path = "player/awake.rs"]
 mod awake;
 
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use audio_session::{News, Use};
 use keyflow_pages::playback::{Heard, Playback};
+use keyflow_web_assembly::account::is_theirs;
+use keyflow_web_assembly::recordings::{self, Wanted, media_id};
 use midi_device::{MidiDevice as _, MidiDeviceAction};
 use midi_ports::{Clock, MidiPorts};
 use project::ProjectState;
@@ -46,7 +52,13 @@ const CARD_GONE: &str = "The sound card is gone: Play tries again";
 
 /// What the window asks of the thread.
 enum Ask {
-    Follow(Box<Heard>),
+    Follow {
+        heard: Box<Heard>,
+        /// An account's: where its recordings are brought.
+        into: Option<PathBuf>,
+    },
+    /// A recording of the song has come: it's heard from here on.
+    Came,
     Play(f64),
     Stop,
     Level(f32),
@@ -66,29 +78,48 @@ struct Shared {
     silent: Mutex<Option<String>>,
     /// Why the piano doesn't, yet or at all.
     piano: Mutex<Option<String>>,
+    /// How the song's recordings are coming, until they're all here.
+    coming: Mutex<Option<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The account's songs: where their recordings are played from, and how
+/// they're brought there.
+pub struct Theirs {
+    pub folder: PathBuf,
+    pub bring: Box<dyn Fn(PathBuf, Wanted)>,
+}
+
 /// Keyflow's [`Playback`] on a computer.
 pub struct EnginePlayer {
     asks: Sender<Ask>,
     shared: Arc<Shared>,
+    theirs: Option<Theirs>,
+    wanted: Rc<RefCell<Sent>>,
+}
+
+/// The recordings sent for last, and which sending that was.
+#[derive(Default)]
+struct Sent {
+    files: BTreeSet<String>,
+    turn: u64,
 }
 
 impl EnginePlayer {
     /// An engine on the default sound card, the chart on the piano `pack`.
     #[must_use]
-    pub fn open(pack: PathBuf) -> EnginePlayer {
-        EnginePlayer::on(
-            Config {
-                output: Output::SoundCard,
-                ..playing()
-            },
-            pack,
-        )
+    pub fn open(pack: PathBuf, theirs: Option<Theirs>) -> EnginePlayer {
+        let config = Config {
+            output: Output::SoundCard,
+            ..playing()
+        };
+        EnginePlayer {
+            theirs,
+            ..EnginePlayer::on(config, pack)
+        }
     }
 
     fn on(config: Config, pack: PathBuf) -> EnginePlayer {
@@ -101,7 +132,55 @@ impl EnginePlayer {
         if let Err(why) = spawned {
             *lock(&shared.silent) = Some(format!("Nothing plays: {why}"));
         }
-        EnginePlayer { asks, shared }
+        EnginePlayer {
+            asks,
+            shared,
+            theirs: None,
+            wanted: Rc::default(),
+        }
+    }
+
+    /// `heard`, one of the account's songs, played from where its recordings
+    /// are brought on this device: that folder. Those not here yet are sent for.
+    fn from_here(&self, heard: &mut Heard) -> Option<PathBuf> {
+        let theirs = self.theirs.as_ref().filter(|_| is_theirs(&heard.folder.to_string_lossy()));
+        // By the file, however it's named.
+        let files: BTreeSet<String> = theirs
+            .into_iter()
+            .flat_map(|_| audio_item::sources(heard.song.items.all()))
+            // One named by its whole path is no file of the account's.
+            .filter(|source| !Path::new(source).is_absolute())
+            .map(|source| media_id(&heard.folder.join(source)))
+            .collect();
+        let into = theirs.map(|theirs| theirs.folder.clone());
+        if let Some(into) = &into {
+            heard.folder = into.join(&heard.folder);
+        }
+        let turn = {
+            let mut wanted = self.wanted.borrow_mut();
+            if wanted.files == files {
+                return into;
+            }
+            wanted.files.clone_from(&files);
+            wanted.turn += 1;
+            wanted.turn
+        };
+        *lock(&self.shared.coming) = None;
+        if let Some(theirs) = theirs.filter(|_| !files.is_empty()) {
+            let (wanted, shared, asks) = (self.wanted.clone(), self.shared.clone(), self.asks.clone());
+            let wanted = Wanted {
+                files: files.into_iter().collect(),
+                still: Rc::new(move || wanted.borrow().turn == turn),
+                tell: Rc::new(move |coming, came| {
+                    *lock(&shared.coming) = coming.words();
+                    if came {
+                        let _ = asks.send(Ask::Came); // the thread is gone only when it couldn't start
+                    }
+                }),
+            };
+            (theirs.bring)(theirs.folder.clone(), wanted);
+        }
+        into
     }
 
     /// On a phone: the app came to the front, or went behind the others.
@@ -130,7 +209,12 @@ fn playing() -> Config {
 
 impl Playback for EnginePlayer {
     fn follow(&self, heard: &Heard) {
-        self.ask(Ask::Follow(Box::new(heard.clone())));
+        let mut heard = heard.clone();
+        let into = self.from_here(&mut heard);
+        self.ask(Ask::Follow {
+            heard: Box::new(heard),
+            into,
+        });
     }
 
     fn play(&self, seconds: f64) {
@@ -152,7 +236,10 @@ impl Playback for EnginePlayer {
     }
 
     fn silent(&self) -> Option<String> {
-        lock(&self.shared.silent).clone().or_else(|| lock(&self.shared.piano).clone())
+        let shared = &self.shared;
+        [&shared.silent, &shared.coming, &shared.piano]
+            .into_iter()
+            .find_map(|why| lock(why).clone())
     }
 
     fn level(&self, piano: f32) {
@@ -307,6 +394,26 @@ fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>)
     }
 }
 
+/// `song`, an account's in `folder`, with each recording named by the file it
+/// is on this device, under `into`; one that isn't here yet as no file is: a
+/// name the engine hasn't found, it leaves alone for some seconds.
+fn as_far_as_here(song: &ProjectState, folder: &Path, into: &Path) -> ProjectState {
+    let song_folder = folder.strip_prefix(into).unwrap_or(folder);
+    let named = |source: &str| {
+        if Path::new(source).is_absolute() {
+            return None;
+        }
+        let file = recordings::here(into, &media_id(&song_folder.join(source)));
+        Some(file.map_or_else(|| format!("{source} (coming)"), |file| file.to_string_lossy().into_owned()))
+    };
+    let actions = audio_item::sources_changed(song.items.all(), named);
+    let actions: Vec<project::ProjectAction> = actions.into_iter().map(Into::into).collect();
+    song.apply_all(&actions).unwrap_or_else(|why| {
+        tracing::warn!(%why, "keyflow: a song's recordings aren't heard");
+        song.clone()
+    })
+}
+
 /// Whether `song` is mixed with plug-ins of others' making.
 fn has_plugins(song: &ProjectState) -> bool {
     let layers = song.effects.chains().iter().flat_map(|owned| &owned.chain.lanes);
@@ -360,6 +467,8 @@ struct Desk {
     /// gone.
     cardless: bool,
     pulse: Pulse,
+    /// Where the song's recordings are brought, when it's an account's.
+    into: Option<PathBuf>,
 }
 
 /// The frames a device has asked for, as last seen to grow.
@@ -410,6 +519,7 @@ impl Desk {
             seen: None,
             heard: None,
             cardless: false,
+            into: None,
             pulse: Pulse {
                 frames: 0,
                 grew: Instant::now(),
@@ -419,9 +529,10 @@ impl Desk {
 
     /// The same song at the same level, stopped, on `engine`.
     fn moved_to(self, engine: Engine, pack: &Path) -> Desk {
-        let Desk { piano, heard, .. } = self;
+        let Desk { piano, heard, into, .. } = self;
         let mut next = Desk::new(engine, pack);
         next.piano = piano;
+        next.into = into;
         match heard {
             Some(heard) => next.follow(heard),
             None => next.engine.play_chart(Some(next.piano.clone())),
@@ -447,7 +558,15 @@ impl Desk {
 
     fn answer(&mut self, ask: Ask, shared: &Shared) {
         match ask {
-            Ask::Follow(heard) => self.follow(*heard),
+            Ask::Follow { heard, into } => {
+                self.into = into;
+                self.follow(*heard);
+            }
+            Ask::Came => {
+                if let Some(heard) = self.heard.clone() {
+                    self.follow(heard);
+                }
+            }
             Ask::Play(from) => {
                 // Stopped, or sent elsewhere, before it came to this.
                 if *lock(&shared.wanted) != Some(from) {
@@ -557,7 +676,11 @@ impl Desk {
             self.hosting = true;
             self.engine.host_plugins(plugin_folders());
         }
-        if let Err(why) = self.engine.play_project(&chart_playback::played_only(&heard.song), &heard.folder) {
+        let mut song = chart_playback::played_only(&heard.song);
+        if let Some(into) = &self.into {
+            song = Cow::Owned(as_far_as_here(&song, &heard.folder, into));
+        }
+        if let Err(why) = self.engine.play_project(&song, &heard.folder) {
             tracing::warn!(%why, "keyflow: the song isn't played");
             return;
         }

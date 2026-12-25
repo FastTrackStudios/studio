@@ -713,3 +713,171 @@ fn a_mic_whose_recording_is_missing_is_named_and_the_rest_is_heard() {
         "the kick heard anew, the snare's hits kept"
     );
 }
+
+/// The notes on track 4: where, and at what velocity.
+fn written_notes(song: &Song) -> Vec<(f64, u8, u8)> {
+    let mut out: Vec<(f64, u8, u8)> = song
+        .items
+        .on(TrackId(4))
+        .flat_map(|item| midi_item::MidiItem::of(item).unwrap().notes.into_values())
+        .map(|note| {
+            let beats = time::Beats(note.start as f64 / midi_item::TICKS_PER_QUARTER as f64);
+            (song.tempo.seconds_at(beats).0, note.pitch, note.velocity)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// Whether a note plays on each hit where it's heard, and no other does.
+fn is_in_step(song: &Song) -> bool {
+    let g = group(song);
+    let playing = song.playing(&g);
+    let mut hits: Vec<f64> = g.events.iter().flat_map(|event| playing.heard(event)).collect();
+    hits.sort_by(f64::total_cmp);
+    let notes = written_notes(song);
+    notes.len() == hits.len() && notes.iter().zip(&hits).all(|(note, hit)| (note.0 - hit).abs() < 0.002)
+}
+
+#[test]
+fn notes_written_from_hits_go_where_the_hits_go() {
+    let (song, _, _, engine) = prepared();
+    let write = EditRequest::EventsToNotes {
+        group: GROUP,
+        track: TrackId(4),
+        classes: Vec::new(),
+    };
+    let (mut song, ..) = run(&engine, &song, write);
+    // One turned down by hand.
+    let mut item = song.items.on(TrackId(4)).next().unwrap().clone();
+    let mut content = midi_item::MidiItem::of(&item).unwrap();
+    content.notes.values_mut().min_by_key(|note| note.start).unwrap().velocity = 11;
+    item.data = content.write_into(&item.data);
+    let (id, data) = (item.id, item.data);
+    change(&mut song, ItemAction::SetItemData { id, data });
+    let first = written_notes(&song)[0];
+
+    let (song, ..) = run(&engine, &song, quantize(16));
+    assert!(is_in_step(&song), "quantized: {:?}", written_notes(&song));
+    let now = written_notes(&song)[0];
+    assert_eq!(now.2, 11, "as turned by hand");
+    assert!((now.0 - first.0).abs() > 0.001, "and moved");
+
+    let song = moved(&engine, &song, &stroke(&song, 2.0), 12.0);
+    assert!(is_in_step(&song), "one placed: {:?}", written_notes(&song));
+    let gone = EditRequest::Delete {
+        group: GROUP,
+        ids: vec![stroke(&song, 3.0)],
+    };
+    let (song, ..) = run(&engine, &song, gone);
+    assert_eq!(written_notes(&song).len(), 13);
+    assert!(is_in_step(&song), "one deleted: {:?}", written_notes(&song));
+
+    // A note taken away by hand stays away.
+    let mut item = song.items.on(TrackId(4)).next().unwrap().clone();
+    let mut content = midi_item::MidiItem::of(&item).unwrap();
+    content.notes.pop_first();
+    item.data = content.write_into(&item.data);
+    let mut fewer = song.clone();
+    let (id, data) = (item.id, item.data);
+    change(&mut fewer, ItemAction::SetItemData { id, data });
+    let fewer = moved(&engine, &fewer, &stroke(&fewer, 1.0), 15.0);
+    assert_eq!(written_notes(&fewer).len(), 12);
+}
+
+#[test]
+fn levels_and_key_notes_are_where_the_hits_play() {
+    let (song, engine) = on_the_grid();
+    let song = moved(&engine, &song, &stroke(&song, 3.0), 20.0);
+    let mut tracks = group(&song).tracks;
+    let mut key = GroupTrack::new(TrackId(4), [ClassLabel::new("Kick")]);
+    key.key = true;
+    tracks.push(key);
+    let song = edited(&song, EditingAction::SetGroupTracks { id: GROUP, tracks });
+    let g = group(&song);
+    let kicks: Vec<f64> = {
+        let playing = song.playing(&g);
+        let mut at: Vec<f64> = g
+            .events
+            .iter()
+            .filter(|e| e.class.0 == "Kick")
+            .flat_map(|e| playing.heard(e))
+            .collect();
+        at.sort_by(f64::total_cmp);
+        at
+    };
+    let made = EditRequest::KeyFromEvents {
+        group: GROUP,
+        classes: Vec::new(),
+    };
+    let (_, outcome, _) = run(&engine, &song, made);
+    let clicks: Vec<f64> = outcome.notes.iter().map(|note| note.at).collect();
+    assert_eq!(clicks, kicks);
+
+    // Every other kick quieter, levelled in one stretch: each step is just
+    // before a kick there, and the last ends with the stretch.
+    let mut uneven = g.clone();
+    for (n, event) in uneven.events.iter_mut().filter(|e| e.class.0 == "Kick").enumerate() {
+        event.peak_db = if n % 2 == 0 { -6.0 } else { -12.0 };
+    }
+    let song = Song {
+        editing: Editing::from_groups([uneven]),
+        ..song
+    };
+    let (from, to) = (kicks[1] - 0.1, kicks[4] - 0.1);
+    let level = EditRequest::Level {
+        group: GROUP,
+        place: Where {
+            spans: vec![editing::Span { from, to }],
+            ..Where::everywhere()
+        },
+        classes: vec![ClassLabel::new("Kick")],
+        consistency: Some(100.0),
+        range_db: 6.0,
+        whole_song: true,
+    };
+    let (_, outcome, _) = run(&engine, &song, level);
+    let steps: Vec<_> = outcome.levels.iter().filter(|level| level.at > from).collect();
+    assert!(!steps.is_empty());
+    for step in &steps {
+        let before = |kick: &f64| (0.0039..0.016).contains(&(kick - step.at));
+        assert!(kicks[1..4].iter().any(before), "{step:?} {kicks:?}");
+    }
+    let last = steps.last().unwrap();
+    assert!((last.at + last.length - to).abs() < 1e-9, "{last:?} ends at {to}");
+}
+
+#[test]
+fn written_notes_cut_in_two_are_each_played_once_after_the_next_edit() {
+    let (song, _, _, engine) = prepared();
+    let write = EditRequest::EventsToNotes {
+        group: GROUP,
+        track: TrackId(4),
+        classes: Vec::new(),
+    };
+    let (mut song, ..) = run(&engine, &song, write);
+    let whole = song.items.on(TrackId(4)).next().unwrap().id;
+    let split = ItemAction::SplitItem {
+        id: whole,
+        at: 4.25,
+        new_id: ItemId(9_000),
+    };
+    change(&mut song, split);
+    let first = |song: &Song| {
+        let item = song.items.get(whole).unwrap().clone();
+        let mut notes: Vec<i64> = midi_item::MidiItem::of(&item)
+            .unwrap()
+            .notes
+            .values()
+            .map(|note| note.start)
+            .collect();
+        notes.sort_unstable();
+        (item.end(), notes)
+    };
+    let (end, notes) = first(&song);
+    let (song, ..) = run(&engine, &song, quantize(16));
+    let (still, moved) = first(&song);
+    assert_eq!(still, end, "it isn't drawn out over the other half");
+    assert_eq!(moved.len(), notes.len());
+    assert_ne!(moved, notes, "its own notes go with the hits");
+}

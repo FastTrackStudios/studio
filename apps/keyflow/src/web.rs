@@ -131,7 +131,11 @@ fn Window(ready: Ready) -> Element {
     let supply = use_hook(|| Supply {
         sets: Some(sets),
         hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))),
-        memory: Some(Memory(Rc::new(keyflow_web_assembly::memory::Browser))),
+        memory: Some(Memory(if ready.rooms.as_ref().is_some_and(|rooms| rooms.is_guests()) {
+            Rc::new(keyflow_web_assembly::memory::Visiting)
+        } else {
+            Rc::new(keyflow_web_assembly::memory::Browser)
+        })),
         new_first: keyflow_web_assembly::place::takes_new(),
         ..ready.supply.clone()
     });

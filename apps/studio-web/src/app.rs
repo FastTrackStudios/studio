@@ -219,10 +219,9 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     let made_from = library.clone();
     let make = move |mode: DeviceMode| -> crate::players::Made {
         match (mode.opens_audio(), follow.as_deref()) {
-            // Ignition joined to another device follows it, and leaves the sound to it.
+            // Ignition or Signal joined to another device follows it, and leaves the sound to it.
             (true, follow) if follow.is_none() || product.plays_tracks() => {
-                let engine =
-                    crate::engine::EnginePlayer::new(made_from.clone(), media.clone(), follow.map(str::to_owned), !product.plays_tracks());
+                let engine = crate::engine::EnginePlayer::new(made_from.clone(), media.clone(), follow.map(str::to_owned), product.hears());
                 (Rc::new(engine.clone()), Some(engine))
             }
             #[cfg(target_arch = "wasm32")]
@@ -364,7 +363,10 @@ pub fn Studio(ready: Ready) -> Element {
     let read_shown = {
         let store = store.clone();
         move |next: &Where| {
-            let read = order.peek().as_ref().and_then(|order| library::read_song(&store, order, next.song));
+            let read = order.peek().as_ref().and_then(|order| {
+                let read = library::read_song(&store, order, next.song)?;
+                Some(library::charted_in_its_sets_key(&store, order, read))
+            });
             song.set(read.as_ref().map(|read| read.sheet.clone()));
             chart.set(read.map(Rc::new));
         }
@@ -451,10 +453,10 @@ pub fn Studio(ready: Ready) -> Element {
         });
         let runtime = dioxus::core::Runtime::current();
         use_hook(move || {
-            bar::on_gone(move |n| {
+            std::rc::Rc::new(bar::on_gone(move |n| {
                 let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
                 gone.call(n);
-            });
+            }))
         });
     }
     // Over the rig's own page: shown when its foot asks for the setlists,
@@ -513,7 +515,7 @@ pub fn Studio(ready: Ready) -> Element {
         }
     });
     let refresh = {
-        let (store, read_shown, runtime) = (store.clone(), read_shown.clone(), runtime.clone());
+        let (store, read_shown, runtime, players) = (store.clone(), read_shown.clone(), runtime.clone(), players.clone());
         move || {
             let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
             let (mut listed, mut order) = (listed, order);
@@ -521,6 +523,10 @@ pub fn Studio(ready: Ready) -> Element {
             let id = order.peek().as_ref().map(|order| order.id.clone());
             if let Some(id) = id {
                 order.set(library::running_order(&store, &id));
+            }
+            // The sound follows it as the chart does.
+            if let Some(engine) = players.engine() {
+                engine.refreshed();
             }
             if at.peek().tab().is_some_and(reads_song) {
                 read_shown.clone()(&at.peek().clone());

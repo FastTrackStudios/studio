@@ -298,7 +298,10 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
             }
             loading.set(true);
             let (profile, library) = (profile.clone(), library.clone());
-            let engine = door.as_ref().and_then(|door| door.0.engine());
+            // In Studio the rig is a track of the set's engine. In Signal it has its
+            // own sound: a song that loads never holds it up.
+            let in_the_engine = crate::product::get().plays_tracks();
+            let engine = door.as_ref().filter(|_| in_the_engine).and_then(|door| door.0.engine());
             spawn(async move {
                 match start(&profile, library.as_ref(), engine).await {
                     Ok(now) => {
@@ -453,11 +456,12 @@ fn use_phone_page(first: Tab) -> (Signal<Tab>, Callback<Tab>) {
         let mut page = use_signal(named);
         let gone = use_callback(move |()| page.set(named()));
         let runtime = dioxus::core::Runtime::current();
+        // Until this page goes: a set's rig is one of the pages gone back from.
         use_hook(move || {
-            bar::on_gone(move |_| {
+            std::rc::Rc::new(bar::on_gone(move |_| {
                 let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
                 gone.call(());
-            });
+            }))
         });
         let pick = use_callback(move |to: Tab| {
             if to != *page.peek() {
@@ -539,8 +543,14 @@ fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHer
             }
         };
     }
+    // Clear of the foot: in Signal the song's transport is over its tabs.
+    let foot = if crate::product::get().app == launcher_model::navigation::App::Signal {
+        142
+    } else {
+        96
+    };
     rsx! {
-        div { "data-signal-tab": "{tab.name()}", style: "position:absolute; inset:0; display:flex; padding:12px 12px 96px; box-sizing:border-box;",
+        div { "data-signal-tab": "{tab.name()}", style: "position:absolute; inset:0; display:flex; padding:12px 12px {foot}px; box-sizing:border-box;",
             match tab {
                 Tab::Switches => rsx! { signal_live_view::SignalSwitches { live } },
                 Tab::Macros => rsx! { signal_live_view::SignalMacros { live } },

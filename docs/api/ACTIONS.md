@@ -533,7 +533,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `level` | Even each class out toward its median. | changes | `classes`?, `consistency`?, `group`, `range_db`?, `where`?, `whole_song`? | 1.0 |
 | `find_zones` | Propose fill zones where the player leaves the groove. | changes | `group`, `span`? | 1.0 |
 | `grid_from_notes` | Propose grid zones where the written part is on a triplet grid. | changes | `group`, `span`? | 1.0 |
-| `events_to_notes` | Write the events as MIDI, each class on its note, on `track`, and keep it so. | changes | `classes`?, `group`, `track` | 1.0 |
+| `events_to_notes` | Write the events as MIDI, each class on its note, on `track`. | changes | `classes`?, `group`, `track` | 1.0 |
 | `key_from_events` | Where a class's key track heard nothing, make it from its signal tracks' sure events, as MIDI notes (the trigger is MIDI). | changes | `classes`?, `group` | 1.0 |
 | `renew_ids` | Give every event its take's own id. | changes | `group` | 1.0 |
 | `bench` | Time the pipeline from a stage, `repeat` times; back to the mark after unless `keep`. | changes | `from`, `group`, `keep`?, `list`?, `repeat`? | 1.0 |

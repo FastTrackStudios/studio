@@ -372,7 +372,7 @@ optimised by LTO), for this binary's link only.
 | `s/<org>/<token>`, `?share=<org>/<token>` | the setlist a share link opens, at its level |
 | `…&setlist=<name>&tab=<tab>&song=<n>` | a setlist's tab (`overview`, `teams`, `chart`, `lyrics`, `signal`, `ignition`, …), song `n` from 1 |
 | `…&place=<Home, Sessions, Setlists, Shows, Rig>` | that place, if the app has it (`Signal` still names Rig); else Home (docs/apps.md) |
-| `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none. Ignition starts Synced and hears each song's reference alone |
+| `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none. Ignition and Signal start Synced: nothing is fetched until Play. Ignition hears each song's reference alone, Signal what the set says (its tracks, or its reference), in the set's key |
 | `…&follow=wss://…` | following the device that plays the set (Players) |
 | `…&fixture` | the made-up library, whatever the deploy says |
 
@@ -483,6 +483,27 @@ contract, run by `drive-access-fake` in its tests); `drive-walk` lists the songs
 
 The site's `config.json` for Keyflow is `{ "drive": "/studio/api", "callback": "/auth/callback" }`
 (`/` is the app on its own subdomain). Playback is its own worklet module (below).
+
+### A chart shared by a link (`apps/keyflow`)
+
+Info's Share makes a view or an edit link to the open chart: a Drive share of a
+project whose one part is the song's `.session` file, so nothing beside it (no
+recordings) goes with the link. The address is `/editor#share=<org>/<token>`; the
+token is in the fragment, so no server logs it. Whoever opens it
+(`keyflow_web_assembly::guest`) needs no account, and one signed in here is not
+used. They come into the song's room as `link:<org>:<token>`; Drive says what the
+link allows, and each of the chart's own devices holds them to it.
+
+- A guest never writes the file. An edit link edits while one of the chart's own
+  people has it open; a view link never does (`Live::barred`).
+- Removed in Info, a link's guests are put out within seconds and it opens nothing.
+- It needs a Drive that says `"meets": true` (in `/orgs`, and in a link's
+  `/grant`). On an older one Info has no Share, and a link shows the
+  chart as last saved and says so.
+- A chart moved or renamed on Drive is another file: its links open nothing.
+- **Check:** `PARTS=sharing tests/web/keyflow-drive.sh <public dir>`, and
+  `cargo test -p keyflow-web-assembly guests_by_link -- --ignored` with
+  `DRIVE_TEST_NODE`, a `drive-node` of the test's own.
 
 ### Keyflow's sound (`apps/keyflow`)
 
@@ -634,7 +655,8 @@ in the engine's context, mounted with `engine.mountSignal(rig, 2)`; a
 track of the page's own ("Signal", input channel 2, armed, monitoring
 on) is added to each session the engine loads, so the rig is heard
 through its fader, sends and routing (`data-signal-mounted` on the
-page's root). In Control the rig plays in its own context, as before.
+page's root). In Control the rig plays in its own context, as before,
+and in Signal's own app always does: a song loading beside it can't hold it up.
 Not yet: the profile from the session (a `ProfileDocument` over Drive)
 and saving (`RigFiles` over Drive).
 

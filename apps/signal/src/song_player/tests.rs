@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use audio_item::AudioItem;
 use item::{ItemAction, ItemId};
 use setlist::Hearing;
-use signal_assembly::{Beside, beside};
+use signal_assembly::{Beside, InKey, beside};
 use track::{Track, TrackAction, TrackId};
 
 use super::*;
@@ -62,6 +62,7 @@ fn asked(session: &Path, from: f64, hear: Hearing) -> Asked {
         from,
         part: (0.0, None),
         hear,
+        key: None,
     }
 }
 
@@ -92,6 +93,106 @@ fn files(folder: &Path) -> BTreeMap<PathBuf, (u64, SystemTime)> {
         }
     }
     found
+}
+
+/// The song from its start as the card hears it, `seconds` of it, all
+/// rendered first: nothing is late, however busy the machine.
+fn played_whole(song: Asked, seconds: u32) -> Vec<f32> {
+    let feed = Feed::default();
+    let (filler, mut card) = beside(RATE, 12 * RATE as usize);
+    feed.give(filler);
+    let player = feed.player(Arc::new(|| Ok(Held::new(()))));
+    player.play(song);
+    let frames = (seconds * RATE) as usize;
+    let end = Instant::now() + Duration::from_secs(60);
+    while card.waiting() < frames {
+        assert!(Instant::now() < end, "never rendered: {} frames", card.waiting());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+    card.add(&mut left, &mut right);
+    left.into_iter().zip(right).flat_map(|(left, right)| [left, right]).collect()
+}
+
+/// Session with the song in `folder` open, playing it from its start:
+/// `seconds` of it, `moved` first.
+fn as_session_plays(folder: &Path, seconds: u32, moved: &[project::ProjectAction]) -> Vec<f32> {
+    use project::Project as _;
+    let session = engine(RATE).expect("an engine");
+    session.open(folder).expect("Session opens it");
+    session.project.execute_all(moved.to_vec()).expect("the song moves");
+    let _ = session.transport.execute(TransportAction::SetMetronome { on: false });
+    session.transport.execute(TransportAction::Play).expect("it plays");
+    let mut samples = Vec::new();
+    session.render_into(u64::from(seconds * RATE), &mut samples).expect("rendered");
+    samples
+}
+
+/// The furthest apart two renders are, once the song has come in (a
+/// hundredth of a second's fade, so its start never clicks over the rig).
+fn furthest(one: &[f32], other: &[f32]) -> f32 {
+    assert_eq!(one.len(), other.len());
+    let come_in = RATE as usize / 50 * 2;
+    let apart = one.iter().zip(other).skip(come_in).map(|(one, other)| (one - other).abs());
+    apart.fold(0.0, f32::max)
+}
+
+#[test]
+fn a_song_with_all_a_song_can_have_sounds_as_session_plays_it_in_the_sets_key_too() {
+    use project::Project as _;
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = song_fixture::write_song(folder.path(), &song_fixture::Part::ALL);
+    let before = files(folder.path());
+    let song = asked(&file, 0.0, Hearing::Stems);
+    let ours = played_whole(song.clone(), 4);
+
+    // Session's own folder: it writes beside what it opens.
+    let theirs = tempfile::tempdir().expect("a folder");
+    song_fixture::write_song(theirs.path(), &song_fixture::Part::ALL);
+    let as_written = as_session_plays(theirs.path(), 4, &[]);
+    assert!(as_written.iter().any(|sample| sample.abs() > 0.1), "it sounds");
+    assert!(
+        furthest(&ours, &as_written) < 1e-6,
+        "{} from Session's",
+        furthest(&ours, &as_written)
+    );
+
+    // The metronome comes with the guide alone: nothing here turns it off.
+    let guided = played_whole(
+        Asked {
+            hear: Hearing::ReferenceWithGuide,
+            ..song.clone()
+        },
+        2,
+    );
+    let alone = played_whole(
+        Asked {
+            hear: Hearing::Reference,
+            ..song.clone()
+        },
+        2,
+    );
+    assert!(furthest(&guided, &alone) > 0.1, "it clicks");
+
+    // A set that has it a tone up: the same, moved, and its file as it was.
+    let (own, up) = (song_key::Key::major(0), song_key::Key::major(2));
+    let ours_up = played_whole(
+        Asked {
+            key: Some(InKey { key: up, own: Some(own) }),
+            ..song
+        },
+        4,
+    );
+    let project = song_fixture::project(&song_fixture::Part::ALL);
+    let moved = reference_playback::key_actions(&project, Some(own), up);
+    let session_up = as_session_plays(theirs.path(), 4, &moved);
+    assert!(furthest(&ours_up, &as_written) > 0.05, "it's moved");
+    assert!(
+        furthest(&ours_up, &session_up) < 1e-6,
+        "{} from Session's",
+        furthest(&ours_up, &session_up)
+    );
+    assert_eq!(files(folder.path()), before, "nothing in its folder is made, changed or touched");
 }
 
 #[test]

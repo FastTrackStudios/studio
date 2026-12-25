@@ -109,13 +109,15 @@ pub fn pointer(grab: Grab, at: PointerAt, snapping: Snapping) -> PointerAt {
         Grab::Move { position, offset, .. } => snapping.place(position, at.seconds - offset) + offset,
         // An edit point goes to the grid; a crossfade, like a fade, moves freely.
         Grab::Roll { join, from } if join.touches() => snapping.place(join.start, join.start + at.seconds - from) - join.start + from,
-        Grab::Trim { .. }
-        | Grab::Stretch { .. }
-        | Grab::Range { .. }
-        | Grab::Swipe { .. }
-        | Grab::Seam { .. }
-        | Grab::Razor { .. }
-        | Grab::MoveRazor { .. } => snapping.time(at.seconds),
+        Grab::Trim { .. } | Grab::Stretch { .. } | Grab::Range { .. } | Grab::Swipe { .. } | Grab::Seam { .. } | Grab::Razor { .. } => {
+            snapping.time(at.seconds)
+        }
+        // By whole steps, wherever in the area it was taken hold of.
+        Grab::MoveRazor { from } => Snapping {
+            relative: true,
+            ..snapping
+        }
+        .place(from, at.seconds),
         Grab::Marquee { .. }
         | Grab::Fade { .. }
         | Grab::Slip { .. }
@@ -177,5 +179,23 @@ mod tests {
         let off = View { snap: false, ..view };
         assert_eq!(Snapping::of(&off, RULER, false).place(0.3, 4.9), 4.9, "the magnet off: free");
         assert_eq!(snapping.place(0.3, -1.0), 0.0, "never before the start");
+    }
+
+    #[test]
+    fn a_razor_area_goes_by_whole_steps_wherever_its_held() {
+        let snapping = Snapping {
+            step: Some(2.0),
+            relative: false,
+        };
+        let to = |seconds| {
+            let at = PointerAt {
+                seconds,
+                track: None,
+                across: 0.5,
+            };
+            pointer(Grab::MoveRazor { from: 4.7 }, at, snapping).seconds
+        };
+        assert!((to(6.5) - 6.7).abs() < 1e-9, "one step on");
+        assert!((to(5.2) - 4.7).abs() < 1e-9, "not yet a step");
     }
 }

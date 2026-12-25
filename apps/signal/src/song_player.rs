@@ -298,13 +298,20 @@ impl Desk {
         self.open_card()?;
         self.make_engine()?;
         let text = std::fs::read_to_string(&asked.session).map_err(|why| format!("{}: {why}", asked.session.display()))?;
-        let song = session_text::from_text(&text).map_err(|why| format!("{}: {why}", asked.session.display()))?;
+        let mut song = session_text::from_text(&text).map_err(|why| format!("{}: {why}", asked.session.display()))?;
+        // As Session's set does it; the file is never written.
+        if let Some(moved) = &asked.key {
+            song = reference_playback::in_key(&song, moved.own, moved.key);
+        }
         let folder = asked.session.parent().unwrap_or(Path::new(""));
         let (_, engine) = self.engine.as_ref().ok_or("no engine")?;
         engine.hear(asked.hear).map_err(|why| why.to_string())?;
         engine
             .play_project(&chart_playback::played_only(&song), folder)
             .map_err(|why| why.to_string())?;
+        // The metronome is the guide's, and never over a song's own click.
+        let on = asked.hear.guide() && !chart_playback::has_its_own_click(&song);
+        told(engine, TransportAction::SetMetronome { on });
         let (start, end) = asked.part;
         let ends = end.unwrap_or_else(|| end_of(&song));
         self.song = Some(OnDesk {
