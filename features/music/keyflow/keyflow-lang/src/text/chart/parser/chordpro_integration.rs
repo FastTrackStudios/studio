@@ -147,7 +147,7 @@ fn flush_block(
             .as_deref()
             .and_then(section_type_from_label)
             .unwrap_or(SectionType::Custom("Section".to_string())),
-        KcEnv::Tab | KcEnv::Grid => {
+        KcEnv::Tab | KcEnv::Grid | KcEnv::Delegated => {
             lines.clear();
             *label = None;
             return; // Not a lyric environment

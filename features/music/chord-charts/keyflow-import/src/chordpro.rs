@@ -263,7 +263,34 @@ impl Song {
         // The key in force where the reading is.
         let mut key_now: Option<String> = None;
         let mut stanzas = 0usize;
-        for line in &document.lines {
+        for (at, line) in document.lines.iter().enumerate() {
+            // A block nobody ended ends where the next begins.
+            let begins = matches!(line, Line::Directive(directive) if match &directive.kind {
+                // Not the parser's own, for words with a colon (`Solo: e|--3--`).
+                DirectiveKind::StartOfEnvironment { label, .. } => label.as_deref().is_none_or(|label| !label.contains("sync=lines")),
+                DirectiveKind::ChorusRecall { .. } | DirectiveKind::NewSong { .. } => true,
+                DirectiveKind::Comment(text) | DirectiveKind::CommentBox(text) | DirectiveKind::CommentItalic(text) => {
+                    // Inside a block that does end, a comment is only that.
+                    let ends = |env: Environment| {
+                        document.lines[at..]
+                            .iter()
+                            .find_map(|line| match line {
+                                Line::Directive(directive) => match &directive.kind {
+                                    DirectiveKind::StartOfEnvironment { .. } => Some(false),
+                                    DirectiveKind::EndOfEnvironment { env: end } => Some(*end == env),
+                                    _ => None,
+                                },
+                                _ => None,
+                            })
+                            .unwrap_or(false)
+                    };
+                    heading_of(text).is_some() && !skipping.as_ref().is_some_and(|(env, _)| ends(*env))
+                }
+                _ => false,
+            });
+            if begins && let Some((env, lines)) = skipping.take() {
+                lost.blocks.push(format!("A {} block of {}", env.as_str(), plural(lines, "line")));
+            }
             if let Some((env, lines)) = skipping.as_mut() {
                 match line {
                     Line::Directive(directive) if matches!(&directive.kind, DirectiveKind::EndOfEnvironment { env: end } if end == env) => {
@@ -322,7 +349,7 @@ impl Song {
                         },
                         DirectiveKind::StartOfEnvironment { env, label } => {
                             headed = true;
-                            if matches!(env, Environment::Tab | Environment::Grid) {
+                            if matches!(env, Environment::Tab | Environment::Grid | Environment::Delegated) {
                                 skipping = Some((*env, 0));
                                 open = None;
                                 continue;
@@ -366,6 +393,8 @@ impl Song {
                                 open = Some(song.sections.len() - 1);
                                 by_blank = false;
                             }
+                            // `{cb}`, a column break to some, has no words.
+                            None if text.trim().is_empty() => {}
                             None => match open {
                                 Some(at) => song.sections[at].rows.push(Row::Cue(text.clone())),
                                 None => carried.push(Row::Cue(text.clone())),
@@ -429,6 +458,9 @@ impl Song {
                 }
                 Line::HashComment { .. } => {}
             }
+        }
+        if let Some((env, lines)) = skipping {
+            lost.blocks.push(format!("A {} block of {}", env.as_str(), plural(lines, "line")));
         }
         // Stanzas are said to be made only when nothing was headed.
         song.stanzas = if headed { 0 } else { stanzas };
@@ -681,12 +713,13 @@ impl Section {
                 }
                 let joined_on = chunks
                     .get(n + 1)
-                    .is_some_and(|next| next.chord.is_some() && !next.words.is_empty() && !next.words.starts_with(char::is_whitespace));
+                    // `[G]love[C], oh` ends its word before the comma.
+                    .is_some_and(|next| next.chord.is_some() && next.words.starts_with(|c: char| c.is_alphanumeric() || "'’-".contains(c)));
                 let pieces: Vec<&str> = chunk.words.split_whitespace().collect();
                 let last = pieces.len().saturating_sub(1);
                 for (at, piece) in pieces.iter().enumerate() {
                     let mut word = (*piece).to_owned();
-                    if at == last && joined_on && !chunk.words.ends_with(char::is_whitespace) {
+                    if at == last && joined_on && !chunk.words.ends_with(|c: char| c.is_whitespace() || c == '-') {
                         word.push('-');
                     }
                     line_words.push((current, word));
@@ -873,9 +906,10 @@ pub(crate) fn key_syntax(value: &str) -> Option<String> {
         Some('b') => ("b", &rest[1..]),
         _ => ("", rest.as_str()),
     };
-    let minor = match rest {
-        "" | "maj" | "major" => false,
-        "m" | "min" | "minor" => true,
+    // `A Minor`, `F# min`; `AM` is major.
+    let minor = match (rest, rest.trim().to_lowercase().as_str()) {
+        ("" | "M", _) | (_, "maj" | "major") => false,
+        ("m", _) | (_, "min" | "minor") => true,
         _ => return None,
     };
     let prefix = if accidental == "b" { 'b' } else { '#' };
@@ -909,7 +943,7 @@ fn head_of(env: Environment, label: Option<&str>) -> Head {
         Environment::Verse => kind_head("VS", label, &["verse", "vs"]),
         Environment::Chorus => kind_head("CH", label, &["chorus", "ch", "refrain"]),
         Environment::Bridge => kind_head("BR", label, &["bridge", "br"]),
-        Environment::Section | Environment::Tab | Environment::Grid => by_label.unwrap_or_else(|| Head {
+        Environment::Section | Environment::Tab | Environment::Grid | Environment::Delegated => by_label.unwrap_or_else(|| Head {
             kind: label.and_then(clean_label).unwrap_or_else(|| "Section".to_owned()),
             sub: None,
             custom: true,
