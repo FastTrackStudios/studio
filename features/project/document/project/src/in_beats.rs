@@ -83,7 +83,8 @@ impl InBeats<'_> {
     /// beats still playing what it did.
     ///
     /// # Errors
-    /// What the item contract refuses; the item is then as it was.
+    /// What the item contract refuses. An item to be moved, cut or trimmed
+    /// is then as it was; one placed may be there already without its fades.
     pub fn apply(&self, items: &mut Items, action: &ItemAction) -> Result<(), ItemError> {
         self.recounting(items, action).map(|_| ())
     }
@@ -164,10 +165,11 @@ impl InBeats<'_> {
                 offset,
                 ..whole.placed(Timebase::Time)
             };
-            let offset = placed.part(self.0, item.position, item.end()).offset;
+            let by_beats = placed.part(self.0, item.position, item.end()).offset;
             // As the seconds say, when that is the same.
-            let plain = offset + (item.position - whole.position) * whole.rate;
-            let offset = if (plain - offset).abs() <= SAME { plain } else { offset };
+            let by_seconds = offset + (item.position - whole.position) * whole.rate;
+            let same = (by_seconds - by_beats).abs() <= SAME;
+            let offset = if same { by_seconds } else { by_beats };
             (offset >= -SAME).then(|| offset.max(0.0))
         };
         let mut next = item.clone();

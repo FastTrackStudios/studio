@@ -2970,3 +2970,23 @@ fn an_items_edge_goes_out_as_far_as_its_notes_do() {
     let (before, _) = cut.in_beats().room(cut.items.get(ItemId(10)).unwrap());
     assert!(same(before, 6.0), "{before}");
 }
+
+/// At one tempo a cut is the seconds it was cut at, to the last bit.
+#[test]
+fn notes_cut_where_the_tempo_stays_are_cut_by_the_second() {
+    let mut notes = item(10, 1);
+    (notes.length, notes.ruler) = (8.0, timebase::Ruler::Project);
+    let split = ItemAction::SplitItem {
+        id: ItemId(10),
+        at: 3.5,
+        new_id: ItemId(20),
+    };
+    let cut = ProjectState::from_parts([track(1)], [])
+        .apply_all(&[
+            TempoAction::SetSongTempo { bpm: 100.0 }.into(),
+            ItemAction::AddItem { item: notes }.into(),
+            split.into(),
+        ])
+        .unwrap();
+    assert_eq!(cut.items.get(ItemId(20)).unwrap().offset, 2.5);
+}

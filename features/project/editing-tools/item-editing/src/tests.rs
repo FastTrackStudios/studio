@@ -1016,7 +1016,7 @@ fn notes_over_a_tempo_change_are_cut_joined_and_copied_by_the_beat() {
         track: Some(DI),
     };
     let (copied, _) = after(&whole, &copy);
-    assert_eq!(places(&copied)[0], (2, 0.0, 2.0, 5.0));
+    assert_eq!(places(&copied)[1], (2, 0.0, 2.0, 5.0));
     // Pulled out it stops where its notes do.
     let out = R::TrimItems {
         on: On::items(vec![ItemId(2)]),

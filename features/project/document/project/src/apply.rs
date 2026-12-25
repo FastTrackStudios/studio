@@ -294,8 +294,13 @@ impl ProjectState {
             ProjectAction::Item(item) => {
                 let saved: Vec<(item::ItemId, Option<Item>)> =
                     item_ids(item).into_iter().map(|id| (id, self.items.get(id).cloned())).collect();
+                // A placing refused at its fades has moved it already.
+                let takes = matches!(item, ItemAction::PlaceItem { .. }).then(|| self.compings.clone());
                 let refused = self.apply_item_mut(item);
                 if refused.is_err() {
+                    if let Some(takes) = takes {
+                        self.compings = takes;
+                    }
                     for (id, was) in saved {
                         self.items.restore(id, was);
                     }
