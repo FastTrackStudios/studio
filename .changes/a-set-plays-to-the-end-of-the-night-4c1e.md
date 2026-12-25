@@ -35,3 +35,5 @@ A set recovers by itself when something goes wrong on stage.
 - Recording at another speed is one take, and a full disk keeps what was recorded until then.
 - A pedal, a control surface and a clock on one MIDI port are all heard.
 - Following Ableton Live, a gap in the network no longer stops the lights and tracks: they play on, a press works here, and Live is followed again once it's heard, from another address too.
+- A MIDI keyboard unplugged with notes or the pedal held lets them go, and keys hit while the sound was gone don't all sound at once when it's back.
+- A computer that went to sleep in the middle of a song no longer starts playing by itself when it wakes.

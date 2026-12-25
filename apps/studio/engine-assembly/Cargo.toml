@@ -247,6 +247,10 @@ thiserror = { workspace = true, features = ["std"] }
 hound.workspace = true
 tracing.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+# How long the computer slept: a clock that counts it.
+libc.workspace = true
+
 [dev-dependencies]
 # VCA groups, assigned in the tests that play them (tests/automation.rs).
 group.workspace = true

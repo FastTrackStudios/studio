@@ -482,6 +482,9 @@ pub struct Engine {
     pub(crate) absent_output: Mutex<Option<audio_device::OutputChoice>>,
     /// When the sound card open went, while it's gone.
     pub(crate) device_lost_at: Mutex<Option<std::time::Instant>>,
+    /// The device last looked at: how long the computer had been on and
+    /// awake then ([`Engine::keep_device`]).
+    pub(crate) looked_awake: Mutex<parts::devices::Awake>,
     /// Who started the recording under way: its stop by the post-roll is theirs.
     pub(crate) recording_by: Mutex<Option<session::Author>>,
     /// The computer's MIDI ports once opened, and the settings asked for
@@ -1076,6 +1079,7 @@ fn start_shared(
         song_transport,
         absent_output: Mutex::new(None),
         device_lost_at: Mutex::new(None),
+        looked_awake: Mutex::default(),
         preroll: Arc::default(),
         switch_to: Arc::new(Mutex::new(None)),
         land_on: Arc::new(Mutex::new(None)),

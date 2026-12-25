@@ -124,11 +124,25 @@ pub(crate) fn reader() -> (InputReader, Handing) {
     )
 }
 
+/// A message that waited this long for a block (the sound card was gone)
+/// is dropped: keys hit at a silent instrument don't all sound when it's
+/// back, µs.
+const TOO_LATE_US: u64 = 1_000_000;
+
+/// Handed on in a slot's own order when what it held is over: its port
+/// went, another took its place, or messages of it were dropped. A
+/// device's system reset, which says the same.
+pub(crate) const RESET: MidiEvent = MidiEvent {
+    offset: 0,
+    bytes: [0xff, 0, 0],
+};
+
 impl InputReader {
     /// Every message that arrived before `now_us` (when this block of
     /// `frames` at `rate` starts), each with the input slot it came in on,
     /// at the frame the stamping rule ([`crate::stamp`]) gives. Call it at
-    /// every block's start. Never allocates, locks or waits.
+    /// every block's start. A slot whose notes nothing will end says
+    /// [`RESET`]. Never allocates, locks or waits.
     pub fn read_block(&mut self, now_us: u64, frames: u32, rate: u32, mut each: impl FnMut(usize, MidiEvent)) {
         while let Ok(Handoff { slot, queue }) = self.handed.pop() {
             if let Some(old) = self.queues.get_mut(slot).and_then(|held| held.replace(queue)) {
@@ -136,19 +150,30 @@ impl InputReader {
                 // full (it's drained before every hand-over), kept rather
                 // than freed here.
                 let _ = self.back.push(old);
+                each(slot, RESET);
             }
         }
         let window = self
             .window_us
             .unwrap_or_else(|| now_us.saturating_sub(stamp::frames_us(frames, rate)));
-        for (slot, queue) in self.queues.iter_mut().enumerate() {
-            let Some(queue) = queue else { continue };
+        for (slot, held) in self.queues.iter_mut().enumerate() {
+            let Some(queue) = held else { continue };
+            // Its port closed: seen before it's emptied, so nothing after.
+            let closed = queue.is_abandoned();
+            let mut dropped = false;
             while let Ok(message) = queue.peek() {
-                if message.at_us > now_us {
+                if message.at_us > now_us && !closed {
                     break;
                 }
                 let message = *message;
                 let _ = queue.pop();
+                if message.at_us.saturating_add(TOO_LATE_US) < now_us {
+                    dropped = true;
+                    continue;
+                }
+                if std::mem::take(&mut dropped) {
+                    each(slot, RESET);
+                }
                 each(
                     slot,
                     MidiEvent {
@@ -156,6 +181,12 @@ impl InputReader {
                         bytes: message.bytes,
                     },
                 );
+            }
+            if closed || dropped {
+                each(slot, RESET);
+            }
+            if closed && let Some(queue) = held.take() {
+                let _ = self.back.push(queue);
             }
         }
         self.window_us = Some(now_us);

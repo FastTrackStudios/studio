@@ -162,6 +162,8 @@ pub struct SoundCard {
     lost: Lost,
     /// The input wanted, last looked for: when, and whether it was away.
     input_looked: Option<(Instant, bool)>,
+    /// Opened again after its output was lost, its input not looked for since.
+    woke_without: bool,
 }
 
 /// How often an input that's away is looked for: listing the devices asks
@@ -244,7 +246,10 @@ impl SoundCard {
             return false;
         }
         let there = input_device(&self.choice).is_some();
-        let was_away = self.input_looked.is_some_and(|(_, away)| away);
+        // Opened again without it (an output on the same hub, back first):
+        // there already by the first look counts too.
+        let was_away = self.input_looked.map_or(self.woke_without, |(_, away)| away);
+        self.woke_without = false;
         self.input_looked = Some((Instant::now(), !there));
         there && (went || was_away)
     }
@@ -293,10 +298,15 @@ impl SoundCard {
     /// was. Refused, the card rests. Not open yet: nothing.
     pub fn wake(&mut self) -> Result<(), DeviceError> {
         let Some(config) = self.config else { return Ok(()) };
+        let lost = self.lost.output.load(Relaxed);
         let interleaver = self.stopped()?;
         if let Err(why) = self.start(config, interleaver) {
             self.rest_lost()?;
             return Err(why);
+        }
+        if lost {
+            self.woke_without = true;
+            self.input_looked = None;
         }
         Ok(())
     }

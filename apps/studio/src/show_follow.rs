@@ -233,7 +233,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                 }
                 if let Some(followed) = followed.filter(|_| led && !leader.by_hand()) {
                     STEERING.with(|on| on.set(true));
-                    steer(&engine, &mut chaser, &followed, now);
+                    steer(&engine, &mut chaser, &followed, matches!(status, SyncStatus::Up { .. }), now);
                     STEERING.with(|on| on.set(false));
                 }
                 std::thread::sleep(TICK);
@@ -347,7 +347,10 @@ fn rolls_with(rolled: Option<(u64, f64, u64)>, followed: &Followed) -> bool {
 }
 
 /// `engine` moved to where `followed` is, by `chaser`'s moves.
-fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
+///
+/// With the link down (not `up`) it's only the last word carried on: a set
+/// that has gone on here by itself isn't taken back to the song before.
+fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, up: bool, now: f64) {
     if rolls_with(engine.rolled().map(|(from, end, to)| (from.0, end, to.0)), followed) {
         return;
     }
@@ -358,6 +361,9 @@ fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
         ..
     } = engine.heard_now();
     let entry = performance.map(|performance| performance.current.0);
+    if !up && entry != followed.entry {
+        return;
+    }
     for step in chaser.moves(followed, Here { entry, seconds, playing }, now) {
         let action = match step {
             Move::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {

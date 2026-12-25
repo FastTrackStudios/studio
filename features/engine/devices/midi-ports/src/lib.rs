@@ -727,4 +727,67 @@ mod tests {
         });
         assert_eq!(rig.output::<midi::Midi>(0).unwrap().len(), 1, "the note reached the track");
     }
+
+    /// A keyboard whose cable goes with a chord and the pedal held: both
+    /// are let go. Keys hit while the sound was gone don't sound when it's
+    /// back.
+    #[test]
+    fn what_a_keyboard_held_is_let_go_when_it_goes_and_late_keys_are_dropped() {
+        let clock = Clock::manual(0);
+        let on = settings::pack(midi_device::InputSettings {
+            enabled: true,
+            ..Default::default()
+        });
+        let plug = || queues::input_queue(Arc::new(AtomicU64::new(on)), clock.clone(), Arc::default(), Arc::default());
+        let (mut keys, queue) = plug();
+        let (reader, mut handing) = queues::reader();
+        assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());
+        let (mut midi_in, mut control) = live::midi_in();
+        assert!(control.give_reader(reader, clock.clone()));
+        let (_, mut node, _) = control
+            .tap(
+                live::Route {
+                    slot: Some(0),
+                    channel: None,
+                },
+                live::Heard::Always,
+            )
+            .unwrap();
+        let format = processor::Format {
+            max_frames: 480,
+            channels: 2,
+            events: 64,
+        };
+        let mut rig = processor::Rig::new(&node, &format);
+        let block = time::Block::new(0, 480, time::SampleRate::constant(48_000));
+        let mut heard = |at: u64| {
+            clock.set(at);
+            midi_in.block(480, 48_000);
+            rig.clear_inputs(480);
+            rig.run(&mut node, &block);
+            let out = rig.output::<midi::Midi>(0).unwrap();
+            out.iter().map(|event| event.bytes).collect::<Vec<_>>()
+        };
+        assert!(heard(1_000).is_empty());
+        for message in [[0x90, 60, 100], [0x91, 64, 100], [0xb0, 64, 127], [0x90, 67, 100], [0x80, 67, 0]] {
+            keys.arrive(&message);
+        }
+        assert_eq!(heard(10_000).len(), 5);
+        drop(keys);
+        assert_eq!(heard(20_000), [[0x80, 60, 0], [0x81, 64, 0], [0xb0, 64, 0]]);
+        assert!(heard(30_000).is_empty(), "said once");
+
+        let (mut keys, queue) = plug();
+        assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());
+        assert!(heard(40_000).is_empty());
+        keys.arrive(&[0x90, 60, 100]);
+        assert_eq!(heard(50_000), [[0x90, 60, 100]]);
+        // The sound card is gone for ten seconds: the key let go, others hit.
+        for message in [[0x80, 60, 0], [0x90, 61, 100], [0x90, 62, 100]] {
+            keys.arrive(&message);
+        }
+        clock.set(9_900_000);
+        keys.arrive(&[0x90, 72, 100]);
+        assert_eq!(heard(10_000_000), [[0x80, 60, 0], [0x90, 72, 100]], "only what's played now");
+    }
 }

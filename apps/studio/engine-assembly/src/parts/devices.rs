@@ -149,6 +149,17 @@ impl Engine {
     /// cut what's heard.
     pub fn keep_device(&self) {
         use transport::Transport as _;
+        // Slept in the middle of a song and woken: as silent that long, and
+        // it's not to burst out on its own.
+        let slept = self
+            .looked_awake
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .slept(std::time::Instant::now(), since_start());
+        if slept > GOES_ON_WITHIN && matches!(self.config.output, Output::SoundCard) {
+            tracing::info!(slept_s = slept.as_secs(), "the computer slept: what played is stopped");
+            self.stop_silenced();
+        }
         let playing = self.transport.sent().playing;
         let idle = !playing && !self.recorder.state().recording();
         let lost = {
@@ -157,7 +168,7 @@ impl Engine {
             card.lost().then(|| card.choice().clone())
         };
         if let Some(choice) = lost {
-            return self.bring_back(&choice, playing);
+            return self.bring_back(&choice);
         }
         self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner).take();
         if idle
@@ -178,8 +189,27 @@ impl Engine {
         }
     }
 
+    /// What played stopped: silent too long to go on by itself. Applied on
+    /// the first block of a device that comes back. A stop ends a recording
+    /// with it, as any does.
+    fn stop_silenced(&self) {
+        use transport::Transport as _;
+        if self.recorder.state().recording() {
+            let by = self
+                .recording_by
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .unwrap_or(session::Author::LOCAL);
+            if let Err(why) = self.run_recorder(recording::RecorderAction::StopRecording, by) {
+                tracing::warn!(%why, "the recording the sound card went from under didn't end");
+            }
+        } else if self.transport.sent().playing {
+            let _ = self.transport.execute(TransportAction::Stop);
+        }
+    }
+
     /// The card of `choice`, lost, opened again if it's back.
-    fn bring_back(&self, choice: &sound_card::Choice, playing: bool) {
+    fn bring_back(&self, choice: &sound_card::Choice) {
         let (since, first) = {
             let mut lost_at = self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner);
             let first = lost_at.is_none();
@@ -189,20 +219,7 @@ impl Engine {
             tracing::warn!(device = %choice.output, "the sound card is gone: opened again once it's back");
         }
         if since > GOES_ON_WITHIN {
-            // Applied on the first block of the device that comes back. A
-            // stop ends a recording with it, as any does.
-            if self.recorder.state().recording() {
-                let by = self
-                    .recording_by
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .unwrap_or(session::Author::LOCAL);
-                if let Err(why) = self.run_recorder(recording::RecorderAction::StopRecording, by) {
-                    tracing::warn!(%why, "the recording the sound card went from under didn't end");
-                }
-            } else if playing {
-                let _ = self.transport.execute(TransportAction::Stop);
-            }
+            self.stop_silenced();
         }
         // Tried at once (its streams closed, whatever comes of it), then
         // only while it's listed: looked for without the device's lock, which
@@ -296,6 +313,42 @@ impl Engine {
     }
 }
 
+/// When the device was last looked at, by a clock that stops while the
+/// computer sleeps and by one that doesn't.
+#[derive(Debug, Default)]
+pub(crate) struct Awake(Option<(std::time::Instant, std::time::Duration)>);
+
+impl Awake {
+    /// How long the computer slept since last asked: what `since_start`
+    /// moved on and `now` didn't. Never the wall clock, which a network
+    /// sets.
+    fn slept(&mut self, now: std::time::Instant, since_start: Option<std::time::Duration>) -> std::time::Duration {
+        let was = std::mem::replace(&mut self.0, since_start.map(|at| (now, at)));
+        match (was, since_start) {
+            (Some((then, before)), Some(at)) => at.saturating_sub(before).saturating_sub(now.saturating_duration_since(then)),
+            _ => std::time::Duration::ZERO,
+        }
+    }
+}
+
+/// How long the computer has been on, asleep too; `None` where it isn't said.
+fn since_start() -> Option<std::time::Duration> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    // Goes on through sleep there, unlike `Instant`'s.
+    #[cfg(target_vendor = "apple")]
+    const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    {
+        let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `at` is a whole timespec of ours for the call to fill.
+        let read = unsafe { libc::clock_gettime(CLOCK, &raw mut at) };
+        (read == 0).then(|| std::time::Duration::new(at.tv_sec.unsigned_abs(), u32::try_from(at.tv_nsec).unwrap_or(0)))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    None
+}
+
 /// How long a device may be gone and playback still go on with it.
 const GOES_ON_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -359,6 +412,26 @@ impl Device {
             Device::SoundCard(card) => card,
             Device::Offline(offline) => offline,
             Device::Null(null) => null,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_sleep_is_what_only_one_clock_counted() {
+        let (mut awake, start) = (Awake::default(), Instant::now());
+        let second = Duration::from_secs(1);
+        assert_eq!(awake.slept(start, Some(100 * second)), Duration::ZERO, "the first look");
+        assert_eq!(awake.slept(start + second, Some(101 * second)), Duration::ZERO);
+        assert_eq!(awake.slept(start + 2 * second, Some(702 * second)), 600 * second);
+        assert_eq!(awake.slept(start + 3 * second, Some(703 * second)), Duration::ZERO, "said once");
+        assert_eq!(awake.slept(start + 60 * second, None), Duration::ZERO);
+        if cfg!(any(target_os = "linux", target_vendor = "apple")) {
+            assert!(since_start().is_some());
         }
     }
 }

@@ -27,12 +27,12 @@ use std::sync::{
 };
 
 use midi::{Midi, MidiEvent};
-use processor::{Inputs, Outputs, Port, Processor};
+use processor::{Events, Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 use transport::Timeline;
 
-use crate::{Clock, InputReader, OutputWriter};
+use crate::{Clock, InputReader, OutputWriter, queues::RESET};
 
 /// Tracks whose input can be heard at once.
 pub const TAPS: usize = 64;
@@ -111,6 +111,16 @@ struct Tap {
     route: Route,
     to: Producer<MidiEvent>,
 }
+
+impl Tap {
+    /// What it let through ends: nothing after says so.
+    fn end(&mut self) {
+        let _ = self.to.push(RESET);
+    }
+}
+
+/// The sustain pedal's controller.
+const SUSTAIN: u8 = 64;
 
 #[expect(
     clippy::large_enum_variant,
@@ -208,6 +218,9 @@ impl MidiIn {
                 }
                 ToAudio::Route(at, route) => {
                     if let Some(Some(tap)) = self.taps.get_mut(at) {
+                        if tap.route != route {
+                            tap.end();
+                        }
                         tap.route = route;
                     }
                 }
@@ -241,7 +254,11 @@ impl MidiIn {
                 also(slot, event);
             }
             for tap in taps.iter_mut().flatten() {
-                if tap.route.takes(slot, &event) {
+                if event.bytes[0] == RESET.bytes[0] {
+                    if tap.route.slot.is_none_or(|only| only == slot) {
+                        tap.end();
+                    }
+                } else if tap.route.takes(slot, &event) {
                     let _ = tap.to.push(event);
                 }
             }
@@ -346,6 +363,10 @@ pub struct LiveInput {
     hearing: Arc<AtomicU8>,
     /// Notes let through and not yet ended: a bit per channel and pitch.
     sounding: [u128; 16],
+    /// Channels whose sustain pedal is down.
+    sustained: u16,
+    /// Some of it is still to end: the block it ended in was full.
+    ends: bool,
 }
 
 impl LiveInput {
@@ -354,6 +375,8 @@ impl LiveInput {
             from,
             hearing,
             sounding: [0; 16],
+            sustained: 0,
+            ends: false,
         }
     }
 
@@ -363,8 +386,35 @@ impl LiveInput {
         match status & 0xf0 {
             0x90 if velocity > 0 => self.sounding[channel] |= bit,
             0x80 | 0x90 => self.sounding[channel] &= !bit,
+            0xb0 if pitch == SUSTAIN && velocity >= 64 => self.sustained |= 1 << channel,
+            0xb0 if pitch == SUSTAIN => self.sustained &= !(1 << channel),
             _ => {}
         }
+    }
+
+    /// End what it let through and nothing has ended, from `offset`: its
+    /// notes, and a pedal held. Whether some didn't fit the block.
+    fn end(&mut self, offset: u32, out: &mut Events<MidiEvent>) -> bool {
+        for (channel, notes) in self.sounding.iter_mut().enumerate() {
+            while *notes != 0 {
+                let pitch = notes.trailing_zeros() as u8;
+                if !out.push(MidiEvent::note_off(offset, channel as u8, pitch)) {
+                    return true;
+                }
+                *notes &= *notes - 1;
+            }
+        }
+        while self.sustained != 0 {
+            let up = MidiEvent {
+                offset,
+                bytes: [0xb0 | self.sustained.trailing_zeros() as u8, SUSTAIN, 0],
+            };
+            if !out.push(up) {
+                return true;
+            }
+            self.sustained &= self.sustained - 1;
+        }
+        false
     }
 }
 
@@ -393,17 +443,16 @@ impl Processor for LiveInput {
         if !heard {
             while self.from.pop().is_ok() {}
             // What it let through ends as hearing stops.
-            for (channel, notes) in self.sounding.iter_mut().enumerate() {
-                for pitch in 0..128u8 {
-                    if *notes & (1u128 << pitch) != 0 && out.push(MidiEvent::note_off(0, channel as u8, pitch)) {
-                        *notes &= !(1u128 << pitch);
-                    }
-                }
-            }
+            self.end(0, out);
             return;
         }
+        if self.ends {
+            self.ends = self.end(0, out);
+        }
         while let Ok(event) = self.from.pop() {
-            if out.push(event) {
+            if event.bytes[0] == RESET.bytes[0] {
+                self.ends = self.end(event.offset, out);
+            } else if out.push(event) {
                 self.note(&event);
             }
         }
