@@ -596,8 +596,11 @@ impl Engine {
         // end is left alone.
         let songs = set.performer.performance().map_or(1, |performance| performance.playable.len());
         self.rolls_in_at.store(u64::MAX, Ordering::Release);
-        self.levels_wait.store(true, Ordering::Release);
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).levels_wait = true;
+        // Come in at once (this song over already), it brings its levels.
+        if left > 0.0 {
+            self.levels_wait.store(true, Ordering::Release);
+            self.mix.lock().unwrap_or_else(PoisonError::into_inner).levels_wait = true;
+        }
         let mut rolled = false;
         for _ in 0..songs.max(1) {
             *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);

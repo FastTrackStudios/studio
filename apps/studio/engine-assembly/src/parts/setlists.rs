@@ -809,7 +809,12 @@ impl set_performance::Engine for SetStage {
         // Rolled into while playing: the song starts on the frame after the
         // last of the one before (or as soon after as it can).
         if let (Some(frame), true) = (land_on, self.transport.sent().playing) {
-            let from = frame.max(self.transport.now() + self.lead);
+            let soonest = self.transport.now() + self.lead;
+            if frame <= soonest && mix.levels_wait {
+                // Opened with no time left: its levels come with it.
+                mix.levels_land(&self.project.state());
+            }
+            let from = frame.max(soonest);
             self.transport
                 .execute(TransportAction::LocateOnBlock { seconds, from })
                 .map_err(|why| why.to_string())?;

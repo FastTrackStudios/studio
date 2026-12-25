@@ -269,8 +269,9 @@ fn open_as_led(engine: &Engine, setlist: &str, from: u64) -> Opened {
         Err(why) => {
             tracing::warn!(setlist, from, ?why, "following the session: its setlist won't open here");
             match why {
-                actions::Refusal::Perform(setlist::PerformError::Setlist(_)) => Opened::NotHere,
-                _ => Opened::Refused,
+                // The song's session was opened and refused, what played stopped.
+                actions::Refusal::Perform(setlist::PerformError::Stage { .. }) => Opened::Refused,
+                _ => Opened::NotHere,
             }
         }
     }

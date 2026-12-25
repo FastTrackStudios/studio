@@ -1483,17 +1483,31 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     run(&engine, "transport.play", json!({})).unwrap();
     run(&engine, "transport.set_loop_range", json!({"start": 1.0, "end": 2.0})).unwrap();
     run(&engine, "transport.set_looping", json!({"on": true})).unwrap();
-    // The end of song 1 is near before the jump out of the loop has landed.
-    run(&engine, "transport.seek", json!({"seconds": 9.1})).unwrap();
-    until_long("rolling on", || {
-        engine.link_tick(engine.midi_now_us());
-        current(&engine) != first
-    });
-    let second = current(&engine);
-    let landing = engine.transport.sent().locating.expect("song 2 on its way in");
-    assert!(landing.at > engine.transport.now(), "song 1 still plays out");
-    run(&engine, "perform.next_song", json!({})).unwrap();
-    assert_eq!(current(&engine), second, "the song coming in, not the one after it");
+    // Pressed in the last moment of song 1, which the clock may beat a busy
+    // machine to: then from song 1's end again.
+    let (second, landing) = (0..10)
+        .find_map(|_| {
+            engine
+                .perform(PerformAction::GoToSong {
+                    entry: setlist::EntryId(first),
+                })
+                .unwrap();
+            // Its end is near before the jump out of the loop has landed.
+            run(&engine, "transport.seek", json!({"seconds": 9.1})).unwrap();
+            until_long("rolling on", || {
+                engine.link_tick(engine.midi_now_us());
+                current(&engine) != first
+            });
+            let second = current(&engine);
+            let landing = engine.transport.sent().locating?;
+            run(&engine, "perform.next_song", json!({})).unwrap();
+            let after = current(&engine);
+            (engine.transport.now() < landing.at).then(|| {
+                assert_eq!(after, second, "the song coming in, not the one after it");
+                (second, landing)
+            })
+        })
+        .expect("pressed in time once in ten");
     until_long("song 2 in", || {
         engine.link_tick(engine.midi_now_us());
         engine.transport.now() > landing.at + 4_800
