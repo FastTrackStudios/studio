@@ -587,7 +587,7 @@ fn a_chart_written_has_the_bars_it_had() {
         ("VS 3\nC\n!T2/4 G\nD", 3),
         ("C | F\nG | A", 4),
         ("<< C ; m{ C:51 } >> | F G | A", 3),
-        ("VS 2\n\"Softly\" C F |", 1),
+        ("VS 1\n\"Softly\" C F |", 1),
         ("C | F\n\nG | A", 4),
         ("VS 1\n| r4 C |", 1),
         ("VS 1\n| C F | ; soft", 1),
