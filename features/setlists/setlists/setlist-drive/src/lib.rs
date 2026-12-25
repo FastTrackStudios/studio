@@ -28,9 +28,10 @@ use std::task::{Context, Waker};
 pub mod on_device;
 mod waiting;
 
-use drive_access::{DocPath, DriveAccess, DriveError, OrgId, Subscription};
+use drive_access::{Change, DocPath, DriveAccess, DriveError, Entry, OrgId, Subscription};
 use drive_walk::{AT_ONCE, walk};
 use setlist::{SetlistAction, SetlistError, SetlistStore};
+use song::SongId;
 use text_files::{Files as _, InMemory, MemoryFiles};
 pub use waiting::Waiting;
 
@@ -131,6 +132,8 @@ pub struct Library<D, S> {
     /// Copies made of what another device's change couldn't be put together with.
     copies: Rc<RefCell<Vec<DocPath>>>,
     away: Rc<Away>,
+    /// Nobody's: what's done stays on the device, and nothing is written.
+    stays: Rc<Cell<bool>>,
     /// Drive couldn't be reached, and that was told; another try is due.
     unreached: Rc<Cell<Option<std::mem::Discriminant<DriveError>>>>,
     due: Rc<Cell<bool>>,
@@ -152,6 +155,7 @@ impl<D: Clone, S> Clone for Library<D, S> {
             lost: self.lost.clone(),
             copies: self.copies.clone(),
             away: self.away.clone(),
+            stays: self.stays.clone(),
             unreached: self.unreached.clone(),
             due: self.due.clone(),
         }
@@ -162,6 +166,22 @@ impl<D, S> PartialEq for Library<D, S> {
     fn eq(&self, other: &Library<D, S>) -> bool {
         self.org == other.org && Rc::ptr_eq(&self.store, &other.store)
     }
+}
+
+/// What `org`'s store reads, listed: the setlists' folder, and the songs'
+/// folders down to the song (never into a song's Media, Backups, Peaks), not
+/// all of Studio/ (a real one holds sample libraries of millions of files).
+async fn list_all<D: DriveAccess>(drive: &D, org: &OrgId, progress: &Progress) -> Result<Vec<Entry>, DriveError> {
+    let list = |folder: DocPath| async move { drive.list(org, Some(&folder)).await };
+    let folder = |name: &str| DocPath::new(&format!("{STUDIO}/{name}")).expect("a folder of Studio is a path");
+    progress("Listing setlists…".into());
+    let mut listed = walk(&list, folder("Setlists"), false, |n| {
+        progress(format!("Listing setlists… {n} folders"))
+    })
+    .await?;
+    progress("Listing songs…".into());
+    listed.extend(walk(&list, folder("Songs"), true, |n| progress(format!("Listing songs… {n} folders"))).await?);
+    Ok(listed)
 }
 
 /// `org`'s Studio folder, listed and its documents read.
@@ -177,21 +197,7 @@ pub async fn open<D: DriveAccess + Clone, S>(
     store: impl FnOnce(Folders, MemoryFiles) -> S,
 ) -> Result<Library<D, S>, DriveError> {
     use futures_util::StreamExt as _;
-    let list = |folder: DocPath| {
-        let (drive, org) = (drive.clone(), org.clone());
-        async move { drive.list(&org, Some(&folder)).await }
-    };
-    // Only what the store reads: the setlists' folder, and the songs' folders down
-    // to the song (never into a song's Media, Backups, Peaks), not all of Studio/
-    // (a real one holds sample libraries of millions of files).
-    let folder = |name: &str| DocPath::new(&format!("{STUDIO}/{name}")).expect("a folder of Studio is a path");
-    progress("Listing setlists…".into());
-    let mut listed = walk(&list, folder("Setlists"), false, |n| {
-        progress(format!("Listing setlists… {n} folders"))
-    })
-    .await?;
-    progress("Listing songs…".into());
-    listed.extend(walk(&list, folder("Songs"), true, |n| progress(format!("Listing songs… {n} folders"))).await?);
+    let listed = list_all(&drive, &org, &progress).await?;
     let wanted: Vec<DocPath> = listed
         .iter()
         .filter(|entry| read_first(&entry.path))
@@ -225,12 +231,21 @@ pub async fn open<D: DriveAccess + Clone, S>(
         .iter()
         .filter_map(|entry| Some((store_path(&entry.path)?, read.remove(&entry.path))));
     let store = store(folders(), MemoryFiles::new(files));
-    Ok(Library {
+    let library = empty(drive, org, spawn, store);
+    *library.hashes.borrow_mut() = hashes;
+    *library.saved.borrow_mut() = saved;
+    Ok(library)
+}
+
+/// A library over `store` alone, nothing read from `drive`: nobody's, to be
+/// kept on the device ([`on_device::stay`]).
+pub fn empty<D, S>(drive: D, org: OrgId, spawn: Spawn, store: S) -> Library<D, S> {
+    Library {
         drive,
         org,
         store: Rc::new(store),
-        hashes: Rc::new(RefCell::new(hashes)),
-        saved: Rc::new(RefCell::new(saved)),
+        hashes: Rc::default(),
+        saved: Rc::default(),
         writing: Rc::default(),
         saving: Rc::default(),
         again: Rc::default(),
@@ -239,9 +254,10 @@ pub async fn open<D: DriveAccess + Clone, S>(
         lost: Rc::default(),
         copies: Rc::default(),
         away: Rc::default(),
+        stays: Rc::default(),
         unreached: Rc::default(),
         due: Rc::default(),
-    })
+    }
 }
 
 impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
@@ -254,6 +270,38 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
         self.waiting.borrow_mut().act(&*self.store, action)?;
         self.keep();
         Ok(())
+    }
+
+    /// The chart `key` of this device's, called `title`, as a song sets made
+    /// here can play (with nobody signed in: [`on_device::stay`]).
+    ///
+    /// # Errors
+    ///
+    /// Its folder isn't read as a song.
+    pub fn add_chart(&self, key: &str, title: &str) -> Result<SongId, String> {
+        if let Some(there) = self.waiting.borrow().charts.iter().find(|chart| chart.key == key) {
+            return Ok(there.song.clone());
+        }
+        let title = waiting::free_title(&*self.store, title);
+        let song = waiting::place_of(&*self.store, &title).ok_or_else(|| format!("{title} can't be a song"))?;
+        self.waiting.borrow_mut().charts.push(waiting::OwnChart {
+            key: key.to_owned(),
+            title,
+            song: song.clone(),
+        });
+        self.keep();
+        Ok(song)
+    }
+
+    /// The device's chart that is `song`, by its key.
+    #[must_use]
+    pub fn chart_of(&self, song: &SongId) -> Option<String> {
+        let waiting = self.waiting.borrow();
+        waiting
+            .charts
+            .iter()
+            .find(|chart| chart.song == *song)
+            .map(|chart| chart.key.clone())
     }
 
     /// Something done here isn't on Drive yet.
@@ -284,6 +332,16 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
         }
         *self.away.put.borrow_mut() = Some(put_away);
         self.keep();
+    }
+
+    /// What was done with nobody signed in (`left`), done here too: its sets
+    /// beside the ones there are, none changed or taken away.
+    /// Its charts are projects of `project`'s making.
+    fn take_in(&self, mut left: Waiting, project: &dyn Fn(&str) -> String) {
+        left.beside(&*self.store, project);
+        let lost = left.again(&*self.store, None);
+        self.lost.set(self.lost.get() + lost);
+        self.waiting.borrow_mut().join(left);
     }
 
     /// What waits put away now. Whether it's kept on the device.
@@ -351,6 +409,10 @@ const ROUNDS: usize = 5;
 /// was done here still waits.
 pub async fn save<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D, S>) -> Result<Saved, DriveError> {
     let mut saved = Saved::default();
+    if library.stays.get() {
+        library.away.clone().keep(library.waiting.clone()).await;
+        return Ok(saved);
+    }
     // Left at its rounds' end: something else writes it as fast.
     let mut done = Err(DriveError::Unreachable {
         why: "it keeps changing".to_owned(),
@@ -564,6 +626,10 @@ where
     D: DriveAccess + Clone + 'static,
     S: InMemory + SetlistStore + 'static,
 {
+    // Nobody's: no other device has it.
+    if library.stays.get() {
+        return Vec::new();
+    }
     let changed: Rc<dyn Fn()> = Rc::new(changed);
     let mut folders: BTreeSet<DocPath> = library
         .store
@@ -581,40 +647,83 @@ where
                 &library.org.clone(),
                 &folder,
                 Box::new(move |change| {
-                    if deaf() {
-                        return;
+                    if !deaf() {
+                        heard(&library, change, &changed);
                     }
-                    let known = library.hashes.borrow().get(&change.path).cloned();
-                    if change.gone && !library.writing.borrow().contains(&change.path) {
-                        if let Some(path) = store_path(&change.path) {
-                            gone(&library, &change.path, &path);
-                            changed();
-                        }
-                        return;
-                    }
-                    if library.writing.borrow().contains(&change.path) || (change.hash.is_some() && change.hash == known) {
-                        return;
-                    }
-                    // A setlist's or song's file is read now (a new one too); one
-                    // not read yet (a session not opened) when it's opened.
-                    let read = read_first(&change.path)
-                        || store_path(&change.path).is_some_and(|path| library.store.in_memory().read(&path).is_ok());
-                    if !read {
-                        if let Some(hash) = change.hash.clone() {
-                            library.hashes.borrow_mut().insert(change.path.clone(), hash);
-                        }
-                        return;
-                    }
-                    let (library, changed, spawn) = (library.clone(), changed.clone(), library.spawn);
-                    spawn(Box::pin(async move {
-                        if reread(&library, &change.path).await.is_ok() {
-                            changed();
-                        }
-                    }));
                 }),
             )
         })
         .collect()
+}
+
+/// Another device's `change`, read again into the store, then `changed` called.
+fn heard<D, S>(library: &Library<D, S>, change: Change, changed: &Rc<dyn Fn()>)
+where
+    D: DriveAccess + Clone + 'static,
+    S: InMemory + SetlistStore + 'static,
+{
+    if library.writing.borrow().contains(&change.path) {
+        return;
+    }
+    if change.gone {
+        if let Some(path) = store_path(&change.path) {
+            gone(library, &change.path, &path);
+            changed();
+        }
+        return;
+    }
+    if change.hash.is_some() && change.hash.as_ref() == library.hashes.borrow().get(&change.path) {
+        return;
+    }
+    // A setlist's or song's file is read now (a new one too); one
+    // not read yet (a session not opened) when it's opened.
+    let path = store_path(&change.path);
+    if !read_first(&change.path) && !path.is_some_and(|path| library.store.in_memory().read(&path).is_ok()) {
+        if let Some(hash) = change.hash {
+            library.hashes.borrow_mut().insert(change.path, hash);
+        }
+        return;
+    }
+    let (library, changed, spawn) = (library.clone(), changed.clone(), library.spawn);
+    spawn(Box::pin(async move {
+        if reread(&library, &change.path).await.is_ok() {
+            changed();
+        }
+    }));
+}
+
+/// What changed on Drive while it couldn't be reached, heard now as
+/// [`watch`] would have: for a library opened on what the device had kept.
+///
+/// # Errors
+///
+/// Drive refused, or still can't be reached.
+pub async fn catch_up<D, S>(library: &Library<D, S>, changed: impl Fn() + 'static) -> Result<(), DriveError>
+where
+    D: DriveAccess + Clone + 'static,
+    S: InMemory + SetlistStore + 'static,
+{
+    let changed: Rc<dyn Fn()> = Rc::new(changed);
+    let progress: Progress = Rc::new(|_| {});
+    let listed = list_all(&library.drive, &library.org, &progress).await?;
+    let there: BTreeSet<&DocPath> = listed.iter().map(|entry| &entry.path).collect();
+    // One not listed any more is asked for by name: gone only when Drive says so.
+    let known: Vec<DocPath> = library.hashes.borrow().keys().cloned().collect();
+    let missing = known.into_iter().filter(|path| !there.contains(path)).map(|path| (path, None));
+    let here = listed
+        .iter()
+        .filter(|entry| !entry.dir)
+        .map(|entry| (entry.path.clone(), entry.hash.clone()));
+    for (path, hash) in missing.chain(here) {
+        let change = Change {
+            org: library.org.clone(),
+            path,
+            hash,
+            gone: false,
+        };
+        heard(library, change, &changed);
+    }
+    Ok(())
 }
 
 /// `wanted` read from Drive, all at once, into the store.

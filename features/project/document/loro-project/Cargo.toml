@@ -35,6 +35,9 @@ mix-snapshot.workspace = true
 marker.workspace = true
 # The chart as typed data: a record a section, bar and chord.
 chart-document.workspace = true
+# A chart's text, kept word by word.
+midi-conventions.workspace = true
+word-merge.workspace = true
 song-chart.workspace = true
 mixer.workspace = true
 routing.workspace = true

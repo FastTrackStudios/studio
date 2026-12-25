@@ -1000,10 +1000,11 @@ impl Plan {
                     None => edits.push(E::AddZone { id, zone: zone.clone() }),
                     Some(was) if was == zone => {}
                     Some(was) => {
-                        let mut change = editing::ZoneChange::default();
-                        if was.origin != zone.origin {
-                            change.origin = Some(zone.origin);
-                        }
+                        // Always said: a change makes a zone a hand's.
+                        let mut change = editing::ZoneChange {
+                            origin: Some(zone.origin),
+                            ..editing::ZoneChange::default()
+                        };
                         if was.kind != zone.kind {
                             change.kind = Some(zone.kind);
                         }

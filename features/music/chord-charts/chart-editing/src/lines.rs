@@ -72,7 +72,7 @@ pub fn header_of(text: &str) -> Header {
         .unwrap_or_default()
         .to_owned();
     Header {
-        title: format!("{name}{rest}"),
+        title: format!("{}{rest}", unquoted(name)),
         subtitle: subtitle.to_owned(),
         credit,
         count,
@@ -127,6 +127,13 @@ fn title_parts(line: &str) -> (&str, Option<&str>, &str) {
         (Some(open), Some(close)) if open < close => (named[..open].trim_end(), Some(named[open + 1..close].trim()), rest),
         _ => (named.trim_end(), None, rest),
     }
+}
+
+/// A name without the quotes a title line has one in when it would read as
+/// music without them (`"1901" - Phoenix`, `"Chorus"`).
+fn unquoted(name: &str) -> &str {
+    let inner = name.strip_prefix('"').and_then(|name| name.strip_suffix('"'));
+    inner.filter(|name| !name.is_empty()).unwrap_or(name)
 }
 
 /// The chart `text` called `name`: its title's name only, its subtitle and
@@ -335,28 +342,49 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
             if value.is_empty() {
                 return Err(ChartRefusal::NoName);
             }
+            // The chart with `line` in place of `at`, if it is called `name` then.
+            // `Chorus` or `7/8` on the first line is music: in quotes it's a name.
+            let called = |name: &str, more: &str, at: (usize, usize), others: Vec<((usize, usize), String)>| {
+                // It opens with brackets (`(I Can't Get No) …`): as it was typed.
+                if name.is_empty() {
+                    return Ok(splice(text, others.into_iter().chain([(at, format!("{more}\n"))]).collect()));
+                }
+                [format!("{name}{more}\n"), format!("\"{name}\"{more}\n")]
+                    .into_iter()
+                    .map(|line| splice(text, others.iter().cloned().chain([(at, line)]).collect()))
+                    .find(|text| {
+                        crate::bars::read(text).is_ok_and(|now| {
+                            let titled = now.metadata.title.as_deref().is_some_and(|title| title.starts_with(name));
+                            titled && now.sections.len() <= chart.sections.len()
+                        })
+                    })
+                    .ok_or_else(|| ChartRefusal::NotAMark {
+                        why: format!("a chart can't be called {name}"),
+                    })
+            };
             if !named {
                 // Named by its directive alone: that is what is changed.
                 if let Some(titled) = head.iter().find(|(_, line)| directive(line, "\\title").is_some()) {
                     return Ok(splice(text, vec![(range(titled), format!("\\title \"{value}\"\n"))]));
                 }
                 let at = title.map_or(first_section, |(start, _)| *start);
-                return Ok(splice(text, vec![((at, at), format!("{value}\n"))]));
+                let (name, _, _) = title_parts(&value);
+                return called(name, &value[name.len()..], (at, at), Vec::new());
             }
             let title = title.ok_or(ChartRefusal::NoChart)?;
             let (_, had, _) = title_parts(title.1);
             let (name, typed, rest) = title_parts(&value);
             let subtitled = head.iter().any(|(_, line)| directive(line, "\\subtitle").is_some());
             // A subtitle on the line stays there unless one was typed.
-            let line = match (typed, had) {
-                (None, Some(had)) if !subtitled => format!("{name} ({had}){rest}"),
-                _ => value.clone(),
+            let more = match (typed, had) {
+                (None, Some(had)) if !subtitled => format!(" ({had}){rest}"),
+                _ => value[name.len()..].to_owned(),
             };
-            let mut edits = vec![(range(title), format!("{line}\n"))];
+            let mut edits = Vec::new();
             if let Some(titled) = head.iter().find(|(_, line)| directive(line, "\\title").is_some()) {
                 edits.push((range(titled), format!("\\title \"{name}\"\n")));
             }
-            Ok(splice(text, edits))
+            called(name, &more, range(title), edits)
         }
         HeaderField::Subtitle => {
             let title = title.ok_or(ChartRefusal::NoChart)?;
@@ -391,7 +419,7 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                             .iter()
                             .find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
                         let at = range(credit.copied().unwrap_or(title)).1;
-                        edits.push(((at, at), format!("\\title \"{name}\"\n{new}")));
+                        edits.push(((at, at), format!("\\title \"{}\"\n{new}", unquoted(name))));
                     }
                 },
             }

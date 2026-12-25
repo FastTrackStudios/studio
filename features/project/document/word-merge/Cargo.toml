@@ -1,0 +1,12 @@
+[package]
+name = "word-merge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A text changed by two people, joined word by word"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]

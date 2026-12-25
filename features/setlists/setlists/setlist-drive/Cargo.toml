@@ -20,6 +20,8 @@ futures-util.workspace = true
 setlist.workspace = true
 # A session edited here and on another device, put together.
 session-text.workspace = true
+# A chart of this device's played by a set made here.
+song.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # What was kept and doesn't read is said.
@@ -28,4 +30,3 @@ tracing.workspace = true
 [dev-dependencies]
 drive-access-fake.workspace = true
 pollster.workspace = true
-song.workspace = true

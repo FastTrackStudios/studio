@@ -46,6 +46,58 @@ where
     }
 }
 
+/// Where the setlists of nobody signed in are kept.
+const HERE: &str = "setlists/here";
+
+/// `library` (an empty one) kept on `device` alone, nobody being signed in:
+/// what was made here before is in it again, and [`crate::save`] writes nothing.
+pub async fn stay<D, T, S>(library: &Library<D, T>, device: S)
+where
+    D: DriveAccess,
+    T: InMemory + SetlistStore,
+    S: Device + Clone + 'static,
+{
+    library.stays.set(true);
+    keep(library, device, HERE).await;
+}
+
+/// Whether sets made with nobody signed in are on `device`.
+pub async fn left_here<S: Device>(device: &S) -> bool {
+    left_something(device, HERE).await
+}
+
+/// The sets made on `device` with nobody signed in, taken into the account's
+/// `library` (after [`keep`]): beside the account's own, which stay as they
+/// are, each chart in them a project `project` makes of it (its text, by the
+/// chart's key). They leave the device's place only once they're in the
+/// account's, so they are moved once.
+pub async fn take_up<D, T, S>(library: &Library<D, T>, device: S, project: &dyn Fn(&str) -> String)
+where
+    D: DriveAccess,
+    T: InMemory + SetlistStore,
+    S: Device + Clone + 'static,
+{
+    // Moved only where it's kept: else it would be here and there.
+    if !library.kept().await {
+        return;
+    }
+    let mut taken = Vec::new();
+    for place in places(HERE) {
+        // One open in another page is that page's still: the next time.
+        let Some(claim) = device.claim(&place).await else { continue };
+        let Some(waiting) = device.get(&place).await.and_then(|kept| Waiting::from_json(&kept)) else {
+            continue;
+        };
+        library.take_in(waiting, project);
+        taken.push((place, claim));
+    }
+    if !taken.is_empty() && library.kept().await {
+        for (place, _claim) in taken {
+            device.remove(&place).await;
+        }
+    }
+}
+
 /// How many pages on one device each keep what waits in a place of their own.
 const PLACES: usize = 8;
 

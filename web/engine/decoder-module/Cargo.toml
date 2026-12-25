@@ -1,0 +1,12 @@
+[package]
+name = "media-decoder-module"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The decoder of the page's workers: a recording decoded a piece at a time"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+media-pieces = { path = "../../../features/project/media/media-pieces" }
