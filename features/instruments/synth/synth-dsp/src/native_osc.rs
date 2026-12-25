@@ -128,6 +128,10 @@ struct Voice {
     note: u8,
     phase: f32,
     amp: f32,
+    /// The level its last strike asks for: `amp` goes there without a step.
+    struck: f32,
+    /// Its key is up, the sustain pedal holding it.
+    pedalled: bool,
     amp_env: Adsr,
     filter_env: Adsr,
     /// Chamberlin SVF state (lowpass output taken).
@@ -145,11 +149,22 @@ impl Voice {
             note,
             phase: 0.0,
             amp,
+            struck: amp,
+            pedalled: false,
             amp_env,
             filter_env,
             svf_low: 0.0,
             svf_band: 0.0,
         }
+    }
+}
+
+impl Voice {
+    /// Into its release tail; the render loop drops it at idle.
+    fn release(&mut self) {
+        self.pedalled = false;
+        self.amp_env.note_off();
+        self.filter_env.note_off();
     }
 }
 
@@ -161,6 +176,8 @@ pub struct NativeOscillator {
     voices: Vec<Voice>,
     /// Current pitch bend in semitones (already range-scaled).
     bend_st: f32,
+    /// The sustain pedal is down.
+    pedal: bool,
     /// Mod wheel 0..1 — scales the vibrato depth.
     wheel: f32,
     /// Shared vibrato LFO phase (0..1).
@@ -174,7 +191,9 @@ impl NativeOscillator {
             sample_rate: sample_rate.max(1) as f32,
             wave: Wave::Sine,
             params: SynthParams::default(),
-            voices: Vec::new(),
+            // One a key: a chord never allocates.
+            voices: Vec::with_capacity(128),
+            pedal: false,
             bend_st: 0.0,
             wheel: 0.0,
             vib_phase: 0.0,
@@ -254,7 +273,8 @@ impl NativeOscillator {
         // Retrigger if the note is already held (envelopes continue from
         // their current level, so no click).
         if let Some(v) = self.voices.iter_mut().find(|v| v.note == note) {
-            v.amp = amp;
+            v.struck = amp;
+            v.pedalled = false;
             v.amp_env.note_on();
             v.filter_env.note_on();
         } else {
@@ -263,10 +283,20 @@ impl NativeOscillator {
     }
 
     fn note_off(&mut self, note: u8) {
-        // Enter the release tail; the render loop drops the voice at idle.
         for v in self.voices.iter_mut().filter(|v| v.note == note) {
-            v.amp_env.note_off();
-            v.filter_env.note_off();
+            if self.pedal {
+                v.pedalled = true;
+            } else {
+                v.release();
+            }
+        }
+    }
+
+    /// The sustain pedal: up, it lets go of the notes whose keys are up.
+    fn sustain(&mut self, down: bool) {
+        self.pedal = down;
+        if !down {
+            self.voices.iter_mut().filter(|v| v.pedalled).for_each(Voice::release);
         }
     }
 
@@ -284,6 +314,19 @@ impl NativeOscillator {
             MidiEvent::ControlChange { controller, value, .. } if controller.get() == 1 => {
                 self.wheel = value.get() as f32 / 127.0;
             }
+            MidiEvent::ControlChange { controller, value, .. } => match controller.get() {
+                64 => self.sustain(value.get() >= 64),
+                // All sound off.
+                120 => self.voices.clear(),
+                // Reset all controllers: the pedal, the wheels.
+                121 => {
+                    self.sustain(false);
+                    (self.wheel, self.bend_st) = (0.0, 0.0);
+                }
+                // All notes off, and what implies it.
+                123..=127 => self.voices.iter_mut().for_each(Voice::release),
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -447,6 +490,9 @@ impl Soundsource for NativeOscillator {
         // SVF drive from resonance: q from ~0.9 (none) down toward 0.08.
         let q = (1.0 - p.resonance.clamp(0.0, 0.98) * 0.92).max(0.08);
 
+        // A softer or harder strike of a note still sounding: there in ~2 ms.
+        let to_struck = (1.0 / (0.002 * sr)).min(1.0);
+
         for f in 0..frames {
             // Shared vibrato LFO, depth scaled by the wheel.
             let vib_st = self.wheel * p.vib_depth_st * (self.vib_phase * core::f32::consts::TAU).sin();
@@ -476,6 +522,7 @@ impl Soundsource for NativeOscillator {
                 v.svf_band += g * high;
                 let filtered = v.svf_low;
 
+                v.amp += (v.struck - v.amp) * to_struck;
                 s += filtered * v.amp * v.amp_env.tick();
             }
             out_l[f] = s;
@@ -487,6 +534,7 @@ impl Soundsource for NativeOscillator {
 
     fn reset(&mut self) {
         self.voices.clear();
+        self.pedal = false;
         self.bend_st = 0.0;
         self.wheel = 0.0;
     }
@@ -614,6 +662,20 @@ mod tests {
         let slow = onset(0.5); // 4 s attack — barely opened after 50 ms
         assert!(instant > 1e-3);
         assert!(slow < instant * 0.1, "slow attack quiets the onset: instant={instant} slow={slow}");
+    }
+
+    #[test]
+    fn the_sustain_pedal_holds_what_is_let_go_of_until_it_comes_up() {
+        let mut osc = NativeOscillator::new(48_000);
+        let _ = run(&mut osc, &[cc(64, 127), note_on(60, 100), note_on(64, 100)], 4800);
+        let _ = run(&mut osc, &[note_off(60), note_off(64)], 72_000);
+        assert_eq!(osc.active_voices(), 2, "held by the pedal");
+        // One struck again and held: the pedal up lets go of the other only.
+        let _ = run(&mut osc, &[note_on(60, 100)], 4800);
+        let _ = run(&mut osc, &[cc(64, 0)], 72_000);
+        assert_eq!(osc.active_voices(), 1, "the key held down plays on");
+        let _ = run(&mut osc, &[cc(123, 0)], 72_000);
+        assert_eq!(osc.active_voices(), 0, "all notes off");
     }
 
     /// Per-voice envelopes: a note released into its tail keeps ringing

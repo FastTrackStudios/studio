@@ -1474,6 +1474,11 @@ impl SamplerBank {
         }
     }
 
+    /// The pitch wheel of instrument `id`: 0 to 16 383, 8 192 at rest.
+    pub fn pitch_bend(&mut self, id: &str, raw: u16) {
+        self.with_block(id, |block| block.pitch_bend(raw));
+    }
+
     pub fn channel_aftertouch(&mut self, id: &str, value: u8) {
         if let Some(slot) = self.instruments.get_mut(id) {
             slot.engine.block.channel_aftertouch(value);
@@ -1553,6 +1558,7 @@ impl SamplerBank {
             0xB0 => self.cc(id, data1, data2),
             0xA0 => self.poly_aftertouch(id, data1, data2),
             0xD0 => self.channel_aftertouch(id, data1),
+            0xE0 => self.pitch_bend(id, u16::from(data2 & 127) << 7 | u16::from(data1 & 127)),
             _ => {}
         }
     }

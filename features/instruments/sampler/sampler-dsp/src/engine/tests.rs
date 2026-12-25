@@ -651,6 +651,55 @@ fn mono_legato_falls_back_to_held_on_release() {
     assert_eq!(eng.lines[0].note, None);
 }
 
+/// The pedal up ends a legato line whose keys are up: nothing falls back to
+/// a note that was let go of under it.
+#[test]
+fn a_legato_line_ends_when_the_pedal_comes_up_after_its_keys() {
+    let mut eng = mono_legato_engine(&[60, 62]);
+    eng.cc(64, 127);
+    eng.note_on(60, 100);
+    render_ms(&mut eng, 200);
+    eng.note_off(60);
+    eng.cc(64, 0);
+    assert_eq!(eng.lines[0].note, None, "the line ended with the pedal");
+    assert!(eng.lines[0].order.is_empty());
+    eng.note_on(62, 100);
+    render_ms(&mut eng, 200);
+    assert_eq!(eng.lines[0].note, Some(62));
+    eng.note_off(62);
+    assert_eq!(eng.lines[0].note, None, "and no note comes back with no key down");
+}
+
+/// Struck again under the pedal and held, a key is still held when the
+/// pedal comes up.
+#[test]
+fn the_pedal_up_leaves_a_key_struck_again_and_held() {
+    let mut eng = mono_legato_engine(&[60, 62]);
+    eng.legato_enabled = false;
+    eng.cc(64, 127);
+    eng.note_on(60, 100);
+    eng.note_off(60);
+    eng.note_on(60, 100);
+    eng.note_on(62, 100);
+    eng.note_off(62);
+    eng.cc(64, 0);
+    assert!(eng.held_notes.contains_key(&60), "its key is down");
+    assert!(!eng.held_notes.contains_key(&62), "the other's isn't");
+}
+
+/// The volume pedal moved between two blocks: the level crosses over.
+#[test]
+fn a_swept_volume_glides_across_the_block() {
+    let mut block = vec![1.0_f32; 256];
+    super::glide_level(&mut block, 1.0, 0.2);
+    let mut before = 1.0;
+    for frame in block.chunks(2) {
+        assert!((before - frame[0]).abs() < 0.01 && frame[0] == frame[1], "{before} to {}", frame[0]);
+        before = frame[0];
+    }
+    assert!((before - 0.2).abs() < 1e-4, "there at its end: {before}");
+}
+
 /// Pacific-style engine: sustain (`sus` w/ atk+rel links) + destination-
 /// rooted interval transitions, `legato_engine { style @Pacific }`.
 fn pacific_legato_engine(notes: &[u8]) -> SampleEngine {

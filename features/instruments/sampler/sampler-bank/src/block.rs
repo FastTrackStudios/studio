@@ -484,6 +484,11 @@ impl SamplerBlock {
         self.engine.cc(controller, value);
     }
 
+    /// The pitch wheel: 0 to 16 383, 8 192 at rest.
+    pub fn pitch_bend(&mut self, raw: u16) {
+        self.engine.pitch_bend(raw);
+    }
+
     pub fn channel_aftertouch(&mut self, value: u8) {
         self.engine.channel_aftertouch(value);
     }

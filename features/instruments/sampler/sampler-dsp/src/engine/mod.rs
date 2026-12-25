@@ -678,6 +678,8 @@ pub struct SampleEngine {
     latched_cc_selector: Option<crate::spec::LatchedCcSelector>,
     /// Master output volume [0.0, 1.0] from CC11 (CSS "Volume"). 1.0 = full.
     cc11_volume: f32,
+    /// Where the last block left it: the next glides from here.
+    cc11_heard: f32,
     /// Portamento glide volume [0.0, 1.0] from CC5 (CSS "Portamento Volume").
     cc5_porta_volume: f32,
     cc_values: [u8; 128],
@@ -1282,6 +1284,7 @@ impl SampleEngine {
             pending_cc58_group: None,
             latched_cc_selector,
             cc11_volume: 1.0,
+            cc11_heard: 1.0,
             cc5_porta_volume: 1.0,
             cc_values: [0; 128],
             channel_aftertouch: 0,
@@ -2512,11 +2515,8 @@ impl SampleEngine {
         self.sweep_traced_voice_ends();
 
         // CSS "Volume" (CC11) — master output level.
-        if self.cc11_volume != 1.0 {
-            for s in output.iter_mut() {
-                *s *= self.cc11_volume;
-            }
-        }
+        let from = core::mem::replace(&mut self.cc11_heard, self.cc11_volume);
+        glide_level(output, from, self.cc11_volume);
 
         // Apply Con Sordino placeholder filter to the entire output bus.
         if self.con_sordino {
@@ -2538,12 +2538,9 @@ impl SampleEngine {
         self.sweep_traced_voice_ends();
 
         // CSS "Volume" (CC11) — master output level, all mic buses.
-        if self.cc11_volume != 1.0 {
-            for buf in outputs.iter_mut() {
-                for s in buf.iter_mut() {
-                    *s *= self.cc11_volume;
-                }
-            }
+        let from = core::mem::replace(&mut self.cc11_heard, self.cc11_volume);
+        for buf in outputs.iter_mut() {
+            glide_level(buf, from, self.cc11_volume);
         }
 
         // Con Sordino filter: apply only to mic 0 (sord is a section/bus
@@ -2573,12 +2570,9 @@ impl SampleEngine {
             voices.render_matrix_range(outputs, nmics, [route_longs, route_shorts], start, n);
         });
 
-        if self.cc11_volume != 1.0 {
-            for buf in outputs.iter_mut() {
-                for s in buf.iter_mut() {
-                    *s *= self.cc11_volume;
-                }
-            }
+        let from = core::mem::replace(&mut self.cc11_heard, self.cc11_volume);
+        for buf in outputs.iter_mut() {
+            glide_level(buf, from, self.cc11_volume);
         }
         if self.con_sordino
             && let Some(buf) = outputs.get_mut(route_longs * nmics)
@@ -2690,6 +2684,22 @@ impl VoicePool {
 /// Gain for dynamic layer `index` in an N-layer CC1 crossfade: the active pair
 /// `(lo, hi)` carry the equal-power gains, every other layer is silent.
 #[inline]
+/// Scale `buf` (interleaved stereo) by a level on its way across it, `from`
+/// one block's to this one's: a pedal swept steps once a block otherwise.
+fn glide_level(buf: &mut [f32], from: f32, to: f32) {
+    if from == to {
+        if to != 1.0 {
+            buf.iter_mut().for_each(|sample| *sample *= to);
+        }
+        return;
+    }
+    let step = (to - from) / (buf.len() / 2).max(1) as f32;
+    for (at, frame) in buf.chunks_mut(2).enumerate() {
+        let level = step.mul_add((at + 1) as f32, from);
+        frame.iter_mut().for_each(|sample| *sample *= level);
+    }
+}
+
 fn layer_gain(index: usize, lo: usize, hi: usize, lo_g: f32, hi_g: f32) -> f32 {
     if index == lo {
         lo_g

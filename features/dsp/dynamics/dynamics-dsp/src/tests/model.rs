@@ -104,6 +104,30 @@ fn a_custom_envelope_can_replace_the_algorithm() {
     assert_eq!(compressor.gain_reduction_db(), 18.0);
 }
 
+/// Its gain and mix turned while a note sustains: the level glides there.
+#[test]
+fn the_la2as_gain_and_mix_glide() {
+    let config = |gain: f64, mix: f64| {
+        let mut config = CompressorConfig::new(Model::La2aGray(La2aControls { peak_reduction: 0.0, gain }));
+        config.mix = mix;
+        config.prepare(ProcessSpec::new(48_000.0, 64).unwrap()).unwrap()
+    };
+    let mut processor = config(0.2, 1.0).processor();
+    let mut settle = || (0..48_000).map(|_| processor.process_frame([0.1; 2])[0]).last().unwrap();
+    let mut before = settle();
+    let low = before;
+    for next in [config(0.8, 1.0), config(0.8, 0.0)] {
+        processor.apply(&next).unwrap();
+        for _ in 0..48_000 {
+            let now = processor.process_frame([0.1; 2])[0];
+            assert!((now - before).abs() < 0.01, "a step: {before} to {now}");
+            before = now;
+        }
+        assert!((before - low).abs() > 0.01, "and it moved");
+    }
+    assert!((before - 0.1).abs() < 1e-6, "all dry: {before}");
+}
+
 #[test]
 fn built_in_callbacks_and_reset_allocate_nothing_from_the_first_block() {
     for model in [Model::Generic(GenericControls::default()), Model::La2aGray(La2aControls::default())] {

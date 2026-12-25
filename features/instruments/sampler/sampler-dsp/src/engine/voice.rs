@@ -2871,6 +2871,9 @@ fn flush_denormal(x: f32) -> f32 {
 /// auto-retire (see [`Voice::update_decay_retire`]) keeps the *active* count
 /// far below it in practice by freeing faded notes.
 const MAX_VOICES: usize = 160;
+/// Room for the voices a new one took the place of, while they fade: a
+/// strike of several mics takes several at once.
+const FADING_VOICES: usize = 64;
 
 /// Held notes the CPU guard never cuts below, per voice pool — a two-handed
 /// chord with the pedal down stays whole.
@@ -2936,7 +2939,7 @@ pub struct VoicePool {
     /// Scratch for [`make_room_for_note`](Self::make_room_for_note): the
     /// re-struck key's distinct strikes. Pre-allocated so a note-on never
     /// allocates on the audio thread (`tests/rt_safety.rs`); a key's strikes
-    /// cannot outnumber the voices, so `MAX_VOICES` holds them.
+    /// cannot outnumber the voices, so it holds as many.
     room_strikes: Vec<u32>,
     /// Scratch for [`make_room_for_note`](Self::make_room_for_note): the
     /// sounding keys and whether each is all released. At most one entry per
@@ -2970,7 +2973,7 @@ impl VoicePool {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            voices: Vec::with_capacity(MAX_VOICES),
+            voices: Vec::with_capacity(MAX_VOICES + FADING_VOICES),
             stolen: 0,
             max_voices: MAX_VOICES,
             steal_policy: VoiceStealPolicy::ReleaseFirstQuietest,
@@ -2978,7 +2981,7 @@ impl VoicePool {
             solo_notes: None,
             solo_scratch: Vec::new(),
             strike: 0,
-            room_strikes: Vec::with_capacity(MAX_VOICES),
+            room_strikes: Vec::with_capacity(MAX_VOICES + FADING_VOICES),
             room_notes: Vec::with_capacity(128),
             interp: super::resample::Interp::Linear,
             now: 0,
@@ -2992,7 +2995,7 @@ impl VoicePool {
     pub fn with_max_voices(max_voices: usize) -> Self {
         let capacity = max_voices.clamp(1, MAX_VOICES);
         Self {
-            voices: Vec::with_capacity(capacity),
+            voices: Vec::with_capacity(capacity + FADING_VOICES),
             stolen: 0,
             max_voices: max_voices.max(1),
             steal_policy: VoiceStealPolicy::ReleaseFirstQuietest,
@@ -3000,7 +3003,7 @@ impl VoicePool {
             solo_notes: None,
             solo_scratch: Vec::new(),
             strike: 0,
-            room_strikes: Vec::with_capacity(MAX_VOICES),
+            room_strikes: Vec::with_capacity(MAX_VOICES + FADING_VOICES),
             room_notes: Vec::with_capacity(128),
             interp: super::resample::Interp::Linear,
             now: 0,
@@ -3098,10 +3101,17 @@ impl VoicePool {
         // Remove done voices first
         self.reap();
 
-        if self.voices.len() >= self.max_voices && self.steal_one_for(&voice) == StealOutcome::DropIncoming {
+        if self.staying() >= self.max_voices && self.steal_one_for(&voice) == StealOutcome::DropIncoming {
             // the dropped voice's shifters go back to the pool, not freed
             Self::take_back_shifters(&mut self.shifters, &mut voice);
             return;
+        }
+        // No room left even to fade in: the one nearest its end goes now.
+        if self.voices.len() == self.voices.capacity()
+            && let Some(at) = self.nearest_its_end()
+        {
+            let over = self.voices.remove(at);
+            self.retire(over);
         }
         self.voices.push(voice);
     }
@@ -3217,9 +3227,19 @@ impl VoicePool {
     ///
     /// `held` is the set of keys currently down.
     pub fn repedal_held(&mut self, held: &dyn Fn(u8) -> bool) -> usize {
+        // A key struck again since: its last strike is the one it holds, the
+        // one before was let go of.
+        let mut last = [0u32; 128];
+        for voice in &self.voices {
+            if !matches!(voice.kind, VoiceKind::Short | VoiceKind::Release | VoiceKind::Legato) {
+                let of = &mut last[usize::from(voice.note & 127)];
+                *of = (*of).max(voice.strike);
+            }
+        }
         let mut restored = 0;
         for voice in &mut self.voices {
-            if matches!(voice.state, VoiceState::Releasing { .. }) && held(voice.note) {
+            let is_last = voice.strike == last[usize::from(voice.note & 127)];
+            if is_last && matches!(voice.state, VoiceState::Releasing { .. }) && held(voice.note) {
                 voice.repedal();
                 if matches!(voice.state, VoiceState::Playing) {
                     restored += 1;
@@ -3937,11 +3957,26 @@ impl VoicePool {
 
     fn enforce_limit(&mut self) {
         self.reap();
-        while self.voices.len() > self.max_voices {
+        for _ in self.max_voices..self.staying() {
             if self.steal_one_for_note(None) == StealOutcome::DropIncoming {
                 break;
             }
         }
+    }
+
+    /// How many voices sound that aren't on their way out already.
+    fn staying(&self) -> usize {
+        self.voices.iter().filter(|voice| !is_leaving(voice)).count()
+    }
+
+    /// The voice with the least left to fade.
+    fn nearest_its_end(&self) -> Option<usize> {
+        let left = |voice: &Voice| match voice.state {
+            VoiceState::Releasing { frames_remaining } => frames_remaining,
+            VoiceState::Done => 0,
+            _ => usize::MAX,
+        };
+        (0..self.voices.len()).min_by_key(|at| left(&self.voices[*at]))
     }
 
     fn steal_one_for(&mut self, incoming: &Voice) -> StealOutcome {
@@ -3961,10 +3996,8 @@ impl VoicePool {
             incoming_note,
             "voice steal — polyphony budget exceeded (a ringing note may be cut)"
         );
-        if let Some(idx) = self.steal_index(incoming_note) {
-            let stolen = self.voices.remove(idx);
-            self.retire(stolen);
-        } else if let Some(idx) = quietest_stealable_voice(&self.voices) {
+        // Faded, never cut: a ringing voice that stops dead clicks.
+        if let Some(idx) = self.steal_index(incoming_note).or_else(|| quietest_stealable_voice(&self.voices)) {
             self.voices[idx].ramp_gain(0.0, STEAL_FADE_FRAMES);
             self.voices[idx].state = VoiceState::Releasing {
                 frames_remaining: STEAL_FADE_FRAMES,
@@ -3974,13 +4007,14 @@ impl VoicePool {
     }
 
     fn steal_index(&self, incoming_note: Option<u8>) -> Option<usize> {
+        let releasing = |v: &Voice| matches!(v.state, VoiceState::Releasing { .. }) && !is_leaving(v);
         match self.steal_policy {
-            VoiceStealPolicy::ReleaseFirstQuietest => self.voices.iter().position(|v| matches!(v.state, VoiceState::Releasing { .. })),
-            VoiceStealPolicy::Oldest => Some(0),
+            VoiceStealPolicy::ReleaseFirstQuietest => self.voices.iter().position(releasing),
+            VoiceStealPolicy::Oldest => self.voices.iter().position(|v| !is_leaving(v)),
             VoiceStealPolicy::Quietest | VoiceStealPolicy::DropNew => None,
             VoiceStealPolicy::SameNoteFirst => incoming_note
-                .and_then(|note| self.voices.iter().position(|v| v.note == note))
-                .or_else(|| self.voices.iter().position(|v| matches!(v.state, VoiceState::Releasing { .. }))),
+                .and_then(|note| self.voices.iter().position(|v| v.note == note && !is_leaving(v)))
+                .or_else(|| self.voices.iter().position(releasing)),
         }
     }
 }
@@ -3991,11 +4025,20 @@ enum StealOutcome {
     DropIncoming,
 }
 
+/// Whether a voice is over, or within a steal's fade of it.
+fn is_leaving(voice: &Voice) -> bool {
+    match voice.state {
+        VoiceState::Done => true,
+        VoiceState::Releasing { frames_remaining } => frames_remaining <= STEAL_FADE_FRAMES,
+        _ => false,
+    }
+}
+
 fn quietest_stealable_voice(voices: &[Voice]) -> Option<usize> {
     voices
         .iter()
         .enumerate()
-        .filter(|(_, v)| v.kind != VoiceKind::Release)
+        .filter(|(_, v)| v.kind != VoiceKind::Release && !is_leaving(v))
         .min_by(|(_, a), (_, b)| a.gain.partial_cmp(&b.gain).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(idx, _)| idx)
 }
@@ -4301,6 +4344,33 @@ mod tests {
         assert!(pool.voices.iter().any(|v| matches!(v.state, VoiceState::Releasing { .. })));
     }
 
+    /// A key let go and still ringing gives its place to a new one: faded,
+    /// not cut, and past any number of them the pool never grows.
+    #[test]
+    fn a_stolen_release_fades_and_the_pool_never_grows() {
+        let mut pool = VoicePool::with_max_voices(4);
+        let room = pool.voices.capacity();
+        for note in 60..64 {
+            pool.spawn(Voice::new(sample(), note, VoiceKind::SustainLo, 0, 1.0, 48_000));
+            pool.note_off(note);
+        }
+        pool.spawn(voice(1.0));
+        assert_eq!(pool.active_count(), 5, "the one it took the place of still sounds");
+        let fading = |v: &Voice| {
+            matches!(
+                v.state,
+                VoiceState::Releasing {
+                    frames_remaining: STEAL_FADE_FRAMES
+                }
+            )
+        };
+        assert_eq!(pool.voices.iter().filter(|v| fading(v)).count(), 1);
+        for _ in 0..500 {
+            pool.spawn(voice(1.0));
+        }
+        assert_eq!(pool.voices.capacity(), room, "made once, never on the audio thread");
+    }
+
     #[test]
     fn configurable_polyphony_limits_spawned_voices() {
         let mut pool = VoicePool::with_max_voices(2);
@@ -4518,6 +4588,21 @@ mod tests {
         // Key still down when the pedal arrives → caught.
         assert_eq!(pool.repedal_held(&|_| true), 1);
         assert_eq!(pool.voices[0].state, VoiceState::Playing);
+    }
+
+    /// Struck, let go of, struck again: the pedal then catches the strike the
+    /// key holds, not the one before it.
+    #[test]
+    fn repedal_leaves_an_earlier_strike_of_the_key_let_go_of() {
+        let mut pool = VoicePool::new();
+        pool.begin_strike();
+        pool.spawn(voice(1.0));
+        pool.note_off(60);
+        pool.begin_strike();
+        pool.spawn(voice(1.0));
+        assert_eq!(pool.repedal_held(&|_| true), 0);
+        assert!(matches!(pool.voices[0].state, VoiceState::Releasing { .. }));
+        assert_eq!(pool.voices[1].state, VoiceState::Playing);
     }
 
     #[test]

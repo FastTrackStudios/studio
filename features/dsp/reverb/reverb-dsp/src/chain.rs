@@ -128,6 +128,10 @@ pub struct ReverbChain {
     predelay: DelayLine,
     predelay_r: DelayLine,
     predelay_samples: usize,
+    /// How much of the input the algorithm hears: nothing while frozen.
+    let_in: dsp_core::Glide,
+    /// The wet level, on its way to where it's set.
+    wet_level: dsp_core::Glide,
 
     // Input conditioning
     input_hp: Biquad,
@@ -376,6 +380,8 @@ impl ReverbChain {
             predelay: DelayLine::new(max_predelay.saturating_add(1)),
             predelay_r: DelayLine::new(max_predelay.saturating_add(1)),
             predelay_samples: 0,
+            let_in: dsp_core::Glide::new(sample_rate),
+            wet_level: dsp_core::Glide::new(sample_rate),
             input_hp: Biquad::new(),
             input_lp: Biquad::new(),
             sat_l: Saturator::new(),
@@ -1167,6 +1173,8 @@ impl Processor for ReverbChain {
         self.algorithm.reset();
         self.predelay.clear();
         self.predelay_r.clear();
+        self.let_in = dsp_core::Glide::new(self.sample_rate);
+        self.wet_level = dsp_core::Glide::new(self.sample_rate);
         self.input_hp.reset();
         self.input_lp.reset();
         self.output_hp.reset();
@@ -1196,6 +1204,8 @@ impl Processor for ReverbChain {
         let max_predelay = num::f64_to_index(config.sample_rate * MAX_PREDELAY_S);
         self.predelay = DelayLine::new(max_predelay.saturating_add(1));
         self.predelay_r = DelayLine::new(max_predelay.saturating_add(1));
+        self.let_in = dsp_core::Glide::new(config.sample_rate);
+        self.wet_level = dsp_core::Glide::new(config.sample_rate);
         self.predelay_samples = if matches!(self.algorithm_type, AlgorithmType::Magneto | AlgorithmType::NonLinear) {
             0
         } else {
@@ -1444,11 +1454,13 @@ impl ReverbChain {
         // Freeze: kill input to the algorithm but keep feedback
         // running. Infinite keeps feeding input into the
         // sustained wash instead.
-        let (mut alg_in_l, mut alg_in_r) = if self.freeze && self.infinite_mode == InfiniteMode::Freeze {
-            (0.0, 0.0)
-        } else if self.predelay_samples > 0 {
-            self.predelay.write(filt_l);
-            self.predelay_r.write(filt_r);
+        //
+        // The pre-delay hears the input whatever is played from it, so
+        // letting go of freeze, or turning it up, never plays what was in
+        // it long ago.
+        self.predelay.write(filt_l);
+        self.predelay_r.write(filt_r);
+        let (delayed_l, delayed_r) = if self.predelay_samples > 0 {
             (
                 self.predelay.read(self.predelay_samples),
                 self.predelay_r.read(self.predelay_samples),
@@ -1456,6 +1468,9 @@ impl ReverbChain {
         } else {
             (filt_l, filt_r)
         };
+        let frozen = self.freeze && self.infinite_mode == InfiniteMode::Freeze;
+        let let_in = self.let_in.next(if frozen { 0.0 } else { 1.0 });
+        let (mut alg_in_l, mut alg_in_r) = (delayed_l * let_in, delayed_r * let_in);
 
         // Send pattern: rhythmic gate on the algorithm input.
         // The modulator's Audio trigger listens to the dry
@@ -1567,9 +1582,10 @@ impl ReverbChain {
         // Wet-bus level: the algorithm's calibration (so every
         // engine puts out the same level for the same decay) and the
         // user's own trim on top of it.
-        if (wet_gain - 1.0).abs() > 1e-9 {
-            final_l *= wet_gain;
-            final_r *= wet_gain;
+        let wet_level = self.wet_level.next(wet_gain);
+        if (wet_level - 1.0).abs() > 1e-9 {
+            final_l *= wet_level;
+            final_r *= wet_level;
         }
 
         (final_l, final_r)
@@ -1985,6 +2001,30 @@ mod tests {
 
         let tail_energy: f64 = l2[(l2.len() - 1000)..].iter().map(|x| x * x).sum();
         assert!(tail_energy > 1e-6, "Freeze should sustain tail: {tail_energy}");
+    }
+
+    /// What was played before a freeze isn't heard again when it's let go
+    /// of: the pre-delay went on hearing the (silent) input.
+    #[test]
+    fn letting_go_of_freeze_plays_nothing_old() {
+        let after = |frozen: bool| {
+            let mut c = ReverbChain::new();
+            c.mix = 1.0;
+            c.predelay_ms = 200.0;
+            c.set_algorithm(AlgorithmType::Room);
+            c.update(config());
+            // A hit ends just before the freeze, still in the pre-delay.
+            c.process(&mut vec![0.0; 4_800], &mut vec![0.0; 4_800]);
+            c.process(&mut vec![0.8; 480], &mut vec![0.8; 480]);
+            c.freeze = frozen;
+            c.update_params();
+            c.process(&mut vec![0.0; 96_000], &mut vec![0.0; 96_000]);
+            c.freeze = false;
+            c.update_params();
+            c.predelay.read(9_000).abs()
+        };
+        assert!(after(false) < 1e-9);
+        assert!(after(true) < 1e-9, "the hit is still waiting in the pre-delay");
     }
 
     #[test]

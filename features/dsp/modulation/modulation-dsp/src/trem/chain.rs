@@ -10,6 +10,7 @@
 //!       -> Tremolo (amplitude mod) -> Analog Style -> Width -> Mix -> Output
 //! ```
 
+use dsp_core::Glide;
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::modulation::curves::CurveType;
 use dsp_core::modulation::modulator::Modulator;
@@ -85,6 +86,8 @@ pub struct TremChain {
     pub analog_r: AnalogProcessor,
 
     transport: TransportInfo,
+    /// The mix and the depth, on their way to where they're set.
+    glides: Glides,
     sample_rate: f64,
 }
 
@@ -138,6 +141,7 @@ impl TremChain {
             analog_l: AnalogProcessor::new(),
             analog_r: AnalogProcessor::new(),
             transport: TransportInfo::default(),
+            glides: Glides::new(48000.0),
             sample_rate: 48000.0,
         }
     }
@@ -185,8 +189,27 @@ impl Default for TremChain {
     }
 }
 
+/// Its values that glide.
+struct Glides {
+    mix: Glide,
+    depth_l: Glide,
+    depth_r: Glide,
+}
+
+impl Glides {
+    fn new(rate: f64) -> Glides {
+        let glide = Glide::new(rate);
+        Glides {
+            mix: glide,
+            depth_l: glide,
+            depth_r: glide,
+        }
+    }
+}
+
 impl Processor for TremChain {
     fn reset(&mut self) {
+        self.glides = Glides::new(self.sample_rate);
         self.tremolo_l.reset();
         self.tremolo_r.reset();
         self.modulator.reset();
@@ -197,6 +220,7 @@ impl Processor for TremChain {
 
     fn update(&mut self, config: AudioConfig) {
         self.sample_rate = config.sample_rate;
+        self.glides = Glides::new(config.sample_rate);
         self.tremolo_l.update(config.sample_rate);
         self.tremolo_r.update(config.sample_rate);
         self.modulator.update(config.sample_rate);
@@ -227,8 +251,9 @@ impl Processor for TremChain {
             // Apply dynamics depth offset to tremolo depth (temporarily)
             let base_depth_l = self.tremolo_l.depth;
             let base_depth_r = self.tremolo_r.depth;
-            self.tremolo_l.depth = (base_depth_l + depth_offset).clamp(0.0, 1.0);
-            self.tremolo_r.depth = (base_depth_r + depth_offset).clamp(0.0, 1.0);
+            let (depth_l, depth_r) = (self.glides.depth_l.next(base_depth_l), self.glides.depth_r.next(base_depth_r));
+            self.tremolo_l.depth = (depth_l + depth_offset).clamp(0.0, 1.0);
+            self.tremolo_r.depth = (depth_r + depth_offset).clamp(0.0, 1.0);
 
             // 2. Get modulation values from modulator
             // The modulator handles phase internally via the trigger engine.
@@ -265,8 +290,9 @@ impl Processor for TremChain {
             let wet_r = self.analog_r.tick(wet_r, 1);
 
             // 7. Mix dry/wet
-            left[i] = dry_l.mul_add(1.0 - self.mix, wet_l * self.mix);
-            right[i] = dry_r.mul_add(1.0 - self.mix, wet_r * self.mix);
+            let mix = self.glides.mix.next(self.mix);
+            left[i] = dry_l.mul_add(1.0 - mix, wet_l * mix);
+            right[i] = dry_r.mul_add(1.0 - mix, wet_r * mix);
 
             // Restore base depth (dynamics modulation is per-sample)
             self.tremolo_l.depth = base_depth_l;

@@ -252,6 +252,7 @@ impl SampleEngine {
             None => self.alloc_free_line(),
         };
         self.set_active_line(li);
+        self.deferred_note_off_velocities.remove(&note);
         self.held_notes.insert(note, velocity);
         self.note_on_frame.insert(note, self.frames_rendered);
         self.strike[usize::from(note & 127)] = (velocity, self.piano_trim_db);
@@ -358,6 +359,9 @@ impl SampleEngine {
         // ambience (pedal/mechanical noise). Also remember this note's strike
         // velocity so its release tail can match it.
         self.keys_down[usize::from(note & 127)] = true;
+        // Struck again under the pedal, its key is down again: the pedal
+        // coming up doesn't let go of it.
+        self.deferred_note_off_velocities.remove(&note);
         self.recent_velocity = (((self.recent_velocity as u16 * 3 + velocity as u16) / 4) as u8).max(1);
         self.note_strike_vel[note as usize] = velocity;
 
@@ -645,8 +649,13 @@ impl SampleEngine {
             let marcato_phrase = self.marcato_transition().zip(self.line_mut().marcato_ioi.take());
             // Recorded release tail (CSS Vsusrel/NVrel) — default OFF
             // (`$4p5kj=0`, spec §6). Only fires when "Releases" is enabled.
-            if !self.spawn_piano_release(note) && self.releases_enabled {
-                self.spawn_release(note);
+            if !self.spawn_piano_release(note) {
+                // Zones a pack plays at a key-up (an SFZ's `trigger=release`),
+                // as hard as the key was struck.
+                self.trigger_zoned(note, self.note_strike_vel[usize::from(note & 127)], ZoneTrigger::Release, false);
+                if self.releases_enabled {
+                    self.spawn_release(note);
+                }
             }
             // Held-sustain note-off (spec §6): immediate note_off + overlapping
             // fade (~`$tukcw=200` ms). This line's voices only, so a unison
@@ -2508,7 +2517,12 @@ impl SampleEngine {
     fn piano_zones(&self, articulation: &str, note: u8, velocity: u8) -> Vec<(String, Vec<usize>)> {
         let layer_velocity = velocity;
         let mut picks: Vec<(String, Vec<usize>)> = Vec::new();
-        for (i, z) in self.patch.spec.zones.iter().enumerate() {
+        // Only the zones covering the key: a sampled piano has thousands, and
+        // a pedal let go of asks for every note it held in one block.
+        let key = usize::from(note);
+        let covering = self.zone_keys.get(key).into_iter().chain(self.release_keys.get(key));
+        for &i in covering.flat_map(|zones| zones.iter()) {
+            let (i, z) = (i as usize, &self.patch.spec.zones[i as usize]);
             if z.articulation.eq_ignore_ascii_case(articulation)
                 && (z.key_min..=z.key_max).contains(&note)
                 && (z.vel_min..=z.vel_max).contains(&layer_velocity)
@@ -3930,7 +3944,22 @@ impl SampleEngine {
                         "pedal up release"
                     );
                     self.deferred_note_off_velocities.clear();
+                    // A legato line doesn't fall back to a note whose key is
+                    // up; the one it's on ends as at a key-up.
+                    let on = self.cur_line;
+                    for (note, _) in &notes {
+                        self.lines.iter_mut().for_each(|line| line.order.retain(|each| each != note));
+                    }
                     for (note, velocity) in notes {
+                        if self.legato_enabled
+                            && self.patch.is_zoned()
+                            && let Some(line) = self.lines.iter().position(|line| line.note == Some(note))
+                        {
+                            self.set_active_line(line);
+                            self.note_off_with_velocity_on_line(note, velocity);
+                            self.set_active_line(on);
+                            continue;
+                        }
                         self.held_notes.remove(&note);
                         if self.patch.is_zoned() {
                             self.trigger_zoned(note, velocity, ZoneTrigger::Release, false);
@@ -3943,7 +3972,13 @@ impl SampleEngine {
                 }
             }
             // CSS "Volume" — master output level (separate from CC1 dynamics).
-            11 => self.cc11_volume = value as f32 / 127.0,
+            11 => {
+                self.cc11_volume = value as f32 / 127.0;
+                // Nothing sounds that it could step.
+                if self.voices.active_count() == 0 {
+                    self.cc11_heard = self.cc11_volume;
+                }
+            }
             // CSS "Portamento Volume" — level of the portamento glide.
             5 => self.cc5_porta_volume = value as f32 / 127.0,
             // All Sound Off (immediate) / All Notes Off (release held) — standard

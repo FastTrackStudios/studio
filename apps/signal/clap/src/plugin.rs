@@ -1056,6 +1056,9 @@ pub(crate) fn collect_events(
                 cc,
                 value: (value * 127.0).round().clamp(0.0, 127.0) as u8,
             }),
+            NoteEvent::MidiPitchBend { value, .. } => Some(LiveEvent::Bend {
+                raw: (value * 16_384.0).round().clamp(0.0, 16_383.0) as u16,
+            }),
             NoteEvent::MidiProgramChange { program: p, .. } => {
                 program = Some(p);
                 None

@@ -625,6 +625,13 @@ impl Desktop {
     /// The profile the player is on: the open tab's as it's edited, else
     /// the one Load plays.
     fn profile_on(&self, state: &State) -> Profile {
+        // A controller's is the device's.
+        if let Links::Controller { dial, .. } = &state.links
+            && let Some((_, value)) = dial.linked()
+            && let Ok(profile) = serde_json::from_value::<Profile>(value)
+        {
+            return profile;
+        }
         state.tabs.active().map_or_else(|| self.library_profile(), |open| open.copy.now())
     }
 
@@ -830,6 +837,73 @@ fn gateway(relay_port: u16, port: u16) -> Option<web_carrier::Gateway> {
     }
 }
 
+/// Where place `at` is in `songs`, the set's edited while song `on` was on:
+/// that song wherever it is now, else what took its place, at its start.
+pub(crate) fn still_at(at: Place, on: Option<EntryId>, songs: &[(EntryId, String)]) -> Place {
+    match songs.iter().position(|(entry, _)| Some(*entry) == on) {
+        Some(song) => Place { song, ..at },
+        None => Place {
+            song: at.song.min(songs.len().saturating_sub(1)),
+            cue: 0,
+        },
+    }
+}
+
+/// `profile` playing the patch the rig calls `heard`.
+fn on_heard(mut profile: Profile, heard: &str) -> Profile {
+    let found = profile.stacks.iter().find_map(|stack| {
+        let patch = stack
+            .patches
+            .iter()
+            .find(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == heard)?;
+        Some(signal_performance::Playing {
+            stack: stack.id.clone(),
+            patch: patch.id.clone(),
+        })
+    });
+    if let Some(playing) = found {
+        profile.playing = playing;
+    }
+    profile
+}
+
+/// What controllers changed of the rig kept in its working copy, as an edit
+/// made on this screen is.
+pub(crate) fn keep_edits(copy: &WorkingCopy, edits: Vec<signal_rig_link::Command>) {
+    use signal_rig_link::Command;
+    let mut profile = copy.now();
+    for edit in edits {
+        let (Command::Set { patch: id, .. } | Command::Bypass { patch: id, .. } | Command::Replace { id, .. }) = &edit else {
+            continue;
+        };
+        let patch = profile.stacks.iter_mut().find_map(|stack| {
+            let of = stack.id.0.clone();
+            stack
+                .patches
+                .iter_mut()
+                .find(|patch| signal_performance::patch_id(&of, &patch.id.0) == *id)
+        });
+        let Some(patch) = patch else { continue };
+        let of = |chain: &mut signal::Chain, id: &str, change: &dyn Fn(&mut signal::Block)| {
+            let blocks = chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks);
+            blocks.filter(|block| block.id == id).for_each(change);
+        };
+        match edit {
+            Command::Set {
+                block, parameter, value, ..
+            } => of(&mut patch.chain, &block, &|block| {
+                block.params.insert(parameter.clone(), value);
+            }),
+            Command::Bypass { block, bypass, .. } => of(&mut patch.chain, &block, &|block| block.bypass = bypass),
+            Command::Replace { chain, .. } => patch.chain = chain,
+            _ => {}
+        }
+    }
+    if let Err(why) = signal_performance::ProfileDocument::edit(copy, &profile) {
+        tracing::warn!(%why, "signal: a controller's edit wasn't kept");
+    }
+}
+
 /// What the device serves, told to its controllers.
 fn tell_controllers(state: &mut State) {
     let Links::Device { server: Some(served), .. } = &mut state.links else {
@@ -838,7 +912,7 @@ fn tell_controllers(state: &mut State) {
     let rig = state.tabs.active().and_then(|open| {
         Some((
             open.playing.as_ref()?.rig.clone(),
-            serde_json::to_value(open.copy.now()).unwrap_or_default(),
+            serde_json::to_value(on_heard(open.copy.now(), &open.playing.as_ref()?.rig.playing())).unwrap_or_default(),
         ))
     });
     let failed = state.tabs.active().and_then(|open| open.failed.clone()).or(state.failed.clone());
@@ -1002,11 +1076,25 @@ impl SignalHost for Desktop {
         order.rigs = rigs;
         let mut state = self.state.borrow_mut();
         state.folders = folders;
+        // The set open already, edited while it's played.
+        let edited = state.set.as_ref() == Some(set) && !state.songs.is_empty();
         state.set = Some(set.clone());
         if state.songs != titles {
+            let was = state.place.filter(|_| edited);
+            let on = was.and_then(|at| state.songs.get(at.song)).map(|(entry, _)| *entry);
             state.songs = titles;
-            state.place = Some(Place::default());
-            self.cue(&mut state);
+            match was {
+                // The song on is where it is now, playing what it plays; one
+                // taken out leaves its place to the next, not played yet.
+                Some(at) => {
+                    state.place = Some(still_at(at, on, &state.songs));
+                    self.mark(&mut state);
+                }
+                None => {
+                    state.place = Some(Place::default());
+                    self.cue(&mut state);
+                }
+            }
         }
         Some(order)
     }
@@ -1044,7 +1132,10 @@ impl SignalHost for Desktop {
         if let Links::Controller { dial, device, .. } = &state.links {
             let held = dial.linked().map(|(linked, value)| {
                 let profile = serde_json::from_value::<Profile>(value).unwrap_or_else(|_| self.library_profile());
-                Live::held(linked, device.clone(), profile)
+                let mut live = Live::held(linked, device.clone(), profile);
+                // The set's songs and sections are played from here too.
+                live.footswitch = Some(self.pedal.clone());
+                live
             });
             return Rc::new(held.unwrap_or_else(|| Live::unplugged(self.library_profile())));
         }
@@ -1088,13 +1179,19 @@ impl SignalHost for Desktop {
             None => Live::unplugged_with(profile, open.copy.clone(), files),
         };
         live.footswitch = Some(footswitch);
+        // Made again (a patch added, a rig renamed), it plays what it played.
+        let again = open.live.as_ref().is_some_and(|(on_rig, _)| *on_rig) && made.is_some();
         if let Some((_, before)) = &open.live {
             live = live.after(before);
         }
         let live = Rc::new(live);
         open.live = Some((made.is_some(), live.clone()));
         open.stale = false;
-        self.cue(&mut state);
+        if again {
+            self.mark(&mut state);
+        } else {
+            self.cue(&mut state);
+        }
         live
     }
 
@@ -1427,7 +1524,7 @@ impl SignalHost for Desktop {
             && state.songs.get(at.song).is_some_and(|(each, _)| *each == entry)
         {
             let cues = next.cues(&title).to_vec();
-            let cue = at.cue.min(cues.len().saturating_sub(1));
+            let cue = signal_cues::same_section(&before, at.cue, &cues);
             state.place = Some(signal_cues::Place { cue, ..at });
             state.cue = cues.get(cue).map(|each| cue_words(each, cue, cues.len()));
         }
@@ -1548,13 +1645,18 @@ impl SignalHost for Desktop {
         if let Some(at) = state.place
             && at.song == song
         {
+            // The section on is where the edit left it; only its own patch
+            // changed is played.
             let count = state.sheet.cues(&title).len();
             state.place = Some(Place {
                 song,
-                cue: at.cue.min(count.saturating_sub(1)),
+                cue: edit.leaves(at.cue).min(count.saturating_sub(1)),
             });
-            if on(&state) != before {
+            let patch = |cue: Option<signal_cues::Cue>| cue.map(|cue| cue.patch);
+            if matches!(edit, CueEdit::SetPatch { section, .. } if section == at.cue) && patch(on(&state)) != patch(before) {
                 self.cue(&mut state);
+            } else {
+                self.mark(&mut state);
             }
         }
         Ok(())
@@ -1633,11 +1735,22 @@ impl SignalHost for Desktop {
         let mut wanted = None;
         let mut source = None;
         let (mut changed, mut answered) = (false, false);
-        match &mut state.links {
+        let State { links, tabs, .. } = &mut *state;
+        match links {
             Links::None => {}
             Links::Device { follow, server } => {
                 if let Some(served) = server {
-                    asked = served.server.poll();
+                    let open = tabs.active();
+                    asked = served.server.poll(|| {
+                        let open = open?;
+                        serde_json::to_value(on_heard(open.copy.now(), &open.playing.as_ref()?.rig.playing())).ok()
+                    });
+                    let edits = served.server.take_edits();
+                    if !edits.is_empty()
+                        && let Some(open) = open
+                    {
+                        keep_edits(&open.copy, edits);
+                    }
                 }
                 if let Some(follow) = follow {
                     follow.show.poll(now);

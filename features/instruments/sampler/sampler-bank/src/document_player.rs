@@ -68,9 +68,21 @@ use crate::document_rt::{BlockTransport, RealtimeScheduler, Reconstructed, WARM_
 /// One live MIDI event, at a frame of the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiveEvent {
-    NoteOn { note: u8, velocity: u8 },
-    NoteOff { note: u8 },
-    Cc { cc: u8, value: u8 },
+    NoteOn {
+        note: u8,
+        velocity: u8,
+    },
+    NoteOff {
+        note: u8,
+    },
+    Cc {
+        cc: u8,
+        value: u8,
+    },
+    /// The pitch wheel: 0 to 16 383, 8 192 at rest.
+    Bend {
+        raw: u16,
+    },
 }
 
 /// What the events handed to [`DocumentPlayer::process`] are.
@@ -447,6 +459,8 @@ impl DocumentPlayer {
                             !schedule_ends(schedule, frame, note) && std::mem::take(&mut self.live_keys[usize::from(note & 127)])
                         }
                         LiveEvent::Cc { cc, .. } => !schedule_has_cc(schedule, frame, cc),
+                        // The document has no wheel: it's the player's.
+                        LiveEvent::Bend { .. } => true,
                     };
                 if is_live && live.len() < live.capacity() {
                     live.push((at, event));
@@ -522,7 +536,7 @@ impl DocumentPlayer {
             let its = events.iter().copied().filter(|(_, event)| match *event {
                 LiveEvent::NoteOn { .. } => false,
                 LiveEvent::NoteOff { note } => std::mem::take(&mut held[usize::from(note & 127)]),
-                LiveEvent::Cc { .. } => true,
+                LiveEvent::Cc { .. } | LiveEvent::Bend { .. } => true,
             });
             add_rendered(bank, its, &self.id, &mut self.live_scratch, out);
         }
@@ -819,7 +833,7 @@ impl DocumentPlayer {
                 match *event {
                     LiveEvent::NoteOn { note, .. } => self.live_held[usize::from(note & 127)] = true,
                     LiveEvent::NoteOff { note } => self.live_held[usize::from(note & 127)] = false,
-                    LiveEvent::Cc { .. } => {}
+                    LiveEvent::Cc { .. } | LiveEvent::Bend { .. } => {}
                 }
             }
             add_rendered(live, events.iter().copied(), &self.id, &mut self.live_scratch, out);
@@ -842,6 +856,7 @@ fn play_live(bank: &mut SamplerBank, id: &str, events: impl Iterator<Item = (u32
             LiveEvent::NoteOn { note, velocity } => bank.note_on(id, note, velocity.max(1)),
             LiveEvent::NoteOff { note } => bank.note_off(id, note),
             LiveEvent::Cc { cc, value } => bank.cc(id, cc, value),
+            LiveEvent::Bend { raw } => bank.pitch_bend(id, raw),
         }
     }
     if frames > off {

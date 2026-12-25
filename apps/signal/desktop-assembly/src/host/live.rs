@@ -711,8 +711,13 @@ impl Desktop {
                         }
                         target.stacks[at].playing_patch = 0;
                     }
+                    // Its switches with it: a switch on a stack that's gone
+                    // is a rig that doesn't open again.
                     None => {
-                        target.stacks.remove(at);
+                        let edit = signal_performance::ProfileEdit::DeleteStack {
+                            stack: target.stacks[at].id.clone(),
+                        };
+                        target.edit(edit).map_err(|why| bad(why.to_string()))?;
                     }
                 }
                 (target.name.clone(), target)
@@ -863,20 +868,23 @@ impl Desktop {
                 patch: cue.patch,
                 alternate: cue.alternate.map(own_alternate),
             });
-            sheet.songs.insert(title, cues.collect());
+            sheet.songs.insert(title.clone(), cues.collect());
         }
         save_sheet(&self.home, &sheet).map_err(not_saved)?;
+        let before = state.sheet.cues(&title).to_vec();
         state.sheet = sheet;
         if let Some(at) = state.place.filter(|at| at.song == song) {
-            let last = state
-                .songs
-                .get(song)
-                .map_or(0, |(_, title)| state.sheet.cues(title).len().saturating_sub(1));
-            state.place = Some(Place {
-                cue: at.cue.min(last),
-                ..at
-            });
-            self.cue(&mut state);
+            // The section on stays on; its patch plays if it's another now.
+            let cues = state.sheet.cues(&title);
+            let cue = signal_cues::same_section(&before, at.cue, cues);
+            let patch = |cues: &[signal_cues::Cue], at: usize| cues.get(at).map(|cue| cue.patch.clone());
+            let another = patch(cues, cue) != patch(&before, at.cue);
+            state.place = Some(Place { cue, ..at });
+            if another {
+                self.cue(&mut state);
+            } else {
+                self.mark(&mut state);
+            }
         }
         Ok(())
     }

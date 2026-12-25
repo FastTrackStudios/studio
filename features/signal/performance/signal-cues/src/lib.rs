@@ -126,6 +126,41 @@ pub enum CueEdit {
     Alternate { section: usize, alternate: Option<Alternate> },
 }
 
+impl CueEdit {
+    /// Where the section at `cue` is once this is applied: a section put in,
+    /// taken out or moved before it shifts it. The one taken out itself gives
+    /// its place to the next.
+    #[must_use]
+    pub fn leaves(&self, cue: usize) -> usize {
+        match *self {
+            CueEdit::Add { at, .. } if at <= cue => cue + 1,
+            CueEdit::Delete { section } if section < cue => cue - 1,
+            CueEdit::Move { from, to } if from == cue => to,
+            CueEdit::Move { from, to } => {
+                let without = if from < cue { cue - 1 } else { cue };
+                if to <= without { without + 1 } else { without }
+            }
+            _ => cue,
+        }
+    }
+}
+
+/// Where the section at `cue` of `before` is in `after`, a song's sections
+/// written anew: the one of its name (of several, the same one of them),
+/// else the same place.
+#[must_use]
+pub fn same_section(before: &[Cue], cue: usize, after: &[Cue]) -> usize {
+    let last = after.len().saturating_sub(1);
+    let Some(was) = before.get(cue) else { return cue.min(last) };
+    let named = |each: &&Cue| each.section.eq_ignore_ascii_case(&was.section);
+    if after.get(cue).as_ref().is_some_and(named) && before.len() == after.len() {
+        return cue;
+    }
+    let nth = before[..cue].iter().filter(named).count();
+    let mut same = after.iter().enumerate().filter(|(_, each)| named(each)).map(|(at, _)| at);
+    same.clone().nth(nth).or_else(|| same.next_back()).unwrap_or(cue.min(last))
+}
+
 /// Why a cue edit is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CueError {
@@ -343,16 +378,42 @@ pub fn play(profile: &Profile, patch: &str) -> Option<PerformAction> {
             patch: patch.id.clone(),
         });
     }
-    profile.stacks.iter().find_map(|stack| {
-        stack
-            .patches
-            .iter()
-            .find(|each| each.id.0.eq_ignore_ascii_case(wanted) || each.name.eq_ignore_ascii_case(wanted))
-            .map(|each| PerformAction::PlayPatch {
+    let found = |is: &dyn Fn(&signal_performance::Patch) -> bool| {
+        profile.stacks.iter().find_map(|stack| {
+            stack.patches.iter().find(|each| is(each)).map(|each| PerformAction::PlayPatch {
                 stack: StackId(stack.id.0.clone()),
                 patch: PatchId(each.id.0.clone()),
             })
+        })
+    };
+    found(&|each| each.id.0.eq_ignore_ascii_case(wanted) || each.name.eq_ignore_ascii_case(wanted)).or_else(|| {
+        // Renamed since the cue was written: its id is still what it was
+        // first called.
+        let first = signal_performance::slug(wanted);
+        found(&|each| each.id.0 == first)
     })
+}
+
+/// What a cue picked for the patch `picked` says: the patch's name, as the
+/// sheet shows it, or [`called`] where the name would play another.
+#[must_use]
+pub fn picked(profile: &Profile, picked: &signal_performance::Playing) -> String {
+    let name = profile
+        .stacks
+        .iter()
+        .find(|stack| stack.id == picked.stack)
+        .and_then(|stack| stack.patches.iter().find(|patch| patch.id == picked.patch))
+        .map(|patch| patch.name.clone());
+    match name {
+        Some(name) if is_played(profile, &name, picked) => name,
+        _ => called(profile, picked),
+    }
+}
+
+/// Whether a cue saying `patch` plays `playing`.
+#[must_use]
+pub fn is_played(profile: &Profile, patch: &str, playing: &signal_performance::Playing) -> bool {
+    matches!(play(profile, patch), Some(PerformAction::PlayPatch { stack, patch }) if stack == playing.stack && patch == playing.patch)
 }
 
 /// What a cue calls the patch `playing`, so that [`play`] finds it: its id,
@@ -602,6 +663,44 @@ mod tests {
     #[test]
     fn move_takes_a_section_to_another_place() {
         assert_eq!(edited(CueEdit::Move { from: 1, to: 0 }), ["Chorus=Drive", "Verse=Clean"]);
+    }
+
+    /// The section on stays the one on, wherever an edit leaves it.
+    #[test]
+    fn the_section_on_is_followed_through_every_edit() {
+        let song = "Song";
+        let cues: Vec<Cue> = ["Intro", "Verse", "Chorus", "Bridge"]
+            .into_iter()
+            .map(|section| Cue {
+                section: section.into(),
+                patch: String::new(),
+                alternate: None,
+            })
+            .collect();
+        let mut edits = vec![CueEdit::SetPatch {
+            section: 1,
+            patch: "x".into(),
+        }];
+        edits.extend((0..=4).map(|at| CueEdit::Add {
+            at,
+            section: "New".into(),
+            patch: String::new(),
+        }));
+        edits.extend((0..4).map(|section| CueEdit::Delete { section }));
+        edits.extend((0..4).flat_map(|from| (0..4).map(move |to| CueEdit::Move { from, to })));
+        for edit in edits {
+            let mut sheet = CueSheet::default();
+            sheet.songs.insert(song.into(), cues.clone());
+            apply(&mut sheet, song, &edit).expect("applied");
+            let after = sheet.cues(song);
+            for (at, cue) in cues.iter().enumerate() {
+                if edit == (CueEdit::Delete { section: at }) {
+                    continue;
+                }
+                assert_eq!(after[edit.leaves(at)].section, cue.section, "{edit:?} from {at}");
+                assert_eq!(after[same_section(&cues, at, after)].section, cue.section, "{edit:?} from {at}");
+            }
+        }
     }
 
     #[test]

@@ -49,6 +49,8 @@ pub struct WahFilter {
     pub variq: f64,
 
     states: [[SvfState; 4]; 2], // [channel][stage]
+    /// The stages the last sample went through.
+    ran: usize,
     current_freq: f64,
     f_coeff: f64,
     q_coeff: f64,
@@ -71,6 +73,7 @@ impl WahFilter {
             stages: 1,
             variq: 0.0,
             states: Default::default(),
+            ran: 0,
             current_freq: 800.0,
             f_coeff: 0.0,
             q_coeff: 0.0,
@@ -126,6 +129,13 @@ impl WahFilter {
         let ch = ch.min(1);
         let (lp_gain, bp_gain, hp_gain) = mix_weights(self.mode);
         let n = self.stages.clamp(1, 4);
+        if n > self.ran {
+            // The stages switched in: nothing of when they last ran.
+            for states in &mut self.states {
+                states[self.ran..n].fill_with(Default::default);
+            }
+        }
+        self.ran = n;
 
         let mut smp = sample;
 
@@ -152,6 +162,7 @@ impl WahFilter {
 
     pub fn reset(&mut self) {
         self.states = Default::default();
+        self.ran = 0;
     }
 }
 
@@ -226,6 +237,23 @@ mod tests {
     use super::*;
 
     const SR: f64 = 48000.0;
+
+    /// Stages switched in play nothing of when they last ran.
+    #[test]
+    fn a_stage_switched_in_starts_empty() {
+        let mut f = WahFilter::new();
+        f.update(SR);
+        f.stages = 4;
+        for n in 0..64 {
+            f.tick((f64::from(n) * 0.3).sin(), 0);
+        }
+        f.stages = 1;
+        for _ in 0..48_000 {
+            f.tick(0.0, 0);
+        }
+        f.stages = 4;
+        assert!(f.tick(0.0, 0).abs() < 1e-9);
+    }
 
     #[test]
     fn position_maps_to_freq_range() {

@@ -75,6 +75,8 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
     let mut shaper = TransientDesigner::new(f64::from(RATE.hz()));
     crate::sync(&mut shaper, &values);
     let parameters = transient::parameters();
+    // The output gain glides to where it's set.
+    let mut level = dsp_core::Glide::new(f64::from(RATE.hz()));
     let mut out = [Vec::new(), Vec::new()];
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
@@ -83,7 +85,7 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
         }
         crate::sync(&mut shaper, &values);
         for k in n * FRAMES as usize..(n + 1) * FRAMES as usize {
-            let (left, right) = crate::tick(&mut shaper, values.output(), input(k, 0), input(k, 1));
+            let (left, right) = crate::tick(&mut shaper, level.next(values.output()), input(k, 0), input(k, 1));
             out[0].push(left);
             out[1].push(right);
         }

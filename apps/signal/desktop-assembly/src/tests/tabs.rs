@@ -375,3 +375,18 @@ fn a_cue_sheet_that_doesnt_read_is_never_saved_over() {
     assert!(why.contains("doesn't read"), "{why}");
     assert_eq!(std::fs::read_to_string(&sheet).expect("there"), "{\"songs\":{,}}");
 }
+
+/// The set edited while song 2 is on: it stays on wherever it goes.
+#[test]
+fn a_set_edited_while_its_played_stays_on_its_song() {
+    use setlist::EntryId;
+    let entry = EntryId;
+    let songs = |of: &[u64]| of.iter().map(|n| (entry(*n), format!("Song {n}"))).collect::<Vec<_>>();
+    let at = signal_cues::Place { song: 1, cue: 2 };
+    let on = Some(entry(2));
+    let still = |of: &[u64]| crate::host::still_at(at, on, &songs(of));
+    assert_eq!(still(&[2, 1, 3]), signal_cues::Place { song: 0, cue: 2 });
+    assert_eq!(still(&[4, 1, 2, 3]), signal_cues::Place { song: 2, cue: 2 });
+    assert_eq!(still(&[1, 3]), signal_cues::Place { song: 1, cue: 0 }, "gone: what took its place");
+    assert_eq!(still(&[1]), signal_cues::Place { song: 0, cue: 0 });
+}
