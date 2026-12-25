@@ -4,6 +4,8 @@
 //! crate, both platforms.
 
 #[cfg(not(target_arch = "wasm32"))]
+mod account;
+#[cfg(not(target_arch = "wasm32"))]
 mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
 mod marks;
@@ -17,6 +19,8 @@ mod remote;
 mod saver;
 #[cfg(not(target_arch = "wasm32"))]
 mod sets;
+#[cfg(not(target_arch = "wasm32"))]
+mod signing;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

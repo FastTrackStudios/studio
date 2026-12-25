@@ -158,6 +158,7 @@ fn a_sign_in_is_renewed_once_for_everyone_who_asks_and_leaves_nothing() {
     start(Native {
         safe: Box::new(safe.clone()),
         spawn: |work| pollster::block_on(work),
+        copies: None,
     });
     let (issuer, asked) = issuer(vec![
         (200, r#"{"access_token":"a2","refresh_token":"r2","expires_in":900}"#),

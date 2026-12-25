@@ -83,6 +83,14 @@ setlist.workspace = true
 # A chart added to a set: its copy laid out as a project, in the songs' folder.
 library-bundle.workspace = true
 song.workspace = true
+# The account, signed in to here: its songs on Drive, read, kept and merged as
+# the web app does it (its library, what waits, its marks).
+keyflow-web-assembly.workspace = true
+keyflow-drive.workspace = true
+drive-access.workspace = true
+kept-drive-access.workspace = true
+web-drive-access.workspace = true
+web-page.workspace = true
 # What the thread has done, looked for; a phone's file opened before the window is there waits for it.
 futures-timer.workspace = true
 # A person's own marks over a chart, in a file beside it.
@@ -90,6 +98,10 @@ annotations.workspace = true
 serde_json.workspace = true
 # The phone's: its crash files.
 crash-report = { workspace = true, optional = true }
+
+# The page to sign in on, in the person's own browser.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
+webbrowser = "1"
 
 # iOS: the UIScene lifecycle iOS 27 requires, the file picker, the share
 # sheet and the keyboard's height (src/phone/ios.rs).
@@ -113,6 +125,10 @@ web-sys = { version = "0.3", features = ["console", "Location", "Window"] }
 fontique.workspace = true
 
 [dev-dependencies]
+# src/account.rs: signing in, sending and signing out, on a Drive in memory.
+drive-access-fake.workspace = true
+chart.workspace = true
+pollster.workspace = true
 # src/sets.rs: the setlist every app makes and opens, in this window.
 headless-window.workspace = true
 setlist-conformance.workspace = true

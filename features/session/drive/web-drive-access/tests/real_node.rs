@@ -40,8 +40,8 @@ fn a_song_is_written_heard_of_and_never_written_over() {
     start(Native {
         safe: Box::new(FileSafe(folder.path().join("sign-in.json"))),
         spawn: |work| WORK.with(|all| all.borrow_mut().push(work)),
+        copies: Some(folder.path().join("copies")),
     });
-    drive_client::set_data_dir(folder.path().join("copies"));
     // Two connections of their own, as two devices have.
     let (one, other) = (WebDrive::new(&node, None), WebDrive::new(&node, None));
     let song = DocPath::new("Studio/Songs/Paper Boats/Paper Boats.session").expect("a path");

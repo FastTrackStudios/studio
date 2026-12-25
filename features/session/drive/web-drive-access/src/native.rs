@@ -132,6 +132,9 @@ pub struct Native {
     pub safe: Box<dyn Safe>,
     /// Runs work on the window's thread, for as long as it takes.
     pub spawn: fn(Work),
+    /// The folder Drive's client keeps its copies of an org's documents in;
+    /// none: where it keeps every app's.
+    pub copies: Option<PathBuf>,
 }
 
 // layout:allow(static) what a browser has of its own, once for the app: its storage and its executor
@@ -140,6 +143,9 @@ static NATIVE: OnceLock<Native> = OnceLock::new();
 /// The app says how it keeps its sign-in and runs its work. Once: later
 /// calls change nothing.
 pub fn start(native: Native) {
+    if let Some(copies) = &native.copies {
+        drive_client::set_data_dir(copies.clone());
+    }
     let _ = NATIVE.set(native);
 }
 
