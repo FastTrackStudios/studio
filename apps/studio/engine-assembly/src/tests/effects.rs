@@ -221,6 +221,84 @@ fn a_hosted_plug_in_opens_with_the_state_its_block_keeps() {
     }
 }
 
+/// A value set on a hosted plug-in and undone goes back in the running
+/// plug-in to what its state had; and undone past a state loaded over it,
+/// it is there again.
+#[test]
+fn undoing_a_value_puts_the_running_plug_in_back() {
+    use base64::Engine as _;
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    let instance = host.instantiate(plugin_host_fake::gain()).unwrap();
+    let gain = host.parameters(instance).unwrap().remove(0).id;
+    let kept_at = |value: f64| {
+        host.set_value(instance, gain.clone(), parameters::Normalized::new(value)).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).unwrap().0)
+    };
+    let (quiet, loud) = (kept_at(0.25), kept_at(0.75));
+    host.release(instance).unwrap();
+    let mut block = slot(10, "clap:com.example.gain");
+    block.state = Some(quiet);
+    add(&engine, 1, block);
+    let running = the_one_instance(&host);
+    let now = || host.value(running, gain.clone()).unwrap().get();
+    let undo = || {
+        engine
+            .project
+            .execute(ProjectAction::History(project::HistoryAction::Undo))
+            .unwrap()
+    };
+    assert!((now() - 0.25).abs() < 1e-6);
+    set_value(&engine, 10, 0, 0.5);
+    assert!((now() - 0.5).abs() < 1e-6);
+    undo();
+    assert!((now() - 0.25).abs() < 1e-6, "what its state had");
+    set_value(&engine, 10, 0, 0.5);
+    change(&engine, 10, |layer, block| ChainAction::SetBlockState {
+        layer,
+        block,
+        state: Some(loud),
+    });
+    assert!((now() - 0.75).abs() < 1e-6, "a preset loaded");
+    undo();
+    assert!((now() - 0.5).abs() < 1e-6, "the value set over the state before it");
+    undo();
+    assert!((now() - 0.25).abs() < 1e-6);
+    assert_eq!(the_one_instance(&host), running, "never made again");
+}
+
+/// A chain made wide while it plays (its track given four channels): its
+/// effects run over all of them from there, and back over a pair again.
+#[test]
+fn a_chain_made_wider_under_its_effects_plays_on() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    let instance = host.instantiate(plugin_host_fake::gain()).unwrap();
+    let gain = host.parameters(instance).unwrap().remove(0);
+    host.release(instance).unwrap();
+    let quieter = [ParamValue {
+        index: 0,
+        value: gain.normalize(-6.0).get(),
+    }];
+    for id in [10, 11] {
+        add(&engine, 1, with_values(slot(id, "clap:com.example.gain"), &quieter));
+    }
+    let owner = Owner::Track(TrackId(1));
+    let dry = dry(48_000);
+    for width in [4, 6, 2] {
+        let mut chain = engine.project.state().effects.chain(owner).unwrap().clone();
+        (chain.inputs, chain.outputs) = (width, width);
+        run(&engine, owner, ChainAction::ReplaceChain { chain });
+        assert_eq!(engine.graph_fault(), None, "{width} channels");
+        let heard = from_the_start(&engine, 48_000);
+        let factor = 10f32.powf(-12.0 / 20.0);
+        let off = heard.iter().zip(&dry).position(|(heard, dry)| (heard - dry * factor).abs() > 1e-6);
+        assert_eq!(off, None, "{width} channels: both gains heard");
+    }
+}
+
 #[test]
 fn a_missing_plug_in_is_shown_unavailable_and_its_sound_passes_through_exactly() {
     let host = Arc::new(FakeHost::new());

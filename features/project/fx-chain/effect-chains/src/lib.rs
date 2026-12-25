@@ -20,7 +20,12 @@
 
 extern crate alloc;
 
-use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    format,
+    string::String,
+    vec::Vec,
+};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -335,6 +340,54 @@ impl EffectChains {
         }
         out.chains.sort_by_key(|owned| owned.owner);
         out
+    }
+
+    /// These with `chain`, loaded from a preset, as `owner`'s. A block whose
+    /// number another chain has (the one it was saved from), or that has no
+    /// number, gets one of its own, and what names it (a macro, a send of one
+    /// of its outputs) names that. The owner keeps its name, and its channels
+    /// past what the preset was saved with: they're its track's.
+    ///
+    /// # Errors
+    /// What the chain's own rule refuses.
+    pub fn loaded(&self, owner: Owner, mut chain: Chain) -> Result<EffectChains, EffectsError> {
+        let others = self.chains.iter().filter(|owned| owned.owner != owner);
+        let mut taken: BTreeSet<String> = others
+            .flat_map(|owned| blocks(&owned.chain))
+            .map(|block| block.id.clone())
+            .collect();
+        let every = self.chains.iter().flat_map(|owned| blocks(&owned.chain)).chain(blocks(&chain));
+        let mut next = every.filter_map(|block| block.id.parse::<u64>().ok()).max().unwrap_or(0) + 1;
+        // Each renumbered block, by its layer and what it was called there.
+        let mut renumbered: BTreeMap<(String, String), String> = BTreeMap::new();
+        for layer in &mut chain.lanes {
+            for block in &mut layer.blocks {
+                if is_number(&block.id) && taken.insert(block.id.clone()) {
+                    continue;
+                }
+                let id = alloc::string::ToString::to_string(&next);
+                next += 1;
+                taken.insert(id.clone());
+                let was = core::mem::replace(&mut block.id, id.clone());
+                renumbered.insert((layer.name.clone(), was), id);
+            }
+            for port in layer.sends.iter_mut().filter_map(|send| send.port.as_mut()) {
+                if let Some(id) = renumbered.get(&(layer.name.clone(), port.block.clone())) {
+                    port.block.clone_from(id);
+                }
+            }
+        }
+        for target in chain.macros.iter_mut().flat_map(|knob| &mut knob.targets) {
+            if let Some(id) = renumbered.get(&(target.lane.clone(), target.block.clone())) {
+                target.block.clone_from(id);
+            }
+        }
+        let was = self.chain(owner).cloned().unwrap_or_else(|| new_chain(owner));
+        chain.name = was.name;
+        (chain.inputs, chain.outputs) = (chain.inputs.max(was.inputs), chain.outputs.max(was.outputs));
+        chain.check()?;
+        let others = self.chains.iter().filter(|owned| owned.owner != owner).cloned();
+        Ok(EffectChains::from_parts(others.chain([OwnedChain { owner, chain }]), |_| true))
     }
 
     /// Every owner's chain, in owner order.

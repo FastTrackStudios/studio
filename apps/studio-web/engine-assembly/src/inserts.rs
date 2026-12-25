@@ -54,7 +54,8 @@ impl Insert {
                 Some((index, super::automate::played(project, e)))
             })
             .collect();
-        if lanes != self.lanes && self.slot.play(Lanes::new(lanes.clone())).is_ok() {
+        if lanes != self.lanes {
+            self.slot.play(Lanes::new(lanes.clone()));
             self.lanes = lanes;
         }
         if self.last.as_ref() == Some(&run.block.params) {

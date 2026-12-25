@@ -57,7 +57,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
 
-use architect::rt::{self, Busy, Collector, GiveBack};
+use architect::rt::{self, Collector, GiveBack};
 use curve::Point;
 use transport::{Follow, Run, Timeline};
 
@@ -75,6 +75,10 @@ pub const FADE_SECONDS: f64 = 0.01;
 /// 0 playing at its wet. While its envelope plays, it decides, whatever the
 /// slot's own on says; the fade is the slot's, as a bypass is.
 pub const BYPASS_LANE: u32 = u32::MAX;
+
+/// The output an [`EffectSlot`] over a wide chain says its share on (its
+/// first channel).
+pub const SHARE: Port = Port::output::<Audio>("share");
 
 /// How long the dry line's move to another latency is crossfaded, frames
 /// (the graph's lines', the old engine's: Ardour's `FADE_LEN`).
@@ -96,8 +100,26 @@ pub struct EffectSlotController {
     lanes: Arc<Mutex<LanesOut>>,
 }
 
-/// Where envelopes go to the slot, and where the ones it's done with come back.
-type LanesOut = (rtrb::Producer<Box<Lanes>>, Collector<Box<Lanes>>);
+/// Where envelopes go to the slot, where the ones it's done with come back,
+/// and the ones there's no room for yet.
+struct LanesOut {
+    sender: rtrb::Producer<Box<Lanes>>,
+    collector: Collector<Box<Lanes>>,
+    waiting: Option<Box<Lanes>>,
+}
+
+impl LanesOut {
+    /// Send what waits, if there's room.
+    fn send(&mut self) {
+        if self.waiting.is_some()
+            && self.collector.reserve().is_ok()
+            && let Some(lanes) = self.waiting.take()
+        {
+            // `reserve` keeps the sets in flight within the queue's capacity.
+            let _ = self.sender.push(lanes);
+        }
+    }
+}
 
 /// An effect's envelopes as its slot plays them: each parameter's place
 /// and points, where it was last read, and what was last told.
@@ -217,23 +239,22 @@ impl EffectSlotController {
     }
 
     /// Play `lanes` from the next block on (made here: they allocate), and
-    /// free what came back.
-    ///
-    /// # Errors
-    ///
-    /// [`Busy`] while too many are still on their way: try after a block.
-    pub fn play(&self, lanes: Lanes) -> Result<(), Busy> {
+    /// free what came back. With too many on their way already (a slot at
+    /// rest takes none), these wait for [`collect`](Self::collect), in place
+    /// of any that waited.
+    pub fn play(&self, lanes: Lanes) {
         let mut held = self.lanes.lock().unwrap_or_else(PoisonError::into_inner);
-        let (sender, collector) = &mut *held;
-        collector.reserve()?;
-        // `reserve` keeps the sets in flight within the queue's capacity.
-        let _ = sender.push(Box::new(lanes));
-        Ok(())
+        held.waiting = Some(Box::new(lanes));
+        held.send();
     }
 
-    /// Free the envelopes that have come back. Returns how many.
+    /// Free the envelopes that have come back, and send the ones that
+    /// waited for room. Returns how many came back.
     pub fn collect(&self) -> usize {
-        self.lanes.lock().unwrap_or_else(PoisonError::into_inner).1.collect()
+        let mut held = self.lanes.lock().unwrap_or_else(PoisonError::into_inner);
+        let back = held.collector.collect();
+        held.send();
+        back
     }
 
     /// Its effect's values were set: wake it if it sleeps.
@@ -263,6 +284,8 @@ pub struct EffectSlot {
     /// Which input is the sound in, and which output the sound out.
     sound_in: Option<usize>,
     sound_out: Option<usize>,
+    /// Where it says its share, over a wide chain ([`over_a_wide_chain`](Self::over_a_wide_chain)).
+    share_out: Option<usize>,
     /// The dry sound, one ring per channel, as long as the most latency
     /// the effect can have…
     lines: Vec<Vec<f32>>,
@@ -330,7 +353,11 @@ impl EffectSlot {
             bypassed: Arc::new(AtomicBool::new(!enabled)),
             touched: Arc::new(AtomicU64::new(0)),
             slept: Arc::new(AtomicU64::new(0)),
-            lanes: Arc::new(Mutex::new((sender, collector))),
+            lanes: Arc::new(Mutex::new(LanesOut {
+                sender,
+                collector,
+                waiting: None,
+            })),
         };
         controller.follow(enabled, wet);
         let latency = (most as usize).max(effect.latency() as usize);
@@ -353,6 +380,7 @@ impl EffectSlot {
         let slot = EffectSlot {
             sound_in: sound_port(ports, Direction::Input, "in"),
             sound_out: sound_port(ports, Direction::Output, "out"),
+            share_out: None,
             now: f32::from_bits(controller.share.load(Ordering::Relaxed)),
             step: (1.0 / (FADE_SECONDS * f64::from(rate.hz()))).min(1.0) as f32,
             lines: (0..channels).map(|_| vec![0.0; latency]).collect(),
@@ -378,6 +406,27 @@ impl EffectSlot {
             effect,
         };
         (controller, slot)
+    }
+
+    /// For a [`WideSlot`]: its outputs are its effect's alone, and
+    /// [`SHARE`] says, frame by frame, how much of it is heard. The dry
+    /// sound is what each of the chain's channels carried, which is the
+    /// wide slot's to know: its pins may write another pair than it reads.
+    #[must_use]
+    pub fn over_a_wide_chain(mut self) -> EffectSlot {
+        self.share_out = Some(self.ports.iter().filter(|port| port.direction == Direction::Output).count());
+        self.ports.push(SHARE);
+        self
+    }
+
+    /// The share heard on the next frame, on its way to `target`.
+    fn moved(&mut self, target: f32) -> f32 {
+        if self.now < target {
+            self.now = (self.now + self.step).min(target);
+        } else if self.now > target {
+            self.now = (self.now - self.step).max(target);
+        }
+        self.now
     }
 }
 
@@ -420,6 +469,15 @@ impl Processor for EffectSlot {
             Some(false) => f32::from_bits(self.wet.load(Ordering::Relaxed)),
             None => f32::from_bits(self.share.load(Ordering::Relaxed)),
         };
+        if let Some(out) = self.share_out {
+            if let Some(share) = outputs.get_mut::<Audio>(out) {
+                let frames = (block.frames as usize).min(share.frames());
+                for sample in &mut share.channel_mut(0)[..frames] {
+                    *sample = self.moved(target);
+                }
+            }
+            return;
+        }
         let dry = self.sound_in.and_then(|n| inputs.get::<Audio>(n));
         let Some(out) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n)) else {
             return;
@@ -428,14 +486,7 @@ impl Processor for EffectSlot {
         let length = self.lines.first().map_or(0, Vec::len);
         let settled = self.now == target && target == 1.0;
         for k in 0..frames {
-            if self.now != target {
-                self.now = if self.now < target {
-                    (self.now + self.step).min(target)
-                } else {
-                    (self.now - self.step).max(target)
-                };
-            }
-            let share = self.now;
+            let share = self.moved(target);
             for (channel, line) in self.lines.iter_mut().enumerate().take(out.channels()) {
                 let input = dry.map_or(0.0, |dry| {
                     dry.channel(channel.min(dry.channels().saturating_sub(1)))

@@ -66,20 +66,15 @@ impl Engine {
                 match owner.filter(|_| preset.loads()) {
                     Some(owner) => {
                         let mut after = state.clone();
-                        let others = state.effects.chains().iter().filter(|owned| owned.owner != owner).cloned();
-                        after.effects = effect_chains::EffectChains::from_parts(
-                            others.chain([effect_chains::OwnedChain {
-                                owner,
-                                chain: changed.clone(),
-                            }]),
-                            |_| true,
-                        );
+                        after.effects = state.effects.loaded(owner, changed).map_err(Refusal::Effects)?;
+                        let there = after.effects.chain(owner).cloned();
                         let actions = session_text::changes(&state, &after);
                         if !actions.is_empty() {
                             self.project.execute_all(actions).map_err(Refusal::from)?;
                             self.record(request.by, vec![action.name().to_string()], None);
                         }
-                        Ok(answer(serde_json::to_value(changed)))
+                        let there = there.unwrap_or_else(|| effect_chains::new_chain(owner));
+                        Ok(answer(serde_json::to_value(there)))
                     }
                     None => Ok(answer(serde_json::to_value(library.presets()))),
                 }

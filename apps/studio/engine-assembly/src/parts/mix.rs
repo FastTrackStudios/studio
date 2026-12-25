@@ -204,6 +204,8 @@ pub(crate) struct EffectNode {
     /// The block its effect was made from (its processor and state), its
     /// values as last followed.
     pub(crate) made: signal::Block,
+    /// The channels of the chain it was made for ([`project_graph::width_of`]).
+    pub(crate) width: u16,
     /// Bypass and wet; none for an effect that couldn't be made.
     pub(crate) controller: Option<EffectSlotController>,
     pub(crate) parameters: effects::Parameters,
@@ -238,6 +240,33 @@ pub(crate) struct EffectNode {
     /// ([`Engine::keep_plugin_states`]): when its block's state comes to be
     /// this, it's the instance's already, so nothing is loaded.
     pub(crate) kept: Option<String>,
+    /// What each value its block sets was in a hosted instance before it
+    /// was set, by the block's key: what it goes back to when the block no
+    /// longer sets it (an undo).
+    pub(crate) before: BTreeMap<String, parameters::Normalized>,
+}
+
+impl EffectNode {
+    /// A hosted `instance` about to be given `values`: those no longer set
+    /// go back to what they were, and what the newly set ones are now is
+    /// remembered.
+    fn give_back(&mut self, values: &effect_making::Values, instance: InstanceId, host: &plugin_host::PluginHostRef) {
+        let EffectNode { made, ids, before, .. } = self;
+        let id = |key: &str| ids.get(project_graph::effects::numbered(key)? as usize).cloned();
+        for key in values.keys().filter(|key| !made.params.contains_key(*key)) {
+            if let Some(was) = id(key).and_then(|id| host.value(instance, id).ok()) {
+                before.insert(key.clone(), was);
+            }
+        }
+        before.retain(|key, was| {
+            let set = values.contains_key(key);
+            if let Some(id) = id(key).filter(|_| !set) {
+                // One it refuses stays as it was.
+                let _ = host.set_value(instance, id, *was);
+            }
+            set
+        });
+    }
 }
 
 /// Whether a block's `state` is one a hosted instance is given live
@@ -802,7 +831,9 @@ impl Mix {
         }
         // An effect given another processor (or state) is made again; so
         // is one run in a chain of its block whenever the block changes
-        // (its values are in the chain it was made from).
+        // (its values are in the chain it was made from), and one whose
+        // chain is of another width now, or on a wide one whose pins or key
+        // changed.
         let remade: Vec<Role> = self
             .effects
             .iter()
@@ -818,6 +849,8 @@ impl Mix {
                     run.block.kind.processor() != node.made.kind.processor()
                         || (run.block.state != node.made.state && !live && !given)
                         || alone(&run.block) != alone(&node.made)
+                        || project_graph::width_of(project, run.owner) != node.width
+                        || (node.width > 2 && (&run.block.pins, &run.block.key) != (&node.made.pins, &node.made.key))
                 })
             })
             .map(|(id, _)| Role::Effect(*id))
@@ -884,7 +917,7 @@ impl Mix {
             };
             if let Some(controller) = &node.controller {
                 controller.follow(run.on, run.wet);
-                // Its automation, sent when it changed (a busy queue: the next follow).
+                // Its automation, sent when it changed.
                 let lanes = match id {
                     Effect::Block(block) => automate::effect_lanes(project, *block, &node.ids),
                     Effect::Chain(_) => Vec::new(),
@@ -897,19 +930,10 @@ impl Mix {
                 } else {
                     made
                 };
-                if lanes != node.lanes && controller.play(made).is_ok() {
+                if lanes != node.lanes {
+                    controller.play(made);
                     node.lanes = lanes;
                 }
-            }
-            if run.block.params != node.made.params {
-                if let Some(latency) = (node.parameters)(&run.block.params) {
-                    node.latency = latency;
-                }
-                // New values wake an effect asleep.
-                if let Some(controller) = &node.controller {
-                    controller.touch();
-                }
-                node.made.params.clone_from(&run.block.params);
             }
             // A hosted plug-in's state changed (an undo, a preset, another
             // copy's edit): given to it as it runs. One it just gave the
@@ -924,6 +948,22 @@ impl Mix {
                 }
                 node.kept = None;
                 node.made.state.clone_from(&run.block.state);
+                // Its values are the state's now; those set since come after it.
+                node.made.params.clear();
+                node.before.clear();
+            }
+            if run.block.params != node.made.params {
+                if let (Some(instance), Some(hosting)) = (node.instance, &self.hosting) {
+                    node.give_back(&run.block.params, instance, &hosting.host);
+                }
+                if let Some(latency) = (node.parameters)(&run.block.params) {
+                    node.latency = latency;
+                }
+                // New values wake an effect asleep.
+                if let Some(controller) = &node.controller {
+                    controller.touch();
+                }
+                node.made.params.clone_from(&run.block.params);
             }
             // A rig's profile edited: its patches follow, nothing made again
             // (a patch the audio side hasn't taken yet: the next follow).
@@ -1453,7 +1493,7 @@ impl Mix {
                 continue;
             };
             let park = self.quiet.contains(effect);
-            if park != self.parked_effects.contains_key(effect) && self.graph.park(node, park).is_ok() {
+            if park != self.parked_effects.contains_key(effect) && self.graph.rest(node, park).is_ok() {
                 changed = true;
                 if park {
                     self.parked_effects.insert(*effect, node);
@@ -1481,13 +1521,14 @@ impl Mix {
     /// Make `changes`: break, remove, add, connect.
     #[tracing::instrument(skip_all, name = "mix.change")]
     pub(crate) fn change(&mut self, changes: &Changes<Role>, project: &ProjectState) -> Result<(), GraphError> {
+        // One refused leaves the rest to be made: what can play, plays.
+        let mut refused: Option<GraphError> = None;
         for connection in &changes.disconnect {
-            self.graph.disconnect(
-                self.nodes[&connection.from],
-                connection.output,
-                self.nodes[&connection.to],
-                connection.input,
-            )?;
+            if let (Some(&from), Some(&to)) = (self.nodes.get(&connection.from), self.nodes.get(&connection.to))
+                && let Err(why) = self.graph.disconnect(from, connection.output, to, connection.input)
+            {
+                refused.get_or_insert(why);
+            }
         }
         for role in &changes.remove {
             // A lighting player kept parked, not removed (its tick thread).
@@ -1504,12 +1545,16 @@ impl Mix {
                     // Refused only when it isn't connected: nothing to cut.
                     let _ = self.graph.disconnect(from, connection.output, to, connection.input);
                 }
-                self.graph.park(node, true)?;
+                if let Err(why) = self.graph.park(node, true) {
+                    refused.get_or_insert(why);
+                }
                 self.parked_lights.insert(track, (node, player));
                 continue;
             }
-            if let Some(node) = self.nodes.remove(role) {
-                self.graph.remove(node)?;
+            if let Some(node) = self.nodes.remove(role)
+                && let Err(why) = self.graph.remove(node)
+            {
+                refused.get_or_insert(why);
             }
             match *role {
                 Role::Fader(track) => {
@@ -1570,18 +1615,23 @@ impl Mix {
             }
         }
         for role in &changes.add {
-            let node = self.make(*role, project)?;
-            self.nodes.insert(*role, node);
+            match self.make(*role, project) {
+                Ok(node) => {
+                    self.nodes.insert(*role, node);
+                }
+                Err(why) => {
+                    refused.get_or_insert(why);
+                }
+            }
         }
         for connection in &changes.connect {
-            self.graph.connect(
-                self.nodes[&connection.from],
-                connection.output,
-                self.nodes[&connection.to],
-                connection.input,
-            )?;
+            if let (Some(&from), Some(&to)) = (self.nodes.get(&connection.from), self.nodes.get(&connection.to))
+                && let Err(why) = self.graph.connect(from, connection.output, to, connection.input)
+            {
+                refused.get_or_insert(why);
+            }
         }
-        Ok(())
+        refused.map_or(Ok(()), Err)
     }
 
     /// Make the processor for `role` and add it to the graph.
@@ -1695,10 +1745,8 @@ impl Mix {
                 let block = run.block.into_owned();
                 let hosting = self.hosting.as_deref();
                 // A wide chain's width: a hosted plug-in runs with a main that wide when it can.
-                let channels = match project_graph::lanes_of(project, owner) {
-                    0 => 2,
-                    _ => project.effects.chain(owner).map_or(2, |chain| chain.inputs),
-                };
+                let channels = project_graph::width_of(project, owner);
+                let wide = channels > 2 && effects::takes(&block, &self.built_ins, hosting).audio();
                 let making = effects::Making {
                     rate: self.rate,
                     max_frames: self.max_frames,
@@ -1771,9 +1819,11 @@ impl Mix {
                             name: processor::Processor::name(&processor),
                             latency,
                         };
+                        let processor = if wide { processor.over_a_wide_chain() } else { processor };
                         (
                             Box::new(processor) as Box<dyn processor::Processor>,
                             EffectNode {
+                                width: channels,
                                 // Its values follow (a chain of it alone holds its own).
                                 made: match effects::by_its_processor(&block, &self.built_ins) {
                                     true => signal::Block {
@@ -1798,6 +1848,7 @@ impl Mix {
                                 status,
                                 patches,
                                 kept: None,
+                                before: BTreeMap::new(),
                             },
                         )
                     }
@@ -1818,6 +1869,7 @@ impl Mix {
                                 effects::key_in(&block, &self.built_ins, hosting),
                             ),
                             EffectNode {
+                                width: channels,
                                 made: block,
                                 controller: None,
                                 parameters: Box::new(|_| None),
@@ -1835,22 +1887,24 @@ impl Mix {
                                 status: EffectStatus::Unavailable { why },
                                 patches: None,
                                 kept: None,
+                                before: BTreeMap::new(),
                             },
                         )
                     }
                 };
                 // On a chain wider than a pair: over all its channels, by its pins.
-                let lanes = project_graph::lanes_of(project, owner);
-                let processor = if lanes > 0 && effects::takes(&node.made, &self.built_ins, hosting).audio() {
-                    let width = project.effects.chain(owner).map_or(2, |chain| chain.inputs);
-                    let pins = node
-                        .made
-                        .pins
-                        .as_ref()
-                        .map_or_else(effect_slot::PinMap::default, |pins| effect_slot::PinMap {
-                            inputs: pins.inputs.clone(),
-                            outputs: pins.outputs.clone(),
-                        });
+                // One that couldn't be made leaves every channel as it was.
+                let processor = if wide {
+                    let pins = match &node.made.pins {
+                        Some(pins) if node.controller.is_some() => (pins.inputs.clone(), pins.outputs.clone()),
+                        _ => Default::default(),
+                    };
+                    let key = node.made.key.as_deref().and_then(project_graph::named_by);
+                    let pins = effect_slot::PinMap {
+                        inputs: pins.0,
+                        outputs: pins.1,
+                        key: key.map(|channels| (channels.start, channels.count)),
+                    };
                     let format = processor::Format {
                         max_frames: self.max_frames,
                         channels: self.channels,
@@ -1859,7 +1913,7 @@ impl Mix {
                     let most = processor.latency().max(self.rate.hz());
                     Box::new(effect_slot::WideSlot::new(
                         processor,
-                        width,
+                        channels,
                         &project_graph::LANES,
                         &pins,
                         &format,

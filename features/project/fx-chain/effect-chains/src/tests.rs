@@ -320,3 +320,49 @@ fn a_chains_own_refusal_is_written_with_its_own_word_and_reads_back_as_itself() 
     let written = serde_json::to_value(EffectsError::Signal(SignalError::NoSuchLayer { layer: "Nope".into() })).unwrap();
     assert_eq!(written, serde_json::json!({ "error": "no_such_layer", "layer": "Nope" }));
 }
+
+/// A chain saved from track 1 and loaded onto track 2: both have it, each
+/// block a number of its own, a macro on the one it was on; loaded back onto
+/// track 1, the numbers are its own already.
+#[test]
+fn a_preset_loaded_onto_another_track_leaves_the_one_it_was_saved_from() {
+    let mut saved = chains().chain(T1).unwrap().clone();
+    let target = signal::MacroTarget {
+        lane: MAIN.into(),
+        block: "2".into(),
+        param: "output".into(),
+        mode: signal::MacroMode::Set,
+        min: 0.0,
+        max: 1.0,
+    };
+    saved.macros.push(signal::Macro {
+        name: "Drive".into(),
+        targets: vec![target],
+        value: Default::default(),
+    });
+    let mut wide = new_chain(T2);
+    (wide.inputs, wide.outputs) = (4, 4);
+    let replace = EffectsAction {
+        owner: T2,
+        action: C::ReplaceChain { chain: wide },
+    };
+    let before = chains().apply(&replace, there).unwrap();
+    let after = before.loaded(T2, saved.clone()).unwrap();
+    let ids = |owner| -> Vec<String> { blocks(after.chain(owner).unwrap()).map(|block| block.id.clone()).collect() };
+    assert_eq!((ids(T1), ids(T2)), (vec!["1".into(), "2".into()], vec!["4".into(), "5".into()]));
+    let there = after.chain(T2).unwrap();
+    assert_eq!(there.macros[0].targets[0].block, "5");
+    assert_eq!((there.name.as_str(), there.inputs), ("track 2", 4), "its own name and channels");
+    let back = before.loaded(T1, saved).unwrap();
+    assert_eq!(
+        blocks(back.chain(T1).unwrap()).map(|block| block.id.as_str()).collect::<Vec<_>>(),
+        ["1", "2"]
+    );
+
+    // A module's preset names its blocks by words: numbered too.
+    let worded = Chain::serial("", vec![eq("amp"), eq("cab")]);
+    assert_eq!(
+        chains().loaded(T2, worded).unwrap().chain(T2).map(|chain| blocks(chain).count()),
+        Some(2)
+    );
+}

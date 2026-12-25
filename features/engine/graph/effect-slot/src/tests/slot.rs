@@ -363,7 +363,7 @@ mod automation {
         let block = Block::new(0, FORMAT.max_frames, RATE);
         rig.run(&mut slot, &block);
         assert_eq!(held.lock().unwrap().len(), 1, "nothing replaced");
-        controller.play(Lanes::default()).expect("room");
+        controller.play(Lanes::default());
         rig.run(&mut slot, &block.next());
         assert_eq!(held.lock().unwrap().len(), 0);
     }
@@ -378,7 +378,7 @@ mod automation {
     fn told_after_stopped(lanes: Lanes, stopped: usize, blocks: usize) -> Vec<(u64, u32, f64)> {
         let heard: Told = Arc::default();
         let (controller, mut slot) = EffectSlot::new(Box::new(Listening(heard.clone())), RATE, 2, true, 1.0);
-        controller.play(lanes).expect("room");
+        controller.play(lanes);
         let mut rig = Rig::new(&slot, &FORMAT);
         let timeline = slot
             .ports()
