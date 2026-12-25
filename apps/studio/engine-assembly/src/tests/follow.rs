@@ -1449,8 +1449,8 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     engine
         .project
         .execute_all(vec![project::ProjectAction::Mixer(mixer::MixerAction::SetVolume {
-            id: track::TrackId(1),
-            volume: 0.5,
+            id: mixer::StripId::Track(track::TrackId(1)),
+            gain: 0.5,
         })])
         .unwrap();
     engine.save().unwrap();
