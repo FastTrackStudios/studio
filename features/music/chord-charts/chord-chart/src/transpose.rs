@@ -25,7 +25,7 @@
 //! Known-good anchor (a test): to sound **B** using **G** shapes, capo = **4**
 //! (`G + 4 = B`).
 
-use crate::chart::types::{KeyChange, RhythmElement};
+use crate::chart::types::{KeyChange, Measure, RhythmElement};
 use crate::chart::{Chart, ChordInstance};
 use crate::chord::{Chord, ChordQuality, SuspendedType};
 use crate::key::{Key, KeySpelling, ScaleMode, SpellingMode};
@@ -203,6 +203,52 @@ pub fn apply_view(chart: &Chart, view: &ChartView) -> Chart {
     }
 
     out
+}
+
+/// `measure`, written in `from`, as it is played in `to`, `by` semitones
+/// away: its chords by letter and its written notes. Numbers and numerals
+/// say the same in every key.
+pub(crate) fn measure_in_key(measure: &Measure, from: &Key, to: &Key, by: i8) -> Measure {
+    let ctx = Ctx {
+        song_key: from,
+        display_key: to,
+        letters_delta: by.rem_euclid(12).unsigned_abs(),
+        notation: NotationSystem::AsWritten,
+    };
+    let moved = |chord: &mut ChordInstance| {
+        if !chord.root.is_key_relative() {
+            rewrite_chord(chord, &ctx);
+        }
+    };
+    let mut measure = measure.clone();
+    measure.chords.iter_mut().for_each(moved);
+    for element in &mut measure.rhythm_elements {
+        if let RhythmElement::Chord(chord) = element {
+            moved(chord);
+        }
+    }
+    let sing = |pitch: &mut String, octave: &mut Option<u8>| {
+        let Some(note) = MusicalNote::from_string(pitch) else { return };
+        let semitone = (note.semitone + ctx.letters_delta) % 12;
+        let new = spell_by_interval(&note, &ctx, semitone).unwrap_or_else(|| spell_in_key(to, semitone));
+        // An octave is counted from its C, whatever the note's accidental.
+        let above_c = |note: &MusicalNote| {
+            let natural = i16::from(MusicalNote::from_letter_and_accidental(note.letter(), None).semitone);
+            natural + (i16::from(note.semitone) - natural + 6).rem_euclid(12) - 6
+        };
+        if let Some(octave) = octave {
+            let sounds = i16::from(*octave) * 12 + above_c(&note) + i16::from(by);
+            *octave = u8::try_from((sounds - above_c(&new)).div_euclid(12)).unwrap_or(0);
+        }
+        *pitch = new.name;
+    };
+    for note in measure.melodies.iter_mut().flat_map(|melody| &mut melody.notes) {
+        sing(&mut note.pitch, &mut note.octave);
+        for (pitch, octave) in &mut note.extra_pitches {
+            sing(pitch, octave);
+        }
+    }
+    measure
 }
 
 struct Ctx<'a> {
@@ -860,7 +906,7 @@ fn preferred_key_root(semitone: u8) -> MusicalNote {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chart::types::{ChartSection, Measure};
+    use crate::chart::types::ChartSection;
     use crate::chord::ChordRhythm;
     use crate::sections::{Section, SectionType};
     use crate::syntax::parsing::Lexer;

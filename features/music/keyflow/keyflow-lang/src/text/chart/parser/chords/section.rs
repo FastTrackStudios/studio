@@ -133,7 +133,9 @@ impl<'a> ChartParser<'a> {
             }
 
             // Check for melody variable definition (e.g., "mainRiff = m{ C_8 D_8 E_4 }")
-            if trimmed.contains("= m{") || trimmed.contains("= m {") || trimmed.starts_with("m{") || trimmed.starts_with("m {") {
+            // (With other bars on the line it is one of them: a chord line's.)
+            let alone = crate::text::chart::parser::bar_cells(trimmed).len() < 2;
+            if trimmed.contains("= m{") || trimmed.contains("= m {") || alone && (trimmed.starts_with("m{") || trimmed.starts_with("m {")) {
                 match Melody::parse_block_with_defaults(trimmed, section_melody_duration.as_deref(), section_melody_octave) {
                     Ok((name, melody)) => {
                         if let Some(var_name) = name {

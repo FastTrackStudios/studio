@@ -39,6 +39,19 @@ struct LineState {
     pending_start_repeat: bool,
 }
 
+impl LineState {
+    /// `melody` in the bar being read. When a chord just filled its bar and
+    /// nothing opened another, that is the bar before; after a barline it
+    /// never is (`C | m{ … }`).
+    fn sing(&mut self, melody: Melody) {
+        let filled = self.current_measure.chords.is_empty() && !self.measure_was_created_by_separator;
+        match self.measures.last_mut().filter(|_| filled) {
+            Some(last) => last.melodies.push(melody),
+            None => self.current_measure.melodies.push(melody),
+        }
+    }
+}
+
 impl<'a> ChartParser<'a> {
     pub(in crate::text::chart::parser) fn parse_chord_line_inner(
         &mut self,
@@ -397,11 +410,7 @@ impl<'a> ChartParser<'a> {
             // pushed measure instead. Mirrors the inline `m{...}` branch.
             if let Some(var_name) = token_str.strip_prefix('$') {
                 if let Some(melody) = self.melody_variables.get(var_name).cloned() {
-                    if st.current_measure.chords.is_empty() && !st.measures.is_empty() {
-                        st.measures.last_mut().unwrap().melodies.push(melody);
-                    } else {
-                        st.current_measure.melodies.push(melody);
-                    }
+                    st.sing(melody);
                 } else {
                     tracing::warn!("Unknown melody variable '{}'", var_name);
                 }
@@ -426,15 +435,7 @@ impl<'a> ChartParser<'a> {
                                     // Store as a variable
                                     self.melody_variables.set(var_name, melody.clone());
                                 }
-                                // Attach melody to current measure.
-                                // If the current measure is empty (chord filled the previous
-                                // measure exactly and it was auto-pushed), attach to the
-                                // last pushed measure instead.
-                                if st.current_measure.chords.is_empty() && !st.measures.is_empty() {
-                                    st.measures.last_mut().unwrap().melodies.push(melody);
-                                } else {
-                                    st.current_measure.melodies.push(melody);
-                                }
+                                st.sing(melody);
                             }
                             Err(e) => {
                                 tracing::warn!("Failed to parse inline melody '{}': {}", melody_str, e);
@@ -979,8 +980,10 @@ fn bar_spans(
                 .unwrap_or(1)
                 .max(1);
             let first = mark.after.saturating_sub(n).max(mark.before);
+            // What leads into it (`\dashedBar %`) is its text too.
+            let start = range.get(first).copied().flatten().map_or(s, |(a, _)| a.min(s));
             for b in first..mark.after.min(bars) {
-                range[b] = Some((s, e));
+                range[b] = Some((start, e));
                 shared[b] = n > 1;
             }
             continue;
