@@ -876,14 +876,20 @@ pub fn find_zones(song: &Song, group: &EditGroup, span: Option<Span>) -> EditOut
         (Some(first), Some(last)) => quantize_dsp::fills::fills(&hits, &beats(song, (first, last)), &rules),
         _ => Vec::new(),
     };
+    let ahead = |t: f64| {
+        let (tempo, meter) = (song.tempo.tempo_at(Seconds(t)).max(1.0), song.tempo.signature_at(Seconds(t)));
+        (t - 60.0 / tempo * meter.beat_length() / quantize_dsp::fills::SLOTS / 2.0).max(0.0)
+    };
     let mut id = next_zone(group);
     let zones: Vec<Zone> = found
         .iter()
         .filter(|f| f.from < to && f.to > from)
         .map(|f| Zone {
             id: id(),
-            start: f.from,
-            end: f.to,
+            // A hit pushed a little ahead of a beat is that beat's, as it
+            // was counted.
+            start: ahead(f.from),
+            end: ahead(f.to),
             kind: ZoneKind::Fill,
             origin: ZoneOrigin::Auto,
             note: f.why.join(", "),
@@ -919,7 +925,7 @@ pub fn grid_from_notes(song: &Song, group: &EditGroup, span: Option<Span>) -> Re
     let on = |t: f64, division: u32| {
         let step = 4.0 / f64::from(division.max(1));
         let beats = song.tempo.beats_at(Seconds(t)).0;
-        let line = song.tempo.seconds_at(Beats((beats / step).round() * step)).0;
+        let line = song.tempo.seconds_at(Beats(crate::lines::line_in_bar(song, step, beats))).0;
         let spacing = step * 60.0 / song.tempo.tempo_at(Seconds(t)).max(1.0);
         quantize_dsp::written::on_a_line(t - line, spacing)
     };

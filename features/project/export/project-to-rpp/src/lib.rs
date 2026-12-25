@@ -149,6 +149,7 @@ impl Notes {
 pub fn write(project: &ProjectState) -> Written {
     let mut notes = Notes::default();
     takes_notes(project, &mut notes);
+    let project = &*lanes::not_compared(project);
     let kept = &*envelopes::in_seconds(project);
     let project = &*lanes::laid_out(kept);
     let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");

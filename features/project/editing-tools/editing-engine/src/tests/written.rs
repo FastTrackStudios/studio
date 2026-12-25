@@ -527,6 +527,11 @@ fn fills_are_found_where_the_player_leaves_the_groove() {
         "{zones:?}"
     );
     assert!(zones[1].start <= at(8, 3.0) + 0.125 && at(8, 3.375) < zones[1].end, "{zones:?}");
+    // A hit pushed 10 ms ahead of the fill is in it, one ahead of the next
+    // beat isn't.
+    let holds = |zone: &editing::Zone, t: f64| zone.start <= t && t < zone.end;
+    assert!(holds(&zones[1], at(8, 3.0) - 0.010), "{zones:?}");
+    assert!(!holds(&zones[1], zones[1].end + 0.020 - 0.010), "{zones:?}");
     // Finding again replaces them.
     let again = engine()
         .edit(after.clone(), EditRequest::FindZones { group: GROUP, span: None })
@@ -557,4 +562,47 @@ fn a_grid_zone_is_proposed_where_the_part_is_written_on_triplets() {
         )
         .unwrap();
     assert!(matches!(&none.editing[0], EditingAction::ReplaceFoundZones { zones, .. } if zones.is_empty()));
+}
+
+#[test]
+fn a_grid_counts_from_each_bar_after_an_odd_one() {
+    use crate::lines::{grid_line, straight};
+    let meter = |numerator, denominator| tempo_map::TimeSignature { numerator, denominator };
+    let change = |at, signature| tempo_map::TempoPoint {
+        at,
+        bpm: 120.0,
+        signature: Some(signature),
+        shape: tempo_map::TempoShape::default(),
+        tension: 0.0,
+    };
+    let mut song = song();
+    let common = meter(4, 4);
+    // One bar of 7/8 from 4 to 5.75 s.
+    song.tempo = tempo_map::TempoMap::from_points(120.0, common, vec![change(4.0, meter(7, 8)), change(5.75, common)]);
+    for (grid, played, line) in [
+        (4, 5.74, 5.75),
+        (4, 6.27, 6.25),
+        (8, 5.76, 5.75),
+        (4, 3.98, 4.0),
+        (4, 5.45, 5.5),
+        (12, 5.92, 5.9166667),
+    ] {
+        assert!(
+            close(straight(&song, grid, played), line, 1e-6),
+            "{played} s on 1/{grid}: {}",
+            straight(&song, grid, played)
+        );
+    }
+    // Swung: the second eighth of the first beat after it.
+    let (line, _) = grid_line(&song, 8, 66.0, 6.07);
+    assert!(close(line, 5.75 + 0.33, 1e-6), "{line}");
+    // A change of meter off the beat, as an earlier tempo change leaves one.
+    song.tempo = tempo_map::TempoMap::from_points(120.0, common, vec![change(10.05, common)]);
+    for (played, line) in [(10.06, 10.05), (10.18, 10.175), (12.04, 12.05), (9.99, 10.0)] {
+        assert!(
+            close(straight(&song, 16, played), line, 1e-6),
+            "{played} s: {}",
+            straight(&song, 16, played)
+        );
+    }
 }

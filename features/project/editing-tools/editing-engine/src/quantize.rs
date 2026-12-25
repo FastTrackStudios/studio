@@ -17,7 +17,8 @@ use slip_dsp::solve::Stroke;
 
 use crate::{
     cut::Base,
-    lines::{Lines, step, straight},
+    lines::{Lines, line_in_bar, step, straight},
+    written,
 };
 use time::{Beats, Seconds};
 
@@ -65,6 +66,22 @@ fn inside(spans: &[Span], at: f64) -> bool {
     spans.iter().any(|s| s.contains(at))
 }
 
+/// The stretches of `place`. A section starts half a sixteenth early and
+/// ends so: its first hit played ahead of the line is its own, the next
+/// one's isn't.
+fn reached_by(song: &Song, place: &Where) -> Result<Vec<Span>, RequestError> {
+    let early = |at: f64| at - written::sixteenth(song, at) / 2.0;
+    let sections = Where {
+        spans: Vec::new(),
+        ..place.clone()
+    };
+    let named = song.spans(&sections)?.into_iter().map(|section| Span {
+        from: early(section.from),
+        to: early(section.to),
+    });
+    Ok(place.spans.iter().copied().chain(named).collect())
+}
+
 /// The stretches `asked` reaches, its plan's steps' among them; none:
 /// everywhere.
 ///
@@ -75,9 +92,9 @@ pub fn reach(song: &Song, asked: &Asked<'_>) -> Result<Option<Vec<Span>>, Reques
     if asked.place.is_everywhere() {
         return Ok(None);
     }
-    let mut spans = song.spans(asked.place)?;
+    let mut spans = reached_by(song, asked.place)?;
     for step in asked.plan {
-        spans.extend(song.spans(&step.place)?);
+        spans.extend(reached_by(song, &step.place)?);
     }
     Ok(Some(spans))
 }
@@ -90,11 +107,11 @@ pub fn reach(song: &Song, asked: &Asked<'_>) -> Result<Option<Vec<Span>>, Reques
 pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked<'_>) -> Result<Targets, RequestError> {
     let base = group.settings.with(asked.patch);
     let everywhere = asked.place.is_everywhere();
-    let spans = song.spans(asked.place)?;
+    let spans = reached_by(song, asked.place)?;
     let steps: Vec<(Vec<Span>, Settings, Option<ClassLabel>)> = asked
         .plan
         .iter()
-        .map(|step| Ok((song.spans(&step.place)?, base.with(&step.settings), step.lock.clone())))
+        .map(|step| Ok((reached_by(song, &step.place)?, base.with(&step.settings), step.lock.clone())))
         .collect::<Result<_, RequestError>>()?;
     let mut by_now: Vec<&Stroke> = strokes.iter().collect();
     by_now.sort_by(|a, b| a.now.total_cmp(&b.now));
@@ -266,7 +283,7 @@ fn locked(
         let step = step(grid);
         for (s, (_, line)) in run
             .iter()
-            .zip(quantize_dsp::quantize::lock_in_order(&beats, step, |b| (b / step).round() * step))
+            .zip(quantize_dsp::quantize::lock_in_order(&beats, step, |b| line_in_bar(song, step, b)))
         {
             out.insert(s.id.clone(), song.tempo.seconds_at(Beats(line)).0);
         }
