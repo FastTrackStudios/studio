@@ -437,6 +437,8 @@ pub fn use_setlists(reads: Option<Reads>, looked: ReadSignal<bool>, today: Date,
         up,
         coming,
         act: Some(act),
+        // The account's charts are projects of the library already.
+        add_chart: None,
         show,
         projects,
         // A song of a set is on the account's Drive, as the library's are.
