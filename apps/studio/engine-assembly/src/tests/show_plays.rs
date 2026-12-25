@@ -383,7 +383,7 @@ fn the_stage_stays_lit_till_a_song_with_no_lights_lands() {
         .unwrap()
         .perform(PerformAction::GoToSong { entry: EntryId(2) })
         .unwrap();
-    engine.link_tick(engine.midi_now_us());
+    // Offline it lands at once, for the control loop to see.
     assert!(universe(&engine)[LEFT_DIMMER] > 250, "not landed yet");
     render_to(&engine, &mut at, 3.5);
     engine.link_tick(engine.midi_now_us());

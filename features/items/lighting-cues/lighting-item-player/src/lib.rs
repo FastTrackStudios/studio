@@ -778,6 +778,11 @@ impl LightingSource {
         self.lock().offered = Some(cooked);
     }
 
+    /// The song is in: an offer it didn't take isn't for any build after.
+    pub fn withdraw(&self) {
+        self.lock().offered = None;
+    }
+
     /// How many times the show was built here (not taken from an offer),
     /// ever: what an edit cost.
     #[must_use]

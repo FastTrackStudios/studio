@@ -122,7 +122,8 @@ impl Engine {
         if same_folder(from, to) {
             keep_old_in_backups(importing.as_ref(), to)?;
         }
-        self.session.create(to)?;
+        self.lights.song_coming(self.session.folder().is_some());
+        self.session.create(to).inspect_err(|_| self.lights.song_coming(false))?;
         self.media_in(to);
         let actions = opened.actions.len();
         if actions > 0 {

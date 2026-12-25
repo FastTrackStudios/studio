@@ -2410,15 +2410,12 @@ fn a_paired_song_comes_in_with_its_lights_built_ahead() {
         ..Config::default()
     })
     .unwrap();
-    let left = LaneId(1);
-    let item = LightingItem {
-        lanes: vec![Lane {
-            target: Some(Target::Group("Left".into())),
-            ..Lane::new(left, "Left")
-        }],
-        clips: BTreeMap::new(),
-    };
-    for n in 1..=2 {
+    for n in 1..=3 {
+        // Each song's own, or its coming in builds nothing.
+        let item = LightingItem {
+            lanes: vec![Lane::new(LaneId(1), format!("Lane {n}"))],
+            clips: BTreeMap::new(),
+        };
         let folder = folders.songs.join(format!("Song {n}"));
         engine.new_session(&folder).unwrap();
         let description = folder.join("song.json");
@@ -2441,7 +2438,7 @@ fn a_paired_song_comes_in_with_its_lights_built_ahead() {
             details: Details::default(),
         })
         .unwrap();
-    for n in 1..=2 {
+    for n in 1..=3 {
         store
             .execute(SetlistAction::AddEntry {
                 setlist: id.clone(),
@@ -2473,8 +2470,8 @@ fn a_paired_song_comes_in_with_its_lights_built_ahead() {
         serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 }),
     );
     let before = taken();
-    performer.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
-    assert_eq!(taken(), before, "song 1's were built on the venue as it was");
+    performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
+    assert_eq!(taken(), before, "song 3's were built on the venue as it was");
 }
 
 /// A frame effect hears the song live (the show designer's finding): one

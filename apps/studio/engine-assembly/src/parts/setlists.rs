@@ -546,11 +546,15 @@ impl Cooking {
     /// The song's lights built ahead, taken whole: those for its next
     /// coming in are built again on a thread of their own (off the switch),
     /// so a set holds each song's lights once.
-    fn take(&self, folder: &Path) -> Option<lighting_item_player::Cooked> {
+    fn take(&self, folder: &Path, now: Option<ProjectState>) -> Option<lighting_item_player::Cooked> {
         let key = Self::key(folder);
         let mut songs = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
         let song = songs.get_mut(&key)?;
         let taken = song.cooked.take()?;
+        // As it is now: edited since, it's built again from that.
+        if let Some(now) = now.filter(|now| *now != *song.project) {
+            song.project = Arc::new(now);
+        }
         let project = song.project.clone();
         let rig = song.rig.clone();
         drop(songs);
@@ -762,7 +766,7 @@ impl set_performance::Engine for SetStage {
         // A cue by hand is one of the song before's lists, let go of with it.
         self.lighting.source.let_go_of_hand();
         // Its lights built ahead, offered to the build its coming in makes.
-        if let Some(cooked) = self.lighting.take(folder) {
+        if let Some(cooked) = self.lighting.take(folder, self.session.prepared_state(folder)) {
             self.lighting.source.offer(cooked);
         }
         let outgoing = self.session.folder();
@@ -772,21 +776,23 @@ impl set_performance::Engine for SetStage {
             mix.coming = Some(Cooking::key(folder));
             mix.lights.song_coming(outgoing.is_some());
         }
-        self.loading
-            .session(folder, loading::Opening::SetlistSong, || self.session.open(folder))
-            .map_err(|why| {
-                // The song open stays, its recordings where they were.
-                self.lighting.source.land_at(0);
-                {
-                    let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-                    mix.coming = None;
-                    mix.lights.song_coming(false);
-                }
-                if let Some(open) = &outgoing {
-                    self.media.set_folder(open.to_string_lossy().into_owned());
-                }
-                why.to_string()
-            })?;
+        let opened = self
+            .loading
+            .session(folder, loading::Opening::SetlistSong, || self.session.open(folder));
+        self.lighting.source.withdraw();
+        opened.map_err(|why| {
+            // The song open stays, its recordings where they were.
+            self.lighting.source.land_at(0);
+            {
+                let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+                mix.coming = None;
+                mix.lights.song_coming(false);
+            }
+            if let Some(open) = &outgoing {
+                self.media.set_folder(open.to_string_lossy().into_owned());
+            }
+            why.to_string()
+        })?;
         if !self.prepare_set {
             // Only the songs in play kept: the files of those left behind
             // (the one before, once its players are gone) let go, and the

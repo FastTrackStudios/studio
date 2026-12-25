@@ -916,7 +916,7 @@ fn moving_a_fixture_leaves_its_neighbours_mode() {
 }
 
 /// Par 1 taken off the wire at Riverside: it keeps its places in the venue's
-/// groups through edits to them, and is in them when it's patched again.
+/// groups, in order, through edits to them.
 #[test]
 fn a_fixture_off_the_wire_keeps_its_places_in_the_groups() {
     use patch::PatchAction;
@@ -932,9 +932,7 @@ fn a_fixture_off_the_wire_keeps_its_places_in_the_groups() {
         let text = std::fs::read_to_string(dir.join("groups.json")).unwrap();
         let groups: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
         let record = groups.iter().find(|g| g["label"] == name).unwrap_or_else(|| panic!("no {name}"));
-        let mut chans = show_cook::stage::chans_of(record["channels"].as_array().unwrap());
-        chans.sort_unstable();
-        chans
+        show_cook::stage::chans_of(record["channels"].as_array().unwrap())
     };
     edit(PatchAction::SetAddresses {
         chan: 1,

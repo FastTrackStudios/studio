@@ -1354,8 +1354,8 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
     if before.groups() != after.groups() {
         let old = read("groups.json")?;
         let old: &[serde_json::Value] = old.as_array().map_or(&[], Vec::as_slice);
-        // A fixture off the wire isn't in the rig, nor a group of nothing
-        // else: they stay as recorded, for when it's back.
+        // A fixture off the wire isn't in the rig: its place in the group
+        // stays, for when it's back.
         let records = read("fixtures.json")?;
         let off_the_wire = |chan: &ChanId| {
             before.get(*chan).is_none()
@@ -1378,22 +1378,19 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
             let record = was.and_then(|was| old.iter().find(|r| r["label"] == was.name.as_str()));
             let mut now = record.cloned().unwrap_or_else(|| serde_json::json!({}));
             now["label"] = serde_json::json!(group.name);
-            if record.is_none() || was.is_none_or(|was| was.chans != group.chans) {
-                let off = record
-                    .map(recorded)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|chan| off_the_wire(chan) && !group.chans.contains(chan));
-                let chans: Vec<String> = group.chans.iter().copied().chain(off).map(|chan| chan.to_string()).collect();
-                now["channels"] = serde_json::json!(chans);
+            let held = record.map(recorded).unwrap_or_default();
+            if record.is_none() || !held.iter().filter(|chan| !off_the_wire(*chan)).eq(&group.chans) {
+                let mut chans = group.chans.clone();
+                // After the one it was recorded after: a group's order is data.
+                for (i, chan) in held.iter().enumerate().filter(|(_, chan)| off_the_wire(*chan)) {
+                    if !chans.contains(chan) {
+                        let before = held[..i].iter().rev().find_map(|held| chans.iter().position(|c| c == held));
+                        chans.insert(before.map_or(0, |at| at + 1), *chan);
+                    }
+                }
+                now["channels"] = serde_json::json!(chans.iter().map(ToString::to_string).collect::<Vec<_>>());
             }
             groups.push(now);
-        }
-        for record in old {
-            let label = record["label"].as_str().unwrap_or_default();
-            if !known(label, before) && !known(label, after) && recorded(record).iter().any(off_the_wire) {
-                groups.push(record.clone());
-            }
         }
         write("groups.json", &serde_json::Value::Array(groups))?;
     }
@@ -1531,7 +1528,16 @@ fn local_types(
         serde_json::from_str(&std::fs::read_to_string(dir.join("fixtures.json")).unwrap_or_default()).unwrap_or_default();
     // A record that names one of them plays it, not a shipped type of a name
     // like it, nor the shipped one it replaces.
-    for made in records.iter().filter_map(|record| patched_of(record, fixtures)) {
+    let room: Vec<dmx_encode::table::VenueFixture> = records
+        .iter()
+        .map(|record| serde_json::from_value(record.clone()).unwrap_or_default())
+        .collect();
+    let gaps = dmx_encode::table::address_gaps(&room);
+    for (record, gap) in records.iter().zip(&gaps) {
+        let playing = record["chan"].as_u64().and_then(|chan| patch.get(ChanId::try_from(chan).ok()?));
+        let Some(made) = patched_of(record, fixtures, playing.map(|now| now.fixture.mode.as_str()), *gap) else {
+            continue;
+        };
         let (chan, wanted) = (made.fixture.chan, &made.fixture);
         let said = records
             .iter()
@@ -1558,20 +1564,19 @@ fn local_types(
     if unknown.iter().all(|(_, _, model)| fixtures.get(model).is_none()) {
         return Ok(notes);
     }
-    let groups: Vec<serde_json::Value> = std::fs::read_to_string(dir.join("groups.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    // Their groups hold them already, as the venue's file names them.
     let typed: Vec<ChanId> = unknown
         .iter()
         .filter(|(_, _, model)| fixtures.get(model).is_some())
         .map(|(chan, _, _)| *chan)
         .collect();
     for chan in typed {
-        let Some(record) = records.iter().find(|r| r["chan"].as_u64() == Some(u64::from(chan))) else {
+        let Some((record, gap)) = records.iter().zip(&gaps).find(|(r, _)| r["chan"].as_u64() == Some(u64::from(chan))) else {
             continue;
         };
-        let Some(made) = patched_of(record, fixtures) else { continue };
+        let Some(made) = patched_of(record, fixtures, None, *gap) else {
+            continue;
+        };
         let mut next = patch.apply(
             fixtures,
             &patch::PatchAction::AddFixture {
@@ -1606,26 +1611,6 @@ fn local_types(
         ] {
             next = next.and_then(|p| p.apply(fixtures, &edit));
         }
-        for group in &groups {
-            let Some(name) = group["label"].as_str() else { continue };
-            let held = group["channels"].as_array().is_some_and(|list| {
-                list.iter()
-                    .any(|c| c.as_u64().or_else(|| c.as_str().and_then(|t| t.trim().parse().ok())) == Some(u64::from(chan)))
-            });
-            if held && let Some(there) = next.as_ref().ok().and_then(|p| p.groups().iter().find(|g| g.name == name)) {
-                let mut chans = there.chans.clone();
-                chans.push(chan);
-                next = next.and_then(|p| {
-                    p.apply(
-                        fixtures,
-                        &patch::PatchAction::SetFixtureGroup {
-                            name: name.to_string(),
-                            chans,
-                        },
-                    )
-                });
-            }
-        }
         match next {
             Ok(next) => {
                 *patch = next;
@@ -1642,8 +1627,10 @@ fn local_types(
 }
 
 /// A `fixtures.json` record as a patched fixture of a type `fixtures` has
-/// (its `wired_as`, else its `model`; its `mode`, else the type's first).
-fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary) -> Option<patch::Patched> {
+/// (its `wired_as`, else its `model`). In its `mode`; else in the one it's
+/// `playing`, the one its name ends with, the widest that fits in `gap`
+/// channels, or the widest, of those the type has.
+fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary, playing: Option<&str>, gap: Option<u16>) -> Option<patch::Patched> {
     let text = |key: &str| record[key].as_str().unwrap_or_default().to_string();
     let named = if text("wired_as").is_empty() {
         text("model")
@@ -1651,11 +1638,22 @@ fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary) -> Option<p
         text("wired_as")
     };
     let kind = fixtures.get(&named)?;
-    let mode = if kind.modes.contains_key(&text("mode")) {
-        text("mode")
-    } else {
-        kind.modes.keys().next()?.clone()
+    let has = |mode: &str| kind.modes.keys().find(|name| *name == mode);
+    let widest = |room: u16| {
+        let fits = kind.modes.iter().filter(|(_, mode)| mode.channels.footprint <= room);
+        fits.max_by_key(|(_, mode)| mode.channels.footprint).map(|(name, _)| name)
     };
+    let mode = has(&text("mode"))
+        .or_else(|| has(playing?))
+        .or_else(|| {
+            let named = named.to_lowercase();
+            kind.modes
+                .keys()
+                .find(|name| !name.is_empty() && named.ends_with(&format!(" {}", name.to_lowercase())))
+        })
+        .or_else(|| widest(gap?))
+        .or_else(|| widest(u16::MAX))?
+        .clone();
     let chan = ChanId::try_from(record["chan"].as_u64()?).ok()?;
     let first = record["universe"].as_u64().zip(record["address"].as_u64()).and_then(|(u, a)| {
         Some(patch::DmxAddress {

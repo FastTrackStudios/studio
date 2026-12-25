@@ -157,15 +157,12 @@ fn a_universe_the_next_rig_hasnt_goes_dark() {
     source.set_dark(vec![(1, 0, 0)]);
     let (next, _next_processor) = DmxOutlet::pair();
     source.set_universes(vec![2]);
-    assert_eq!(
-        source.lights().unwrap().universe(1).unwrap()[0],
-        200,
-        "till the show stops sending it"
-    );
     source.set_dark(vec![(2, 0, 0)]);
-    source.set(Some(next));
     let dark = |source: &Source| source.lights().unwrap().universe(1).unwrap()[..2].to_vec();
-    assert_eq!(dark(&source), [0, 90]);
+    assert_eq!(dark(&source), [200, 90], "the show's till the song lands");
+    source.landed();
+    assert_eq!(dark(&source), [0, 90], "whatever the outlet has kept of it");
+    source.set(Some(next));
     source.set_universes(vec![2, 3]);
     assert_eq!(dark(&source), [0, 90], "and at the song after");
     source.set_universes(vec![1]);
@@ -191,4 +188,31 @@ fn an_outlet_leaving_is_read_till_the_song_lands() {
     source.set(Some(again));
     source.landed();
     assert!(source.0.read().unwrap().current.is_some(), "one made since stays");
+}
+
+/// Two songs gone to before the first lands: the one playing still goes dark.
+#[test]
+fn a_song_passed_over_leaves_the_playing_ones_universe_dark() {
+    let playing = || {
+        let (source, processor) = showing(&[200, 90]);
+        source.set_universes(vec![1]);
+        source.set_dark(vec![(1, 0, 0)]);
+        (source, processor)
+    };
+    let sent = |source: &Source| source.lights().unwrap().universe(1).unwrap()[..2].to_vec();
+    let (source, _processor) = playing();
+    source.set_universes(vec![2]);
+    source.set_dark(vec![(2, 0, 0)]);
+    source.set_universes(vec![3]);
+    source.set_dark(vec![(3, 0, 0)]);
+    source.landed();
+    assert_eq!(sent(&source), [0, 90], "past a lit one");
+
+    let (source, _processor) = playing();
+    source.leave();
+    let (next, _next_processor) = DmxOutlet::pair();
+    source.set(Some(next));
+    source.set_universes(vec![2]);
+    source.landed();
+    assert_eq!(sent(&source), [0, 90], "past one with no lights");
 }

@@ -619,6 +619,8 @@ struct Held {
     /// ([`Source::set_universes`]).
     rig: Vec<u16>,
     behind: Option<Box<Lights>>,
+    /// The show is its rig's song's: nothing it has out is the last one's.
+    landed: bool,
     no_strobes: bool,
     /// The grand master, and the channels it scales (the rig's intensities),
     /// under what's held.
@@ -646,6 +648,7 @@ impl Default for Held {
             dark: Vec::new(),
             rig: Vec::new(),
             behind: None,
+            landed: false,
             no_strobes: false,
             master: 1.0,
             intensities: Vec::new(),
@@ -703,8 +706,10 @@ impl Source {
         }
         source.left = match (&source.current, &outlet) {
             (Some(was), None) => Some(Box::new(was.lights())),
-            (None, None) => source.left.take(),
-            (_, Some(_)) => None,
+            // For the universes the next rig hasn't ([`Source::set_universes`]).
+            (Some(was), Some(_)) if source.leaving => Some(Box::new(was.lights())),
+            (Some(_), Some(_)) => None,
+            (None, _) => source.left.take(),
         };
         source.current = outlet;
         source.leaving = false;
@@ -718,40 +723,58 @@ impl Source {
     }
 
     /// The song coming in has landed: an outlet [`leave`](Self::leave) named
-    /// is gone.
+    /// is gone, and what the show still has out on a universe its rig hasn't
+    /// is the last song's.
     pub fn landed(&self) {
         if self.0.read().unwrap_or_else(PoisonError::into_inner).leaving {
             self.set(None);
+        }
+        if !self.1.read().unwrap_or_else(PoisonError::into_inner).landed {
+            self.1.write().unwrap_or_else(PoisonError::into_inner).landed = true;
         }
     }
 
     /// The rig's universes from now on, told before its lights are
     /// ([`set_dark`](Self::set_dark)). One the last rig lit and this one
-    /// hasn't is sent dark from the frame the show stops sending it: a node
-    /// keeps the last frame it was sent.
+    /// hasn't is sent dark once the song has [`landed`](Self::landed) (or the
+    /// show stops sending it): a node keeps the last frame it was sent.
     pub fn set_universes(&self, rig: Vec<u16>) {
         if self.1.read().unwrap_or_else(PoisonError::into_inner).rig == rig {
             return;
         }
-        let sent = self.lights();
+        let sent = self.lit();
+        let left = self.0.read().unwrap_or_else(PoisonError::into_inner).left.clone();
         let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        let was = held.behind.take();
         let mut behind = Lights::default();
-        for (number, levels) in sent.iter().flat_map(|sent| sent.numbers.iter().zip(&sent.levels)) {
-            if *number == 0 || rig.contains(number) {
+        for number in was.iter().flat_map(|was| was.numbers).chain(held.rig.iter().copied()) {
+            if number == 0 || rig.contains(&number) || behind.numbers.contains(&number) {
                 continue;
             }
-            // Its lights dark, its heads left where they are; one behind
-            // already is dark as it is.
-            let dark: Vec<_> = held.dark.iter().copied().filter(|(universe, ..)| universe == number).collect();
-            let known = !dark.is_empty() || !held.rig.contains(number);
-            behind.hold(&[(*number, 0, 0)]);
-            if let Some(slot) = behind.numbers.iter().position(|n| n == number).filter(|_| known) {
-                behind.levels[slot] = *levels;
+            // Dark already if it was behind before; else its lights dark, its
+            // heads left where they are.
+            let dark: Vec<_> = held.dark.iter().copied().filter(|(universe, ..)| *universe == number).collect();
+            let levels = match was.as_ref().and_then(|was| was.universe(number)) {
+                Some(levels) => *levels,
+                None if dark.is_empty() => [0; CHANNELS],
+                None => {
+                    let of = |lights: Option<&Lights>| lights.and_then(|lights| lights.universe(number)).copied();
+                    // Never sent: nothing to put out.
+                    let Some(levels) = of(sent.as_ref()).or_else(|| of(left.as_deref())) else {
+                        continue;
+                    };
+                    levels
+                }
+            };
+            behind.hold(&[(number, 0, 0)]);
+            if let Some(slot) = behind.numbers.iter().position(|n| *n == number) {
+                behind.levels[slot] = levels;
                 behind.hold(&dark);
             }
         }
         held.behind = (behind.numbers != [0; MAX_UNIVERSES]).then(|| Box::new(behind));
         held.rig = rig;
+        held.landed = false;
     }
 
     /// What hands have on the desk now: a hold `over` the show, and what's
@@ -851,10 +874,11 @@ impl Source {
         let Some(behind) = &held.behind else { return lights };
         let mut lights = lights.unwrap_or_default();
         for (number, levels) in behind.numbers.iter().zip(&behind.levels).filter(|(n, _)| **n != 0) {
-            if lights.numbers.contains(number) {
+            let slot = lights.numbers.iter().position(|n| n == number);
+            if slot.is_some() && !held.landed {
                 continue;
             }
-            if let Some(free) = lights.numbers.iter().position(|n| *n == 0) {
+            if let Some(free) = slot.or_else(|| lights.numbers.iter().position(|n| *n == 0)) {
                 lights.numbers[free] = *number;
                 lights.levels[free] = *levels;
             }
