@@ -2070,6 +2070,10 @@ impl Screen {
                 let project = self.project.peek().clone();
                 // One that's refused is refused below, as a whole.
                 if let Ok(slid) = project.apply_all(&actions) {
+                    // Before the first cut, they're where the recording is.
+                    let along = item_editing::hits_go_along(&project, &slid.items);
+                    let slid = slid.apply_all(&along).unwrap_or(slid);
+                    actions.extend(along);
                     let placed = audio_editor_view::model::hits::placed(&project, &slid);
                     actions.extend(placed.into_iter().map(project::ProjectAction::Editing));
                 }
