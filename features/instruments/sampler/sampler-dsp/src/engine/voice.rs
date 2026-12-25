@@ -483,6 +483,9 @@ pub struct Voice {
     stretch: Option<Stretch>,
     /// A script's `fade_out` owns this voice's end (see `kontakt_fade_out`).
     script_faded: bool,
+    /// The line went on from it to another note (legato): the pedal doesn't
+    /// bring it back.
+    retired: bool,
     /// Its key went up (a note-off reached it). A script's fade is not a
     /// key-up: Kontakt's `fade_out` ramps the voice's level and leaves its
     /// envelopes held, so a script-faded voice's envelopes release only
@@ -1142,6 +1145,7 @@ impl Voice {
             pitch: None,
             stretch: None,
             script_faded: false,
+            retired: false,
             key_up: false,
             kt: None,
             pitch_cents: None,
@@ -1236,6 +1240,7 @@ impl Voice {
             pitch: None,
             stretch: None,
             script_faded: false,
+            retired: false,
             key_up: false,
             kt: None,
             pitch_cents: None,
@@ -3242,7 +3247,7 @@ impl VoicePool {
         let mut restored = 0;
         for voice in &mut self.voices {
             let is_last = voice.strike == last[usize::from(voice.note & 127)];
-            if is_last && matches!(voice.state, VoiceState::Releasing { .. }) && held(voice.note) {
+            if is_last && !voice.retired && matches!(voice.state, VoiceState::Releasing { .. }) && held(voice.note) {
                 voice.repedal();
                 if matches!(voice.state, VoiceState::Playing) {
                     restored += 1;
@@ -3300,6 +3305,7 @@ impl VoicePool {
                 _ => continue,
             };
             let fade = fade.max(1);
+            v.retired = true;
             if hold_frames > 0 {
                 // Document prefire: hold through the pre-bow, then crossfade out
                 // ending at the tick (complementary to the incoming swell).
@@ -3363,6 +3369,7 @@ impl VoicePool {
             // script is taken over from where it is
             if v.line == line && !matches!(v.kind, VoiceKind::Release) {
                 v.script_faded = true;
+                v.retired = true;
                 v.kontakt_fade_out(frames);
             }
         }
@@ -4588,6 +4595,18 @@ mod tests {
         // Key still down when the pedal arrives → caught.
         assert_eq!(pool.repedal_held(&|_| true), 1);
         assert_eq!(pool.voices[0].state, VoiceState::Playing);
+    }
+
+    /// A legato line went on from a key still held: the pedal pressed while
+    /// that note fades leaves it fading.
+    #[test]
+    fn repedal_leaves_a_note_the_line_went_on_from() {
+        let mut pool = VoicePool::new();
+        pool.spawn(voice(1.0));
+        let line = pool.voices[0].line;
+        pool.fade_out_line_bodies(line, 4_800);
+        assert_eq!(pool.repedal_held(&|_| true), 0);
+        assert!(matches!(pool.voices[0].state, VoiceState::Releasing { .. }));
     }
 
     /// Struck, let go of, struck again: the pedal then catches the strike the

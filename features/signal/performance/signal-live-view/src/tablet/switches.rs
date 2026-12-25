@@ -415,7 +415,7 @@ pub fn TouchSwitches(
 ) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
-    let held = (*rig.pressed.read()).map(|press| press.switch);
+    let held: Vec<usize> = rig.pressed.read().iter().map(|press| press.switch).collect();
     let size = if compact && size == SwitchSize::Full {
         SwitchSize::Compact
     } else {
@@ -449,7 +449,7 @@ pub fn TouchSwitches(
                     Tile { key: "h{n}", no: n as u32 + 6, switch: switch.clone(), place: Place { switch: n, hold: true }, compact: !gig, tight: compact, gig, down: false }
                 }
                 for (n, switch) in profile.switches.main.iter().enumerate() {
-                    Tile { key: "m{n}", no: n as u32 + 1, switch: switch.clone(), place: Place { switch: n, hold: false }, compact, gig, down: held == Some(n) }
+                    Tile { key: "m{n}", no: n as u32 + 1, switch: switch.clone(), place: Place { switch: n, hold: false }, compact, gig, down: held.contains(&n) }
                 }
             }
         }
@@ -467,14 +467,14 @@ pub fn TouchSwitches(
 pub fn PhoneSwitches() -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
-    let held = (*rig.pressed.read()).map(|press| press.switch);
+    let held: Vec<usize> = rig.pressed.read().iter().map(|press| press.switch).collect();
     let at = |row: &[Switch], n: usize| row.get(n).cloned().unwrap_or(Switch::Empty);
     rsx! {
         div { "data-signal-switches": "phone",
             style: "flex: 1; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; display: grid; \
                     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: repeat(5, minmax(0, 1fr)); gap: {GIG_GAP}px;",
             for n in 0..5usize {
-                Tile { key: "m{n}", no: n as u32 + 1, switch: at(&profile.switches.main, n), place: Place { switch: n, hold: false }, compact: false, gig: true, down: held == Some(n) }
+                Tile { key: "m{n}", no: n as u32 + 1, switch: at(&profile.switches.main, n), place: Place { switch: n, hold: false }, compact: false, gig: true, down: held.contains(&n) }
                 Tile { key: "h{n}", no: n as u32 + 6, switch: at(&profile.switches.hold, n), place: Place { switch: n, hold: true }, compact: false, gig: true, down: false }
             }
         }
@@ -489,7 +489,7 @@ pub fn PhoneSwitches() -> Element {
 pub fn MiniSwitches() -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
-    let held = (*rig.pressed.read()).map(|press| press.switch);
+    let held: Vec<usize> = rig.pressed.read().iter().map(|press| press.switch).collect();
     let at = |row: &[Switch], n: usize| row.get(n).cloned().unwrap_or(Switch::Empty);
     rsx! {
         div { "data-signal-switches": "mini",
@@ -498,7 +498,7 @@ pub fn MiniSwitches() -> Element {
                 MiniTile { key: "h{n}", no: n as u32 + 6, switch: at(&profile.switches.hold, n), place: Place { switch: n, hold: true }, down: false }
             }
             for n in 0..5usize {
-                MiniTile { key: "m{n}", no: n as u32 + 1, switch: at(&profile.switches.main, n), place: Place { switch: n, hold: false }, down: held == Some(n) }
+                MiniTile { key: "m{n}", no: n as u32 + 1, switch: at(&profile.switches.main, n), place: Place { switch: n, hold: false }, down: held.contains(&n) }
             }
         }
     }
