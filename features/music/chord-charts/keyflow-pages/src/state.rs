@@ -182,6 +182,8 @@ pub struct Keyflow {
     /// press on the page clears it): then only the window's Ctrl and Alt
     /// keys are Keyflow's, every other key is the text's.
     pub text_focused: Signal<bool>,
+    /// Counts the charts opened in the window: each opens with its whole line in view.
+    pub charts_opened: Signal<u64>,
     /// Counts the times the page was asked to take the keyboard.
     pub(crate) keys_asked: Signal<u64>,
     /// The page of the chart's text as it last read: what every part
@@ -374,6 +376,7 @@ impl Keyflow {
             editor: Signal::new(buffer),
             // Until the text is pressed: the page's keys work from the start.
             text_focused: Signal::new(false),
+            charts_opened: Signal::new(0),
             keys_asked: Signal::new(0),
             text_hover: Signal::new(None),
             library: Signal::new(library),
@@ -2119,6 +2122,9 @@ impl Keyflow {
         }
         self.read_page();
         if self.chart.peek().revision != before {
+            if !typed {
+                self.touch_placed();
+            }
             self.save();
             self.remember_unread(&self.chart.peek(), unread);
         }

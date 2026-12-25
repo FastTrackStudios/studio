@@ -743,6 +743,7 @@ fn ChartCentre() -> Element {
                 untitled: (!chart.snippet && crate::naming::title_in(&chart.text).is_none()).then(|| crate::naming::UNNAMED.to_owned()),
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
                 aim: keyflow.touch_aim(),
+                opened: (keyflow.charts_opened)(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),

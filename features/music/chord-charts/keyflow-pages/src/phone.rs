@@ -11,7 +11,7 @@
 //! Every button is an [`Action`] of the list, as the toolbar's and the
 //! palette's are.
 
-use app_frame::look::{DIM, FAINT, INK, RIM};
+use app_frame::look::{DIM, INK, RIM};
 use app_frame::slots::SlotAction;
 use app_frame::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use app_shell::gestures::{Detent, Settle};
