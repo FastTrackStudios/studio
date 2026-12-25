@@ -735,7 +735,7 @@ impl Engine {
             let (seen, waited) = mix.repatched_at.unwrap_or((now, now));
             let waited = if lighting.waiting() { now } else { waited };
             mix.repatched_at = Some((seen, waited));
-            landed = now > waited + u64::from(self.rate) / 20 || now > seen + u64::from(self.rate);
+            landed = now > waited + u64::from(self.config.rate.hz()) / 20 || now > seen + u64::from(self.config.rate.hz());
         }
         if landed {
             (mix.repatching, mix.repatched_at) = (false, None);
