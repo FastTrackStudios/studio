@@ -528,13 +528,29 @@ mod account {
             let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device), None);
             unsaved.changed(HARBOR, left);
             pollster::block_on(keeper.flush());
+            assert_eq!(*keyflow.saving.peek(), Saving::Waiting);
+        });
+        chart
+    }
+
+    #[test]
+    fn with_no_connection_and_no_room_on_the_device_it_says_the_change_isnt_kept() {
+        let (drive, account, entries) = account();
+        let chart = edited(&read(&account, &Unsaved::default(), &entries[1]), "Am");
+        drive.network(Network::Down);
+        let device = Memory::default();
+        device.full.set(true);
+        in_a_window(entries, move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device), None);
+            unsaved.changed(HARBOR, chart);
+            pollster::block_on(keeper.flush());
             assert!(
                 matches!(&*keyflow.saving.peek(), Saving::Failed(why) if why.starts_with("no connection")),
                 "{:?}",
                 keyflow.saving.peek()
             );
         });
-        chart
     }
 
     #[test]

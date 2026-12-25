@@ -2125,7 +2125,7 @@ mod import {
         assert_ne!(came.from, again.from, "never an overwrite");
         let before = window.in_runtime(|| keyflow.library.peek().len());
         let why = window
-            .in_runtime(|| keyflow.import_bytes("notes.cho", &[0xFF, 0xFE, 0x00, 0x01]))
+            .in_runtime(|| keyflow.import_bytes("notes.cho", &[0x00, 0xD8, 0x00, 0x01]))
             .expect_err("not a chart");
         assert!(!why.is_empty(), "it says why");
         assert_eq!(

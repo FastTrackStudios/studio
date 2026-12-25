@@ -164,8 +164,10 @@ pub struct Keeper<D, S> {
 
 /// Why a chart wasn't written.
 enum NotKept {
-    /// It can be tried again as it is (Drive wasn't reached, the sign-in ran out).
+    /// It can be tried again as it is (the sign-in ran out).
     Yet(Saving),
+    /// Drive wasn't reached: tried again too.
+    Away,
     /// It can't: it stays in this page only.
     Ever(Saving),
 }
@@ -207,12 +209,15 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
     }
 
     /// The device keeps the song at `at` as it is here while that isn't
-    /// written, and nothing of it once it is.
-    pub async fn put_away(&self, at: &str) {
+    /// written, and nothing of it once it is. Whether what isn't is on the device.
+    pub async fn put_away(&self, at: &str) -> bool {
         let _telling = self.telling.lock().await;
         match self.unsaved.latest(at) {
             Some(chart) => self.unwritten.put(&self.account, at, &chart).await,
-            None => self.unwritten.done(at).await,
+            None => {
+                self.unwritten.done(at).await;
+                true
+            }
         }
     }
 
@@ -234,7 +239,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         let mut saving = self.keyflow.saving;
         let mut next = self.unsaved.begin();
         while let Some((song, chart)) = next {
-            self.put_away(&song).await;
+            let on_device = self.put_away(&song).await;
             let said = match self.write(&song, &chart).await {
                 // Nothing to write (what a merge made the window read again): what was said stands.
                 Ok(None) => self.said.borrow().clone().unwrap_or(Saving::Saved),
@@ -243,9 +248,15 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                     said
                 }
                 Err(NotKept::Ever(said)) => said,
-                Err(NotKept::Yet(said)) => {
+                Err(why) => {
                     self.unsaved.failed();
-                    saving.set(said);
+                    saving.set(match why {
+                        NotKept::Yet(said) | NotKept::Ever(said) => said,
+                        NotKept::Away if on_device => Saving::Waiting,
+                        NotKept::Away => {
+                            Saving::Failed("no connection: leave this page open until it is back, or what you changed is lost".to_owned())
+                        }
+                    });
                     self.try_again_later();
                     return;
                 }
@@ -371,10 +382,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 }
                 Err(NotKept::Ever(read_only()))
             }
-            // Put away on the device meanwhile (`unwritten`).
-            Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(Saving::Failed(
-                "no connection. Kept on this device until there is one".to_owned(),
-            ))),
+            Err(DriveError::Unreachable { .. }) => Err(NotKept::Away),
             Err(why) => Err(NotKept::Yet(Saving::Failed(format!(
                 "{}: {why}. Trying again shortly",
                 chart.title

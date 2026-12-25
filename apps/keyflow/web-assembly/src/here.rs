@@ -113,7 +113,7 @@ pub fn keeps<S: Device + Clone + 'static>(here: Here<S>, keyflow: Keyflow) -> im
                 next = waiting.done();
             }
             saving.set(if kept {
-                Saving::Saved
+                Saving::Here
             } else {
                 Saving::Failed("this browser keeps nothing: sign in to keep your charts".to_owned())
             });

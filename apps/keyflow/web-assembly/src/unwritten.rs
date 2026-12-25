@@ -37,27 +37,32 @@ impl<S: Device> Unwritten<S> {
         list.and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default()
     }
 
-    async fn list(&self, songs: &[String]) {
-        if let Ok(json) = serde_json::to_vec(songs) {
-            self.device.put(&self.key(""), json).await;
+    async fn list(&self, songs: &[String]) -> bool {
+        match serde_json::to_vec(songs) {
+            Ok(json) => self.device.put(&self.key(""), json).await,
+            Err(_) => false,
         }
     }
 
     /// `chart`, about to be written to the song at `at`, put away until it is.
-    pub async fn put<D: DriveAccess>(&self, account: &Account<D>, at: &str, chart: &OpenChart) {
+    /// Whether the device has it.
+    pub async fn put<D: DriveAccess>(&self, account: &Account<D>, at: &str, chart: &OpenChart) -> bool {
         let (Some(path), Some(song)) = (DocPath::new(at), &chart.song) else {
-            return;
+            return false;
         };
         let Some(waiting) = account.waiting(&path, &chart.title, song) else {
-            return;
+            return false;
         };
-        let Ok(json) = serde_json::to_vec(&waiting) else { return };
-        self.device.put(&self.key(at), json).await;
+        let Ok(json) = serde_json::to_vec(&waiting) else { return false };
+        if !self.device.put(&self.key(at), json).await {
+            return false;
+        }
         let mut songs = self.songs().await;
         if !songs.iter().any(|song| song == at) {
             songs.push(at.to_owned());
-            self.list(&songs).await;
+            return self.list(&songs).await;
         }
+        true
     }
 
     /// The song at `at` is written.

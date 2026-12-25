@@ -96,7 +96,8 @@ pub fn SaveMark() -> Element {
 fn kind_of(saving: &Saving) -> &'static str {
     match saving {
         Saving::Saving => "saving",
-        Saving::Saved => "saved",
+        Saving::Saved | Saving::Here => "saved",
+        Saving::Waiting => "waiting",
         Saving::Merged => "merged",
         Saving::KeptAs(_) => "kept-as-copy",
         Saving::Failed(_) | Saving::Idle => "failed",
@@ -111,6 +112,7 @@ pub fn phone_line(saving: &Saving) -> &'static str {
         Saving::Idle => "",
         Saving::Saving => "Saving…",
         Saving::Saved | Saving::Merged => "Saved",
+        Saving::Here | Saving::Waiting => "Kept on this device",
         Saving::KeptAs(_) => "Kept as a copy",
         Saving::Failed(_) => "Not saved",
     }
@@ -160,10 +162,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_the_device_keeps_is_no_reason_to_ask_before_leaving() {
+        assert!(!Saving::Here.unsaved() && !Saving::Waiting.unsaved());
+        assert!(Saving::Saving.unsaved() && Saving::Failed(String::new()).unsaved());
+    }
+
+    #[test]
     fn a_phones_line_says_it_in_a_word_or_two() {
         assert_eq!(phone_line(&Saving::Idle), "");
         assert_eq!(phone_line(&Saving::Saving), "Saving…");
         assert_eq!(phone_line(&Saving::Saved), "Saved");
+        assert_eq!(phone_line(&Saving::Here), "Kept on this device");
+        assert_eq!(phone_line(&Saving::Waiting), "Kept on this device");
         assert_eq!(phone_line(&Saving::Failed("no network".into())), "Not saved");
         assert_eq!(phone_line(&Saving::KeptAs("Tide 2".into())), "Kept as a copy");
     }
