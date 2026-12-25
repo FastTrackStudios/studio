@@ -363,3 +363,65 @@ fn an_item_waits_for_its_guide_and_starts_as_it_always_does() {
     follower.follow(&[&guided], &song);
     assert_eq!(play(&mut *processor, 0, 48_000, || {}), ready);
 }
+
+/// The note sung `seconds` later than it was.
+fn moved(seconds: f64) -> Arc<Plan> {
+    let mut tuning = TUNING.clone();
+    for note in &mut tuning.notes {
+        (note.edit.start, note.edit.end) = (seconds, seconds);
+    }
+    Arc::new(Plan::new(&Heard::listen(SUNG.channel(0), f64::from(HZ)), &tuning))
+}
+
+/// What's read to play a frame of a note moved in time is somewhere else in
+/// the file: a locate into the middle of it, streamed, has that read first,
+/// whichever way it plays and however many times round.
+#[test]
+fn a_streamed_item_backwards_or_looped_plays_on_in_a_moved_note() {
+    let backwards = Item { reversed: true, ..item() };
+    let looped = Item {
+        loop_source: true,
+        length: 4.0,
+        ..item()
+    };
+    for (item, plan, from) in [
+        (&backwards, moved(-0.05), 24_000),
+        (&backwards, moved(0.05), 24_000),
+        (&looped, moved(0.05), 112_000),
+        (&looped, moved(-0.05), 112_000),
+    ] {
+        let playing = |source: Source| {
+            let mut clip = tuned(item, source);
+            clip.tuned.as_mut().expect("tuned").take = plan.clone();
+            clip
+        };
+        let info = MediaInfo {
+            source_rate: HZ,
+            rate: HZ,
+            channels: 1,
+            frames: 72_000,
+        };
+        let shape = Shape {
+            head: 4_800,
+            ring: 24_000,
+            behind: 4_800,
+        };
+        let way = media::Way {
+            reversed: item.reversed,
+            looped: item.loop_source,
+        };
+        let first = if item.reversed { 71_999 } else { 0 };
+        let window = Arc::new(Window::open_way(info, &mut File(SUNG.clone()), first, shape, way));
+        let (controller, mut processor) = AudioItemPlayer::pair();
+        controller.play([playing(Source::Streamed(window.clone()))]);
+        let mut scratch = Vec::new();
+        let mut fill = || while window.fill(&mut File(SUNG.clone()), &mut scratch, 4_800) > 0 {};
+        // Landed: the reader comes to it.
+        play(&mut processor, from, from + i64::from(BLOCK), &mut fill);
+        let landing = window.underruns();
+        let heard = play(&mut processor, from, from + 16_000, &mut fill);
+        assert_eq!(window.underruns(), landing, "{way:?}");
+        assert!(heard == heard_of(playing(SUNG.clone().into()), from, from + 16_000), "{way:?}");
+        assert!(heard.iter().any(|sample| sample.abs() > 0.05), "it's the note");
+    }
+}

@@ -689,6 +689,13 @@ pub fn EngravedPage(
         let _ = opened;
         unpinch.set(None);
     }));
+    let section = aim
+        .and_then(|aim| aim.section)
+        .and_then(|within| touch::section_of(&geometry, within));
+    let unpinched = match (section, pane()) {
+        (Some(section), Some(view)) => touch::section_near(section, view),
+        _ => unpinched,
+    };
     let near = pinched().unwrap_or(unpinched);
     let showing = {
         let context = tools.context.borrow();
@@ -988,9 +995,13 @@ pub fn EngravedPage(
     // Where the editing is (the note input's cursor, else the selection),
     // kept in view as it moves: the page goes only when it's off it, or
     // when it has just come nearer or gone back.
+    // A section shown goes whole where it fits, else what's selected in it.
+    let whole_section = section.filter(|section| pane().is_some_and(|(_, tall)| section.h * near <= tall));
     let editing_at: Option<[i64; 3]> = {
         let context = tools.context.borrow();
-        let target = if context.input.mode().is_input() {
+        let target = if whole_section.is_some() {
+            whole_section
+        } else if context.input.mode().is_input() {
             let (bar, tick) = modes::place(context.input.state.cursor);
             touch::tick_at(&geometry, bar, tick)
         } else {
@@ -1010,6 +1021,7 @@ pub fn EngravedPage(
     .map_or(0, |bar| (bar.w * near * 1.12) as i64);
     let written = writing
         .and_then(|bar| touch::being_written(&geometry, bar))
+        .or(section.map(|section| (section.x, section.x + section.w)))
         .map(|(left, right)| [left, right].map(|edge| (edge * near) as i64));
     // The view's own size too: a sheet that opens over the page's foot
     // (a phone's palette) must not leave the selection under it.
@@ -1288,6 +1300,8 @@ pub fn EngravedPage(
     } else {
         format!(" transform:scale({near:.4});")
     };
+    // Drawn smaller than it's laid out, it stays in the middle.
+    let indent = ((1.0 - near) * f64::from(size.0) / 2.0).max(0.0);
     let (finger_corner, finger_down, finger_moved, finger_up, finger_gone) =
         (hand.clone(), hand.clone(), hand.clone(), hand.clone(), hand.clone());
     // The ink's own while a pen is out.
@@ -1381,7 +1395,7 @@ pub fn EngravedPage(
                 div {
                     "data-engraved-sheets": "",
                     "data-engraved-near": "{near:.2}",
-                    style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px; transform-origin:0 0;{scaled}",
+                    style: "position:relative; left:{indent}px; margin:{margin}; width:{size.0}px; height:{size.1}px; transform-origin:0 0;{scaled}",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
                             Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), page: sheet.clone(), n }

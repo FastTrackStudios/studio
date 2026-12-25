@@ -480,7 +480,7 @@ impl Clip {
             How::Vocoder(voice) => voice.reads_from(k as f64),
         };
         if let Source::Streamed(window) = &self.media
-            && let Ok(at) = u64::try_from(first_read(self.tuned.as_ref(), at))
+            && let Ok(at) = u64::try_from(read_on_from(self.tuned.as_ref(), at, window.way(), window.frames()))
         {
             window.offer(pass, distance, at);
         }
@@ -939,10 +939,25 @@ pub fn first_frame(item: &Item, rate: SampleRate) -> i64 {
     Warp::of(item, f64::from(rate.hz())).at(0.0).floor().max(0.0) as i64
 }
 
-/// The first media frame read to play content frame `at`: `at` itself,
-/// unless a tuned take reads from before it.
-fn first_read(tuned: Option<&Tuned>, at: i64) -> i64 {
-    tuned.map_or(at, |tuned| tuned.take.first_read(at).min(at).max(0))
+/// The media frame a window of media `frames` long is read on from, its
+/// `way`, to play content frame `at`: `at` itself, unless a tuned take reads
+/// from before it (played backwards: from after it).
+fn read_on_from(tuned: Option<&Tuned>, at: i64, way: media::Way, frames: usize) -> i64 {
+    let Some(tuned) = tuned else { return at };
+    // The take is of the media once through: a looped clip's is found in it.
+    let within = match i64::try_from(frames) {
+        Ok(frames) if way.looped && frames > 0 => at.rem_euclid(frames),
+        _ => at,
+    };
+    let read = if way.reversed {
+        // And the frames after it, which a place between two is read with.
+        (within..=within + 2)
+            .map(|heard| tuned.take.last_read(heard))
+            .fold(within, i64::max)
+    } else {
+        tuned.take.first_read(within).min(within)
+    };
+    (at - within + read).max(0)
 }
 
 /// The audio kind's player part, registered in the engine's
@@ -1009,7 +1024,11 @@ impl Landing {
             How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
             How::Vocoder(voice) => voice.reads_from(k as f64),
         };
-        u64::try_from(first_read(self.tuned.as_ref(), at)).ok()
+        let way = self.window.way();
+        // Down from there it's read with what's above it, at a place between
+        // two frames.
+        let above = if way.reversed { 2 } else { 0 };
+        u64::try_from(read_on_from(self.tuned.as_ref(), at, way, self.window.frames()) + above).ok()
     }
 }
 
@@ -1053,8 +1072,10 @@ impl Follower {
     /// What plays `item` tuned, if any of its notes are and its recording
     /// has been heard; `before` was made when it was last followed.
     fn tuned(&self, item: &Item, before: Option<(KindData, Arc<dyn vocal_tuning::TunedTake>)>) -> Option<Arc<dyn vocal_tuning::TunedTake>> {
-        if let Some((_, take)) = before.filter(|(data, _)| data.shares(&item.data)) {
-            return Some(take);
+        // Held till the end: the same take under another name for its file
+        // is found while something plays it.
+        if let Some((_, take)) = before.as_ref().filter(|(data, _)| data.shares(&item.data)) {
+            return Some(take.clone());
         }
         let tuning = Tuning::from_data(&item.data).filter(Tuning::is_heard)?;
         self.tuner.take(AudioItem::from_data(&item.data)?.source, tuning, self.rate.hz())
@@ -1168,9 +1189,15 @@ impl ItemPlayer for Follower {
                             room: self.room.get_or_init(|| Arc::new(Room::new())).clone(),
                         }
                     });
-                // A window of its own opens on the first frame read.
-                let first = first_frame(item, self.rate);
-                let from = u64::try_from(if item.reversed { first } else { first_read(tuned.as_ref(), first) }).unwrap_or(0);
+                // A window of its own opens on the first frame read: a tuned
+                // take's by as much sooner as a note there can be moved,
+                // whatever is asked of it now, so an edit opens no other.
+                let sooner = match Tuning::from_data(&item.data).is_some_and(|tuning| tuning.is_heard()) {
+                    true => ((vocal_tuning::MAX_MOVE + 0.05) * f64::from(self.rate.hz())) as i64,
+                    false => 0,
+                };
+                let first = first_frame(item, self.rate) + if item.reversed { sooner } else { -sooner };
+                let from = u64::try_from(first).unwrap_or(0);
                 let own = AudioItem::from_data(&item.data).map(|audio| audio.source);
                 let guide_loading = std::cell::Cell::new(false);
                 let media = |audio: &AudioItem| -> Option<Source> {

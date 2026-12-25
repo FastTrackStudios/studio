@@ -117,8 +117,8 @@ impl Keyflow {
     pub fn write_in(mut self, way: Way) {
         let sheet = *self.sheet.peek();
         self.choose_pane(way.pane());
-        // From the palette's sheet: it stays.
-        self.sheet.set(sheet);
+        // From the palette's sheet: it stays, but over a text's entry.
+        self.sheet.set(sheet.filter(|_| !self.text_entry()));
         let lengths = self.touch.peek().lengths;
         self.keep_lengths(Lengths { way, ..lengths });
     }
