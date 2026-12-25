@@ -138,19 +138,93 @@ impl Schedule {
             .is_some_and(|bytes| bytes[2] > 0)
     }
 
-    /// Each channel's pitch bend on `at`, one never bent by then straight.
-    /// Real-time safe; costs what [`under`](Self::under) does.
-    fn bends(&self, at: i64) -> [[u8; 2]; 16] {
-        let (mut bends, mut found) = ([STRAIGHT; 16], 0_u16);
-        for [status, low, high] in self.back_from(at).filter(|bytes| bytes[0] & 0xf0 == 0xe0) {
-            let channel = status & 0x0f;
-            if found & (1 << channel) == 0 {
-                found |= 1 << channel;
-                bends[usize::from(channel)] = [low, high];
+    /// How the messages before `at` leave the channels. Real-time safe;
+    /// costs what [`under`](Self::under) does.
+    fn left(&self, at: i64) -> Channels {
+        let mut left = Channels::UNSAID;
+        for [status, one, two] in self.back_from(at) {
+            let channel = usize::from(status & 0x0f);
+            let (said, value) = match status & 0xf0 {
+                0xb0 => (&mut left.controllers[channel][usize::from(one)], two),
+                0xc0 => (&mut left.programs[channel], one),
+                0xe0 if left.bends[channel].is_none() => {
+                    left.bends[channel] = Some([one, two]);
+                    continue;
+                }
+                _ => continue,
+            };
+            // Looking back, the first found is the last sent.
+            if *said == UNSAID {
+                *said = value;
             }
         }
-        bends
+        left
     }
+}
+
+/// No value: a message's are 0 to 127.
+const UNSAID: u8 = 0xff;
+
+/// What was last said on each channel: its controllers, program and bend.
+#[derive(Debug, Clone)]
+struct Channels {
+    controllers: [[u8; 128]; 16],
+    programs: [u8; 16],
+    bends: [Option<[u8; 2]>; 16],
+}
+
+impl Channels {
+    const UNSAID: Channels = Channels {
+        controllers: [[UNSAID; 128]; 16],
+        programs: [UNSAID; 16],
+        bends: [None; 16],
+    };
+
+    /// `bytes` was sent.
+    fn say(&mut self, bytes: [u8; 3]) {
+        let channel = usize::from(bytes[0] & 0x0f);
+        match bytes[0] & 0xf0 {
+            0xb0 => self.controllers[channel][usize::from(bytes[1])] = bytes[2],
+            0xc0 => self.programs[channel] = bytes[1],
+            0xe0 => self.bends[channel] = Some([bytes[1], bytes[2]]),
+            _ => {}
+        }
+    }
+
+    /// Send the controllers and programs that `said` has otherwise, a
+    /// channel's controllers before its program, as a bank is chosen first;
+    /// whether `send` had room for all of them. Real-time safe.
+    fn catch_up(&self, said: &mut Channels, mut send: impl FnMut([u8; 3]) -> bool) -> bool {
+        let mut say = |bytes, said: &mut Channels| {
+            let sent = send(bytes);
+            if sent {
+                said.say(bytes);
+            }
+            sent
+        };
+        for channel in 0..16_u8 {
+            let at = usize::from(channel);
+            for controller in (0..128_u8).filter(|controller| stays(*controller)) {
+                let value = self.controllers[at][usize::from(controller)];
+                let other = value != UNSAID && value != said.controllers[at][usize::from(controller)];
+                if other && !say([0xb0 | channel, controller, value], said) {
+                    return false;
+                }
+            }
+            let other = self.programs[at] != UNSAID && self.programs[at] != said.programs[at];
+            if other && !say([0xc0 | channel, self.programs[at], 0], said) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Whether `controller` is a value that stays: not one that acts as it's
+/// sent, or means something only after another (parameter numbers and their
+/// data, and the channel modes), nor the pedal, which has its own.
+fn stays(controller: u8) -> bool {
+    !matches!(controller, 6 | 38 | SUSTAIN | 96..=101 | 120..)
 }
 
 /// The order of messages on one frame.
@@ -445,8 +519,23 @@ impl Sounding {
 /// A pitch bend of nothing, as it's sent.
 const STRAIGHT: [u8; 2] = [0, 0x40];
 
+/// The controllers and programs sent in one block after a jump: the rest of
+/// its room is for the notes, and what's left goes in the next.
+const CAUGHT_UP_AT_ONCE: usize = 32;
+
 /// The sustain pedal's controller.
 const SUSTAIN: u8 = 64;
+
+/// `said` caught up with `left` on `offset`, as far as a block has room for;
+/// whether it was. Real-time safe.
+fn catch_up(left: &Channels, said: &mut Channels, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
+    let mut room = CAUGHT_UP_AT_ONCE;
+    left.catch_up(said, |bytes| {
+        let sent = room > 0 && out.push(MidiEvent { offset, bytes });
+        room = room.saturating_sub(1);
+        sent
+    })
+}
 
 /// Lift every pedal in `pedals` on `offset`; one that doesn't fit in `out`
 /// stays down, to be lifted at the next chance. Whether all were.
@@ -480,6 +569,12 @@ pub struct MidiItemPlayer {
     /// The channels it has left bent, a bit each.
     #[init(0)]
     bent: u16,
+    /// What it last sent on each channel.
+    #[init(Channels::UNSAID)]
+    said: Channels,
+    /// Whether the channels aren't yet as they are where it jumped to.
+    #[init(false)]
+    behind: bool,
     /// The timeline frame the next run starts on if the playhead moves on
     /// without a jump; `None` while stopped.
     #[init(None)]
@@ -517,18 +612,29 @@ impl Processor for MidiItemPlayerProcessor {
         let mut changed = self.schedule.updated();
         let schedule: &Schedule = self.schedule.read();
         let (playing, next, owed) = (&mut self.playing, &mut self.next, &mut self.owed);
-        let (pedals, bent) = (&mut self.pedals, &mut self.bent);
+        let (pedals, bent, said) = (&mut self.pedals, &mut self.bent, &mut self.said);
+        let behind = &mut self.behind;
         self.follow.block(timeline, block.frames, |run| {
             // The first sample the run reaches (its position, at rate 1).
             let position = run.reach(0);
             let jumped = !run.playing || *next != Some(position);
+            // Started again, whoever plays may have moved the controllers.
+            if jumped && next.is_none() {
+                *said = Channels::UNSAID;
+            }
+            *behind = run.playing && (jumped || *behind);
+            let left = if run.playing && (jumped || *owed || *behind) {
+                schedule.left(position)
+            } else {
+                Channels::UNSAID
+            };
             if jumped || *owed {
                 // Stopped, sought, gone round a loop: everything ends here…
                 // (a pedal left down would ring what's ended for good)
                 *owed = !(playing.release(out, run.offset, |_, _| false) & lift(pedals, out, run.offset));
-                // …bent as it is at the new place, or straight…
-                let bends = if run.playing { schedule.bends(position) } else { [STRAIGHT; 16] };
-                for (channel, bend) in (0..16_u8).zip(bends) {
+                // …with the bends, patches and controllers of the new place…
+                for (channel, bend) in (0..16_u8).zip(left.bends) {
+                    let bend = bend.unwrap_or(STRAIGHT);
                     let bit = 1 << channel;
                     if bend == STRAIGHT && *bent & bit == 0 {
                         continue;
@@ -541,6 +647,9 @@ impl Processor for MidiItemPlayerProcessor {
                     } else {
                         *bent |= bit;
                     }
+                }
+                if *behind && jumped {
+                    *behind = !catch_up(&left, said, out, run.offset);
                 }
                 // …and, playing, every note under the playhead starts here.
                 if jumped && run.playing {
@@ -559,6 +668,9 @@ impl Processor for MidiItemPlayerProcessor {
                 *owed |= !lift(&mut up, out, run.offset);
                 // What found no room is still down.
                 *pedals |= up;
+            }
+            if *behind && !jumped {
+                *behind = !catch_up(&left, said, out, run.offset);
             }
             changed = false;
             if !run.playing {
@@ -579,6 +691,7 @@ impl Processor for MidiItemPlayerProcessor {
                     continue; // already ended by a jump or an edit
                 }
                 if out.push(midi) {
+                    said.say(event.bytes);
                     match status {
                         0x90 => playing.note_on(channel, pitch),
                         0x80 => playing.note_off(channel, pitch),

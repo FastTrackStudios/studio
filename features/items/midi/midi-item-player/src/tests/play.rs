@@ -513,3 +513,67 @@ fn a_bend_is_as_it_is_where_the_playhead_goes() {
     player.playing = true;
     assert_eq!(bends(player.block_with(&[(0, 50_512)])), [-8_192], "and played on");
 }
+
+/// Played from its chorus, or sent there, a part has the patch and the levels
+/// it has by then, not those of wherever the instrument was.
+#[test]
+fn a_patch_is_the_one_it_has_where_the_playhead_goes() {
+    let level = |controller, value| Message::Controller { controller, value };
+    let program = |program| Message::Program { program };
+    let item = told(
+        0.0,
+        4.0,
+        &[
+            (0, program(5)),
+            (0, level(0, 1)),
+            (0, level(11, 40)),
+            (0, level(121, 0)),
+            (2 * Q, level(11, 90)),
+            (4 * Q, program(7)),
+        ],
+    );
+    let said = |sent: Vec<(i64, [u8; 3])>| {
+        sent.into_iter()
+            .map(|(_, bytes)| bytes)
+            .filter(|bytes| matches!(bytes[0], 0xb0 | 0xc0))
+            .collect::<Vec<_>>()
+    };
+    let (bank, five, seven) = ([0xb0, 0, 1], [0xc0, 5, 0], [0xc0, 7, 0]);
+    let mut player = Player::new(512);
+    player.follow(&[item], &constant());
+    assert_eq!(said(player.block_with(&[(0, 60_000)])), [bank, [0xb0, 11, 90], five]);
+    assert_eq!(said(player.block_with(&[(0, 60_000)])), Vec::<[u8; 3]>::new(), "it has them");
+    assert_eq!(said(player.block_with(&[(0, 120_000)])), [seven], "only what's otherwise there");
+    assert_eq!(said(player.block_with(&[(0, 24_000)])), [[0xb0, 11, 40], five]);
+    player.playing = false;
+    assert_eq!(said(player.block_with(&[(0, 24_512)])), Vec::<[u8; 3]>::new());
+    player.playing = true;
+    assert_eq!(
+        said(player.block_with(&[(0, 24_512)])),
+        [bank, [0xb0, 11, 40], five],
+        "started again"
+    );
+}
+
+/// More than a block has room for beside the notes goes in the next ones.
+#[test]
+fn a_patch_is_caught_up_over_blocks_with_room_for_the_notes() {
+    let levels: Vec<(i64, Message)> = (40..60)
+        .chain(70..90)
+        .map(|controller| (0, Message::Controller { controller, value: 1 }))
+        .collect();
+    let item = told(0.0, 4.0, &levels);
+    let long = Item {
+        id: ItemId(2),
+        ..midi(0.0, 4.0, &[(0, 8 * Q, 72)])
+    };
+    let mut player = Player::new(512);
+    player.follow(&[item, long], &constant());
+    let first = player.block_with(&[(0, 48_000)]);
+    assert_eq!(first.len(), 33);
+    assert_eq!(first[32].1, on(72), "the note is heard at once");
+    let at = player.at;
+    assert_eq!(player.block_with(&[(0, at)]).len(), 8);
+    let at = player.at;
+    assert_eq!(player.block_with(&[(0, at)]).len(), 0);
+}
