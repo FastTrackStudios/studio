@@ -626,9 +626,13 @@ impl Walker {
                 let keyflow = self.keyflow;
                 let (width, height) = (f64::from(*width), f64::from(*height));
                 self.window.in_runtime(|| keyflow.measured(width, height));
-                // Laid out for it before anyone can press there.
-                let now = self.tick();
-                self.window.settle(now);
+                // A few frames, sooner than anyone presses: for the first, what's
+                // under a point is still found by the size before.
+                for _ in 0..5 {
+                    std::thread::sleep(Duration::from_millis(16));
+                    let now = self.tick();
+                    self.window.settle(now);
+                }
             }
             Step::Wheel { at, lines, held } => {
                 let Some(at) = self.spot("beat", *at) else { return };
@@ -909,6 +913,9 @@ fn the_window_keeps_the_keyboard() {
         0,
         "size 390 844\npress =space.home 0 0 1\npress =chart.paste 0 0 1\ntype C\ndo chart.copy\ntype D\nkey 0 Escape",
     );
+    // Words written on the page with the pen, left and kept.
+    replay(0, "do view.annotate\npress =words 0 0 1\npress beat 5 0 1\ntype mf\nkey 0 Escape");
+    replay(0, "do view.annotate\npress =words 0 0 1\npress beat 5 0 1\ntype mf\nkey 0 Enter");
     // One sheet opened over another, and pressed away.
     replay(0, "do chart.new\ndo chart.transpose-to\npress =note.32nd 0 0 1");
     replay(0, "do chart.transpose-to\ndo chart.copy\nkey 0 Escape");
