@@ -134,7 +134,7 @@ fn another_setlist_lets_go_of_the_files_of_the_one_before() {
         store.prepare(file(n)).unwrap();
     }
     let playing = store.audio(file(0)).unwrap();
-    store.forget_prepared();
+    store.another_setlist();
     store.prepare(file(2)).unwrap();
     assert_eq!(store.forget_before(), 1, "two's; one's still plays");
     drop(playing);

@@ -484,6 +484,8 @@ pub struct Readiness {
 pub(crate) struct Ready {
     pub(crate) state: Mutex<Readiness>,
     pub(crate) opening: std::sync::atomic::AtomicU64,
+    /// Its songs, as it was opened.
+    folders: Mutex<Vec<std::path::PathBuf>>,
 }
 
 /// Every song in `folders` made ready, on a thread of its own: its session
@@ -508,6 +510,12 @@ fn prepare(
     };
     session.forget_prepared();
     media.0.forget_prepared();
+    // The same songs heard another way keep their files: they're heard the
+    // first way again at once.
+    let before = std::mem::replace(&mut *ready.folders.lock().unwrap_or_else(PoisonError::into_inner), folders.clone());
+    if before != folders {
+        media.0.another_setlist();
+    }
     lighting.forget();
     mix.lock().unwrap_or_else(PoisonError::into_inner).forget_players();
     make_ready(session, media, lighting, mix, ready, folders, opening);

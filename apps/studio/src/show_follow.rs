@@ -203,6 +203,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
             let mut round = None;
             let mut was = "waiting";
             let mut trouble = None;
+            let mut going = None;
             loop {
                 let now = clock();
                 link.poll(now);
@@ -234,7 +235,14 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                         .and_then(|performer| performer.performance())
                         .map(|performance| performance.playable.iter().map(|entry| entry.0).collect())
                         .unwrap_or_default();
-                    let ask = ask.pressed_in(followed.as_ref().and_then(|followed| followed.entry), &songs);
+                    let entry = followed.as_ref().and_then(|followed| followed.entry);
+                    let ask = match ask {
+                        Ask::Seek { .. } => ask.pressed_in(meant_in(going, entry, now), &songs),
+                        _ => ask.pressed_in(entry, &songs),
+                    };
+                    if let Ask::GoToSong { entry: to, .. } = ask {
+                        going = Some(Going { from: entry, to, at: now });
+                    }
                     if !link.ask(ask) {
                         tracing::info!(?ask, "following the session: not joined, the press is nobody's");
                     }
@@ -526,6 +534,23 @@ fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
     }
 }
 
+/// A song asked of Session, and the one followed as it was.
+#[derive(Clone, Copy)]
+struct Going {
+    from: Option<u64>,
+    to: u64,
+    at: f64,
+}
+
+/// The song a seek is meant in, following `entry`: the one just asked for,
+/// until Session is heard to have gone (or hasn't, a while on).
+fn meant_in(going: Option<Going>, entry: Option<u64>, now: f64) -> Option<u64> {
+    match going {
+        Some(going) if going.from == entry && now - going.at < follower::SONG_AGAIN_MS => Some(going.to),
+        _ => entry,
+    }
+}
+
 /// What a follower asked, done by Session's engine as its own press.
 fn do_asked(engine: &Engine, ask: Ask) {
     if let Ask::GoToSong {
@@ -576,6 +601,20 @@ mod tests {
             rate: 1.0,
             looping: None,
         }
+    }
+
+    #[test]
+    fn a_seek_right_after_another_song_is_meant_in_that_one() {
+        let going = Some(Going {
+            from: Some(4),
+            to: 5,
+            at: 0.0,
+        });
+        assert_eq!(meant_in(going, Some(4), 20.0), Some(5));
+        assert_eq!(meant_in(going, Some(5), 40.0), Some(5));
+        assert_eq!(meant_in(going, Some(6), 60.0), Some(6), "gone on since");
+        assert_eq!(meant_in(going, Some(4), 5_000.0), Some(4), "it never opened");
+        assert_eq!(meant_in(None, Some(4), 0.0), Some(4));
     }
 
     /// Both sets roll from song 3 into 4, a moment apart: neither undoes the

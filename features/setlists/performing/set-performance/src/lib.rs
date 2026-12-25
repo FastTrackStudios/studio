@@ -130,6 +130,8 @@ struct Inner {
     /// The setlist names another key for the song open than it's in, said
     /// while it played: taken once it stops.
     edited: bool,
+    /// So it was as its entry went, and is again if the entry comes back.
+    was_edited: bool,
     /// The songs made ready since the setlist was opened, for edits of it.
     readied: Vec<std::path::PathBuf>,
     /// The entries next (or previous) came to that wouldn't open, since the
@@ -226,6 +228,7 @@ impl<E: Engine> Performer<E> {
                 loaded: None,
                 moved: BTreeMap::new(),
                 edited: false,
+                was_edited: false,
                 readied: Vec::new(),
                 refused: Vec::new(),
                 stage: Stage::default(),
@@ -255,6 +258,7 @@ impl<E: Engine> Performer<E> {
     /// part's, else 0 and its session's end.
     fn enter(&self, inner: &mut Inner, entry: EntryId) -> Result<Span, PerformError> {
         inner.edited = false;
+        inner.was_edited = false;
         let resolved = inner.resolved.as_ref().ok_or(PerformError::NothingOpen)?;
         let (entry, availability) = resolved.find(entry).ok_or(PerformError::NoSuchEntry { entry })?;
         let Availability::Here { folder, key: own, .. } = availability else {
@@ -553,15 +557,15 @@ impl<E: Engine> Performer<E> {
             inner.readied.extend(new);
         }
         let (Some(now), was) = (named(&resolved), inner.resolved.as_ref().and_then(named)) else {
-            inner.edited = false;
+            inner.was_edited |= std::mem::take(&mut inner.edited);
             return Ok(());
         };
         // Another song in the place of the one played: gone to by next.
         if was.as_ref().is_some_and(|was| was.0 != now.0) {
-            inner.edited = false;
+            inner.was_edited |= std::mem::take(&mut inner.edited);
             return Ok(());
         }
-        let edited = inner.edited || was.as_ref() != Some(&now);
+        let edited = std::mem::take(&mut inner.was_edited) || inner.edited || was.as_ref() != Some(&now);
         inner.resolved = Some(resolved);
         inner.edited = edited && self.engine.playing();
         // Another song opened by hand since stays open.

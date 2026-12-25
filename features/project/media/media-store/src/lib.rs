@@ -85,7 +85,7 @@ pub struct FileStore {
     folder: Mutex<PathBuf>,
     loaded: loads::Held,
     /// Of those, the ones of setlists before, not asked for since
-    /// ([`forget_prepared`](Self::forget_prepared)).
+    /// ([`another_setlist`](Self::another_setlist)).
     before: Mutex<std::collections::HashSet<PathBuf>>,
     /// Loads asked for with `load_later`, decoded on the store's loading
     /// threads ([`loads`]).
@@ -221,11 +221,14 @@ impl FileStore {
         self.load(id).map(|_| true)
     }
 
-    /// The windows made ready let go (another setlist made ready). The
-    /// files loaded whole go once it's ready, those it hasn't
-    /// ([`forget_before`](Self::forget_before)).
+    /// The windows made ready let go (the setlist made ready again).
     pub fn forget_prepared(&self) {
         self.ready.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    /// Another setlist is made ready: the files loaded whole go once it is,
+    /// those it hasn't ([`forget_before`](Self::forget_before)).
+    pub fn another_setlist(&self) {
         let loaded: Vec<PathBuf> = self.loaded.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
         self.before.lock().unwrap_or_else(PoisonError::into_inner).extend(loaded);
     }
