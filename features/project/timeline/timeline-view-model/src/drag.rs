@@ -310,8 +310,8 @@ pub fn press(
 pub fn on_seam(project: &ProjectState, grab: Grab, near: f64) -> Grab {
     if let Grab::Pull { item, from, .. } = grab {
         let group = along::with_groups(project, &[item]);
-        let items = group.iter().filter_map(|id| project.items.get(*id));
-        let note = pull::marker_near(items, from, near).unwrap_or(from);
+        let items: Vec<&Item> = group.iter().filter_map(|id| project.items.get(*id)).collect();
+        let note = pull::marker_near(&items, from, near).unwrap_or(from);
         return Grab::Pull { item, from, note };
     }
     let Grab::Swipe { track, comp, lane, from } = grab else {
