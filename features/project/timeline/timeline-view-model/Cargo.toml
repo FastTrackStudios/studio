@@ -62,6 +62,8 @@ audio-item.workspace = true
 media.workspace = true
 marker.workspace = true
 mixer.workspace = true
+# Where a send goes: what its envelope's lane is called.
+routing.workspace = true
 effect-chains.workspace = true
 automation.workspace = true
 tempo-map.workspace = true

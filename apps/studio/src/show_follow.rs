@@ -60,16 +60,18 @@ fn clock() -> f64 {
 }
 
 /// The engine's playhead, seconds, with what was sent to it applied.
-fn playhead(engine: &Engine) -> (f64, bool) {
+fn playhead(engine: &Engine) -> (f64, bool, f64) {
     let state = engine.transport.sent();
-    (state.rate.seconds(state.position_at(engine.transport.now())).0, state.playing)
+    let seconds = state.rate.seconds(state.position_at(engine.transport.now())).0;
+    // To the thousandth: a nudge smaller than that isn't sent.
+    (seconds, state.playing, (state.play_rate * 1_000.0).round() / 1_000.0)
 }
 
 /// Where the engine's set is, stamped `now`, with the section playing
 /// there by name (from `sections`, the song's as last read).
 fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
     let performance = engine.performer().and_then(|performer| performer.performance());
-    let (seconds, playing) = playhead(engine);
+    let (seconds, playing, rate) = playhead(engine);
     let song = performance.as_ref().map(|performance| SongOf {
         setlist: performance.setlist.0.clone(),
         song: performance
@@ -97,9 +99,11 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
             seconds,
             stamp: now,
             playing,
+            rate,
             ..ShowPosition::default()
         },
         section: follower::section_at(spans, seconds).map(str::to_owned),
+        nth: follower::nth_at(spans, seconds),
     }
 }
 
@@ -241,7 +245,7 @@ fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
         .performer()
         .and_then(|performer| performer.performance())
         .map(|performance| performance.current.0);
-    let (seconds, playing) = playhead(engine);
+    let (seconds, playing, _) = playhead(engine);
     for step in chaser.moves(followed, Here { entry, seconds, playing }, now) {
         let action = match step {
             Move::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {

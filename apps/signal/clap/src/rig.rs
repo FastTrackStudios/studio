@@ -4,7 +4,8 @@
 //!
 //! - **Switching.** A program change selects patch N (the timeline's, at
 //!   its frame; a live one at once). The patch left fades out under the new
-//!   one over [`signal::FADE_MS`], both running, so nothing clicks. A patch
+//!   one over [`signal::FADE_MS`], both running, so nothing clicks; the fade
+//!   waits for the new one to be heard (the rig's latency). A patch
 //!   not playing stands still, so one come back to starts clear: its delays
 //!   and reverbs would otherwise sound what was played before it was left.
 //! - **Seeks.** At a discontinuity the patch is the one the timeline had
@@ -70,8 +71,11 @@ pub struct Rig {
     /// The patch it opens on: what plays before the timeline's first switch.
     opening: usize,
     playing: usize,
-    /// `(patch, frames of its fade left)`.
+    /// `(patch, frames left till it's silent)`: more than the fade while the
+    /// patch come to hasn't sounded yet (the rig's latency).
     leaving: Option<(usize, usize)>,
+    /// A switch to come: `(frames till then, patch)`.
+    coming: Option<(usize, usize)>,
     fade: usize,
     /// The leaving patch's own copy of the input, each channel.
     held: [Vec<f32>; 2],
@@ -157,6 +161,7 @@ impl Rig {
                 .collect(),
             latency,
             leaving: None,
+            coming: None,
             fade,
             held: [vec![0.0; max_block.max(1)], vec![0.0; max_block.max(1)]],
         })
@@ -205,16 +210,28 @@ impl Rig {
         if patch == self.playing {
             return;
         }
-        let left = match self.leaving {
+        let whole = self.latency as usize + self.fade;
+        self.leaving = match self.leaving {
+            // The one come to hasn't sounded yet: the one left plays on, or
+            // goes to the new one instead.
+            Some((leaving, left)) if left > self.fade => (leaving != patch).then(|| {
+                self.patches[patch].1.reset();
+                (leaving, whole)
+            }),
             // Back before it had faded out: it rises from where it was.
-            Some((leaving, left)) if leaving == patch => self.fade.saturating_sub(left).max(1),
+            Some((leaving, left)) if leaving == patch => Some((self.playing, self.fade.saturating_sub(left).max(1))),
             _ => {
                 self.patches[patch].1.reset();
-                self.fade
+                Some((self.playing, whole))
             }
         };
-        self.leaving = Some((self.playing, left));
         self.playing = patch;
+    }
+
+    /// Switch to `patch`, `frames` into what's played next (a pedal's program
+    /// change on its own frame).
+    pub fn switch_in(&mut self, frames: usize, patch: usize) {
+        self.coming = Some((frames, patch));
     }
 
     /// The patch it opens on: before the timeline's first switch.
@@ -245,18 +262,37 @@ impl Rig {
         }
         self.playing = patch;
         self.leaving = None;
+        self.coming = None;
     }
 
     /// Run the rig over `left` and `right` in place (one stretch of at most
     /// the rig's longest block).
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let frames = left.len().min(right.len());
+        let mut from = 0;
+        match self.coming {
+            Some((wait, patch)) if wait < frames => {
+                self.coming = None;
+                if wait > 0 {
+                    self.stretch(&mut left[..wait], &mut right[..wait]);
+                }
+                self.switch(patch);
+                from = wait;
+            }
+            Some((wait, patch)) => self.coming = Some((wait - frames, patch)),
+            None => {}
+        }
+        self.stretch(&mut left[from..frames], &mut right[from..frames]);
+    }
+
+    fn stretch(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let frames = left.len().min(right.len());
         let Some((leaving, left_frames)) = self.leaving else {
             self.patches[self.playing].1.process(&mut left[..frames], &mut right[..frames]);
             return;
         };
-        // The leaving patch runs on its own copy of the input, and fades
-        // out linearly under the new one over the fade.
+        // The leaving patch runs on its own copy of the input, whole till the
+        // new one is heard, and then fades out linearly under it.
         let [held_left, held_right] = &mut self.held;
         let frames = frames.min(held_left.len());
         held_left[..frames].copy_from_slice(&left[..frames]);

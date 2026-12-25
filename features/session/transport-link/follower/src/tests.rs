@@ -26,6 +26,7 @@ fn cue(entry: u64, seconds: f64, stamp: f64, section: Option<&str>) -> Cue {
             ..ShowPosition::default()
         },
         section: section.map(str::to_owned),
+        nth: None,
     }
 }
 
@@ -159,6 +160,7 @@ fn show(entry: u64, seconds: f64, playing: bool, rate: f64) -> Followed {
         seconds,
         playing,
         section: None,
+        nth: 1,
         rate,
     }
 }
@@ -286,4 +288,16 @@ fn a_chaser_opens_the_song_then_seeks_plays_and_bends_its_rate_no_oftener_than_i
         vec![Move::Rate { rate: 1.0 }]
     );
     assert_eq!(chaser.moves(&at(21.5), here(2, 21.5, true), 3_300.0), vec![], "on it: nothing");
+}
+
+#[test]
+fn the_second_chorus_is_the_second() {
+    let span = |name: &str, start: f64| Span {
+        start,
+        end: start + 10.0,
+        name: name.into(),
+    };
+    let spans = [span("Chorus", 0.0), span("Verse", 10.0), span("chorus ", 20.0)];
+    let nth = |seconds| crate::nth_at(&spans, seconds);
+    assert_eq!((nth(1.0), nth(11.0), nth(21.0), nth(31.0)), (Some(1), Some(1), Some(2), None));
 }

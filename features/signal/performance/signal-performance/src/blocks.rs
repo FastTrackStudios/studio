@@ -127,6 +127,7 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
             if named.is_some() {
                 layer.blocks[at].module = named;
             }
+            crate::macros::connect(chain, &id);
             Ok(Some(id))
         }
         BlockEdit::Move { block, after } => {
@@ -181,6 +182,7 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
             let name = layer.name.clone();
             if !same_kind {
                 let_go(chain, &name, &block);
+                crate::macros::connect(chain, &block);
             }
             Ok(Some(block))
         }
@@ -270,13 +272,13 @@ pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
     let (processor, values): (&str, &[(&str, f64)]) = match kind {
         "compressor" => ("comp", &[("threshold", -24.0), ("ratio", 3.0)]),
         "gate" => ("gate", &[("threshold", -60.0)]),
-        "limiter" => ("limiter", &[]),
+        "limiter" => ("limiter", &[("in_gain", 0.0)]),
         "eq" | "volume" => ("eq", &[("output_gain", 0.0)]),
         "pitch" => ("pitch", &[("semitones", 12.0), ("algo", profile::PITCH_POLY_OCTAVE), ("mix", 0.4)]),
         "drive" | "boost" => ("saturation", &[("profile", profile::SAT_TRANSISTOR), ("drive", 0.45)]),
         "chorus" => ("modulation", &[("profile", profile::MOD_CE2), ("mix", 0.5)]),
         "flanger" => ("modulation", &[("profile", profile::MOD_FLANGER), ("mix", 0.5)]),
-        "vibrato" => ("modulation", &[("profile", profile::MOD_VIBRATO)]),
+        "vibrato" => ("modulation", &[("profile", profile::MOD_VIBRATO), ("depth", 0.5)]),
         "trem" => ("modulation", &[("profile", profile::MOD_OPTO), ("depth", 0.5)]),
         "delay" => (
             "delay",
@@ -304,17 +306,15 @@ pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
     })
 }
 
-/// The block a new block `id` goes after in `chain`: the last one that
-/// comes before it in a guitar rig's order. None: first.
+/// The block a new block `id` goes after in `chain`: the one before the
+/// first that comes later in a guitar rig's order (a gate put after the amp
+/// takes no drive there with it). None: first.
 #[must_use]
 pub fn comes_after(chain: &Chain, id: &str) -> Option<String> {
     let new = rank(id);
     let blocks = chain.lanes.first().map(|lane| lane.blocks.as_slice()).unwrap_or_default();
-    blocks
-        .iter()
-        .rev()
-        .find(|block| rank(&block.id) <= new)
-        .map(|block| block.id.clone())
+    let at = blocks.iter().position(|block| rank(&block.id) > new).unwrap_or(blocks.len());
+    at.checked_sub(1).map(|before| blocks[before].id.clone())
 }
 
 /// Where block `id` is: its layer and its place there.
@@ -451,6 +451,55 @@ mod tests {
         assert_eq!(ids(&chain)[0], "comp");
     }
 
+    /// Whatever slot is filled, nothing goes past the limiter.
+    #[test]
+    fn no_slot_is_filled_after_the_limiter() {
+        let mut chain = chain();
+        chain.lanes[0].blocks.push(Block::signal("limit", "limiter"));
+        for id in crate::layout::guitar()
+            .into_iter()
+            .flat_map(|module| module.slots)
+            .flat_map(|slot| slot.blocks)
+        {
+            if id != "limit" {
+                assert_ne!(comes_after(&chain, &id).as_deref(), Some("limit"), "{id}");
+            }
+        }
+        assert_eq!(comes_after(&chain, "boost-pedal"), None, "before the drives");
+        chain.lanes[0].blocks.insert(2, Block::signal("gate", "gate"));
+        assert_eq!(
+            comes_after(&chain, "drive-3").as_deref(),
+            Some("drive-1"),
+            "before the amp, wherever the gate is"
+        );
+    }
+
+    /// A delay taken out and put back is the Delay knob's again.
+    #[test]
+    fn a_block_put_back_is_its_knobs_again() {
+        let mut chain = chain();
+        chain.macros.clear();
+        let delay = || starting("delay", "delay", "DLY 1").expect("a delay");
+        let add = |chain: &mut Chain| {
+            let edit = BlockEdit::Add {
+                block: delay(),
+                after: Some("verb".into()),
+            };
+            edit_blocks(chain, edit).expect("added");
+        };
+        let moved = |chain: &Chain| {
+            let knob = chain.macros.iter().find(|knob| knob.name == "Delay").expect("the knob");
+            knob.targets.iter().filter(|target| target.block == "delay").count()
+        };
+        add(&mut chain);
+        let all = moved(&chain);
+        assert!(all > 0, "a patch with no knobs gets them");
+        edit_blocks(&mut chain, BlockEdit::Delete { block: "delay".into() }).expect("deleted");
+        assert_eq!(moved(&chain), 0);
+        add(&mut chain);
+        assert_eq!(moved(&chain), all, "once each");
+    }
+
     #[test]
     fn a_new_delay_is_on_the_tempo_at_an_eighth_and_goes_where_a_delay_goes() {
         let delay = starting("delay", "delay", "DLY 1").expect("a delay");
@@ -459,7 +508,7 @@ mod tests {
             (1.0, 9.0, 9.0)
         );
         let chain = chain();
-        assert_eq!(comes_after(&chain, "delay").as_deref(), Some("verb"));
+        assert_eq!(comes_after(&chain, "delay").as_deref(), Some("amp"), "before the reverb");
         assert_eq!(comes_after(&chain, "drive-2").as_deref(), Some("drive-1"));
         assert_eq!(comes_after(&chain, "gate"), None, "first");
         assert_eq!(starting("amp", "amp", "Amp L"), None, "a capture is picked, not made up");

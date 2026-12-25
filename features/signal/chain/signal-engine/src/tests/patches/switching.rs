@@ -170,6 +170,17 @@ fn a_patch_stopped_while_it_rang_is_made_fresh() {
     assert!(heard[1_000 * 128..].iter().all(|sample| *sample == 0.0), "nothing left in it");
 }
 
+/// A block that breaks as it plays (no number any more) is built again: the
+/// patch is silent a moment, not till it's switched.
+#[test]
+fn a_patch_a_block_broke_in_comes_back() {
+    let (control, mut rig) = rig(vec![("a/1", chain(&[("f", "fragile")]))], "a/1");
+    let heard = play_input(&mut rig, 60, |n| if n == 20 { 1.0 } else { 0.5 }, |_| control.freshen());
+    assert!(heard.iter().all(|sample| sample.is_finite()));
+    assert!((heard[19 * 128] - 0.5).abs() < 1e-6);
+    assert!((heard[heard.len() - 1] - 0.5).abs() < 1e-6, "{}", heard[heard.len() - 1]);
+}
+
 /// A block switched off and on: the sound fades past it and back.
 #[test]
 fn a_bypass_has_no_step() {
@@ -242,6 +253,25 @@ fn the_input_mutes_with_a_fade_and_the_tuner_still_hears_it() {
     let tuned = control.heard();
     assert_eq!(tuned.len(), HEARD_FRAMES.min(40 * 128));
     assert!(tuned.iter().all(|s| *s == 0.5), "the tuner hears the instrument, muted or not");
+}
+
+/// A tuner opened well into the song reads the string sounding now, not what
+/// was played when nobody was reading.
+#[test]
+fn a_tuner_opened_late_hears_whats_played_now() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0))], "a/1");
+    play_input(
+        &mut rig,
+        800,
+        |n| if n < 780 { 0.5 } else { 0.25 },
+        |n| {
+            if n == 790 {
+                let _ = control.heard();
+            }
+        },
+    );
+    let tuned = control.heard();
+    assert!(!tuned.is_empty() && tuned.iter().all(|s| *s == 0.25), "{:?}", tuned.first());
 }
 
 /// The playing patch rebuilt with another block, swapped in with the
@@ -416,6 +446,63 @@ fn a_blocks_midi_is_the_rigs() {
     // The sound that went past it fades out as it comes back.
     let last = (4..12).map(|n| run(n, None)).last().expect("blocks");
     assert!(last.iter().all(|sample| *sample == 0.0), "let go of");
+}
+
+/// A patch's level, its one lane's gain, is heard; so is its mute.
+#[test]
+fn a_one_lane_patch_plays_at_its_level() {
+    for (gain_db, mute, level) in [(0.0, false, 1.0), (-6.0206, false, 0.5), (0.0, true, 0.0)] {
+        let mut quiet = chain(&[("g", "gain")]);
+        let mut plain = quiet.clone();
+        (quiet.lanes[0].gain_db, quiet.lanes[0].mute) = (gain_db, mute);
+        plain.lanes[0].gain_db = 0.0;
+        let last = |chain| {
+            let (_control, mut rig) = rig(vec![("a", chain)], "a");
+            let mut buffers = Rig::new(&rig, &FORMAT);
+            for n in 0..60 {
+                for channel in buffers.input::<Audio>(0).expect("an input").channels_mut() {
+                    channel[..128].fill(0.5);
+                }
+                buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+            }
+            buffers.output::<Audio>(0).expect("an output").channel(0)[127]
+        };
+        let (quiet, plain) = (last(quiet), last(plain));
+        assert!(plain > 0.1, "{plain}");
+        assert!(
+            (quiet - level * plain).abs() < 1e-3,
+            "{gain_db} dB, mute {mute}: {quiet} of {plain}"
+        );
+    }
+}
+
+/// The pedal and the pitch wheel moved while a block that listens was out of
+/// the sound, on another channel than the first: it has them when it's back.
+#[test]
+fn the_pedal_and_the_wheel_are_where_they_were_left() {
+    for back in [false, true] {
+        let (control, mut rig) = rig(vec![("a", chain(&[("k", "pedalled")]))], "a");
+        assert!(control.bypass("a", "k", true));
+        let mut buffers = Rig::new(&rig, &FORMAT);
+        let mut run = |n: u64, events: &[[u8; 3]]| {
+            for channel in buffers.input::<Audio>(0).expect("an input").channels_mut() {
+                channel[..128].fill(0.5);
+            }
+            let midi = buffers.input::<Midi>(1).expect("the rig takes MIDI");
+            midi.clear();
+            for bytes in events {
+                midi.push(MidiEvent { offset: 0, bytes: *bytes });
+            }
+            buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+            buffers.output::<Audio>(0).expect("an output").channel(0)[..128].to_vec()
+        };
+        (0..40).for_each(|n| drop(run(n, &[])));
+        run(40, &[[0xb1, 64, 127], [0xe1, 0, 96]]);
+        run(41, if back { &[[0xe1, 0, 64]] } else { &[] });
+        assert!(control.bypass("a", "k", false));
+        let last = (42..60).map(|n| run(n, &[])).last().expect("blocks");
+        assert_eq!(last.iter().all(|sample| *sample > 0.0), !back, "back {back}");
+    }
 }
 
 /// A chord held while a block that listens was out of the sound is that

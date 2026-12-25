@@ -60,6 +60,8 @@ pub struct Live {
     /// "Save to library".
     pub autosaves: bool,
     tuner: Tuner,
+    /// The tuner is up from the rig before it, for the screen to show.
+    tuning: Cell<bool>,
     /// What was done, to undo: the rig's, so it's there again when its
     /// screen is put up again (another rig's tab was on).
     history: RefCell<History>,
@@ -124,6 +126,7 @@ impl Live {
             autosaves: false,
             tuner,
             history: RefCell::default(),
+            tuning: Cell::default(),
             tapped: Cell::default(),
             before: RefCell::default(),
         }
@@ -146,12 +149,23 @@ impl Live {
         self.tapped.set(None);
     }
 
+    /// The player left it: made again, it doesn't come back tuning.
+    pub fn stop_tuning(&self) {
+        self.tuner.show(false);
+    }
+
     /// Taking over from `before`, the same rig made again: what was done on
     /// it can still be undone, and its tapped tempo stands.
     #[must_use]
     pub fn after(self, before: &Live) -> Live {
         self.history.replace(before.history.borrow().clone());
         self.tapped.set(before.tapped.get());
+        // Tuning while it was made again: still tuning, still muted.
+        if before.tuner.shown.load(Relaxed) {
+            self.rig.mute_input(true);
+            self.tuner.show(true);
+            self.tuning.set(true);
+        }
         self
     }
 
@@ -305,12 +319,12 @@ pub struct Rig {
     pub pressed: Signal<Vec<Press>>,
     pub taps: Signal<logic::TapTempo>,
     pub tuner: Signal<TunerView>,
-    /// The block preset last applied to each block (by block id): what the
+    /// The block preset last applied to each block (by patch and block id): what the
     /// preset bar names, and what its dot compares against.
-    pub applied: Signal<std::collections::BTreeMap<String, (String, signal_performance::presets::BlockPreset)>>,
-    /// The module preset last applied, by module (`Time` → `Ambience · Hall`):
+    applied: Signal<std::collections::BTreeMap<(String, String), (String, signal_performance::presets::BlockPreset)>>,
+    /// The module preset last applied, by patch and module (`Time` → `Ambience · Hall`):
     /// what the browser marks as playing.
-    pub modules_applied: Signal<std::collections::BTreeMap<String, String>>,
+    modules_applied: Signal<std::collections::BTreeMap<(String, String), String>>,
     /// Program mode: a patch pressed on the screen while following is
     /// written into the section the show is in (the app's `program`).
     pub program: Signal<bool>,
@@ -320,6 +334,17 @@ pub struct Rig {
     pub song: Signal<Option<SongOverridesNow>>,
     /// Where an edit of a block goes: the profile, or the song on.
     pub scope: Signal<EditScope>,
+}
+
+/// Patch `which` of `to` made as `from` has it, when both have it.
+fn copy_patch(which: &Playing, from: &Profile, to: &mut Profile) {
+    let was = from.stacks.iter().find(|stack| stack.id == which.stack);
+    let was = was.and_then(|stack| stack.patches.iter().find(|patch| patch.id == which.patch));
+    let on = to.stacks.iter_mut().find(|stack| stack.id == which.stack);
+    let on = on.and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == which.patch));
+    if let (Some(on), Some(was)) = (on, was) {
+        on.clone_from(was);
+    }
 }
 
 /// Where the FX row's edits go.
@@ -419,7 +444,9 @@ pub fn new_profile(from: NewProfile, name: &str, loaded: &Profile, factory: &Pro
 /// chain order, as its preset.
 #[must_use]
 pub fn module_of(profile: &Profile, module: &signal_performance::layout::Module) -> signal_performance::presets::ModulePreset {
-    let owned = |id: &str| module.slots.iter().any(|slot| slot.blocks.iter().any(|b| b == id));
+    let has = |id: &str| module.slots.iter().any(|slot| slot.blocks.iter().any(|b| b == id));
+    // An amp's cabinet has no slot of its own.
+    let owned = |id: &str| has(id) || (id == "cab" && has("amp"));
     signal_performance::presets::ModulePreset {
         blocks: crate::rig::blocks(profile).into_iter().filter(|b| owned(&b.id)).collect(),
     }
@@ -433,9 +460,10 @@ impl Rig {
     pub fn new(live: Rc<Live>) -> Self {
         let profile = live.profile_now();
         // A screen opens with its tuner down, whatever the one before it
-        // was left with.
-        live.rig.mute_input(false);
-        live.tuner.show(false);
+        // was left with; but the same rig made again goes on tuning.
+        let tuning = live.tuning.take();
+        live.rig.mute_input(tuning);
+        live.tuner.show(tuning);
         Rig {
             live,
             profile: Signal::new(profile),
@@ -444,7 +472,10 @@ impl Rig {
             toast: Signal::new(None),
             pressed: Signal::new(Vec::new()),
             taps: Signal::new(logic::TapTempo::default()),
-            tuner: Signal::new(TunerView::default()),
+            tuner: Signal::new(TunerView {
+                shown: tuning,
+                ..TunerView::default()
+            }),
             filling: Signal::new(None),
             replacing: Signal::new(None),
             trying: Signal::new(None),
@@ -572,7 +603,7 @@ impl Rig {
         let at = pressed.peek().iter().position(|press| press.switch == switch);
         let press = at.map(|at| pressed.write().remove(at));
         if let Some(press) = press.filter(|press| !press.held) {
-            let hold = logic::is_hold(press.at.elapsed());
+            let hold = logic::is_hold(press.at.elapsed()) && self.profile.peek().has_hold(switch);
             self.by_hand(PerformAction::Press { switch, hold });
         }
     }
@@ -653,6 +684,32 @@ impl Rig {
             Ok(()) => self.say(format!("Programmed: {name}")),
             Err(why) => self.say(format!("Not programmed: {why}")),
         }
+    }
+
+    /// `what` of the patch playing: another patch's of the same name is
+    /// another.
+    fn here(&self, what: &str) -> (String, String) {
+        (self.profile.peek().playing_id(), what.to_owned())
+    }
+
+    /// The block preset last applied to each block of the patch playing, by
+    /// block id: its name and what it set.
+    #[must_use]
+    pub fn applied_here(&self) -> std::collections::BTreeMap<String, (String, signal_performance::presets::BlockPreset)> {
+        let id = self.profile.read().playing_id();
+        let applied = self.applied.read();
+        applied
+            .iter()
+            .filter(|((patch, _), _)| *patch == id)
+            .map(|((_, block), preset)| (block.clone(), preset.clone()))
+            .collect()
+    }
+
+    /// The preset last applied of module `module` on the patch playing.
+    #[must_use]
+    pub fn module_applied(&self, module: &str) -> Option<String> {
+        let id = self.profile.read().playing_id();
+        self.modules_applied.read().get(&(id, module.to_owned())).cloned()
     }
 
     /// Pick a block in the chain (`None`: let it go).
@@ -748,7 +805,13 @@ impl Rig {
         self.live.rig.follow_tempo(bpm);
         let profile = self.profile.peek();
         let id = profile.playing_id();
-        for each in signal_cues::synced_times(&profile.playing_patch().chain, bpm) {
+        // As the song has them: a delay it takes off the tempo, or gives
+        // another note, plays what it says.
+        let mut chain = profile.playing_patch().chain.clone();
+        for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
+            *block = self.shown_in(&id, block);
+        }
+        for each in signal_cues::synced_times(&chain, bpm) {
             self.live.rig.set(&id, &each.block, each.parameter, each.ms);
         }
     }
@@ -832,15 +895,23 @@ impl Rig {
     /// starter profile's same scene, else the middle.
     #[must_use]
     pub fn macro_rest(&self, name: &str) -> f64 {
-        let playing = self.profile.peek().playing.clone();
-        self.live
-            .starter
-            .stacks
+        let profile = self.profile.peek();
+        let playing = &profile.playing;
+        let knob = |patch: &signal_performance::Patch| patch.chain.macros.iter().find(|m| m.name == name).cloned();
+        let stacks = &self.live.starter.stacks;
+        let same = stacks
             .iter()
             .find(|s| s.id == playing.stack)
             .and_then(|s| s.patches.iter().find(|p| p.id == playing.patch))
-            .and_then(|p| p.chain.macros.iter().find(|m| m.name == name))
-            .map_or(0.5, |m| m.value.get())
+            .and_then(knob);
+        // A patch made since, from one of the starter's: that one's knob,
+        // which moves what this one does.
+        let copied = || {
+            let mine = knob(profile.playing_patch())?;
+            let mut all = stacks.iter().flat_map(|s| &s.patches).filter_map(knob);
+            all.find(|theirs| !mine.targets.is_empty() && theirs.targets == mine.targets)
+        };
+        same.or_else(copied).map_or(0.5, |m| m.value.get())
     }
 
     /// Apply block preset `name` to block `block` of the playing patch:
@@ -882,7 +953,7 @@ impl Rig {
             });
         }
         let mut applied = self.applied;
-        applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+        applied.write().insert(self.here(block), (name.to_owned(), preset));
     }
 
     /// Module preset `name` of module `module` on the playing patch: each of
@@ -898,7 +969,7 @@ impl Rig {
         if let Ok(ids) = changed {
             tracing::info!(%module, %name, blocks = ?ids, "module preset applied");
             let mut applied = self.modules_applied;
-            applied.write().insert(module.to_owned(), name.to_owned());
+            applied.write().insert(self.here(module), name.to_owned());
             self.say(format!("{module}: {name}"));
         }
     }
@@ -922,6 +993,15 @@ impl Rig {
         };
         // Looked up first: a block in its place is picked, which writes it.
         let replacing = self.replacing.peek().clone();
+        // In SONG or SCENE it's the song's, as the preset bar's is.
+        if replacing.is_none() && self.override_scope().is_some() {
+            let blocks = self.profile.peek().blocks();
+            let is = |block: &&signal::Block| block.kind == signal::BlockKind::Signal(kind.to_owned());
+            let picked = blocks.iter().filter(is).find(|block| Some(&block.id) == target.as_ref());
+            if let Some(block) = picked.or_else(|| blocks.iter().find(is)) {
+                return self.apply_block_preset(&block.id, kind, name);
+            }
+        }
         if let Some(block) = replacing.filter(|id| !of_kind(id)) {
             self.edit_blocks(BlockEdit::Replace {
                 block,
@@ -934,7 +1014,7 @@ impl Rig {
             let had = self.profile.peek().blocks().into_iter().find(|each| each.id == id);
             preset.params = crate::library::stated(kind, &preset, &had.map(|had| had.params).unwrap_or_default());
             let mut applied = self.applied;
-            applied.write().insert(id.clone(), (name.to_owned(), preset));
+            applied.write().insert(self.here(&id), (name.to_owned(), preset));
             self.say(format!("{name} on {id}"));
         }
     }
@@ -1130,12 +1210,20 @@ impl Rig {
         if now.before_heard == before {
             return;
         }
-        if before {
-            // With what was turned since.
-            now.after = self.profile.peek().clone();
-        }
         now.before_heard = before;
-        self.put_profile(self.as_played(if before { now.before.clone() } else { now.after.clone() }));
+        // The patch tried on goes back and forth, each way with what was
+        // turned since; an edit of any other stays.
+        let here = self.profile.peek().clone();
+        let tried = now.before.playing.clone();
+        let (left, put) = if before {
+            (&mut now.after, &now.before)
+        } else {
+            (&mut now.before, &now.after)
+        };
+        let mut next = here.clone();
+        copy_patch(&tried, put, &mut next);
+        copy_patch(&tried, &here, left);
+        self.put_profile(next);
         let mut trying = self.trying;
         trying.set(Some(now));
     }
@@ -1149,13 +1237,7 @@ impl Rig {
             // The patch tried on, and no other edited since.
             let mut back = self.profile.peek().clone();
             let tried = now.before.playing.clone();
-            let was = now.before.stacks.into_iter().find(|stack| stack.id == tried.stack);
-            let was = was.and_then(|stack| stack.patches.into_iter().find(|patch| patch.id == tried.patch));
-            let on = back.stacks.iter_mut().find(|stack| stack.id == tried.stack);
-            let on = on.and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == tried.patch));
-            if let (Some(on), Some(was)) = (on, was) {
-                *on = was;
-            }
+            copy_patch(&tried, &now.before, &mut back);
             self.change(back);
         }
     }
@@ -1220,7 +1302,7 @@ impl Rig {
                     bypass: preset.bypass,
                 };
                 let mut applied = self.applied;
-                applied.write().insert(block.to_owned(), (name.to_owned(), applied_now));
+                applied.write().insert(self.here(block), (name.to_owned(), applied_now));
                 self.say(format!("Saved {name}"));
             }
             Err(why) => self.say(format!("Not saved: {why}")),
@@ -1237,7 +1319,7 @@ impl Rig {
                     to: to.to_owned(),
                 }));
                 let mut applied = self.applied;
-                if let Some(entry) = applied.write().get_mut(block) {
+                if let Some(entry) = applied.write().get_mut(&self.here(block)) {
                     entry.0 = to.to_owned();
                 }
             }
@@ -1258,7 +1340,7 @@ impl Rig {
                     was,
                 }));
                 let mut applied = self.applied;
-                applied.write().remove(block);
+                applied.write().remove(&self.here(block));
                 self.say(format!("Deleted {name}"));
             }
             Err(why) => self.say(format!("Not deleted: {why}")),
@@ -1550,7 +1632,7 @@ impl Rig {
                     was,
                 }));
                 let mut applied = self.modules_applied;
-                applied.write().insert(module.name.clone(), name.trim().to_owned());
+                applied.write().insert(self.here(&module.name), name.trim().to_owned());
                 self.say(format!("{}: kept as {}", module.name, name.trim()));
             }
             Err(why) => self.say(format!("Not kept: {why}")),
@@ -1567,8 +1649,9 @@ impl Rig {
                     to: to.trim().to_owned(),
                 }));
                 let mut applied = self.modules_applied;
-                if applied.peek().get(module).is_some_and(|name| name == from) {
-                    applied.write().insert(module.to_owned(), to.trim().to_owned());
+                let mut applied = applied.write();
+                for (_, name) in applied.iter_mut().filter(|((_, of), name)| of == module && *name == from) {
+                    *name = to.trim().to_owned();
                 }
             }
             Err(why) => self.say(format!("Not renamed: {why}")),
@@ -1587,9 +1670,7 @@ impl Rig {
                     was,
                 }));
                 let mut applied = self.modules_applied;
-                if applied.peek().get(module).is_some_and(|playing| playing == name) {
-                    applied.write().remove(module);
-                }
+                applied.write().retain(|(_, of), playing| of != module || playing != name);
                 self.say(format!("{module}: {name} deleted"));
             }
             Err(why) => self.say(format!("Not deleted: {why}")),
@@ -1614,7 +1695,11 @@ impl Rig {
     /// The last step undone (a profile edit, a preset saved, renamed or
     /// deleted); false when there's none or it couldn't be.
     pub fn undo(&self) -> bool {
-        let Some(step) = self.live.history.borrow_mut().take_undo() else {
+        let taken = self.live.history.borrow_mut().take_undo_here(|step| self.is_here(step));
+        let Some(step) = taken else {
+            if self.live.history.borrow().can_undo() {
+                self.say("What's left to undo was changed in another song".to_owned());
+            }
             return false;
         };
         let Some(inverse) = self.revert(step) else { return false };
@@ -1623,9 +1708,20 @@ impl Rig {
         true
     }
 
+    /// Whether `step` can be undone here: a song's own waits for the player
+    /// to be back in it.
+    fn is_here(&self, step: &Step) -> bool {
+        let Step::Song { title, .. } = step else { return true };
+        self.song.peek().as_ref().is_some_and(|song| song.title == *title)
+    }
+
     /// The last undo done again; false when there's none or it couldn't be.
     pub fn redo(&self) -> bool {
-        let Some(step) = self.live.history.borrow_mut().take_redo() else {
+        let taken = self.live.history.borrow_mut().take_redo_here(|step| self.is_here(step));
+        let Some(step) = taken else {
+            if self.live.history.borrow().can_redo() {
+                self.say("What's left to redo was changed in another song".to_owned());
+            }
             return false;
         };
         let Some(inverse) = self.revert(step) else { return false };
@@ -1784,7 +1880,8 @@ impl Rig {
             for press in pressed.write().iter_mut().filter(|press| press.switch == switch) {
                 press.held = true;
             }
-            self.by_hand(PerformAction::Press { switch, hold: true });
+            let hold = self.profile.peek().has_hold(switch);
+            self.by_hand(PerformAction::Press { switch, hold });
         }
         if let Some(reading) = self.live.tuner.take() {
             let mut tuner = self.tuner;
@@ -1918,6 +2015,28 @@ impl ProfileDocument for Held {
     }
     fn edit(&self, profile: &Profile) -> Result<(), signal_performance::RigError> {
         let was = self.profile.replace(profile.clone());
+        // Patches and stacks made, switches: more than any chain.
+        let made = |profile: &Profile| {
+            let stacks: Vec<_> = profile
+                .stacks
+                .iter()
+                .map(|stack| {
+                    let patches: Vec<_> = stack
+                        .patches
+                        .iter()
+                        .map(|patch| signal_performance::Patch {
+                            chain: signal::Chain::passthrough(),
+                            ..patch.clone()
+                        })
+                        .collect();
+                    (stack.id.clone(), stack.name.clone(), stack.colour.clone(), patches)
+                })
+                .collect();
+            (stacks, profile.switches.clone(), profile.layout.clone())
+        };
+        if made(&was) != made(profile) && self.rig.keep_profile(&was, profile) {
+            return Ok(());
+        }
         let chains = |profile: &Profile| profile.rig_patches().patches;
         let before = chains(&was);
         for (id, now) in chains(profile) {
@@ -1926,6 +2045,9 @@ impl ProfileDocument for Held {
             }
         }
         Ok(())
+    }
+    fn save(&self) -> Result<bool, signal_performance::RigError> {
+        Ok(self.rig.save_kept())
     }
 }
 
@@ -2261,6 +2383,38 @@ mod tests {
         }
     }
 
+    /// A song that takes a delay off the tempo keeps the delay's own time
+    /// when a tempo is tapped.
+    #[test]
+    fn a_delay_the_song_takes_off_the_tempo_isnt_tapped() {
+        let time = |gesture: fn(&Rig, &FakeDocument)| {
+            let synced = || {
+                let mut profile = guitar();
+                let delay = profile.block_mut("delay").expect("a delay");
+                delay
+                    .params
+                    .extend([("time_sync".into(), 1.0), ("div_l".into(), 10.0), ("div_r".into(), 10.0)]);
+                profile
+            };
+            let (_, rig, shown) = after_on(synced, gesture);
+            let told = rig.told();
+            let values = told.values.get(&(shown.playing_id(), "delay".to_owned()));
+            values.and_then(|values| values.get("time_l").copied())
+        };
+        assert!(time(|rig, _| rig.play_at(100.0)).is_some(), "it's a synced one");
+        let own = time(|rig, _| {
+            let off = signal_cues::OverrideEdit::Set {
+                scope: signal_cues::Scope::Song,
+                block: "delay".into(),
+                param: "time_sync".into(),
+                value: 0.0,
+            };
+            song_on(rig, &[off]);
+            rig.play_at(100.0);
+        });
+        assert_eq!(own, None, "left as it is");
+    }
+
     #[test]
     fn a_panic_builds_again_what_plays_and_what_played_before_it() {
         let (_, rig, _) = after_on(guitar, |rig, _| {
@@ -2398,6 +2552,78 @@ mod tests {
             rig.compare(true);
             rig.try_out("Off", |_| {});
             assert!(rig.trying.peek().is_none(), "nothing changed, nothing tried");
+        });
+    }
+
+    /// While Before is heard, another patch is edited: that's kept.
+    #[test]
+    fn an_edit_made_while_before_is_heard_is_kept() {
+        after_on(guitar, |rig, _| {
+            let was = rig.profile.peek().clone();
+            let other = was
+                .stacks
+                .iter()
+                .find(|stack| stack.id != was.playing.stack)
+                .expect("another")
+                .clone();
+            rig.try_out("Off", |rig| rig.set_bypass("delay", Some(true)));
+            rig.compare(true);
+            rig.play_patch(&other.id, &other.patches[0].id);
+            rig.set_bypass("limit", Some(true));
+            let limit = |rig: &Rig| {
+                let blocks = rig.profile.peek().blocks();
+                blocks.into_iter().find(|block| block.id == "limit").expect("a limiter").bypass
+            };
+            assert!(limit(rig));
+            rig.end_try(true);
+            assert!(limit(rig), "still off");
+            rig.play_patch(&was.playing.stack, &was.playing.patch);
+            let blocks = rig.profile.peek().blocks();
+            assert!(
+                blocks.iter().any(|block| block.id == "delay" && block.bypass),
+                "and the try is kept"
+            );
+        });
+    }
+
+    /// What was applied to a patch's block says nothing of another's.
+    #[test]
+    fn a_preset_applied_is_the_patchs_alone() {
+        after_on(guitar, |rig, _| {
+            rig.save_block_preset("delay", "delay", "Slap");
+            rig.apply_block_preset("delay", "delay", "Slap");
+            assert!(rig.applied_here().contains_key("delay"));
+            let was = rig.profile.peek().clone();
+            let other = was.stacks.iter().find(|stack| stack.id != was.playing.stack).expect("another");
+            rig.play_patch(&other.id, &other.patches[0].id);
+            assert!(rig.applied_here().is_empty());
+        });
+    }
+
+    /// Switch 1 with no hold of its own, held: pressed all the same.
+    #[test]
+    fn a_slow_press_on_a_switch_with_no_hold_is_a_press() {
+        fn no_holds() -> Profile {
+            let mut profile = guitar();
+            profile.switches.hold = std::array::from_fn(|_| signal_performance::Switch::Empty);
+            let other = profile
+                .stacks
+                .iter()
+                .find(|stack| stack.id != profile.playing.stack)
+                .expect("another");
+            profile.switches.main[1] = signal_performance::Switch::Stack(other.id.clone());
+            profile
+        }
+        after_on(no_holds, |rig, _| {
+            let was = rig.profile.peek().playing.clone();
+            rig.switch_down(1);
+            let mut pressed = rig.pressed;
+            let long_ago = web_time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(1))
+                .expect("a time before");
+            pressed.write()[0].at = long_ago;
+            rig.switch_up(1);
+            assert_ne!(rig.profile.peek().playing.stack, was.stack);
         });
     }
 
@@ -2688,6 +2914,61 @@ mod tests {
             assert!(rig.undo());
             assert_eq!(shown(rig), 0.9);
         });
+    }
+
+    /// Undone in another song, a song's step waits for its own.
+    #[test]
+    fn a_songs_step_is_undone_back_in_its_song() {
+        after_on(guitar, |rig, _| {
+            song_on(rig, &[]);
+            rig.set_parameter("delay", "mix", 0.9);
+            let here = rig.song.peek().clone().expect("a song");
+            let overrides = |rig: &Rig| rig.song.peek().clone().expect("a song").overrides;
+            let changed = overrides(rig);
+            let mut song = rig.song;
+            song.set(Some(SongOverridesNow {
+                title: "Other".into(),
+                ..here.clone()
+            }));
+            assert!(!rig.undo());
+            song.set(Some(here));
+            assert_eq!(overrides(rig), changed);
+            assert!(rig.undo(), "still there to undo");
+            assert_ne!(overrides(rig), changed);
+        });
+    }
+
+    /// The rig made again while the player tunes: still muted, still tuning.
+    #[test]
+    fn a_rig_made_again_goes_on_tuning() {
+        let made = || {
+            let rig = Arc::new(signal_performance_fake::FakeRig::new(&guitar().rig_patches()));
+            (rig.clone(), Live::held(rig, "Test rig".to_owned(), guitar()))
+        };
+        let (_, before) = made();
+        before.tuner.show(true);
+        let (rig, live) = made();
+        let live = live.after(&before);
+        assert!(rig.told().muted && live.tuning.get());
+        let (rig, live) = made();
+        let (_, before) = made();
+        assert!(!live.after(&before).tuning.get() && !rig.told().muted);
+    }
+
+    /// A patch made on a phone goes to the machine that keeps the rig.
+    #[test]
+    fn a_patch_made_on_a_phone_is_the_devices_to_keep() {
+        let rig = Arc::new(FakeRig::new(&guitar().rig_patches()));
+        let live = Live::held(rig.clone(), "Test rig".to_owned(), guitar());
+        let mut made = guitar();
+        let mut patch = made.stacks[0].patches[0].clone();
+        patch.id = signal_performance::PatchId("made".into());
+        made.stacks[0].patches.push(patch);
+        live.document.edit(&made).unwrap();
+        assert_eq!(rig.told().kept, [made.clone()]);
+        made.stacks[0].patches[0].chain.bypass = true;
+        live.document.edit(&made).unwrap();
+        assert_eq!(rig.told().kept.len(), 1, "a chain alone goes as one");
     }
 
     /// The tuner stays up while the show changes patch under it, and comes

@@ -72,6 +72,8 @@ pub struct Followed {
     pub playing: bool,
     /// The section there, by name, when the source says.
     pub section: Option<String>,
+    /// Which section of that name, from 1 (1 when the source doesn't say).
+    pub nth: u32,
     /// The show's playback rate (1: as recorded; a tempo change moves it).
     pub rate: f64,
 }
@@ -137,6 +139,7 @@ impl Follower {
             seconds: wanted.seconds,
             playing: wanted.playing,
             section: self.show.section().map(str::to_owned),
+            nth: self.show.cue().and_then(|cue| cue.nth).unwrap_or(1).max(1),
             rate: self.show.rate(),
         })
     }
@@ -209,6 +212,18 @@ pub fn section_at(spans: &[Span], seconds: f64) -> Option<&str> {
         .iter()
         .find(|span| span.start <= seconds && seconds < span.end)
         .map(|span| span.name.as_str())
+}
+
+/// Which of `spans`' sections of its name the one at `seconds` is, from 1:
+/// counted among the song's, whatever its markers' capitals.
+#[must_use]
+pub fn nth_at(spans: &[Span], seconds: f64) -> Option<u32> {
+    let on = spans.iter().find(|span| span.start <= seconds && seconds < span.end)?;
+    let name = on.name.trim();
+    let before = spans
+        .iter()
+        .filter(|span| span.start < on.start && span.name.trim().eq_ignore_ascii_case(name));
+    u32::try_from(before.count() + 1).ok()
 }
 
 /// How long a host keeps a song's sections before reading them again

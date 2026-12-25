@@ -32,6 +32,7 @@ fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
             ..ShowPosition::default()
         },
         section: None,
+        nth: None,
     }
 }
 
@@ -191,4 +192,32 @@ fn followers_and_hosts_from_before_sections_travelled_read_each_other() {
         panic!("a new follower reads it")
     };
     assert_eq!((read.entry, read.section), (Some(4), None));
+}
+
+/// The host's app started again: its clock starts over. Its first cue waits
+/// for the clocks' new offset instead of being read hours out.
+#[test]
+fn a_host_started_again_is_read_on_its_new_clock() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    // The host has run for an hour, the follower for none.
+    link.poll(0.0);
+    host.poll(3_600_000.0);
+    link.poll(0.0);
+    host.publish(cue(2, 10.0, true, 3_600_000.0), 3_600_000.0);
+    link.poll(0.0);
+    assert!((link.wanted(0.0).expect("a cue").seconds - 10.0).abs() < 0.01);
+    drop(host);
+    link.poll(1_000.0);
+    // Again, from zero, on the next song.
+    let mut host = ShowHost::new(Arc::new(network.join(HOST)));
+    host.poll(0.0);
+    host.publish(cue(3, 5.0, true, 0.0), 0.0);
+    link.poll(2_000.0);
+    assert_eq!(link.wanted(2_000.0).expect("a cue").entry, Some(2), "not placed yet");
+    host.poll(0.0);
+    assert!(link.poll(2_000.0), "news once it's placed");
+    let wanted = link.wanted(2_000.0).expect("a cue");
+    assert_eq!(wanted.entry, Some(3));
+    assert!((wanted.seconds - 5.0).abs() < 0.01, "{wanted:?}");
 }

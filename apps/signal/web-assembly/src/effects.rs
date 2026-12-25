@@ -198,7 +198,8 @@ fn place(contract: &[parameters::Parameter], key: &str, value: f64) -> Option<(u
 }
 
 /// Whether `block` is run by its processor (studio-engine's rule): nothing
-/// but a processor and values its contract takes.
+/// but a processor and values its contract takes. The module it's drawn in
+/// says nothing of how it sounds.
 #[must_use]
 pub fn by_its_processor(block: &Block) -> bool {
     let plain = block.algorithm.is_none()
@@ -206,8 +207,6 @@ pub fn by_its_processor(block: &Block) -> bool {
         && block.asset.is_none()
         && block.requires.is_none()
         && block.fallback.is_none()
-        && block.phase.is_none()
-        && block.module.is_none()
         && block.analysis.is_none();
     let contract = parameters_of(block);
     let contract: &[parameters::Parameter] = contract.as_deref().unwrap_or(&[]);

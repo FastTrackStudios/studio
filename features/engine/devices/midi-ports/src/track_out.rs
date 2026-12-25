@@ -8,7 +8,7 @@ use processor::{Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 
-use crate::live::ToPort;
+use crate::{held::Held, live::ToPort};
 
 /// Where a track's MIDI goes: an output slot (none while its port isn't
 /// open: dropped), and the channel (1 to 16) its channel messages are
@@ -36,13 +36,25 @@ pub struct TrackOut {
     to: Producer<ToPort>,
     changes: Consumer<Sending>,
     sending: Sending,
+    /// What is down on the synth it goes to: let go of when it goes to
+    /// another, or on another channel.
+    held: Held,
 }
 
 /// A node sending into `to` as `sending` says, and where to tell it
 /// another.
 pub fn track_out(to: Producer<ToPort>, sending: Sending) -> (TrackOut, Producer<Sending>) {
     let (tell, changes) = RingBuffer::new(8);
-    (TrackOut { to, changes, sending }, tell)
+    let held = Held::default();
+    (
+        TrackOut {
+            to,
+            changes,
+            sending,
+            held,
+        },
+        tell,
+    )
 }
 
 const PORTS: &[Port] = &[Port::input::<Midi>("in")];
@@ -59,16 +71,24 @@ impl Processor for TrackOut {
     /// One block. Real-time safe.
     fn process(&mut self, _: &Block, inputs: &Inputs<'_>, _: &mut Outputs<'_>) {
         while let Ok(sending) = self.changes.pop() {
+            if sending == self.sending {
+                continue;
+            }
+            if let Some(slot) = self.sending.slot {
+                let to = &mut self.to;
+                self.held.let_go(0, |event| to.push(ToPort { slot, event }).is_ok());
+            }
+            self.held = Held::default();
             self.sending = sending;
         }
         let (Some(slot), Some(midi)) = (self.sending.slot, inputs.get::<Midi>(0)) else {
             return;
         };
         for event in midi.iter() {
-            let _ = self.to.push(ToPort {
-                slot,
-                event: self.sending.moved(*event),
-            });
+            let event = self.sending.moved(*event);
+            if self.to.push(ToPort { slot, event }).is_ok() {
+                self.held.hear(&event);
+            }
         }
     }
 }
@@ -137,5 +157,22 @@ mod tests {
             })
         );
         assert!(sent.pop().is_err(), "once");
+        // To another synth with the key down: it comes up on the first.
+        let elsewhere = Sending {
+            slot: Some(4),
+            channel: None,
+        };
+        assert!(tell.push(elsewhere).is_ok());
+        play(&mut rig, &mut node);
+        let left: Vec<_> = std::iter::from_fn(|| sent.pop().ok()).collect();
+        let up = ToPort {
+            slot: 3,
+            event: MidiEvent::note_off(0, 1, 60),
+        };
+        let on = ToPort {
+            slot: 4,
+            event: MidiEvent::note_on(12, 0, 60, 100),
+        };
+        assert_eq!(left, [up, on]);
     }
 }

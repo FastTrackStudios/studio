@@ -28,7 +28,7 @@ use std::sync::{
 };
 
 use midi::{Midi, MidiEvent};
-use processor::{Inputs, Outputs, Port, Processor};
+use processor::{Event as _, Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 use transport::Timeline;
@@ -358,6 +358,10 @@ pub struct LiveInput {
     hearing: Arc<AtomicU8>,
     /// Keys and pedals let through, still down.
     held: Held,
+    /// One the block before had no room for, and how many behind it in
+    /// `from` are that block's too: a key coming up is late, never lost.
+    waiting: Option<MidiEvent>,
+    late: usize,
 }
 
 impl LiveInput {
@@ -366,6 +370,8 @@ impl LiveInput {
             from,
             hearing,
             held: Held::default(),
+            waiting: None,
+            late: 0,
         }
     }
 }
@@ -394,15 +400,35 @@ impl Processor for LiveInput {
         };
         if !heard {
             while self.from.pop().is_ok() {}
+            (self.waiting, self.late) = (None, 0);
             // What it let through ends as hearing stops.
             self.held.let_go(0, |event| out.push(event));
             return;
         }
-        while let Ok(event) = self.from.pop() {
-            if event == LET_GO {
+        loop {
+            let event = if let Some(event) = self.waiting.take() {
+                event
+            } else if let Ok(event) = self.from.pop() {
+                let late = self.late > 0;
+                self.late = self.late.saturating_sub(1);
+                if late { event.at(0) } else { event }
+            } else {
+                return;
+            };
+            let gone = if event == LET_GO {
                 self.held.let_go(0, |event| out.push(event));
-            } else if out.push(event) {
-                self.held.hear(&event);
+                self.held.is_clear()
+            } else {
+                let gone = out.push(event);
+                if gone {
+                    self.held.hear(&event);
+                }
+                gone
+            };
+            if !gone {
+                self.waiting = Some(event.at(0));
+                self.late = self.from.slots();
+                return;
             }
         }
     }
@@ -498,13 +524,47 @@ mod tests {
         }
     }
 
-    /// Its cable pulled with a key and the pedal down.
+    /// More in a block than fits: the rest is the next block's, in order, so
+    /// a key coming up is late, not lost.
     #[test]
-    fn an_input_that_is_gone_lets_go_of_its_keys() {
+    fn what_a_block_has_no_room_for_is_the_next_ones() {
+        let format = processor::Format {
+            max_frames: 64,
+            channels: 2,
+            events: 4,
+        };
+        let (mut to, from) = RingBuffer::new(16);
+        let mut node = LiveInput::new(from, Arc::new(AtomicU8::new(Heard::Always as u8)));
+        let mut rig = processor::Rig::new(&node, &format);
+        let block = Block::new(0, 64, time::SampleRate::constant(48_000));
+        let mut heard = |node: &mut LiveInput| -> Vec<MidiEvent> {
+            rig.run(node, &block);
+            rig.output::<Midi>(0).expect("an output").iter().copied().collect()
+        };
+        for pitch in 60..63 {
+            to.push(MidiEvent::note_on(5, 0, pitch, 100)).unwrap();
+        }
+        for pitch in 60..63 {
+            to.push(MidiEvent::note_off(50, 0, pitch)).unwrap();
+        }
+        assert_eq!(heard(&mut node).len(), 4);
+        to.push(MidiEvent::note_on(9, 0, 72, 100)).unwrap();
+        let next = [
+            MidiEvent::note_off(0, 0, 61),
+            MidiEvent::note_off(0, 0, 62),
+            MidiEvent::note_on(9, 0, 72, 100),
+        ];
+        assert_eq!(heard(&mut node), next);
+        assert!(heard(&mut node).is_empty());
+    }
+
+    /// Its cable pulled with a key and the pedal down and the pitch wheel up.
+    #[test]
+    fn an_input_that_is_gone_lets_go_of_its_keys_and_wheel() {
         let (mut reader, mut handing) = crate::queues::reader();
         let (mut to, queue) = RingBuffer::new(8);
         assert!(handing.to_audio.push(crate::queues::Handoff { slot: 3, queue }).is_ok());
-        for bytes in [[0xb1, 64, 100], [0x91, 60, 90], [0x91, 64, 90], [0x81, 64, 0]] {
+        for bytes in [[0xb1, 64, 100], [0x91, 60, 90], [0x91, 64, 90], [0x81, 64, 0], [0xe1, 0, 96]] {
             to.push(crate::Stamped { at_us: 10, bytes }).unwrap();
         }
         let mut block = |now| {
@@ -512,10 +572,10 @@ mod tests {
             reader.read_block(now, 64, 48_000, |slot, event| out.push((slot, event.bytes)));
             out
         };
-        assert_eq!(block(1_000).len(), 4);
+        assert_eq!(block(1_000).len(), 5);
         assert!(block(2_000).is_empty(), "still there");
         drop(to);
-        assert_eq!(block(3_000), [(3, [0x81, 60, 0]), (3, [0xb1, 64, 0])]);
+        assert_eq!(block(3_000), [(3, [0x81, 60, 0]), (3, [0xb1, 64, 0]), (3, [0xe1, 0, 64])]);
         assert!(block(4_000).is_empty(), "once");
     }
 
