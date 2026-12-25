@@ -469,7 +469,7 @@ fn in_time(screen: &Screen, time: launcher_model::busk::TimeScale) {
             project.show.desk.columns.iter().filter(|c| c.protected).map(|c| c.id.0).collect()
         };
         desk_now(screen)
-            .speed_presses(time.factor())
+            .running_speed_presses(time.factor())
             .into_iter()
             .filter(|one| pressed_column(one).is_none_or(|column| !kept.contains(&column)))
             .for_each(|one| press(screen, one));

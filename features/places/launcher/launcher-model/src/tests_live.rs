@@ -1112,6 +1112,19 @@ fn half_time_scales_every_running_effect() {
             value: 1.0
         }]
     );
+    // An effect started and let go of under the pad leaves the column at the
+    // pad's time: it's given its own back with the pad.
+    desk.groups[0].columns[2].entries[0].live = false;
+    desk.groups[0].columns[2].rate = 0.5;
+    assert_eq!(
+        desk.speed_presses(2.0),
+        vec![DeskPress::Param {
+            column: 3,
+            param: DeskParam::Rate,
+            value: 1.0
+        }]
+    );
+    assert!(desk.running_speed_presses(2.0).is_empty());
     let mut busk = Busk::default();
     assert_eq!(busk.press(BuskPress::Time(TimeScale::Double)), vec![Drive::Speed(2.0)]);
     assert_eq!(

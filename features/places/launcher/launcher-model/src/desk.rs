@@ -1112,18 +1112,29 @@ impl PhoneDesk {
             .collect()
     }
 
-    /// Every running effect's speed times `by` (half or double time),
-    /// within the desk's range.
+    /// Every effect column's speed times `by` (half or double time), within
+    /// the desk's range: one that runs nothing now too, or its next effect
+    /// would run at the time it was left at.
     #[must_use]
     pub fn speed_presses(&self, by: f32) -> Vec<DeskPress> {
-        self.running()
-            .into_iter()
-            .map(|running| DeskPress::Param {
-                column: running.column,
-                param: DeskParam::Rate,
-                value: (running.rate * by).clamp(0.125, 8.0),
-            })
-            .collect()
+        let columns = self.groups.iter().filter_map(|group| group.column(Family::Fx));
+        columns.map(|column| speed_press(column.id, column.rate * by)).collect()
+    }
+
+    /// The running effects' speed times `by`: those a look just recalled set
+    /// to its own.
+    #[must_use]
+    pub fn running_speed_presses(&self, by: f32) -> Vec<DeskPress> {
+        let running = self.running().into_iter();
+        running.map(|running| speed_press(running.column, running.rate * by)).collect()
+    }
+}
+
+fn speed_press(column: u32, rate: f32) -> DeskPress {
+    DeskPress::Param {
+        column,
+        param: DeskParam::Rate,
+        value: rate.clamp(0.125, 8.0),
     }
 }
 
