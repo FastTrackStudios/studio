@@ -744,15 +744,9 @@ mod tests {
         assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());
         let (mut midi_in, mut control) = live::midi_in();
         assert!(control.give_reader(reader, clock.clone()));
-        let (_, mut node, _) = control
-            .tap(
-                live::Route {
-                    slot: Some(0),
-                    channel: None,
-                },
-                live::Heard::Always,
-            )
-            .unwrap();
+        let (_, mut node, _) = control.tap(live::Route { slot: None, channel: None }, live::Heard::Always).unwrap();
+        let (mut organ, queue) = plug();
+        assert!(handing.to_audio.push(queues::Handoff { slot: 1, queue }).is_ok());
         let format = processor::Format {
             max_frames: 480,
             channels: 2,
