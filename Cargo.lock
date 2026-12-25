@@ -12308,6 +12308,7 @@ dependencies = [
  "audio-item",
  "carrier",
  "chart",
+ "chart-document-text",
  "chart-playback",
  "chord-chart-view",
  "dioxus",
@@ -12328,6 +12329,7 @@ dependencies = [
  "launcher-view",
  "library-bundle",
  "midi-item",
+ "notation-view",
  "pollster",
  "project",
  "project-document",
@@ -18840,6 +18842,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "reference-playback"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "mixer",
+ "project",
+ "serde_json",
+ "song-base",
+ "track",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -20477,8 +20491,6 @@ dependencies = [
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
- "item",
- "mixer",
  "project",
  "serde_json",
  "set-playback",
@@ -20487,10 +20499,8 @@ dependencies = [
  "setlist-conformance",
  "setlist-fake",
  "song",
- "song-base",
  "song-key",
  "thiserror 2.0.21",
- "track",
 ]
 
 [[package]]
@@ -20987,8 +20997,10 @@ dependencies = [
  "anyrender_vello_cpu",
  "app-frame",
  "app-shell",
+ "audio-item",
  "block-faces",
  "bytemuck",
+ "chart-playback",
  "comp",
  "delay",
  "deterministic",
@@ -21005,6 +21017,8 @@ dependencies = [
  "frame",
  "gate",
  "headless-window",
+ "hound",
+ "item",
  "kurbo 0.13.1",
  "launcher-model",
  "libc",
@@ -21023,10 +21037,12 @@ dependencies = [
  "pitch-correction",
  "plugin-faces",
  "png 0.17.16",
+ "project",
  "reverb",
  "saturation",
  "serde",
  "serde_json",
+ "session-text",
  "setlist",
  "setlist-conformance",
  "show-follow",
@@ -21042,13 +21058,18 @@ dependencies = [
  "signal-performance-fake",
  "song",
  "studio",
+ "studio-assembly",
  "studio-config",
+ "studio-engine",
  "studio-web",
  "telemetry",
  "telemetry-view",
  "tempfile",
+ "time 26.12.3",
  "tracing",
+ "track",
  "transient",
+ "transport",
  "unison",
  "vello",
 ]
@@ -23044,6 +23065,7 @@ dependencies = [
  "recorder",
  "recording",
  "reference-compare",
+ "reference-playback",
  "render",
  "render-ahead",
  "render-ahead-player",
@@ -23156,8 +23178,8 @@ dependencies = [
  "lan-carrier",
  "launcher-model",
  "project",
+ "reference-playback",
  "session-text",
- "set-performance",
  "setlist",
  "setlist-files",
  "track",
@@ -23242,6 +23264,7 @@ dependencies = [
  "pollster",
  "progress-view",
  "project",
+ "reference-playback",
  "serde",
  "serde_json",
  "session-text",

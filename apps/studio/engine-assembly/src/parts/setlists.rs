@@ -607,7 +607,7 @@ fn prepare_song(media: &media_store::FileStore, folder: &Path, reference: setlis
     };
     let song = match reference
         .is_reference()
-        .then(|| set_performance::heard_by_reference(&song, |kind| kind == audio_item::KIND, reference.guide()))
+        .then(|| reference_playback::heard_by_reference(&song, |kind| kind == audio_item::KIND, reference.guide()))
         .flatten()
     {
         Some(heard) => heard,

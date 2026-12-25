@@ -65,9 +65,12 @@ view still hold.
 its structure (sections, bars and beats, the tempo map, markers) and run
 their own timeline playback, locked to the coordinator's position. Ignition
 plays its show against that timeline, Signal its patch changes; neither is a
-thin receiver of cues. Only Session plays the tracks: Ignition and Signal
-load no track audio. Ignition on its own clock plays each song's
-reference, nothing else (see Ignition's playback).
+thin receiver of cues. Only Session plays the tracks. Ignition on its own
+clock plays each song's reference, nothing else, on a computer and in a
+browser (see Ignition's playback); joined to another device it leaves the
+sound to it. Signal, with no show to follow, plays the set's song beside the
+rig from its own Play (its tracks, or its reference, as the set says), on a
+computer or a phone; following one it is silent.
 
 **Signal shows the song while it plays (owner, 2026-12-11).** Like
 Ignition, Signal carries the song's progress bar (sections, bar and beat,
@@ -738,8 +741,10 @@ is a thin `main` naming its app and the pages it has.
   Ignition · Looks · FX · Rig + More, Signal · Switches · Macros ·
   Browser); Back returns. The model is launcher-model's, as on the
   desktop (`Where::app`).
-- **Ignition**: no track audio and no engine (Control whatever `?mode=`
-  says); lights from the stage's page: the song's show, Ignition's engine
+- **Ignition**: each song's reference through the engine from the first
+  Play, nothing else (`?mode=control`: no engine; joined to another device
+  or the show link: none either). The lights go by the page's clock and the
+  sound is brought to it, so they run whether or not it can sound; lights from the stage's page: the song's show, Ignition's engine
   in that page after a press, or another machine's lights over the lights
   link (`?lights=wss://…`, passed to the stage). No DMX out, as in web
   Studio. No Chart, Lyrics or Teams code in it.

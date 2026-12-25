@@ -1320,8 +1320,30 @@ fn expand_voice(
             }
         }
     }
+    tie_over_barlines(&mut result);
 
     result
+}
+
+/// A tie may be written on its first note alone (`F#:34~` | `F#:32`): the same
+/// note at the head of the next bar is then tied in, and prints no accidental.
+fn tie_over_barlines(bars: &mut HashMap<usize, MeasureMelodyData>) {
+    let sounded = |note: &&MelodyNoteSegment| !note.is_rest && !note.is_space();
+    let tied: Vec<(usize, String, Option<u8>)> = bars
+        .iter()
+        .filter_map(|(bar, data)| {
+            let last = data.segments.last().filter(sounded).filter(|note| note.tie_to_next)?;
+            Some((bar + 1, last.pitch.clone(), last.octave))
+        })
+        .collect();
+    for (bar, pitch, octave) in tied {
+        if let Some(first) = bars.get_mut(&bar).and_then(|data| data.segments.first_mut())
+            && first.pitch == pitch
+            && first.octave == octave
+        {
+            first.tie_from_previous = true;
+        }
+    }
 }
 
 /// Smart octave centering: shift all notes (every voice's, together) so the

@@ -410,9 +410,12 @@ impl PdfSerializer {
     pub fn serialize_from_svg_at(svg_pages: &[String], fonts: &[(&str, &[u8])], dpi: f32) -> Result<Vec<u8>, PdfExportError> {
         use svg2pdf::{ConversionOptions, PageOptions};
 
-        if svg_pages.is_empty() {
-            return Err(PdfExportError::SaveError("No pages to export".to_string()));
-        }
+        let svg = match svg_pages {
+            [] => return Err(PdfExportError::SaveError("No pages to export".to_string())),
+            [page] => page,
+            // Each page a PDF of its own, put together.
+            pages => return Self::combine_svg_pdfs_to_multipage(pages, fonts, dpi),
+        };
 
         // Build font database with provided fonts
         // Use usvg's re-exported fontdb to ensure version compatibility
@@ -444,34 +447,13 @@ impl PdfSerializer {
             fontdb.set_serif_family("FreeSans");
         }
 
-        // Convert each SVG page to PDF bytes
-        let mut pdf_chunks: Vec<Vec<u8>> = Vec::new();
+        let mut options = usvg::Options::default();
+        // Use our custom fontdb instead of system fonts
+        *options.fontdb_mut() = fontdb;
 
-        for (i, svg_str) in svg_pages.iter().enumerate() {
-            // Parse SVG with usvg
-            let mut options = usvg::Options::default();
-            // Use our custom fontdb instead of system fonts
-            *options.fontdb_mut() = fontdb.clone();
-
-            let tree =
-                usvg::Tree::from_str(svg_str, &options).map_err(|e| PdfExportError::SvgParseError(format!("Page {}: {}", i + 1, e)))?;
-
-            // Convert to PDF
-            let pdf = svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions { dpi })
-                .map_err(|e| PdfExportError::SaveError(format!("SVG to PDF conversion failed: {e}")))?;
-
-            pdf_chunks.push(pdf);
-        }
-
-        // If single page, return directly
-        if pdf_chunks.len() == 1 {
-            return Ok(pdf_chunks.into_iter().next().unwrap());
-        }
-
-        // For multiple pages, we need to combine them
-        // svg2pdf creates standalone PDFs, so for multi-page we use a different approach:
-        // Convert each SVG to a PDF XObject and place on pages
-        Self::combine_svg_pdfs_to_multipage(svg_pages, fonts, dpi)
+        let tree = usvg::Tree::from_str(svg, &options).map_err(|e| PdfExportError::SvgParseError(format!("Page 1: {e}")))?;
+        svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions { dpi })
+            .map_err(|e| PdfExportError::SaveError(format!("SVG to PDF conversion failed: {e}")))
     }
 
     /// Combine multiple SVG documents into a single multi-page PDF.

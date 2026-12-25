@@ -2125,7 +2125,7 @@ mod import {
         assert_ne!(came.from, again.from, "never an overwrite");
         let before = window.in_runtime(|| keyflow.library.peek().len());
         let why = window
-            .in_runtime(|| keyflow.import_bytes("notes.cho", &[0xFF, 0xFE, 0x00, 0x01]))
+            .in_runtime(|| keyflow.import_bytes("notes.cho", &[0xFF, 0xFE, 0x00]))
             .expect_err("not a chart");
         assert!(!why.is_empty(), "it says why");
         assert_eq!(
@@ -2463,24 +2463,32 @@ mod import {
         until(&mut window, "the mode", &|window| {
             window.in_runtime(|| keyflow.page.peek().input.by_degree.is_some()) && drawn(window, "[data-touch-key=degree-1]")
         });
-        let mut press = |window: &mut Headless, key: &str, hand: &str| {
+        // `up`: how far the finger goes before it's lifted.
+        let mut flick = |window: &mut Headless, key: &str, up: f32, hand: &str| {
             let spot = window
                 .middle(&format!("[data-touch-key=\"{key}\"]"))
                 .unwrap_or_else(|| panic!("{key} is drawn"));
             window.down(spot, 0.0);
-            window.up(spot, 0.0);
+            let end = (spot.0, spot.1 - up);
+            window.move_to(end, true, 0.0);
+            window.up(end, 0.0);
             until(window, &format!("{key}: {hand}"), &|window| {
                 window.in_runtime(|| keyflow.page.peek().hand.clone().unwrap_or_default()) == hand
             });
         };
-        press(&mut window, "degree-1", "C3");
-        press(&mut window, "degree-3", "E3");
-        press(&mut window, "kind-Chords", "");
-        press(&mut window, "degree-7", "Bdim");
-        press(&mut window, "flat", "Bbdim");
-        press(&mut window, "qualities", "Bbdim");
-        press(&mut window, "quality-maj7", "Bbmaj7");
-        press(&mut window, "qualities", "Bbmaj7");
+        flick(&mut window, "degree-1", 0.0, "C3");
+        flick(&mut window, "degree-3", 0.0, "E3");
+        // Let go over the key above: the next octave, and the key's next
+        // press is a press again.
+        flick(&mut window, "degree-5", 45.0, "G4");
+        flick(&mut window, "degree-6", 0.0, "A4");
+        flick(&mut window, "degree-5", 0.0, "G4");
+        flick(&mut window, "kind-Chords", 0.0, "");
+        flick(&mut window, "degree-7", 0.0, "Bdim");
+        flick(&mut window, "flat", 0.0, "Bbdim");
+        flick(&mut window, "qualities", 0.0, "Bbdim");
+        flick(&mut window, "quality-maj7", 0.0, "Bbmaj7");
+        flick(&mut window, "qualities", 0.0, "Bbmaj7");
         assert!(
             drawn(&window, "[data-touch-key=kind-Rhythms]"),
             "the same key gives the switches back"
@@ -3041,6 +3049,21 @@ mod live {
         assert_eq!(carried(had.len(), had, now), now.len());
         assert_eq!(carried(3, had, ""), 0);
         assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
+    }
+
+    #[test]
+    fn a_bar_is_followed_to_its_number_after_someone_elses_edit() {
+        let moved = |now: &str| crate::link::Moved::between("#G 92bpm 4/4\n\nVS 3\nG\nC\nD\n\nCH 2\nEm\nAm\n", now);
+        assert_eq!(
+            moved("#A 92bpm 4/4\n\nVS 3\nA\nD\nE\n\nCH 2\nF#m\nBm\n"),
+            None,
+            "every chord another, no bar moved"
+        );
+        let added = moved("#G 92bpm 4/4\n\nIN 1\nD\n\nVS 3\nG\nC\nD\n\nCH 2\nEm\nAm\n").expect("moved");
+        assert_eq!([1, 3, 5].map(|bar| added.bar(bar)), [Some(2), Some(4), Some(6)]);
+        assert_eq!([1, 2].map(|section| added.section(section)), [Some(2), Some(3)]);
+        let taken = moved("#G 92bpm 4/4\n\nVS 2\nG\nD\n\nCH 2\nEm\nAm\n").expect("moved");
+        assert_eq!([1, 2, 3, 4].map(|bar| taken.bar(bar)), [Some(1), None, Some(2), Some(3)]);
     }
 }
 
