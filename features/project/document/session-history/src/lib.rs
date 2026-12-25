@@ -1263,7 +1263,6 @@ impl SessionHistory {
         Poll::Ready(open.or_else(|| beside.into_iter().next()))
     }
 
-    /// [`trouble`](Self::trouble) of this one song.
     /// Whether the open song has all of what a copy of it at `version` had.
     /// `Pending` while the session is being changed (ask again): this never
     /// waits.
@@ -1274,6 +1273,7 @@ impl SessionHistory {
             .map_or(std::task::Poll::Pending, |inner| std::task::Poll::Ready(inner.doc.includes(&version.0)))
     }
 
+    /// [`trouble`](Self::trouble) of this one song.
     fn own_trouble(&self) -> std::task::Poll<Option<String>> {
         let Ok(mut inner) = self.shared.inner.try_lock() else {
             return std::task::Poll::Pending;
