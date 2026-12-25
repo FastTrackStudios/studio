@@ -111,7 +111,7 @@ const run = async ([name, width, height]) => {
       const was = await names("chord");
       const tall = async () => (await rect("[data-touch-bar]")).h, stands = await tall();
       for (const k of ["rest", "root-2", "sign-♯", "rest", "quality-m7", "rest", "quality-9", "rest"]) { await key(k); await drawn(); }
-      check("a chord written, the caret goes on by itself", /Next: bar 3/.test(await told()), await told());
+      check("a chord written, the caret goes on by itself", /Next: 3\.1\.00/.test(await told()), await told());
       await key("bass"); check("the keys say the bass is next", /Choose the bass/.test(await told()), await told()); await key("degree-3"); await drawn(); await wait(200); await shot("3-chords");
       check("the other keys take the first ones' place", (await tall()) === stands, `${stands} ${await tall()}`);
       const wide = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);

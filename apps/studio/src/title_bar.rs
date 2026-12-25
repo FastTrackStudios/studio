@@ -399,11 +399,10 @@ fn key_at(marks: &[timeline_view_model::song_lanes::KeyMark], seconds: f64) -> O
 /// edit cursor moves by bars, by beats (on into the next bar in its own
 /// meter) or by hundredths of a beat, and the playhead with it.
 #[component]
-fn BarsDragged(screen: ScreenHandle, at: f64, bar: (i32, i32, f64)) -> Element {
+fn BarsDragged(screen: ScreenHandle, at: f64, bar: BarPosition) -> Element {
     let screen = screen.0;
     let from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
-    let (number, beat, fraction) = bar;
-    let hundredths = (fraction.clamp(0.0, 0.999) * 100.0).floor() as i64;
+    let (number, beat, hundredths) = (bar.bar, bar.beat, bar.hundredths());
     let part = move |part: timeline_view_model::song_lanes::BarPart| {
         let (screen, from) = (screen.clone(), from.clone());
         EventHandler::new(move |steps: Option<i32>| match steps {

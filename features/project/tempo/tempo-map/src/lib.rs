@@ -193,15 +193,20 @@ impl BarPosition {
             fraction: f64::from(ticks % beat) / f64::from(beat),
         }
     }
+
+    /// Its hundredths of a beat, 0 to 99, rounded down.
+    #[must_use]
+    pub fn hundredths(&self) -> u32 {
+        // A fraction meant as 0.29 is a hair under it in binary.
+        (self.fraction * 100.0 + 1e-6).clamp(0.0, 99.0) as u32
+    }
 }
 
 /// `4.2.25`: the bar, the beat, and hundredths of that beat, rounded down.
 /// The one way Session and Keyflow write a position.
 impl fmt::Display for BarPosition {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // A fraction meant as 0.29 is a hair under it in binary.
-        let hundredths = (self.fraction * 100.0 + 1e-6).clamp(0.0, 99.0) as u32;
-        write!(out, "{}.{}.{hundredths:02}", self.bar, self.beat)
+        write!(out, "{}.{}.{:02}", self.bar, self.beat, self.hundredths())
     }
 }
 
