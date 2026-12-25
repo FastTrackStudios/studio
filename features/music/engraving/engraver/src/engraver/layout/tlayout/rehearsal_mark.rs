@@ -112,7 +112,7 @@ pub fn layout_rehearsal_mark(params: &RehearsalMarkParams, _ctx: &LayoutContext<
 
     // Estimate text width based on character count and font size
     // In a full implementation, we'd use actual font metrics from glyphon/skrifa
-    let estimated_text_width = params.text.len() as f64 * style.font_size * style.char_width_ratio;
+    let estimated_text_width = params.text.chars().count() as f64 * style.font_size * style.char_width_ratio;
 
     // Compute capsule dimensions
     let capsule_width = estimated_text_width + style.padding_h * 2.0;
@@ -309,9 +309,9 @@ pub fn layout_margin_label(params: &MarginLabelParams, _ctx: &LayoutContext<'_>)
     let mut font_size = base_font_size;
     for line in &lines {
         if !line.is_empty() {
-            let line_width = line.len() as f64 * font_size * style.char_width_ratio;
+            let line_width = line.chars().count() as f64 * font_size * style.char_width_ratio;
             if line_width > text_available_width {
-                let scale = text_available_width / (line.len() as f64 * style.char_width_ratio);
+                let scale = text_available_width / (line.chars().count() as f64 * style.char_width_ratio);
                 font_size = font_size.min(scale);
             }
         }
@@ -437,7 +437,7 @@ fn split_into_lines(text: &str, available_width: f64, char_width_ratio: f64) -> 
     }
 
     // Check if text fits on one line
-    let estimated_width = text.len() as f64 * 12.0 * char_width_ratio; // Use base font size for estimation
+    let estimated_width = text.chars().count() as f64 * 12.0 * char_width_ratio; // Use base font size for estimation
     if estimated_width <= available_width {
         lines.push(text.to_string());
         return lines;

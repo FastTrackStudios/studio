@@ -1,10 +1,10 @@
 //! What people decide while judging one kit's edit: each decision its own
 //! record, so two people judging at once both keep theirs.
 
-use editing::{Accepted, ClassLabel, DetectPatch, EditGroup, EditGroupId, EditingAction, Preset, Refused, SpotKind};
+use editing::{Accepted, ClassLabel, DetectPatch, EditGroup, EditGroupId, EditingAction, Event, EventId, Preset, Refused, SpotKind};
 use project::ProjectAction;
 
-use super::super::EDIT_GROUPS;
+use super::super::{EDIT_EVENTS, EDIT_GROUPS, EDIT_JUDGED, EDIT_ZONES};
 use crate::LoroProject;
 
 const KIT: EditGroupId = EditGroupId(1);
@@ -106,4 +106,32 @@ fn a_song_from_before_keeps_its_decisions() {
     assert_eq!(kit(&again), kit(&opened));
     assert_eq!(kit(&again).accepted, [gap(3.0), gap(5.0)]);
     assert_eq!(kit(&again).refused.len(), 2, "what was in its own record is still there");
+}
+
+#[test]
+fn a_hit_that_cant_be_read_costs_the_kit_nothing_else() {
+    let (mut ours, _) = two_copies();
+    for (id, at) in [("a", 1.0), ("b", 2.0)] {
+        let event = Event::new(EventId::new(id), ClassLabel::new("Kick"), at);
+        ours.execute_all(&[ProjectAction::Editing(EditingAction::AddEvent { id: KIT, event })])
+            .expect("a hit");
+    }
+    ours.execute_all(&[accept(4.0)]).expect("judged");
+    // What a later version might write, or a merge leave half of.
+    for (map, key) in [(EDIT_EVENTS, "1/c"), (EDIT_ZONES, "1/1"), (EDIT_JUDGED, "1/accepted/gap@1")] {
+        let record = ours.doc.get_map(map).insert_container(key, loro::LoroMap::new()).expect("a record");
+        record.insert("at", "nowhere").expect("a field");
+    }
+    let groups = ours.doc.get_map(EDIT_GROUPS);
+    let Some(loro::ValueOrContainer::Container(loro::Container::Map(group))) = groups.get("1") else {
+        panic!("the kit's own record")
+    };
+    group.insert("detect", "loud ones").expect("a field");
+    ours.doc.commit();
+    let mut opened = LoroProject::new(3);
+    opened.import_all(&[ours.snapshot()]).expect("the song");
+    let kit = kit(&opened);
+    assert_eq!(kit.events.iter().map(|event| event.at).collect::<Vec<_>>(), [1.0, 2.0]);
+    assert_eq!((kit.name.as_str(), kit.accepted), ("Drums", vec![gap(4.0)]));
+    assert!(kit.zones.is_empty());
 }

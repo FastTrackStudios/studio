@@ -151,6 +151,8 @@ pub(super) fn expand_chord_groups(line: &str, time_sig: TimeSignature) -> Result
     let bytes = line.as_bytes();
     let mut out = String::with_capacity(line.len());
     let mut i = 0usize;
+    // Where a chord's own bracket closed.
+    let mut bracket_ends = None;
     while i < bytes.len() {
         let ch = line[i..].chars().next().unwrap();
 
@@ -192,11 +194,14 @@ pub(super) fn expand_chord_groups(line: &str, time_sig: TimeSignature) -> Result
         let attached = line[..i]
             .chars()
             .next_back()
-            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '#' | '+' | '^' | '°' | 'ø'));
+            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '#' | '+' | '^' | '°' | 'ø'))
+            || bracket_ends == Some(i);
         if ch == '(' && attached {
             let close = line[i..].find(')').map_or(bytes.len(), |at| i + at + 1);
             out.push_str(&line[i..close]);
             i = close;
+            // `C7(b9)(#11)`: the next one is the chord's too.
+            bracket_ends = Some(close);
             continue;
         }
 

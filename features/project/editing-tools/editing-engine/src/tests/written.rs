@@ -451,6 +451,62 @@ fn the_plan_sends_each_event_to_its_written_note() {
 }
 
 #[test]
+fn a_section_played_twice_is_planned_without_what_is_between() {
+    let mut song = song();
+    song.sections = [2, 5]
+        .map(|bar| editing::Section {
+            name: "Chorus".into(),
+            span: editing::Span {
+                from: at(bar, 1.0) - 0.01,
+                to: at(bar + 1, 1.0) - 0.01,
+            },
+        })
+        .into();
+    let choruses = EditRequest::Plan {
+        group: GROUP,
+        place: Where {
+            spans: Vec::new(),
+            sections: vec!["Chorus".into()],
+        },
+        settings: editing::plan::Settings::default(),
+        apply: false,
+    };
+    let plan = engine().edit(song, choruses).unwrap().report.plan.unwrap();
+    assert_eq!(plan.hits.len(), 8, "{:?}", plan.hits);
+}
+
+#[test]
+fn a_bar_cut_short_by_a_change_of_meter_has_its_beats_in_order() {
+    let mut song = song();
+    song.tempo = tempo_map::TempoMap::from_points(
+        120.0,
+        tempo_map::TimeSignature {
+            numerator: 4,
+            denominator: 4,
+        },
+        vec![tempo_map::TempoPoint {
+            at: at(3, 2.0),
+            bpm: 120.0,
+            signature: Some(tempo_map::TimeSignature {
+                numerator: 2,
+                denominator: 4,
+            }),
+            shape: tempo_map::TempoShape::default(),
+            tension: 0.0,
+        }],
+    );
+    let (asked, _) = crate::written::plan(
+        &song,
+        song.editing.group(GROUP).unwrap(),
+        &Where::everywhere(),
+        &editing::plan::Settings::default(),
+        crate::cut::Base::Now,
+    )
+    .unwrap();
+    assert!(asked.beats.is_sorted(), "{:?}", asked.beats);
+}
+
+#[test]
 fn fills_are_found_where_the_player_leaves_the_groove() {
     let song = song();
     let outcome = engine()

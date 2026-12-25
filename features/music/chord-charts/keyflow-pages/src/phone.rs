@@ -234,7 +234,7 @@ fn Transport() -> Element {
                 "data-phone": "practising",
                 role: "button",
                 "aria-label": "Practise: speed, loop and click",
-                style: "flex:1 1 0; min-width:0; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
+                style: "flex:1 1 0; min-width:0; overflow:hidden; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
                 onclick: move |_| practising.toggle(),
                 div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
                     "{bar}{slower}"
@@ -244,7 +244,7 @@ fn Transport() -> Element {
                 }
                 div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
-            div { style: "flex:none; display:flex; align-items:center; gap:16px;",
+            div { style: "flex:none; display:flex; align-items:center; gap:clamp(0px, calc((100vw - 361px) / 2), 16px);",
                 TopButton { mark: "previous", action: Action::PreviousSection, icon: navigation::PREVIOUS, label: "Previous section" }
                 if let Some(round) = round {
                     TopButton { mark: "play", action: round.action(), icon: round.icon(), label: round.action().label() }
@@ -458,14 +458,14 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
 #[component]
 fn InputModes() -> Element {
     let keyflow: Keyflow = use_context();
-    let mode = keyflow.page.read().input.mode;
+    let page = keyflow.page.read().clone();
     rsx! {
         div {
             "data-phone": "input-modes",
             style: "flex:none; display:flex; padding:2px; border-radius:12px; background:var(--as-bg); border:1px solid var(--as-border);",
-            for each in InputMode::ALL {
+            for each in InputMode::SHOWN {
                 {
-                    let lit = mode == each.mode();
+                    let lit = crate::palette::lit(Action::Input(each), &page, &[]);
                     let (bg, ink) = if lit { ("var(--as-accent)", "#ffffff") } else { ("transparent", "var(--as-muted)") };
                     let action = Action::Input(each);
                     rsx! {
@@ -567,24 +567,6 @@ pub fn PhoneColumn(children: Element) -> Element {
                     area.set(size.height);
                 }
             },
-            // Off the web a resize isn't told: measured as it's laid out, and
-            // kept so. A sheet in no room at all has no height to be seen.
-            onmounted: move |event: MountedEvent| {
-                #[cfg(not(target_arch = "wasm32"))]
-                spawn(async move {
-                    loop {
-                        if let Ok(rect) = event.get_client_rect().await
-                            && (rect.size.height - area.peek().to_owned()).abs() >= 1.0
-                        {
-                            area.set(rect.size.height);
-                        }
-                        let wait = if *area.peek() > 0.0 { 250 } else { 50 };
-                        futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
-                    }
-                });
-                #[cfg(target_arch = "wasm32")]
-                let _ = event;
-            },
             if only {
                 SongProgress {}
             }
@@ -611,7 +593,7 @@ pub fn PhoneColumn(children: Element) -> Element {
                         div { style: "padding:8px 0;", crate::annotate::PenTools { stacked: true } }
                     } else if only && (keyflow.practising)() {
                         div { "data-phone": "practise", style: "display:flex; justify-content:center; padding:8px; pointer-events:none;",
-                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
+                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:25px;", crate::practise::PractisePill { tall: true } }
                         }
                     }
                     if keyflow.space() == SpaceId::Chart && sheet.is_none() && keyflow.touch_pane().is_none() {

@@ -101,7 +101,7 @@ dependencies = [
 [[package]]
 name = "accesskit_unix"
 version = "0.24.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -802,7 +802,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -3861,7 +3861,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -3872,7 +3872,7 @@ dependencies = [
  "color",
  "cssparser",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -3912,7 +3912,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3923,7 +3923,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -3935,7 +3935,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -3957,7 +3957,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -3984,7 +3984,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -6124,7 +6124,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 
 [[package]]
 name = "deesser"
@@ -6947,7 +6947,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.8.0-alpha.3"
-source = "git+https://www.github.com/FastTrackStudios/vendor?rev=eff750dccd9c04276fedb10a4b7711cb7d5b3f0c#eff750dccd9c04276fedb10a4b7711cb7d5b3f0c"
+source = "git+https://www.github.com/FastTrackStudios/vendor?rev=8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe#8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -8263,6 +8263,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "unicode-bidi",
  "usvg 0.45.1",
  "uuid",
  "vello",
@@ -12217,6 +12218,9 @@ dependencies = [
  "architect",
  "carrier",
  "chart",
+ "drive-carrier",
+ "drive-client",
+ "futures-util",
  "keyflow-drive",
  "keyflow-pages",
  "project",
@@ -12227,6 +12231,7 @@ dependencies = [
  "session-text",
  "song-room",
  "sync",
+ "tokio",
 ]
 
 [[package]]
@@ -23475,7 +23480,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=4e750227deeeee9b39a705285125260d4dc52fe9#4e750227deeeee9b39a705285125260d4dc52fe9"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",

@@ -3,6 +3,7 @@
 
 mod chordsheet;
 mod ireal;
+mod kept;
 mod midi;
 mod pasted;
 

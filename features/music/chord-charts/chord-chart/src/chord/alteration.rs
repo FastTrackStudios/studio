@@ -121,6 +121,17 @@ impl Alteration {
             // Check for closing paren
             if in_parens && matches!(tokens[consumed].token_type, TokenType::RParen) {
                 consumed += 1;
+                // One pair after another, as lead sheets write it: `7(b9)(#11)`.
+                let another = matches!(
+                    tokens.get(consumed..consumed + 2),
+                    Some([open, accidental])
+                        if open.token_type == TokenType::LParen
+                            && matches!(accidental.token_type, TokenType::Flat | TokenType::Letter('b') | TokenType::Sharp)
+                );
+                if another {
+                    consumed += 1;
+                    continue;
+                }
                 break;
             }
 

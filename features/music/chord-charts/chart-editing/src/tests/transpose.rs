@@ -305,3 +305,20 @@ mod to_a_key {
         );
     }
 }
+
+#[test]
+fn a_grace_note_moves_with_its_note() {
+    assert_eq!(
+        bars("#C", "<< C ; m{ C:54-grace:B4 E_4-grace:D5.F#5-. G:54 r } >>", 2).1,
+        "<< D ; m{ D:54-grace:C#5 F#_4-grace:E5.G#5-. A:54 r } >>"
+    );
+}
+
+#[test]
+fn slurred_and_beamed_notes_move_and_so_does_the_bass_of_a_six_nine() {
+    assert_eq!(
+        bars("#C", "m{ (C:44 D:44) [E:48 F:48] G:44 }", 2).1,
+        "m{ (D:44 E:44) [F#:48 G:48] A:44 }"
+    );
+    assert_eq!(bars("#C", "C6/9 | C6/9/G", 2).1, "D6/9 | D6/9/A");
+}

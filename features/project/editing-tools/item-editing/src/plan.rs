@@ -494,14 +494,19 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
     let tracks: Vec<TrackId> = if tracks.is_empty() {
         project.tracks.all().iter().map(|track| track.id).collect()
     } else {
-        tracks.to_vec()
+        // A kit goes whole.
+        let kits = tracks.iter().filter_map(|track| project.editing.group_of(*track));
+        let mics = kits.flat_map(|kit| kit.tracks.iter().map(|member| member.track));
+        let all: BTreeSet<TrackId> = tracks.iter().copied().chain(mics).collect();
+        all.into_iter().collect()
     };
     let mut seams: Vec<(&EditGroup, kits::Seam)> = Vec::new();
     for kit in kits::whole(project, &tracks) {
-        if let Some(seam) = kit.seam(at) {
-            unlocked(project, &kit, at)?;
-            seams.push((kit.group, seam));
-        }
+        // Where what plays was recorded elsewhere there's no moment to go
+        // by: both lanes open there, and the hits with them.
+        let seam = kit.seam(at).unwrap_or(kits::Seam { played: at, recorded: at });
+        unlocked(project, &kit, at)?;
+        seams.push((kit.group, seam));
     }
     let comped: Vec<TrackId> = comped::with_comps(project, &tracks).collect();
     comps_unlocked(project, &comped, at)?;

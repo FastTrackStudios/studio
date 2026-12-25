@@ -387,7 +387,14 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
         let at = state.input.cursor;
         let bar = u32::try_from(at.bar).unwrap_or(u32::MAX).saturating_add(1);
         let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1);
-        return format!("{}, beat {}", page.called(bar), at.tick / beat + 1);
+        // Past its last beat: the chart's last bar, full.
+        let full = page.bar(bar).is_some_and(|bar| at.tick / beat >= bar.beats());
+        let called = page.called(bar);
+        return if full {
+            format!("{called}, end")
+        } else {
+            format!("{called}, beat {}", at.tick / beat + 1)
+        };
     }
     let over = state
         .notes
@@ -433,7 +440,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
     let input = &page.input;
     match action {
         Action::Mark(mark) => return mark.on(marks),
-        Action::Input(mode) => return input.mode == mode.mode(),
+        Action::Input(mode) => return input.mode == mode.mode() && input.by_degree.is_some() == (mode == InputMode::Degrees),
         _ => {}
     }
     if input.mode.is_input() {
