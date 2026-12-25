@@ -18828,6 +18828,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "reference-playback"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "mixer",
+ "project",
+ "serde_json",
+ "song-base",
+ "track",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -20467,6 +20479,7 @@ dependencies = [
  "item",
  "mixer",
  "project",
+ "reference-playback",
  "serde_json",
  "set-playback",
  "set-playback-conformance",
@@ -20474,7 +20487,6 @@ dependencies = [
  "setlist-conformance",
  "setlist-fake",
  "song",
- "song-base",
  "song-key",
  "thiserror 2.0.21",
  "track",
@@ -23229,6 +23241,7 @@ dependencies = [
  "pollster",
  "progress-view",
  "project",
+ "reference-playback",
  "serde",
  "serde_json",
  "session-text",
