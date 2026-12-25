@@ -262,17 +262,6 @@ pub fn KeyflowWindow(
             },
             onmounted: move |event: MountedEvent| {
                 frame.set(Some(event.data()));
-                // Measured as it's laid out, and kept so: a resize isn't
-                // always told (headless, or as a window manager places it).
-                spawn(async move {
-                    loop {
-                        if let Ok(rect) = event.get_client_rect().await {
-                            keyflow.measured(rect.size.width, rect.size.height);
-                        }
-                        let wait = if keyflow.viewport.peek().is_none() { 50 } else { 500 };
-                        futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
-                    }
-                });
             },
             onkeydown: move |event: KeyboardEvent| {
                 if key_down(keyflow, &event) {
@@ -929,6 +918,7 @@ fn Home() -> Element {
 fn LibraryRow(entry: Entry) -> Element {
     let keyflow: Keyflow = use_context();
     let kind = if entry.snippet { "snippet" } else { "chart" };
+    let beside = use_memo(use_reactive!(|entry| crate::home::beside(&entry, !cfg!(target_os = "ios"))));
     rsx! {
         div {
             "data-library-chart": "{entry.title}",
@@ -936,7 +926,7 @@ fn LibraryRow(entry: Entry) -> Element {
             style: "display:flex; align-items:baseline; gap:12px; padding:10px 12px; border-radius:8px; cursor:pointer; border-bottom:1px solid {RIM};",
             onclick: move |_| keyflow.open(&entry),
             span { style: "font-size:14px; font-weight:600;", "{entry.title}" }
-            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{entry.from}" }
+            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{beside}" }
         }
     }
 }

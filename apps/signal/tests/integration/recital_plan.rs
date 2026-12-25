@@ -69,6 +69,7 @@ fn the_recital_plan_sets_up_the_rig_and_every_songs_changes() {
             })
         }),
         session_pass: None,
+        song: None,
         rig_pass_file: root.path().join("rig-link.pass"),
         rig_pass: None,
         rig_port: 0,

@@ -29,6 +29,9 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::Instant;
 
+#[path = "song_player.rs"]
+mod song_player;
+
 use dioxus::prelude::*;
 use signal_assembly::{Desktop, Plan};
 use signal_pages::{HostRef, Mode, SignalApp};
@@ -412,11 +415,17 @@ fn open(options: &Options) -> Result<Rc<Desktop>, String> {
     let home = signal_assembly::signal_home();
     let data = dirs::data_dir().unwrap_or_default().join("signal");
     let session_pass = options.session_pass.clone().or_else(|| env("STUDIO_SHOW_PASS"));
+    let feed = song_player::Feed::default();
+    let (make_rig, hold) = signal_assembly::sound_card_rig_and_song(&home, {
+        let feed = feed.clone();
+        move |filler| feed.give(filler)
+    });
     let desktop = Desktop::open(Plan {
         mode: options.mode.clone(),
         songs: config.songs,
         setlists: config.setlists,
-        make_rig: signal_assembly::sound_card_rig(&home),
+        make_rig,
+        song: Some(Box::new(feed.player(hold))),
         home,
         profile: options.profile.clone(),
         setlist: options.setlist.clone(),

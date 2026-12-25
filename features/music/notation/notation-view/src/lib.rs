@@ -138,6 +138,17 @@ type Select = Rc<dyn Fn(gesture::Selected)>;
 /// name, words): whether it took it.
 pub(crate) type TypeKey = Rc<dyn Fn(&str, keys::Held) -> bool>;
 
+/// What moves everything the chart shown holds by a bar's or a section's
+/// number to where [`Renumbered`] says it is now.
+type Renumber = Rc<dyn Fn(&Renumbered<'_>)>;
+
+/// Where each bar and each section is after an edit made elsewhere (by its
+/// number, from 1, before it); none: it was taken out.
+pub struct Renumbered<'a> {
+    pub bar: &'a dyn Fn(u32) -> Option<u32>,
+    pub section: &'a dyn Fn(u32) -> Option<u32>,
+}
+
 /// What enters a key of an app's piano on the chart shown, by its MIDI
 /// number, or adds it to the chord of the note entered last.
 type PlayKey = Rc<dyn Fn(i32, bool)>;
@@ -150,6 +161,7 @@ struct Served {
     select: Option<Select>,
     type_key: Option<TypeKey>,
     play_key: Option<PlayKey>,
+    renumber: Option<Renumber>,
     editing: bool,
 }
 
@@ -214,12 +226,23 @@ impl WindowKeys {
         Ok(())
     }
 
-    fn serve(&self, run: &RunAction, select: &Select, type_key: &TypeKey, play_key: &PlayKey, editing: bool) {
+    /// The chart shown is another text from now on, by an edit made
+    /// elsewhere: what's selected, being typed or entered, and held by the
+    /// pointer goes with its bar. No chart shown: nothing holds a bar.
+    pub fn renumber(&self, now: &Renumbered<'_>) {
+        let renumber = self.0.borrow().renumber.clone();
+        if let Some(renumber) = renumber {
+            renumber(now);
+        }
+    }
+
+    fn serve(&self, run: &RunAction, select: &Select, type_key: &TypeKey, play_key: &PlayKey, renumber: &Renumber, editing: bool) {
         *self.0.borrow_mut() = Served {
             run: Some(run.clone()),
             select: Some(select.clone()),
             type_key: Some(type_key.clone()),
             play_key: Some(play_key.clone()),
+            renumber: Some(renumber.clone()),
             editing,
         };
     }
@@ -767,8 +790,17 @@ pub fn EngravedPage(
         let mut apply = apply;
         apply(action.into_iter().collect());
     });
+    // Someone else's edit moved the bars: what's held here goes with them.
+    let (moving, held) = (tools.clone(), hand.clone());
+    let renumber: Renumber = Rc::new(move |now| {
+        moving.context.borrow_mut().renumber(now);
+        // What a finger holds was picked up on the page before.
+        held.held.borrow_mut().take();
+        let mut moved = moved;
+        *moved.write() += 1;
+    });
     if let Some(keys) = &keys {
-        keys.serve(&serving, &selecting, &keying, &playing_keys, editing);
+        keys.serve(&serving, &selecting, &keying, &playing_keys, &renumber, editing);
         *runner.borrow_mut() = Some(serving);
     }
     let leaving = (keys.clone(), runner.clone());
@@ -1327,27 +1359,6 @@ pub fn EngravedPage(
                         pane.set(Some((size.width, size.height)));
                     }
                 },
-                // Measured as it's laid out, and again as the window is made
-                // full-screen or resized: asked twice a second (a resize
-                // isn't always told, headless or as a window manager places it).
-                onmounted: move |event: MountedEvent| {
-                    if !stand {
-                        return;
-                    }
-                    spawn(async move {
-                        loop {
-                            if let Ok(rect) = event.get_client_rect().await
-                                && rect.size.width > 0.0
-                                && rect.size.height > 0.0
-                                && pane.peek().is_none_or(|(w, h)| (w - rect.size.width).abs() >= 1.0 || (h - rect.size.height).abs() >= 1.0)
-                            {
-                                pane.set(Some((rect.size.width, rect.size.height)));
-                            }
-                            let wait = if pane.peek().is_none() { 50 } else { 500 };
-                            futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
-                        }
-                    });
-                },
             if let Some(width) = sidebar {
                 InputSidebar {
                     width,
@@ -1741,8 +1752,12 @@ impl Hand {
 
 /// Whether what's between `top` and `bottom` is seen in a view `height` tall
 /// scrolled to `at`, with room over it for its chord symbols: less of it in
-/// a view that hasn't much (a phone on its side with a sheet open).
+/// a view that hasn't much (a phone on its side with a sheet open). A view
+/// not laid out yet stays where it is: it's asked again once it has a size.
 fn in_view((top, bottom): (f64, f64), at: f64, height: f64) -> bool {
+    if height < 1.0 {
+        return true;
+    }
     let spare = (height - (bottom - top)).max(0.0);
     top - (spare / 3.0).min(60.0) >= at && bottom + (spare / 3.0).min(40.0) <= at + height
 }

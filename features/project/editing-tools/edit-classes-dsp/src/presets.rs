@@ -128,6 +128,7 @@ pub fn percussion() -> Preset {
             skin("Cajon", &["cajon"], (60.0, 250.0)),
             skin("Timbales", &["timbale"], (150.0, 500.0)),
             shaken("Bells", &["bell"], &["cowbell", "agogo", "triangle"]),
+            shaken("Stomps", &[], &["stomp"]),
             shaken("Blocks", &["block"], &["woodblock", "clave", "guiro", "temple block"]),
             shaken(HITS, &[], &[]),
         ],
