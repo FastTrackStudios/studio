@@ -1973,7 +1973,7 @@ impl Screen {
                 held: &pasted,
                 held_from: held_from.as_ref().map(|(project, song)| item_editing::CopiedFrom {
                     project,
-                    elsewhere: *song != studio.songs(),
+                    elsewhere: *song != studio.songs() && !self.held_items.borrow().0.is_from(here.as_deref()),
                 }),
                 project: &project,
                 timeline,
@@ -3132,6 +3132,9 @@ impl Screen {
             let mut refused = self.refused;
             refused.set(Some(why));
         }
+        // Before the answers: an edit that lands is drawn first, and what
+        // the Clean Up window wants of the song after it asked then.
+        self.ask_clean_up();
         // What the engine is done with is the song's that is open still.
         self.take_engine_answers();
         // First: the engine moved to another song (or session), every
@@ -3232,9 +3235,6 @@ impl Screen {
             let _span = tracing::info_span!("ui.control").entered();
             slot.serve(self, &self.platform);
         }
-        // Before the answers: an edit that lands is drawn first, and what
-        // the Clean Up window wants of the song after it asked then.
-        self.ask_clean_up();
         // One deferred action a frame, after the engine has had this frame's block.
         self.take_engine_answers();
         self.take_media_finding();
