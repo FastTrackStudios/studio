@@ -659,10 +659,7 @@ fn place(written: Written, recorded: Recorded, context: StopContext<'_>) -> Done
         };
         let (kind, data) = match media.get(&take.track) {
             Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
-            None => (
-                midi_item::KIND,
-                midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot),
-            ),
+            None => (midi_item::KIND, midi_data(&written, take, &context, rate, &midi)),
         };
         let (id, new_lane) = ((context.next_item)(), (context.next_lane)());
         let name = (take.pass as usize).checked_sub(1).and_then(|n| names.get(n));
@@ -743,16 +740,12 @@ fn frames(seconds: f64, rate: u32) -> i64 {
 }
 
 /// A MIDI take's notes: each note-on in the pass, ended by its note-off
-/// (or the pass's end), from the device and on the channel (1 to 16) its
-/// track listens to, in ticks from the take's start.
-fn midi_data(
-    events: &[(i64, u16, [u8; 3])],
-    take: &Take,
-    rate: u32,
-    midi: &[Armed],
-    ticks: &dyn Fn(f64) -> i64,
-    midi_slot: &dyn Fn(u8, Option<&MidiPort>) -> Option<u16>,
-) -> KindData {
+/// (or the pass's end, or the same key struck again), from the device and on
+/// the channel (1 to 16) its track listens to, in ticks from the take's
+/// start. Played to what was heard, they are moved earlier by how late that
+/// came out, as audio is.
+fn midi_data(written: &Written, take: &Take, context: &StopContext<'_>, rate: u32, midi: &[Armed]) -> KindData {
+    let (ticks, midi_slot) = (context.ticks, context.midi_slot);
     let listens = midi.iter().find(|armed| armed.track == take.track);
     let (device, channel) = match listens.map(|armed| armed.input) {
         Some(Input::Midi { device, channel }) => (device, channel),
@@ -769,6 +762,17 @@ fn midi_data(
     let seconds = |frame: i64| frame as f64 / f64::from(rate.max(1));
     let (from, to) = (take.position, take.position + take.length);
     let origin = ticks(from);
+    // The pass's frames among all that were recorded.
+    let pass = (take.pass as usize).saturating_sub(1);
+    let before: u64 = written.passes.iter().take(pass).map(|run| run.frames).sum();
+    let lasts = written.passes.get(pass).map_or(0, |run| run.frames) as i64;
+    let late = i64::from(context.compensation.output_frames) + i64::from(context.compensation.manual_frames);
+    let into = |frame: i64| {
+        let into = frame - late - before as i64;
+        // Struck a little before the first pass began, for its first beat.
+        let into = if pass == 0 { into.max(0) } else { into };
+        (0..lasts).contains(&into).then_some(into)
+    };
     let mut content = MidiItem::new();
     let mut held: BTreeMap<(u8, u8), (i64, u8)> = BTreeMap::new();
     let mut next = 0;
@@ -778,16 +782,17 @@ fn midi_data(
         content.notes.insert(NoteId(*next), note);
         *next += 1;
     };
-    for (frame, slot, [status, pitch, velocity]) in events.iter().copied() {
-        let at = seconds(frame);
-        if !(from..to).contains(&at) || !wanted(slot, status) {
+    for (frame, slot, [status, pitch, velocity]) in written.midi.iter().copied() {
+        let Some(into) = into(frame).filter(|_| wanted(slot, status)) else {
             continue;
-        }
-        let tick = ticks(at) - origin;
+        };
+        let tick = ticks(from + seconds(into)) - origin;
         let key = (status & 0x0f, pitch);
         match status & 0xf0 {
             0x90 if velocity > 0 => {
-                held.insert(key, (tick, velocity));
+                if let Some(started) = held.insert(key, (tick, velocity)) {
+                    close(&mut content, key, started, tick, &mut next);
+                }
             }
             0x80 | 0x90 => {
                 if let Some(started) = held.remove(&key) {
