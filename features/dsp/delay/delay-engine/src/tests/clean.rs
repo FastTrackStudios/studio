@@ -578,6 +578,20 @@ fn a_reversed_loop_dies_away_at_70() {
     assert!(loud > 0.01 && left < loud / 100.0, "{loud} at first, {left} after 15 s");
 }
 
+/// A dark tone's resonance doesn't make the loop howl.
+#[test]
+fn a_dark_loop_dies_away() {
+    let found = each_machine(|machine, name| {
+        let mut player = Player::new(set(machine, &[(id::FEEDBACK, 0.55), (id::TONE, 0.0)]));
+        let note = |n: usize| if n < 9_600 { hum(n) / 6.0 } else { 0.0 };
+        let loud = loudness(&player.play(1.0, note)[0]);
+        player.play(14.0, |_| 0.0);
+        (name, loud, loudness(&player.play(1.0, |_| 0.0)[0]))
+    });
+    let howling: Vec<_> = found.into_iter().filter(|(_, loud, left)| *left > loud / 5.0).collect();
+    assert!(howling.is_empty(), "{howling:?}");
+}
+
 /// The tone is heard on every machine that has one.
 #[test]
 fn the_tone_turns_every_machine() {

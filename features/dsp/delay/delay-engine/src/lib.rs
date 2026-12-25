@@ -706,6 +706,20 @@ impl Processor for DelayProcessor {
             self.playing = values;
             arrived = true;
         }
+        if arrived && self.tempo.is_some() {
+            // One just made starts at its synced time, not gliding to it
+            // from the free one. (Its lines are empty: clearing them all
+            // again would take longer than a block has.)
+            for engine in [&mut self.chain.delay_l, &mut self.chain.delay_r] {
+                if !engine.can_jump() {
+                    engine.reset();
+                }
+            }
+            sync_at(&mut self.chain, &self.playing, self.config, self.tempo);
+            for engine in [&mut self.chain.delay_l, &mut self.chain.delay_r] {
+                engine.jump(engine.time_ms);
+            }
+        }
         if self.values.updated() || arrived {
             let values = *self.values.read();
             // A chain is made with its values (and no tempo): write them in
@@ -716,11 +730,6 @@ impl Processor for DelayProcessor {
             // them into this one would rebuild it here, which allocates.
             if !rebuilds(&self.playing, &values) {
                 if !(arrived && values == self.playing) || self.tempo.is_some() {
-                    if arrived && self.tempo.is_some() {
-                        // One just made starts at its synced time, not
-                        // gliding to it from the free one.
-                        self.chain.reset();
-                    }
                     sync_at(&mut self.chain, &values, self.config, self.tempo);
                 }
                 self.playing = values;
