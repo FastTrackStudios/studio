@@ -3,7 +3,7 @@
 //! (presence's pages, [`crate::Overlay`]), not in them, so the lanes are
 //! never built again for a click; this says it apart.
 
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -32,7 +32,7 @@ impl Selected {
 
     /// The guids selected now.
     #[must_use]
-    pub fn now(&self) -> HashSet<Arc<str>> {
-        self.0.borrow().clone()
+    pub fn now(&self) -> Ref<'_, HashSet<Arc<str>>> {
+        self.0.borrow()
     }
 }

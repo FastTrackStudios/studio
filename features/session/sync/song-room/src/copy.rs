@@ -2,7 +2,7 @@
 //! another when the room's history turns out to be another one.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use item::KindValue;
 use project::{Latest, Project, ProjectAction, ProjectError, ProjectRef, ProjectState};
@@ -91,8 +91,6 @@ pub struct Song {
     authors: AtomicU64,
     moved: AtomicU64,
     form: Option<Form>,
-    /// What was last laid again, and from what.
-    laid: Mutex<Option<(ProjectState, ProjectState)>>,
 }
 
 /// The chart's text as the file had it. The copy has it in the form every edit
@@ -113,13 +111,6 @@ fn begun(file: &ProjectState) -> (ProjectState, Option<Form>) {
     }
 }
 
-fn is_merged(song: &ProjectState) -> bool {
-    song.items
-        .all()
-        .iter()
-        .any(|item| item.data.contains_key(midi_conventions::chart::MERGED))
-}
-
 fn chart_text(song: &ProjectState) -> Option<String> {
     match chart_editing::chart_item(song)?.data.get(midi_conventions::chart::SOURCE)? {
         KindValue::Text(text) => Some(text.clone()),
@@ -137,37 +128,11 @@ impl Song {
             authors: AtomicU64::new(first),
             moved: AtomicU64::new(0),
             form: begun(file).1,
-            laid: Mutex::new(None),
         })
     }
 
-    /// What makes `song`, the copy's own, the song that's shown, when its chart
-    /// was laid again.
-    fn laying(&self, song: &ProjectState) -> Vec<ProjectAction> {
-        if !is_merged(song) {
-            return Vec::new();
-        }
-        let shown = self.shown(song.clone());
-        session_text::import(&session_text::to_text(&shown), song).unwrap_or_default()
-    }
-
-    /// The copy's song as everyone sees it: a chart two people changed at once
-    /// laid from the text that holds both changes, one nobody has changed in
-    /// the file's own form.
+    /// The copy's song, a chart nobody has changed in the file's own form.
     fn shown(&self, song: ProjectState) -> ProjectState {
-        let song = if is_merged(&song) {
-            let mut laid = self.laid.lock().unwrap_or_else(PoisonError::into_inner);
-            match &*laid {
-                Some((from, to)) if *from == song => to.clone(),
-                _ => {
-                    let to = together::settled(&song).unwrap_or_else(|| song.clone());
-                    *laid = Some((song, to.clone()));
-                    to
-                }
-            }
-        } else {
-            song
-        };
         match &self.form {
             Some(form) if chart_text(&song).is_some_and(|text| text == form.uniform) => together::kept_as(&song, &form.uniform, &form.file),
             _ => song,
@@ -213,21 +178,11 @@ impl Song {
 
 impl Project for Song {
     fn execute(&self, action: ProjectAction) -> Result<(), ProjectError> {
-        self.execute_all(vec![action])
+        self.copy().project.execute(action)
     }
 
     fn execute_all(&self, actions: Vec<ProjectAction>) -> Result<(), ProjectError> {
-        let copy = self.copy();
-        // Made for the song as it's shown: a chart laid again goes in with them.
-        let mut all = match actions.iter().any(|action| matches!(action, ProjectAction::History(_))) {
-            true => Vec::new(),
-            false => self.laying(&copy.project.state()),
-        };
-        all.extend(actions);
-        match <[ProjectAction; 1]>::try_from(all) {
-            Ok([one]) => copy.project.execute(one),
-            Err(all) => copy.project.execute_all(all),
-        }
+        self.copy().project.execute_all(actions)
     }
 
     fn state(&self) -> ProjectState {
@@ -262,5 +217,9 @@ impl SharedDocument for Song {
 
     fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
         self.copy().shared.receive(updates)
+    }
+
+    fn put_back(&self) -> Option<Update> {
+        self.copy().shared.put_back()
     }
 }

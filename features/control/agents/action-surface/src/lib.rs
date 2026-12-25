@@ -21,7 +21,10 @@
 //! unavailable when the runner has no window, with the reason.
 
 use std::{
-    sync::{Mutex, PoisonError},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -113,6 +116,20 @@ pub fn is_windows_own(entry: &Entry) -> bool {
     WINDOWS_OWN.iter().any(|own| *own == full || *own == entry.name.contract)
 }
 
+/// Whether an action may change the project: not one that only reads, plays,
+/// changes what a window shows, or marks where a step begins and ends.
+fn may_edit(name: &str, effect: Effect) -> bool {
+    let is_of = |contract: &str| {
+        name.strip_prefix(contract)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    effect != Effect::Reads
+        && !is_of("transport")
+        && !is_of("project_history.begin_history_step")
+        && !is_of("project_history.end_history_step")
+        && !WINDOWS_OWN.iter().any(|own| is_of(own))
+}
+
 /// Why a window's own action can't run here.
 pub const NO_WINDOW: &str =
     "a window's own: no window is attached. Run Studio with a window and connect to it (`studio mcp` attaches to the running Studio)";
@@ -135,6 +152,9 @@ pub struct ActionSurface<R> {
     /// (`project_history.begin_history_step`), by name: a group in it joins
     /// it.
     step: Mutex<Option<String>>,
+    /// How many calls through this surface may have changed the project:
+    /// what a group did itself, apart from what others did meanwhile.
+    edits: AtomicU64,
 }
 
 /// A group open on the document.
@@ -145,6 +165,8 @@ struct Group {
     /// In a step the caller had open: the revision it opened at, to go back
     /// to if it is discarded. `None`: a step of its own.
     joined: Option<Value>,
+    /// How many edits had been made through this surface when it opened.
+    edits: u64,
 }
 
 /// How long a group's history step stays open with nothing joining it: a
@@ -177,6 +199,7 @@ impl<R: Runner + 'static> ActionSurface<R> {
             ops,
             group: Mutex::new(None),
             step: Mutex::new(None),
+            edits: AtomicU64::new(0),
         }
     }
 
@@ -446,7 +469,9 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
             return Err(Fault::bad_arguments(&name, format!("there's no argument `{unknown}`")));
         }
         let alias = actions::alias_in(self.aliases, &name);
-        call.insert("action".into(), json!(alias.map_or(name.as_str(), |alias| alias.new)));
+        let now_called = alias.map_or(name.as_str(), |alias| alias.new);
+        let edits = may_edit(now_called, found.effect);
+        call.insert("action".into(), json!(now_called));
         let value: action_call::Value = serde_json::from_value(Value::Object(call)).map_err(|why| Fault::bad_arguments(&name, why))?;
         // The action alone, its author beside it: an action may have a field
         // called `by` of its own (`item.slip_item`), which a request read
@@ -459,6 +484,9 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         let request = Request { by: self.by, action };
         match self.runner.run(request) {
             Ok(answer) => {
+                if edits {
+                    self.edits.fetch_add(1, Ordering::Relaxed);
+                }
                 let mut open = self.step.lock().unwrap_or_else(PoisonError::into_inner);
                 match step {
                     Some(history::HistoryAction::BeginHistoryStep { name, .. }) => *open = Some(name),
@@ -501,6 +529,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
             label: label.to_owned(),
             before,
             joined,
+            edits: self.edits.load(Ordering::Relaxed),
         });
         Ok(())
     }
@@ -511,6 +540,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
             label: open,
             before,
             joined,
+            edits,
         }) = group.take()
         else {
             return Err(Fault::new(Class::Conflict, format!("no step {label} is open")));
@@ -522,9 +552,11 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         {
             return Err(fault);
         }
-        // Taken back only if the group changed the project: undoing a
-        // group that did nothing would undo the step before it.
-        if !keep && self.call("read.get_project", json!({}))? != before {
+        // Taken back only if the group itself changed the project: undoing a
+        // group that did nothing would undo the step before it. A project
+        // that isn't as it was may be somebody else's doing meanwhile.
+        let did_something = self.edits.load(Ordering::Relaxed) != edits;
+        if !keep && did_something && self.call("read.get_project", json!({}))? != before {
             match joined {
                 None => self.call("history.undo", json!({}))?,
                 // The caller's step stays open, as it was before this group.

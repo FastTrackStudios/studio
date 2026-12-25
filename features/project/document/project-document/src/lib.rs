@@ -118,7 +118,7 @@ impl Reader {
                     let _ = copy.receive(&batch);
                     let project = {
                         let _span = tracing::info_span!("project.read.apart", changes = batch.len()).entered();
-                        copy.state()
+                        copy.raw()
                     };
                     *out.lock().unwrap_or_else(PoisonError::into_inner) = Some((copy.at(), project));
                 }
@@ -422,6 +422,11 @@ impl sync::SharedDocument for ProjectDocument {
         };
         self.changed();
         taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
+    }
+
+    fn put_back(&self) -> Option<Update> {
+        // Busy taking something in: with the next.
+        self.try_copy()?.take_put_back().map(Update)
     }
 }
 

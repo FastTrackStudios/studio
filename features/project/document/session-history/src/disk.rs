@@ -1,0 +1,370 @@
+//! The song's text files as they are on disk: whether somebody else wrote
+//! them, and what they changed.
+//!
+//! What this session writes is noted in its history **before** the files
+//! are ([`Written`]), so a save cut short (a crash, the power) between a
+//! song's text and its light show's is known for what it is on opening:
+//! older text of our own, never an edit that takes the newer steps back.
+//!
+//! What somebody else wrote (by hand, a script, a synced folder) is read
+//! against the text it was made from ([`take_in`]), which is kept with that
+//! note: what they changed comes in on top, and steps made here since that
+//! save stay.
+
+use std::{
+    fs,
+    io::Write as _,
+    path::{Path, PathBuf},
+};
+
+use loro_project::LoroProject;
+use project::ProjectState;
+use session_text::light_show;
+
+use crate::{Folder, SessionError, file_error, hash_of, history_error, shown, store::Written, unread};
+
+/// A file's length and when it was last written: whether it changed.
+pub(crate) type Stamp = Option<(u64, std::time::SystemTime)>;
+
+pub(crate) fn stamp(file: &Path) -> Stamp {
+    let meta = fs::metadata(file).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+/// When a song's text and its light show's were last written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Stamps {
+    pub song: Stamp,
+    pub show: Stamp,
+}
+
+impl Stamps {
+    pub fn of(folder: &Folder) -> Stamps {
+        Stamps {
+            song: stamp(&folder.text_file()),
+            show: folder.show_file().and_then(|show| stamp(&show)),
+        }
+    }
+}
+
+/// A song's text files, read.
+pub(crate) struct OnDisk {
+    /// The show the song's text names, and its file's text (none when the
+    /// file isn't here: not synced yet, moved).
+    pub show: Option<(String, Option<String>)>,
+    /// The song's text without the line naming its show.
+    song: String,
+    /// The song's text file, hashed as it is.
+    song_hash: String,
+}
+
+impl OnDisk {
+    /// The folder's text files and their stamps from just before they were
+    /// read, or `None` with no text. An empty file is none too: a write cut
+    /// short by the machine going down, never a song.
+    pub fn read(folder: &Path, text_file: &Path) -> Result<(Stamps, Option<OnDisk>), SessionError> {
+        let song = stamp(text_file);
+        let none = Stamps { song, show: None };
+        let Some(raw) = read_if_there(text_file)? else {
+            return Ok((none, None));
+        };
+        if raw.trim_matches(['\0', ' ', '\n', '\r', '\t']).is_empty() {
+            tracing::warn!(file = %text_file.display(), "the song's text is empty: read as not there");
+            return Ok((none, None));
+        }
+        let (name, text) = light_show::chosen(&raw);
+        let (show, show_stamp) = match name {
+            Some(name) => {
+                let file = light_show::file(folder, &name);
+                let stamp = stamp(&file);
+                (Some((name, read_if_there(&file)?)), stamp)
+            }
+            None => (None, None),
+        };
+        let read = OnDisk {
+            show,
+            song: text,
+            song_hash: hash_of(&raw),
+        };
+        Ok((Stamps { song, show: show_stamp }, Some(read)))
+    }
+
+    /// The show the song's text names.
+    pub fn show_name(&self) -> Option<&str> {
+        self.show.as_ref().map(|(name, _)| name.as_str())
+    }
+
+    /// The show's file, hashed as it is; none when there's none to read.
+    fn show_hash(&self) -> Option<String> {
+        self.show.as_ref().and_then(|(_, show)| show.as_deref()).map(hash_of)
+    }
+
+    /// Whether the files are as `written` left them. A show whose file isn't
+    /// here says nothing.
+    fn is(&self, written: &Written) -> bool {
+        written.song == self.song_hash && self.show_hash().is_none_or(|show| written.show.as_ref() == Some(&show))
+    }
+
+    /// Whether every file is as one of `writes` left it (or was leaving it):
+    /// one cut short between the two leaves them of two writes.
+    fn ours(&self, writes: &[(i64, Written)]) -> bool {
+        writes.iter().any(|(_, written)| written.song == self.song_hash)
+            && self
+                .show_hash()
+                .is_none_or(|show| writes.iter().any(|(_, written)| written.show.as_ref() == Some(&show)))
+    }
+
+    /// The files as one session text. A show whose file isn't here is
+    /// `made_from`'s, never the lighting taken away by its absence.
+    pub fn joined(&self, folder: &Path, made_from: &ProjectState) -> Result<String, SessionError> {
+        let Some((name, show)) = &self.show else {
+            return Ok(self.song.clone());
+        };
+        let own = || session_text::to_text(&light_show::split(made_from).1);
+        let show = show.clone().unwrap_or_else(own);
+        light_show::join(&self.song, &show).map_err(|error| {
+            unread(light_show::Unread::Text {
+                path: light_show::file(folder, name),
+                error,
+            })
+        })
+    }
+
+    /// The files' hashes, noted as saying `text` between them.
+    pub fn written(&self, text: &str) -> Written {
+        Written {
+            text: text.to_owned(),
+            song: self.song_hash.clone(),
+            show: self.show_hash(),
+            after: None,
+        }
+    }
+}
+
+/// The writes noted that count ([`Store::writes`](crate::store::Store::writes)).
+/// Files somebody else wrote are noted before what they changed goes in the
+/// history: cut short between the two, they weren't taken in yet; after,
+/// the project was last made from them, whatever was noted before.
+fn writes(folder: &Folder) -> Result<Vec<(i64, Written)>, SessionError> {
+    let read = || {
+        let store = folder.store.store();
+        let last_update = store.last_update()?;
+        let mut writes = store.writes()?;
+        // Saved since by a build that doesn't note them: the files aren't
+        // made from any of these.
+        if store
+            .last_save()?
+            .is_some_and(|save| writes.iter().all(|(_, written)| hash_of(&written.text) != save.hash))
+        {
+            for (seq, _) in std::mem::take(&mut writes) {
+                store.drop_write(seq)?;
+            }
+        }
+        for (seq, _) in writes.extract_if(.., |(_, written)| written.after.is_some_and(|after| last_update <= after)) {
+            store.drop_write(seq)?;
+        }
+        if let Some(last_taken) = writes.iter().rposition(|(_, written)| written.after.is_some()) {
+            writes.drain(..last_taken);
+        }
+        Ok(writes)
+    };
+    read().map_err(history_error(&folder.path.join(crate::HISTORY)))
+}
+
+fn read_if_there(file: &Path) -> Result<Option<String>, SessionError> {
+    match fs::read_to_string(file) {
+        Ok(text) => Ok(Some(text)),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(file_error(file)(why)),
+    }
+}
+
+/// How many bytes of two texts are the same, from their starts and their
+/// ends to where they differ.
+fn alike(one: &str, other: &str) -> usize {
+    let (one, other) = (one.as_bytes(), other.as_bytes());
+    let head = one.iter().zip(other).take_while(|(one, other)| one == other).count();
+    let tails = one[head..].iter().rev().zip(other[head..].iter().rev());
+    head + tails.take_while(|(one, other)| one == other).count()
+}
+
+/// The project the text files, which say `text` now, were last made from:
+/// what was changed in them is told against it. `None` when that isn't
+/// known, or is the document as it is now.
+fn made_from(folder: &Folder, writes: &[(i64, Written)], text: &str) -> Result<Option<ProjectState>, SessionError> {
+    let history = folder.path.join(crate::HISTORY);
+    let store = folder.store.store();
+    // The last save that finished, the oldest, unless the one after it was
+    // cut short with the files already there: then they're like that one.
+    let nearest = writes.iter().rev().max_by_key(|(_, written)| alike(&written.text, text));
+    if let Some((_, written)) = nearest {
+        return Ok(session_text::from_text(&written.text)
+            .inspect_err(|why| tracing::warn!(%why, folder = %folder.path.display(), "a text saved here doesn't read any more"))
+            .ok());
+    }
+    // Saved by a build that kept only the text's hash: the document as it
+    // was at that save, when the history goes back to it.
+    let Some(save) = store.last_save().map_err(history_error(&history))? else {
+        return Ok(None);
+    };
+    if store.last_update().map_err(history_error(&history))? == save.upto {
+        return Ok(None);
+    }
+    let Some(stored) = store.load_upto(save.upto).map_err(history_error(&history))? else {
+        return Ok(None);
+    };
+    let mut then = LoroProject::new(crate::fresh_peer());
+    then.import_all(&stored.all()).map_err(|why| SessionError::NotAHistory {
+        path: shown(&history),
+        why: why.to_string(),
+    })?;
+    // As that save's text said it.
+    let then = session_text::to_text(&then.state());
+    Ok(session_text::from_text(&then)
+        .inspect_err(|why| tracing::warn!(%why, folder = %folder.path.display(), "a project saved here doesn't read as text"))
+        .ok())
+}
+
+/// What the files say that isn't this session's own writing, brought into
+/// `doc` as one step, and noted. `None` when they're as this session left
+/// them, else how many actions it took.
+///
+/// The files are read against the project they were last made from: only
+/// what was changed in them comes in, and every step made here since stays
+/// (nobody else ever saw those).
+pub(crate) fn take_in(doc: &mut LoroProject, folder: &mut Folder, disk: &OnDisk) -> Result<Option<usize>, SessionError> {
+    let history = folder.path.join(crate::HISTORY);
+    let writes = writes(folder)?;
+    if !writes.iter().any(|(_, written)| written.song == disk.song_hash) {
+        // Somebody else says which show it plays. (Else one chosen here and
+        // not saved yet stands.)
+        folder.show = disk.show_name().map(str::to_owned);
+    }
+    if let Some((seq, written)) = writes.iter().rev().find(|(_, written)| disk.is(written)) {
+        // Whole as that write left them: the last that finished, whether or
+        // not that was noted, and any after it never began.
+        if writes.len() > 1 {
+            folder.note_save(&written.text)?;
+            folder.store.store().keep_write(*seq).map_err(history_error(&history))?;
+        }
+        return Ok(None);
+    }
+    if disk.ours(&writes) {
+        return Ok(None);
+    }
+    let now = doc.state();
+    let base = made_from(folder, &writes, &disk.joined(&folder.path, &now)?)?;
+    let text = disk.joined(&folder.path, base.as_ref().unwrap_or(&now))?;
+    let last_save = folder.store.store().last_save().map_err(history_error(&history))?;
+    if last_save.is_some_and(|save| save.hash == hash_of(&text)) {
+        // Saved by a build that kept only the joined text's hash: noted as
+        // this one does.
+        folder.note_written(&disk.written(&text))?;
+        folder.note_finished(&text)?;
+        return Ok(None);
+    }
+    let file = folder.text_file();
+    let refused = |why| SessionError::Refused { path: shown(&file), why };
+    let not_text = |error| SessionError::Text { path: shown(&file), error };
+    let actions = match &base {
+        Some(base) if *base != now => {
+            // Read as the base was, so what has no id in the text has the
+            // one it was given then; and with what hangs on something taken
+            // out of the text still there, against the base.
+            let theirs = match session_text::from_text(&text) {
+                Ok(theirs) => theirs,
+                Err(_) => {
+                    let changed = session_text::import(&text, base).map_err(not_text)?;
+                    base.apply_all(&changed).map_err(refused)?
+                }
+            };
+            if theirs == *base {
+                Vec::new()
+            } else {
+                let merged = loro_project::merged(base, &now, &theirs);
+                session_text::import(&session_text::to_text(&merged), &now).map_err(not_text)?
+            }
+        }
+        _ => session_text::import(&text, &now).map_err(not_text)?,
+    };
+    // What was done before is in the history, so what comes next is this.
+    folder.keep(doc);
+    folder.check()?;
+    if actions.is_empty() {
+        folder.note_written(&disk.written(&text))?;
+    } else {
+        let after = folder.store.store().last_update().map_err(history_error(&history))?;
+        let written = Written {
+            after: Some(after),
+            ..disk.written(&text)
+        };
+        folder.note_written(&written)?;
+        if let Err(why) = doc.execute_all(&actions) {
+            let store = folder.store.store();
+            for (seq, _) in store
+                .writes()
+                .map_err(history_error(&history))?
+                .iter()
+                .filter(|(_, noted)| *noted == written)
+            {
+                store.drop_write(*seq).map_err(history_error(&history))?;
+            }
+            return Err(refused(why));
+        }
+        folder.keep(doc);
+        folder.check()?;
+    }
+    folder.note_finished(&text)?;
+    Ok(Some(actions.len()))
+}
+
+/// Files this session doesn't read, moved beside themselves
+/// (`<name>.changed-outside`) so writing over them loses nothing.
+pub(crate) fn keep_aside(files: impl IntoIterator<Item = PathBuf>) -> Result<(), SessionError> {
+    for file in files {
+        let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let aside = (1..)
+            .map(|n| match n {
+                1 => file.with_file_name(format!("{name}.changed-outside")),
+                n => file.with_file_name(format!("{name}.changed-outside-{n}")),
+            })
+            .find(|aside| !aside.exists())
+            .expect("some number is free");
+        match fs::rename(&file, &aside) {
+            Ok(()) => tracing::warn!(file = %aside.display(), "a text changed outside doesn't read: kept beside the song"),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => {}
+            Err(why) => return Err(file_error(&file)(why)),
+        }
+    }
+    Ok(())
+}
+
+/// `text` written over `file`, last seen as `seen` (none: not there):
+/// beside it, on the disk, then moved over it, so neither a crash nor the
+/// power going leaves half a file or an empty one. How it's stamped then, or
+/// `None`, and nothing written, when somebody else wrote it since it was
+/// seen. A link's own file is the one written.
+pub(crate) fn write_over(file: &Path, text: &str, seen: Stamp) -> Result<Option<Stamp>, SessionError> {
+    let file = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let partial = file.with_file_name(format!(".{name}.partial"));
+    fs::File::create(&partial)
+        .and_then(|mut to| to.write_all(text.as_bytes()).and_then(|()| to.sync_all()))
+        .map_err(file_error(&partial))?;
+    // Moved, it keeps its stamp: one read after the move could be somebody
+    // else's write already.
+    let written = stamp(&partial);
+    if stamp(&file) != seen {
+        // Left behind, the next write goes over it.
+        let _ = fs::remove_file(&partial);
+        return Ok(None);
+    }
+    fs::rename(&partial, &file).map_err(file_error(&file))?;
+    // The move itself on the disk. A system that can't open a folder (or a
+    // drive that won't) has the file whole all the same.
+    #[cfg(unix)]
+    if let Some(Ok(folder)) = file.parent().map(fs::File::open) {
+        let _ = folder.sync_all();
+    }
+    Ok(Some(written))
+}

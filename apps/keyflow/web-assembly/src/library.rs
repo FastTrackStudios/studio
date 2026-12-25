@@ -376,22 +376,17 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 Err(NotKept::Ever(read_only()))
             }
             // Put away on the device meanwhile (`unwritten`).
-            Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(Saving::Failed(
-                match kept {
-                    true => "no connection. Kept on this device until there is one",
-                    false => "no connection, and no room on this device: leave this page open until it is saved",
-                }
-                .to_owned(),
-            ))),
-            Err(DriveError::SignedOut) => Err(NotKept::Yet(Saving::Failed(
-                match kept {
-                    true => "you're signed out. Kept on this device: reload the page and sign in to save it",
-                    false => {
-                        "you're signed out, and there is no room on this device: sign in again in another tab, and leave this one open"
-                    }
-                }
-                .to_owned(),
-            ))),
+            Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(match kept {
+                true => Saving::Waiting("No connection. Kept on this device until there is one".to_owned()),
+                false => Saving::Failed("no connection, and no room on this device: leave this page open until it is saved".to_owned()),
+            })),
+            Err(DriveError::SignedOut) => Err(NotKept::Yet(match kept {
+                true => Saving::Waiting("You're signed out. Kept on this device: reload the page and sign in to save it".to_owned()),
+                false => Saving::Failed(
+                    "you're signed out, and there is no room on this device: sign in again in another tab, and leave this one open"
+                        .to_owned(),
+                ),
+            })),
             Err(why) => Err(NotKept::Yet(Saving::Failed(format!(
                 "{}: {why}. Trying again shortly",
                 chart.title

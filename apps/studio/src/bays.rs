@@ -13,7 +13,7 @@
 //! answer in.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
@@ -36,7 +36,7 @@ struct Asked {
     scan: Option<(Receiver<Scan>, Vec<String>)>,
     /// Renames (from, to), and what each came to.
     renames: Vec<Receiver<(String, String, Result<(), disk::DiskError>)>>,
-    /// Deletions, and what each file came to.
+    /// Files put aside, and what each came to.
     deletes: Vec<Receiver<Vec<(String, Result<(), disk::DiskError>)>>>,
 }
 
@@ -124,10 +124,12 @@ pub(crate) fn MediaBayHere() -> Element {
     let on_delete = move |ids: Vec<String>| {
         let (screen, asked) = &deleting;
         let Some((_, folder)) = disk_of(screen) else { return };
+        // What the song plays now, not when the disk was last looked at.
+        let used: Vec<String> = media_bay::uses(&screen.project.peek()).into_keys().collect();
         let (tell, told) = std::sync::mpsc::channel();
-        let started = std::thread::Builder::new().name("media-bay-delete".into()).spawn(move || {
-            // The panel may have closed: the files are deleted either way.
-            let _ = tell.send(disk::delete(&folder, &ids));
+        let started = std::thread::Builder::new().name("media-bay-put-aside".into()).spawn(move || {
+            // The panel may have closed: the files are put aside either way.
+            let _ = tell.send(disk::put_aside(&folder, &ids, &used));
         });
         if started.is_ok() {
             asked.borrow_mut().deletes.push(told);
@@ -136,6 +138,17 @@ pub(crate) fn MediaBayHere() -> Element {
     rsx! {
         media_bay::MediaBay { project, scan: scan(), execute, on_rename, on_delete }
     }
+}
+
+/// What an item playing `source` plays now the file `from` in the song's
+/// `folder` is `to`: the file may be named by its whole path too. None when
+/// it plays another.
+fn renamed_to(folder: Option<&Path>, source: &str, from: &str, to: &str) -> Option<String> {
+    if source == from {
+        return Some(to.to_owned());
+    }
+    let folder = folder?;
+    (Path::new(source).is_absolute() && Path::new(source) == folder.join(from)).then(|| folder.join(to).to_string_lossy().into_owned())
 }
 
 /// Takes in whatever the disk has answered: a look's facts, a rename (its
@@ -183,14 +196,16 @@ fn take_answers(screen: &Screen, asked: &Rc<RefCell<Asked>>, scan: &mut Signal<S
         Err(TryRecvError::Disconnected) => false,
     });
     drop(asked);
+    let folder = disk_of(screen).map(|(_, folder)| folder);
     for (from, to) in &relinks {
-        screen.run_action(
-            audio_item::AudioItemAction::Relink {
-                from: media::MediaId(from.clone()),
-                to: media::MediaId(to.clone()),
-            }
-            .into(),
-        );
+        // Every item playing it, whatever its kind (a video too), its takes
+        // and the guides that name it.
+        let renamed = audio_item::sources_changed(screen.project.peek().items.all(), |source| {
+            renamed_to(folder.as_deref(), source, from, to)
+        });
+        if !renamed.is_empty() {
+            screen.run_actions(renamed.into_iter().map(Into::into).collect());
+        }
     }
     if deleted || !relinks.is_empty() {
         // Look again now: what's on disk has changed.

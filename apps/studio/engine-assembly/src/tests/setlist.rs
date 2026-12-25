@@ -359,6 +359,18 @@ fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
     )
     .expect("a column");
     let lit = engine.project.state();
+    // Something done in song 2 and never saved: the copy leaves it.
+    let second = engine
+        .session
+        .song(&folders.songs.join("Song 2"))
+        .unwrap()
+        .expect("not the open one");
+    second
+        .execute_all(&[track::TrackAction::AddTrack {
+            track: track::Track::new(track::TrackId(77), "Not saved"),
+        }
+        .into()])
+        .unwrap();
     let copied = by_name(
         &engine,
         serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" }),
@@ -384,6 +396,10 @@ fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
         two.tracks.all().first().map(|t| t.name.clone()),
         Some("Song 2".into()),
         "its own song kept"
+    );
+    assert!(
+        two.tracks.get(track::TrackId(77)).is_some(),
+        "and what was done in it since its save"
     );
     let back = by_name(
         &engine,
