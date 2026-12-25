@@ -470,16 +470,7 @@ impl Keyflow {
             return Err(format!("Shown for {name}: choose As written in Info to edit"));
         }
         let mut refused = None;
-        self.change(|chart| {
-            let before = chart.clone();
-            for action in &actions {
-                if let Err(why) = chart.apply(action) {
-                    refused = Some(why.to_string());
-                    *chart = before;
-                    return;
-                }
-            }
-        });
+        self.change(|chart| refused = chart.apply_all(&actions).err().map(|why| why.to_string()));
         let mut said = self.said;
         said.set(refused.clone());
         refused.map_or(Ok(()), Err)
