@@ -352,7 +352,11 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         }
         let actions = if crate::drag::finished(project, *track).is_some() {
             // Swapped in a new comp of the edit, not in the one behind it.
-            let Some(area) = comping.apply(&action).ok().and_then(|swapped| Some(swapped.comp(comp.id)?.areas[index as usize])) else {
+            let Some(area) = comping
+                .apply(&action)
+                .ok()
+                .and_then(|swapped| Some(swapped.comp(comp.id)?.areas[index as usize]))
+            else {
                 continue;
             };
             let comp = crate::drag::swipe_comp(project, *track);

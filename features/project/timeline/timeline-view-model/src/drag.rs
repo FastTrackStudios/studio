@@ -554,7 +554,11 @@ fn same_sound(project: &ProjectState, track: TrackId, comping: &comping::Comping
         let last = pieces.partition_point(|piece| piece.position <= at).checked_sub(1)?;
         Some(pieces[last].clone()).filter(|piece| piece.end() > at)
     };
-    let mut edges: Vec<f64> = playing.iter().chain(&comped).flat_map(|piece| [piece.position, piece.end()]).collect();
+    let mut edges: Vec<f64> = playing
+        .iter()
+        .chain(&comped)
+        .flat_map(|piece| [piece.position, piece.end()])
+        .collect();
     edges.sort_by(f64::total_cmp);
     edges.windows(2).filter(|edges| edges[1] - edges[0] > CROSSED).all(|edges| {
         let middle = f64::midpoint(edges[0], edges[1]);
@@ -2110,13 +2114,7 @@ mod tests {
             .expect("builds");
         assert_eq!(swipe_comp(&made, GUITAR), COMP);
         let moved = made
-            .apply(
-                &ItemAction::SlipItem {
-                    id: ItemId(902),
-                    by: 0.02,
-                }
-                .into(),
-            )
+            .apply(&ItemAction::SlipItem { id: ItemId(902), by: 0.02 }.into())
             .expect("slips");
         assert_ne!(swipe_comp(&moved, GUITAR), COMP);
     }

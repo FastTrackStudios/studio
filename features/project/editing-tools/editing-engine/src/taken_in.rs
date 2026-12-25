@@ -46,7 +46,9 @@ pub(crate) fn taken_in(song: &Song, group: &EditGroup) -> Result<Option<TakenIn>
         }
         let crossfade = group.settings.xfade_ms / 1000.0;
         let edit = song.on_lane(member.track, Some(lanes.edit));
-        outcome.items.extend(lay(song, member, &foreign, lanes.edit, edit, crossfade, &mut ids));
+        outcome
+            .items
+            .extend(lay(song, member, &foreign, lanes.edit, edit, crossfade, &mut ids));
         let recorded: Vec<Foreign> = foreign
             .iter()
             .copied()

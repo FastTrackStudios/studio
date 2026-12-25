@@ -512,7 +512,9 @@ fn silenced(song: &Song, group: &EditGroup, edit: &Edit, tracks: &[(&GroupTrack,
         .collect();
     for recorded in gone {
         let at = recorded + shift_at(hits_now, recorded);
-        let before = hits_now[..hits_now.partition_point(|h| h.at < recorded)].last().map_or(0.0, |h| h.at);
+        let before = hits_now[..hits_now.partition_point(|h| h.at < recorded)]
+            .last()
+            .map_or(0.0, |h| h.at);
         let (mut sounds, mut drawn_on) = (false, false);
         for (edit, source) in &lanes {
             for slice in edit.iter().filter(|item| item.position <= at && at < item.end()) {

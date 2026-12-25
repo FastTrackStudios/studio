@@ -309,7 +309,10 @@ pub(crate) fn of_other_takes(song: &Song, group: &EditGroup, span: Option<Span>)
         .collect();
     let elsewhere = |event: &Event| {
         let take = event.take.0.as_str();
-        let mut there = playing.iter().filter(|item| item.position <= event.at && event.at < item.end()).peekable();
+        let mut there = playing
+            .iter()
+            .filter(|item| item.position <= event.at && event.at < item.end())
+            .peekable();
         held.contains(take) && there.peek().is_some() && there.all(|item| source_of(item) != Some(take))
     };
     kept.into_iter()

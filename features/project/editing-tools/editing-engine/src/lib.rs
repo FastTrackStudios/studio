@@ -265,7 +265,13 @@ impl EditingEngine {
         };
         let mut song = song.after(&outcome)?;
         for span in spans {
-            let found = self.detect(&song, song.group(request.group())?, Some(span), &[], &editing::DetectPatch::default())?;
+            let found = self.detect(
+                &song,
+                song.group(request.group())?,
+                Some(span),
+                &[],
+                &editing::DetectPatch::default(),
+            )?;
             song = song.after(&found)?;
             outcome.editing.extend(found.editing);
         }
@@ -283,7 +289,11 @@ impl EditingEngine {
     ) -> Result<EditOutcome, RequestError> {
         let song = comps::as_cut(song, group);
         let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch)?;
-        let count = if let EditingAction::ReplaceFound { events, .. } = &found { events.len() } else { 0 };
+        let count = if let EditingAction::ReplaceFound { events, .. } = &found {
+            events.len()
+        } else {
+            0
+        };
         let others = detect::of_other_takes(&song, song.group(group.id)?, span);
         let forgotten = (!others.is_empty()).then(|| EditingAction::ForgetEvents {
             id: group.id,

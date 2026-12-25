@@ -1061,14 +1061,22 @@ fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
         assert!((kick - line).abs() < 0.004, "{kicks:?}");
     }
     assert!(
-        g.events.iter().all(|event| event.origin != editing::Origin::Approved || !(3.1..4.9).contains(&event.at)),
+        g.events
+            .iter()
+            .all(|event| event.origin != editing::Origin::Approved || !(3.1..4.9).contains(&event.at)),
         "the old take's approved stroke went with it"
     );
     for track in &g.tracks {
         let lanes = track.lanes.unwrap();
         assert_eq!(quantized.lanes[&track.track].active(), Some(comping::Choice::Lane(lanes.edit)));
-        assert_eq!(editing::service::source_of(&slice_at(&quantized, track, 4.0)).map(|file| file.contains('2')), Some(true));
-        assert_eq!(editing::service::source_of(&slice_at(&quantized, track, 6.0)).map(|file| file.contains('2')), Some(false));
+        assert_eq!(
+            editing::service::source_of(&slice_at(&quantized, track, 4.0)).map(|file| file.contains('2')),
+            Some(true)
+        );
+        assert_eq!(
+            editing::service::source_of(&slice_at(&quantized, track, 6.0)).map(|file| file.contains('2')),
+            Some(false)
+        );
         // Its own recordings are as they were.
         let take = |song: &Song| song.on_lane(track.track, Some(comping::LaneId(50)));
         assert_eq!(take(&quantized), take(&song));
@@ -1094,7 +1102,11 @@ fn an_older_comp_chosen_again_leaves_the_edit_alone_and_says_so() {
     let (after, outcome, _) = run(&engine, &song, quantize(8));
     assert_eq!(after.lanes, song.lanes);
     assert!(
-        outcome.report.notes.iter().any(|note| note.contains("plays comp Comp, not its edit")),
+        outcome
+            .report
+            .notes
+            .iter()
+            .any(|note| note.contains("plays comp Comp, not its edit")),
         "{:?}",
         outcome.report.notes
     );
