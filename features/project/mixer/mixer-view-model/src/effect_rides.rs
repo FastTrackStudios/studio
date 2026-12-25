@@ -32,6 +32,12 @@ impl Moving {
         )
     }
 
+    /// Whether no envelope plays on it.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Where each is at `seconds`.
     #[must_use]
     pub fn at(&self, seconds: f64) -> Played {

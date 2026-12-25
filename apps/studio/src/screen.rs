@@ -5887,7 +5887,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let moving = use_memo(move || mixer_view_model::effect_rides::Moving::on(&moved.read(), block()));
     let played = use_memo(move || {
         let moving = moving.read();
-        if moving.none() {
+        if moving.is_empty() {
             Vec::new()
         } else {
             moving.at(f64::from(playhead()))
