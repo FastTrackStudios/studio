@@ -9,6 +9,7 @@
 //! next one.
 
 use chart::{Articulation, BarMark, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
+use chord_chart::chart::TrackType;
 use chord_chart::{Chart, Measure};
 use keyflow_lang::edit::commit::splice_syntax;
 use keyflow_lang::edit::{ChordBar, Slot as Line, chords, long_rests};
@@ -634,18 +635,23 @@ pub(crate) fn drop_bars(lines: &mut [(String, Vec<Stamp>)], bars: std::ops::Rang
 }
 
 /// The lyric lanes of section block `block`, a verse each: from each
-/// `[lyrics` line to the next, the last to the block's end.
+/// `[lyrics` line to the next track of any kind (`[melody]`), the last to
+/// the block's end.
 pub(crate) fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
     let mut at = block.0;
-    let mut starts: Vec<usize> = Vec::new();
+    let mut tracks: Vec<(usize, bool)> = Vec::new();
     for line in text[block.0..block.1].split_inclusive('\n') {
-        if line.trim_start().starts_with("[lyrics") {
-            starts.push(at);
+        let marker = line.trim_start().strip_prefix('[');
+        let sung = marker.is_some_and(|marker| marker.starts_with("lyrics"));
+        let named = marker.and_then(|marker| marker.split_once(']')).map(|(name, _)| name);
+        if sung || named.is_some_and(|name| TrackType::parse(name).is_some()) {
+            tracks.push((at, sung));
         }
         at += line.len();
     }
-    let ends = starts.iter().skip(1).copied().chain([block.1]);
-    starts.iter().copied().zip(ends).collect()
+    let ends = tracks.iter().skip(1).map(|(start, _)| *start).chain([block.1]);
+    let each = tracks.iter().zip(ends);
+    each.filter(|((_, sung), _)| *sung).map(|((start, _), end)| (*start, end)).collect()
 }
 
 /// `text` with each range replaced by its text (ranges not overlapping; what

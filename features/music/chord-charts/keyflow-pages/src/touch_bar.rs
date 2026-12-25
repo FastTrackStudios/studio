@@ -67,6 +67,15 @@ const AGAIN: u64 = 110;
 /// How far up or down a finger goes on a key for a flick, px.
 const FLICK: f64 = 16.0;
 
+/// Pressed, what's typed in keeps the keyboard. An app's window tells of a
+/// finger down as `pointerdown` alone; in a browser it's `mousedown` that
+/// moves the focus, and that isn't sent once this is refused.
+pub(crate) fn keeps_keyboard(event: &Event<PointerData>) {
+    if !cfg!(target_arch = "wasm32") {
+        event.prevent_default();
+    }
+}
+
 /// One key.
 #[component]
 pub(crate) fn Key(

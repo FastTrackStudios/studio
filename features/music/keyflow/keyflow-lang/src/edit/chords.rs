@@ -565,6 +565,9 @@ impl ChordBar {
                 Spelling::Slashes { count, dotted } => format!(" {}{}", "/".repeat(usize::from(count)), if dotted { "." } else { "" }),
                 Spelling::Value => {
                     let parts = Duration::split(ticks);
+                    if parts.iter().any(|d| d.value == Value::SixtyFourth) {
+                        return Err("a chord or a rest beside it would be shorter than a thirty-second".to_owned());
+                    }
                     match (
                         parts.as_slice(),
                         Value::ALL.into_iter().find(|v| Duration::triplet(*v).ticks() == ticks),

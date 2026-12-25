@@ -85,9 +85,12 @@ pub const PANE_CSS: &str = r#"
 }
 /* On Blitz the editor is its own scroll container and builds only the
    lines in its height (`--ed-scroll-height`, 480px unless a host sets it):
-   it fills the frame, so a tall pane shows every line it has room for. */
+   it fills the frame, so a tall pane shows every line it has room for, and
+   a short one (a phone's four lines) scrolls to the caret's: the editor's own
+   least height would have it take a line cut off for one in view. */
 .kf-code-editor-frame .editor-root.ed-render-native {
   --ed-scroll-height: 100%;
+  min-height: 0;
 }
 /* The editor draws its own selection there. Blitz draws one as well unless
    the element pressed, or the one right around it, says not to: it looks no

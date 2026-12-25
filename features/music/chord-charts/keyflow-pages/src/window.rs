@@ -474,6 +474,10 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
 /// there is a pointer: on a phone a touch would leave it on.
 const CONTROLS: &str = "
 [data-keyflow-window] :is(button, input, select, textarea) { font-family: inherit; }
+@media (pointer: coarse) {
+    [data-home] [data-action^=chart] { min-height: 44px; padding: 0 14px !important; font-size: 14px !important; }
+    .kf-by-key { display: none; }
+}
 @media (hover: hover) {
 [data-palette]:hover, [data-tool]:hover, [data-title-button]:hover, [data-tab-new]:hover, [data-tab][data-tab-open=false]:hover { box-shadow: inset 0 0 0 99px rgba(255, 255, 255, 0.07); }
 [data-menu-row]:hover { background: #6D28D9; }
@@ -936,7 +940,7 @@ fn Home() -> Element {
                 div {
                     div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Snippets" }
                     if snippets.is_empty() {
-                        div { style: "color:{DIM};", "None yet: select bars in a chart and press Ctrl+Shift+S to keep them" }
+                        div { style: "color:{DIM};", "None yet" span { class: "kf-by-key", ": select bars in a chart and press Ctrl+Shift+S to keep them" } }
                     }
                     for (n, entry) in snippets.into_iter().enumerate() {
                         LibraryRow { key: "{n}", entry }

@@ -375,3 +375,23 @@ fn words_side_by_side_take_one_row() {
     let beside = second_line("^\"A\" C / ^\"B\" F / | ^\"C\" G ^\"D\" Am ^\"E\" F ^\"F\" C");
     assert_eq!(beside, second_line("^\"A\" C / F / | ^\"C\" G Am F C"));
 }
+
+#[test]
+fn long_words_round_the_page_are_set_smaller() {
+    use crate::engraver::layout::chart::lyric_lane::upright;
+    let part = "Acoustic guitar and backing vocals, capo two, standard tuning, second and third verses only";
+    let foot = "Copyright of nobody at all, made up for a test, ".repeat(5);
+    let title = "千本桜".repeat(8);
+    let page = laid_out(&format!(
+        "{title} - The Band\n#C 100bpm 4/4\n\\part \"{part}\"\n\\footer = \"{foot}\"\n\nVS 1\nC\n"
+    ));
+    let sheet = page.pages[0].width;
+    let (size, _) = text(&page, "\u{201c}千");
+    assert!(size * 26.0 <= sheet, "a character is as wide as it is high: {size}");
+    let (size, at) = text(&page, "ACOUSTIC");
+    let (writer, band) = text(&page, "The Band");
+    let end = at.x + upright().horizontal_advance(&part.to_uppercase(), size);
+    assert!(end < band.x - 40.0 && writer > 8.0, "{end} {band:?} {writer}");
+    let (size, _) = text(&page, "Copyright");
+    assert!(upright().horizontal_advance(foot.trim(), size) < sheet, "{size}");
+}

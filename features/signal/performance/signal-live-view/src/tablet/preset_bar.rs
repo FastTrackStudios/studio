@@ -79,10 +79,6 @@ pub fn FxPresetBar() -> Element {
     let chip = format!(
         "height: {HIT}px; min-width: 0; flex-shrink: 1; max-width: 300px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; cursor: default;"
     );
-    let arrow = format!(
-        "width: {HIT}px; height: {HIT}px; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R}; background: transparent; cursor: pointer;"
-    );
-
     // A capture block: the captures in its folder.
     if kind_of(&b) == "nam" {
         let (all, at) = captures_beside(&*rig.live.files, &b);
@@ -91,6 +87,7 @@ pub fn FxPresetBar() -> Element {
             |i| capture_name(&all[i]),
         );
         let id = b.id.clone();
+        let moves = step(at, all.len(), 1) != at;
         let go = move |by: i32| {
             let (rig, all, block) = (rig.clone(), all.clone(), id.clone());
             move |_| {
@@ -104,9 +101,9 @@ pub fn FxPresetBar() -> Element {
         return rsx! {
             div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;",
                 super::block_menu::BlockButton { block: b.clone(), words: tag_words.clone() }
-                button { style: "{arrow}", onclick: go(-1), Chevron { left: true } }
+                Arrow { left: true, on: moves, onclick: go(-1) }
                 div { style: "{chip}", span { style: "overflow: hidden;", "{short(&shown, 30)}" } }
-                button { style: "{arrow}", onclick: go(1), Chevron { left: false } }
+                Arrow { left: false, on: moves, onclick: go(1) }
             }
         };
     }
@@ -153,11 +150,13 @@ pub fn FxPresetBar() -> Element {
         })
     };
     let id = b.id.clone();
+    let moves = step(at, mine.len(), 1) != at;
     let go = move |by: i32| {
         let (rig, mine, block, kind) = (rig.clone(), mine.clone(), id.clone(), kind.clone());
-        move |_| match step(at, mine.len(), by) {
-            Some(next) => rig.apply_block_preset(&block, &kind, &mine[next]),
-            None => rig.say(format!("No {kind} presets yet: ⋯ New preset…")),
+        move |_| {
+            if let Some(next) = step(at, mine.len(), by) {
+                rig.apply_block_preset(&block, &kind, &mine[next]);
+            }
         }
     };
     let shown = if playing.is_empty() {
@@ -168,15 +167,30 @@ pub fn FxPresetBar() -> Element {
     rsx! {
         div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;",
             super::block_menu::BlockButton { block: b.clone(), words: tag_words.clone() }
-            button { style: "{arrow}", onclick: go(-1), Chevron { left: true } }
+            Arrow { left: true, on: moves, onclick: go(-1) }
             div { style: "{chip}",
                 span { style: "overflow: hidden; color: {pick(playing.is_empty(), INK_3, INK)};", "{shown}" }
                 if edited {
                     span { style: "width: 8px; height: 8px; border-radius: 4px; background: #f59e0b; flex-shrink: 0;" }
                 }
             }
-            button { style: "{arrow}", onclick: go(1), Chevron { left: false } }
+            Arrow { left: false, on: moves, onclick: go(1) }
             MoreButton { label: format!("{label} preset actions"), items, on_pick }
+        }
+    }
+}
+
+/// To the one before or after; dim while there's no other to go to.
+#[component]
+fn Arrow(left: bool, on: bool, onclick: EventHandler<MouseEvent>) -> Element {
+    rsx! {
+        button {
+            "data-preset-step": pick(left, "before", "after"),
+            title: pick(left, "Previous", "Next"),
+            disabled: !on,
+            style: "width: {HIT}px; height: {HIT}px; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R}; background: transparent; opacity: {pick(on, 1.0, 0.3)}; cursor: {pick(on, \"pointer\", \"default\")};",
+            onclick: move |e| onclick.call(e),
+            Chevron { left }
         }
     }
 }

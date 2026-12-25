@@ -417,6 +417,13 @@ impl SectionType {
     /// Returns a `ParsedSection` containing the section type, measure expression, and optional comment.
     pub fn parse_with_measure_count(input: &str) -> Option<ParsedSection> {
         let input = input.trim();
+        // `@1 Solo` is a sung word in its bar, not somebody's solo.
+        if input
+            .strip_prefix('@')
+            .is_some_and(|bar| bar.starts_with(|c: char| c.is_ascii_digit()))
+        {
+            return None;
+        }
 
         // Peel a trailing `= OTHER` first — `IN 4 = VS` — so everything below
         // sees the plain header. It has to come before the key change, or

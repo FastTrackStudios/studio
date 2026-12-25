@@ -308,6 +308,11 @@ fn ChartTop() -> Element {
                     event.prevent_default();
                 }
             },
+            onpointerdown: move |event| {
+                if keyflow.text_entry() {
+                    crate::touch_bar::keeps_keyboard(&event);
+                }
+            },
             style: "flex:none; box-sizing:border-box; display:flex; align-items:center; gap:2px; padding:0 8px; height:{TOP_ROW}px; padding-top:env(safe-area-inset-top, 0px); height:calc(env(safe-area-inset-top, 0px) + {TOP_ROW}px);",
             if let Some(back) = back {
                 TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: format!("Back to {}", back.label()) }
