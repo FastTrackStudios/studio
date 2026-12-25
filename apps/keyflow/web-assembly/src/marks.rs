@@ -3,7 +3,7 @@
 //! brought together with Drive's when someone is signed in.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use annotations::Annotations;
@@ -51,6 +51,16 @@ pub fn kept<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(devic
             (mine, _) = put(&device, &key, &mine).await;
             wrote.map(|()| mine)
         })
+    }))
+}
+
+/// Marks on the charts `made` on this device kept `here`, on any other as the
+/// `account` keeps them: Drive has no song of the first to put them beside.
+#[must_use]
+pub fn apart(made: BTreeSet<String>, account: MarksKept, here: MarksKept) -> MarksKept {
+    MarksKept(Rc::new(move |from: &str, mine: Annotations| {
+        let whose = if made.contains(from) { &here } else { &account };
+        (whose.0)(from, mine)
     }))
 }
 

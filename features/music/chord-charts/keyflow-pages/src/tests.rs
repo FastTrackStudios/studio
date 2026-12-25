@@ -3464,6 +3464,11 @@ mod live {
         assert_eq!(carried(had.len(), had, now), now.len());
         assert_eq!(carried(3, had, ""), 0);
         assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
+        // Writing at the end of the text, its line's ending put there by the song.
+        assert_eq!(carried(6, "BR 2\nD", "BR 2\nD\n"), 6, "still after the D");
+        assert_eq!(carried(8, "Bridge 2", "BR 2\n"), 4, "after the heading, as the song writes it");
+        assert_eq!(carried(1, "D", "D\nEm\n"), 1, "someone else's line comes after");
+        assert_eq!(carried(2, "D\n", "D\nEm\n"), 5, "on a new line: after theirs");
     }
 
     #[test]
@@ -3595,6 +3600,48 @@ mod tempo_and_meter {
         chart.type_text(theirs.text.clone());
         assert_eq!(chart.untaken, None);
         chart.set_tempo(Some(120.0), None).expect("sets");
+    }
+
+    #[test]
+    fn a_heading_typed_keeps_its_name_until_its_first_bar_is() {
+        let mut chart = OpenChart::of_song("Steady", song());
+        let had = chart.text.clone();
+        let headed = format!("{had}\nBridge\n");
+        // A pause after the heading: the document says what it made of it, and it's shown.
+        chart.type_text(headed.clone());
+        let state = chart.song.as_deref().expect("a song").clone();
+        chart.follow(&state);
+        assert_eq!(chart.text, headed);
+        let line = u32::try_from(headed.lines().count()).expect("few");
+        let told: Vec<_> = chart.problems().into_iter().filter(|problem| problem.error).collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(
+            (told[0].line, told[0].message.contains("has no bars yet")),
+            (line, true),
+            "{told:?}"
+        );
+
+        // Its first bars: the song has them under its name.
+        chart.type_text(format!("{headed}Dm\nEm\n"));
+        assert_eq!(chart.untaken, None);
+        let state = chart.song.as_deref().expect("a song").clone();
+        chart.follow(&state);
+        assert!(!chart.text.contains("[Section]") && chart.text.contains("Dm\nEm"), "{}", chart.text);
+        assert!(
+            state
+                .marks
+                .regions()
+                .iter()
+                .any(|region| region.name.contains("Bridge") || region.name == "BR")
+        );
+
+        // Every bar of a section taken out, to write it again.
+        let emptied = chart.text.replace("BR 2\nDm\nEm\n", "BR\n");
+        assert_ne!(emptied, chart.text);
+        chart.type_text(emptied.clone());
+        let state = chart.song.as_deref().expect("a song").clone();
+        chart.follow(&state);
+        assert_eq!(chart.text, emptied);
     }
 
     #[test]
