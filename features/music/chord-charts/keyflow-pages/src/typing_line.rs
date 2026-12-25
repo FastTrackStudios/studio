@@ -172,6 +172,7 @@ pub fn TypingLine(typing: Typing, #[props(default)] room: Option<f64>) -> Elemen
                     style: "{row} display:flex;",
                     // A key pressed leaves the field its focus, and the phone its keyboard.
                     onmousedown: move |event: MouseEvent| event.prevent_default(),
+                    onpointerdown: move |event| crate::touch_bar::keeps_keyboard(&event),
                     if more {
                         Key { mark: "typing-more", says: "More keys", lit: resting, icon: crate::touch_bar::MORE, onpress: move |()| rest.toggle() }
                     }
@@ -228,6 +229,7 @@ pub fn TypingLine(typing: Typing, #[props(default)] room: Option<f64>) -> Elemen
             div {
                 style: "flex:none; width:{ends}px; display:flex;",
                 onmousedown: move |event: MouseEvent| event.prevent_default(),
+                onpointerdown: move |event| crate::touch_bar::keeps_keyboard(&event),
                 for (mark, says, (name, shift), icon) in after {
                     Key { key: "{mark}", mark, says, lit: false, icon,
                         onpress: move |()| {

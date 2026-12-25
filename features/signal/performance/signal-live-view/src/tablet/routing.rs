@@ -29,6 +29,7 @@
 
 use dioxus::prelude::*;
 use signal::{Block, BlockKind};
+use signal_performance::Profile;
 use signal_performance::blocks::BlockEdit;
 use signal_performance::layout::{Module, Slot};
 
@@ -54,12 +55,7 @@ pub fn Routing() -> Element {
         let value = b.params.get("profile").copied().unwrap_or(parameter.default);
         Some(parameter.text(value))
     };
-    // The profile's layout, else old Signal's guitar rig.
-    let layout = if profile.layout.is_empty() {
-        signal_performance::layout::guitar()
-    } else {
-        profile.layout.clone()
-    };
+    let layout = layout_of(&profile);
     let placed = place(&layout, &blocks, |b| applied.get(&b.id).map(|(name, _)| name.clone()), algorithm);
     let modules = canvas_modules(placed, &faces);
     let grid: Vec<(String, Vec<String>)> = modules.iter().map(|module| (module.name.clone(), module.ids())).collect();
@@ -70,7 +66,7 @@ pub fn Routing() -> Element {
     let on_pick = move |pick: CanvasPick| match pick {
         // A slot nothing fills: filled.
         CanvasPick::Block(id) if id.starts_with("slot:") => match slot_of(&layout, &id) {
-            Some(slot) => picking.fill_slot(slot),
+            Some((module, slot)) => picking.fill_slot(module, slot),
             None => picking.select(None),
         },
         CanvasPick::Block(id) => picking.select(Some(id)),
@@ -161,6 +157,69 @@ fn kinds_of(block: &Block, last_capture: bool) -> &'static [&'static str] {
 /// The module a block no slot takes joins: the dynamics, as old Signal
 /// put the Core's (else the last).
 const LOOSE: &str = "Dynamics";
+
+/// The profile's layout, else old Signal's guitar rig.
+fn layout_of(profile: &Profile) -> Vec<Module> {
+    if profile.layout.is_empty() {
+        signal_performance::layout::guitar()
+    } else {
+        profile.layout.clone()
+    }
+}
+
+/// A place in a module, as Build lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Place {
+    pub name: String,
+    pub holds: Holds,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Holds {
+    Block {
+        id: String,
+        on: bool,
+    },
+    /// Nothing: tapped, it's filled. None: nothing can be put there (the
+    /// patch's trim).
+    Nothing(Option<Slot>),
+}
+
+/// The playing patch's blocks and the slots nothing fills, each in the
+/// module the grid draws it in.
+pub(super) fn places(profile: &Profile) -> Vec<(Module, Vec<Place>)> {
+    let layout = layout_of(profile);
+    place(&layout, &rig::blocks(profile), |_| None, |_| None)
+        .into_iter()
+        .map(|(module, cells)| {
+            let places = cells.into_iter().map(|cell| Place {
+                holds: if cell.id.starts_with("slot:") {
+                    Holds::Nothing(slot_of(&layout, &cell.id).map(|(_, slot)| slot.clone()))
+                } else {
+                    Holds::Block {
+                        on: !cell.bypassed,
+                        id: cell.id,
+                    }
+                },
+                name: cell.name,
+            });
+            (module, places.collect())
+        })
+        .collect()
+}
+
+/// The module block `id` of the playing patch is drawn in: the one it was
+/// put in, else its slot's. None: it isn't on the grid (a cab).
+pub(super) fn drawn_in(profile: &Profile, id: &str) -> Option<String> {
+    places(profile)
+        .into_iter()
+        .find(|(_, places)| {
+            places
+                .iter()
+                .any(|each| matches!(&each.holds, Holds::Block { id: held, .. } if held == id))
+        })
+        .map(|(module, _)| module.name)
+}
 
 /// The patch's blocks on the profile's layout, module by module: each slot
 /// with the block that fills it — the first of its ids the patch has (one
@@ -317,12 +376,10 @@ fn slot_id(module: &str, slot: &Slot) -> String {
     format!("slot:{module}/{}", slot.name)
 }
 
-fn slot_of<'a>(layout: &'a [Module], id: &str) -> Option<&'a Slot> {
+fn slot_of<'a>(layout: &'a [Module], id: &str) -> Option<(&'a str, &'a Slot)> {
     layout.iter().find_map(|module| {
-        module
-            .slots
-            .iter()
-            .find(|slot| slot.name != "Patch Trim" && slot_id(&module.name, slot) == id)
+        let named = |slot: &&Slot| slot.name != "Patch Trim" && slot_id(&module.name, slot) == id;
+        Some((module.name.as_str(), module.slots.iter().find(named)?))
     })
 }
 
@@ -781,6 +838,67 @@ mod tests {
         let played: Vec<String> = of("Drive").filter(|id| !id.starts_with("slot:")).collect();
         assert_eq!(played, ["drive-1", "delay", "drive-2"], "where it sounds");
         assert!(of("Time").all(|id| id.starts_with("slot:")));
+    }
+
+    /// A second drive, and a reverb among the drives: Build lists what's in a
+    /// module by hand, not only what its slots name.
+    #[test]
+    fn build_lists_every_block_the_grid_draws() {
+        use signal_performance::blocks::edit_blocks;
+        let mut profile = signal_performance::worship_guitar("/made/up/captures");
+        let chain = &mut profile.playing_patch_mut().expect("a patch").chain;
+        for block in ["amp", "verb"] {
+            edit_blocks(chain, BlockEdit::Stack { block: block.into() }).expect("another");
+        }
+        let listed: Vec<String> = places(&profile)
+            .into_iter()
+            .flat_map(|(_, places)| places)
+            .filter_map(|each| match each.holds {
+                Holds::Block { id, .. } => Some(id),
+                Holds::Nothing(_) => None,
+            })
+            .collect();
+        for block in rig::blocks(&profile).iter().filter(|block| processor(block) != "cab") {
+            assert_eq!(listed.iter().filter(|id| **id == block.id).count(), 1, "{} in {listed:?}", block.id);
+        }
+    }
+
+    /// Each slot nothing fills, tapped once a reverb is among the drives: the
+    /// new block is drawn in that slot's module, whatever it sounds after.
+    #[test]
+    fn a_slot_filled_is_in_its_own_module_whatever_was_moved() {
+        use signal_performance::blocks::{comes_after, edit_blocks, starting};
+        let mut profile = signal_performance::worship_guitar("/made/up/captures");
+        let moved = BlockEdit::Drop {
+            block: "verb".into(),
+            onto: "boost".into(),
+            module: Some("Drive".into()),
+        };
+        edit_blocks(&mut profile.playing_patch_mut().expect("a patch").chain, moved).expect("moved");
+        let layout = layout_of(&profile);
+        let mut filled = 0;
+        for (_, cells) in place(&layout, &rig::blocks(&profile), |_| None, |_| None) {
+            for cell in cells {
+                let Some((into, slot)) = slot_of(&layout, &cell.id) else { continue };
+                let id = slot.blocks.first().map_or(slot.kind.as_str(), String::as_str);
+                let Some(block) = starting(&slot.kind, id, &slot.name) else {
+                    continue;
+                };
+                let block = Block {
+                    module: Some(into.to_owned()),
+                    ..block
+                };
+                let mut now = profile.clone();
+                let chain = &mut now.playing_patch_mut().expect("a patch").chain;
+                let after = comes_after(chain, id);
+                let made = edit_blocks(chain, BlockEdit::Add { block, after })
+                    .expect("added")
+                    .expect("a block");
+                assert_eq!(drawn_in(&now, &made).as_deref(), Some(into), "{}", cell.id);
+                filled += 1;
+            }
+        }
+        assert!(filled > 5, "{filled}");
     }
 
     #[test]

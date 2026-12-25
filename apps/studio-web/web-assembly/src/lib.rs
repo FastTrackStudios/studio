@@ -188,6 +188,14 @@ impl DriveAccess for AnyDrive {
         either!(self, drive => drive.read(org, path).await)
     }
 
+    async fn read_through(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
+        either!(self, drive => drive.read_through(org, path).await)
+    }
+
+    fn stood_in(&self) -> usize {
+        either!(self, drive => drive.stood_in())
+    }
+
     fn hash_of(&self, bytes: &[u8]) -> String {
         either!(self, drive => drive.hash_of(bytes))
     }
@@ -260,6 +268,7 @@ mod tests {
     use kept_drive_access::memory::Memory;
     use setlist::SetlistStore as _;
     use setlist_conformance::everywhere;
+    use text_files::Files as _;
 
     use super::*;
 
@@ -364,6 +373,29 @@ mod tests {
         assert_eq!(here.store.setlists().get(&other).map(|set| set.entries.len()), Some(2));
         catch_up();
         assert_eq!(told.get(), 2, "nothing more");
+    }
+
+    /// Told of a change, a page on a slow network reads its own older copy in
+    /// its place: it knows, and asks until it has the new one.
+    #[test]
+    fn an_older_copy_read_for_a_change_is_asked_for_again() {
+        let (drive, org, set, session) = band();
+        let kept = Kept::new(drive.clone(), Memory::default());
+        let here = kept_page(&kept);
+        let _watching = setlist_drive::watch(&here, || false, || {});
+        let file = setlist_drive::store_path(&set).unwrap();
+        let text = || here.store.files().read(&file).unwrap();
+        let newer = format!("{}\n", everywhere::TEXT);
+        drive.network(Network::Down);
+        drive.put(&org, &set, newer.clone().into_bytes());
+        assert_eq!((text().as_str(), here.is_behind()), (everywhere::TEXT, true));
+        // Another file read since says the network is back, not that this one came.
+        drive.network(Network::Up);
+        pollster::block_on(kept.read(&org, &session)).unwrap();
+        assert!(!kept.away() && here.is_behind());
+        let catch_up = || pollster::block_on(setlist_drive::catch_up(&here, || {})).unwrap();
+        catch_up();
+        assert_eq!((text(), here.is_behind()), (newer, false));
     }
 
     #[test]

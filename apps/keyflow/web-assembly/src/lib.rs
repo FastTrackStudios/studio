@@ -8,6 +8,7 @@ pub mod here;
 pub mod leaving;
 pub mod library;
 pub mod live;
+pub mod made_here;
 pub mod marks;
 pub mod memory;
 pub mod offline;

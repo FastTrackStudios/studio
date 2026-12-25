@@ -228,3 +228,18 @@ fn what_is_kept_is_shown_to_whom_it_was_kept_for_alone() {
     assert!(block_on(hers.session()).expect("kept").signed_in);
     open(&hers).1.expect("kept");
 }
+
+/// Ann presses Sign out while her song is still being read: it comes, and
+/// nothing of it is put back on the device that was just cleared.
+#[test]
+fn a_song_that_comes_after_signing_out_is_not_kept() {
+    let (drive, device, page) = kept();
+    block_on(page.session()).expect("signed in");
+    let leaving = device.clone();
+    drive.after_next_read(move || {
+        leaving.left.set(true);
+        leaving.things.borrow_mut().clear();
+    });
+    block_on(page.read(&band(), &song())).expect("it was hers when she asked");
+    assert!(device.things.borrow().is_empty(), "and none of it is left on the device");
+}
