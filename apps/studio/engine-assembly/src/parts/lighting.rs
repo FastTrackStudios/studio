@@ -729,14 +729,14 @@ impl Engine {
         // A venue edited: what goes out is the old one's till a frame made on
         // the new is, a few blocks after its build is taken. A second at most:
         // a show nothing plays has none.
-        if landed && mix.repatched {
+        if landed && mix.repatching {
             let (seen, waited) = mix.repatched_at.unwrap_or((now, now));
             let waited = if lighting.waiting() { now } else { waited };
             mix.repatched_at = Some((seen, waited));
             landed = now > waited + u64::from(self.rate) / 20 || now > seen + u64::from(self.rate);
         }
         if landed {
-            mix.repatched_at = None;
+            (mix.repatching, mix.repatched_at) = (false, None);
             mix.lights.landed();
         }
         let repatched = landed && std::mem::take(&mut mix.repatched);

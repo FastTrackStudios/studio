@@ -103,7 +103,10 @@ pub(crate) struct Mix {
     /// The rig was patched another way since the control loop looked: a
     /// freeze's bytes are of the addresses before.
     pub(crate) repatched: bool,
-    /// When the control loop first saw it, and last saw its build not taken
+    /// It was the rig of the song playing, edited: `lights` is
+    /// [`repatching`](dmx_outlet::Source::repatching).
+    pub(crate) repatching: bool,
+    /// When the control loop first saw that, and last saw its build not taken
     /// yet, on the engine's clock.
     pub(crate) repatched_at: Option<(u64, u64)>,
     /// The effect library the stage lays under the show's own effects
@@ -1043,6 +1046,7 @@ impl Mix {
             if self.lighting.landing() != 0 {
                 self.lights.arriving();
             } else if self.repatched {
+                self.repatching = true;
                 self.lights.repatching();
             }
             self.lights.set_ceiling(

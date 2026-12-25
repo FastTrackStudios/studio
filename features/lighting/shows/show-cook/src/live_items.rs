@@ -2139,14 +2139,20 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
             // A hit held down on the desk: snapped to its peak and held
             // there until the next trigger fires (its own let-go's).
             let hold = params.get("hold").is_some_and(|held| *held > 0.5);
-            if stage.profile.effects.get(effect).is_none_or(|shape| !shape.timing.once) {
+            let Some(shape) = stage.profile.effects.get(effect).filter(|shape| shape.timing.once) else {
                 return;
-            }
+            };
             // As long, as deep and with the tricks its clip says.
             let played = crate::matricks::EffectPlay::of(&hit.clip.content, 0.0)
                 .map(|effect| effect.recipe(Some(hit.target.selection()), &show, &stage.trick_presets));
-            let Some(recipe) = played.and_then(|recipe| recipe.resolve(&show).into_iter().next()) else {
+            let Some(mut recipe) = played.and_then(|recipe| recipe.resolve(&show).into_iter().next()) else {
                 return;
+            };
+            // Its pace stays the library's: a hit is let go by its length, and
+            // at a speed of none it would never be.
+            recipe.timing = light_show::Timing {
+                measure: recipe.timing.measure,
+                ..shape.timing.clone()
             };
             // To a millionth of a beat: hits on the same beat in two
             // items (each item's start a rounding off) land together,
