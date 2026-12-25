@@ -2,7 +2,9 @@
 //! network), holding the project's Loro document as
 //!
 //! ```text
-//! meta       key → value               the schema this build writes
+//! meta       key → value               the schema this build writes; the hash
+//!                                      and text of the last save; the app's
+//!                                      version that last read or saved it
 //! updates    seq → at, data            every step's changes, appended, never rewritten
 //! snapshots  upto → at, data           the whole document as of update `upto`
 //! saves      seq → upto, hash, file    each `.session` write: the update it
@@ -238,8 +240,15 @@ impl Store {
     }
 
     /// Note that `file`, whose text hashes to `hash`, was written as of update `upto`.
-    pub fn save_point(&self, upto: i64, hash: &str, file: &str) -> StoreResult<()> {
+    pub fn save_point(&self, upto: i64, hash: &str, file: &str, text: &str) -> StoreResult<()> {
         run(async {
+            self.conn
+                .execute(
+                    "INSERT INTO meta (key, value) VALUES ('saved_text', ?1) \
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (format!("{hash} {text}"),),
+                )
+                .await?;
             self.conn
                 .execute(
                     "INSERT INTO saves (upto, hash, file, at) VALUES (?1, ?2, ?3, ?4)",
@@ -266,6 +275,43 @@ impl Store {
                 None => None,
             })
         })
+    }
+
+    /// The version of the app that last read or saved the song whole here.
+    pub fn read_by(&self) -> StoreResult<Option<String>> {
+        run(async {
+            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = 'read_by'", ()).await?;
+            Ok(match rows.next().await? {
+                Some(row) => Some(row.get(0)?),
+                None => None,
+            })
+        })
+    }
+
+    pub fn set_read_by(&self, version: &str) -> StoreResult<()> {
+        run(async {
+            self.conn
+                .execute(
+                    "INSERT INTO meta (key, value) VALUES ('read_by', ?1) \
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (version.to_owned(),),
+                )
+                .await?;
+            Ok(())
+        })
+    }
+
+    /// The text whose hash is `hash`, if that was the last save (none too in
+    /// a history an older build saved last).
+    pub fn saved_text(&self, hash: &str) -> StoreResult<Option<String>> {
+        let value: Option<String> = run(async {
+            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = 'saved_text'", ()).await?;
+            Ok::<_, StoreError>(match rows.next().await? {
+                Some(row) => Some(row.get(0)?),
+                None => None,
+            })
+        })?;
+        Ok(value.and_then(|value| Some(value.strip_prefix(hash)?.strip_prefix(' ')?.to_owned())))
     }
 
     /// How many updates the history holds (they're never removed).
@@ -411,14 +457,17 @@ impl Store {
                 None => 0,
             };
             drop(rows);
-            self.conn.execute("DELETE FROM updates WHERE seq <= ?1", (upto,)).await?;
-            self.conn.execute("DELETE FROM snapshots", ()).await?;
+            // What takes their place first: stopped half way (a full disk, the
+            // power gone), the history is still whole.
             self.conn
                 .execute(
-                    "INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)",
+                    "INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3) \
+                     ON CONFLICT(upto) DO UPDATE SET at = excluded.at, data = excluded.data",
                     (upto, now(), shallow.to_vec()),
                 )
                 .await?;
+            self.conn.execute("DELETE FROM snapshots WHERE upto <> ?1", (upto,)).await?;
+            self.conn.execute("DELETE FROM updates WHERE seq <= ?1", (upto,)).await?;
             Ok(u64::try_from(before).unwrap_or(0).saturating_sub(shallow.len() as u64))
         })
     }

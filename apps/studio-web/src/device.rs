@@ -7,8 +7,9 @@
 //! **Only with its owner's consent**: `localStorage` `fts.device.access` is
 //! `read` or `control` (none, or `off`: the page never links). The relay is
 //! the deploy's (`config.json` `devices`) or `?device=<ws url>`. The token
-//! is the page's sign-in, or (the made-up library: no sign-in)
-//! `localStorage` `fts.device.token`, for a relay of one's own.
+//! is the page's sign-in for the deploy's relay, and for any other
+//! `localStorage` `fts.device.token`: a link someone made can name a relay
+//! of theirs, which is never sent the sign-in.
 //!
 //! [`answer`] is the page's half, plain: tested natively. The WebSocket
 //! is the browser's ([`start`]).
@@ -185,10 +186,40 @@ pub fn set_lights(order: &RunningOrder, lights: &[(setlist::EntryId, SongLights)
     json!({ "setlist": order.id.0, "name": order.name, "songs": songs, "lit": lit })
 }
 
+/// The relay the page links to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relay {
+    pub url: String,
+    /// The deploy's own, which may be told the page's sign-in.
+    pub ours: bool,
+}
+
+impl Relay {
+    /// Whether this page's own token (`fts.device.token`) is for it: a relay
+    /// on this computer, or the one `kept` with it (`fts.device.relay`).
+    pub fn takes_own_token(&self, kept: Option<&str>) -> bool {
+        let host = self.url.split_once("://").map_or("", |(_, rest)| rest);
+        let host = host.split(['/', '?', '#']).next().unwrap_or_default();
+        let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+        ["127.0.0.1", "localhost", "[::1]"].contains(&name) || kept == Some(&self.url)
+    }
+
+    /// The one the address names (`?device=`), else the deploy's.
+    pub fn of(named: Option<String>, deploys: Option<String>) -> Option<Relay> {
+        let url = named.or_else(|| deploys.clone())?;
+        Some(Relay {
+            ours: deploys.as_ref() == Some(&url),
+            url,
+        })
+    }
+}
+
 /// The page's consent, as its owner set it (`localStorage`).
 pub const ACCESS_KEY: &str = "fts.device.access";
 /// A token for a relay of one's own, when the page isn't signed in.
 pub const TOKEN_KEY: &str = "fts.device.token";
+/// The relay that token is for, where it isn't on this computer.
+pub const RELAY_KEY: &str = "fts.device.relay";
 /// This tab's device id (`sessionStorage`).
 pub const ID_KEY: &str = "fts.device.id";
 
@@ -208,7 +239,7 @@ mod browser {
     use wasm_bindgen::JsCast as _;
     use wasm_bindgen::closure::Closure;
 
-    use super::{ACCESS_KEY, ID_KEY, Page, TOKEN_KEY, answer, open_of};
+    use super::{ACCESS_KEY, ID_KEY, Page, RELAY_KEY, Relay, TOKEN_KEY, answer, open_of};
 
     /// The link, kept for the page's life.
     pub struct Link {
@@ -264,15 +295,17 @@ mod browser {
     }
 
     /// The link, if the page's owner lets agents in and a relay is named;
-    /// `token` is the page's sign-in, if it has one.
-    pub fn start(relay: Option<String>, token: Option<String>, app: &str, page: Rc<dyn Page>) -> Option<Link> {
+    /// `token` is the page's sign-in, if the relay may have it.
+    pub fn start(relay: Option<Relay>, token: Option<String>, app: &str, page: Rc<dyn Page>) -> Option<Link> {
         let access = local(ACCESS_KEY).and_then(|named| Access::named(&named)).unwrap_or(Access::Off);
-        let url = relay?;
+        let relay = relay?;
         if access == Access::Off {
             web_sys::console::info_1(&"device link: off (Settings, or localStorage fts.device.access = read | control)".into());
             return None;
         }
-        let token = token.or_else(|| local(TOKEN_KEY))?;
+        let own = relay.takes_own_token(local(RELAY_KEY).as_deref());
+        let token = token.or_else(|| local(TOKEN_KEY).filter(|_| own))?;
+        let url = relay.url;
         let device = Device {
             id: tab_id(),
             name: format!("{app} in {}", browser_name()),
@@ -464,6 +497,20 @@ mod tests {
 
     fn op(name: &str, args: Value) -> Value {
         json!({ "op": { "name": name, "args": args } })
+    }
+
+    #[test]
+    fn a_relay_a_link_names_is_never_sent_the_sign_in() {
+        let (ours, theirs) = (Some("wss://devices.example".to_owned()), Some("wss://elsewhere.example".to_owned()));
+        assert!(Relay::of(None, ours.clone()).unwrap().ours);
+        assert!(Relay::of(ours.clone(), ours.clone()).unwrap().ours);
+        assert!(!Relay::of(theirs.clone(), ours).unwrap().ours);
+        assert!(!Relay::of(theirs, None).unwrap().ours);
+        assert_eq!(Relay::of(None, None), None);
+        let own = |url: &str, kept: Option<&str>| Relay::of(Some(url.to_owned()), None).unwrap().takes_own_token(kept);
+        assert!(own("ws://127.0.0.1:8123/x", None) && own("ws://localhost", None));
+        assert!(!own("wss://localhost.example/127.0.0.1", None) && !own("wss://127.0.0.1@example.com", None));
+        assert!(own("wss://mine.example", Some("wss://mine.example")));
     }
 
     #[test]

@@ -69,6 +69,37 @@ pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscriptio
     setlist_drive::watch(library, crate::demo::resetting, changed)
 }
 
+/// What was changed in the session `file` from `was` to `now` made in its
+/// text, and in the light show's it names; saved with the next save. Whether
+/// the file has something more than `now`: another device's change.
+pub fn keep_session(library: &Library, file: &Path, was: &ProjectState, now: &ProjectState) -> bool {
+    use session_text::{light_show, to_text, together};
+    let files = library.store.files();
+    let there = files.read(file).unwrap_or_else(|_| to_text(was));
+    let show = light_show::chosen(&there)
+        .0
+        .map(|name| light_show::file(file.parent().unwrap_or(Path::new("")), &name));
+    let (text, certain) = together::texts(Some(&to_text(was)), &to_text(now), &there);
+    if !certain {
+        library.keep_beside(file, &there);
+    }
+    let more = session_text::from_text(&light_show::chosen(&text).1)
+        .is_ok_and(|kept| kept != if show.is_some() { light_show::split(now).0 } else { now.clone() });
+    files.fill(file, text);
+    if let Some(show) = show {
+        let (was, now) = (light_show::split(was).1, light_show::split(now).1);
+        if was != now {
+            let there = files.read(&show).unwrap_or_else(|_| to_text(&was));
+            let (text, certain) = together::texts(Some(&to_text(&was)), &to_text(&now), &there);
+            if !certain {
+                library.keep_beside(&show, &there);
+            }
+            files.fill(&show, text);
+        }
+    }
+    more
+}
+
 /// `work` run on its own. Drive's callbacks come from outside Dioxus, so
 /// in the browser it goes to the page's executor, not Dioxus's `spawn`.
 fn spawn(work: std::pin::Pin<Box<dyn Future<Output = ()>>>) {

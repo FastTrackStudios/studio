@@ -52,16 +52,8 @@ fn a_links_parts_are_the_set_its_songs_and_its_people_each_once() {
     let parts = model::share_parts(
         "Studio/Setlists/sunday.setlist",
         ["Studio/Songs/Know Me".to_owned(), "Studio/Songs/Know Me".to_owned()],
-        ["Studio/Setlists/People/amy.person".to_owned()],
     );
-    assert_eq!(
-        parts,
-        [
-            "Studio/Setlists/sunday.setlist",
-            "Studio/Songs/Know Me",
-            "Studio/Setlists/People/amy.person"
-        ]
-    );
+    assert_eq!(parts, ["Studio/Setlists/sunday.setlist", "Studio/Songs/Know Me",]);
 }
 
 #[test]

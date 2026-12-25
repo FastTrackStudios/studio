@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::{SessionHistory, fresh_peer};
 use history::{By, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Moment, NewStep, RestoreTo, Revision};
 use project::{HistoryAction as Undo, ProjectAction, ProjectState};
-use project_file::{FileDone, ProjectFileAction, ProjectFiles, When};
+use project_file::{FileDone, ProjectFileAction, ProjectFileError, ProjectFiles, When};
 use track::{Track, TrackAction, TrackId};
 
 fn add(session: &SessionHistory, id: u64, name: &str) {
@@ -358,4 +358,26 @@ fn reads_the_history_another_process_wrote() {
         .collect();
     assert_eq!(read, ["Add Keys", "mark Here", "Add Bass"]);
     assert_eq!(names(&session.state()), ["Bass", "Keys"]);
+}
+
+/// A folder picked for a first save, or a copy's name, that is another
+/// song's: that song stays as it is.
+#[test]
+fn a_song_is_never_saved_over_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Theirs");
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = folder.join("Theirs.session");
+    std::fs::write(&text, "another song").unwrap();
+    let save_to = |session: &SessionHistory, to: &std::path::Path| {
+        let to = Some(to.display().to_string());
+        session.run(ProjectFileAction::SaveSession { to }, When(0))
+    };
+    let untitled = SessionHistory::new(1);
+    assert!(matches!(save_to(&untitled, &folder), Err(ProjectFileError::AlreadyThere { .. })));
+    let mine = SessionHistory::new(1);
+    mine.create(&dir.path().join("Mine")).unwrap();
+    assert!(matches!(save_to(&mine, &text), Err(ProjectFileError::AlreadyThere { .. })));
+    assert_eq!(std::fs::read_to_string(&text).unwrap(), "another song");
+    assert!(save_to(&mine, &folder.join("Copy")).is_ok());
 }

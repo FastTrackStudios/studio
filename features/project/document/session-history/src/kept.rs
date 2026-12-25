@@ -66,7 +66,29 @@ fn kept_error(path: &Path) -> impl FnOnce(StoreError) -> ProjectFileError + '_ {
     }
 }
 
+/// A checkpoint of the song whose text file is `text`, as its versions list it.
+fn version_of(text: &str, checkpoint: Checkpoint) -> Version {
+    Version {
+        path: format!("{text}/{}", checkpoint.name),
+        name: checkpoint.name,
+        when: When(checkpoint.when),
+        parent: checkpoint.parent,
+    }
+}
+
 impl Kept {
+    /// The checkpoints of `folder` made since the song's versions were listed, listed.
+    pub(crate) fn list_new_versions(&mut self, folder: &Folder) -> crate::store::StoreResult<()> {
+        let Some(song) = self.files.song.as_mut() else { return Ok(()) };
+        let text = folder.text_file().display().to_string();
+        for checkpoint in folder.store.store().checkpoints()? {
+            if !song.versions.iter().any(|version| version.name == checkpoint.name) {
+                song.versions.push(version_of(&text, checkpoint));
+            }
+        }
+        Ok(())
+    }
+
     /// A song never saved, as it opens.
     pub fn untitled(title: &str, version: Vec<u8>) -> Kept {
         Kept {
@@ -104,12 +126,8 @@ impl Kept {
         });
         let text = folder.text_file().display().to_string();
         let mut song = SongFile::at(folder.name.clone(), text.clone(), When(now()));
-        song.versions.extend(store.checkpoints()?.into_iter().map(|checkpoint| Version {
-            path: format!("{text}/{}", checkpoint.name),
-            name: checkpoint.name,
-            when: When(checkpoint.when),
-            parent: checkpoint.parent,
-        }));
+        song.versions
+            .extend(store.checkpoints()?.into_iter().map(|checkpoint| version_of(&text, checkpoint)));
         Ok(Kept {
             history: History::from_parts(steps, marks, None, Revision(0)),
             versions,
@@ -406,7 +424,8 @@ impl SessionHistory {
     /// Save as a session in `folder`, the song kept as it is: the folder's
     /// history begins with the whole document.
     fn save_as(&self, folder: &Path) -> Result<PathBuf, ProjectFileError> {
-        if folder.join(crate::HISTORY).exists() {
+        let text = folder.join(format!("{}{FILE_EXTENSION}", name_of(folder)));
+        if folder.join(crate::HISTORY).exists() || text.exists() {
             return Err(ProjectFileError::AlreadyThere {
                 path: folder.display().to_string(),
             });
@@ -583,6 +602,10 @@ impl ProjectFiles for SessionHistory {
                 } else {
                     format!("{to}{FILE_EXTENSION}")
                 };
+                // Never over another song: a copy goes where nothing is.
+                if Path::new(&file).exists() {
+                    return Err(ProjectFileError::AlreadyThere { path: file });
+                }
                 let text = session_text::to_text(&self.state());
                 fs::write(&file, text).map_err(disk(Path::new(&file)))?;
                 FileDone::Saved { path: file }

@@ -151,6 +151,53 @@ fn held(work: Pin<Box<dyn Future<Output = ()>>>) {
     HELD.with_borrow_mut(|held| held.push(work));
 }
 
+/// A session of `tracks`, each its number and its gain.
+fn session(tracks: &[(u32, &str)]) -> String {
+    let tracks: Vec<String> = tracks
+        .iter()
+        .map(|(id, gain)| format!("  {{id {id}, name T{id}, gain {gain}}}\n"))
+        .collect();
+    let text = format!("version 1\ntracks (\n{})\n", tracks.concat());
+    session_text::to_text(&session_text::from_text(&text).unwrap())
+}
+
+/// Two devices on one session: both faders moved are there, whichever saves
+/// last, and whether the other's change was heard of first or not.
+#[test]
+fn a_session_edited_here_and_elsewhere_keeps_both() {
+    for heard in [true, false] {
+        let drive = drive();
+        let file = PathBuf::from("Songs/Harbor/Harbor.session");
+        let doc = at("Studio/Songs/Harbor/Harbor.session");
+        let write = |tracks: &[(u32, &str)]| drive.put(&org(), &doc, session(tracks).into_bytes());
+        write(&[(1, "-1dB"), (2, "-1dB")]);
+        let page = opened(&drive);
+        pollster::block_on(fetch_files(&page, vec![file.clone()]));
+        page.store.fill(&file, session(&[(1, "-6dB"), (2, "-1dB")]));
+        assert!(page.unwritten());
+        write(&[(1, "-1dB"), (2, "-12dB")]);
+        if heard {
+            pollster::block_on(reread(&page, &doc)).unwrap();
+        }
+        let saved = pollster::block_on(save(&page)).unwrap();
+        assert_eq!((saved.written, saved.conflicts.len(), saved.copies.len()), (1, 0, 0));
+        let both = session(&[(1, "-6dB"), (2, "-12dB")]);
+        assert_eq!(page.store.read(&file).unwrap(), both);
+        assert_eq!(pollster::block_on(drive.read(&org(), &doc)).unwrap(), both.into_bytes());
+        assert!(!page.unwritten());
+
+        // The same fader: this page's stands, and the other's is a file.
+        page.store.fill(&file, session(&[(1, "-3dB"), (2, "-12dB")]));
+        let theirs = session(&[(1, "-20dB"), (2, "-12dB")]);
+        write(&[(1, "-20dB"), (2, "-12dB")]);
+        let saved = pollster::block_on(save(&page)).unwrap();
+        let [copy] = &saved.copies[..] else { panic!("{saved:?}") };
+        assert!(copy.as_str().starts_with("Studio/Songs/Harbor/Harbor.session.changed-elsewhere-"));
+        assert_eq!(page.store.read(&file).unwrap(), session(&[(1, "-3dB"), (2, "-12dB")]));
+        assert_eq!(pollster::block_on(drive.read(&org(), copy)).unwrap(), theirs.into_bytes());
+    }
+}
+
 #[test]
 fn a_save_between_anothers_change_heard_and_read_doesnt_write_over_it() {
     let drive = drive();

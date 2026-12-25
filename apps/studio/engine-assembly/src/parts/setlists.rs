@@ -669,7 +669,7 @@ fn copy_lighting(source: &ProjectState, open: &Path, set: &setlist::Resolved) ->
                     return Ok("same");
                 }
                 let lit = song.apply_all(&actions).map_err(|why| why.to_string())?;
-                std::fs::write(&file, session_text::to_text(&lit)).map_err(|why| format!("{}: {why}", file.display()))?;
+                session_history::write_whole(&file, &session_text::to_text(&lit)).map_err(|why| why.to_string())?;
                 Ok("changed")
             })();
             match done {
