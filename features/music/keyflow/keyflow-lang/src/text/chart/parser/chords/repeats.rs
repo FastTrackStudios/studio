@@ -6,7 +6,7 @@ use crate::text::chart::parser::helpers::RepeatCount;
 use crate::text::chart::types::Measure;
 use crate::text::chord::ChordRhythm;
 use crate::text::sections::SectionType;
-use crate::text::time::{MusicalDuration, TimeSignature};
+use crate::text::time::{MusicalDuration, TimeSignature, TimeSignatureExt};
 
 /// The most bars the repeated lines of a chart may make.
 const MOST_REPEATED_BARS: usize = 10_000;
@@ -121,24 +121,50 @@ impl<'a> ChartParser<'a> {
 
             // Duplicate all measures for the actual playback/structure
             let original_measures = measures.clone();
-            for pass in 1..final_repeat_count {
+            for _ in 1..final_repeat_count {
                 let mut repeated = original_measures.clone();
+                // Clear repeat_count on duplicates so only first occurrence shows it
                 for measure in &mut repeated {
-                    // Clear repeat_count on duplicates so only first occurrence shows it
                     measure.repeat_count = 1;
-                    // A repeat's copies (`x4`) are not written: only the first
-                    // is. It plays the line's first time through again: that
-                    // bar's edit is its edit (`edit::replays`).
-                    measure.source_span = None;
-                    measure.plays_back = Some(pattern_length * pass);
-                    measure.read_only =
-                        Some("it is a repeat of its line made by `x2` (or `x3`, `x4`…): edit the line's first time through".to_owned());
                 }
                 measures.extend(repeated);
             }
         }
 
         Ok(measures)
+    }
+
+    /// `written`, the bars of a line, as often as its `x4` plays them. The
+    /// copies are not written: only the first time through is.
+    pub(super) fn played_again(
+        &mut self,
+        written: Vec<Measure>,
+        repeat_count: RepeatCount,
+        (time_sig, beats): (TimeSignature, f64),
+        section_type: &SectionType,
+        section_measure_count: Option<usize>,
+    ) -> Result<Vec<Measure>, String> {
+        let bars = written.len();
+        let mut measures = self.expand_phrase_repeats(written, repeat_count, time_sig, beats, section_type, section_measure_count)?;
+        for (k, copy) in measures.iter_mut().enumerate().skip(bars) {
+            copy.source_span = None;
+            // It plays the line's first time through again: that bar's edit
+            // is its edit (`edit::replays`).
+            copy.plays_back = (bars > 0).then(|| k - k % bars);
+            copy.read_only =
+                Some("it is a repeat of its line made by `x2` (or `x3`, `x4`…): edit the line's first time through".to_owned());
+        }
+        Ok(measures)
+    }
+
+    /// The meter of the last of `bars`, which `x^` counts the section in: the
+    /// line may have set its own.
+    pub(super) fn last_meter(&self, bars: &[Measure]) -> (TimeSignature, f64) {
+        let meter = bars.last().map_or_else(
+            || self.time_signature.unwrap_or(TimeSignature::common_time()),
+            |bar| TimeSignature::new(u32::from(bar.time_signature.0), u32::from(bar.time_signature.1)),
+        );
+        (meter, f64::from(meter.numerator))
     }
 
     pub(super) fn parse_barred_line_with_default_chord_length(

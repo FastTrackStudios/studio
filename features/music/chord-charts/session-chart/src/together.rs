@@ -46,7 +46,11 @@ pub fn settled(song: &ProjectState) -> Option<ProjectState> {
         let mut data = item.data.clone();
         data.remove(MERGED).map(|_| data)
     });
-    let laid = text.and_then(|text| laid(&told_apart(&song), text));
+    let laid = text.and_then(|text| {
+        let apart = told_apart(&song);
+        let counted = apart.chart.document.as_ref().map(|held| chart_document_text::counted(&text, held));
+        laid(&apart, counted.unwrap_or(text))
+    });
     Some(laid.unwrap_or(song))
 }
 

@@ -2,7 +2,7 @@ use chart_document::{ChartDocument, Event, Length, Push};
 use marker::MarkId;
 use tempo_map::{TempoMap, TimeSignature};
 
-use crate::{Read, read, reread, write};
+use crate::{Read, counted, read, reread, write};
 
 /// Every chart the round trip is held to, from this crate's folder.
 const CHARTS: &[&str] = &[
@@ -594,5 +594,30 @@ fn a_chart_written_has_the_bars_it_had() {
         assert_eq!(music(&text).len(), bars, "{text}");
         assert_eq!(music(&once), music(&text), "{text}\nwritten as:\n{once}");
         assert_eq!(written(&bound(&once)), once, "written again");
+    }
+}
+
+/// What two people's changes leave: `held` as the chart with its bars, `text`
+/// headed with either one's count.
+#[test]
+fn a_joined_chart_is_headed_with_the_bars_it_has() {
+    let held = |text: &str| read(text, &mut || 0).expect("it reads").document;
+    let head = "#C 120bpm 4/4\n\n";
+    for (joined, holds, headed) in [
+        // Both put bars in; both took one away.
+        ("VS 3\nC\nF\nG\nDm", "VS 4\nC\nF\nG\nDm", "VS 4\nC\nF\nG\nDm"),
+        ("VS 3\nC\nF", "VS 3\nC\nF\nG", "VS 2\nC\nF"),
+        // Bars not written yet stay, and slashes and rests are bars.
+        ("VS 4\nC\nF\nDm", "VS 8\nC\nF", "VS 8\nC\nF\nDm"),
+        ("VS 3\n/\nr1\nC\nC", "VS 4\n/\nr1\nC\nC", "VS 4\n/\nr1\nC\nC"),
+        // A line above a bar isn't one; a name's own number isn't a count.
+        ("[Tag 2] 1 (soft)\ndyn mf\nC\nF", "VS 2\nC\nF", "[Tag 2] 2 (soft)\ndyn mf\nC\nF"),
+        // Played again: as many as what it plays.
+        ("VS 1\nC\nF\n\nCH 1 = VS", "VS 2\nC\nF\n\nCH 2 = VS", "VS 2\nC\nF\n\nCH = VS"),
+    ] {
+        assert_eq!(
+            counted(&format!("{head}{joined}\n"), &held(&format!("{head}{holds}\n"))),
+            format!("{head}{headed}\n")
+        );
     }
 }

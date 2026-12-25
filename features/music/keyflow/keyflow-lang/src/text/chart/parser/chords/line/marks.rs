@@ -301,8 +301,11 @@ impl<'a> ChartParser<'a> {
         };
         // Text written before more music on the line is a cue for
         // what follows it; text at the end of the line trails the
-        // bar before it.
-        let next_music = tokens_str[token_idx + 1..].iter().find(|t| Self::is_music_token(t));
+        // bar before it, as text at the end of a bar does.
+        let next_music = tokens_str[token_idx + 1..]
+            .iter()
+            .take_while(|t| !t.starts_with(['|', ':']) && !t.starts_with("@repeat"))
+            .find(|t| Self::is_music_token(t));
         // Slashes after a bare chord still belong to its bar
         // (`C#m "…" /.`): only a new chord opens the next one.
         let next_opens_a_bar = next_music.is_some_and(|t| !t.chars().all(|c| matches!(c, '/' | '.')));
@@ -424,6 +427,7 @@ impl<'a> ChartParser<'a> {
         if st.current_measure.chords.is_empty()
             && st.current_measure.rhythm_elements.is_empty()
             && st.current_measure.figured_bass.is_empty()
+            && st.current_measure.melodies.is_empty()
             && st.current_measure.volta_start.is_none()
         {
             if let Some(measure) = st.measures.last_mut() {

@@ -56,6 +56,8 @@ pub struct ChartParser<'a> {
     uneven_cells: bool,
     /// How many bars the chart's repeated lines (`x4`) have made so far.
     repeated_bars: usize,
+    /// How many blocks, one in another, the line read now is in.
+    blocks_deep: usize,
     /// The words of the chord line being read that are no music, skipped.
     skipped: Vec<String>,
     /// Every line with skipped words, as written, in reading order.
@@ -88,6 +90,7 @@ impl<'a> ChartParser<'a> {
             in_cell: false,
             uneven_cells: false,
             repeated_bars: 0,
+            blocks_deep: 0,
             skipped: Vec::new(),
             unread: Vec::new(),
         }

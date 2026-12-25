@@ -326,6 +326,19 @@ fn bars_beside_a_block_are_all_read() {
     );
     assert_eq!(one("VS\n\\duration 4\nC D E F | \"Break\" dyn f | G A B C").len(), 3);
     assert_eq!(one(&format!("VS\n{block} | \"Break\" dyn f | F")), ["C", "", "F"]);
+    assert_eq!(one(&format!("VS\n{block} | @drums \"Fill\"")), ["C"], "a cue is no bar");
+    assert_eq!(one("VS 4\n<< T3/4 C ; m{ C:51 } >> x^").len(), 4);
+    assert_eq!(
+        chart("VS\ndyn mf (keep it down for now)\nC").sections[0].measures()[0]
+            .classical_dynamics
+            .len(),
+        1
+    );
+    let sax = chart("VS\n@sax 2 \"Solo\" C F");
+    assert_eq!(
+        (bars(&sax).remove(0).1.len(), sax.sections[0].measures()[0].text_cues.len()),
+        (2, 1)
+    );
     // Bars that aren't the line's cells have no text to edit them in.
     let uneven = chart(&format!("VS\ndyn p | F G | {block}"));
     assert_eq!(uneven.sections[0].measures().len(), 2);
@@ -359,6 +372,7 @@ fn hostile_charts_are_read_or_refused() {
     let many = format!("VS\n{}", "C x256\n".repeat(2000));
     let why = parse_chart(&many).err().expect("half a million bars");
     assert!(why.contains("10000 bars"), "{why}");
+    assert!(parse_chart("\\alias a << <a> >>\nVS\n<a>").is_err());
     for sheet in ["é", "C^é", "[é", "title: é\n| C | G |"] {
         let _ = crate::chordsheet::parse(sheet);
     }

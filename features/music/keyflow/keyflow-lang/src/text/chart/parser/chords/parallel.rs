@@ -1,11 +1,14 @@
 //! Parallel containers (`<< ... >>`): joining multi-line containers,
 //! splitting branches and merging their measures.
 
+use super::line::is_chord;
 use crate::text::chart::melody::Melody;
 use crate::text::chart::notations::{BarlineStyle, RepeatMark};
 use crate::text::chart::parser::ChartParser;
-use crate::text::chart::types::Measure;
+use crate::text::chart::parser::helpers::RepeatCount;
+use crate::text::chart::types::{Measure, RhythmElement};
 use crate::text::chord::ChordRhythm;
+use crate::text::parsing::TextSpan;
 use crate::text::sections::SectionType;
 use crate::text::time::{MusicalDuration, TimeSignature, TimeSignatureExt};
 
@@ -76,13 +79,16 @@ impl<'a> ChartParser<'a> {
     pub(super) fn parse_parallel_chord_line(
         &mut self,
         line: &str,
+        repeat_count: RepeatCount,
         section_type: &SectionType,
+        section_measure_count: Option<usize>,
         line_byte_offset: usize,
         default_chord_length: Option<(ChordRhythm, MusicalDuration)>,
         default_melody_duration: Option<String>,
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
         let separated = Self::separate_parallel_blocks(line);
+        let rewritten = separated != line;
         let line = separated.as_str();
         let trimmed_line = line.trim();
         if trimmed_line.starts_with("<<") && trimmed_line.ends_with(">>") && Self::top_level_blocks(trimmed_line) == 1 {
@@ -95,7 +101,8 @@ impl<'a> ChartParser<'a> {
                 default_melody_duration.clone(),
                 default_melody_octave,
             )?;
-            return Ok(measures);
+            let meter = self.last_meter(&measures);
+            return self.played_again(measures, repeat_count, meter, section_type, section_measure_count);
         }
 
         let measure_parts = Self::split_top_level_measures_spanned(line);
@@ -114,7 +121,7 @@ impl<'a> ChartParser<'a> {
             let keys_before = self.key_changes.len();
 
             if trimmed.starts_with("<<") && trimmed.ends_with(">>") {
-                let read = self.parse_parallel_sequence(
+                let mut read = self.parse_parallel_sequence(
                     trimmed,
                     section_type,
                     measure_offset,
@@ -122,6 +129,9 @@ impl<'a> ChartParser<'a> {
                     default_melody_duration.clone(),
                     default_melody_octave,
                 )?;
+                if let [block] = read.as_mut_slice() {
+                    block.source_span = Some(TextSpan::with_location(measure_offset, trimmed.len(), 0, 0));
+                }
                 self.add_cell(&mut measures, read, &mut opening);
             } else {
                 // Handing a bar that still holds a block back to the line
@@ -145,7 +155,14 @@ impl<'a> ChartParser<'a> {
                 self.in_parallel_part = true;
                 let in_cell = std::mem::replace(&mut self.in_cell, true);
                 // Its chords share the bar, as between any two barlines (`| F G |`).
-                let chords = trimmed.split_whitespace().filter(|word| Self::is_chord_token(word)).count();
+                let said = trimmed.split('"').step_by(2).flat_map(str::split_whitespace);
+                let rest = |word: &str| {
+                    word.strip_prefix('r')
+                        .is_some_and(|by| by.starts_with(|c: char| c.is_ascii_digit()))
+                };
+                let chords = said
+                    .filter(|word| rest(word) || (is_chord(word) && !word.starts_with('%') && !word.contains("..")))
+                    .count();
                 let shared = (chords > 1).then(|| format!("{trimmed} |"));
                 let parsed = self.parse_chord_line_inner(
                     shared.as_deref().unwrap_or(trimmed),
@@ -160,7 +177,22 @@ impl<'a> ChartParser<'a> {
                 self.carried_bars = carried_bars;
                 self.in_parallel_part = false;
                 self.in_cell = in_cell;
-                self.add_cell(&mut measures, parsed?, &mut opening);
+                // Every bar the cell holds (`F % | << … >>`), without the
+                // empty ones a line is filled up with.
+                let mut read = parsed?;
+                let holds = |bar: &Measure| {
+                    let sounds = |element: &RhythmElement| match element {
+                        RhythmElement::Chord(chord) => chord.full_symbol != "s",
+                        RhythmElement::Rest(_) => true,
+                        RhythmElement::Space(_) => false,
+                    };
+                    bar.simile_run.is_some()
+                        || !bar.melodies.is_empty()
+                        || !bar.staff_text.is_empty()
+                        || bar.rhythm_elements.iter().any(sounds)
+                };
+                read.truncate(read.iter().rposition(holds).map_or(1, |last| last + 1));
+                self.add_cell(&mut measures, read, &mut opening);
             }
             // A tempo or a key written in this bar was placed as if the line began here.
             let into = i32::try_from(bars_before).unwrap_or(i32::MAX);
@@ -173,7 +205,15 @@ impl<'a> ChartParser<'a> {
         }
 
         self.open_line(&mut measures, opening);
-        Ok(measures)
+        // Places in a line rewritten above are not places in the one written.
+        if rewritten {
+            for bar in &mut measures {
+                bar.source_span = None;
+            }
+        }
+
+        let meter = self.last_meter(&measures);
+        self.played_again(measures, repeat_count, meter, section_type, section_measure_count)
     }
 
     /// Top-level `<< … >>` blocks in `line` (quotes skipped).

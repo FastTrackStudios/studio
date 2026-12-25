@@ -162,7 +162,19 @@ impl<'a> ChartParser<'a> {
 
     /// Where a mark's line puts it. None when more is on the line: that is
     /// music, and the mark is read with it (`dyn mf C F G`).
-    fn closing_placement<'t>(mut parts: impl Iterator<Item = &'t str>) -> Option<Placement> {
+    fn closing_placement<'t>(parts: impl Iterator<Item = &'t str>) -> Option<Placement> {
+        let parts: Vec<&str> = parts.collect();
+        // A note on the mark, with nothing in it to play: `(keep it down)`.
+        let plays = |word: &&str| {
+            let word = word.trim_matches(['(', ')']);
+            super::line::is_chord(word)
+                || word.contains(['{', '|', '<', '"', '\\', '@'])
+                || matches!(word.as_bytes(), [b'r' | b's', b'0'..=b'9', ..])
+        };
+        if parts.first().is_some_and(|word| word.starts_with('(')) && !parts.iter().any(plays) {
+            return Some(Placement::Below);
+        }
+        let mut parts = parts.into_iter();
         let placement = match parts.next() {
             Some(word) => Self::parse_placement(word)?,
             None => Placement::Below,

@@ -21,6 +21,11 @@ pub struct Supply {
     pub place: Option<Placer>,
     /// What Home says of the library, above it.
     pub banner: Option<Banner>,
+    /// More to press beside the banner's own button, quieter than it (Sign out).
+    pub also: Vec<Offer>,
+    /// An account's songs, listed on Home under a name of their own, below
+    /// this device's charts; none: Home has one list.
+    pub shelf: Option<Shelf>,
     /// Keeps a chart brought in from a file ([`crate::import`]) in the library.
     pub take: Option<Taker>,
     /// Picks the files Import brings in, where the page's own file input
@@ -193,6 +198,23 @@ pub struct Banner {
     pub offer: Option<Offer>,
 }
 
+/// The songs of the library that are an account's, not this device's.
+#[derive(Clone)]
+pub struct Shelf {
+    /// What Home calls them.
+    pub name: String,
+    /// Whether the chart kept there is one of them.
+    pub holds: fn(&str) -> bool,
+    /// Moves a chart of this device among them, asked for on its row.
+    pub bring: Rc<dyn Fn(&Entry)>,
+}
+
+impl PartialEq for Shelf {
+    fn eq(&self, other: &Shelf) -> bool {
+        self.name == other.name && Rc::ptr_eq(&self.bring, &other.bring)
+    }
+}
+
 /// A button: its words, and what it does.
 #[derive(Clone)]
 pub struct Offer {
@@ -241,6 +263,10 @@ pub enum Saving {
     Saving,
     /// Written.
     Saved,
+    /// Kept on this device, with nobody signed in: as kept as it gets.
+    Here,
+    /// Kept on this device until the account can be written, and what that waits for.
+    Waiting(String),
     /// Written, with a change made elsewhere meanwhile merged into it.
     Merged,
     /// Changed elsewhere first, and overlapping: this version is kept as the
@@ -258,6 +284,8 @@ impl Saving {
             Saving::Idle => None,
             Saving::Saving => Some("Saving…".to_owned()),
             Saving::Saved => Some("Saved".to_owned()),
+            Saving::Here => Some("Kept on this device".to_owned()),
+            Saving::Waiting(why) => Some(why.clone()),
             Saving::Merged => Some("Saved, with a change made elsewhere merged in".to_owned()),
             Saving::KeptAs(title) => Some(format!(
                 "Changed elsewhere first: your version is kept as “{title}”, the original is as it was left"

@@ -185,6 +185,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
     let mut kept_now = laid.kept.borrow_mut();
     let kept_now = &mut *kept_now;
     let look_key = std::ptr::from_ref(look) as usize;
+    let picked: rustc_hash::FxHashSet<item::ItemId> = timeline.presence.items.iter().copied().collect();
     let visible = {
         let (vx, vy, vw, vh) = laid.visible;
         rect(f64::from(vx), f64::from(vy), f64::from(vw), f64::from(vh))
@@ -350,7 +351,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             continue;
         }
         let media = (laid.media)(item);
-        let selected = item.selected || timeline.presence.items.contains(&item.id);
+        let selected = item.selected || picked.contains(&item.id);
         let offline = media.offline.is_some() && !media.waveform;
         // What its hit areas are laid out from: its page, its size.
         let targets_key = Key::default()

@@ -34,6 +34,18 @@ pub struct Over {
     pub glide: Option<u64>,
 }
 
+impl Over {
+    /// Whether the two are the same drawing, on the same row, of two spans
+    /// of time.
+    pub(crate) fn like(&self, other: &Over) -> bool {
+        let spans = |over: &Over| over.end.is_some() && !over.full_width && over.glide.is_none();
+        spans(self)
+            && spans(other)
+            && (self.page, self.key, self.layer) == (other.page, other.key, other.layer)
+            && (self.top, self.height) == (other.top, other.height)
+    }
+}
+
 /// How long a gliding page takes to get most of the way, seconds: the
 /// time between two of someone's pointer updates, about.
 const GLIDE_S: f64 = 0.05;
@@ -52,6 +64,9 @@ struct Glide {
 pub struct Overlay {
     parts: Rc<RefCell<Vec<Vec<Over>>>>,
     changes: Rc<Cell<u64>>,
+    /// Every page in the order they're drawn, put in it once a change: the
+    /// canvas asks every frame.
+    drawn: Rc<RefCell<Option<Rc<[Over]>>>>,
     /// Where each gliding page is drawn ([`Over::glide`]); none glide
     /// unless [`Overlay::glide`] says so (a window on the display's clock).
     glides: Rc<RefCell<std::collections::HashMap<u64, Glide>>>,
@@ -78,16 +93,22 @@ impl Overlay {
         }
         if parts[part] != pages {
             parts[part] = pages;
+            self.drawn.take();
             self.changes.set(self.changes.get().wrapping_add(1));
         }
     }
 
     /// Every page, in the order they're drawn (by layer, then as given).
     #[must_use]
-    pub fn pages(&self) -> Vec<Over> {
-        let mut all: Vec<Over> = self.parts.borrow().iter().flatten().cloned().collect();
-        all.sort_by_key(|over| over.layer);
-        all
+    pub fn pages(&self) -> Rc<[Over]> {
+        self.drawn
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                let mut all: Vec<Over> = self.parts.borrow().iter().flatten().cloned().collect();
+                all.sort_by_key(|over| over.layer);
+                all.into()
+            })
+            .clone()
     }
 
     /// Gliding pages glide from now on (a window on the display's clock;
@@ -123,8 +144,12 @@ impl Overlay {
         if !self.gliding.get() {
             return false;
         }
-        let parts = self.parts.borrow();
         let glides = self.glides.borrow();
+        // A big song's selected items are tens of thousands, none gliding.
+        if glides.is_empty() {
+            return false;
+        }
+        let parts = self.parts.borrow();
         parts
             .iter()
             .flatten()
@@ -168,6 +193,10 @@ mod tests {
         let changes = overlay.changes();
         overlay.set(1, vec![over(30)]);
         assert_eq!(overlay.changes(), changes, "the same pages again: no change");
+        assert!(
+            Rc::ptr_eq(&overlay.pages(), &overlay.pages()),
+            "put in order once, however often it's drawn"
+        );
         overlay.set(1, Vec::new());
         assert_eq!((overlay.changes(), overlay.pages().len()), (changes + 1, 2));
     }

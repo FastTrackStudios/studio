@@ -679,6 +679,16 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
     let keyflow: Keyflow = use_context();
     let action = cell.action;
     let (bg, ink, rim) = if lit { (ACCENT, "#ffffff", ACCENT) } else { (PILL, INK, RIM) };
+    // A degree's chord has the colour its key has.
+    let tint = match action {
+        Action::Degree(degree) if !lit => crate::degree_tints::of(degree),
+        _ => None,
+    };
+    let ink = tint.map_or(ink, |tint| tint.ink);
+    let breath = tint.map_or_else(String::new, |tint| {
+        let ground = tint.ground(crate::degree_tints::BREATH);
+        format!("background-image:linear-gradient({ground},{ground});")
+    });
     let opacity = if needs.is_some() { "0.45" } else { "1" };
     let title = needs.map_or_else(|| tooltip(&cell), |first| format!("{} — {first}", tooltip(&cell)));
     rsx! {
@@ -687,7 +697,7 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
             "data-lit": "{lit}",
             title: "{title}",
             style: "aspect-ratio:1; min-width:0; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 1px; \
-                    border-radius:6px; border:1px solid {rim}; background:{bg}; color:{ink}; opacity:{opacity}; cursor:pointer; overflow:hidden;",
+                    border-radius:6px; border:1px solid {rim}; background:{bg}; {breath} color:{ink}; opacity:{opacity}; cursor:pointer; overflow:hidden;",
             onclick: move |_| keyflow.run(action),
             match &cell.face {
                 Face::Glyph(glyph) => glyph.drawn(ink),
