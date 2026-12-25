@@ -241,7 +241,6 @@ impl Engine {
             } => Some(midi_device::PortId(port.clone())),
             _ => None,
         };
-        let mut newly_followed = false;
         {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             if host.listening != follow {
@@ -256,7 +255,6 @@ impl Engine {
                     if ports.listen(port, to).is_ok() {
                         host.heard = Some(heard);
                         host.listening = Some(port.clone());
-                        newly_followed = true;
                     }
                 }
             }
@@ -307,7 +305,9 @@ impl Engine {
         }
         mix.lead.set(leading, clock_port);
         // Detached, Studio plays by itself and is heard.
-        mix.following = follow.is_some() && link.follows();
+        let following = follow.is_some() && link.follows();
+        let newly_followed = following && !mix.following;
+        mix.following = following;
         // Following any clock (OSC included), the play rate is drift
         // correction: never heard as pitch.
         mix.keep_pitch.set(link.follows() || mix.chasing);
@@ -324,7 +324,9 @@ impl Engine {
     /// undone by its next word: not one gone quiet, or not heard yet.
     pub fn is_led(&self) -> bool {
         let host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
-        host.leads_here() && host.link.role() == Role::Follow
+        host.leads_here()
+            && host.link.role() == transport_link::Role::Follow
+            && !matches!(host.following.lock, None | Some(transport_link::Lock::Seeking))
     }
 
     /// Whether the clock followed isn't heard though it could be: its MIDI
@@ -1188,7 +1190,7 @@ impl LinkHost {
     /// Whether what's followed moves the transport: an outside player only
     /// while it's heard (a MIDI clock that stops, stops what follows it).
     fn leads_here(&self) -> bool {
-        use transport_link::{Mode, Source};
+        use transport_link::{Lock, Mode, Source};
         let player = matches!(
             self.link.mode,
             Mode::Follow {

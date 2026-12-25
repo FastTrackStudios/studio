@@ -114,7 +114,7 @@ impl PeakFiles {
 
     /// The peaks of `id` (at `path`) read from its file.
     fn compute(&self, id: &MediaId, path: &Path) -> Result<ReaPeaks, MediaError> {
-        let mut frames = self.media.read(id.clone())?;
+        let mut frames = self.media.read(MediaId(path.to_string_lossy().into_owned()))?;
         let channels = frames.channels().max(1);
         let total = frames.frames();
         let name = path
@@ -195,7 +195,8 @@ impl media::PeakStore for PeakFiles {
             });
         }
         let peaks = self.compute(&id, &path)?;
-        let written = self.cache(&id, &path, &peaks);
+        // Another song open since has a folder of its own.
+        let written = (self.path(&id) == path).then(|| self.cache(&id, &path, &peaks)).flatten();
         self.hold(id, &path, peaks_of(&peaks));
         Ok(Built::File {
             path: written.map(|path| path.display().to_string()),
