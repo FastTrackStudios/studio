@@ -446,6 +446,24 @@ fn a_moved_event_is_hand_placed_and_kept_in_order() {
         .expect("moved");
     let a = g(&moved).event(&id("a")).expect("a");
     assert_eq!((a.at, a.origin), (3.0, Origin::Manual));
+    // One approved is still held once it's nudged.
+    let held = e
+        .apply(&EditingAction::MarkEvents {
+            id: G,
+            ids: vec![id("a")],
+            mark: EventMark {
+                approve: Some(true),
+                ..EventMark::default()
+            },
+        })
+        .expect("approved")
+        .apply(&EditingAction::MoveEvent {
+            id: G,
+            event: id("a"),
+            to: Shift::To { seconds: 1.001 },
+        })
+        .expect("nudged");
+    assert_eq!(g(&held).event(&id("a")).expect("a").origin, Origin::Approved);
     assert_eq!(g(&moved).events[0].id, id("b"));
     let by = e
         .apply(&EditingAction::MoveEvent {
@@ -535,6 +553,45 @@ fn marking_sets_what_it_names() {
         .expect("back");
     assert_eq!(g(&back).event(&id("c")).expect("c").origin, Origin::Auto);
     assert!(!g(&back).event(&id("c")).expect("c").has(Flag::Ghost));
+}
+
+/// Locked and unlocked, a hit added or moved by hand is still the hand's: the
+/// next detection hears neither there and keeps both.
+#[test]
+fn a_hit_of_a_hands_is_the_hands_again_when_its_unlocked() {
+    let added = Event {
+        origin: Origin::Manual,
+        ..ev("added", "A", 1.0)
+    };
+    let marked = |e: &Editing, approve| {
+        let mark = EventMark {
+            approve: Some(approve),
+            ..EventMark::default()
+        };
+        let ids = ["added", "moved", "found"].map(id).to_vec();
+        e.apply(&EditingAction::MarkEvents { id: G, ids, mark }).expect("marked")
+    };
+    let moved = with_events(vec![added, ev("moved", "A", 2.0), ev("found", "A", 3.0)])
+        .apply(&EditingAction::MoveEvent {
+            id: G,
+            event: id("moved"),
+            to: Shift::To { seconds: 2.1 },
+        })
+        .expect("moved");
+    for unlocked in [marked(&moved, false), marked(&marked(&moved, true), false)] {
+        let origins = ["added", "moved", "found"].map(|hit| g(&unlocked).event(&id(hit)).expect("there").origin);
+        assert_eq!(origins, [Origin::Manual, Origin::Manual, Origin::Auto]);
+        let heard = unlocked
+            .apply(&EditingAction::ReplaceFound {
+                id: G,
+                span: None,
+                classes: Vec::new(),
+                events: Vec::new(),
+            })
+            .expect("heard");
+        let left: Vec<EventId> = g(&heard).events.iter().map(|event| event.id.clone()).collect();
+        assert_eq!(left, [id("added"), id("moved")]);
+    }
 }
 
 #[test]
@@ -933,6 +990,14 @@ fn a_cut_needs_every_track_set_up_and_a_group() {
     };
     assert_eq!(quantize.check(&bare), Err(RequestError::NoLanes { track: TrackId(10) }));
     assert_eq!(quantize.check(&laned()), Ok(()));
+    // Tried only, it is given its lanes.
+    let tried = EditQuery::Preview {
+        request: alloc::boxed::Box::new(quantize),
+        items: false,
+        limit: None,
+        moves: None,
+    };
+    assert_eq!(tried.check(&bare), Ok(()));
     let other = EditRequest::SetUpLanes {
         group: EditGroupId(9),
         reset: false,

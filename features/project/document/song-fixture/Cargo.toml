@@ -1,0 +1,33 @@
+[package]
+name = "song-fixture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A made-up song on disk for tests: its .session and media, part by part, for hearing that every engine and app plays the same"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+audio-item.workspace = true
+automation.workspace = true
+curve.workspace = true
+delay.workspace = true
+effect-chains.workspace = true
+eq.workspace = true
+group.workspace = true
+hound.workspace = true
+item.workspace = true
+midi-item.workspace = true
+mixer.workspace = true
+parameters.workspace = true
+project.workspace = true
+routing.workspace = true
+session-text.workspace = true
+signal.workspace = true
+tempo-map.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+tempfile = "3.8"

@@ -148,7 +148,7 @@ pub struct Event {
     #[serde(default)]
     pub placed: Option<f64>,
     /// Where it was first marked (heard by a detector, or added by hand),
-    /// when a hand has moved its marker since: the same stroke, heard there
+    /// when a hand has moved its marker since or checked one it added: the same stroke, heard there
     /// again, is this event and no new one, and a slice cut there plays it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_at: Option<f64>,
@@ -232,7 +232,8 @@ impl Event {
 /// replaces what was there (the old `HITS_MARK` arguments).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EventMark {
-    /// True: checked, kept by every run; false: back to found.
+    /// True: checked, kept by every run; false: back to found, or to the
+    /// hand's when a hand added or moved it.
     #[serde(default)]
     pub approve: Option<bool>,
     #[serde(default)]

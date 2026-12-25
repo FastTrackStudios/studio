@@ -197,17 +197,26 @@ fn changed(path: &Path) -> Option<std::time::SystemTime> {
 pub fn entry(path: &Path) -> Option<Entry> {
     let stem = || path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     match std::fs::read_to_string(path) {
-        // A session: its song, and the chart it has (none: not a chart).
+        // A session: its song, and the chart it has. With none it's played all
+        // the same; with one that doesn't read, it's no chart to write over.
         Ok(text) if path.extension().is_some_and(|ext| ext == "session") => match song(path, &text) {
             Ok(song) => {
-                let document = session_chart::open(&song)?;
-                let title = Some(document.header.title.trim().to_owned())
-                    .filter(|title| !title.is_empty())
-                    .unwrap_or_else(stem);
+                let document = session_chart::open(&song);
+                let written = song.chart.text.as_ref().is_some_and(|text| !text.trim().is_empty())
+                    || chart_editing::chart_item(&song).is_some()
+                    || chart_editing::chart_text(&song, chart_editing::UNTITLED).is_some();
+                if document.is_none() && written {
+                    tracing::warn!(keyflow.path = %path.display(), "keyflow: a session whose chart doesn't read");
+                    return None;
+                }
+                let title = document.as_ref().map(|document| document.header.title.trim().to_owned());
+                let title = title.filter(|title| !title.is_empty()).unwrap_or_else(stem);
                 Some(Entry {
                     title,
                     from: path.display().to_string(),
-                    text: session_chart::text_of(&song, &document),
+                    text: document
+                        .map(|document| session_chart::text_of(&song, &document))
+                        .unwrap_or_default(),
                     song: Some(Box::new(song)),
                     snippet: false,
                     unread: false,
@@ -331,7 +340,13 @@ fn window() -> Element {
         });
     });
     // The engine on the sound card: opened once, with the window.
-    let engine = use_hook(|| std::rc::Rc::new(crate::player::EnginePlayer::open(keyflow_desktop_assembly::piano_pack())));
+    let engine = use_hook(|| {
+        let theirs = crate::signing::recordings().map(|folder| crate::player::Theirs {
+            folder,
+            bring: Box::new(keyflow_web_assembly::signing::bring),
+        });
+        std::rc::Rc::new(crate::player::EnginePlayer::open(keyflow_desktop_assembly::piano_pack(), theirs))
+    });
     let player = use_hook(|| Player(engine.clone()));
     // Each chart's shared document, as it's opened: hosted here, or joined
     // when Session or another Keyflow has it open.
@@ -672,6 +687,50 @@ mod tests {
             assert_eq!(text(keyflow), again);
             assert_eq!(std::fs::read_to_string(&kept).expect("saved"), again);
         });
+    }
+
+    #[test]
+    fn a_session_with_no_chart_is_a_song_here_too_and_plays() {
+        let charts = tempfile::tempdir().expect("a folder");
+        let folder = charts.path().join("Tide");
+        std::fs::create_dir_all(&folder).expect("made");
+        let recording = audio_item::AudioItem::new("Media/drums.wav");
+        let actions = [
+            track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(1), "Drums"),
+            }
+            .into(),
+            item::ItemAction::AddItem {
+                item: recording.item(item::ItemId(1), track::TrackId(1), 0.0, 4.0),
+            }
+            .into(),
+        ];
+        let song = project::ProjectState::default().apply_all(&actions).expect("a song");
+        let text = session_text::to_text(&song);
+        std::fs::write(folder.join("Tide.session"), &text).expect("written");
+        let (entries, _) = library(&[charts.path().to_owned()]);
+        let [entry] = entries.as_slice() else {
+            panic!("{} songs", entries.len())
+        };
+        assert_eq!((entry.title.as_str(), entry.text.as_str()), ("Tide", ""));
+        let opened = OpenChart {
+            from: entry.from.clone(),
+            ..OpenChart::of_song("Tide", entry.song.as_deref().expect("its song").clone())
+        };
+        let heard = keyflow_pages::playback::heard(&opened).expect("it plays");
+        assert_eq!((heard.ends, heard.folder), (4.0, folder.clone()));
+        let kept = std::fs::read_to_string(folder.join("Tide.session")).expect("read");
+        assert_eq!(kept, text, "opening it changes nothing");
+
+        // One whose chart doesn't read isn't shown empty: an edit would take its place.
+        let mut data = song.items.all()[0].data.clone();
+        data.insert("role".to_owned(), item::KindValue::Text("chart".to_owned()));
+        let broken = item::ItemAction::SetItemData { id: item::ItemId(1), data };
+        let unread = song.apply_all(&[broken.into()]).expect("marked a chart");
+        assert!(chart_editing::chart_item(&unread).is_some());
+        assert!(session_chart::open(&unread).is_none());
+        std::fs::write(folder.join("Tide.session"), session_text::to_text(&unread)).expect("written");
+        assert!(library(&[charts.path().to_owned()]).0.is_empty());
     }
 
     #[test]

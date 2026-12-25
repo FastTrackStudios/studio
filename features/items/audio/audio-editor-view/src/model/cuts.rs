@@ -4,6 +4,7 @@
 //! as ordinary item actions, one undo step.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::rc::Rc;
 
 use item::{Item, ItemAction, ItemId, Items};
@@ -126,37 +127,92 @@ pub fn sliced(mics: &Mics, moments: &[f64], ids: &mut Ids) -> Vec<ItemAction> {
     out
 }
 
+/// Two seams this close are the same one, s.
+const ALIKE: f64 = 0.010;
+
+/// The slice under `at` on every mic: from which of its items to which. The
+/// one most of them have there; one cut finer (a trigger with seams of its
+/// own) has every piece in it. None when a mic plays on past its edges:
+/// what's done to the slice would take that mic's other sound along.
+fn slice(mics: &Mics, at: f64) -> Option<Vec<(usize, Range<usize>)>> {
+    let there: Vec<(&[Item], usize)> = mics.iter().filter_map(|on| Some((*on, under(on, at)?))).collect();
+    let alike = |a: &Item, b: &Item| (a.position - b.position).abs() < ALIKE && (a.end() - b.end()).abs() < ALIKE;
+    let have = |(on, n): &&(&[Item], usize)| there.iter().filter(|(other, m)| alike(&on[*n], &other[*m])).count();
+    // Of two as many have, the first mic's.
+    let (its, n) = there.iter().rev().max_by_key(have)?;
+    let most = &its[*n];
+    // Recordings begin and end each where it does.
+    let (first, last) = (*n == 0, n + 1 == its.len());
+    let (from, to) = (most.position, most.end());
+    let middle = f64::midpoint(from, to);
+    let mut out = Vec::new();
+    for (mic, on) in mics.iter().enumerate() {
+        let own = |item: &Item| {
+            let its = f64::midpoint(item.position, item.end());
+            (from..to).contains(&its) || (item.position..item.end()).contains(&middle)
+        };
+        for (n, item) in on.iter().enumerate() {
+            // The slices either side reach in as far as their crossfade.
+            let (before, after) = if own(item) {
+                (from - item.position, item.end() - to)
+            } else if item.position < from {
+                (item.end() - from - item.fade_out.seconds, 0.0)
+            } else {
+                (0.0, to - item.position - item.fade_in.seconds)
+            };
+            let (starts, ends) = (first && n == 0, last && n + 1 == on.len());
+            if (before > ALIKE && !starts) || (after > ALIKE && !ends) {
+                return None;
+            }
+        }
+        if let Some(first) = on.iter().position(own) {
+            let last = on.iter().rposition(own).unwrap_or(first);
+            out.push((mic, first..last + 1));
+        }
+    }
+    Some(out)
+}
+
 /// The slice under `at` on every mic, its sound slid `by` seconds later
 /// inside its edges, the seams either side crossfaded.
 #[must_use]
 pub fn slipped(mics: &Mics, at: f64, by: f64) -> Vec<ItemAction> {
-    let held: Vec<(&[Item], usize)> = mics.iter().filter_map(|items| Some((*items, under(items, at)?))).collect();
+    let Some(held) = slice(mics, at) else { return Vec::new() };
     // As far as the one with the least before it goes, all alike.
-    let room = held.iter().map(|(items, n)| before(&items[*n])).fold(f64::INFINITY, f64::min);
+    let room = held
+        .iter()
+        .flat_map(|(mic, range)| mics[*mic][range.clone()].iter().map(before))
+        .fold(f64::INFINITY, f64::min);
     let by = by.min(room);
     if by.abs() < 1e-9 {
         return Vec::new();
     }
     let mut out = Vec::new();
-    for (items, n) in held {
-        let item = &items[n];
-        out.push(ItemAction::SlipItem { id: item.id, by: -by });
-        let mut own = Bounds::of(item);
-        if let Some(before) = n
-            .checked_sub(1)
-            .map(|n| &items[n])
-            .filter(|before| (before.end() - item.position).abs() < SAME)
+    for (mic, range) in held {
+        let (items, pieces) = (mics[mic], &mics[mic][range.clone()]);
+        let mut own: Vec<Bounds> = pieces.iter().map(Bounds::of).collect();
+        out.extend(pieces.iter().map(|item| ItemAction::SlipItem { id: item.id, by: -by }));
+        if let (Some(item), Some(own)) = (pieces.first(), own.first_mut())
+            && let Some(before) = range
+                .start
+                .checked_sub(1)
+                .map(|n| &items[n])
+                .filter(|before| (before.end() - item.position).abs() < SAME)
         {
             let mut other = Bounds::of(before);
             (other.end, other.fades.1, own.fades.0) = (item.position + SEAM, SEAM, SEAM);
             other.put(before, &mut out);
         }
-        if let Some(after) = items.get(n + 1).filter(|after| (after.position - item.end()).abs() < SAME) {
+        if let (Some(item), Some(own)) = (pieces.last(), own.last_mut())
+            && let Some(after) = items.get(range.end).filter(|after| (after.position - item.end()).abs() < SAME)
+        {
             let mut other = Bounds::of(after);
             (own.end, own.fades.1, other.fades.0) = (after.position + SEAM, SEAM, SEAM);
             other.put(after, &mut out);
         }
-        own.put(item, &mut out);
+        for (own, item) in own.into_iter().zip(pieces) {
+            own.put(item, &mut out);
+        }
     }
     out
 }
@@ -261,7 +317,8 @@ pub fn faded(mics: &Mics, edge: Edge, width: f64) -> Vec<ItemAction> {
 /// piece of a longer take.
 #[must_use]
 pub fn taken_out(mics: &Mics, items: &Items, at: f64) -> Vec<ItemAction> {
-    let held: Vec<&Item> = mics.iter().filter_map(|on| Some(&on[under(on, at)?])).collect();
+    let there = slice(mics, at).unwrap_or_default();
+    let held: Vec<&Item> = there.into_iter().flat_map(|(mic, range)| &mics[mic][range]).collect();
     if held.iter().any(|piece| !whole(items, piece)) {
         return Vec::new();
     }

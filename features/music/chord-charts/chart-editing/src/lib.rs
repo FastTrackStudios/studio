@@ -298,12 +298,26 @@ fn write_again(old: Option<&Item>, item: Item, out: &mut Vec<ProjectAction>) {
         out.push(ProjectAction::Item(ItemAction::AddItem { item }));
         return;
     };
-    let moved = (old.position - item.position).abs() > 1e-9 || (old.length - item.length).abs() > 1e-9;
+    let moved = (old.position - item.position).abs() > 1e-9;
+    let resized = (old.length - item.length).abs() > 1e-9;
     out.push(ProjectAction::Item(ItemAction::SetItemData {
         id: old.id,
         data: item.data,
     }));
+    // Moved whole, never trimmed to where it starts: what's written on it is
+    // counted from its start, and there is nothing before that to bring in.
     if moved {
+        out.push(ProjectAction::Item(ItemAction::MoveItem {
+            id: old.id,
+            track: old.track,
+            position: item.position,
+        }));
+    }
+    // One whose start was cut plays from its data's start again.
+    if old.offset.abs() > 1e-9 {
+        out.push(ProjectAction::Item(ItemAction::SetItemOffset { id: old.id, offset: 0.0 }));
+    }
+    if resized {
         out.push(ProjectAction::Item(ItemAction::TrimItem {
             id: old.id,
             start: item.position,

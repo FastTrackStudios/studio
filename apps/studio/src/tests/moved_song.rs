@@ -131,3 +131,32 @@ fn an_edit_of_a_song_that_never_stands_still_is_refused_and_changes_nothing() {
     assert!(answer.is_err());
     assert_eq!((position, asked), (5.0, 3));
 }
+
+#[test]
+fn edits_asked_for_together_are_one_step_each_on_the_one_before() {
+    let engine = engine();
+    let song = ProjectState::from_parts(
+        [Track::new(TrackId(1), "Kick")],
+        [Item::new(ItemId(1), TrackId(1), "audio", 1.0, 1.0)],
+    );
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine, 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let apart = cody.borrow().apart_on(Arc::new(Slow::default()));
+    let nudge = || {
+        Action::Arrange(item_editing::ArrangeRequest::ReverseItems {
+            on: item_editing::On::items(vec![ItemId(1)]),
+        })
+    };
+    let position = || cody.borrow().project().items.get(ItemId(1)).unwrap().position;
+    let ran = apart.run_together(&[to(3.0).into(), nudge(), nudge()]);
+    assert!(ran.answer.is_ok() && ran.stepped_from.is_some(), "{:?}", ran.answer);
+    assert_eq!(position(), 5.0, "moved, then a second later twice");
+    super::common::run(&cody, project::HistoryAction::Undo).expect("undone");
+    assert_eq!(position(), 1.0, "all of it by one undo");
+    // One of them refused: none is made.
+    let gone = ItemAction::RemoveItem { id: ItemId(9) };
+    assert!(apart.run_together(&[to(3.0).into(), gone.into()]).answer.is_err());
+    assert_eq!(position(), 1.0);
+}

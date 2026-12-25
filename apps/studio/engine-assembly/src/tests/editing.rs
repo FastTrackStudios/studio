@@ -504,7 +504,7 @@ fn slices_are_as_loud_as_the_recording_was_there_whatever_its_rides() {
         engine.execute(EngineAction::Project(step)).expect("the rides");
     }
     let before = engine.project.state();
-    let recorded = crate::automate::item_envelopes(&before);
+    let recorded = strip_fader::strips::item_envelopes(&before);
     run(&engine, "edit.detect", json!({})).expect("detect");
     run(&engine, "edit.set_up_lanes", json!({})).expect("lanes");
     run(
@@ -514,7 +514,7 @@ fn slices_are_as_loud_as_the_recording_was_there_whatever_its_rides() {
     )
     .expect("quantize");
     let edited = song(&engine);
-    let now = crate::automate::item_envelopes(&engine.project.state());
+    let now = strip_fader::strips::item_envelopes(&engine.project.state());
     let group = edited.editing.group(GROUP).expect("the kit").clone();
     for track in &group.tracks {
         let was = before.items.get(item::ItemId(track.track.0)).expect("the recording");

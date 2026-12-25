@@ -604,6 +604,11 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         rooms.live(entry)
     }
 
+    /// The account open in the window, as it reads its files. None: nobody's is.
+    pub fn account(&self) -> Option<Account<Kept<D, S>>> {
+        Some(self.open.borrow().as_ref()?.account.clone())
+    }
+
     /// `chart`, one of the account's, changed in the window: put away on this
     /// device and written to Drive.
     pub fn changed(&self, chart: OpenChart) {

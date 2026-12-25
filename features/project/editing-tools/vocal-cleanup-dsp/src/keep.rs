@@ -5,6 +5,8 @@ use crate::frames::{FLOOR_DB, hop, levels};
 
 /// How far under the opening level a sound ends, dB.
 const HOLD_DB: f64 = 6.0;
+/// What hiss alone moves by, dB.
+const STEADY_DB: f64 = 10.0;
 
 /// A part's own levels, dB.
 #[derive(Clone, Copy, Debug)]
@@ -18,24 +20,50 @@ pub(crate) struct Range {
 impl Range {
     /// `None` when the part is digital silence throughout.
     pub(crate) fn of(levels: &[f64], threshold: Option<f64>) -> Option<Self> {
-        let mut sorted: Vec<f64> = levels.iter().copied().filter(|l| *l > FLOOR_DB + 5.0).collect();
-        if sorted.is_empty() {
-            return None;
-        }
-        sorted.sort_unstable_by(f64::total_cmp);
-        let at = |list: &[f64], part: f64| list[((list.len() - 1) as f64 * part) as usize];
-        // Loud is measured among what is within 40 dB of the top, so a take
-        // that is mostly silence has the same loud as one that isn't.
-        let top = at(&sorted, 0.998);
-        let playing = &sorted[sorted.partition_point(|l| *l < top - 40.0)..];
-        let loud = at(playing, 0.7);
-        // What it falls to when nobody plays.
-        let floor = at(&sorted, 0.05).min(loud - 25.0);
+        let (loud, quiet) = loud_and_quiet(levels)?;
+        let floor = quiet.min(loud - 25.0);
         let open = threshold
             .filter(|t| t.is_finite())
             .unwrap_or_else(|| (floor + 12.0).clamp(loud - 48.0, loud - 14.0).max(-90.0));
         Some(Self { loud, open })
     }
+}
+
+/// What a part is at when somebody plays, and what it falls to when nobody
+/// does, dB. `None` when it is digital silence throughout.
+fn loud_and_quiet(levels: &[f64]) -> Option<(f64, f64)> {
+    let mut sorted: Vec<f64> = levels.iter().copied().filter(|l| *l > FLOOR_DB + 5.0).collect();
+    if sorted.is_empty() {
+        return None;
+    }
+    sorted.sort_unstable_by(f64::total_cmp);
+    let at = |list: &[f64], part: f64| list[((list.len() - 1) as f64 * part) as usize];
+    // Loud is measured among what is within 40 dB of the top, so a take
+    // that is mostly silence has the same loud as one that isn't.
+    let top = at(&sorted, 0.998);
+    let playing = &sorted[sorted.partition_point(|l| *l < top - 40.0)..];
+    Some((at(playing, 0.7), at(&sorted, 0.05)))
+}
+
+/// Which of several parts of one performance, each with its rate, somebody
+/// plays on. A microphone nobody hit is its own hiss alone: far under the
+/// loudest of them, or well under it and never any louder than it ever is.
+#[must_use]
+pub fn played(parts: &[(&[f32], f64)]) -> Vec<bool> {
+    let measured: Vec<Option<(f64, f64, f64)>> = parts
+        .iter()
+        .map(|(samples, rate)| {
+            let levels = crate::readable(samples, *rate).then(|| levels(samples, *rate))?;
+            let (loud, quiet) = loud_and_quiet(&levels)?;
+            Some((loud, quiet, levels.into_iter().fold(FLOOR_DB, f64::max)))
+        })
+        .collect();
+    let most = |of: fn(&(f64, f64, f64)) -> f64| measured.iter().flatten().map(of).fold(f64::NEG_INFINITY, f64::max);
+    let (loudest, highest) = (most(|part| part.0), most(|part| part.2));
+    // One stroke in a whole song is no part of how loud it is: its own
+    // loudest moment says it was hit.
+    let heard = |(loud, quiet, high): (f64, f64, f64)| loudest - loud < 20.0 || (highest - high < 40.0 && high - quiet > STEADY_DB);
+    measured.into_iter().map(|part| part.is_some_and(heard)).collect()
 }
 
 /// The stretches worth keeping, seconds, in order and apart: every sound

@@ -79,8 +79,7 @@ pub fn asks(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> Vec<Ask>
 /// That, tried and nothing changed; none for a group with nothing to move.
 #[must_use]
 pub fn preview(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> Option<EditQuery> {
-    let ready = !group.events.is_empty() && group.tracks.iter().any(|track| track.lanes.is_some());
-    ready.then(|| EditQuery::Preview {
+    (!group.events.is_empty()).then(|| EditQuery::Preview {
         request: Box::new(request(group, picked, quantise)),
         items: false,
         limit: Some(0),
@@ -268,11 +267,12 @@ mod tests {
         );
         let spans = place(&group(), &picked(&["c", "a"])).spans;
         assert!((spans[0].from - 0.999).abs() < 1e-9 && (spans[0].to - 2.251).abs() < 1e-9);
-        assert_eq!(
-            preview(&group(), &picked(&[]), &Quantise::default()),
-            None,
-            "no lanes to cut on yet"
+        assert!(
+            preview(&group(), &picked(&[]), &Quantise::default()).is_some(),
+            "drawn before the mics have their lanes"
         );
+        let empty = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+        assert_eq!(preview(&empty, &picked(&[]), &Quantise::default()), None, "nothing to move");
     }
 
     #[test]

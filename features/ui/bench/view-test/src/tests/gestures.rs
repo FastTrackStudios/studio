@@ -68,6 +68,7 @@ fn s_goes_to_the_window_whose_split_cuts_the_selected_item_at_the_edit_cursor() 
     let (project, timeline) = (view.project(), view.timeline());
     let now = timeline_view_model::commands::Now {
         held: &[],
+        held_from: None,
         project: &project,
         timeline: &timeline,
         playing: false,
