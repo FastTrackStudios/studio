@@ -74,7 +74,12 @@ impl Models {
     pub fn load(rig: &amp_sim::Rig, rate: SampleRate, max_frames: u32) -> Result<Models, AmpSimError> {
         let not_a_model = |why| AmpSimError::NotAModel { why };
         let amp = NamProcessor::load(&rig.amp, f64::from(rate.hz()), max_frames as usize).map_err(not_a_model)?;
-        let cab = rig.cab.as_ref().map(Convolver::load).transpose().map_err(not_a_model)?;
+        let cab = rig
+            .cab
+            .as_ref()
+            .map(|path| Convolver::load(path, f64::from(rate.hz())))
+            .transpose()
+            .map_err(not_a_model)?;
         Ok(Models { amp, cab })
     }
 
@@ -88,7 +93,7 @@ impl Models {
         let not_a_model = |why| AmpSimError::NotAModel { why };
         let amp = NamProcessor::from_bytes(amp.0, amp.1, f64::from(rate.hz()), max_frames as usize).map_err(not_a_model)?;
         let cab = cab
-            .map(|(bytes, name)| Convolver::from_bytes(bytes, name))
+            .map(|(bytes, name)| Convolver::from_bytes(bytes, name, f64::from(rate.hz())))
             .transpose()
             .map_err(not_a_model)?;
         Ok(Models { amp, cab })
@@ -155,6 +160,9 @@ pub struct AmpSim {
     /// The rate and longest block amps are prepared for.
     #[control]
     format: (SampleRate, u32),
+    /// How late the rig last handed over plays.
+    #[control]
+    late: u32,
     /// The rig being played.
     #[init(None)]
     playing: Option<Box<Models>>,
@@ -184,6 +192,7 @@ impl AmpSim {
         AmpSim::pair(
             (Values::default(), amp_sim::parameters()),
             (rate, max_frames),
+            0,
             returns,
             collector,
             vec![0.0; max_frames as usize],
@@ -210,9 +219,23 @@ impl AmpSimController {
         sync(&mut models, &self.held.lock().0);
         let mut collector = self.collector.lock();
         collector.reserve()?;
+        *self.late.lock() = models.amp.latency_frames();
         // `reserve` keeps the rigs in flight within the queue's capacity.
         let _ = self.send_rigs(Box::new(models));
         Ok(())
+    }
+
+    /// How many frames late the rig last handed over plays: from the moment
+    /// it's sent, before the processor has it.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        *self.late.lock()
+    }
+
+    /// The most latency it can have with that rig: just that.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        self.latency()
     }
 
     /// Load `rig`'s models and play them.
@@ -294,6 +317,10 @@ impl Processor for AmpSimProcessor {
 
     fn ports(&self) -> &[Port] {
         PORTS
+    }
+
+    fn latency(&self) -> u32 {
+        self.playing.as_ref().map_or(0, |models| models.amp.latency_frames())
     }
 
     /// One block. Real-time safe.

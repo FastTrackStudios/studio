@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use signal_live_view::Live;
@@ -43,6 +44,9 @@ struct Loading {
     made: Receiver<Result<Made, RigError>>,
 }
 
+/// How often the interface a rig lost is looked for.
+const LOOKS_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 2_000 });
+
 /// A rig open.
 pub(super) struct Open {
     pub id: TabId,
@@ -59,10 +63,15 @@ pub(super) struct Open {
     pub edited: bool,
     /// The patch and tempo (in tenths) its delays were last given.
     pub tempo_applied: Option<(String, i64)>,
+    /// The song that tempo was for.
+    pub tempo_song: Option<String>,
     /// It's to be made (Load), not only open.
     wanted: bool,
     /// Made once more: its profile changed under it.
     again: bool,
+    /// Its device went away under it: when it was last tried again. It plays
+    /// again by itself once the device is back.
+    lost: Option<Instant>,
     /// A song opened it: the next song's rig takes its place.
     by_song: bool,
 }
@@ -79,8 +88,10 @@ impl Open {
             laid: Laid::default(),
             edited: false,
             tempo_applied: None,
+            tempo_song: None,
             wanted: false,
             again: false,
+            lost: None,
             by_song,
         }
     }
@@ -316,6 +327,7 @@ impl Tabs {
             open.wanted = false;
             open.again = false;
             open.playing = None;
+            open.lost = None;
         }
     }
 
@@ -329,6 +341,15 @@ impl Tabs {
     pub fn load_next(&mut self, make: &MakeRig) -> bool {
         if self.loading.is_some() {
             return false;
+        }
+        for open in self.open.iter_mut().filter(|open| open.failed.is_some()) {
+            // Its trouble stays said until it plays.
+            if let Some(tried) = &mut open.lost
+                && tried.elapsed() >= LOOKS_AGAIN
+            {
+                *tried = Instant::now();
+                open.again = true;
+            }
         }
         let due = |open: &Open| open.is_coming() || (open.wanted && open.again);
         let Some(tab) = self.rigs.loading_order().into_iter().find(|id| self.get(*id).is_some_and(due)) else {
@@ -349,7 +370,8 @@ impl Tabs {
             }
             Err(why) => open.failed = Some(format!("the rig couldn't start loading: {why}")),
         }
-        self.rigs.active() == Some(tab)
+        // Looking for its device again is no news until it's found.
+        self.rigs.active() == Some(tab) && !self.get(tab).is_some_and(|open| open.lost.is_some() && open.failed.is_some())
     }
 
     /// The rigs whose patches were added to, moved or deleted since they
@@ -360,6 +382,8 @@ impl Tabs {
             let Some(playing) = &open.playing else { continue };
             if open.copy.take_changed() {
                 open.edited = true;
+                // A patch built again has its delays as the profile does.
+                open.tempo_applied = None;
                 open.again |= playing.rig.patches() != open.copy.with(patch_ids);
             }
         }
@@ -391,6 +415,7 @@ impl Tabs {
                 open.laid = Laid::default();
                 open.tempo_applied = None;
                 open.failed = None;
+                open.lost = None;
                 // Edited while it was made.
                 open.again |= !same_rig(&of, &open.copy.now());
             }
@@ -398,7 +423,10 @@ impl Tabs {
                 tracing::warn!(profile = %of.name, %why, "signal: the rig didn't start");
                 // One that plays goes on playing.
                 if open.playing.is_none() {
-                    open.failed = Some(why.to_string());
+                    let said = open.failed.replace(why.to_string());
+                    if open.lost.is_some() && said == open.failed {
+                        return None;
+                    }
                 }
             }
         }
@@ -412,6 +440,7 @@ impl Tabs {
         let mut news = false;
         for open in &mut self.open {
             if open.playing.take_if(|playing| playing.rig.closed()).is_some() {
+                open.lost = Some(Instant::now());
                 news |= active == Some(open.id);
             }
         }

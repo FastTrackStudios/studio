@@ -23,7 +23,9 @@ use std::{
 };
 
 mod carried;
+mod merge;
 pub use carried::{Asked, Dialled, FromRig, RIG, RigDial, RigServer, patches_in};
+pub use merge::merged;
 
 use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, Patches};
@@ -52,10 +54,14 @@ pub enum Command {
     },
     /// Bypass a block, or put it back.
     Bypass { patch: String, block: String, bypass: bool },
+    /// A tempo tapped, for the delays that keep to it.
+    Tempo(f64),
     /// Mute the instrument into the chain (the tuner's), tails ringing on.
     Mute(bool),
     /// Patch `id` built again as `chain`, swapped in with the fade.
     Replace { id: String, chain: Chain },
+    /// Patch `id` edited from `was` to `now`: kept with the profile it's of.
+    Keep { id: String, was: Chain, now: Chain },
     /// Everything sounding cut off, tails too, these patches built again.
     Panic { patches: Vec<(String, Chain)> },
     /// What it plays now ([`RigState`]).
@@ -215,6 +221,24 @@ impl LiveRig for LinkedRig {
         lock(&self.mirror).playing.clone()
     }
 
+    fn keep(&self, id: &str, was: &Chain, now: &Chain) {
+        let mut mirror = lock(&self.mirror);
+        // A knob still turning: one edit, from where it began.
+        let waiting = mirror.outgoing.iter_mut().find_map(|each| match each {
+            Command::Keep { id: of, now, .. } if of == id => Some(now),
+            _ => None,
+        });
+        if let Some(waiting) = waiting {
+            waiting.clone_from(now);
+            return;
+        }
+        mirror.outgoing.push(Command::Keep {
+            id: id.to_owned(),
+            was: was.clone(),
+            now: now.clone(),
+        });
+    }
+
     fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool {
         let mut mirror = lock(&self.mirror);
         if !Self::has_block(&mirror, patch, block) {
@@ -251,6 +275,10 @@ impl LiveRig for LinkedRig {
         let mut mirror = lock(&self.mirror);
         mirror.outgoing.push(Command::State);
         std::mem::take(&mut mirror.peak)
+    }
+
+    fn follow_tempo(&self, bpm: f64) {
+        lock(&self.mirror).outgoing.push(Command::Tempo(bpm));
     }
 
     fn mute_input(&self, muted: bool) {
