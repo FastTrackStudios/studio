@@ -507,6 +507,11 @@ impl LoroProject {
         self.doc.oplog_vv().encode()
     }
 
+    /// Whether this copy has all of what one at `version` had.
+    pub fn has(&self, version: &[u8]) -> bool {
+        VersionVector::decode(version).is_ok_and(|version| self.doc.oplog_vv().includes_vv(&version))
+    }
+
     /// What this copy has that a copy at `their_version` lacks.
     pub fn missing_from(&self, their_version: &[u8]) -> Vec<u8> {
         let theirs = VersionVector::decode(their_version).unwrap_or_default();

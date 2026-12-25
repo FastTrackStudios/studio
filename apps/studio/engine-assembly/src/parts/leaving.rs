@@ -360,6 +360,7 @@ impl Engine {
         if self.session.folder().is_none() {
             self.stop_before_leaving();
         }
+        self.settle_before_leaving();
         self.keep_windows_changes(if self.transport.sent().playing {
             Windows::Changed
         } else {

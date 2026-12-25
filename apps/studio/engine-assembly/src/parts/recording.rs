@@ -199,9 +199,9 @@ impl Engine {
 
     /// Stop the recording for a window with its own copy of the project,
     /// `project`: what its takes come to there, for the window to make as a
-    /// step of its own (an undo is the copy's that made the step). Till
-    /// they're seen in this copy they're kept here, and put in it when the
-    /// window can't ([`keep_handed`](Self::keep_handed)). What is another
+    /// step of its own (an undo is the copy's that made the step), and say so
+    /// ([`takes_made`](Self::takes_made)); or that it couldn't
+    /// ([`keep_handed`](Self::keep_handed)). What is another
     /// song's by now is put in that one, and nothing is left to make.
     ///
     /// # Errors
@@ -221,66 +221,90 @@ impl Engine {
         let _ = self.move_transport(TransportAction::Stop);
         self.hear_while_recording(false, &self.project.state());
         self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
-        self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let song = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
         let done = stopped.map_err(recording::RecordingError::from)?;
         if let Some(failed) = &done.failed {
             self.tell(format!("Recording stopped: {failed}. What was recorded until then is in its song."));
         }
         let (actions, answer) = (takes_of(&done, project), answer_of(&done));
-        // The recording before this one is in by now, or undone.
-        if let Err(why) = self.keep_handed_step() {
+        // The recording before this one: its step is here, or on its way.
+        if let Err(why) = self.settle_handed(true) {
             tracing::error!(%why, "the takes before these couldn't be put in the song");
         }
-        let now = std::time::Instant::now();
         *self.handed.lock().unwrap_or_else(PoisonError::into_inner) = (!actions.is_empty()).then(|| Handed {
             done,
             by,
-            at: now,
-            looked: now,
+            song,
+            at: std::time::Instant::now(),
+            made: None,
         });
         Ok(WorkedOut { actions, answer })
     }
 
-    /// The takes last handed to a window, in this copy: its log let go once
-    /// they are, and put in here when the window's haven't come (it refused
-    /// them, it closed, the song is being left).
+    /// The window has made the takes it was handed, its copy at `version`
+    /// with them: they're in once this copy has that, undone since or not.
+    pub fn takes_made(&self, version: sync::Version) {
+        if let Some(handed) = self.handed.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            handed.made = Some(version);
+        }
+    }
+
+    /// The takes last handed to a window put in their song here: its copy
+    /// refused them.
     ///
     /// # Errors
     /// The project's refusal.
     pub fn keep_handed(&self) -> Result<(), recording::RecordingError> {
         let _step = self.recording_step();
-        self.keep_handed_step()
+        self.settle_handed(true)
     }
 
-    /// [`keep_handed`](Self::keep_handed), [`recording_step`](Self::recording_step) held.
-    fn keep_handed_step(&self) -> Result<(), recording::RecordingError> {
-        let Some(Handed { done, by, .. }) = self.handed.lock().unwrap_or_else(PoisonError::into_inner).take() else {
-            return Ok(());
+    /// The log of the takes handed to a window let go once its step is in
+    /// this copy; the takes put in their song when the window never made
+    /// them. With `last` it's settled now: a step still on its way goes to
+    /// its song by itself, whose log is there if it never comes.
+    /// [`recording_step`](Self::recording_step) held.
+    fn settle_handed(&self, last: bool) -> Result<(), recording::RecordingError> {
+        let mut slot = self.handed.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(handed) = slot.as_ref() else { return Ok(()) };
+        let elsewhere = handed.song.as_ref().is_some_and(|song| self.is_another(song));
+        let made = handed
+            .made
+            .as_ref()
+            .map(|version| !elsewhere && self.session.has(version) == std::task::Poll::Ready(true));
+        let waits = match made {
+            Some(here) => !here && !elsewhere,
+            None => handed.at.elapsed() < HANDED_FOR,
         };
-        let state = self.project.state();
-        if is_in(&done, &state) {
-            self.session.once_written(move || done.placed());
+        if waits && !last {
             return Ok(());
         }
-        self.put_in(&done, &state, None, by, "Record")
+        let Some(Handed { done, by, song, .. }) = slot.take() else {
+            return Ok(());
+        };
+        drop(slot);
+        match made {
+            Some(true) => self.session.once_written(move || done.placed()),
+            Some(false) => {}
+            None if elsewhere => {
+                if let Some(home) = song.as_ref().and_then(|song| self.song_of(song)) {
+                    self.put_in(&done, &home.state(), Some(&home), by, "Record")?;
+                }
+            }
+            None => self.put_in(&done, &self.project.state(), None, by, "Record")?,
+        }
+        Ok(())
     }
 
-    /// [`keep_handed`](Self::keep_handed), once the takes are seen here
-    /// (looked for often: an undo a moment later takes them out for good) or
-    /// the window has had its time.
-    fn look_for_handed(&self) {
-        // Another song taking this one's place sees to them itself.
-        let Ok(_step) = self.recording_step.try_lock() else { return };
-        let due = {
-            let mut handed = self.handed.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(handed) = handed.as_mut().filter(|handed| handed.looked.elapsed() >= LOOK_EVERY) else {
-                return;
-            };
-            handed.looked = std::time::Instant::now();
-            handed.at.elapsed() >= HANDED_FOR || is_in(&handed.done, &self.project.state())
-        };
-        if due && let Err(why) = self.keep_handed_step() {
-            tracing::error!(%why, "a recording's takes couldn't be put in the song");
+    /// Before the song open is left for another: what a window was handed is
+    /// settled, its step taken in first if it has come.
+    pub(crate) fn settle_before_leaving(&self) {
+        if self.handed.lock().unwrap_or_else(PoisonError::into_inner).is_none() {
+            return;
+        }
+        self.session_host.receive(now_seconds() as f64 * 1_000.0);
+        if let Err(why) = self.keep_handed() {
+            tracing::error!(%why, "a recording's takes couldn't be put in the song being left");
         }
     }
 
@@ -302,9 +326,13 @@ impl Engine {
     /// it for now: one that is closed or stuck has [`WINDOW_ENDS`].
     fn left_to_window(&self) -> bool {
         let at = self.playhead();
+        let recording::Recorder::Recording { recording } = self.recorder.state() else {
+            return false;
+        };
+        let since = recording.stop_at.filter(|_| recording.post_roll_done(at)).unwrap_or(at);
         let mut started = self.recording_by.lock().unwrap_or_else(PoisonError::into_inner);
         started.as_mut().filter(|started| started.window).is_some_and(|started| {
-            let over = *started.over_at.get_or_insert(at);
+            let over = *started.over_at.get_or_insert(since);
             (at - over).abs() < WINDOW_ENDS
         })
     }
@@ -382,8 +410,12 @@ impl Engine {
     /// The song being recorded into, by its folder: to put its takes in
     /// while another is open.
     fn recorded_in(&self) -> Option<SessionHistory> {
-        let (folder, _) = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
-        self.session.song(&folder?).unwrap_or_else(|why| {
+        let song = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
+        self.song_of(&song)
+    }
+
+    fn song_of(&self, (folder, _): &SongOf) -> Option<SessionHistory> {
+        self.session.song(folder.as_ref()?).unwrap_or_else(|why| {
             tracing::error!(%why, "the song recorded in doesn't open: its takes are placed when it does");
             None
         })
@@ -470,7 +502,12 @@ impl Engine {
     /// song is open. Asked on every tick ([`link_tick`](Self::link_tick));
     /// nothing while it goes on.
     pub(crate) fn recording_over(&self) {
-        self.look_for_handed();
+        // Another song taking this one's place sees to them itself.
+        if let Ok(_step) = self.recording_step.try_lock()
+            && let Err(why) = self.settle_handed(false)
+        {
+            tracing::error!(%why, "a recording's takes couldn't be put in the song");
+        }
         let recording::Recorder::Recording { recording } = self.recorder.state() else {
             return;
         };
@@ -535,9 +572,11 @@ impl Engine {
         // Neither waits for the session, which a save or an open holds: this
         // is asked every few milliseconds.
         let recorded = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner);
-        recorded.as_ref().is_some_and(|(folder, documents)| {
-            self.session.which().0 != *documents && (folder.is_none() || self.session.folder() != *folder)
-        })
+        recorded.as_ref().is_some_and(|song| self.is_another(song))
+    }
+
+    fn is_another(&self, (folder, document): &SongOf) -> bool {
+        self.session.which().0 != *document && (folder.is_none() || self.session.folder() != *folder)
     }
 
     /// Stop a recording under way, its takes put in the song: before this
@@ -546,10 +585,7 @@ impl Engine {
         if let Some(Err(why)) = self.stop_if_recording() {
             tracing::warn!(%why, "recording stopped as the song was left, not as it should");
         }
-        // Stopped just now by its window, whose step hasn't come yet.
-        if let Err(why) = self.keep_handed() {
-            tracing::error!(%why, "a recording's takes couldn't be put in the song being left");
-        }
+        self.settle_before_leaving();
     }
 
     /// Whether a recording is under way, and where.
@@ -572,20 +608,22 @@ pub(crate) struct RecordingBy {
 pub(crate) struct Handed {
     done: recorder::Done,
     by: session::Author,
+    /// The song they're of.
+    song: Option<SongOf>,
     at: std::time::Instant,
-    /// When they were last looked for.
-    looked: std::time::Instant,
+    /// The window's copy once it made them.
+    made: Option<sync::Version>,
 }
+
+/// The song a recording is of: its folder, if it has one, and its document.
+pub(crate) type SongOf = (Option<PathBuf>, u64);
 
 /// How long after its recording is over a window has to end it, in seconds
 /// played: one that is closed or stuck must not leave it running.
 const WINDOW_ENDS: f64 = 0.5;
 
-/// How long takes handed to a window have to come back in its step.
+/// How long a window has to make the takes it was handed.
 const HANDED_FOR: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// How often they're looked for till then.
-const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// What `done`'s takes come to in the project `into`. A track taken away
 /// while it recorded comes back for its take.

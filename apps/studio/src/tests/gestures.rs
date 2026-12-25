@@ -235,6 +235,7 @@ impl crate::studio::Recording for Ports {
     fn finish(&self, _: project::ProjectState, _: session::Author) -> Result<studio_engine::WorkedOut, recording::RecordingError> {
         unreachable!("nothing records here")
     }
+    fn made(&self, _: sync::Version) {}
     fn keep(&self) -> Result<(), recording::RecordingError> {
         unreachable!("nothing records here")
     }

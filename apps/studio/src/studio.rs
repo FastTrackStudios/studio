@@ -219,6 +219,8 @@ pub trait Recording {
     /// End the recording: what its takes come to on `project`, for the
     /// window to make on its own copy (its undo's then).
     fn finish(&self, project: ProjectState, by: Author) -> Result<studio_engine::WorkedOut, recording::RecordingError>;
+    /// The window's copy, at `version`, has what `finish` gave.
+    fn made(&self, version: sync::Version);
     /// The window's copy refused what `finish` gave: put in the recorder's
     /// own copy instead. A take is never lost.
     fn keep(&self) -> Result<(), recording::RecordingError>;
@@ -253,6 +255,10 @@ impl Recording for studio_engine::Engine {
 
     fn finish(&self, project: ProjectState, by: Author) -> Result<studio_engine::WorkedOut, recording::RecordingError> {
         self.finish_recording(&project, by)
+    }
+
+    fn made(&self, version: sync::Version) {
+        self.takes_made(version);
     }
 
     fn keep(&self) -> Result<(), recording::RecordingError> {
@@ -897,7 +903,10 @@ impl Studio {
         }
         let before = self.shared.version();
         match self.project.execute_all(actions) {
-            Ok(()) => self.stepped(before),
+            Ok(()) => {
+                recorder.made(self.shared.version());
+                self.stepped(before);
+            }
             Err(why) => {
                 tracing::warn!(%why, "this window's copy refused the takes: put in the engine's");
                 recorder.keep().map_err(Refusal::Recording)?;
