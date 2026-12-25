@@ -32,7 +32,6 @@ impl Engine {
             | Action::Takes(_)
             | Action::Recording(_)
             | Action::Group(_)
-            | Action::MixSnapshot(_)
             | Action::Timebase(_)
             | Action::Editing(_)
             | Action::Fixture(_)
@@ -59,6 +58,13 @@ impl Engine {
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
+            }
+            // A snapshot put back says what it has that the song no longer
+            // does: gone, or its number another's now. That was left alone.
+            Action::MixSnapshot(snapshot) => {
+                let missing = missing_from(&self.project.state(), snapshot);
+                self.execute(EngineAction::Project(ProjectAction::Snapshot(snapshot.clone())))?;
+                Ok((!missing.is_empty()).then(|| serde_json::json!({ "missing": missing })))
             }
             Action::AudioItem(action) => self
                 .execute(EngineAction::AudioItem(action.clone()))
@@ -556,6 +562,22 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
     let items = outcome.items.iter().cloned().map(ProjectAction::Item);
     let editing = outcome.editing.iter().cloned().map(ProjectAction::Editing);
     comping.chain(items).chain(editing).collect()
+}
+
+/// What a snapshot `action` puts back that `state` doesn't have; nothing when
+/// it's refused, or puts nothing back.
+fn missing_from(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Vec<mix_snapshot::Missing> {
+    let mix = mix_snapshot::Mix {
+        tracks: &state.tracks,
+        mixer: &state.mixer,
+        routing: &state.routing,
+        effects: &state.effects,
+    };
+    state
+        .snapshots
+        .apply(action, mix)
+        .map(|(_, recall)| recall.missing)
+        .unwrap_or_default()
 }
 
 /// The comping of an item's own takes, by the item: which of them is heard.
