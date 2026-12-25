@@ -82,6 +82,11 @@ impl Shared {
 
     pub fn pause(&self, paused: bool) {
         self.paused.store(paused, Ordering::Relaxed);
+        if paused {
+            // On again, it waits for what plays then: this was the light
+            // when it was switched off.
+            *lock(&self.latest) = None;
+        }
     }
 
     pub fn stop(&self) {

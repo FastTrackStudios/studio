@@ -34,7 +34,26 @@ fn output_now(screen: &Screen) -> (Output, Option<dmx_out::OutputStatus>) {
     let status = screen
         .read_action(actions::Action::DmxOutputRead(dmx_out::OutputRead::OutputStatus))
         .and_then(|value| serde_json::from_value(value).ok());
-    (output_of(status.as_ref(), screen.dmx_blind()), status)
+    let output = output_of(status.as_ref(), screen.dmx_blind());
+    let outputs = || {
+        let listed = screen.read_action(actions::Action::DmxOutputRead(dmx_out::OutputRead::ListOutputs))?;
+        serde_json::from_value::<dmx_out::Outputs>(listed).ok()
+    };
+    if output == Output::Live && outputs().is_some_and(|outputs| stays_here(&outputs)) {
+        return (Output::Off, status);
+    }
+    (output, status)
+}
+
+/// Whether nothing leaves this machine: what goes out is only what the 3D
+/// stage beside it shows.
+fn stays_here(outputs: &dmx_out::Outputs) -> bool {
+    outputs.all().filter(|output| output.enabled).all(|output| {
+        output.kinds.iter().all(|kind| match kind {
+            dmx_out::OutputKind::Sacn(sacn) => !sacn.multicast && sacn.unicast.iter().all(|to| to.ip[0] == 127),
+            _ => false,
+        })
+    })
 }
 
 /// Where the lights go out now and what each universe does, looked at
@@ -76,6 +95,11 @@ struct StrobeNote {
 
 impl StrobeNote {
     fn look(&mut self, safety: &lights::LightsSafety) -> Option<String> {
+        // Kept with the show: one an agent pressed is on as the song opens
+        // again, with nothing else on screen to say why it's dark.
+        if safety.panic {
+            return Some("Panic: lights off until clear_panic".to_owned());
+        }
         if self.seen.replace(safety.slowed).is_some_and(|seen| safety.slowed > seen) {
             self.looks = NOTE_LOOKS;
             self.says = Some(match safety.slowed_to_hz {
@@ -176,9 +200,50 @@ mod tests {
     }
 
     #[test]
+    fn a_panic_is_said_while_it_is_on() {
+        let mut note = StrobeNote::default();
+        let mut look = |panic| {
+            note.look(&lights::LightsSafety {
+                panic,
+                ..lights::LightsSafety::default()
+            })
+        };
+        assert_eq!(look(false), None);
+        assert!(look(true).is_some_and(|says| says.starts_with("Panic")));
+        assert_eq!(look(false), None);
+    }
+
+    #[test]
     fn a_fault_shows_over_everything_else() {
         let broken = status(true, Vec::new(), vec!["the node is gone".to_owned()]);
         assert_eq!(output_of(Some(&broken), true), Output::Fault("the node is gone".to_owned()));
+    }
+
+    #[test]
+    fn what_only_the_3d_stage_is_sent_stays_here() {
+        let sacn = |ips: &[[u8; 4]]| {
+            dmx_out::OutputKind::Sacn(dmx_out::Sacn {
+                multicast: false,
+                unicast: ips.iter().map(|ip| dmx_out::Destination { ip: *ip, port: 5568 }).collect(),
+                ..dmx_out::Sacn::default()
+            })
+        };
+        let out = |kinds: Vec<dmx_out::OutputKind>| {
+            let output = dmx_out::Output {
+                universe: 1,
+                enabled: true,
+                kinds,
+                max_hz: 40.0,
+                keepalive_hz: 1.0,
+            };
+            dmx_out::Outputs::default()
+                .apply(&dmx_out::OutputAction::AddOutput { output })
+                .unwrap()
+        };
+        assert!(stays_here(&out(vec![sacn(&[[127, 0, 0, 1]])])));
+        assert!(!stays_here(&out(vec![sacn(&[[127, 0, 0, 1], [10, 0, 0, 7]])])));
+        let usb = dmx_out::Usb::new(dmx_out::UsbDevice::Serial("A10K".into()));
+        assert!(!stays_here(&out(vec![dmx_out::OutputKind::Usb(usb)])));
     }
 
     #[test]

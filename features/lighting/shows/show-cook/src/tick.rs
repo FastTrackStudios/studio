@@ -57,6 +57,13 @@ pub trait Evaluate: Send + 'static {
     fn carry_from(&mut self, older: &mut Self);
     /// Swap in `hand`; the one it replaces comes back in it.
     fn take_hand(&mut self, hand: &mut Self::Hand);
+    /// `older` took a hand while this waited to land ([`Control::land_at`]):
+    /// that one is the newest. Allocates nothing.
+    fn keep_hand(&mut self, _older: &mut Self) {}
+    /// A hand has what plays held still (the lights by hand).
+    fn holds_still(&self) -> bool {
+        false
+    }
     /// A hand take plays, or a head is still turning: frames are due on the
     /// engine's clock even with the transport stopped (its fades run).
     fn hand_on(&self) -> bool {
@@ -103,6 +110,9 @@ pub struct Where {
     /// The lighting outlet holds the frame of a stop (`dmx-outlet`'s
     /// on-stop): which it was, by [`Stamped::nth`] (0: none was shown yet).
     pub held: Option<u64>,
+    /// The timeline samples playback goes round, its end the one it goes
+    /// back before.
+    pub looping: Option<(i64, i64)>,
 }
 
 /// One evaluated frame, on its way to the processor.
@@ -208,6 +218,8 @@ pub struct Shared {
     /// The tick ran out of frames to evaluate into (the processor isn't
     /// running): it waits.
     pub starved: AtomicU64,
+    /// The engine sample new versions wait for ([`Control::land_at`]).
+    land: AtomicU64,
     safety: SafetyHeld,
 }
 
@@ -257,6 +269,10 @@ pub struct Tick<E: Evaluate> {
     held: Option<u64>,
     /// Something changed since the frames ahead were evaluated.
     dirty: bool,
+    /// The newest version waiting to land, and whether what plays took a
+    /// hand meanwhile.
+    coming: Option<Box<E>>,
+    hand_since: bool,
 }
 
 /// The processor's end: places evaluated frames on their samples.
@@ -268,7 +284,10 @@ pub struct Stamp {
     epoch: u64,
     /// What was last sent, per slot, and which universe each slot is.
     numbers: [u16; UNIVERSES],
-    sent: Box<[[u8; CHANNELS]; UNIVERSES]>,
+    /// `None`: nobody knows (another track's lights had the universe).
+    sent: Box<[[Option<u8>; CHANNELS]; UNIVERSES]>,
+    /// The engine sample the next block starts at, when it's the one after.
+    next_block: Option<u64>,
     follow: Follow,
     /// The frame last shown, its due sample, and whether a hand take
     /// played in it.
@@ -346,6 +365,8 @@ pub fn link<E: Evaluate>(rate: u32, hz: u32) -> (Control<E>, Tick<E>, Stamp) {
         nth: 0,
         held: None,
         dirty: false,
+        coming: None,
+        hand_since: false,
     };
     let stamp = Stamp {
         wheres,
@@ -354,7 +375,8 @@ pub fn link<E: Evaluate>(rate: u32, hz: u32) -> (Control<E>, Tick<E>, Stamp) {
         ready: Default::default(),
         epoch: 0,
         numbers: [0; UNIVERSES],
-        sent: Box::new([[0; CHANNELS]; UNIVERSES]),
+        sent: Box::new([[None; CHANNELS]; UNIVERSES]),
+        next_block: None,
         follow: Follow::default(),
         shown: None,
         shown_nth: 0,
@@ -404,6 +426,14 @@ impl<E: Evaluate> Control<E> {
             thread.unpark();
         }
         Ok(())
+    }
+
+    /// Versions published from now on play from engine sample `frame` (0: at
+    /// once): another song's come in with its first frame, not as soon as
+    /// they're built, with the song before still playing. Hands play at once
+    /// all the same.
+    pub fn land_at(&self, frame: u64) {
+        self.shared.land.store(frame, Ordering::Release);
     }
 
     /// Free what came back.
@@ -473,6 +503,10 @@ impl<E: Evaluate> Tick<E> {
             self.follow_outlet(at.held);
             worked = true;
         }
+        // What waited to land does with this block.
+        if self.coming.is_some() {
+            worked |= self.take();
+        }
         let (Some(at), Some(_)) = (self.at, self.lights.as_ref()) else {
             return worked;
         };
@@ -501,6 +535,12 @@ impl<E: Evaluate> Tick<E> {
                 }
                 let due = at.clock + u64::try_from(start - at.position).unwrap_or(0);
                 let end = i64::try_from(show_player::frame_start(k + 1, self.rate, self.hz)).unwrap_or(i64::MAX) - 1;
+                // It would show what's past the loop, which isn't played: the
+                // one before stays till it goes round. (A loop inside one
+                // frame has no other to show.)
+                if at.looping.is_some_and(|(from, until)| start > from && end >= until) {
+                    break;
+                }
                 let shows = at.clock + u64::try_from(end - at.position).unwrap_or(0);
                 if !self.evaluate(k, due, shows) {
                     break;
@@ -556,9 +596,50 @@ impl<E: Evaluate> Tick<E> {
     /// Take the new versions and hand takes.
     fn take(&mut self) -> bool {
         let mut worked = false;
+        let land = self.shared.land.load(Ordering::Acquire);
+        if self.lights.is_some() && self.at.is_some_and(|at| at.playing && at.clock < land) {
+            while self.garbage.slots() > 0
+                && let Ok(new) = self.versions.pop()
+            {
+                self.hand_since = false;
+                if let Some(old) = self.coming.replace(new) {
+                    let _ = self.garbage.push(Garbage::Version(old));
+                }
+                self.shared.taken.fetch_add(1, Ordering::Relaxed);
+            }
+        } else {
+            worked = self.take_versions();
+        }
         while self.garbage.slots() > 0
-            && let Ok(mut new) = self.versions.pop()
+            && let Some(lights) = self.lights.as_mut()
+            && let Ok(mut hand) = self.hands.pop()
         {
+            lights.take_hand(&mut hand);
+            self.hand_since = true;
+            let _ = self.garbage.push(Garbage::Hand(hand));
+            self.dirty = true;
+            worked = true;
+        }
+        worked
+    }
+
+    fn take_versions(&mut self) -> bool {
+        let mut worked = false;
+        while self.garbage.slots() > 0 {
+            let waited = self.coming.take();
+            let kept = waited.is_some() && self.hand_since;
+            let Some(mut new) = waited.or_else(|| self.versions.pop().ok()) else {
+                break;
+            };
+            if kept && let Some(old) = self.lights.as_mut() {
+                if old.holds_still() {
+                    // Taken by hand while it waited: that song's lights stay
+                    // (whoever takes the show back builds this one's again).
+                    let _ = self.garbage.push(Garbage::Version(new));
+                    continue;
+                }
+                new.keep_hand(old);
+            }
             if let Some(old) = self.lights.as_mut() {
                 new.carry_from(old);
             }
@@ -569,15 +650,6 @@ impl<E: Evaluate> Tick<E> {
                 let _ = self.garbage.push(Garbage::Version(old));
             }
             self.shared.taken.fetch_add(1, Ordering::Relaxed);
-            self.dirty = true;
-            worked = true;
-        }
-        while self.garbage.slots() > 0
-            && let Some(lights) = self.lights.as_mut()
-            && let Ok(mut hand) = self.hands.pop()
-        {
-            lights.take_hand(&mut hand);
-            let _ = self.garbage.push(Garbage::Hand(hand));
             self.dirty = true;
             worked = true;
         }
@@ -677,6 +749,17 @@ impl Stamp {
     /// Real-time safe.
     pub fn block(&mut self, block: &Block, timeline: &Events<TimelineEvent>, out: &mut Events<DmxEvent>, mut tick: Option<&mut dyn Step>) {
         self.rate = block.rate.hz().max(1);
+        if self.next_block.replace(block.start + u64::from(block.frames)) != Some(block.start) {
+            // Not run for a while (its song wasn't the one open): what was
+            // sent since is another's, and what waits here is from then.
+            self.numbers = [0; UNIVERSES];
+            for slot in &mut self.ready {
+                if let Some(frame) = slot.take() {
+                    let _ = self.free.push(frame);
+                }
+            }
+            self.shown = None;
+        }
         self.follow_stop(timeline);
         let mut follow = self.follow;
         follow.block(timeline, block.frames, |run| {
@@ -686,6 +769,7 @@ impl Stamp {
                 playing: run.playing,
                 frames: run.frames,
                 held: self.held,
+                looping: run.looping.map(|round| (round.start.0, round.end.0)),
             };
             let _ = self.wheres.push(at);
             if let Some(tick) = tick.as_mut() {
@@ -844,7 +928,7 @@ impl Stamp {
             }
             let mut clear = true;
             for (channel, level) in self.sent[slot].iter_mut().enumerate() {
-                if *level == 0 {
+                if *level == Some(0) {
                     continue;
                 }
                 let event = DmxEvent {
@@ -854,7 +938,7 @@ impl Stamp {
                     level: 0,
                 };
                 if out.push(event) {
-                    *level = 0;
+                    *level = Some(0);
                 } else {
                     dropped += 1;
                     clear = false;
@@ -875,13 +959,13 @@ impl Stamp {
                         continue;
                     };
                     self.numbers[free] = number;
-                    self.sent[free] = [0; CHANNELS];
+                    self.sent[free] = [None; CHANNELS];
                     free
                 }
             };
             for channel in 0..CHANNELS {
                 let level = frame.levels[index][channel];
-                if self.sent[slot][channel] == level {
+                if self.sent[slot][channel] == Some(level) {
                     continue;
                 }
                 let event = DmxEvent {
@@ -891,7 +975,7 @@ impl Stamp {
                     level,
                 };
                 if out.push(event) {
-                    self.sent[slot][channel] = level;
+                    self.sent[slot][channel] = Some(level);
                 } else {
                     dropped += 1;
                 }
@@ -1024,5 +1108,117 @@ mod tests {
         );
         // The last sent is the frame shown.
         assert_eq!(levels.last().copied(), Some(u8::try_from(shown % 250 + 1).unwrap()));
+    }
+
+    /// The next song's show, handed over while the last bars of this one
+    /// play, comes in with its first block: not before.
+    #[test]
+    fn a_version_waits_for_the_block_it_lands_on() {
+        /// Channel 1 at a level of its own.
+        struct Still(Frame);
+        impl Still {
+            fn at(level: u8) -> Still {
+                let mut frame = Frame::new(&[1]);
+                frame.levels[0][0] = level;
+                Still(frame)
+            }
+        }
+        impl Evaluate for Still {
+            type Hand = ();
+            fn evaluate(&mut self, _: u64, _: f32) -> &Frame {
+                &self.0
+            }
+            fn carry_from(&mut self, _: &mut Self) {}
+            fn take_hand(&mut self, (): &mut ()) {}
+            fn rate_hz(&self) -> (u32, u32) {
+                (RATE, HZ)
+            }
+        }
+        let (mut control, mut tick, stamp) = link::<Still>(RATE, HZ);
+        let mut desk = Desk {
+            stamp,
+            block: Block::new(0, BLOCK, SampleRate::constant(RATE)),
+            sent: Vec::new(),
+        };
+        assert!(control.publish(Still::at(10)).is_ok());
+        let land = u64::from(BLOCK) * 200;
+        for n in 0..400 {
+            if n == 100 {
+                control.land_at(land);
+                // Followed twice on the way in: the newest is the one.
+                assert!(control.publish(Still::at(15)).is_ok());
+                assert!(control.publish(Still::at(20)).is_ok());
+            }
+            while tick.step() {}
+            desk.block();
+        }
+        let levels: Vec<(u64, u8)> = desk
+            .sent
+            .iter()
+            .filter(|(_, e)| e.channel == 0)
+            .map(|(at, e)| (*at, e.level))
+            .collect();
+        let [(_, 10), (at, 20)] = levels[..] else {
+            panic!("this song's, then the next's: {levels:?}")
+        };
+        let frame = u64::from(RATE / HZ);
+        assert!((land..=land + 2 * frame).contains(&at), "landed at {land}, on the wire at {at}");
+    }
+
+    /// A loop ends in the middle of a DMX frame, a blackout right after it:
+    /// that frame would show the blackout, on every pass.
+    #[test]
+    fn what_comes_after_a_loop_is_never_shown() {
+        struct Numbered(Frame);
+        impl Evaluate for Numbered {
+            type Hand = ();
+            fn evaluate(&mut self, k: u64, _: f32) -> &Frame {
+                self.0.levels[0][0] = u8::try_from(k + 1).unwrap_or(u8::MAX);
+                &self.0
+            }
+            fn carry_from(&mut self, _: &mut Self) {}
+            fn take_hand(&mut self, (): &mut ()) {}
+            fn rate_hz(&self) -> (u32, u32) {
+                (RATE, HZ)
+            }
+        }
+        let most_shown = |from: i64, to: i64| {
+            let round = transport::LoopRange {
+                start: Samples(from),
+                end: Samples(to),
+            };
+            let (mut control, mut tick, mut stamp) = link::<Numbered>(RATE, HZ);
+            assert!(control.publish(Numbered(Frame::new(&[1]))).is_ok());
+            let (mut block, mut position, mut most) = (Block::new(0, 200, SampleRate::constant(RATE)), round.start.0, 0);
+            for _ in 0..63 * 4 {
+                let mut timeline = Events::with_capacity(4);
+                assert!(timeline.push(TimelineEvent {
+                    offset: 0,
+                    position: Samples(position),
+                    playing: true,
+                    bpm: 120.0,
+                    metronome: false,
+                    rate: 1.0,
+                    fraction: 0.0,
+                    looping: Some(round),
+                    meter: Default::default(),
+                }));
+                let mut out = Events::with_capacity(1_024);
+                stamp.block(&block, &timeline, &mut out, Some(&mut tick));
+                most = out.iter().map(|event| event.level).fold(most, u8::max);
+                position += 200;
+                if position >= round.end.0 {
+                    position = round.start.0;
+                }
+                block = block.next();
+            }
+            most
+        };
+        assert_eq!(
+            most_shown(0, 12_600),
+            10,
+            "ten and a half frames: frame 9's; frame 10 is past the loop"
+        );
+        assert_eq!(most_shown(200, 800), 1, "inside a frame: that frame, not nothing");
     }
 }

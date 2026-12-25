@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library tests::reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.15.3** · 14 looks, 4 holds, 1 overlays · 27 colour presets · 265 effects (265 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.24.1** · 14 looks, 4 holds, 1 overlays · 27 colour presets · 265 effects (265 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 

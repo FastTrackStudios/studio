@@ -26,6 +26,7 @@ editing.workspace = true
 fixture.workspace = true
 patch.workspace = true
 show.workspace = true
+light-safety.workspace = true
 mix-variants.workspace = true
 # The effects as signal chains, beside the slots.
 effect-chains.workspace = true

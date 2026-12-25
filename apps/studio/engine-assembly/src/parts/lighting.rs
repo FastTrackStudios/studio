@@ -23,9 +23,13 @@ impl Engine {
             // The cue list by hand: the cue the show's rule takes, played
             // over every lighting item from the next frame.
             Action::Hand(hand) => {
+                // One at a time: two GOs are two.
+                let _one = self.going.lock().unwrap_or_else(PoisonError::into_inner);
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
                 lighting.take_hand(next);
+                // Lit though the transport has stopped, as a press is.
+                self.tell_hands(&lighting);
                 Ok(answer(serde_json::to_value(next)))
             }
             // The effect library (features/lighting/effects/WIRING.md):
@@ -49,7 +53,7 @@ impl Engine {
             // holds it), everything else live; off, back over a crossfade.
             // Held by the engine, never saved: every start is live.
             Action::DmxOutput(dmx_out::OutputAction::SetBlind { on }) => {
-                let parked = on.then(|| self.dmx.wire(self.lights.lights(), 0.0, false).unwrap_or_default());
+                let parked = on.then(|| self.dmx.going_out(self.lights.lights()).unwrap_or_default());
                 self.dmx.blind(parked);
                 tracing::info!(dmx.blind = *on, "dmx output blind");
                 Ok(answer(Ok(serde_json::json!({ "blind": self.dmx.blinded().is_some() }))))
@@ -120,6 +124,7 @@ impl Engine {
                     }));
                 }
                 {
+                    let now = level.is_some().then(|| self.freeze_now()).unwrap_or_default();
                     let mut frozen = self.frozen.lock().unwrap_or_else(PoisonError::into_inner);
                     *frozen = match (level, frozen.take()) {
                         (None, _) => None,
@@ -127,7 +132,7 @@ impl Engine {
                         // level; one taken before anything was sent
                         // holds nothing, so it's taken again now.
                         (Some(level), Some((bytes, _))) if !bytes.is_empty() => Some((bytes, *level)),
-                        (Some(level), _) => Some((self.freeze_now(), *level)),
+                        (Some(level), _) => Some((now, *level)),
                     };
                 }
                 let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -138,26 +143,45 @@ impl Engine {
                 self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             ))),
             Action::Playback(press) => {
+                use transport::Transport as _;
+                let _one = self.pressing.lock().unwrap_or_else(PoisonError::into_inner);
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let reads = self.press_reads(&lighting);
                 let by = playback::Owner::Hand {
                     by: format!("person {}", request.by.person.0),
                 };
                 let was = lighting.live().masters.intensity;
-                let next = self
+                let at = self.playhead();
+                let mut next = self
                     .live_from(&lighting, &reads)
-                    .apply(&reads.desk, press, &by, self.playhead())
+                    .apply(&reads.desk, press, &by, at)
                     .map_err(Refusal::Playback)?;
+                // The timeline a select fades in along stands still: in at
+                // once, not dark till it plays.
+                if !self.transport.sent().playing {
+                    let coming = |state: &&mut playback::ColumnState| state.since == Some(at) && !state.live.is_empty();
+                    next.columns.values_mut().filter(coming).for_each(|state| state.arrive(at));
+                }
                 // The grand master scales every intensity as it leaves (the
                 // timeline's too), from the next frame; FX size and speed
                 // are the desk's clips' (desk-items).
                 if (next.masters.intensity - was).abs() > f32::EPSILON {
-                    let channels = intensity_channels(&show_import::pairing::rig(&self.project.state()));
-                    self.lights.set_master(next.masters.intensity, channels);
+                    // Over the channels of the rig that's playing
+                    // (`Mix::follow`), not of its files as they read now.
+                    if self.mix.lock().unwrap_or_else(PoisonError::into_inner).lit_from.is_some() {
+                        self.lights.set_level(next.masters.intensity);
+                    } else {
+                        let channels = intensity_channels(&show_import::pairing::rig(&self.project.state()));
+                        self.lights.set_master(next.masters.intensity, channels);
+                    }
                 }
-                lighting.set_live(next.clone());
+                lighting.set_live_on(&reads.desk, next.clone());
+                // A hold (a black out) pressed over a frozen stage is seen.
+                if matches!(press, playback::PlaybackAction::HoldOverShow { on: true }) {
+                    self.let_freeze_go();
+                }
                 // Lit though the transport has stopped.
-                self.lights.set_hands(next.over_show, pressed(&next));
+                self.tell_hands(&lighting);
                 Ok(answer(serde_json::to_value(next)))
             }
             // What's pressed on the desk now, the holds that have ended
@@ -425,7 +449,20 @@ impl Engine {
         if let Some(folder) = self.session.folder() {
             self.media_in(&folder);
         }
+        // A cue by hand is a cue of the show before's: its numbers are
+        // another cue's in this one.
+        let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+        lighting.take_hand(None);
+        self.keep_panic();
         self.pair_opened();
+        // A freeze is the song before's stage, on its rig: held till this one
+        // lands ([`keep_holds`](Self::keep_holds)).
+        if lighting.landing() == 0 {
+            self.let_freeze_go();
+        } else {
+            self.freeze_lands.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.hold_tested();
         self.drums_opened();
         // Left on when the song was last shut: a comparison is over by now.
         let over = self.project.state().no_longer_compared();
@@ -435,6 +472,23 @@ impl Engine {
             tracing::warn!(%why, "a kit still plays as it was recorded");
         }
         self.heard_afresh();
+    }
+
+    /// A panic is the room's, not a song's: on when another song was opened,
+    /// it's on in that one too, and one cleared since isn't back with it.
+    fn keep_panic(&self) {
+        let on = self.lights.panicked();
+        if self.project.state().safety.panic == on {
+            return;
+        }
+        let action = if on {
+            light_safety::SafetyAction::Panic
+        } else {
+            light_safety::SafetyAction::ClearPanic
+        };
+        if let Err(why) = self.project.execute(action.into()) {
+            tracing::error!(error = %why, "the panic wasn't carried into the song opened");
+        }
     }
 
     /// [`song_opened`](Self::song_opened), when the session opened a song
@@ -636,14 +690,55 @@ impl Engine {
     /// [`live_now`](Self::live_now) from `reads`.
     fn live_from(&self, lighting: &lighting_item_player::LightingSource, reads: &PressRead) -> playback::Live {
         let live = lighting.live();
-        if reads.starts.is_empty() && live.columns.values().all(|s| s.live.is_empty()) {
+        if reads.starts.is_empty()
+            && live
+                .columns
+                .values()
+                .all(|s| s.live.is_empty() && s.flashed.is_none() && s.released.is_empty())
+        {
             return live;
         }
         let now = desk_items::expire_from(&live, &reads.starts, &reads.tempo, self.playhead());
         if now != live {
-            lighting.set_live(now.clone());
+            lighting.keep_live(&live, now.clone());
         }
         now
+    }
+
+    /// What's held on the desk kept to the playhead, from the control loop
+    /// ([`link_tick`](Self::link_tick)): a jump back, a loop or another song
+    /// doesn't drop what a hand holds, nor fire again a hit let go
+    /// (`desk_items::expire_from`). At `now_us`, the loop's clock: what's
+    /// over is looked for a few times a second.
+    pub(crate) fn keep_holds(&self, now_us: u64) {
+        use transport::Transport as _;
+        let Ok(mut mix) = self.mix.try_lock() else { return };
+        let lighting = mix.lighting.clone();
+        lighting.landed(self.transport.now());
+        // Under the mix's lock: no song comes in between the two.
+        let landed = lighting.landing() == 0;
+        if landed {
+            mix.lights.landed();
+        }
+        let repatched = landed && std::mem::take(&mut mix.repatched);
+        drop(mix);
+        if landed && self.freeze_lands.swap(false, std::sync::atomic::Ordering::Relaxed) || repatched {
+            self.let_freeze_go();
+        }
+        // What's under test is where it's patched now.
+        if repatched {
+            self.hold_tested();
+        }
+        let (live, now) = (lighting.live(), self.playhead());
+        let ahead = |at: Option<f64>| at.is_some_and(|at| at > now);
+        let looks = now_us % 50_000 < 5_000;
+        if live
+            .columns
+            .values()
+            .any(|state| ahead(state.since) || ahead(state.flashed) || (looks && (state.since.is_some() || !state.released.is_empty())))
+        {
+            self.live_from(&lighting, &self.press_reads(&lighting));
+        }
     }
 
     /// What a press reads of the project: the batch's, while one is held
@@ -822,7 +917,7 @@ type Bytes = Vec<(u16, u16, u8)>;
 /// Every fixture under test as bytes: (universe, channel from 0, byte) at
 /// each of its addresses, every channel of its footprint, through its mode
 /// on `rig` (the paired venue's, else the session's); and its strobe
-/// channels closed, which the outlet lays over them while the safety rules
+/// channels stopped, which the outlet lays over them while the safety rules
 /// have strobes off. A fixture not in the rig, or of an unknown mode, holds
 /// nothing.
 fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (Bytes, Bytes) {
@@ -833,11 +928,12 @@ fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (
             continue;
         };
         let bytes = fixture_test::bytes(&mode.channels, &mode.rest, test);
-        let closed = fixture_test::strobes_closed(&mode.channels);
+        let byte = |offset| bytes.iter().find(|(at, _)| *at == offset).map(|(_, byte)| *byte);
+        let still = fixture_test::strobes_stopped(&mode.channels, &mode.rest, byte);
         for address in &patched.addresses {
             let at = |offset: u16| address.start_channel.saturating_sub(1).saturating_add(offset);
             held.extend(bytes.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
-            strobes.extend(closed.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
+            strobes.extend(still.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
         }
     }
     (held, strobes)
@@ -872,9 +968,21 @@ fn frozen_at(bytes: &[Frozen], level: f32) -> Vec<(u16, u16, u8)> {
         .collect()
 }
 
+/// The universes `rig`'s fixtures are patched on.
+pub(crate) fn universes(rig: &show_import::pairing::Rig<'_>) -> Vec<u16> {
+    let mut numbers: Vec<u16> = rig
+        .patch
+        .fixtures()
+        .flat_map(|patched| patched.addresses.iter().map(|a| a.universe))
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    numbers
+}
+
 /// Every intensity channel of the rig (universe, channel from 0): a
 /// dimmer, or a colour emitter of a fixture with none.
-fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
+pub(crate) fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
     let mut out = Vec::new();
     for patched in rig.patch.fixtures() {
         let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else {
@@ -896,6 +1004,28 @@ fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
                         .map(|a| (a.universe, a.start_channel.saturating_sub(1).saturating_add(*offset))),
                 );
             }
+        }
+    }
+    // A fixture patched lamp by lamp is as many records on one footprint:
+    // scaled once, not once a lamp.
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The rig's channels that step (universe, channel from 0): a shutter's or a
+/// wheel's byte between two of theirs is another one altogether.
+pub(crate) fn step_channels(stage: &show_cook::Stage) -> Vec<(u16, u16)> {
+    use fixture::Attribute as A;
+    let steps = |attr: &A| matches!(attr, A::Strobe | A::ColorWheel { .. } | A::GoboWheel { .. });
+    let mut out = Vec::new();
+    for (_, patched) in stage.table.iter() {
+        for (offset, _) in patched.map.channels.iter().filter(|(_, attr)| steps(attr)) {
+            out.extend(
+                patched
+                    .addresses()
+                    .map(|a| (a.universe, a.start_channel.saturating_sub(1).saturating_add(*offset))),
+            );
         }
     }
     out
@@ -988,10 +1118,12 @@ pub(crate) fn wire_heads(
 
 /// What hands have pressed on the desk, as one number (0: nothing): what a
 /// stopped transport's lights give way to (`dmx_outlet::Hands`).
-fn pressed(live: &playback::Live) -> u64 {
+/// By name: the next song's desk has other numbers, and nobody pressed.
+fn pressed(live: &playback::Live, desk: &playback::Desk, cue: Option<(show::CueListId, show::CueId)>) -> u64 {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let mut any = false;
+    let mut columns: Vec<u64> = Vec::new();
+    cue.map(|(list, cue)| (list.0, cue.0)).hash(&mut hasher);
     for (column, state) in &live.columns {
         let selected: &[playback::EntryId] = match &state.owner {
             playback::Owner::Hand { .. } => &state.live,
@@ -1000,15 +1132,30 @@ fn pressed(live: &playback::Live) -> u64 {
         if selected.is_empty() && state.held.is_empty() && state.effects.is_empty() {
             continue;
         }
-        any = true;
         let params = serde_json::to_string(&state.params).unwrap_or_default();
-        (column, selected, &state.held, &state.effects, params).hash(&mut hasher);
+        let named = desk.column(*column);
+        let entries = |ids: &[playback::EntryId]| -> Vec<(Option<String>, Option<playback::EntryId>)> {
+            let name = |id: &playback::EntryId| named.and_then(|column| column.entry(*id)).map(|entry| entry.name.clone());
+            // One the desk hasn't got yet, by its number.
+            ids.iter().map(|id| (name(id), Some(*id).filter(|_| name(id).is_none()))).collect()
+        };
+        let which = (named.map(|column| &column.name), Some(column).filter(|_| named.is_none()));
+        let mut one = std::collections::hash_map::DefaultHasher::new();
+        (which, entries(selected), entries(&state.held), &state.effects, params).hash(&mut one);
+        columns.push(one.finish());
     }
-    if any { hasher.finish().max(1) } else { 0 }
+    // In no order: the other desk has them in another.
+    columns.sort_unstable();
+    columns.hash(&mut hasher);
+    if cue.is_some() || !columns.is_empty() {
+        hasher.finish().max(1)
+    } else {
+        0
+    }
 }
 
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes
-/// closed (a frozen stage doesn't flash), each intensity marked.
+/// stopped (a frozen stage doesn't flash), each intensity marked.
 fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) -> Vec<Frozen> {
     let mut out = Vec::new();
     for patched in rig.patch.fixtures() {
@@ -1017,12 +1164,15 @@ fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) 
         };
         let map = &mode.channels;
         let dimmed = map.channels.iter().any(|(_, attr)| *attr == fixture::Attribute::Dimmer);
-        let closed = fixture_test::strobes_closed(map);
         let footprint = map.footprint.max(map.channels.iter().map(|(o, _)| o + 1).max().unwrap_or(0));
         for address in &patched.addresses {
             let Some(universe) = sent.universe(address.universe) else {
                 continue;
             };
+            let first = address.start_channel.saturating_sub(1);
+            let still = fixture_test::strobes_stopped(map, &mode.rest, |offset| {
+                universe.get(usize::from(first.saturating_add(offset))).copied()
+            });
             for offset in 0..footprint {
                 let channel = address.start_channel.saturating_sub(1).saturating_add(offset);
                 let Some(byte) = universe.get(usize::from(channel)) else { continue };
@@ -1032,7 +1182,7 @@ fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) 
                     Some(fixture::Attribute::ColorAdd { .. }) => !dimmed,
                     _ => false,
                 };
-                let byte = closed.iter().find(|(o, _)| *o == offset).map_or(*byte, |(_, b)| *b);
+                let byte = still.iter().find(|(o, _)| *o == offset).map_or(*byte, |(_, b)| *b);
                 out.push(Frozen {
                     universe: address.universe,
                     channel,
@@ -1046,10 +1196,66 @@ fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) 
 }
 
 impl Engine {
-    /// The stage as last sent, frozen.
+    /// The stage as it plays, frozen: under the grand master, which goes on
+    /// over it.
     fn freeze_now(&self) -> Vec<Frozen> {
-        let Some(sent) = self.lights() else { return Vec::new() };
+        let Some(sent) = self.lights.published() else {
+            return Vec::new();
+        };
+        // On the rig those bytes were made for (`Mix::follow`): its files may
+        // say another by now.
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((patch, fixtures, show)) = &mix.lit_from {
+            use std::borrow::Cow;
+            let rig = show_import::pairing::Rig {
+                patch: Cow::Borrowed(patch),
+                fixtures: Cow::Borrowed(fixtures),
+                show: Cow::Borrowed(show),
+                safety: Cow::Owned(light_safety::SafetyRules::default()),
+                venue: None,
+                error: None,
+                unmapped: Vec::new(),
+            };
+            return freeze_bytes(&rig, &sent);
+        }
+        drop(mix);
         freeze_bytes(&show_import::pairing::rig(&self.project.state()), &sent)
+    }
+
+    /// The outlet told what hands have on the lights: as it is once told, two
+    /// presses at once or not.
+    fn tell_hands(&self, lighting: &lighting_item_player::LightingSource) {
+        let _one = self.telling.lock().unwrap_or_else(PoisonError::into_inner);
+        let live = lighting.live();
+        let desk = lighting.playback_context().map(|(desk, ..)| desk).unwrap_or_default();
+        self.lights.set_hands(live.over_show, pressed(&live, &desk, lighting.hand()));
+    }
+
+    /// The engine is ending: under an on-stop rule that has the rig dark, the
+    /// show dark from the next frame out, the protected lights but as they are.
+    /// Whether anything is to go out for it.
+    pub fn dark_at_the_end(&self) -> bool {
+        use dmx_out::DmxOut as _;
+        let sends = self.dmx.get().is_some_and(|out| {
+            let outputs = out.outputs();
+            outputs.enabled && outputs.all().next().is_some()
+        });
+        // As the outlet has it: a disk that hangs may have the session's lock.
+        if self.lights.on_stop() == light_safety::OnStop::Hold || !sends || self.lights.lights().is_none() {
+            return false;
+        }
+        self.lights.set_safety(true, true);
+        true
+    }
+
+    /// A freeze, if there is one, let go of; whether there was.
+    fn let_freeze_go(&self) -> bool {
+        if self.frozen.lock().unwrap_or_else(PoisonError::into_inner).take().is_none() {
+            return false;
+        }
+        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.hold_output(&tests);
+        true
     }
 
     /// A freeze (STOP, STOP GROOVE) is a moment of the song it was
@@ -1063,12 +1269,7 @@ impl Engine {
         use transport::Transport as _;
         let playing = self.transport.sent().playing;
         let was = self.played_when_looked.swap(playing, std::sync::atomic::Ordering::Relaxed);
-        if !playing || was || self.frozen.lock().unwrap_or_else(PoisonError::into_inner).take().is_none() {
-            return false;
-        }
-        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        self.hold_output(&tests);
-        true
+        playing && !was && self.let_freeze_go()
     }
 
     /// What's held over the outlet: the frozen stage at its level, then
@@ -1079,15 +1280,16 @@ impl Engine {
         } else {
             held_bytes(&show_import::pairing::rig(&self.project.state()), tests)
         };
-        let mut held = self
+        let frozen = self
             .frozen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
             .map(|(bytes, level)| frozen_at(bytes, *level))
             .unwrap_or_default();
-        held.extend(tested);
-        self.lights.hold(held, strobes);
+        let under_test = tested.iter().map(|(universe, channel, _)| (*universe, *channel)).collect();
+        self.lights.freeze(frozen);
+        self.lights.hold_tested(tested, strobes, under_test);
     }
 }
 
@@ -1148,6 +1350,24 @@ impl VenueSteps {
 }
 
 impl Engine {
+    /// The venue read again (its files' stamps changed): the output, the
+    /// stage, and the fixtures under test, held where they're patched now.
+    fn rig_changed(&self, state: &project::ProjectState) {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(state);
+        // Its bytes are of the addresses before.
+        self.let_freeze_go();
+        self.hold_tested();
+    }
+
+    /// The fixtures under test held where they're patched now.
+    fn hold_tested(&self) {
+        // Kept while they're held again: one let go of meanwhile stays so.
+        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner);
+        if !tests.fixtures.is_empty() {
+            self.hold_output(&tests);
+        }
+    }
+
     /// A paired session's rig edit (`patch.*` but the venue's name and the
     /// bindings) applied to its venue's files, the light output and the
     /// stage following at once, one undo step; or an undo or redo of one.
@@ -1177,10 +1397,10 @@ impl Engine {
                     return None;
                 };
                 let back = (dir.clone(), files.clone());
-                let now = RIG_FILE_NAMES
-                    .iter()
-                    .map(|name| (*name, std::fs::read_to_string(back.0.join(name)).ok()))
-                    .collect();
+                let now = match pairing::texts(&back.0, back.1.iter().map(|(name, _)| *name)) {
+                    Ok(now) => now,
+                    Err(why) => return Some(Err(unreadable(why))),
+                };
                 if let Err(why) = pairing::restore(&back.0, &back.1) {
                     return Some(Err(unreadable(why)));
                 }
@@ -1188,7 +1408,7 @@ impl Engine {
                 to.push(Step::Venue { dir: back.0, files: now });
                 drop(guard);
                 let state = self.project.state();
-                self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                self.rig_changed(&state);
                 Some(Ok(None))
             }
             Action::Patch(edit) if !matches!(edit, patch::PatchAction::SetVenue { .. } | patch::PatchAction::SetBindings { .. }) => {
@@ -1199,15 +1419,18 @@ impl Engine {
                     let after = venue.patch.apply(&venue.fixtures, edit).map_err(Refusal::Patch)?;
                     let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
                     pairing::write_patch(&link, &venue.patch, &after).map_err(unreadable)?;
-                    steps.redo.clear();
-                    steps.push(Step::Venue { dir, files });
+                    let files = changed_files(&dir, files);
+                    if !files.is_empty() {
+                        steps.redo.clear();
+                        steps.push(Step::Venue { dir, files });
+                    }
                     Ok(Some(serde_json::json!({ "venue": link })))
                 })();
                 drop(guard);
                 if ran.is_ok() {
                     // The venue read again (its files' stamps changed): the
                     // output and the stage too.
-                    self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                    self.rig_changed(&state);
                 }
                 Some(ran)
             }
@@ -1222,16 +1445,21 @@ impl Engine {
                 };
                 let ran = (|| {
                     let venue = pairing::read(&link, &state.show.profile).map_err(unreadable)?;
-                    venue.fixtures.apply(edit).map_err(Refusal::Fixture)?;
+                    let after = venue.fixtures.apply(edit).map_err(Refusal::Fixture)?;
+                    // A fixture whose mode it no longer has would go dark.
+                    venue.patch.check_library(&venue.fixtures, &after).map_err(Refusal::Patch)?;
                     let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
                     pairing::write_type(&link, replacing, fixture_type).map_err(unreadable)?;
-                    steps.redo.clear();
-                    steps.push(Step::Venue { dir, files });
+                    let files = changed_files(&dir, files);
+                    if !files.is_empty() {
+                        steps.redo.clear();
+                        steps.push(Step::Venue { dir, files });
+                    }
                     Ok(Some(serde_json::json!({ "venue": link })))
                 })();
                 drop(guard);
                 if ran.is_ok() {
-                    self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                    self.rig_changed(&state);
                 }
                 Some(ran)
             }
@@ -1240,7 +1468,15 @@ impl Engine {
     }
 }
 
-use show_import::pairing::RIG_FILES as RIG_FILE_NAMES;
+/// Those of `before` (a venue's files before an edit) the edit changed: what
+/// undo puts back. The others may be changed since by what isn't a step (a
+/// focus point moved), and stay.
+fn changed_files(dir: &std::path::Path, before: show_import::pairing::RigFiles) -> show_import::pairing::RigFiles {
+    before
+        .into_iter()
+        .filter(|(name, text)| std::fs::read_to_string(dir.join(name)).ok() != *text)
+        .collect()
+}
 
 impl Engine {
     /// Lay the effect library in `folder` (the user's effects over the

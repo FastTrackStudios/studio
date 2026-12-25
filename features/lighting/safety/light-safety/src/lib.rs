@@ -63,8 +63,8 @@ pub const MAX_MARGIN_DEG: f32 = 45.0;
 pub struct StrobeRules {
     /// Flashes a second, per fixture.
     pub max_hz: f32,
-    /// `false` is "no strobes" for the room: every shutter strobe channel
-    /// is held closed (intensity flashing stays under `max_hz` either way).
+    /// `false` is "no strobes" for the room: no shutter strobes: each
+    /// is open, or shut where the show has it (intensity flashing stays under `max_hz` either way).
     pub enabled: bool,
 }
 

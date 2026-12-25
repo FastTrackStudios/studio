@@ -64,6 +64,8 @@ struct Live {
     touched: [bool; 9],
     /// Modifier buttons held.
     held: BTreeSet<String>,
+    /// What lets go of a flash each button holds, by control.
+    flashing: BTreeMap<String, Call>,
     meters_at: Option<u64>,
 }
 
@@ -151,7 +153,7 @@ impl SurfaceHost {
                 }
                 return Vec::new();
             }
-            Gesture::Pressed { pressed: false, .. } => return Vec::new(),
+            Gesture::Pressed { control, pressed: false } => return live.flashing.remove(control).into_iter().collect(),
             Gesture::Moved { control, .. } | Gesture::Turned { control, .. } | Gesture::Pressed { control, .. } => control.clone(),
         };
         let held: Vec<String> = live.held.iter().cloned().collect();
@@ -162,6 +164,14 @@ impl SurfaceHost {
         let track = strip.and_then(|strip| surface.track_of(strip, project));
         if strip.is_some() && track.is_none() {
             return Vec::new(); // a strip past the last track
+        }
+        // A flash lasts as long as its button is held, whatever is shown by
+        // the time it's let go.
+        if let (Target::Run { call }, Gesture::Pressed { .. }) = (target, &gesture)
+            && call.name == "playback.flash_entry"
+            && call.args.get("down") == Some(&Value::Bool(true))
+        {
+            live.flashing.insert(control.clone(), call.clone().with("down", Value::Bool(false)));
         }
         let call = match (target, &gesture) {
             (Target::Run { .. }, _) => Surface::call_for(target, track),

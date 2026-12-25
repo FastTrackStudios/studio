@@ -158,6 +158,14 @@ impl UniverseOutput {
 }
 
 impl OutputConfig {
+    pub(crate) fn wants_sacn(&self) -> bool {
+        self.universes.values().any(|output| output.sacn.is_some())
+    }
+
+    pub(crate) fn wants_artnet(&self) -> bool {
+        self.universes.values().any(|output| output.artnet.is_some())
+    }
+
     /// The key this config lives under in a venue manifest.
     pub const VENUE_KEY: &'static str = "dmx";
 

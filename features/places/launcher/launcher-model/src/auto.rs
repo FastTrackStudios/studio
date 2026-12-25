@@ -18,7 +18,7 @@ use crate::live_fx::{FxItem, Tagged, pick};
 pub const BARS_A_LOOK: u32 = 8;
 /// Bars auto's realtime moves hold off after a press of a person's.
 pub const HOLD_OFF_BARS: f64 = 2.0;
-/// Beats a bar.
+/// Beats a bar, for how long a press holds AUTO off.
 const BEATS: f64 = 4.0;
 
 /// What auto knows now.
@@ -29,6 +29,7 @@ pub struct Heard<'a> {
     /// tempo, so nothing on the beat.
     pub beat: Option<f64>,
     pub bpm: f64,
+    pub beats_a_bar: f64,
     /// The song's section now, when it's known.
     pub section: Option<i64>,
     /// The look playing and the energy.
@@ -68,6 +69,9 @@ pub struct Auto {
     /// The bar it last acted on, and the bar the look started.
     bar: Option<i64>,
     started: Option<i64>,
+    /// What its bars are counted by: the beat's phase, the tempo, the beats
+    /// a bar.
+    counted: Option<(f64, f64, f64)>,
     /// Its realtime moves wait until then (a person's press).
     quiet_until: f64,
     /// The fill it holds, to let go.
@@ -75,6 +79,18 @@ pub struct Auto {
 }
 
 impl Auto {
+    /// Off: the fill it holds, to let go.
+    pub fn let_go(&mut self) -> Option<FxItem> {
+        self.rest();
+        self.filling.take()
+    }
+
+    /// Waiting: its bars are counted from when it goes on.
+    pub fn rest(&mut self) {
+        self.bar = None;
+        self.started = None;
+    }
+
     /// A next look other than the one playing and the last two, at an
     /// energy away from now (up from calm, down from wild).
     #[must_use]
@@ -167,8 +183,21 @@ impl Auto {
         let Some(origin) = heard.beat else { return out };
         let beat_ms = 60_000.0 / heard.bpm.max(1.0);
         let beats = ((heard.now - origin) / beat_ms).floor();
-        let bar = (beats / BEATS).floor() as i64;
-        let beat_in_bar = beats.rem_euclid(BEATS) as i64;
+        let beats_a_bar = heard.beats_a_bar.max(1.0);
+        let bar = (beats / beats_a_bar).floor() as i64;
+        let last_beat = beats.rem_euclid(beats_a_bar) >= beats_a_bar - 1.0;
+        // Tapped again, or another tempo or meter: as far into its look as it
+        // was, whatever the bars are called now.
+        let counted = (origin, heard.bpm, beats_a_bar);
+        if let Some((origin, bpm, long)) = self.counted.replace(counted).filter(|was| *was != counted)
+            && let Some(started) = self.started
+        {
+            let was = (heard.now - origin) / (60_000.0 / bpm.max(1.0)) / long;
+            let now = (heard.now - counted.0) / beat_ms / beats_a_bar;
+            self.started = Some((now - was).round() as i64 + started);
+            // The bar it's in was acted on, or is to be.
+            self.bar = (self.bar == Some(was.floor() as i64)).then_some(bar);
+        }
         let quiet = heard.now < self.quiet_until;
         let started = *self.started.get_or_insert(bar);
         let into = bar - started;
@@ -176,7 +205,7 @@ impl Auto {
         // The last beat before the next look: a fill.
         if by_bars
             && into == i64::from(BARS_A_LOOK) - 1
-            && beat_in_bar == 3
+            && last_beat
             && self.filling.is_none()
             && !quiet
             && let Some(item) = pick(heard.fills, &[], roll, false)

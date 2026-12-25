@@ -24,6 +24,7 @@ show-cook.workspace = true
 light-patch.workspace = true
 light-show.workspace = true
 show.workspace = true
+dmx-encode.workspace = true
 light-fixture.workspace = true
 tempo-map.workspace = true
 time.workspace = true

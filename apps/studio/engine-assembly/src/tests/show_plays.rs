@@ -290,3 +290,103 @@ fn a_freeze_holds_while_it_plays_and_play_lets_go_of_it() {
         &blue[..16]
     );
 }
+
+/// A black out sent to a frozen stage is seen, and the grand master dims one.
+#[test]
+fn a_black_out_and_the_grand_master_reach_a_frozen_stage() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine(Output::Offline);
+    lit_setlist(&engine, root.path());
+    let press = |action: playback::PlaybackAction| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::Playback(action),
+            })
+            .unwrap();
+    };
+    let master = |level: f32| playback::PlaybackAction::SetMasters {
+        intensity: Some(level),
+        fx_size: None,
+        fx_speed: None,
+    };
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    engine.link_tick(engine.midi_now_us());
+    let mut at = 0.0;
+    assert!(render_to(&engine, &mut at, 2.5)[LEFT_DIMMER] > 250);
+    freeze(&engine, Some(1.0));
+    press(master(0.0));
+    assert_eq!(render_to(&engine, &mut at, 2.6)[LEFT_DIMMER], 0, "the master down");
+    press(master(1.0));
+    assert!(render_to(&engine, &mut at, 2.7)[LEFT_DIMMER] > 250, "and up: still frozen");
+    press(playback::PlaybackAction::HoldOverShow { on: true });
+    let dark = render_to(&engine, &mut at, 3.0);
+    assert_eq!((dark[LEFT_DIMMER], dark[RIGHT_DIMMER]), (0, 0), "blacked out");
+}
+
+/// A panic is the room's: another song opened doesn't end it, and one
+/// cleared there isn't back with the song it was pressed in.
+#[test]
+fn a_panic_lasts_through_a_song_change() {
+    use light_safety::SafetyAction;
+    use project::Project as _;
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine(Output::Offline);
+    let (first, second) = (root.path().join("First"), root.path().join("Second"));
+    engine.new_session(&first).unwrap();
+    engine.save().unwrap();
+    engine.new_session(&second).unwrap();
+    engine.save().unwrap();
+    let press = |action: SafetyAction| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::LightSafety(action),
+            })
+            .unwrap();
+    };
+    let on = || (engine.project.state().safety.panic, engine.lights.panicked());
+    engine.open(&first).unwrap();
+    press(SafetyAction::Panic);
+    assert_eq!(on(), (true, true));
+    engine.open(&second).unwrap();
+    assert_eq!(on(), (true, true), "on in the next song");
+    press(SafetyAction::ClearPanic);
+    assert_eq!(on(), (false, false));
+    engine.open(&first).unwrap();
+    assert_eq!(on(), (false, false), "and not back with the first");
+}
+
+/// Going on to a song with no lights while playing: the stage stays as it is
+/// till that song lands, then goes dark.
+#[test]
+fn the_stage_stays_lit_till_a_song_with_no_lights_lands() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine(Output::Offline);
+    engine.new_session(&root.path().join("Songs/Plain")).unwrap();
+    engine.save().unwrap();
+    lit_setlist(&engine, root.path());
+    engine
+        .setlist_store()
+        .unwrap()
+        .execute(SetlistAction::AddEntry {
+            setlist: SetlistId("rehearsal".into()),
+            piece: Piece::song(song::SongId("plain".into()), ""),
+            at: None,
+        })
+        .unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    engine.link_tick(engine.midi_now_us());
+    let mut at = 0.0;
+    assert!(render_to(&engine, &mut at, 2.5)[LEFT_DIMMER] > 250);
+    engine
+        .performer()
+        .unwrap()
+        .perform(PerformAction::GoToSong { entry: EntryId(2) })
+        .unwrap();
+    // Offline it lands at once, for the control loop to see.
+    assert!(universe(&engine)[LEFT_DIMMER] > 250, "not landed yet");
+    render_to(&engine, &mut at, 3.5);
+    engine.link_tick(engine.midi_now_us());
+    assert_eq!(universe(&engine)[LEFT_DIMMER], 0, "landed");
+}

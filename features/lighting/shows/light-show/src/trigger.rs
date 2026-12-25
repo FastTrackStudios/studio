@@ -60,6 +60,13 @@ pub struct Trigger {
     // r[impl triggers.hold]
     #[serde(default)]
     pub hold: bool,
+    /// How strong it is, 0 to 1: what it adds, times this.
+    #[serde(default = "full")]
+    pub strength: f32,
+}
+
+const fn full() -> f32 {
+    1.0
 }
 
 impl Trigger {
@@ -110,6 +117,9 @@ pub struct TriggerBus {
     /// a trigger exactly there fires on the first move forward.
     // r[impl triggers.locate-plays-its-point]
     located: bool,
+    /// When each trigger is, in seconds, by index, where the caller has said
+    /// ([`time`](Self::time)).
+    seconds: Vec<f64>,
     /// Each trigger's recipe's time-free expansion (`prepare`), by index.
     plans: Vec<Option<std::sync::Arc<crate::recipe::RecipePlan>>>,
 }
@@ -135,6 +145,7 @@ impl TriggerBus {
             live,
             last: None,
             located: false,
+            seconds: Vec::new(),
             plans: Vec::new(),
         }
     }
@@ -161,6 +172,59 @@ impl TriggerBus {
         self.last = Some(position);
         self.live.clear();
         self.located = true;
+    }
+
+    /// When each trigger is, by its bar: what lets
+    /// [`ring_from_before`](Self::ring_from_before) know how far one has got.
+    pub fn time(&mut self, seconds: impl Fn(Bars) -> f64) {
+        self.seconds = self
+            .triggers
+            .iter()
+            .map(|trigger| trigger.bars().map_or(f64::INFINITY, &seconds))
+            .collect();
+    }
+
+    /// After a [`locate`](Self::locate): the triggers before it whose
+    /// envelopes haven't finished at `clock`, each rung from its own start
+    /// (`started`, of its second). `most` is how much further on the song's
+    /// tempo has had one since then than the tempo now says (1: no further):
+    /// one that finished before a tempo drop is over. A riser four bars long is still rising
+    /// wherever in it the playhead is put. Allocates nothing.
+    pub fn ring_from_before(&mut self, show: &Show<'_>, clock: f32, started: impl Fn(f64) -> f32, most: impl Fn(f32) -> f32) {
+        let Some(here) = self.last else { return };
+        for (index, (trigger, seconds)) in self.triggers.iter().zip(&self.seconds).enumerate() {
+            if trigger.hold || trigger.bars().is_none_or(|at| at >= here) {
+                continue;
+            }
+            let started = started(*seconds);
+            let timing = &trigger.recipe.timing;
+            let cycles = timing.cycles(clock - started, show.speeds);
+            let song = matches!(&timing.speed, crate::Speed::Master(name) if name == "Song");
+            if cycles < 1.0 && (!song || cycles * most(started) < 1.0) {
+                if self.live.len() == MAX_LIVE {
+                    self.live.remove(0);
+                }
+                self.live.push(Live { trigger: index, started });
+            }
+        }
+    }
+
+    /// After a [`locate`](Self::locate): the held triggers of the last moment
+    /// before it that no trigger since has let go of, ringing from `clock`.
+    pub fn hold_from_before(&mut self, clock: f32) {
+        let Some(here) = self.last else { return };
+        let past = |trigger: &Trigger| trigger.bars().filter(|at| *at < here);
+        let Some(latest) = self.triggers.iter().filter_map(past).next_back() else {
+            return;
+        };
+        for (index, trigger) in self.triggers.iter().enumerate() {
+            if trigger.hold && past(trigger) == Some(latest) && self.live.len() < MAX_LIVE {
+                self.live.push(Live {
+                    trigger: index,
+                    started: clock,
+                });
+            }
+        }
     }
 
     /// Advances the playhead, firing whatever it passes.
@@ -301,6 +365,10 @@ impl TriggerBus {
             let Some(trigger) = self.triggers.get(live.trigger) else {
                 continue;
             };
+            // At no strength it touches nothing (nor lets a colour go for it).
+            if trigger.strength <= 0.0 {
+                continue;
+            }
             let age = clock - live.started;
             if age < 0.0 {
                 // The clock has been moved behind this hit's start — a
@@ -314,7 +382,7 @@ impl TriggerBus {
                 if !relative {
                     continue;
                 }
-                *out.entry((value.chan, value.attr)).or_insert(0.0) += value.value;
+                *out.entry((value.chan, value.attr)).or_insert(0.0) += value.value * trigger.strength;
             }
         }
         out
@@ -414,6 +482,7 @@ mod tests {
             recipe: bump(level),
             name: format!("hit {bar}.{beat}"),
             hold: false,
+            strength: 1.0,
         }
     }
 

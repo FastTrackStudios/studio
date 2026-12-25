@@ -96,6 +96,12 @@ fn forget(library: &mut Library, path: &Path) -> Change {
             library.load(&name, text);
             Change::Restored(name)
         }
+        // A module of the user's own: what used it says so, and keeps playing.
+        None if is_module(&file) => {
+            library.remove_module(&name);
+            library.reload_all();
+            Change::Module(name)
+        }
         None => {
             library.remove(&name);
             Change::Removed(name)

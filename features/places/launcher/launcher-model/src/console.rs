@@ -320,7 +320,8 @@ pub fn fire(
 #[must_use]
 pub fn release(action: Action, busk: &Busk, controls: &Controls, crash: Option<Tagged>, at: f64) -> Vec<BuskPress> {
     match action {
-        Action::Hit if busk.view == View::Blind => Vec::new(),
+        // One that went down before the desk went blind is let go all the same.
+        Action::Hit if busk.view == View::Blind && busk.hit.is_none() => Vec::new(),
         Action::Hit => vec![BuskPress::Hit { item: None, at }],
         // The look lands at the energy set for after the fill.
         Action::Fill => vec![BuskPress::Fill(None), BuskPress::Land(vec![Change::Energy(controls.fill_after)])],

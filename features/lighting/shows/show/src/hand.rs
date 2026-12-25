@@ -15,7 +15,8 @@ use crate::{CueId, CueListId, ShowDocument};
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum HandAction {
     /// The next cue (the first, with none taken), in its list's order; at
-    /// the end, the first again when the list wraps.
+    /// the end, the first again when the list wraps. Refused when the one
+    /// taken is gone from its list: what's next to it nobody knows.
     Go,
     /// The cue before the one taken.
     Back,
@@ -55,7 +56,10 @@ impl ShowDocument {
             HandAction::GoTo { list, cue } => place(list, cue)
                 .map(|_| Some((list, cue)))
                 .ok_or(HandError::NoSuchCue { list, cue }),
-            HandAction::Go => match now.and_then(|(list, cue)| place(list, cue)) {
+            HandAction::Go => match now
+                .map(|(list, cue)| place(list, cue).ok_or(HandError::NoSuchCue { list, cue }))
+                .transpose()?
+            {
                 None => {
                     let first = self.lists.iter().find_map(|l| l.cues.first().map(|c| (l.id, c.id)));
                     first.map(Some).ok_or(HandError::NoCues)
@@ -113,6 +117,12 @@ mod tests {
         assert_eq!(show.hand(b, HandAction::Back), Ok(a));
         assert_eq!(show.hand(a, HandAction::Back), Err(HandError::AtTheStart));
         assert_eq!(show.hand(None, HandAction::Back), Err(HandError::AtTheStart));
+        // The cue taken deleted: not the show's first cue in the middle of it.
+        let (list, cue) = (CueListId(1), CueId(9));
+        assert_eq!(
+            show.hand(Some((list, cue)), HandAction::Go),
+            Err(HandError::NoSuchCue { list, cue })
+        );
     }
 
     #[test]

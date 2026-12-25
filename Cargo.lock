@@ -7352,6 +7352,7 @@ dependencies = [
  "dmx-out",
  "dmx-out-fake",
  "light-safety",
+ "light-safety-engine",
  "processor",
  "processor-conformance",
  "time 26.12.3",
@@ -8002,6 +8003,7 @@ dependencies = [
  "effect-library-show",
  "fixture",
  "light-effect-library",
+ "lighting-data",
  "show-cook",
 ]
 
@@ -13569,6 +13571,7 @@ dependencies = [
  "fixture",
  "group",
  "item",
+ "light-safety",
  "loro",
  "marker",
  "midi-conventions",
@@ -20862,6 +20865,7 @@ name = "show-import"
 version = "26.12.3"
 dependencies = [
  "desk-items",
+ "dmx-encode",
  "drum-hits",
  "fixture",
  "flate2",

@@ -559,6 +559,17 @@ impl Intent {
         Some(match self {
             Self::Rgb(rgb) => *rgb,
             Self::Cct { .. } => self.white_as_written()?,
+            // Its luminance is how bright it is, as on emitters.
+            Self::Xy { x, y, luminance } => {
+                let full = Xyy {
+                    x: *x,
+                    y: *y,
+                    luminance: 1.0,
+                };
+                let full = full.to_rgb();
+                let share = luminance.clamp(0.0, 1.0) / full.red.max(full.green).max(full.blue).max(1e-6);
+                Rgb::new(full.red * share, full.green * share, full.blue * share)
+            }
             _ => self.xyy()?.to_rgb(),
         })
     }

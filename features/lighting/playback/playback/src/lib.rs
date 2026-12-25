@@ -692,19 +692,107 @@ pub struct ColumnState {
     /// hold of the override rule starts. None while the timeline owns it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<f64>,
+    /// What it fades from, the oldest first: what a hand had on it when it
+    /// was taken again, and what that was still fading from. Empty for a
+    /// column that cuts, or that was the timeline's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaving: Vec<Leaving>,
+    /// It has come in already: its fade doesn't run (again) from `since`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub arrived: bool,
     /// When its held entries last went down, in seconds of the timeline:
     /// where a flashed one-shot starts. None while nothing is held.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flashed: Option<f64>,
+    /// When each entry and effect held now went down, where it isn't
+    /// `flashed`: a hit tapped beside a build held doesn't start it again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub downs: Vec<(Flashed, f64)>,
     /// Library effects flashed over it now, by name
     /// ([`PlaybackAction::FlashEffect`]), from `flashed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<String>,
-    /// Library effects let go, each with when, in seconds of the timeline:
-    /// a hit held stays at its peak, and let go plays its fall-away from
+    /// Library effects let go, each with when, in seconds of the timeline,
+    /// and the level it was held at: a hit held stays at its peak, and let go plays its fall-away from
     /// there (owner, 2026-12-15).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub released: Vec<(String, f64)>,
+    pub released: Vec<(String, f64, f32)>,
+}
+
+/// One thing flashed on a column ([`ColumnState::downs`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Flashed {
+    Entry(EntryId),
+    Effect(String),
+}
+
+/// What a column played before it was taken again ([`ColumnState::leaving`]).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Leaving {
+    pub live: Vec<EntryId>,
+    pub params: Params,
+    /// Where it was taken, seconds of the timeline.
+    pub since: f64,
+    /// Seconds it was fading in over from there; 0: it was in.
+    pub fade: f64,
+}
+
+/// How many takes a column fades from at once: one more, and the oldest goes.
+pub const LEAVING: usize = 3;
+
+impl ColumnState {
+    /// `what` goes down at `since`; `None`: it's let go. What else is held
+    /// keeps the time it went down at.
+    fn goes_down(&mut self, what: &Flashed, since: Option<f64>) {
+        self.downs.retain(|(held, _)| held != what);
+        let Some(since) = since else { return };
+        self.downs.push((what.clone(), since));
+        self.flashed = Some(since);
+    }
+
+    /// When `what` went down, held now.
+    #[must_use]
+    pub fn down_since(&self, what: &Flashed) -> Option<f64> {
+        let down = self.downs.iter().find(|(held, _)| held == what);
+        down.map(|(_, at)| *at).or(self.flashed)
+    }
+
+    /// What the next thing selected on it at `at` fades in over.
+    fn left(&self, at: Option<f64>) -> Vec<Leaving> {
+        let (Some(at), Some(since)) = (at, self.since) else {
+            return Vec::new();
+        };
+        if self.owner == Owner::Timeline || self.live.is_empty() {
+            return Vec::new();
+        }
+        let fade = f64::from(self.params.fade).max(0.0);
+        let coming = !self.arrived && (since..since + fade).contains(&at);
+        let mut left = if coming { self.leaving.clone() } else { Vec::new() };
+        left.push(Leaving {
+            live: self.live.clone(),
+            params: self.params,
+            since,
+            fade: if coming { fade } else { 0.0 },
+        });
+        if left.len() > LEAVING {
+            left.remove(0);
+            left[0].fade = 0.0;
+        }
+        left
+    }
+
+    /// Whether it has been in since before `at`, its fade over.
+    #[must_use]
+    pub fn is_in(&self, at: f64) -> bool {
+        self.since.is_some_and(|since| at >= since + f64::from(self.params.fade).max(0.0))
+    }
+
+    /// In already: held from `at`, with no fade to run.
+    pub fn arrive(&mut self, at: f64) {
+        self.since = Some(at);
+        self.leaving.clear();
+        self.arrived = true;
+    }
 }
 
 /// Every column, live: what's selected, by whom, with what; and the
@@ -729,6 +817,79 @@ pub struct Live {
 }
 
 impl Live {
+    /// This state as `now`, another desk or `was` edited, has it: each column
+    /// and entry the one that's the same there, by its number, else by its
+    /// name. What has none isn't pressed any more; nothing else is in its
+    /// place because it has its number.
+    #[must_use]
+    pub fn onto(&self, was: &Desk, now: &Desk) -> Live {
+        let mut columns: BTreeMap<ColumnId, ColumnState> = BTreeMap::new();
+        for (id, state) in &self.columns {
+            let Some(from) = was.column(*id) else { continue };
+            let same = |column: &&Column| column.name == from.name;
+            // Renamed: the same but for its name, which is a new one. (Every
+            // group's level column has the same entries.)
+            let renamed = |column: &&Column| {
+                let as_it_was = column.family == from.family && column.target == from.target && column.entries == from.entries;
+                as_it_was && !was.columns.iter().any(|other| other.name == column.name)
+            };
+            let named = || now.columns.iter().find(same);
+            let there = now
+                .column(*id)
+                .filter(same)
+                .or_else(named)
+                .or_else(|| now.column(*id).filter(renamed));
+            let Some(to) = there else { continue };
+            // One entry renamed: the same by what it plays. (On another song's
+            // desk the same palette number is another palette.)
+            let changed = from.entries.iter().zip(&to.entries).filter(|(a, b)| a != b).count();
+            let edited = from.entries.len() == to.entries.len() && changed == 1;
+            let entry = |id: &EntryId| {
+                let from = from.entry(*id)?;
+                let same = |entry: &&Entry| entry.mode == from.mode && entry.name == from.name;
+                let named = || to.entries.iter().find(same);
+                let renamed = || {
+                    to.entry(*id)
+                        .filter(|entry| edited && entry.mode == from.mode && entry.content == from.content)
+                };
+                to.entry(*id).filter(same).or_else(named).or_else(renamed).map(|entry| entry.id)
+            };
+            let entries = |ids: &[EntryId]| ids.iter().filter_map(entry).collect::<Vec<_>>();
+            let mut next = ColumnState {
+                live: entries(&state.live),
+                held: entries(&state.held),
+                leaving: state
+                    .leaving
+                    .iter()
+                    .map(|left| Leaving {
+                        live: entries(&left.live),
+                        ..left.clone()
+                    })
+                    .filter(|left| !left.live.is_empty())
+                    .collect(),
+                downs: state
+                    .downs
+                    .iter()
+                    .filter_map(|(what, at)| match what {
+                        Flashed::Entry(id) => Some((Flashed::Entry(entry(id)?), *at)),
+                        Flashed::Effect(_) => Some((what.clone(), *at)),
+                    })
+                    .collect(),
+                ..state.clone()
+            };
+            if next.live.is_empty() && !state.live.is_empty() {
+                // Nobody has it: the song's presses play on it.
+                (next.owner, next.since, next.locked) = (Owner::default(), None, false);
+            }
+            if next.held.is_empty() && next.effects.is_empty() {
+                next.flashed = None;
+                next.downs.clear();
+            }
+            columns.entry(to.id).or_insert(next);
+        }
+        Live { columns, ..self.clone() }
+    }
+
     /// Whether the programmed show is seen: no hold over it, not manual.
     #[must_use]
     pub fn show_seen(&self) -> bool {
@@ -1031,7 +1192,9 @@ impl Live {
                 }
                 if chosen.releases_all {
                     next.release_all(desk);
+                    next.release_hits(desk, since);
                 }
+                let left = self.columns.get(id).map(|state| state.left(since)).unwrap_or_default();
                 let state = next.columns.entry(*id).or_default();
                 match column.exclusive {
                     Exclusive::One => state.live = alloc::vec![*which],
@@ -1040,6 +1203,7 @@ impl Live {
                 }
                 state.owner = by.clone();
                 state.since = since;
+                (state.leaving, state.arrived) = (left, false);
             }
             PlaybackAction::ReleaseColumn { column: id } => {
                 let column = column(*id)?;
@@ -1051,6 +1215,7 @@ impl Live {
                 state.locked = false;
                 state.owner = by.clone();
                 state.since = since;
+                (state.leaving, state.arrived) = (Vec::new(), false);
             }
             PlaybackAction::FlashEntry {
                 column: id,
@@ -1064,11 +1229,12 @@ impl Live {
                 // while it's down, and takes nothing from it.
                 let state = next.columns.entry(*id).or_default();
                 state.held.retain(|e| e != which);
+                state.goes_down(&Flashed::Entry(*which), since.filter(|_| *down));
                 if *down {
                     state.held.push(*which);
-                    state.flashed = since;
                 } else if state.held.is_empty() && state.effects.is_empty() {
                     state.flashed = None;
+                    state.downs.clear();
                 }
             }
             PlaybackAction::FlashEffect { column: id, effect, down } => {
@@ -1079,16 +1245,17 @@ impl Live {
                 let state = next.columns.entry(*id).or_default();
                 let was_down = state.effects.iter().any(|e| e == effect);
                 state.effects.retain(|e| e != effect);
-                state.released.retain(|(e, _)| e != effect);
+                state.released.retain(|(e, ..)| e != effect);
+                state.goes_down(&Flashed::Effect(effect.clone()), since.filter(|_| *down));
                 if *down {
                     state.effects.push(effect.clone());
-                    state.flashed = since;
                 } else {
                     if let (true, Some(at)) = (was_down, since) {
-                        state.released.push((effect.clone(), at));
+                        state.released.push((effect.clone(), at, state.params.level));
                     }
                     if state.held.is_empty() && state.effects.is_empty() {
                         state.flashed = None;
+                        state.downs.clear();
                     }
                 }
             }
@@ -1106,7 +1273,12 @@ impl Live {
                 // A parameter moves how the column plays, not who plays it:
                 // a busk's strength on a column the show plays leaves it the
                 // show's.
-                next.columns.entry(*id).or_default().params.set(*param, *value);
+                let state = next.columns.entry(*id).or_default();
+                // In already: a fade set now is the next one's.
+                if !state.live.is_empty() && state.since.is_some_and(|since| at > since) && state.is_in(at) {
+                    state.arrived = true;
+                }
+                state.params.set(*param, *value);
             }
             PlaybackAction::LockColumn { column: id, on } => {
                 column(*id)?;
@@ -1115,6 +1287,7 @@ impl Live {
             // Everything let go, a hold over the show too (back to the song).
             PlaybackAction::ReleaseAll => {
                 next.release_all(desk);
+                next.release_hits(desk, since);
                 next.over_show = false;
             }
             PlaybackAction::HoldOverShow { on } => next.over_show = *on,
@@ -1184,6 +1357,10 @@ impl Live {
             // Nor is a freeze: the engine holds it over the outlet.
             PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. } | PlaybackAction::Freeze { .. } => {}
         }
+        // Nothing fades out under what cuts in.
+        for state in next.columns.values_mut().filter(|state| state.params.fade <= 0.0) {
+            state.leaving.clear();
+        }
         next.columns.retain(|_, state| *state != ColumnState::default());
         Ok(next)
     }
@@ -1192,6 +1369,20 @@ impl Live {
     /// timeline.
     fn release_all(&mut self, desk: &Desk) {
         self.release_all_but(desk, &[]);
+    }
+
+    /// Every library hit held on a column that isn't protected, let go at
+    /// `at`.
+    fn release_hits(&mut self, desk: &Desk, at: Option<f64>) {
+        for column in desk.columns.iter().filter(|c| !c.protected) {
+            let Some(state) = self.columns.get_mut(&column.id) else { continue };
+            for effect in core::mem::take(&mut state.effects) {
+                state.released.retain(|(e, ..)| *e != effect);
+                state.released.extend(at.map(|at| (effect, at, state.params.level)));
+            }
+            state.flashed = None;
+            state.downs.clear();
+        }
     }
 
     /// Every column but the protected and `keep` released.
@@ -1203,6 +1394,7 @@ impl Live {
                 state.locked = false;
                 state.owner = Owner::Timeline;
                 state.since = None;
+                (state.leaving, state.arrived) = (Vec::new(), false);
             }
         }
     }

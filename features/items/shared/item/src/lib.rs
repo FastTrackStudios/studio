@@ -628,6 +628,13 @@ impl Item {
         self.reversed && self.kind == "audio"
     }
 
+    /// Whether its content runs by the project's tempo, not by the clock:
+    /// notes on its ruler, and lighting, whose clips are in beats whatever
+    /// its ruler says.
+    pub fn follows_the_beat(&self) -> bool {
+        self.ruler == Ruler::Project || self.kind == "lighting"
+    }
+
     /// Where timeline time `at` is in the item's content, in seconds: the
     /// clock its comping counts in. One that plays backwards has its content's
     /// start, `offset`, at its end.
@@ -719,7 +726,7 @@ impl Item {
     /// project's beats still starts at the same beat of it, every take's too.
     /// (Its offset is kept in seconds of the tempo where it starts.)
     pub fn on_the_same_beat(&mut self, was: f64, now: f64) {
-        if self.ruler != Ruler::Project || was == now {
+        if !self.follows_the_beat() || was == now {
             return;
         }
         self.offset *= was / now;
@@ -794,7 +801,7 @@ impl Item {
             fade_in: self.fade_in.seconds,
             fade_out: self.fade_out.seconds,
             timebase,
-            ruler: self.ruler,
+            ruler: if self.follows_the_beat() { Ruler::Project } else { self.ruler },
             beats: self.beats,
         }
     }

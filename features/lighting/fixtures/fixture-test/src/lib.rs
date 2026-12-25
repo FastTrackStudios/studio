@@ -547,13 +547,17 @@ pub fn bytes(map: &ChannelMap, rest: &[(u16, u8)], test: &FixtureTest) -> Vec<(u
     (0..).zip(out).collect()
 }
 
-/// The strobe channels of `map` closed (the strobe at 0, as the safety
-/// rules' "no strobes" puts a show's), by offset.
+/// The strobe channels of `map` not strobing, by offset: where each rests (a
+/// shutter that shuts at 0 rests open, or its lamp would go dark), one `sent`
+/// has shut left shut.
 #[must_use]
-pub fn strobes_closed(map: &ChannelMap) -> Vec<(u16, u8)> {
-    let mut closed = Vec::new();
-    dmx_encode::each_byte(map, &Attribute::Strobe, 0.0, |offset, byte| closed.push((offset, byte)));
-    closed
+pub fn strobes_stopped(map: &ChannelMap, rest: &[(u16, u8)], sent: impl Fn(u16) -> Option<u8>) -> Vec<(u16, u8)> {
+    let mut stopped = Vec::new();
+    dmx_encode::each_byte(map, &Attribute::Strobe, 0.0, |offset, shut| {
+        let rests = rest.iter().find(|(at, _)| *at == offset).map_or(shut, |(_, byte)| *byte);
+        stopped.push((offset, if sent(offset) == Some(shut) { shut } else { rests }));
+    });
+    stopped
 }
 
 /// The gobo slots of a mode like `map`: the uncharted wheel ([`GOBO_SLOTS`]

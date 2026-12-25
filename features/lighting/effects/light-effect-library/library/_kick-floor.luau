@@ -6,11 +6,10 @@
 -- Rides the look (relative), so the look's colour stays under it.
 --
 -- Reads `ctx.hits.<piece>` as a table ({level, since, …}) or a number
--- (older builds); until a kick or a snare is heard it plays the grid:
--- kick on 1 and 3, snare on 2 and 4. The first hit heard switches it to
--- the drums for good.
+-- (older builds). A song with neither a kick nor a snare plays the grid:
+-- kick on 1 and 3, snare on 2 and 4. One with them is the drums' throughout
+-- (a piece the song has is in `ctx.hits` before it's first played).
 return function(o: any)
-	local heard = { drums = false }
 	local function amount(h: any): number
 		if type(h) == "table" then return h.level or 0 end
 		return h or 0
@@ -35,9 +34,8 @@ return function(o: any)
 		frame = function(ctx, f, p)
 			local hits = ctx.hits or {}
 			local k, s = amount(hits.kick), amount(hits.snare)
-			if k > 0 or s > 0 then heard.drums = true end
 			local kick, snare
-			if heard.drums then
+			if hits.kick ~= nil or hits.snare ~= nil then
 				kick, snare = k, s
 			else
 				local beat = ctx.bar_phase * 4                   -- 0..4 through the bar

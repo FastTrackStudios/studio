@@ -468,7 +468,13 @@ pub struct Limiter {
     last_sent: Option<f64>,
     last: Option<Levels>,
     pending: bool,
+    /// Times the last frame is still to be sent again.
+    repeats: u8,
 }
+
+/// How many times a changed frame is sent again, unchanged: a packet lost on
+/// the way isn't known here, and a black out can't wait for the keep-alive.
+pub const REPEATS: u8 = 2;
 
 impl Limiter {
     /// A changed frame at most `max_hz` times a second, an unchanged one
@@ -483,6 +489,7 @@ impl Limiter {
             last_sent: None,
             last: None,
             pending: false,
+            repeats: 0,
         }
     }
 
@@ -495,10 +502,11 @@ impl Limiter {
             None => true,
             Some(last) => {
                 let since = now - last;
-                (self.pending && since >= self.min_interval) || since >= self.keepalive
+                ((self.pending || self.repeats > 0) && since >= self.min_interval) || since >= self.keepalive
             }
         };
         if send {
+            self.repeats = if self.pending { REPEATS } else { self.repeats.saturating_sub(1) };
             self.last_sent = Some(now);
             self.last = Some(*levels);
             self.pending = false;

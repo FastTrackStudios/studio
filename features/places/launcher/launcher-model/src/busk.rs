@@ -392,6 +392,9 @@ pub const SWELL_START: f32 = 0.5;
 
 /// STOP's effect plays this many beats…
 pub const STOP_BEATS: f64 = 1.0;
+/// A hit or a fill plays at least this long: a tap's release waits for it,
+/// milliseconds (owner, 2026-12-15: a tap fired a flash too short to see).
+pub const HIT_PLAYS_FOR_MS: f64 = 600.0;
 /// …then the stage sits at this share of its intensity until let go.
 pub const STOP_LOW: f32 = 0.25;
 /// The settle waits this long after the stop effect lets go, so the frame
@@ -457,6 +460,9 @@ pub struct Busk {
     pub talking: bool,
     /// The stage held (walk-in, blue or black out), over everything.
     pub hold: Option<Hold>,
+    /// It was pressed (else an ending brought it).
+    #[serde(default)]
+    pub hold_pressed: bool,
     /// The energy fader, 0 to 1 (a look's steps are read at it).
     pub energy: f32,
     /// The focus fader, 0 (dark) to 1 (all).
@@ -526,6 +532,11 @@ pub struct Busk {
     pub beat: Option<f64>,
     /// Beats a bar, for the downbeat (the meter).
     pub beats_a_bar: f64,
+    /// The tempo and the beat (ms) a build or a groove runs at.
+    timed: Option<(f64, f64)>,
+    /// The build is AUTO's.
+    #[serde(default)]
+    pub(crate) auto_build: bool,
     /// The section the auto mode is on, stepped by hand.
     pub section: i64,
     /// What's to happen on time (the ending's steps), soonest first.
@@ -546,6 +557,7 @@ impl Default for Busk {
             auto: false,
             talking: false,
             hold: None,
+            hold_pressed: false,
             energy: 1.0 / 3.0,
             focus: 1.0,
             leads: Vec::new(),
@@ -582,6 +594,8 @@ impl Default for Busk {
             bpm: 120.0,
             beat: None,
             beats_a_bar: BEATS_A_BAR,
+            timed: None,
+            auto_build: false,
             section: 0,
             due: Vec::new(),
             cues: SongCues::All,
@@ -694,6 +708,11 @@ pub enum BuskPress {
     /// no talking light, AUTO off, nothing waiting) and the song's own
     /// lighting plays, all of it, at once.
     BackToSong,
+    /// Everything held or running let go: hits, fills, builds, stops, and an
+    /// ending on its way called off.
+    LetGo,
+    /// The ending held called off, the look back up: whoever held it is gone.
+    EndingOff,
 }
 
 /// What the busk asks of the desk, in order.
@@ -784,13 +803,30 @@ fn hit(item: &FxItem, down: bool) -> Drive {
 }
 
 impl Busk {
+    /// AUTO's planner picks no more: the fill it holds let go.
+    fn planner_off(&mut self) -> Vec<Drive> {
+        match self.planner.let_go() {
+            Some(item) if self.fill.as_ref() == Some(&item) => self.press(BuskPress::Fill(None)),
+            _ => Vec::new(),
+        }
+    }
+
     /// What `press` does to the controls, and what it asks of the desk.
     pub fn press(&mut self, press: BuskPress) -> Vec<Drive> {
         let mut out = Vec::new();
         match press {
-            BuskPress::Auto => self.auto = !self.auto,
+            BuskPress::Auto => {
+                self.auto = !self.auto;
+                if self.auto {
+                    // The plan's section is pressed, whatever was up.
+                    self.plan.follow();
+                } else {
+                    out.extend(self.planner_off());
+                }
+            }
             BuskPress::PlanMode => {
                 self.plan_mode = !self.plan_mode;
+                out.extend(self.planner_off());
                 self.plan.follow();
                 self.taken = Taken::default();
             }
@@ -813,13 +849,24 @@ impl Busk {
             // the look that played before, if one did.
             BuskPress::Hold(hold) if self.hold == Some(hold) => {
                 self.hold = None;
+                out.extend(self.call_off_ending());
                 out.push(Drive::HoldOff { hold });
                 out.extend(self.back(false));
             }
             BuskPress::Hold(hold) => {
+                out.extend(self.call_off_ending());
+                // A frozen stage is laid over everything: a black out under
+                // STOP would show nothing.
+                if self.freezing() {
+                    out.extend(self.transport_started());
+                }
                 if let Some(was) = self.hold.replace(hold) {
                     out.push(Drive::HoldOff { hold: was });
                 }
+                self.hold_pressed = true;
+                // A look waiting for the downbeat waits on: landing by itself
+                // it would take this off again.
+                self.pending_at = None;
                 out.push(Drive::Hold { hold, fade: 0.0 });
             }
             BuskPress::Change { change, at } => match (self.took(&change), self.go, self.next_downbeat(at)) {
@@ -869,6 +916,7 @@ impl Busk {
                     self.talking = false;
                     out.push(Drive::Talking(false));
                 }
+                out.extend(self.let_go());
                 self.look = None;
                 self.hold = None;
                 self.auto = false;
@@ -877,6 +925,13 @@ impl Busk {
                 self.cues = SongCues::All;
                 out.push(Drive::Release);
                 out.push(Drive::SongCues(SongCues::All));
+            }
+            BuskPress::LetGo => out.extend(self.let_go()),
+            BuskPress::EndingOff => {
+                out.extend(self.look_after_ending());
+                let swell = self.ending.take().and_then(|ending| ending.swell);
+                out.extend(swell.map(|item| Drive::BuildEnd { item }));
+                self.ending_tail = None;
             }
             BuskPress::Master(master, value) => {
                 match master {
@@ -939,6 +994,8 @@ impl Busk {
                 };
                 out.push(Drive::Build { item, strength: 0.0 });
                 self.build = Some(build);
+                self.auto_build = false;
+                self.timed = Some((self.bpm, self.beat_ms()));
             }
             BuskPress::BuildFader(value) => {
                 let value = value.clamp(0.0, 1.0);
@@ -971,13 +1028,16 @@ impl Busk {
                 self.stops.played(item.clone(), at, &[tagged]);
                 self.stop = Some(item.clone());
                 out.push(hit(&item, true));
-                let up = at + STOP_BEATS * self.beat_ms();
+                // Not before the effect lets go, on a fast song either: the
+                // freeze after it would keep the stage it cut.
+                let up = at + (STOP_BEATS * self.beat_ms()).max(HIT_PLAYS_FOR_MS);
                 self.schedule(up, hit(&item, false));
                 self.schedule(up + SETTLE_MS, Drive::Freeze(Some(STOP_LOW)));
             }
             BuskPress::Stop { item: None, .. } => out.extend(self.let_stop_go()),
             BuskPress::Groove { down: true, at } => {
                 self.groove = Some(at);
+                self.timed = Some((self.bpm, self.beat_ms()));
                 out.push(Drive::Freeze(Some(1.0)));
             }
             BuskPress::GrooveBeats(beats) => self.groove_beats = beats.max(0.25),
@@ -987,9 +1047,15 @@ impl Busk {
                 }
             }
             BuskPress::EndingDown { swell, final_hit, at } => {
-                if self.ending_tail.take().is_some() {
+                let chained = self.ending_tail.is_some_and(|end| at < end);
+                if !chained {
+                    // The one before is still going: over, for this one.
+                    out.extend(self.look_after_ending());
+                }
+                if chained {
                     // Pressed again within the window: the end called off,
                     // a final hit, the swell going on.
+                    self.ending_tail = None;
                     self.due
                         .retain(|(_, drive)| !matches!(drive, Drive::BuildEnd { .. } | Drive::Hold { .. }));
                     if let Some(ending) = &mut self.ending {
@@ -1001,10 +1067,11 @@ impl Busk {
                     out.extend(self.final_hit(final_hit, at));
                 } else {
                     if let Some(item) = &swell {
-                        out.push(Drive::Build {
+                        // From nothing, which is what starts it.
+                        out.extend([0.0, SWELL_START].map(|strength| Drive::Build {
                             item: item.clone(),
-                            strength: SWELL_START,
-                        });
+                            strength,
+                        }));
                     }
                     self.ending = Some(EndingHeld {
                         since: at,
@@ -1022,11 +1089,16 @@ impl Busk {
                 // plays when the walk-in after it is let go.
                 let pending = std::mem::take(&mut self.pending);
                 self.pending_at = None;
+                let held = self.hold;
+                // One tapped before and still going is over already
+                // (`EndingDown`): what lands calls off nothing of this one.
                 out.extend(
                     self.land(pending, false)
                         .into_iter()
-                        .filter(|drive| !matches!(drive, Drive::Look { .. } | Drive::Release)),
+                        .filter(|drive| !matches!(drive, Drive::Look { .. } | Drive::Release | Drive::HoldOff { .. })),
                 );
+                // A black out on is on till the ending's own.
+                self.hold = held;
                 let Some(ending) = &self.ending else { return out };
                 let beat = self.beat_ms();
                 let times = self.ending_times;
@@ -1107,11 +1179,31 @@ impl Busk {
         out
     }
 
+    /// A build or a STOP GROOVE running as the tempo changes goes on from
+    /// where it is, at the new tempo.
+    fn keep_time(&mut self, now: f64) {
+        let building = self.build.as_ref().is_some_and(Build::running);
+        if !building && self.groove.is_none() {
+            return;
+        }
+        let tempo = (self.bpm, self.beat_ms());
+        let Some(was) = self.timed.replace(tempo).filter(|was| *was != tempo) else {
+            return;
+        };
+        if let Some(build) = self.build.as_mut().filter(|build| build.running()) {
+            build.started = now - (now - build.started) * was.0 / tempo.0;
+        }
+        if let Some(since) = &mut self.groove {
+            *since = now - (now - *since) * tempo.1 / was.1;
+        }
+    }
+
     /// What runs on time, at `now`: a build's strength over its length
     /// (its end at full), STOP GROOVE ringing down, the ending's steps due,
     /// a colour waiting for its downbeat.
     pub fn tick(&mut self, now: f64) -> Vec<Drive> {
         let mut out = Vec::new();
+        self.keep_time(now);
         if let Some(build) = &mut self.build
             && build.running()
         {
@@ -1133,6 +1225,7 @@ impl Busk {
         while self.due.first().is_some_and(|(at, _)| *at <= now) {
             let (_, drive) = self.due.remove(0);
             if let Drive::Hold { hold, .. } = drive {
+                self.hold_pressed = false;
                 // One hold at a time: the one before let go first.
                 if let Some(was) = self.hold.replace(hold).filter(|was| *was != hold) {
                     out.push(Drive::HoldOff { hold: was });
@@ -1197,7 +1290,7 @@ impl Busk {
     }
 
     /// `drive` at `at`, in time order.
-    fn schedule(&mut self, at: f64, drive: Drive) {
+    pub(crate) fn schedule(&mut self, at: f64, drive: Drive) {
         let place = self.due.iter().position(|(when, _)| *when > at).unwrap_or(self.due.len());
         self.due.insert(place, (at, drive));
     }
@@ -1220,7 +1313,8 @@ impl Busk {
     /// sent so a busk on another engine agrees). Nothing when neither is
     /// held.
     pub fn transport_started(&mut self) -> Vec<Drive> {
-        let mut out = self.let_stop_go();
+        let mut out = self.look_after_ending();
+        out.extend(self.let_stop_go());
         if self.groove.take().is_some() && !out.contains(&Drive::Freeze(None)) {
             out.push(Drive::Freeze(None));
         }
@@ -1231,6 +1325,70 @@ impl Busk {
     #[must_use]
     pub fn freezing(&self) -> bool {
         self.stop.is_some() || self.groove.is_some()
+    }
+
+    /// Whether an ending let go is still to black the stage out or bring the
+    /// walk-in up.
+    #[must_use]
+    pub fn ending_due(&self) -> bool {
+        self.due.iter().any(|(_, drive)| matches!(drive, Drive::Hold { .. }))
+    }
+
+    /// An ending let go and still going ([`ending_due`](Self::ending_due))
+    /// called off: nothing of it comes any more, its swell ends, and the black
+    /// out it laid is let go. One still held under a finger goes on.
+    fn call_off_ending(&mut self) -> Vec<Drive> {
+        if !self.ending_due() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let dark = self
+            .due
+            .iter()
+            .any(|(_, drive)| matches!(drive, Drive::Hold { hold: Hold::BlackOut, .. }));
+        self.due.retain(|(_, drive)| match drive {
+            Drive::Hold { .. } => false,
+            Drive::BuildEnd { .. } => {
+                out.push(drive.clone());
+                false
+            }
+            _ => true,
+        });
+        self.ending = None;
+        self.ending_tail = None;
+        if !dark && self.hold == Some(Hold::BlackOut) {
+            self.hold = None;
+            out.push(Drive::HoldOff { hold: Hold::BlackOut });
+        }
+        out
+    }
+
+    /// [`call_off_ending`](Self::call_off_ending), and the look back up where
+    /// it was dark already.
+    fn look_after_ending(&mut self) -> Vec<Drive> {
+        let mut out = self.call_off_ending();
+        if out.contains(&Drive::HoldOff { hold: Hold::BlackOut }) {
+            out.extend(self.back(false));
+        }
+        out
+    }
+
+    /// Everything of the moment let go, and nothing left to happen on time: an
+    /// ending called off would black the stage out seconds after.
+    fn let_go(&mut self) -> Vec<Drive> {
+        let mut out = self.transport_started();
+        out.extend(self.hit.take().map(|item| hit(&item, false)));
+        out.extend(self.fill.take().map(|item| Drive::Fill { item, down: false }));
+        out.extend(self.build.take().map(|build| Drive::BuildEnd { item: build.item }));
+        let swell = self.ending.take().and_then(|ending| ending.swell);
+        out.extend(swell.map(|item| Drive::BuildEnd { item }));
+        self.ending_tail = None;
+        for (_, drive) in std::mem::take(&mut self.due) {
+            if matches!(drive, Drive::Hit { down: false, .. }) && !out.contains(&drive) {
+                out.push(drive);
+            }
+        }
+        out
     }
 
     /// STOP let go: its effect's end and the settle called off, the stage
@@ -1279,6 +1437,11 @@ impl Busk {
     /// What's pending landed, else the look played again (as a fill or a
     /// build covered it).
     fn go_to_queued(&mut self) -> Vec<Drive> {
+        // Under a hold it goes on waiting: landing it would take a black out
+        // off with nobody's hand on it.
+        if self.hold.is_some() {
+            return Vec::new();
+        }
         let pending = std::mem::take(&mut self.pending);
         self.pending_at = None;
         let mut out = self.land(pending, false);
@@ -1322,11 +1485,11 @@ impl Busk {
         }
         if let Some(look) = changes.look {
             self.look = look;
-            // A look lets a hold go: its columns given back first.
-            if self.look.is_some()
-                && let Some(hold) = self.hold.take()
-            {
-                out.push(Drive::HoldOff { hold });
+            // A look lets a hold go: its columns given back first. An
+            // ending still to come would black it out seconds after.
+            if self.look.is_some() {
+                out.extend(self.call_off_ending());
+                out.extend(self.hold.take().map(|hold| Drive::HoldOff { hold }));
             }
         }
         if let Some(energy) = changes.energy {
@@ -1398,7 +1561,10 @@ impl Busk {
     fn end_build(&mut self, then: bool) -> Vec<Drive> {
         let Some(build) = self.build.take() else { return Vec::new() };
         let mut out = vec![Drive::BuildEnd { item: build.item }];
-        if then {
+        // AUTO's own ends in the look: what a person queued waits for GO.
+        if std::mem::take(&mut self.auto_build) {
+            out.extend(then.then(|| self.back(false)).into_iter().flatten());
+        } else if then {
             out.extend(self.go_to_queued());
         }
         out

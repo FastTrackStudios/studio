@@ -1819,9 +1819,21 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
             .any(|g| g.name == "Mine"),
         "a group in the venue's groups.json"
     );
+    // Moved since those steps, and not one itself: undoing them leaves it.
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 1.0, "y": -8.0, "z": 1.65 }),
+    );
     for _ in 0..3 {
         press(&engine, serde_json::json!({ "action": "history.undo" }));
     }
+    assert!(
+        show_import::pairing::rig(&engine.project.state())
+            .patch
+            .focus_points()
+            .iter()
+            .any(|p| p.name == "Back Row" && (p.at.y + 8.0).abs() < 1e-9)
+    );
     let back = fixtures(&engine).unwrap();
     assert_eq!(
         (back.fixture.name.as_str(), back.addresses.first().map(|a| a.universe)),
@@ -1856,6 +1868,30 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
         fixtures(&engine).is_some() && show_import::pairing::rig(&engine.project.state()).patch.get(900).is_none(),
         "the fixture undone"
     );
+    // One named like a shipped type plays its own chart, not the shipped one.
+    let near = serde_json::json!({ "name": "Uking Par 10ch", "modes": { "10ch": { "channels": { "footprint": 10, "channels": [[0, "Dimmer"], [9, "Strobe"]] } } } });
+    press(&engine, serde_json::json!({ "action": "fixture.add_type", "fixture_type": near }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch.add_fixture", "fixture": { "chan": 901, "fixture_type": "Uking Par 10ch", "mode": "10ch" }, "address": { "universe": 3, "start_channel": 1 } }),
+    );
+    let state = engine.project.state();
+    let played = show_import::pairing::rig(&state).patch.get(901).expect("patched").fixture.clone();
+    assert_eq!((played.fixture_type.as_str(), played.mode.as_str()), ("Uking Par 10ch", "10ch"));
+    // A type its fixtures are patched as isn't taken from under them.
+    let other = serde_json::json!({ "name": "Uking Par 10ch", "modes": { "3ch": { "channels": { "footprint": 3, "channels": [[0, "Dimmer"]] } } } });
+    let refused = engine.run(actions::Request {
+        by: session::Author::LOCAL,
+        action: actions::Action::from_value(
+            serde_json::from_value(
+                serde_json::json!({ "action": "fixture.replace_type", "name": "Uking Par 10ch", "fixture_type": other }),
+            )
+            .unwrap(),
+        )
+        .unwrap(),
+    });
+    assert!(refused.is_err(), "its fixtures would go dark");
+    press(&engine, serde_json::json!({ "action": "history.undo" }));
     press(
         &engine,
         serde_json::json!({ "action": "patch_import.remove_venue_focus_point", "name": "Back Row" }),
@@ -2347,6 +2383,100 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
     }
 }
 
+/// A song paired with a venue (its palettes laid over the show's) comes in
+/// with the lights built ahead for it, and builds none; not with those built
+/// before the venue was edited.
+#[test]
+fn a_paired_song_comes_in_with_its_lights_built_ahead() {
+    use crate::{Config, Output};
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().unwrap();
+    let venue = root.path().join("room138");
+    std::fs::create_dir_all(&venue).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+    {
+        std::fs::copy(entry.path(), venue.join(entry.file_name())).unwrap();
+    }
+    let folders = setlist_files::Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
+    for n in 1..=3 {
+        // Each song's own, or its coming in builds nothing.
+        let item = LightingItem {
+            lanes: vec![Lane::new(LaneId(1), format!("Lane {n}"))],
+            clips: BTreeMap::new(),
+        };
+        let folder = folders.songs.join(format!("Song {n}"));
+        engine.new_session(&folder).unwrap();
+        let description = folder.join("song.json");
+        std::fs::write(&description, serde_json::to_string(&project_of(&item)).unwrap()).unwrap();
+        engine.open(&description).unwrap();
+        press(
+            &engine,
+            serde_json::json!({ "action": "patch_import.import_venue", "venue": venue }),
+        );
+        engine.save().unwrap();
+        std::fs::remove_file(description).unwrap();
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("show".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Show".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for n in 1..=3 {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(song::SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !engine.setlist_ready().unwrap().done {
+        assert!(std::time::Instant::now() < deadline, "made ready within a minute");
+        std::thread::yield_now();
+    }
+    let state = {
+        use project::Project as _;
+        engine.project.state()
+    };
+    assert_ne!(
+        show_import::pairing::rig(&state).show.palettes,
+        state.show.palettes,
+        "the venue has palettes of its own"
+    );
+    let taken = || engine.mix.lock().unwrap().lighting.offers_taken();
+    let before = taken();
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert_eq!(taken(), before + 1);
+
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 }),
+    );
+    let before = taken();
+    performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
+    assert_eq!(taken(), before, "song 3's were built on the venue as it was");
+}
+
 /// A frame effect hears the song live (the show designer's finding): one
 /// that lights the Left pars with `ctx.hits.kick.level` and turns them red
 /// while `ctx.section.name` is the chorus flashes on each kick of the
@@ -2616,4 +2746,109 @@ fn blind_parks_the_output_while_the_engine_s_frame_goes_on() {
         engine.send_lights(14.0 + f64::from(step) * 0.1);
     }
     assert_eq!(out.last_sent(1), Some([0; 512]), "live again: the engine's frame on the output");
+}
+
+/// Every way a hand, a phone, a key or a show has of making the lights flash,
+/// hammered as fast as the engine takes it, in a room that allows three
+/// flashes a second: the bytes that leave never flash faster. Each path is
+/// tried without the limit too, so one that stops flashing anything is seen.
+#[test]
+fn no_path_flashes_past_the_rooms_ceiling() {
+    use dmx_out::{DmxOut, DmxOutRef, Output, OutputAction, OutputKind, Usb, UsbDevice};
+    type Json = serde_json::Value;
+    let held = |on: bool, name: &str| serde_json::json!({ "action": name, "on": on });
+    let flash = |on: bool| serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": on });
+    let freeze = |on: bool| serde_json::json!({ "action": "playback.freeze", "level": if on { None } else { Some(0.0) } });
+    let master = |on: bool| serde_json::json!({ "action": "playback.set_masters", "intensity": if on { 1.0 } else { 0.0 }, "fx_size": 1.0, "fx_speed": 1.0 });
+    let panic = |on: bool| serde_json::json!({ "action": if on { "light_safety.clear_panic" } else { "light_safety.panic" } });
+    let paths: Vec<(&str, Box<dyn Fn(bool) -> Vec<Json>>)> = vec![
+        (
+            "a hold over the show",
+            Box::new(move |on| vec![held(!on, "playback.hold_over_show")]),
+        ),
+        ("panic", Box::new(move |on| vec![panic(on)])),
+        ("the grand master", Box::new(move |on| vec![master(on)])),
+        (
+            "a hit out of a black out",
+            Box::new(move |on| vec![flash(on), held(!on, "playback.hold_over_show")]),
+        ),
+        ("a stop of the stage", Box::new(move |on| vec![freeze(on)])),
+        ("a stop with the master", Box::new(move |on| vec![freeze(on), master(on)])),
+    ];
+    let strongest = |ceiling: Option<f32>, path: &dyn Fn(bool) -> Vec<Json>| -> usize {
+        let engine = desk_engine();
+        if let Some(hz) = ceiling {
+            press(&engine, serde_json::json!({ "action": "light_safety.set_venue_ceiling", "hz": hz }));
+        }
+        let out: DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
+        out.execute(OutputAction::AddOutput {
+            output: Output::new(1, OutputKind::Usb(Usb::new(UsbDevice::Path("/dev/fake".into())))),
+        })
+        .unwrap();
+        engine.set_dmx_out(Some(out.clone()));
+        render_for(&engine, 2.0);
+        let (mut rendered, mut was, mut flashes) = (Vec::new(), true, Vec::<f64>::new());
+        for step in 0..120_u32 {
+            for json in path(step % 6 >= 3) {
+                press(&engine, json);
+            }
+            engine.render_into(u64::from(RATE.hz() / HZ), &mut rendered).unwrap();
+            let at = 10.0 + f64::from(step) / f64::from(HZ);
+            engine.send_lights(at);
+            let level = out.last_sent(1).map_or(0, |bytes| bytes[0]);
+            if level >= 128 && !was {
+                flashes.push(at);
+            }
+            was = level >= 128 || (was && level >= 64);
+        }
+        // The most in any one second.
+        flashes
+            .iter()
+            .map(|from| flashes.iter().filter(|at| (*from..*from + 0.99).contains(*at)).count())
+            .max()
+            .unwrap_or(0)
+    };
+    for (name, path) in &paths {
+        let free = strongest(None, path);
+        assert!(free > 3, "{name}: flashes without a limit, or this proves nothing: {free} a second");
+        let limited = strongest(Some(3.0), path);
+        assert!(limited <= 3, "{name}: {limited} flashes in a second");
+    }
+}
+
+/// A look held by hand while the song jumps back to its start is still on.
+#[test]
+fn a_hold_outlasts_a_jump_back() {
+    let engine = desk_engine();
+    par_one(&engine, 5.0);
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }),
+    );
+    assert!(par_one(&engine, 0.1)[3] > 200, "the desk's Blue");
+    engine
+        .execute(crate::EngineAction::Transport(TransportAction::Seek { seconds: 2.0 }))
+        .unwrap();
+    par_one(&engine, 0.05);
+    engine.keep_holds(0);
+    let after = par_one(&engine, 0.2);
+    assert!(after[3] > 200 && after[1] < 30, "still Blue: {after:?}");
+}
+
+/// Someone in the front row is hurting: a limit set while the lights are run
+/// by hand counts at once, not at the resync.
+#[test]
+fn a_limit_set_while_by_hand_counts_at_once() {
+    let engine = two_seconds_in();
+    press(&engine, serde_json::json!({ "action": "playback.set_manual", "on": true }));
+    render_for(&engine, 0.2);
+    assert!(universe_one(&engine)[0] > 200, "Left lit");
+    let rule = serde_json::json!({ "target": { "Group": "Left" }, "max_level": 0.2, "min_level": 0.0, "survives_blackout": false });
+    press(
+        &engine,
+        serde_json::json!({ "action": "light_safety.set_protected", "protected": [rule] }),
+    );
+    render_for(&engine, 0.2);
+    let level = universe_one(&engine)[0];
+    assert!((30..=60).contains(&level), "held to a fifth: {level}");
 }

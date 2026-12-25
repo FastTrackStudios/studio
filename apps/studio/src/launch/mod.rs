@@ -128,6 +128,9 @@ struct Options {
     /// given): the last one shown, its first song's session loaded; the
     /// others open in the setlist bar's switcher.
     setlists: Vec<String>,
+    /// The set opened again as it was last ([`last_set::AGAIN`]), among
+    /// `setlists`: Home when it doesn't open.
+    again: Option<String>,
     /// The stage desk (`--stage-desk`): three windows of one person on the
     /// one engine (`crate::stage`), each full-screen on its monitor.
     stage_desk: bool,
@@ -159,6 +162,7 @@ impl Options {
     fn parse(args: &[String]) -> Result<Options, String> {
         let mut options = Options {
             path: None,
+            again: None,
             join: None,
             people: 1,
             screenset: None,
@@ -242,6 +246,10 @@ impl Options {
                             .cloned()
                             .ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?,
                     );
+                }
+                last_set::AGAIN => {
+                    options.again = args.next().cloned();
+                    options.setlists.extend(options.again.clone());
                 }
                 "--dmx-to" => {
                     let to = args.next().and_then(|to| dmx_destination(to));
@@ -436,7 +444,8 @@ pub fn main_as(product: Product) -> ExitCode {
         defaults.into_iter().chain(restored).chain(given.iter().cloned()).collect()
     };
     if product == Product::Ignition && !command {
-        last_set::keep_setup(last_set::Setup::of(&args, own_clock));
+        let before = remembered.as_ref().map(|last| &last.setup);
+        last_set::keep_setup(last_set::Setup::of(&args, own_clock).after(before, &given));
     }
     let (opened, remembered) = last_set::opened(args, &given, remembered);
     args = opened;
@@ -614,20 +623,6 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         let latest = places.recents().list().first().map(|recent| PathBuf::from(&recent.path));
         std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
         options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
-    }
-    // A split app opens Home on the set's Overview (docs/apps.md: no swipe
-    // between sets; Open goes into the app's own view from there).
-    if product() != Product::Studio
-        && let Some(setlist) = options.setlists.last()
-    {
-        // Ignition goes on into its own page (the laptop layout): a show
-        // machine opens ready.
-        let at = if product() == Product::Ignition {
-            format!("setlist={setlist},tab=ignition")
-        } else {
-            format!("setlist={setlist}")
-        };
-        let _ = OPENS_AT.set(at); // Once, at launch: nothing read it yet.
     }
     // Signal Live plays through the rig's interface, as the setup says.
     let interface = signal
@@ -848,20 +843,53 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The setlists asked for, through the hub (what the setlist bar shows):
     // the last one shown, its first song loaded.
     if joining.is_none() {
-        if product() == Product::Ignition {
+        // An agent's own (`last_set::helper`) isn't what you had open.
+        if product() == Product::Ignition && !(options.headless && options.output == Output::Offline) {
             last_set::keep_folders(config.songs.clone(), config.setlists.clone());
         }
+        // The set opened again as it was last, gone since: Home.
+        if let Some(again) = options.again.clone()
+            && let Err(why) = open_setlist(&mut hub.borrow_mut(), &again)
+        {
+            tracing::warn!(%why, setlist = again, "the last open setlist didn't open again");
+            options.setlists.retain(|each| *each != again);
+            options.again = None;
+        }
         for setlist in &options.setlists {
-            open_setlist(&mut hub.borrow_mut(), setlist)?;
+            let again = options.again.as_ref() == Some(setlist);
+            if !again {
+                open_setlist(&mut hub.borrow_mut(), setlist)?;
+            }
             last_set::remember(setlist);
             // Its outside player's table, when one was written beside it.
-            if crate::follow_table::load(&engine, &config, setlist)? {
+            let table = crate::follow_table::load(&engine, &config, setlist).or_else(|why| {
+                if !again {
+                    return Err(why);
+                }
+                tracing::warn!(%why, setlist, "the last open setlist's follow table wasn't read");
+                Ok(false)
+            })?;
+            if table {
                 eprintln!(
                     "studio: setlist {setlist}: following an outside player reads {}",
                     crate::follow_table::table_file(&config, setlist).display()
                 );
             }
         }
+    }
+    // A split app opens Home on the set's Overview (docs/apps.md: no swipe
+    // between sets; Open goes into the app's own view from there).
+    if product() != Product::Studio
+        && let Some(setlist) = options.setlists.last()
+    {
+        // Ignition goes on into its own page (the laptop layout): a show
+        // machine opens ready.
+        let at = if product() == Product::Ignition {
+            format!("setlist={setlist},tab=ignition")
+        } else {
+            format!("setlist={setlist}")
+        };
+        let _ = OPENS_AT.set(at); // Once, at launch: nothing read it yet.
     }
     // Signal Live, asked for: the rig started now, before the window, so it
     // plays from the moment the engine does. On its interface the
@@ -1153,6 +1181,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             action: ConnectionAction::Disconnect.into(),
         });
     }
+    // With no window nothing above did.
+    lights_end(&engine);
     // The 3D stage's viewers end with Studio (their sockets would close
     // anyway when this process does).
     #[cfg(not(target_os = "ios"))]
@@ -1378,6 +1408,11 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
     let started = crate::start_engine(config);
     match (started, output) {
         (Ok(engine), _) => Ok(engine),
+        // The lights need a clock, not a sound card.
+        (Err(why), Output::SoundCard) if product() == Product::Ignition => {
+            eprintln!("studio: no sound card ({why}); the lights run without one");
+            start(Output::Null, send_dmx, None)
+        }
         (Err(why), Output::SoundCard) => {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
             start(Output::Offline, send_dmx, None)
@@ -1452,6 +1487,21 @@ fn universe_one(to: Option<std::net::SocketAddrV4>, usb: Option<dmx_out::UsbDevi
         max_hz: 40.0,
         keepalive_hz: 1.0,
     })
+}
+
+/// Every node told the stream has ended, so a desk standing by takes over at
+/// once; one that isn't told holds the last look till it gives up. Straight to
+/// the output, not the engine's own action: nothing is kept of it.
+fn lights_end(engine: &Engine) {
+    if let Some(out) = engine.dmx_out() {
+        use dmx_out::DmxOut as _;
+        // Dark first where the show's rule has a stop dark: a node that holds
+        // its last frame would hold the look. A few frames, one may be lost.
+        if engine.dark_at_the_end() {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+        let _ = out.execute(dmx_out::OutputAction::SetEnabled { enabled: false });
+    }
 }
 
 /// `output` patched through the engine's own action (`dmx_output.add_output`).
@@ -1553,6 +1603,7 @@ fn stop_on_signal() {
     extern "C" fn stop(_: libc::c_int) {
         STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    finishing::on_hang_up(stop);
     for signal in [libc::SIGTERM, libc::SIGINT] {
         // SAFETY: the handler only stores to an atomic, which is signal-safe.
         unsafe { libc::signal(signal, stop as extern "C" fn(libc::c_int) as libc::sighandler_t) };
@@ -1585,7 +1636,7 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
             dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
         }
     }
-    eprintln!("studio: stopped");
+    finishing::say("studio: stopped");
     Ok(())
 }
 

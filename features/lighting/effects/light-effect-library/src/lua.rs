@@ -235,6 +235,11 @@ impl Loaded {
                     other => (f32::from_lua(other, lua)?, false),
                 };
                 let name = name.to_str()?;
+                // 0/0 (a spread over one fixture) is no level: the last good
+                // frame, not a head thrown to the end of its travel.
+                if !value.is_finite() {
+                    return Err(mlua::Error::runtime(format!("{} is {value}", &*name)));
+                }
                 let attr = match attributes.get(&*name) {
                     Some(attr) => attr.clone(),
                     None => {
@@ -321,6 +326,7 @@ impl Loaded {
             let Some((_, table)) = pieces.get(at) else { continue };
             table.raw_set("level", hit.level)?;
             table.raw_set("since", hit.since)?;
+            table.raw_set("at", hit.at)?;
             table.raw_set("strength", hit.strength)?;
             table.raw_set("next", hit.next)?;
             table.raw_set("next_strength", hit.next_strength)?;
@@ -430,6 +436,8 @@ fn sandbox(modules: &BTreeMap<String, String>, budget: &Arc<Budget>, limits: Lim
         Ok(value)
     })?;
     globals.raw_set("use", use_module)?;
+    // Played again from the start, a random look is the one it was.
+    globals.raw_get::<Table>("math")?.raw_get::<Function>("randomseed")?.call::<()>(1)?;
     lua.sandbox(true)?;
     Ok(lua)
 }

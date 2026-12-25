@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use show_cook::per_frame::{MusicAt, PerFrameAt, PerFrameClip, PerFrameEffects, PerFramePlayer, PerFrameTricks, PerFrameValue};
 
 use light_effect_library::matricks::{FromTo, Matricks};
-use light_effect_library::{Audio, Fixture, Frame, FrameValue, Hit, Library, Limits, MatricksRef, Section};
+use light_effect_library::{Audio, Fixture, Frame, FrameValue, Hit, LastFrames, Library, Limits, MatricksRef, Section};
 
 /// The effect library's recipes, bundles and MAtricks presets laid over
 /// `stage`'s. The library is authoritative for its own effects: a show's
@@ -53,7 +53,7 @@ pub fn lay(stage: &mut show_cook::Stage, library: &Library, last_good: &LastGood
 /// the lights (and every stage made again) that shares it: a script error
 /// after a rebuild still gives the frame before it.
 #[derive(Debug, Clone, Default)]
-pub struct LastGood(Arc<Mutex<BTreeMap<String, Vec<FrameValue>>>>);
+pub struct LastGood(Arc<Mutex<BTreeMap<String, LastFrames>>>);
 
 impl PartialEq for LastGood {
     fn eq(&self, other: &Self) -> bool {
@@ -63,15 +63,18 @@ impl PartialEq for LastGood {
 
 impl Eq for LastGood {}
 
+/// An effect's text and the modules' it plays with: its own, so one a
+/// broken module can't be loaded with again plays on as it was.
+type Source = (String, Arc<BTreeMap<String, String>>);
+
 /// The per-frame effects of a library, at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerFrame {
     limits: Limits,
     last_good: LastGood,
-    modules: BTreeMap<String, String>,
-    /// MAtricks presets, then the effects: name and source.
-    presets: BTreeMap<String, String>,
-    effects: BTreeMap<String, String>,
+    /// MAtricks presets, then the effects, by name.
+    presets: BTreeMap<String, Source>,
+    effects: BTreeMap<String, Source>,
 }
 
 /// `library`'s per-frame effects as they play now, for a stage
@@ -79,20 +82,16 @@ pub struct PerFrame {
 /// `last_good`.
 #[must_use]
 pub fn per_frame(library: &Library, last_good: &LastGood) -> PerFrame {
-    let sources = |preset: bool| -> BTreeMap<String, String> {
+    let sources = |preset: bool| -> BTreeMap<String, Source> {
         library
             .entries()
             .filter(|e| if preset { e.preset } else { !e.preset && e.per_frame })
-            .filter_map(|e| Some((e.name.clone(), library.source(&e.name)?.to_string())))
+            .filter_map(|e| Some((e.name.clone(), (library.source(&e.name)?.to_string(), library.modules_of(&e.name)?))))
             .collect()
     };
     PerFrame {
         limits: library.limits(),
         last_good: last_good.clone(),
-        modules: library
-            .modules()
-            .filter_map(|m| Some((m.to_string(), library.module(m)?.to_string())))
-            .collect(),
         presets: sources(true),
         effects: sources(false),
     }
@@ -118,25 +117,24 @@ impl PerFrameEffects for PerFrame {
 
     fn player(&self, clips: &[Arc<PerFrameClip>]) -> Box<dyn PerFramePlayer> {
         let mut library = Library::new(self.limits);
-        for (name, text) in &self.modules {
-            library.set_module(name, text);
-        }
         let effects: BTreeSet<&str> = clips.iter().map(|clip| clip.effect.as_str()).collect();
         let mut presets: BTreeSet<String> = clips.iter().filter_map(|clip| clip.matricks.clone()).collect();
         for name in effects {
-            let Some(text) = self.effects.get(name) else { continue };
+            let Some((text, modules)) = self.effects.get(name) else { continue };
+            library.set_modules(modules.clone());
             library.load(name, text);
             if let Some(MatricksRef::Named(preset)) = library.effect(name).and_then(|effect| effect.matricks.as_ref()) {
                 presets.insert(preset.clone());
             }
         }
         for name in &presets {
-            if let Some(text) = self.presets.get(name) {
+            if let Some((text, modules)) = self.presets.get(name) {
+                library.set_modules(modules.clone());
                 library.load(name, text);
             }
         }
-        for (name, frame) in self.last_good.0.lock().unwrap_or_else(PoisonError::into_inner).iter() {
-            library.keep_last_frame(name, frame);
+        for (name, frames) in self.last_good.0.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+            library.keep_last_frames(name, frames);
         }
         Box::new(Player {
             library,
@@ -221,9 +219,11 @@ impl PerFramePlayer for Player {
             && let Ok(mut kept) = self.last_good.0.try_lock()
         {
             match kept.get_mut(&clip.effect) {
-                Some(last) => last.clone_from(&self.values),
+                Some(last) => last.keep(&fixtures, &self.values),
                 None => {
-                    kept.insert(clip.effect.clone(), self.values.clone());
+                    let mut last = LastFrames::default();
+                    last.keep(&fixtures, &self.values);
+                    kept.insert(clip.effect.clone(), last);
                 }
             }
         }
@@ -249,6 +249,7 @@ fn heard<'a>(music: &MusicAt<'a>, hits: &mut Vec<Hit<'a>>, tracks: &mut Vec<(&'a
             piece: song.pieces.get(hit.piece)?.name.as_str(),
             level: Hit::level_of(hit.strength, hit.since),
             since: hit.since,
+            at: hit.at,
             strength: hit.strength,
             next: hit.next,
             next_strength: hit.next_strength,

@@ -107,6 +107,7 @@
       {
         "channel": 6,
         "attribute": "Strobe",
+        "default": 12,
         "ranges": [
           {
             "from": 0,

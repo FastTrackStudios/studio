@@ -5,10 +5,9 @@
 -- crash whitens them all. Heights are the selection's own (`f.height`), so
 -- it reads on towers, a truss or a wall.
 --
--- Until the show feeds it hits (`ctx.hits`), it cracks on the backbeat (2
--- and 4) at full; the first hit heard switches it to the drums.
+-- In a song with neither (`ctx.hits`), it cracks on the backbeat (2 and 4)
+-- at full.
 return function(o: any)
-	local heard = { drums = false }
 	local function amount(h: any): number
 		if type(h) == "table" then return h.level or 0 end
 		return h or 0
@@ -25,9 +24,8 @@ return function(o: any)
 		frame = function(ctx, f, p)
 			local hits = ctx.hits or {}
 			local s, c = amount(hits.snare), amount(hits.crash)
-			if s > 0 or c > 0 then heard.drums = true end
 			local snare, crash
-			if heard.drums then
+			if hits.snare ~= nil or hits.crash ~= nil then
 				snare, crash = s, c
 			else
 				local t = (ctx.bar_phase * 4 + 1) % 2                 -- 0 on beats 2 and 4

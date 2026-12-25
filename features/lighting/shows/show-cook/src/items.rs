@@ -195,8 +195,49 @@ pub fn moves_relatively(name: &str, show: &Show<'_>) -> bool {
     !applies.is_empty() && applies.iter().all(relative) && applies.iter().any(moves)
 }
 
-/// What a contribution sets: its values and its colour intents.
-type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
+/// What a contribution sets: its values, its colour intents and its aims.
+type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>, Aimed);
+
+/// Where in the room heads are aimed, and the metres an effect moves an
+/// aim set elsewhere (`CuePlayer::output_aimed_in`).
+#[derive(Default)]
+struct Aimed {
+    points: HashMap<ChanId, patch::Vec3>,
+    deltas: HashMap<ChanId, patch::Vec3>,
+}
+
+impl Aimed {
+    fn of(player: &CuePlayer, show: &Show<'_>) -> Aimed {
+        let out = player.output_aimed_in(show, &show.alloc.set(), &show.alloc.map());
+        Aimed {
+            points: out.aims.into_iter().collect(),
+            deltas: out.deltas.into_iter().collect(),
+        }
+    }
+}
+
+/// An aim not moved.
+pub(crate) const NO_NUDGE: patch::Vec3 = patch::Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+
+/// `sum` with `delta` metres at `level` added.
+pub(crate) fn nudge(sum: &mut patch::Vec3, delta: patch::Vec3, level: f32) {
+    let level = f64::from(level);
+    sum.x += delta.x * level;
+    sum.y += delta.y * level;
+    sum.z += delta.z * level;
+}
+
+/// How far, in degrees of pan and tilt, `chan` turns to look `delta` metres
+/// from `aim`. Added over what its head shows, so a fade to the aim, or
+/// another movement about it, goes on.
+pub(crate) fn turned(chan: ChanId, aim: patch::Vec3, delta: patch::Vec3, rig: &light_patch::selection::Rig) -> Option<(f32, f32)> {
+    let (from, to) = (
+        light_patch::focus::resolve_focus_delta(chan, aim, NO_NUDGE, rig)?,
+        light_patch::focus::resolve_focus_delta(chan, aim, delta, rig)?,
+    );
+    let around = (to.0 - from.0 + 180.0).rem_euclid(360.0) - 180.0;
+    Some((around, to.1 - from.1))
+}
 
 /// What one contribution sets, before its level and blend.
 /// `below`: what the layers under it show, for an effect played over them
@@ -207,7 +248,7 @@ fn content(
     show: &Show<'_>,
     stage: &Stage,
     elapsed: f32,
-    clock: f32,
+    (clock, song_clock): (f32, f32),
     below: Option<&HashMap<(ChanId, Attribute), f32>>,
 ) -> Option<Output> {
     let beams = &stage.beams;
@@ -282,19 +323,25 @@ fn content(
     player.go(show);
     player.tick(elapsed);
     player.set_clock(clock);
+    // What loops on the song's beat loops at its clip's speed.
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    player.set_song_clock(song_clock * contribution.speed as f32);
     let mut values = match below {
         Some(below) => player.output_with_defaults(show, below),
         None => player.output(show),
     };
     let mut intents = player.output_intents(show);
+    let mut aimed = Aimed::of(&player, show);
     if let Some(selection) = &target {
         let on: HashSet<ChanId> = light_patch::selection::resolve_with(selection, show.groups, show.rig, show.roles)
             .into_iter()
             .collect();
         values.retain(|(chan, _), _| on.contains(chan));
         intents.retain(|chan, _| on.contains(chan));
+        aimed.points.retain(|chan, _| on.contains(chan));
+        aimed.deltas.retain(|chan, _| on.contains(chan));
     }
-    Some((values, intents))
+    Some((values, intents, aimed))
 }
 
 /// Everything `contributions` set, stacked in order, over `defaults`.
@@ -318,18 +365,18 @@ pub fn values_of(
         if modulates(&contribution.content, show) {
             let mut below = defaults.clone();
             below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
-            let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, Some(&below)) else {
+            let Some(set) = content(contribution, lists, show, stage, elapsed, (clock, clock), Some(&below)) else {
                 continue;
             };
-            out.modulate(values, own, contribution, &below);
+            out.modulate(set, contribution, &below, stage);
             continue;
         }
-        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, None) else {
+        let Some(set) = content(contribution, lists, show, stage, elapsed, (clock, clock), None) else {
             continue;
         };
-        out.add(values, own, contribution, relative(contribution, show), defaults);
+        out.add(set, contribution, relative(contribution, show), defaults, stage);
     }
-    out.over(defaults)
+    out.over(defaults, show)
 }
 
 /// A dimmer set at `value` (its level × its fades, `fade`) over the layers
@@ -409,6 +456,8 @@ struct Layers {
     dimmed: HashMap<ChanId, u8>,
     /// Relative movers' pan and tilt offsets, added over the rest at the end.
     moved: HashMap<(ChanId, Attribute), f32>,
+    /// Where heads are aimed, and the metres effects move that.
+    aims: Aimed,
 }
 
 /// Whether `contribution` plays an effect that only moves relatively
@@ -424,27 +473,48 @@ impl Layers {
     /// add over everything at the end.
     fn add(
         &mut self,
-        values: HashMap<(ChanId, Attribute), f32>,
-        own: HashMap<ChanId, Intent>,
+        (values, own, aimed): Output,
         contribution: &Contribution,
         relative: bool,
         defaults: &HashMap<(ChanId, Attribute), f32>,
+        stage: &Stage,
     ) {
         let Layers {
             out,
             intents,
             dimmed,
             moved,
+            aims,
         } = self;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let fade = contribution.fade as f32;
+        for (chan, delta) in &aimed.deltas {
+            nudge(aims.deltas.entry(*chan).or_insert(NO_NUDGE), *delta, level);
+        }
         for (key, value) in values {
             if relative && matches!(key.1, Attribute::Pan | Attribute::Tilt) {
                 let rest = defaults.get(&key).copied().unwrap_or(0.0);
                 *moved.entry(key).or_insert(0.0) += value - rest;
                 continue;
+            }
+            if key.1 == Attribute::Pan {
+                match aimed.points.get(&key.0).filter(|_| contribution.blend == Blend::Ltp) {
+                    Some(point) => aims.points.insert(key.0, *point),
+                    None => aims.points.remove(&key.0),
+                };
+            }
+            // A colour set outright is that, not the look's named one beneath.
+            if matches!(
+                key.1,
+                Attribute::ColorAdd {
+                    channel: fixture::ColorChannel::Red | fixture::ColorChannel::Green | fixture::ColorChannel::Blue
+                }
+            ) && !own.contains_key(&key.0)
+                && stage.mixes(key.0)
+            {
+                intents.remove(&key.0);
             }
             let value = if key.1 == Attribute::Dimmer { value * level } else { value };
             match contribution.blend {
@@ -478,14 +548,17 @@ impl Layers {
     /// level: each moved from what's below toward the effect's.
     fn modulate(
         &mut self,
-        values: HashMap<(ChanId, Attribute), f32>,
-        own: HashMap<ChanId, Intent>,
+        (values, own, aimed): Output,
         contribution: &Contribution,
         below: &HashMap<(ChanId, Attribute), f32>,
+        stage: &Stage,
     ) {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
         let mut recoloured = HashSet::new();
+        for (chan, delta) in &aimed.deltas {
+            nudge(self.aims.deltas.entry(*chan).or_insert(NO_NUDGE), *delta, level);
+        }
         for (key, value) in values {
             let under = below.get(&key).copied().unwrap_or(0.0);
             let moved = modulated(under, value, level);
@@ -494,21 +567,42 @@ impl Layers {
             if matches!(key.1, Attribute::ColorAdd { .. }) && (moved - under).abs() > f32::EPSILON {
                 recoloured.insert(key.0);
             }
+            if key.1 == Attribute::Pan && (moved - under).abs() > f32::EPSILON {
+                // Moved about it, it's aimed where it was.
+                if let Some(point) = aimed.points.get(&key.0).filter(|_| level >= 1.0) {
+                    self.aims.points.insert(key.0, *point);
+                }
+            }
             self.out.insert(key, moved);
         }
         if contribution.blend == Blend::Ltp {
             self.intents.extend(own);
         }
-        for chan in recoloured {
+        for chan in recoloured.into_iter().filter(|chan| stage.mixes(*chan)) {
             self.intents.remove(&chan);
         }
     }
 
     /// Everything stacked, over `defaults`.
-    fn over(self, defaults: &HashMap<(ChanId, Attribute), f32>) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
+    fn over(
+        self,
+        defaults: &HashMap<(ChanId, Attribute), f32>,
+        show: &Show<'_>,
+    ) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
         let Layers {
-            mut out, intents, moved, ..
+            mut out,
+            intents,
+            mut moved,
+            aims,
+            ..
         } = self;
+        for (chan, delta) in aims.deltas {
+            let aim = aims.points.get(&chan).copied();
+            if let Some((pan, tilt)) = aim.and_then(|aim| turned(chan, aim, delta, show.rig)) {
+                *moved.entry((chan, Attribute::Pan)).or_insert(0.0) += pan;
+                *moved.entry((chan, Attribute::Tilt)).or_insert(0.0) += tilt;
+            }
+        }
         for (key, offset) in moved {
             let base = out.get(&key).copied().unwrap_or_else(|| defaults.get(&key).copied().unwrap_or(0.0));
             out.insert(key, base + offset);
@@ -560,19 +654,28 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
         tempo: Some(&song),
         ..show
     };
-    let seconds_per_beat = 60.0 / bpm.max(1.0);
     // On the show's own time.
     let start = show_start(items.iter().map(|(item, _)| *item));
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-    let clock = (at.0 - start) as f32;
+    let clock = ((at.0 - start) as f32, song_clock(tempo, start, at));
     // Within a priority, an effect after what it plays over.
     contributions.sort_by_key(|(_, c)| (c.priority, modulates(&c.content, &show)));
     let mut out = Layers::default();
     let all: Vec<(&Item, &LightingItem)> = items.iter().map(|(item, read)| (*item, read)).collect();
     let fold = folded(&all, tempo);
     let mut stacked = false;
-    for (index, contribution) in &contributions {
-        let in_stack = matches!((contribution.path.as_slice(), &fold), ([id], Some(fold)) if fold.has(*index, *id));
+    let in_fold =
+        |index: usize, c: &lighting_item::Contribution| matches!((c.path.as_slice(), &fold), ([id], Some(fold)) if fold.has(index, *id));
+    // As far up as the most of its items: one fading out takes none of the
+    // others down.
+    let up = contributions.iter().filter(|(index, c)| in_fold(*index, c));
+    let up = up.fold((0.0f64, 0.0f64), |(level, fade), (_, c)| (level.max(c.level), fade.max(c.fade)));
+    for (index, contribution) in &mut contributions {
+        let in_stack = in_fold(*index, contribution);
+        if in_stack {
+            (contribution.level, contribution.fade) = up;
+        }
+        let contribution = &*contribution;
         let layer = if in_stack {
             // The stack plays once, where its first clip is.
             if std::mem::replace(&mut stacked, true) {
@@ -585,23 +688,23 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
             stack_output(cook, &fold.item, &stack, start, k, at)
         } else {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            let elapsed = (contribution.at * seconds_per_beat) as f32;
+            let elapsed = elapsed(tempo, at, contribution.at, contribution.played) as f32;
             if modulates(&contribution.content, &show) {
                 let mut below = stage.defaults.clone();
                 below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
-                if let Some((values, own)) = content(contribution, lists, &show, stage, elapsed, clock, Some(&below)) {
-                    out.modulate(values, own, contribution, &below);
+                if let Some(set) = content(contribution, lists, &show, stage, elapsed, clock, Some(&below)) {
+                    out.modulate(set, contribution, &below, stage);
                 }
                 continue;
             }
             content(contribution, lists, &show, stage, elapsed, clock, None)
         };
-        if let Some((values, own)) = layer {
+        if let Some(set) = layer {
             let relative = !in_stack && relative(contribution, &show);
-            out.add(values, own, contribution, relative, &stage.defaults);
+            out.add(set, contribution, relative, &stage.defaults, stage);
         }
     }
-    let (values, intents) = out.over(&stage.defaults);
+    let (values, intents) = out.over(&stage.defaults, &show);
     let mut universes = Universes::new();
     universes.set_channels(encode(
         &stage.table,
@@ -614,11 +717,20 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
     universes
 }
 
-/// The time a contribution's content has been playing at `at`, for a
-/// clip at `clip_beats` content beats in, through the tempo there.
+/// How far into its content, in seconds, what's `beats` in is at `at`, its
+/// clip having played `played` beats of the song: at the pace those went by,
+/// so a tempo change in the middle doesn't move it.
 #[must_use]
-pub fn elapsed(tempo: &TempoMap, at: Seconds, beats: f64) -> f64 {
-    beats * 60.0 / tempo.tempo_at(at).max(1.0)
+pub fn elapsed(tempo: &TempoMap, at: Seconds, beats: f64, played: f64) -> f64 {
+    /// Too short a while to tell a pace from.
+    const JUST_BEGUN: f64 = 1e-6;
+    let from = tempo.beats_at(at).0 - played;
+    let beat_seconds = if played > JUST_BEGUN && from >= 0.0 {
+        (at.0 - tempo.seconds_at(time::Beats(from)).0) / played
+    } else {
+        60.0 / tempo.tempo_at(at).max(1.0)
+    };
+    beats * beat_seconds
 }
 
 /// An item's cue stack (`LightingItem::takes`) as the cue list it plays:
@@ -632,6 +744,30 @@ pub struct StackCues {
     pub clips: Vec<lighting_item::ClipId>,
 }
 
+impl StackCues {
+    /// The first of the takes that run into `take`, each beginning while the
+    /// one before still fades: `take` itself, mostly.
+    #[must_use]
+    pub fn fades_from(&self, take: usize) -> usize {
+        let mut from = take;
+        while let Some(before) = from.checked_sub(1)
+            && runs_into(&self.starts, &self.fades, before).is_some()
+        {
+            from = before;
+        }
+        from
+    }
+}
+
+/// The seconds take `take` has faded when the next is taken, if it isn't
+/// done by then.
+#[must_use]
+pub(crate) fn runs_into(starts: &[f64], fades: &[f32], take: usize) -> Option<f32> {
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let since = (starts.get(take + 1)? - starts.get(take)?) as f32;
+    (since < *fades.get(take)?).then_some(since)
+}
+
 /// Where a show's own time starts on the timeline, in seconds: its first
 /// item's content start (of `items`, the show's lighting items; the
 /// timeline's start when there are none). Its clips' effects, its cue
@@ -640,11 +776,7 @@ pub struct StackCues {
 /// clock as that item did.
 #[must_use]
 pub fn show_start<'a>(items: impl IntoIterator<Item = &'a Item>) -> f64 {
-    items
-        .into_iter()
-        .map(|item| item.position - item.offset)
-        .reduce(f64::min)
-        .unwrap_or(0.0)
+    items.into_iter().map(lighting_item::content_start).reduce(f64::min).unwrap_or(0.0)
 }
 
 /// The speed masters at timeline second `at`: the song's tempo there.
@@ -654,6 +786,15 @@ pub fn speeds_at(tempo: &TempoMap, at: Seconds) -> SpeedMasters {
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     speeds.insert("Song".to_string(), tempo.tempo_at(at) as f32);
     speeds
+}
+
+/// The show's clock at `at` as the song counts it: its beats since `start`,
+/// as seconds at the tempo now (`CuePlayer::set_song_clock`).
+pub(crate) fn song_clock(tempo: &TempoMap, start: f64, at: Seconds) -> f32 {
+    let beats = tempo.beats_at(at).0 - lighting_item::beats_from(tempo, start);
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let secs = (beats * 60.0 / tempo.tempo_at(at).max(1.0)) as f32;
+    secs
 }
 
 /// Every item's stacking clips (palettes sets and looks played as
@@ -687,11 +828,12 @@ pub fn folded(items: &[(&Item, &LightingItem)], tempo: &TempoMap) -> Option<Fold
         if item.muted || item.rate <= 0.0 {
             continue;
         }
-        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
         let (from, to) = (tempo.beats_at(Seconds(item.position)).0, tempo.beats_at(Seconds(item.end())).0);
         for (at, lane) in read.lanes.iter().enumerate().filter(|(_, lane)| !lane.muted) {
             for clip in read.clips_in_order(lane.id).filter(|clip| clip.stacks()) {
                 let start = (origin + clip.start / item.rate).max(from);
+                let trimmed = start - (origin + clip.start / item.rate);
                 let stop = (origin + clip.end() / item.rate).min(to);
                 if stop <= start {
                     continue;
@@ -712,7 +854,8 @@ pub fn folded(items: &[(&Item, &LightingItem)], tempo: &TempoMap) -> Option<Fold
                         lane: lane_id,
                         start,
                         length: stop - start,
-                        fade_in: clip.fade_in / item.rate,
+                        // Trimmed into its fade, what's left of it.
+                        fade_in: (clip.fade_in / item.rate - trimmed).max(0.0),
                         fade_out: clip.fade_out / item.rate,
                         target: clip.target.clone().or_else(|| lane.target.clone()),
                         ..clip.clone()
@@ -755,7 +898,7 @@ pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &Tempo
     if takes.is_empty() {
         return None;
     }
-    let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+    let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
     let beats = |at: f64| origin + at / item.rate.max(f64::MIN_POSITIVE);
     let mut out = StackCues {
         cues: Vec::with_capacity(takes.len()),
@@ -778,10 +921,22 @@ pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &Tempo
         out.cues.push(Cue {
             fade_secs: fade,
             resolved: Some(lighting_item::convert::bars_of(beats(take.start), tempo)),
-            ..take_cue(read, take, &show, stage)
+            ..take_cue(read, take, &show, stage, &|beats_in| {
+                let to = tempo.seconds_at(time::Beats(beats(take.start + beats_in))).0;
+                (to - start) * tempo.tempo_at(Seconds(start)).max(1.0) / 60.0
+            })
         });
+        // A clip that came in before and still fades goes on to its end.
+        let going = take
+            .clips
+            .iter()
+            .filter_map(|id| read.clip(*id))
+            .filter(|clip| clip.start < take.start);
+        let going = going.map(|clip| clip.start + clip.fade_in).fold(take.start, f64::max);
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let going = (tempo.seconds_at(time::Beats(beats(going))).0 - start) as f32;
         out.starts.push(start);
-        out.fades.push(fade);
+        out.fades.push(fade.max(going));
     }
     Some(out)
 }
@@ -798,8 +953,10 @@ pub fn stack_frames(item: &Item, last: f64, rate: SampleRate, hz: u32) -> std::o
 /// every clip's effects over them in the take's order (as an old cue was
 /// written: its steps, then its effects), each on its clip's target (the
 /// clip's, else its lane's; every fixture when neither names one).
+/// `fade`: a fade in of the take's, in beats at the tempo it starts at (the
+/// tempo may change in it).
 #[must_use]
-pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>, stage: &Stage) -> Cue {
+pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>, stage: &Stage, fade: &dyn Fn(f64) -> f64) -> Cue {
     let mut cue = Cue {
         block: !take.tracks,
         ..Cue::default()
@@ -828,6 +985,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                 },
                 clip,
                 take,
+                fade,
             )),
             ClipContent::Preset { kind: PresetKind::Set, .. } => {
                 let Some(palettes) = stage.set_of(&clip.content) else { continue };
@@ -836,7 +994,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                     ..palettes.clone()
                 };
                 let part = palettes_cue(&still, on(clip), clip.phase, show, stage);
-                cue.recipes.extend(own_fade(part, clip, take));
+                cue.recipes.extend(own_fade(part, clip, take, fade));
             }
             _ => {}
         }
@@ -848,24 +1006,24 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                 ..lighting_item::Palettes::default()
             };
             cue.recipes
-                .extend(own_fade(palettes_cue(&moving, on(clip), clip.phase, show, stage), clip, take));
+                .extend(own_fade(palettes_cue(&moving, on(clip), clip.phase, show, stage), clip, take, fade));
         }
     }
     cue
 }
 
 /// `part`'s recipes (its values made recipes too, a fixture's each) at
-/// `clip`'s own fade: its fade in where it starts at `take`, else none.
+/// `clip`'s own fade: its fade in where it starts at `take`, what's left of
+/// it where it began before.
 /// A take's cue fades over the longest fade of the clips starting there;
 /// each clip's part arrives at its own, so a fade on one lane fades only
 /// what that lane plays (#1149: DTLA's towers fading in faded the wall
 /// bars and movers pressed at the same moment, a second of black).
-fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take) -> Vec<RecipeRef> {
+fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take, fade: &dyn Fn(f64) -> f64) -> Vec<RecipeRef> {
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-    let fade = if (clip.start - take.start).abs() < 1e-9 {
-        clip.fade_in as f32
-    } else {
-        0.0
+    let fade = match clip.start + clip.fade_in - take.start {
+        left if left > 1e-9 => fade(left) as f32,
+        _ => 0.0,
     };
     let timing = light_show::cue::CueTiming {
         dimmer_in: Some(fade),
@@ -905,13 +1063,13 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
     let since = at.0 - stack.starts[take];
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     let fading = (since as f32) < stack.fades[take];
+    let from = stack.fades_from(take);
     let mut current = None;
-    let mut first = vec![None; stack.cues.len()];
     for j in *stack_frames(item, 0.0, rate, hz).start()..=k {
         let here = crate::live::seconds_of(j, rate, hz);
         let position = crate::list::bars_at(tempo, here);
         let now = player.index_at(position);
-        if fading && now == Some(take) {
+        if fading && now.is_some_and(|now| now >= from) {
             break;
         }
         if now == current {
@@ -926,9 +1084,6 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         player.set_clock((here.0 - start) as f32);
         player.seek(position, &show);
-        if let Some(i) = now {
-            first[i].get_or_insert(());
-        }
     }
     let speeds = speeds_at(tempo, at);
     let show = Show {
@@ -936,23 +1091,39 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
         ..stage.show(&speeds)
     };
     if fading {
-        // The take before it, if it landed on a frame of its own; else
-        // nothing before it.
-        if take.checked_sub(1).is_none_or(|before| first[before].is_none()) {
-            player = CuePlayer::new(stack.cues.clone());
+        // The take before it as it had arrived; one no frame landed on
+        // (shorter than a frame) is played to its end here.
+        match from.checked_sub(1) {
+            Some(before) => {
+                let then = speeds_at(tempo, Seconds(stack.starts[from]));
+                let then = Show {
+                    tempo: Some(&song),
+                    ..stage.show(&then)
+                };
+                player.jump_to_end_of(before, &then);
+            }
+            None => player = CuePlayer::new(stack.cues.clone()),
         }
-        let start_speeds = speeds_at(tempo, Seconds(stack.starts[take]));
-        let taken = Show {
-            tempo: Some(&song),
-            ..stage.show(&start_speeds)
-        };
-        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-        player.set_clock((stack.starts[take] - start) as f32);
-        player.go(&taken);
+        player.pin();
+        for next in from..=take {
+            let start_speeds = speeds_at(tempo, Seconds(stack.starts[next]));
+            let taken = Show {
+                tempo: Some(&song),
+                ..stage.show(&start_speeds)
+            };
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            player.set_clock((stack.starts[next] - start) as f32);
+            player.go(&taken);
+            if next < take {
+                player.set_elapsed(runs_into(&stack.starts, &stack.fades, next).unwrap_or(0.0));
+                player.pin();
+            }
+        }
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         player.set_elapsed(since.max(0.0) as f32);
     }
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     player.set_clock((at.0 - start) as f32);
-    Some((player.output(&show), player.output_intents(&show)))
+    player.set_song_clock(song_clock(tempo, start, at));
+    Some((player.output(&show), player.output_intents(&show), Aimed::of(&player, &show)))
 }

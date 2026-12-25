@@ -281,6 +281,8 @@ pub fn encode_in<'a>(
     // record is not the one that writes it.
     let scaled = |chan: ChanId, fixture: &Patched, attr: &Attribute, value: f32| -> Option<f32> {
         let emitter = matches!(attr, Attribute::ColorAdd { .. });
+        // Hits summed past full are full, before a level scales them.
+        let value = if emitter { value.clamp(0.0, 1.0) } else { value };
         let Some((cell, mine)) = &fixture.cell else {
             let no_dimmer = fixture.map.offset_of(&Attribute::Dimmer).is_none();
             let level = if emitter && no_dimmer {
@@ -331,9 +333,14 @@ pub fn encode_in<'a>(
                 continue; // written below, from the solve
             }
         }
-        let Some(value) = scaled(*chan, fixture, attr, value) else {
+        let Some(mut value) = scaled(*chan, fixture, attr, value) else {
             continue;
         };
+        if *attr == Attribute::Dimmer
+            && let Some(color) = solved.get(chan)
+        {
+            value *= color.lit;
+        }
         each_byte(&fixture.map, attr, value, |offset, byte| push(fixture, offset, byte));
     }
     for (chan, color) in &solved {
@@ -398,7 +405,14 @@ fn wheel_offset(map: &ChannelMap) -> Option<u16> {
 pub struct SolvedColor<'a> {
     pub emitters: Option<List<'a, (ColorChannel, f32)>>,
     pub wheel: Option<u8>,
+    /// How much of its level it's lit at, 0 to 1: a gel can't be dark, so a
+    /// colour that's black, or all but ([`GEL_DARK`]), on a wheel is dimmed.
+    pub lit: f32,
 }
+
+/// A colour's brightest channel under which a wheel's gel dims to it: above it
+/// the gel is what's seen, at the level asked for.
+const GEL_DARK: f32 = 0.1;
 
 /// The colour of every fixture the frame says something about, solved
 /// against that fixture's profile: an intent where the frame carries
@@ -473,6 +487,7 @@ fn solve_colors<'a>(
             SolvedColor {
                 emitters: Some(emitters.solve_in(&intent, DEFAULT_QUALITY, alloc)),
                 wheel: None,
+                lit: 1.0,
             },
         );
     }
@@ -525,11 +540,14 @@ fn solve_intent_with<'a>(
         (ColorPreference::Mix, Some(emitters), _) | (ColorPreference::Wheel, Some(emitters), false) => Some(SolvedColor {
             emitters: Some(emitters.solve_in(&intent, DEFAULT_QUALITY, alloc)),
             wheel: None,
+            lit: 1.0,
         }),
         (_, mix, true) => {
             let slot = nearest_wheel_slot_of(&intent, profile.wheel.iter().map(|s| (s.byte, &s.color)))?;
             let white = Intent::Rgb(Rgb::WHITE);
+            let bright = intent.rgb().map_or(1.0, |rgb| rgb.red.max(rgb.green).max(rgb.blue));
             Some(SolvedColor {
+                lit: (bright / GEL_DARK).clamp(0.0, 1.0),
                 emitters: mix.map(|e| e.solve_in(&white, DEFAULT_QUALITY, alloc)),
                 wheel: Some(slot),
             })

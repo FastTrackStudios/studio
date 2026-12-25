@@ -674,6 +674,8 @@ struct Stage {
     base: Option<Layers>,
     timing: StageTiming,
     elapsed: f32,
+    /// It stays as far as it got ([`CuePlayer::pin`]).
+    pinned: bool,
 }
 
 /// The time a recipe should be evaluated at.
@@ -712,6 +714,7 @@ impl CuePlayer {
     fn recipe_time(&self, id: usize) -> f32 {
         match self.active.get(id) {
             Some(active) if active.recipe.timing.once => self.clock - active.since,
+            Some(active) if active.recipe.timing.speed.master() == Some("Song") => self.song_clock.unwrap_or(self.clock),
             _ => self.clock,
         }
     }
@@ -908,6 +911,10 @@ fn renumber(layers: &mut Layers, map: impl Fn(usize) -> usize) {
 // r[impl cues.fades-stack] - the bound
 const MAX_FADES: usize = 8;
 
+/// How many more it carries of takes [pinned](CuePlayer::pin) under a fade
+/// still going: each holds part of what the fade started from.
+const MAX_PINNED: usize = 32;
+
 /// Plays a `CueList`, either stepped by `go()` or driven by `seek()`.
 ///
 /// Has no concept of wall-clock time itself (`no_std`-friendly, matching
@@ -945,6 +952,9 @@ pub struct CuePlayer {
     // r[impl effects.sync.shared-clock]
     // r[impl cues.seek-keeps-the-clock]
     clock: f32,
+    /// [`clock`](Self::clock) as the song counts it
+    /// ([`set_song_clock`](Self::set_song_clock)).
+    song_clock: Option<f32>,
     /// Real seconds, advanced by `tick` only. Follows run on this,
     /// because a follow is "N beats after the operator pressed GO" and
     /// has nothing to do with where a transport is.
@@ -987,6 +997,7 @@ impl CuePlayer {
             active: Vec::new(),
             stack: Vec::new(),
             clock: 0.0,
+            song_clock: None,
             wall: 0.0,
             last_take_wall: None,
             bpm: 120.0,
@@ -1196,6 +1207,7 @@ impl CuePlayer {
         }
         let mut scratch = Self::sharing(Arc::clone(&self.cues));
         scratch.clock = self.clock;
+        scratch.song_clock = self.song_clock;
         scratch.wall = self.wall;
         if index > 0 {
             scratch.jump_to_end_of(index.saturating_sub(1), show);
@@ -1212,7 +1224,7 @@ impl CuePlayer {
         }
         stage.elapsed = 0.0;
         self.stack.push(stage);
-        while self.stack.len() > MAX_FADES {
+        while self.stack.len() > MAX_FADES + self.stack.iter().filter(|stage| stage.pinned).count().min(MAX_PINNED) {
             self.stack.remove(0);
         }
         self.commands.extend(scratch.commands);
@@ -1746,15 +1758,17 @@ impl CuePlayer {
                 last.base = Some(before);
             }
         } else {
+            self.go_on_falling(&layers, &mut timing);
             self.stack.push(Stage {
                 layers,
                 base: cue.cue_only.then_some(before),
                 timing,
                 elapsed: 0.0,
+                pinned: false,
             });
         }
         // r[impl cues.fades-stack] - the oldest is forced to finish past the bound
-        while self.stack.len() > MAX_FADES {
+        while self.stack.len() > MAX_FADES + self.stack.iter().filter(|stage| stage.pinned).count().min(MAX_PINNED) {
             self.stack.remove(0);
         }
         self.collapse();
@@ -1899,8 +1913,45 @@ impl CuePlayer {
     // r[impl cues.fade-is-wall-time]
     pub fn set_elapsed(&mut self, secs: f32) {
         self.wall = secs;
-        for stage in &mut self.stack {
+        for stage in self.stack.iter_mut().filter(|stage| !stage.pinned) {
             stage.elapsed = secs;
+        }
+    }
+
+    /// Seconds the last take needs to arrive, its delays and fans with it.
+    #[must_use]
+    pub fn fade_secs(&self) -> f32 {
+        self.stack.last().map_or(0.0, |stage| stage.timing.span)
+    }
+
+    /// What the take pinned last was still letting go of (`layers`, the
+    /// next's, haven't it either) falls on in `timing` for what was left.
+    fn go_on_falling(&self, layers: &Layers, timing: &mut StageTiming) {
+        let Some((last, under)) = self.stack.split_last().filter(|(last, _)| last.pinned) else {
+            return;
+        };
+        let has = |layers: &Layers, key: &(ChanId, Attribute)| layers.tracked.contains_key(key) || layers.modulated.contains_key(key);
+        for key in under
+            .iter()
+            .flat_map(|stage| stage.layers.tracked.keys().chain(stage.layers.modulated.keys()))
+        {
+            if has(&last.layers, key) || has(layers, key) {
+                continue;
+            }
+            let (delay, fade) = last.timing.for_key(key, true);
+            let left = delay + fade - last.elapsed;
+            if left > 0.0 {
+                timing.per_key.entry(key.clone()).or_insert((0.0, left));
+            }
+        }
+        timing.recompute_span();
+    }
+
+    /// What it shows now, a fade half way, is what the next take starts from:
+    /// [`set_elapsed`](Self::set_elapsed) moves only the takes after.
+    pub fn pin(&mut self) {
+        for stage in &mut self.stack {
+            stage.pinned = true;
         }
     }
 
@@ -1938,6 +1989,17 @@ impl CuePlayer {
     // r[impl cues.seek-keeps-the-clock] - the transport drives the clock, not the seek
     pub const fn set_clock(&mut self, secs: f32) {
         self.clock = secs;
+        self.song_clock = None;
+    }
+
+    /// The clock for what loops on the song's own speed master: the song's
+    /// beats since the clock's zero, as seconds at its tempo now. The same
+    /// as the clock while the tempo keeps; after a tempo change it's what
+    /// keeps a one-bar chase on the bar. After [`set_clock`](Self::set_clock),
+    /// which ends it.
+    // r[impl effects.sync.follows-the-song]
+    pub const fn set_song_clock(&mut self, secs: f32) {
+        self.song_clock = Some(secs);
     }
 
     /// Drops fades that have finished. Once a stage is fully arrived,
@@ -2055,7 +2117,7 @@ impl CuePlayer {
     #[must_use]
     pub fn output_under(&self, show: &Show<'_>, transient: &HashSet<(ChanId, Attribute)>) -> HashMap<(ChanId, Attribute), f32> {
         let transient = show.alloc.collect_set(transient.iter().cloned());
-        self.fold(show, &transient, &show.alloc.map()).0.into_iter().collect()
+        self.fold(show, &transient, &show.alloc.map()).values.into_iter().collect()
     }
 
     /// The output (over `defaults`, with `transient`'s modulators held
@@ -2070,6 +2132,37 @@ impl CuePlayer {
         transient: &light_arena::Set<'_, (ChanId, Attribute)>,
         defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
     ) -> (light_arena::Map<'a, (ChanId, Attribute), f32>, light_arena::Map<'a, ChanId, Intent>) {
+        let out = self.fold(show, transient, defaults);
+        (out.values, out.intents)
+    }
+
+    /// [`output_in`](Self::output_in) over what something else plays: from
+    /// its values `under`, as they were there, and the colours `beneath` it
+    /// meant. And the fixtures whose colour fades between one that was meant
+    /// and one set outright: half way it's neither, only its values.
+    #[must_use]
+    pub fn output_over_in<'a>(
+        &self,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        under: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+        beneath: &light_arena::Map<'_, ChanId, Intent>,
+    ) -> (Resolved<'a>, light_arena::Set<'a, ChanId>) {
+        self.fold_over(show, transient, under, Some(beneath))
+    }
+
+    /// [`output_in`](Self::output_in), with where in the room each head is
+    /// aimed and how far, in metres, an effect moves an aim that isn't
+    /// this player's: for a host that stacks players, whose circle moves
+    /// the heads about where a look in another one aims them.
+    // r[impl focus.delta]
+    #[must_use]
+    pub fn output_aimed_in<'a>(
+        &self,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+    ) -> Resolved<'a> {
         self.fold(show, transient, defaults)
     }
 
@@ -2093,7 +2186,7 @@ impl CuePlayer {
     #[must_use]
     pub fn output_with_defaults(&self, show: &Show<'_>, defaults: &HashMap<(ChanId, Attribute), f32>) -> HashMap<(ChanId, Attribute), f32> {
         let defaults = show.alloc.collect_map(defaults.iter().map(|(k, v)| (k.clone(), *v)));
-        self.fold(show, &show.alloc.set(), &defaults).0.into_iter().collect()
+        self.fold(show, &show.alloc.set(), &defaults).values.into_iter().collect()
     }
 
     /// The colour intent each fixture's winning colour source carries,
@@ -2105,7 +2198,7 @@ impl CuePlayer {
     // r[impl color.intent-to-output] - the intent survives to output
     #[must_use]
     pub fn output_intents(&self, show: &Show<'_>) -> HashMap<ChanId, Intent> {
-        self.fold(show, &show.alloc.set(), &show.alloc.map()).1.into_iter().collect()
+        self.fold(show, &show.alloc.set(), &show.alloc.map()).intents.into_iter().collect()
     }
 
     /// The fold every output is: each stage in the stack resolved live
@@ -2116,16 +2209,46 @@ impl CuePlayer {
         show: &Show<'a>,
         transient: &light_arena::Set<'_, (ChanId, Attribute)>,
         defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
-    ) -> (light_arena::Map<'a, (ChanId, Attribute), f32>, light_arena::Map<'a, ChanId, Intent>) {
+    ) -> Resolved<'a> {
+        self.fold_over(show, transient, defaults, None).0
+    }
+
+    /// [`fold`](Self::fold), over the colours `beneath` it when something
+    /// else plays there ([`output_over_in`](Self::output_over_in)).
+    fn fold_over<'a>(
+        &self,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+        beneath: Option<&light_arena::Map<'_, ChanId, Intent>>,
+    ) -> (Resolved<'a>, light_arena::Set<'a, ChanId>) {
         let a = show.alloc;
+        let mut between: light_arena::Set<'a, ChanId> = a.set();
+        let mut deltas: light_arena::Map<'a, ChanId, Vec3> = a.map();
         let mut out = a.map_with_capacity(defaults.len());
         out.extend(defaults.iter().map(|(k, v)| (k.clone(), *v)));
         let mut aims: light_arena::Map<'a, ChanId, Vec3> = a.map();
         let mut intents: light_arena::Map<'a, ChanId, Intent> = a.map();
+        if let Some(beneath) = beneath {
+            intents.extend(beneath.iter().map(|(chan, intent)| (*chan, intent.clone())));
+        }
         for stage in &self.stack {
             let resolved = self.resolve_with_aims(&stage.layers, show, transient, Some(defaults));
             let (target, target_aims, target_intents) = (resolved.values, resolved.aims, resolved.intents);
             let mut next = blend(&out, &target, stage, defaults, a);
+            if beneath.is_some() {
+                let red = Attribute::ColorAdd {
+                    channel: fixture::ColorChannel::Red,
+                };
+                for (chan, _) in target.keys().filter(|(_, attr)| *attr == red) {
+                    let one = intents.contains_key(chan) != target_intents.contains_key(chan);
+                    if one && stage.progress_for(&(*chan, red.clone()), false) < 1.0 {
+                        between.insert(*chan);
+                    } else {
+                        between.remove(chan);
+                    }
+                }
+            }
             intents = blend_intents(&intents, &target_intents, stage, a);
             // A beam moving between two *points* travels the straight
             // line between them: the point is interpolated in the room
@@ -2154,8 +2277,15 @@ impl CuePlayer {
             }
             out = next;
             aims = next_aims;
+            deltas = resolved.deltas;
         }
-        (out, intents)
+        let resolved = Resolved {
+            values: out,
+            aims,
+            intents,
+            deltas,
+        };
+        (resolved, between)
     }
 
     /// One recipe's current values, keyed by `(chan, attr)`.
@@ -2383,6 +2513,24 @@ impl CuePlayer {
                 aims.insert(*chan, crate::focus::v_add(point, delta));
             }
         }
+        // Moving an aim that isn't set here: the host's to add.
+        let mut deltas: light_arena::Map<'a, ChanId, Vec3> = a.map();
+        for (chan, ids) in layers.focus_modulated.iter().filter(|(chan, _)| !layers.aim.contains_key(chan)) {
+            let contributing = a.collect(
+                ids.iter()
+                    .copied()
+                    .filter(|id| self.contributing(*id, show))
+                    .filter(|id| resolved.get(id).is_some_and(|r| r.deltas.contains_key(chan))),
+            );
+            if !contributing.is_empty() {
+                let delta = modulation_of(
+                    &contributing,
+                    |id| resolved.get(id).and_then(|r| r.deltas.get(chan)).copied().unwrap_or(Vec3::REST),
+                    |id| self.kind_of(*id),
+                );
+                deltas.insert(*chan, delta);
+            }
+        }
         // A direct value on any colour channel is the triple winning
         // the fixture's colour outright; no intent describes it.
         for (key, source) in &layers.tracked {
@@ -2394,6 +2542,7 @@ impl CuePlayer {
             values: out,
             aims,
             intents,
+            deltas,
         }
     }
 
@@ -2458,10 +2607,13 @@ impl CuePlayer {
 /// One layer stack resolved: the values, the room point each aimed
 /// channel looks at, and the colour intent each fixture's winning
 /// colour source carries.
-struct Resolved<'a> {
-    values: light_arena::Map<'a, (ChanId, Attribute), f32>,
-    aims: light_arena::Map<'a, ChanId, Vec3>,
-    intents: light_arena::Map<'a, ChanId, Intent>,
+pub struct Resolved<'a> {
+    pub values: light_arena::Map<'a, (ChanId, Attribute), f32>,
+    /// The point in the room each head is aimed at.
+    pub aims: light_arena::Map<'a, ChanId, Vec3>,
+    pub intents: light_arena::Map<'a, ChanId, Intent>,
+    /// Metres each head's aim is moved, where nothing here aims it.
+    pub deltas: light_arena::Map<'a, ChanId, Vec3>,
 }
 
 /// One recipe's current output, keyed for the cascade: its values, the
@@ -2604,6 +2756,17 @@ impl CuePlayer {
     }
 }
 
+/// A wheel or a shutter: what's between two of its values is other gobos and
+/// strobe ranges.
+const fn steps(attr: &Attribute) -> bool {
+    matches!(attr, Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. })
+}
+
+/// How far a fade at `t` has `attr`: one that [`steps`] changes once, half way.
+fn stepped(attr: &Attribute, t: f32) -> f32 {
+    if steps(attr) { f32::from(u8::from(t >= 0.5)) } else { t }
+}
+
 /// Crossfades two resolved frames.
 ///
 /// A key only `next` has fades in from 0 — the fixture coming up from
@@ -2628,8 +2791,11 @@ fn blend<'a>(
     let mut out = a.map_with_capacity(next.len().max(prev.len()));
     let rest = |key: &(ChanId, Attribute)| defaults.get(key).copied();
     for (key, target) in next {
-        let from = prev.get(key).copied().or_else(|| rest(key)).unwrap_or(0.0);
-        let t = stage.progress_for(key, *target < from);
+        // A shutter nobody had, nor says where it rests: there from the start,
+        // not shut till half way.
+        let none = if steps(&key.1) { *target } else { 0.0 };
+        let from = prev.get(key).copied().or_else(|| rest(key)).unwrap_or(none);
+        let t = stepped(&key.1, stage.progress_for(key, *target < from));
         out.insert(key.clone(), (target - from).mul_add(t, from));
     }
     for (key, leaving) in prev {
@@ -2637,8 +2803,8 @@ fn blend<'a>(
             let floor = rest(key);
             let t = stage.progress_for(key, true);
             if t < 1.0 {
-                let to = floor.unwrap_or(0.0);
-                out.insert(key.clone(), leaving + (to - leaving) * t);
+                let to = floor.unwrap_or(if steps(&key.1) { *leaving } else { 0.0 });
+                out.insert(key.clone(), leaving + (to - leaving) * stepped(&key.1, t));
             } else if let Some(floor) = floor {
                 out.insert(key.clone(), floor);
             }
@@ -2679,7 +2845,9 @@ fn blend_intents<'a>(
                         (Some(a), Some(b)) => Intent::Xy {
                             x: (b.x - a.x).mul_add(t, a.x),
                             y: (b.y - a.y).mul_add(t, a.y),
-                            luminance: (b.luminance - a.luminance).mul_add(t, a.luminance),
+                            // As bright as each is, not as its colour looks: a
+                            // deep red at full has a fifth of a white's.
+                            luminance: (to.brightness() - from.brightness()).mul_add(t, from.brightness()),
                         },
                         _ if t < 0.5 => from.clone(),
                         _ => to.clone(),
@@ -5134,6 +5302,7 @@ mod wave2_tests {
                 recipe: Recipe::new(Selection::Group("wash".into()), RecipeApply::Dimmer(1.0)),
                 name: "hit".into(),
                 hold: false,
+                strength: 1.0,
             }],
             ..Default::default()
         };
@@ -5178,6 +5347,7 @@ mod wave2_tests {
                 recipe: flat(0.1),
                 name: "stab".into(),
                 hold: false,
+                strength: 1.0,
             }],
             ..Default::default()
         };
@@ -6004,6 +6174,28 @@ mod arrival_tests {
             fade_secs,
             recipes: vec![Recipe::new(Selection::Chans(vec![1]), RecipeApply::Color(Ref::Named(preset.into()))).into()],
             ..Default::default()
+        }
+    }
+
+    /// Red to blue, both at full: at full all the way.
+    #[test]
+    fn a_crossfade_between_deep_colours_stays_as_bright() {
+        let deep = |name: &str, red, blue| ColorPreset::from_intent(name, Intent::Rgb(crate::color::Rgb::new(red, 0.02, blue))).unwrap();
+        let palettes = Palettes {
+            colors: vec![deep("Warm", 1.0, 0.02), deep("Cool", 0.02, 1.0)],
+            ..Default::default()
+        };
+        let mut show = bare();
+        show.palettes = &palettes;
+        let mut player = CuePlayer::new(vec![colour_cue("Warm", 0.0, "Warm"), colour_cue("Cool", 2.0, "Cool")]);
+        player.go(&show);
+        player.go(&show);
+        for _ in 0..39 {
+            player.tick(0.05);
+            let now = player.output_intents(&show).get(&1).unwrap().clone();
+            assert!(now.brightness() > 0.99, "{now:?}");
+            let rgb = now.rgb().unwrap();
+            assert!(rgb.red.max(rgb.green).max(rgb.blue) > 0.99, "with no emitters known: {rgb:?}");
         }
     }
 

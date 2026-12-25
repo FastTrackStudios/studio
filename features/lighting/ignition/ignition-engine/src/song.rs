@@ -99,7 +99,13 @@ pub(crate) fn shift(live: &mut Live, by: f64) {
         for at in [&mut state.since, &mut state.flashed].into_iter().flatten() {
             *at += by;
         }
-        for (_, at) in &mut state.released {
+        for left in &mut state.leaving {
+            left.since += by;
+        }
+        for (_, at, _) in &mut state.released {
+            *at += by;
+        }
+        for (_, at) in &mut state.downs {
             *at += by;
         }
     }
@@ -147,7 +153,7 @@ impl Ignition {
             .items
             .all()
             .iter()
-            .filter(|item| item.kind == lighting_item::KIND && !item.muted)
+            .filter(|item| item.kind == lighting_item::KIND)
             .cloned()
             .collect();
         let count = items.len();

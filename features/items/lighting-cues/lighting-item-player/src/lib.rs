@@ -32,7 +32,7 @@ use item::{Item, ItemId, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::Stage;
 use show_cook::items::{Lists, lists};
-use show_cook::live_items::{DeskOverlay, ItemLights, Played, PlayingItems, ShowAs, prepare_overlay};
+use show_cook::live_items::{DeskOverlay, ItemLights, Played, PlayingItems, ShowAs, TakenCue, prepare_overlay};
 use show_cook::tick::{self, Control, Running, SafetyTotals, Stamp, Tick};
 use std::sync::atomic::Ordering;
 use tempo_map::TempoMap;
@@ -192,6 +192,8 @@ pub struct Lighting {
 pub struct LightingSource {
     lighting: Arc<RwLock<Arc<Lighting>>>,
     shared: Arc<Mutex<Shared>>,
+    /// One build at a time, so the last asked for is the last published.
+    building: Arc<Mutex<()>>,
     /// What the safety stage remembers, from one track's player to another's.
     wire: show_cook::live_items::Wire,
     /// Players made from here evaluate inside their processor (an offline
@@ -206,11 +208,13 @@ struct MadeFrom {
     /// Every lighting track's items, in track order, before the desk.
     timeline: Vec<Item>,
     tempo: TempoMap,
-    hand: Option<(show::CueListId, show::CueId)>,
+    hand: Option<TakenCue>,
     safety: light_safety::SafetyRules,
     desk: playback::Desk,
     palettes: palette::Palettes,
-    live: playback::Live,
+    /// What hands had cut of the song's own presses: the rest of the desk is
+    /// laid over the lights whenever they come in ([`DeskOverlay`]).
+    cut: desk_items::Holds,
     rate: SampleRate,
     hz: u32,
 }
@@ -242,8 +246,11 @@ pub struct Cooked {
 struct Shared {
     /// Every track's lighting items, as each player last followed them.
     items: BTreeMap<TrackId, Vec<Item>>,
+    /// The last track to lead: it plays on with no items on any (its track
+    /// muted, its last item gone), or the desk would be dead with them.
+    led: Option<TrackId>,
     /// The cue taken by hand, played over every item (by the leader).
-    hand: Option<(show::CueListId, show::CueId)>,
+    hand: Option<TakenCue>,
     tempo: Option<TempoMap>,
     players: Vec<Weak<Core>>,
     /// Held ([`LightingSource::hold`]): changes wait for the hold to end,
@@ -253,6 +260,8 @@ struct Shared {
     pending: bool,
     /// A live desk change (`set_live`) came while held.
     pending_live: bool,
+    /// Tracks whose player is out of the graph ([`LightingSource::set_parked`]).
+    parked: std::collections::BTreeSet<TrackId>,
     /// What items play against was set since the last build.
     stage_changed: bool,
     /// The project's safety rules (the strobe ceiling, protected
@@ -288,16 +297,18 @@ struct Shared {
     /// The last built leader's `show_start`, used to prepare `DeskOverlay`
     /// with matching clock timing.
     show_start: f64,
-    /// Whether the currently-published leader build had any timeline `Press`
-    /// clips cut by `desk_items::holds`: if true, releasing or changing those
-    /// holds requires a full rebuild so cut timeline clips reappear.
-    live_cut_timeline: bool,
+    /// The holds that cut the song's own presses in the leader's lights as
+    /// published ([`cut_of`]): others need them built again.
+    live_cut: desk_items::Holds,
     /// The leader's track, when what it plays was handed over with the
     /// lights by hand (the show held): a change of song then waits for
     /// the resync (`held_stale`), so manual stays the song before's look.
     manual_on: Option<TrackId>,
     /// The timeline changed while held by hand: built whole at the resync.
     held_stale: bool,
+    /// The engine sample the song coming in lands on
+    /// ([`LightingSource::land_at`]), until it has.
+    landing: u64,
 }
 
 /// How `live` has the show seen under the desk: hidden under a hold over
@@ -313,6 +324,21 @@ fn show_as(live: &playback::Live) -> ShowAs {
 }
 
 impl Shared {
+    /// The last to lead, while it's there: the cue by hand and a show held are
+    /// its (muting it, or a track above it, starts neither again). Else the
+    /// lowest track with lighting items.
+    fn leader(&self) -> Option<TrackId> {
+        let players = self.players.iter().filter_map(Weak::upgrade);
+        let tracks: std::collections::BTreeSet<TrackId> = players
+            .filter_map(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner))
+            .filter(|track| !self.parked.contains(track))
+            .collect();
+        let led = self.led.filter(|led| tracks.contains(led));
+        // Nothing on any track: a player there is still what a hand plays on.
+        led.or_else(|| self.items.keys().next().copied())
+            .or_else(|| tracks.first().copied())
+    }
+
     fn refresh_press_cache(&mut self, tempo: &TempoMap) {
         if !self.press_starts_dirty {
             return;
@@ -410,6 +436,17 @@ impl LightingSource {
     pub fn set_safety(&self, rules: &light_safety::SafetyRules) {
         let mut shared = self.lock();
         if shared.safety != *rules {
+            // A show held by hand is made again under what it may do now: only
+            // the outlet holds a panic and a stop.
+            let evaluated = |rules: &light_safety::SafetyRules| light_safety::SafetyRules {
+                on_stop: light_safety::OnStop::default(),
+                on_stop_keeps_heads: false,
+                panic: false,
+                ..rules.clone()
+            };
+            if evaluated(&shared.safety) != evaluated(rules) {
+                shared.manual_on = None;
+            }
             shared.safety = rules.clone();
             shared.stage_changed = true;
             shared.whole = true;
@@ -444,6 +481,10 @@ impl LightingSource {
     pub fn set_desk(&self, desk: &playback::Desk, palettes: &palette::Palettes) {
         let mut shared = self.lock();
         if shared.desk != *desk || shared.palettes != *palettes {
+            // Pressed before there was a desk: by this one's numbers.
+            if shared.desk.columns != desk.columns && !shared.desk.columns.is_empty() {
+                shared.live = shared.live.onto(&shared.desk, desk);
+            }
             shared.desk = desk.clone();
             shared.palettes = palettes.clone();
             shared.stage_changed = true;
@@ -468,9 +509,35 @@ impl LightingSource {
     /// cut, or rebuilds when timeline presses must be cut/restored (when the
     /// builds are held, once the hold ends).
     pub fn set_live(&self, live: playback::Live) {
+        self.set_live_from(None, live);
+    }
+
+    /// [`set_live`](Self::set_live), of a press made on `desk`: another song's
+    /// is in since, what's pressed is on that one by name.
+    pub fn set_live_on(&self, desk: &playback::Desk, live: playback::Live) {
+        let now = self.lock().desk.clone();
+        let live = if now.columns.is_empty() || now.columns == desk.columns {
+            live
+        } else {
+            live.onto(desk, &now)
+        };
+        self.set_live_from(None, live);
+    }
+
+    /// [`set_live`](Self::set_live), unless something was pressed since `was`
+    /// was read: that press isn't undone.
+    pub fn keep_live(&self, was: &playback::Live, live: playback::Live) {
+        self.set_live_from(Some(was), live);
+    }
+
+    fn set_live_from(&self, was: Option<&playback::Live>, live: playback::Live) {
         let mut shared = self.lock();
-        if shared.live == live {
+        if shared.live == live || was.is_some_and(|was| shared.live != *was) {
             return;
+        }
+        if live.manual && shared.landing != 0 {
+            // The song coming in doesn't, held by hand: built when it's seen.
+            shared.held_stale = true;
         }
         shared.live = live;
         if shared.held > 0 {
@@ -487,12 +554,14 @@ impl LightingSource {
     fn apply_live(&self) {
         let mut shared = self.lock();
         shared.players.retain(|player| player.strong_count() > 0);
-        let Some(tempo) = shared.tempo.clone() else { return };
-        let Some(leader) = shared.items.keys().next().copied() else {
+        if shared.held > 0 {
+            shared.pending_live = true;
             return;
-        };
+        }
+        let Some(tempo) = shared.tempo.clone() else { return };
+        let Some(leader) = shared.leader() else { return };
         let stale = shared.held_stale && !(shared.live.manual && !shared.live.over_show);
-        if shared.last_timeline.is_none() || shared.offered.is_some() || shared.stage_changed || stale {
+        if shared.last_timeline.is_none() || shared.stage_changed || stale {
             shared.whole = true;
             drop(shared);
             self.rebuild();
@@ -500,8 +569,9 @@ impl LightingSource {
         }
         shared.refresh_press_cache(&tempo);
         let holds = desk_items::holds(&shared.live, &shared.press_starts, &tempo);
-        let cuts_now = shared.has_presses && holds.keys().any(|col| shared.press_starts.contains_key(col));
-        if cuts_now || shared.live_cut_timeline {
+        // The song's own presses are cut another way: built again. A press,
+        // a fader or a black out beside a column already held isn't that.
+        if cut_of(&holds, &shared.press_starts) != shared.live_cut {
             shared.whole = true;
             drop(shared);
             self.rebuild();
@@ -533,6 +603,20 @@ impl LightingSource {
         }
     }
 
+    /// `track`'s player is out of the graph (`parked`), or back in it: out,
+    /// it doesn't lead, so another does from the next follow, any player's.
+    pub fn set_parked(&self, track: TrackId, parked: bool) {
+        let mut shared = self.lock();
+        if parked {
+            shared.parked.insert(track);
+            shared.items.remove(&track);
+            shared.press_starts_dirty = true;
+        } else {
+            shared.parked.remove(&track);
+        }
+        shared.stage_changed = true;
+    }
+
     /// What's pressed on the desk now.
     #[must_use]
     pub fn live(&self) -> playback::Live {
@@ -543,13 +627,38 @@ impl LightingSource {
     /// go of it, so the items show again). Every player builds again.
     pub fn take_hand(&self, hand: Option<(show::CueListId, show::CueId)>) {
         let mut shared = self.lock();
-        if shared.hand == hand {
+        let was = shared.hand.map(|taken| (taken.list, taken.cue));
+        if was == hand {
             return;
         }
-        shared.hand = hand;
+        shared.hand = hand.map(|(list, cue)| TakenCue {
+            list,
+            cue,
+            from: was.filter(|(before, _)| *before == list).map(|(_, cue)| cue),
+        });
         shared.whole = true;
         drop(shared);
         self.rebuild();
+    }
+
+    /// The cue taken by hand is over with the song it's of, which is on its way
+    /// out: the next build plays none, what's playing goes on.
+    pub fn let_go_of_hand(&self) -> Option<TakenCue> {
+        let mut shared = self.lock();
+        let was = shared.hand.take();
+        if was.is_some() {
+            shared.whole = true;
+        }
+        was
+    }
+
+    /// The song on its way didn't come: the cue [let go](Self::let_go_of_hand)
+    /// for it is still what's playing, and what GO goes on from.
+    pub fn take_back(&self, hand: Option<TakenCue>) {
+        let mut shared = self.lock();
+        if shared.hand.is_none() {
+            shared.hand = hand;
+        }
     }
 
     /// Hold the builds until the hold is dropped: the assembly holds while
@@ -564,7 +673,7 @@ impl LightingSource {
     /// The cue taken by hand, if one is.
     #[must_use]
     pub fn hand(&self) -> Option<(show::CueListId, show::CueId)> {
-        self.lock().hand
+        self.lock().hand.map(|taken| (taken.list, taken.cue))
     }
 
     #[must_use]
@@ -639,9 +748,17 @@ impl LightingSource {
         } = song;
         let (hand, live) = {
             let shared = self.lock();
-            (shared.hand, shared.live.clone())
+            // As they are once its desk is in (`set_desk`).
+            let live = if shared.desk.columns.is_empty() {
+                shared.live.clone()
+            } else {
+                shared.live.onto(&shared.desk, desk)
+            };
+            (shared.hand, live)
         };
         let (desk, palettes) = (desk.clone(), palettes.clone());
+        let starts = desk_items::press_starts(&timeline, tempo);
+        let holds = desk_items::holds(&live, &starts, tempo);
         let made_from = MadeFrom {
             timeline,
             tempo: tempo.clone(),
@@ -649,20 +766,18 @@ impl LightingSource {
             safety: safety.clone(),
             desk,
             palettes,
-            live,
+            cut: cut_of(&holds, &starts),
             rate,
             hz,
         };
         let lists = lists(show);
         let stage = Arc::new(stage);
-        let starts = desk_items::press_starts(&made_from.timeline, tempo);
-        let holds = desk_items::holds(&made_from.live, &starts, tempo);
         let resolved: Vec<Item> = made_from
             .timeline
             .iter()
             .map(|item| desk_items::resolve_item(item, &made_from.desk, &made_from.palettes, &holds, tempo))
             .collect();
-        let desk_item = desk_items::item(&made_from.desk, &made_from.live, &made_from.palettes, &holds, tempo, DESK);
+        let desk_item = desk_items::item(&made_from.desk, &live, &made_from.palettes, &holds, tempo, DESK);
         let lights = ItemLights::rebuild(
             &PlayingItems {
                 stage: stage.clone(),
@@ -675,17 +790,56 @@ impl LightingSource {
             },
             0,
         );
-        let overlay =
-            prepare_overlay(&stage, &lists, desk_item, tempo, lights.start()).showing(show_as(&made_from.live), playback::RESYNC_SECONDS);
+        let overlay = prepare_overlay(&stage, &lists, desk_item, tempo, lights.start()).showing(show_as(&live), playback::RESYNC_SECONDS);
         let lights = lights.with_overlay(overlay).with_safety(safety).with_wire(self.wire.clone());
         let played = lights.played();
         Cooked { made_from, lights, played }
+    }
+
+    /// What's built from now on plays from engine sample `frame` (0: at
+    /// once): the next song's lights come in with the song
+    /// (`show_cook::tick::Control::land_at`).
+    pub fn land_at(&self, frame: u64) {
+        let players: Vec<Arc<Core>> = {
+            let mut shared = self.lock();
+            shared.landing = frame;
+            shared.players.iter().filter_map(Weak::upgrade).collect()
+        };
+        for player in players {
+            player
+                .controller
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .control
+                .land_at(frame);
+        }
+    }
+
+    /// The engine's clock is at `now`: a song that has landed waits no more.
+    /// On a track the new song doesn't light nothing runs to tell it so, and
+    /// what it remembers of the heads is the next track's to go on from.
+    pub fn landed(&self, now: u64) {
+        let landing = self.lock().landing;
+        if landing != 0 && now >= landing {
+            self.land_at(0);
+        }
+    }
+
+    /// The engine sample the song on its way lands on; 0: none is.
+    #[must_use]
+    pub fn landing(&self) -> u64 {
+        self.lock().landing
     }
 
     /// The next build takes `cooked` (made for the song coming in) instead
     /// of building, when it would build from the same; it's dropped either way.
     pub fn offer(&self, cooked: Cooked) {
         self.lock().offered = Some(cooked);
+    }
+
+    /// The song is in: an offer it didn't take isn't for any build after.
+    pub fn withdraw(&self) {
+        self.lock().offered = None;
     }
 
     /// How many times the show was built here (not taken from an offer),
@@ -704,13 +858,15 @@ impl LightingSource {
     /// Every player built again from what each last followed: the leader
     /// every track's items (and the hand take over them), the rest silent.
     fn rebuild(&self) {
+        let building = self.building.lock().unwrap_or_else(PoisonError::into_inner);
         let mut shared = self.lock();
         shared.players.retain(|player| player.strong_count() > 0);
         let Some(tempo) = shared.tempo.clone() else { return };
         shared.refresh_press_cache(&tempo);
         let hand = shared.hand;
         let safety = shared.safety.clone();
-        let leader = shared.items.keys().next().copied();
+        let leader = shared.leader();
+        shared.led = leader;
         // The timeline's presses as the desk plays them, under the override
         // rule (#1149 steps 4 and 5), and the desk over them.
         let timeline: Vec<Item> = shared.items.values().flatten().cloned().collect();
@@ -738,6 +894,8 @@ impl LightingSource {
             shared.held_stale = false;
         }
         shared.manual_on = if how == ShowAs::Held { leader } else { None };
+        let holds = desk_items::holds(&live, &starts, &tempo);
+        let cut = cut_of(&holds, &starts);
         let now = |rate: SampleRate, hz: u32| MadeFrom {
             timeline: timeline.clone(),
             tempo: tempo.clone(),
@@ -745,7 +903,7 @@ impl LightingSource {
             safety: safety.clone(),
             desk: shared.desk.clone(),
             palettes: shared.palettes.clone(),
-            live: shared.live.clone(),
+            cut: cut.clone(),
             rate,
             hz,
         };
@@ -755,30 +913,25 @@ impl LightingSource {
             .find(|player| leader.is_some() && *player.track.lock().unwrap_or_else(PoisonError::into_inner) == leader)
             .map(|player| now(player.rate, player.hz));
         drop(shared);
-        // Made ahead from the same: taken as it is (and the desk's items,
-        // which only a build needs, not worked out).
+        // Made ahead from the same: taken as it is, the desk as it is now
+        // over it.
         if offered
             .as_ref()
             .is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref())
         {
             offered = None;
         }
-        let holds = desk_items::holds(&live, &starts, &tempo);
-        let cuts_now = has_presses && holds.keys().any(|col| starts.contains_key(col));
-        let (resolved, desk_item) = if offered.is_some() {
-            (Vec::new(), None)
+        let resolved = if offered.is_some() {
+            Vec::new()
+        } else if has_presses {
+            timeline
+                .iter()
+                .map(|item| desk_items::resolve_item(item, &desk, &palettes, &holds, &tempo))
+                .collect()
         } else {
-            let resolved = if has_presses {
-                timeline
-                    .iter()
-                    .map(|item| desk_items::resolve_item(item, &desk, &palettes, &holds, &tempo))
-                    .collect()
-            } else {
-                timeline
-            };
-            let desk_item = desk_items::item(&desk, &live, &palettes, &holds, &tempo, DESK);
-            (resolved, desk_item)
+            timeline
         };
+        let desk_item = desk_items::item(&desk, &live, &palettes, &holds, &tempo, DESK);
         let lighting = self.get();
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
@@ -799,10 +952,14 @@ impl LightingSource {
             {
                 let mut shared = self.lock();
                 shared.taken += 1;
+                let show_start = cooked.lights.start();
                 shared.played = cooked.played;
-                shared.show_start = cooked.lights.start();
-                shared.live_cut_timeline = cuts_now;
-                cooked.lights
+                shared.show_start = show_start;
+                shared.live_cut.clone_from(&cut);
+                drop(shared);
+                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start)
+                    .showing(how, playback::RESYNC_SECONDS);
+                cooked.lights.with_overlay(overlay)
             } else if track.is_some() && track == leader {
                 self.lock().built += 1;
                 // Sized from a few frames and what the build before needed:
@@ -832,7 +989,7 @@ impl LightingSource {
                     let mut shared = self.lock();
                     shared.played = played;
                     shared.show_start = show_start;
-                    shared.live_cut_timeline = cuts_now;
+                    shared.live_cut.clone_from(&cut);
                 }
                 player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
                 let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start)
@@ -851,7 +1008,23 @@ impl LightingSource {
             // then it isn't running, and there's nothing to play to.
             let _ = player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish(lights);
         }
+        drop(building);
+        // Pressed while this was made: what's published has the desk as it
+        // was before.
+        if self.lock().live != live {
+            self.apply_live();
+        }
     }
+}
+
+/// Of `holds`, those on columns the song presses too: what's cut of its own
+/// presses, so what a build is made around.
+fn cut_of(holds: &desk_items::Holds, starts: &BTreeMap<playback::ColumnId, Vec<f64>>) -> desk_items::Holds {
+    holds
+        .iter()
+        .filter(|(column, _)| starts.contains_key(column))
+        .map(|(column, hold)| (*column, *hold))
+        .collect()
 }
 
 /// The stretches (seconds) where `before` and `after` differ: each item

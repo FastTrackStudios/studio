@@ -180,9 +180,9 @@ pub fn preview(item: &item::Item, show: &show::ShowDocument, tempo: &tempo_map::
     // has them (`LightingItem::visit`): a start trimmed, a slip, the
     // second half of a split or a rate change moves the clips here
     // as it moves what plays.
-    let origin = tempo.beats_at(time::Seconds(item.position - item.offset)).0;
+    let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
     let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
-    let seconds = |beats: f64| (tempo.seconds_at(time::Beats(origin + beats / rate)).0 - item.position) as f32;
+    let seconds = |beats: f64| (lighting_item::seconds_from(tempo, origin + beats / rate) - item.position) as f32;
     let lanes: Vec<String> = lights.lanes.iter().map(|lane| lane.name.clone()).collect();
     let clips = lights
         .clips

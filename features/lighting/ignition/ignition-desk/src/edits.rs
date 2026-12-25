@@ -269,7 +269,12 @@ fn into_live(palettes: &Palettes, base: &Scheme, slots: Vec<(String, String)>) -
             },
         });
     }
-    steps.extend(slots.into_iter().map(|(slot, colour)| PaletteAction::SetSchemeSlot {
+    // What it has already is no edit.
+    let live = palettes.scheme_named(LIVE_SCHEME);
+    let changed = slots
+        .into_iter()
+        .filter(|(slot, colour)| live.and_then(|live| live.slots.get(slot)) != Some(colour));
+    steps.extend(changed.map(|(slot, colour)| PaletteAction::SetSchemeSlot {
         scheme: LIVE_SCHEME.to_owned(),
         slot,
         colour: Some(colour),

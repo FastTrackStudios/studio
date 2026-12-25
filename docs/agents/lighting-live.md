@@ -191,7 +191,7 @@ song was loaded (never per frame):
 | `ctx.secs`, `ctx.beats` | since the clip started |
 | `ctx.beat_phase`, `ctx.bar_phase` | how far through the beat and the bar, 0 to 1 |
 | `ctx.tempo` | beats a minute |
-| `ctx.hits.<piece>` | each kit piece's hits around now (`kick`, `snare`, `hat`, `tom`, `crash`, …): `level` (the last hit's strength falling to 0 over a beat: decay from it), `since` (beats since the last; `math.huge` before the first), `strength` (the last's, 0 to 1), `next` (beats to the next; `math.huge` after the last), `next_strength`. Absent when the song has none of that piece |
+| `ctx.hits.<piece>` | each kit piece's hits around now (`kick`, `snare`, `hat`, `tom`, `crash`, …): `level` (the last hit's strength falling to 0 over a beat: decay from it), `since` (beats since the last; `math.huge` before the first), `at` (where the last is, in the song's beats: the same while it rings, so pick by it), `strength` (the last's, 0 to 1), `next` (beats to the next; `math.huge` after the last), `next_strength`. Absent when the song has none of that piece |
 | `ctx.section` | the section playing (a region), or `nil` between them: `name` (`"Chorus 2"`), `index` (from 1), `phase` (0 to 1 through it), `beats` (since it began), `length` (beats) |
 | `ctx.audio` | `level`, `low`, `mid`, `high`: 0 to 1 against their own loudest in the song, smoothed between half beats (`low` is the tracks below 300 Hz that half beat, `high` above 3 kHz); `tracks.<name>` each track's own |
 

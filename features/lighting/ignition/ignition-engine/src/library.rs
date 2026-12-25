@@ -54,7 +54,7 @@ impl Ignition {
     /// One tick of a song's plan at `clock`, `at` the page's clock (ms):
     /// what it presses, pressed (apps/studio's `play_plan`).
     pub fn play_plan(&mut self, player: &mut PlanPlayer, clock: &Clock, at: f64) {
-        let acts = player.tick(clock, self.busk.energy);
+        let acts = player.play(clock, &self.busk);
         if acts.is_empty() {
             return;
         }
@@ -92,7 +92,7 @@ impl Ignition {
                 }
                 _ => {}
             }
-            for press in as_presses(&act, &self.busk, &palette, at, clock.beats_per_bar) {
+            for press in as_presses(&act, &self.busk, &palette, at, clock) {
                 self.busk_press(press);
             }
         }

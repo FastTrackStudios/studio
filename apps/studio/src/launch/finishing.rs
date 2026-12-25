@@ -46,14 +46,25 @@ pub fn however_it_ends(engine: Arc<Engine>) {
 /// Finish the engine, if it hasn't been: a second caller waits for the first.
 pub fn finish() {
     let mut engine = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(engine) = engine.take()
-        && !within(AT_MOST, move || engine.finish())
-    {
-        eprintln!(
-            "studio: ended before everything was written: {} seconds weren't enough",
-            AT_MOST.as_secs()
-        );
+    if let Some(engine) = engine.take() {
+        let finishing = engine.clone();
+        if !within(AT_MOST, move || finishing.finish()) {
+            say(&format!(
+                "studio: ended before everything was written: {} seconds weren't enough",
+                AT_MOST.as_secs()
+            ));
+        }
+        // On a thread of its own too: the one that's exiting has no
+        // thread-locals left, which tracing needs.
+        within(Duration::from_secs(1), move || super::lights_end(&engine));
     }
+}
+
+/// `line` on stderr, if that's still there: it isn't once the terminal
+/// closed, and `eprintln!` would panic in the middle of the ending.
+pub(super) fn say(line: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 /// `work` done on a thread of its own, waited for `at_most`; whether it was
@@ -77,7 +88,9 @@ fn on_signals() -> std::io::Result<()> {
         let to: RawFd = WAKE.load(Ordering::Relaxed);
         // SAFETY: both calls are signal-safe; the pipe's end is never closed.
         unsafe {
-            libc::signal(signal, libc::SIG_DFL);
+            // A shell and the terminal each say it hung up: the second
+            // isn't somebody insisting.
+            libc::signal(signal, if signal == libc::SIGHUP { libc::SIG_IGN } else { libc::SIG_DFL });
             libc::write(to, [1u8].as_ptr().cast(), 1);
         }
     }
@@ -85,7 +98,7 @@ fn on_signals() -> std::io::Result<()> {
     std::thread::Builder::new().name("signals".into()).spawn(move || {
         use std::io::Read as _;
         if from.read_exact(&mut [0u8]).is_ok() {
-            eprintln!("studio: told to end");
+            say("studio: told to end");
             finish();
             // The windows' thread is still running: ended without the exit
             // handlers, which would take what it draws with from under it.
@@ -94,11 +107,24 @@ fn on_signals() -> std::io::Result<()> {
         }
     })?;
     WAKE.store(to.into_raw_fd(), Ordering::Relaxed);
+    on_hang_up(woken);
     for signal in [libc::SIGTERM, libc::SIGINT] {
         // SAFETY: the handler makes signal-safe calls only.
         unsafe { libc::signal(signal, woken as *const () as libc::sighandler_t) };
     }
     Ok(())
+}
+
+/// `ends` for a terminal closed (or an ssh session gone) under the app; not
+/// under `nohup`, which asks to go on.
+pub(super) fn on_hang_up(ends: extern "C" fn(libc::c_int)) {
+    // SAFETY: both handlers given make signal-safe calls only; a signal
+    // that was ignored is again.
+    unsafe {
+        if libc::signal(libc::SIGHUP, ends as *const () as libc::sighandler_t) == libc::SIG_IGN {
+            libc::signal(libc::SIGHUP, libc::SIG_IGN);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -426,6 +426,21 @@ fn a_colour_intent_on_a_wheel_mover_selects_the_nearest_slot() {
         },
     );
     assert_ne!(wheel_byte(&dmx), slot_named("blue"));
+
+    // Black is dark, whatever gel is in: no wheel has a black one. A dark
+    // blue is still the blue gel at the level asked for.
+    for (level, lit) in [(0.0, 0), (0.05, 128), (0.4, 255)] {
+        let intents = HashMap::from([(80, Intent::Rgb(Rgb::new(0.0, 0.0, level)))]);
+        let dmx = run(
+            &table,
+            &OutputFrame {
+                values: &values,
+                intents: &intents,
+                parked_dmx: &parked,
+            },
+        );
+        assert_eq!(at(&dmx, &table, 80, &Attribute::Dimmer), lit, "blue at {level}");
+    }
 }
 
 /// r[verify color.mix-or-wheel] - the preference is per type, and Wheel holds the mix at white
@@ -481,6 +496,38 @@ fn an_rgb_intent_is_read_in_the_fixtures_declared_space() {
         "a Rec.2020 blue is more saturated: {wide:?} vs {srgb:?}"
     );
     assert_ne!(wide, srgb);
+}
+
+/// What a fixture has room for: up to the next address, a mirror's too, or
+/// the universe's end.
+#[test]
+fn a_gap_ends_at_a_mirror_and_at_the_universes_end() {
+    let mut first = record(1, 1, 1, "Uking", "Par");
+    first.mirrors = vec![DmxAddress {
+        universe: 1,
+        start_channel: 101,
+    }];
+    let rig = [
+        first,
+        record(2, 1, 93, "Uking", "Par"),
+        record(3, 1, 108, "Uking", "Par"),
+        record(4, 2, 509, "Uking", "Par"),
+        VenueFixture::default(),
+    ];
+    let gaps = crate::table::address_gaps(&rig);
+    assert_eq!(gaps, [Some(7), Some(8), Some(405), Some(4), None]);
+}
+
+/// A record that names its fixture's mode plays in it, whatever room it has.
+#[test]
+fn a_record_that_names_its_mode_plays_in_it() {
+    let library = library();
+    let widths = |mode: &str| {
+        let mut one = record(1, 1, 1, "Rockville", "ROCKSTRIP 252");
+        one.mode = mode.into();
+        PatchTable::from_venue(&[one], &library).by_chan(1).unwrap().map.footprint
+    };
+    assert_eq!((widths("7ch"), widths("3ch"), widths("")), (7, 3, 28));
 }
 
 /// r[verify files.venue.multipatch] - every mirror gets the bytes the primary gets
@@ -766,4 +813,38 @@ fn a_white_on_an_rgb_par_is_the_white_a_person_sees() {
     let open = bytes(6500.0);
     let [r, g, b] = seen(open);
     assert!(r.min(g).min(b) > 0.9, "open white: {open:?} reads ({r:.2}, {g:.2}, {b:.2})");
+}
+
+/// A red hit over a red bar with no dimmer channel, at half its level: red at
+/// half, not at full.
+#[test]
+fn colour_past_full_is_scaled_from_full() {
+    let table = venue_with_one(5, 1, 1, "", "Solena Max Bar 28 RGB");
+    let fixture = table.by_chan(5).expect("the bar resolves");
+    assert!(fixture.map.offset_of(&Attribute::Dimmer).is_none());
+    let red = Attribute::ColorAdd {
+        channel: ColorChannel::Red,
+    };
+    let values = HashMap::from([((5, Attribute::Dimmer), 0.5), ((5, red.clone()), 2.0)]);
+    let at = usize::from(fixture.map.offset_of(&red).expect("a red"));
+    assert_eq!(footprint(&values_only(&table, &values), fixture)[at], 128);
+}
+
+/// A bar of 24 red, green and blue sections patched as one fixture takes a
+/// colour as a small one does, on every section.
+#[test]
+fn a_bar_of_many_sections_takes_a_colour() {
+    let three = [ColorChannel::Red, ColorChannel::Green, ColorChannel::Blue];
+    let map = |sections: u16| {
+        let channels = (0..sections * 3).map(|n| (n, colour(three[usize::from(n % 3)]))).collect();
+        FixtureProfile::from_channel_map(ChannelMap::new(sections * 3, channels))
+    };
+    let red = Intent::Rgb(Rgb::new(1.0, 0.0, 0.0));
+    let solved = |sections| {
+        let all = solve_intent(&map(sections), &red).unwrap().emitters.unwrap();
+        let of = |channel| all.iter().find(|(c, _)| *c == channel).map(|(_, v)| *v).unwrap();
+        three.map(of)
+    };
+    let bar = solved(24);
+    assert!(bar[0] > 0.9 && bar[2] < 0.1, "{bar:?}");
 }
