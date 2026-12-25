@@ -217,30 +217,25 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         },
         None => crate::engine::Media::Plain(format!("{}media/", crate::engine::engine_base())),
     };
+    let product = crate::product::get();
     let follow = opening.follow.clone();
     let made_from = library.clone();
     let make = move |mode: DeviceMode| -> crate::players::Made {
         match (mode.opens_audio(), follow.as_deref()) {
-            (true, follow) => {
-                let engine = crate::engine::EnginePlayer::new(made_from.clone(), media.clone(), follow.map(str::to_owned));
+            // Ignition joined to another device follows it, and leaves the sound to it.
+            (true, follow) if follow.is_none() || product.plays_tracks() => {
+                let engine = crate::engine::EnginePlayer::new(made_from.clone(), media.clone(), follow.map(str::to_owned), !product.plays_tracks());
                 (Rc::new(engine.clone()), Some(engine))
             }
             #[cfg(target_arch = "wasm32")]
-            (false, Some(url)) => match show::RemotePlayer::connect(url) {
+            (_, Some(url)) => match show::RemotePlayer::connect(url) {
                 Ok(remote) => (Rc::new(remote), None),
                 Err(_) => (Rc::new(show::ClockPlayer::default()), None),
             },
             _ => (Rc::new(show::ClockPlayer::default()), None),
         }
     };
-    let product = crate::product::get();
-    // Ignition and Signal load no track audio: Control, whatever was asked.
-    // FastTrackStudio hears references at most (Synced), never stems.
-    let mode = match (product.plays_tracks(), product.hears_references(), opening.mode) {
-        (true, ..) => opening.mode,
-        (false, true, launcher_model::device_mode::Mode::Synced) => launcher_model::device_mode::Mode::Synced,
-        _ => launcher_model::device_mode::Mode::Control,
-    };
+    let mode = product.mode(opening.mode);
     let players = crate::players::Players::new(
         DeviceMode {
             mode,

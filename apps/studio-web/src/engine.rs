@@ -7,7 +7,10 @@
 //! loads each song's session as the set reaches it. Its playhead is then
 //! where the set is; a show link (`?follow=`) has it follow another device's
 //! transport. Until it's open, and for the song and the guide it keeps,
-//! a [`ClockPlayer`] does the bookkeeping.
+//! a [`ClockPlayer`] does the bookkeeping. In an app that hears only each
+//! song's reference (Ignition, FastTrackStudio) the clock is the set
+//! throughout: the lights and the chart go on whether or not the sound can,
+//! and the sound is kept where they are ([`astray`]).
 
 #![cfg_attr(
     not(all(feature = "session-pages", feature = "signal-pages")),
@@ -17,6 +20,7 @@
     )
 )]
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -25,7 +29,9 @@ use project::ProjectAction;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
 
 use crate::library::Library;
-use crate::show::{ClockPlayer, now_ms};
+use crate::show::ClockPlayer;
+#[cfg(target_arch = "wasm32")]
+use crate::show::now_ms;
 
 /// Where the engine's module and scripts are served.
 pub fn engine_base() -> String {
@@ -90,6 +96,17 @@ pub enum Media {
 struct Engine {
     #[cfg(target_arch = "wasm32")]
     js: Option<wasm_bindgen::JsValue>,
+    /// What it sounds through, made in the press that plays.
+    #[cfg(target_arch = "wasm32")]
+    context: Option<wasm_bindgen::JsValue>,
+    /// The reference is being brought to the clock; and it's to be once more after.
+    #[cfg(target_arch = "wasm32")]
+    bringing: bool,
+    #[cfg(target_arch = "wasm32")]
+    again: bool,
+    /// When it was brought last, on the page's clock.
+    #[cfg(target_arch = "wasm32")]
+    brought: f64,
     opening: bool,
     /// The song whose session the engine holds.
     loaded: Option<SongOf>,
@@ -104,6 +121,23 @@ struct Engine {
     failed: Option<String>,
 }
 
+/// Further from the clock than this (seconds), the reference is brought to it.
+#[cfg(any(test, target_arch = "wasm32"))]
+const APART: f64 = 0.2;
+/// How long the reference has to settle once brought, before it's looked at again, ms.
+#[cfg(target_arch = "wasm32")]
+const SETTLING: f64 = 2_000.0;
+
+/// Whether the reference isn't where the clock is, each at its seconds and
+/// playing or not; `None`: the engine hasn't the clock's song.
+#[cfg(any(test, target_arch = "wasm32"))]
+fn astray((at, plays): (f64, bool), sound: Option<(f64, bool)>) -> bool {
+    match sound {
+        Some((heard, true)) => !plays || (at - heard).abs() > APART,
+        Some((_, false)) | None => plays,
+    }
+}
+
 /// The engine, as the set's player.
 #[derive(Clone)]
 pub struct EnginePlayer {
@@ -112,16 +146,19 @@ pub struct EnginePlayer {
     library: Library,
     media: Media,
     follow: Option<String>,
+    /// Only each song's reference is heard, never its stems.
+    references: bool,
 }
 
 impl EnginePlayer {
-    pub fn new(library: Library, media: Media, follow: Option<String>) -> EnginePlayer {
+    pub fn new(library: Library, media: Media, follow: Option<String>, references: bool) -> EnginePlayer {
         EnginePlayer {
             clock: Rc::default(),
             engine: Rc::default(),
             library,
             media,
             follow,
+            references,
         }
     }
 
@@ -155,6 +192,10 @@ impl EnginePlayer {
         let store = &self.library.store;
         let order = crate::library::running_order(store, &setlist::SetlistId(song.setlist.clone()))?;
         let read = crate::library::read_song(store, &order, song.song)?;
+        if self.references && read.project == project::ProjectState::default() {
+            // Its session hasn't come yet: asked for again until it has.
+            return None;
+        }
         let folder = match &order.songs().get(song.song)?.what {
             launcher_model::RowKind::Song { folder: Some(folder), .. } => crate::library::doc_path(std::path::Path::new(folder))
                 .map(|path| path.0)
@@ -162,7 +203,12 @@ impl EnginePlayer {
             _ => String::new(),
         };
         let plain = matches!(self.media, Media::Plain(_));
-        let mut project = serde_json::to_value(&read.project).ok()?;
+        let song = if self.references {
+            Cow::Owned(reference_playback::reference_playback(&read.project, |kind| matches!(kind, "audio" | "midi"), false))
+        } else {
+            Cow::Borrowed(&read.project)
+        };
+        let mut project = serde_json::to_value(&*song).ok()?;
         rename_media(&mut project, &|source| media_id(&folder, source, plain));
         serde_json::to_string(&project).ok()
     }
@@ -230,7 +276,10 @@ impl ShowPlayer for EnginePlayer {
         self.clock.act(action)?;
         let opened = {
             let mut engine = self.engine.borrow_mut();
-            engine.queued.push(action.clone());
+            // A reference goes by the clock, which has done it.
+            if !self.references {
+                engine.queued.push(action.clone());
+            }
             #[cfg(target_arch = "wasm32")]
             let open = engine.js.is_some();
             #[cfg(not(target_arch = "wasm32"))]
@@ -245,7 +294,13 @@ impl ShowPlayer for EnginePlayer {
             (open, start)
         };
         #[cfg(target_arch = "wasm32")]
+        if matches!(action, ShowAction::PlayFrom { .. } | ShowAction::Play) {
+            // In the press: a browser that held the sound lets it go on.
+            web::resume(&self.engine.borrow().context);
+        }
+        #[cfg(target_arch = "wasm32")]
         match opened {
+            (true, _) if self.references => web::bring(self.clone()),
             (true, _) => web::drain(self.clone()),
             (false, true) => web::open(self.clone()),
             _ => {}
@@ -258,7 +313,9 @@ impl ShowPlayer for EnginePlayer {
     fn position(&self) -> ShowPosition {
         let kept = self.clock.position();
         #[cfg(target_arch = "wasm32")]
-        {
+        if self.references {
+            web::keep_up(self, &kept);
+        } else {
             let engine = self.engine.borrow();
             if let (Some(js), true) = (&engine.js, engine.loaded.is_some() && engine.loaded == kept.song)
                 && let Some((seconds, playing)) = web::playhead(js)
@@ -271,7 +328,6 @@ impl ShowPlayer for EnginePlayer {
                 };
             }
         }
-        let _ = now_ms;
         kept
     }
 }
@@ -282,11 +338,14 @@ mod web {
 
     use js_sys::{Function, Object, Promise, Reflect};
     use project::ProjectAction;
-    use show_position::{ShowAction, ShowPlayer as _};
+    use show_position::{ShowAction, ShowPlayer as _, ShowPosition, SongOf};
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{EnginePlayer, Media, engine_base};
+    /// The longest a place's sound is waited for before it plays with what is here.
+    const FETCHING: std::time::Duration = std::time::Duration::from_secs(4);
+
+    use super::{EnginePlayer, Media, SETTLING, astray, engine_base, now_ms};
 
     fn words(why: JsValue) -> String {
         why.as_string()
@@ -334,9 +393,28 @@ mod web {
     }
 
     /// The engine opened in its own context, then what was asked of it done.
+    /// The context is made here, in the press: a browser lets audio start from one.
     pub fn open(player: EnginePlayer) {
+        let made = context();
+        if let Ok(context) = &made {
+            let context = Some(context.clone());
+            resume(&context);
+            player.engine.borrow_mut().context = context;
+        }
         wasm_bindgen_futures::spawn_local(async move {
-            match opened(&player).await {
+            let engine = match made {
+                Ok(context) => match opened(&player, &context).await {
+                    Ok(engine) => Ok(engine),
+                    Err(why) => {
+                        // The next press makes one of its own; a browser allows only a few.
+                        player.engine.borrow_mut().context = None;
+                        let _ = call(&context, "close", &[]);
+                        Err(why)
+                    }
+                },
+                Err(why) => Err(why),
+            };
+            match engine {
                 Ok(js) => {
                     let mut engine = player.engine.borrow_mut();
                     engine.opening = false;
@@ -357,7 +435,10 @@ mod web {
                     return;
                 }
             }
-            drain(player);
+            match player.references {
+                true => bring(player),
+                false => drain(player),
+            }
         });
     }
 
@@ -371,10 +452,8 @@ mod web {
         }
     }
 
-    async fn opened(player: &EnginePlayer) -> Result<JsValue, String> {
-        let module = import(&format!("{}studio-engine.js", engine_base()))
-            .await
-            .map_err(|why| format!("the engine isn't served here ({why})"))?;
+    /// A context to sound through.
+    fn context() -> Result<JsValue, String> {
         let window = web_sys::window().ok_or("no window")?;
         let audio_context: Function = Reflect::get(&window, &"AudioContext".into())
             .map_err(words)?
@@ -382,7 +461,27 @@ mod web {
             .map_err(|_| "no AudioContext".to_owned())?;
         let options = Object::new();
         set(&options, "latencyHint", &"interactive".into());
-        let context = Reflect::construct(&audio_context, &js_sys::Array::of1(&options)).map_err(words)?;
+        Reflect::construct(&audio_context, &js_sys::Array::of1(&options)).map_err(words)
+    }
+
+    /// The context asked to sound, if there is one: it does when the browser lets it.
+    pub fn resume(context: &Option<JsValue>) {
+        if let Some(context) = context {
+            let _ = call(context, "resume", &[]);
+        }
+    }
+
+    /// Whether the browser gives the engine its sound now.
+    pub fn runs(js: &JsValue) -> bool {
+        Reflect::get(js, &"context".into())
+            .and_then(|context| Reflect::get(&context, &"state".into()))
+            .is_ok_and(|state| state.as_string().as_deref() == Some("running"))
+    }
+
+    async fn opened(player: &EnginePlayer, context: &JsValue) -> Result<JsValue, String> {
+        let module = import(&format!("{}studio-engine.js", engine_base()))
+            .await
+            .map_err(|why| format!("the engine isn't served here ({why})"))?;
         let media = match &player.media {
             Media::Drive { api, org } => {
                 let options = Object::new();
@@ -407,17 +506,116 @@ mod web {
             Media::Plain(base) => construct(&module, "HttpRangeMedia", &[base.as_str().into()])?,
         };
         let open = Object::new();
-        set(&open, "context", &context);
+        set(&open, "context", context);
         set(&open, "media", &media);
-        let origin = window.location().origin().map_err(words)?;
+        let origin = web_sys::window().ok_or("no window")?.location().origin().map_err(words)?;
         set(&open, "dist", &format!("{origin}{}", engine_base()).into());
         let class = Reflect::get(&module, &"StudioEngine".into()).map_err(words)?;
         let engine = ask(&class, "open", &[open.into()]).await?;
-        let _ = ask(&context, "resume", &[]).await;
+        let _ = ask(context, "resume", &[]).await;
         if let Some(url) = &player.follow {
             call(&engine, "follow", &[url.as_str().into()])?;
         }
         Ok(engine)
+    }
+
+    /// The reference brought to the clock if it strayed (loaded late, held
+    /// by the device, its session only now here); looked at with every frame.
+    pub fn keep_up(player: &EnginePlayer, clock: &ShowPosition) {
+        let strayed = {
+            let engine = player.engine.borrow();
+            let Some(js) = engine.js.as_ref().filter(|js| runs(js)) else { return };
+            let now = now_ms();
+            !engine.bringing
+                && now - engine.brought > SETTLING
+                && astray((clock.at(now), clock.playing), heard(&engine, js, clock))
+        };
+        if strayed {
+            bring(player.clone());
+        }
+    }
+
+    /// Where the reference is, if the engine has the clock's song.
+    fn heard(engine: &super::Engine, js: &JsValue, clock: &ShowPosition) -> Option<(f64, bool)> {
+        (engine.loaded.is_some() && engine.loaded == clock.song).then(|| playhead(js))?
+    }
+
+    /// The reference brought to where the clock is: its song, its place,
+    /// playing or not. One at a time; asked meanwhile, once more after.
+    pub fn bring(player: EnginePlayer) {
+        let js = {
+            let mut engine = player.engine.borrow_mut();
+            let Some(js) = engine.js.clone() else { return };
+            if engine.bringing {
+                engine.again = true;
+                return;
+            }
+            engine.bringing = true;
+            js
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            loop {
+                player.engine.borrow_mut().again = false;
+                brought(&player, &js).await;
+                let mut engine = player.engine.borrow_mut();
+                engine.brought = now_ms();
+                engine.bringing = engine.again && !engine.closed;
+                if !engine.bringing {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Once through [`bring`]: whatever is pressed meanwhile is the next time's.
+    async fn brought(player: &EnginePlayer, js: &JsValue) {
+        let clock = || player.clock.position();
+        let here = || JsValue::from(clock().at(now_ms()).max(0.0));
+        let wanted = clock();
+        let same = |song: &SongOf| clock().song.as_ref() == Some(song);
+        let Some(song) = wanted.song.clone() else { return };
+        if player.engine.borrow().loaded.as_ref() != Some(&song) {
+            // The song before is over, however long this one takes to come.
+            let _ = ask(js, "stop", &[]).await;
+            let Some(project) = player.project_json(&song).and_then(|json| js_sys::JSON::parse(&json).ok()) else {
+                return;
+            };
+            if ask(js, "load", &[project]).await.is_err() {
+                return;
+            }
+            player.engine.borrow_mut().loaded = Some(song.clone());
+        }
+        let _ = metronome(js, wanted.guide).await;
+        if !clock().playing {
+            let _ = ask(js, "stop", &[]).await;
+            let _ = ask(js, "seek", &[here()]).await;
+            return;
+        }
+        let at = clock();
+        if !astray((at.at(now_ms()), at.playing), heard(&player.engine.borrow(), js, &at)) {
+            return;
+        }
+        // That place's sound fetched while the clock goes on, then sought again.
+        let _ = ask(js, "seek", &[here()]).await;
+        let fetched = std::pin::pin!(ask(js, "settled", &[]));
+        futures_util::future::select(fetched, futures_timer::Delay::new(FETCHING)).await;
+        if clock().playing && same(&song) {
+            let _ = ask(js, "seek", &[here()]).await;
+        }
+        // Looked at again: it may have been paused, or another opened, meanwhile.
+        if clock().playing && same(&song) {
+            let _ = ask(js, "play", &[]).await;
+        }
+    }
+
+    /// The click, on or off.
+    async fn metronome(js: &JsValue, on: bool) -> Result<JsValue, String> {
+        let command = Object::new();
+        let transport = Object::new();
+        set(&transport, "action", &"set_metronome".into());
+        set(&transport, "on", &on.into());
+        set(&command, "transport", &transport);
+        ask(js, "command", &[command.into()]).await
     }
 
     /// What was asked while it opened or loaded, done in order.
@@ -458,14 +656,7 @@ mod web {
                     ShowAction::Cue { seconds, .. } | ShowAction::Seek { seconds } => ask(&js, "seek", &[seconds.into()]).await,
                     ShowAction::Play => ask(&js, "play", &[]).await,
                     ShowAction::Pause => ask(&js, "stop", &[]).await,
-                    ShowAction::Guide { on } => {
-                        let command = Object::new();
-                        let transport = Object::new();
-                        set(&transport, "action", &"set_metronome".into());
-                        set(&transport, "on", &on.into());
-                        set(&command, "transport", &transport);
-                        ask(&js, "command", &[command.into()]).await
-                    }
+                    ShowAction::Guide { on } => metronome(&js, on).await,
                     ShowAction::Ended { .. } => Ok(JsValue::NULL),
                 };
             }
@@ -539,6 +730,17 @@ mod tests {
             .opens_audio()
         };
         assert!(!opens(Mode::Control) && opens(Mode::Full));
+    }
+
+    #[test]
+    fn a_reference_is_astray_when_it_isnt_where_the_clock_is() {
+        let clock = (12.0, true);
+        assert!(!astray(clock, Some((11.95, true))));
+        assert!(astray(clock, Some((4.0, true))), "the device held it, or a press moved the song");
+        assert!(astray(clock, Some((12.0, false))), "loaded, not playing yet");
+        assert!(astray(clock, None), "another song's, or its session not here");
+        assert!(astray((12.0, false), Some((12.1, true))), "paused: it doesn't sound on");
+        assert!(!astray((12.0, false), Some((3.0, false))) && !astray((12.0, false), None));
     }
 
     #[test]

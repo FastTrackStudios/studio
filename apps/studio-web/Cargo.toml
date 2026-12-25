@@ -65,6 +65,8 @@ show-position.workspace = true
 studio-web-assembly.workspace = true
 # A song's session read from its file, its chart's page and text.
 project.workspace = true
+# An app that hears only the reference: what the engine is told of the song.
+reference-playback.workspace = true
 session-text.workspace = true
 # The made-up songs' tracks and items, and Signal's track in the engine.
 track.workspace = true
