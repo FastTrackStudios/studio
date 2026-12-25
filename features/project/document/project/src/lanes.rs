@@ -122,9 +122,19 @@ impl ProjectState {
         .collect()
     }
 
+    /// What ends that ([`compared`](Self::compared)): each plays its edit.
+    pub fn no_longer_compared(&self) -> Vec<LaneAction> {
+        let over = |(track, _)| LaneAction {
+            owner: Owner::Track(track),
+            action: CompingAction::AuditionLane { lane: None },
+        };
+        self.compared().into_iter().map(over).collect()
+    }
+
     /// Whether `action` changes how a recording sounds that is on only to
     /// compare its edit with it ([`compared`](Self::compared)): meant for the
-    /// edit, which wouldn't have it.
+    /// edit, which wouldn't have it. An item added is not: a take recorded
+    /// meanwhile is kept.
     pub fn changes_compared(&self, action: &ProjectAction) -> bool {
         use item::ItemAction as A;
         let ProjectAction::Item(action) = action else {
@@ -135,7 +145,10 @@ impl ProjectState {
             | A::SetItemMute { id, .. }
             | A::SetItemData { id, .. }
             | A::SetReverse { id, .. }
-            | A::SetPitch { id, .. } => Some(*id),
+            | A::SetPitch { id, .. }
+            | A::SetPreservePitch { id, .. }
+            | A::SetLoopSource { id, .. }
+            | A::PlaceItem { id, .. } => Some(*id),
             _ => None,
         });
         let changed = id.and_then(|id| self.items.get(id));

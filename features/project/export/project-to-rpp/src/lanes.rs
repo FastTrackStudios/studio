@@ -46,12 +46,15 @@ const MOST_LANES: usize = 64;
 /// `project` with every kit playing its edit: one heard as it was recorded is
 /// only being compared.
 pub(crate) fn not_compared(project: &ProjectState) -> Cow<'_, ProjectState> {
-    let ended = |(track, _)| {
-        let (owner, action) = (Owner::Track(track), CompingAction::AuditionLane { lane: None });
-        ProjectAction::Lanes(LaneAction { owner, action })
-    };
     let mut out = Cow::Borrowed(project);
-    run(&mut out, &project.compared().into_iter().map(ended).collect::<Vec<_>>());
+    run(
+        &mut out,
+        &project
+            .no_longer_compared()
+            .into_iter()
+            .map(ProjectAction::from)
+            .collect::<Vec<_>>(),
+    );
     out
 }
 

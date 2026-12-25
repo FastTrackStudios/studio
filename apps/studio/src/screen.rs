@@ -3288,6 +3288,15 @@ impl Screen {
         }
     }
 
+    /// The audio editor is shut: a kit heard as it was recorded, to compare
+    /// there, plays its edit again.
+    pub fn stop_comparing(&self) {
+        let lanes = self.project.peek().no_longer_compared();
+        if !lanes.is_empty() {
+            self.run_audio_edit(audio_editor_view::Edit::Lanes(lanes));
+        }
+    }
+
     /// The Signal panel shows `shown`'s chain now (none: it's gone).
     pub fn show_chain(&self, shown: Option<crate::live::Shown>) {
         self.taps.borrow_mut().want(shown);
@@ -6383,6 +6392,8 @@ fn AudioEditorPanel() -> Element {
     let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
     let (running, keyed) = (screen.clone(), screen.clone());
     let execute = use_callback(move |edit| running.run_audio_edit(edit));
+    let leaving = screen.clone();
+    use_drop(move || leaving.stop_comparing());
     let shown = screen.tuning_shown;
     let notes = use_callback(move |()| {
         let mut shown = shown;

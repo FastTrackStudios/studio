@@ -912,7 +912,7 @@ fn level(
     } else {
         event_dsp::level::LevelPreset::plain()
     };
-    let mut spans: Vec<(f64, f64)> = song.spans(place)?.iter().map(|s| (s.from, s.to)).collect();
+    let mut spans: Vec<(f64, f64)> = quantize::reached_by(song, place)?.iter().map(|s| (s.from, s.to)).collect();
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
     let events = as_heard(song, group);
     let asked: Vec<ClassLabel> = if classes.is_empty() {

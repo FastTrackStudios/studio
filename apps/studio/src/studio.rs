@@ -91,17 +91,6 @@ impl Source {
     }
 }
 
-/// Refused when one of `actions` would change a recording that is on only to
-/// compare a kit's edit with it: the edit wouldn't have it.
-fn unless_compared(project: &ProjectRef, actions: &[project::ProjectAction]) -> Result<(), Refusal> {
-    let state = project.state();
-    if actions.iter().any(|action| state.changes_compared(action)) {
-        let why = "the drums are heard as recorded: turn the drum editor back to Edited to edit them".to_owned();
-        return Err(editing::RequestError::Refused { why }.into());
-    }
-    Ok(())
-}
-
 /// What runs apart from a window's frames, on any thread: edits the
 /// engine works out from this window's copy of the project and made on
 /// that copy, so each is this person's own step, theirs to undo.
@@ -161,7 +150,7 @@ impl Apart {
             Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
             action => match action.project() {
                 Some(step) => {
-                    unless_compared(&self.project, std::slice::from_ref(&step))?;
+                    studio_engine::unless_compared(&self.project.state(), std::slice::from_ref(&step))?;
                     let before = self.shared.version();
                     self.project.execute(step)?;
                     Ok((None, Some(before)))
@@ -202,7 +191,7 @@ impl Apart {
         if worked.actions.is_empty() {
             return Ok((Some(worked.answer), None));
         }
-        unless_compared(&self.project, &worked.actions)?;
+        studio_engine::unless_compared(&self.project.state(), &worked.actions)?;
         let before = self.shared.version();
         self.project.execute_all(worked.actions)?;
         Ok((Some(worked.answer), Some(before)))
@@ -836,7 +825,7 @@ impl Studio {
         let before = self.shared.version();
         let action = self.name_ports(action);
         if let Some(project) = action.project() {
-            unless_compared(&self.project, std::slice::from_ref(&project))?;
+            studio_engine::unless_compared(&self.project.state(), std::slice::from_ref(&project))?;
             self.project.execute(project)?;
             self.named = self.named.joined(now);
             self.stepped(before);
@@ -1011,7 +1000,7 @@ impl Studio {
         if project.is_empty() {
             return Ok(());
         }
-        unless_compared(&self.project, &project)?;
+        studio_engine::unless_compared(&self.project.state(), &project)?;
         let before = self.shared.version();
         self.project.execute_all(project)?;
         self.stepped(before);
