@@ -136,7 +136,7 @@ fn an_effect_that_doesnt_load_is_kept_when_its_name_is_used() {
     std::fs::write(folder.join("own-beam.luau"), slip).unwrap_or_else(|e| panic!("{e}"));
     library
         .execute(&A::CreateEffectFile {
-            name: "own-beam".into(),
+            name: "own beam".into(),
             source: "return { family = 'beam', about = 'new — tests', frame = function() return { Zoom = 1 } end }".into(),
         })
         .unwrap_or_else(|e| panic!("{e}"));
