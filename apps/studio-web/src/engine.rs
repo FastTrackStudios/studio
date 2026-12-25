@@ -344,6 +344,16 @@ impl ShowPlayer for EnginePlayer {
         }
         kept
     }
+
+    fn renumbered(&self, to: usize) {
+        let was = self.clock.position().song;
+        self.clock.renumbered(to);
+        let mut engine = self.engine.borrow_mut();
+        // The session it holds is that song's still.
+        if engine.loaded.is_some() && engine.loaded == was {
+            engine.loaded = self.clock.position().song;
+        }
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -546,6 +556,14 @@ mod web {
                 });
                 set(&options, "source", source.as_ref());
                 source.forget();
+                let fresh = Closure::<dyn Fn() -> Promise>::new(|| {
+                    wasm_bindgen_futures::future_to_promise(async {
+                        let token = studio_web_assembly::sign_in::fresh_token(60_000.0).await;
+                        Ok(token.map_or(JsValue::NULL, JsValue::from))
+                    })
+                });
+                set(&options, "fresh", fresh.as_ref());
+                fresh.forget();
                 construct(&module, "DriveMedia", &[options.into()])?
             }
             Media::Plain(base) => construct(&module, "HttpRangeMedia", &[base.as_str().into()])?,

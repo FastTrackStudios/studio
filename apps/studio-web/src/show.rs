@@ -38,6 +38,12 @@ impl ShowPlayer for ClockPlayer {
     fn position(&self) -> ShowPosition {
         self.at.borrow().clone()
     }
+
+    fn renumbered(&self, to: usize) {
+        if let Some(song) = &mut self.at.borrow_mut().song {
+            song.song = to;
+        }
+    }
 }
 
 /// Another device plays; this one follows it and sends it presses.

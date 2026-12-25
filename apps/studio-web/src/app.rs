@@ -376,8 +376,33 @@ pub fn Studio(ready: Ready) -> Element {
             chart.set(read.map(Rc::new));
         }
     };
+    // The set shown read again: the song shown and the one playing are the
+    // ones they were, whatever number each is now.
+    let reread = {
+        let (store, player) = (store.clone(), player.clone());
+        move |id: &setlist::SetlistId| {
+            let (was, now) = (order.peek().clone(), library::running_order(&store, id));
+            if let (Some(was), Some(now)) = (was.filter(|was| was.id == *id), &now) {
+                let entries = |order: &RunningOrder| order.songs().iter().map(|row| row.entry).collect::<Vec<_>>();
+                let (was, now) = (entries(&was), entries(now));
+                let playing = player.position().song.filter(|song| song.setlist == id.0);
+                if let Some(to) = playing.and_then(|song| library::renumbered(&was, &now, song.song)) {
+                    player.renumbered(to);
+                    position.set(player.position());
+                }
+                let shown = at.peek().song;
+                if library::setlist_of(&at.peek().stack).as_ref() == Some(id)
+                    && let Some(to) = library::renumbered(&was, &now, shown)
+                {
+                    at.write().song = to;
+                }
+            }
+            order.set(now);
+        }
+    };
     let go = {
         let (store, library) = (store.clone(), library.clone());
+        let reread = reread.clone();
         let read_shown = read_shown.clone();
         move |next: Where| {
             let was = at.peek().clone();
@@ -388,11 +413,11 @@ pub fn Studio(ready: Ready) -> Element {
                     let opened = library::running_order(&store, &id);
                     // Its songs' sessions fetched, then the order and the song shown read again.
                     if let Some(opened) = opened.clone() {
-                        let (store, library, mut read_shown) = (store.clone(), library.clone(), read_shown.clone());
+                        let (library, mut read_shown, mut reread) = (library.clone(), read_shown.clone(), reread.clone());
                         spawn(async move {
                             library::fetch_sessions(&library, &opened).await;
                             if order.peek().as_ref().map(|order| &order.id) == Some(&opened.id) {
-                                order.set(library::running_order(&store, &opened.id));
+                                reread(&opened.id);
                                 read_shown(&at.peek().clone());
                             }
                         });
@@ -517,13 +542,14 @@ pub fn Studio(ready: Ready) -> Element {
     });
     let refresh = {
         let (store, read_shown, runtime) = (store.clone(), read_shown.clone(), runtime.clone());
+        let reread = reread.clone();
         move || {
             let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
-            let (mut listed, mut order) = (listed, order);
+            let mut listed = listed;
             listed.set(library::home(&store, today));
             let id = order.peek().as_ref().map(|order| order.id.clone());
             if let Some(id) = id {
-                order.set(library::running_order(&store, &id));
+                reread.clone()(&id);
             }
             if at.peek().tab().is_some_and(reads_song) {
                 read_shown.clone()(&at.peek().clone());
@@ -614,7 +640,10 @@ pub fn Studio(ready: Ready) -> Element {
                                 })
                         && here.at(now) >= length
                     {
-                        let _ = player.act(&ShowAction::Ended { length, songs });
+                        // A moment late is a frame's; more, nobody looked (the
+                        // screen off) as the set went on.
+                        let late = Some(here.at(now) - length).filter(|late| *late > 1.0).unwrap_or(0.0);
+                        let _ = player.act(&ShowAction::Ended { length, songs, late });
                         here = player.position();
                     }
                     if *position.peek() != here {

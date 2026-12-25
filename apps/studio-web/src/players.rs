@@ -114,6 +114,10 @@ impl ShowPlayer for Players {
     fn position(&self) -> ShowPosition {
         self.current.borrow().position()
     }
+
+    fn renumbered(&self, to: usize) {
+        self.current.borrow().renumbered(to);
+    }
 }
 
 /// The players as a prop: compared by reference.

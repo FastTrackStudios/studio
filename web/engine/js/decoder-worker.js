@@ -56,6 +56,7 @@ class Bytes {
   }
 
   async open() {
+    if (!urlOf(this.id)) throw new Error(`${this.id}: not to be read now`);
     const response = await fetch(urlOf(this.id), { headers: { Range: `bytes=0-${BLOCK - 1}` } });
     if (!response.ok) throw new Error(`${this.id}: ${response.status}`);
     const total = response.status === 206 ? Number((response.headers.get('Content-Range') || '').split('/')[1]) : 0;

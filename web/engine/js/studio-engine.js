@@ -43,24 +43,30 @@ export class HttpRangeMedia {
  * decoder workers need no token. `source(id)` turns an item's `source`
  * into the sign body: `{hash}` (a proxy in the media store, the default)
  * or `{location, path}`. The sign request carries the page's sign-in
- * (the `drive_token` cookie), or `token` as a bearer.
+ * (the `drive_token` cookie), or a bearer: what `fresh()` gives at the
+ * time (a sign-in runs out within a set), else `token`.
  */
 export class DriveMedia {
-  constructor({ api = '/studio/api', space, token = null, source = (id) => ({ hash: id }), ttl = 3600 } = {}) {
+  constructor({ api = '/studio/api', space, token = null, fresh = null, source = (id) => ({ hash: id }), ttl = 3600 } = {}) {
     this.api = new URL(api.endsWith('/') ? api : `${api}/`, location.href);
-    Object.assign(this, { space, token, source, ttl });
+    Object.assign(this, { space, token, fresh, source, ttl });
     this.urls = new Map();
   }
 
-  /** Sign every id not signed yet, or about to expire (within 5 min). */
+  /**
+   * Sign every id not signed yet, or about to expire (within 5 min). Those
+   * that could be are, though another is refused (thrown).
+   */
   async prepare(ids) {
     const now = Date.now() / 1000;
     const due = ids.filter((id) => !(this.urls.get(id)?.expires > now + 300));
-    await Promise.all(due.map(async (id) => {
+    if (!due.length) return;
+    const token = (await this.fresh?.()) ?? this.token;
+    const signed = await Promise.allSettled(due.map(async (id) => {
       const response = await fetch(new URL(`media/sign?space=${encodeURIComponent(this.space)}`, this.api), {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ ...this.source(id), ttl: this.ttl }),
       });
       if (!response.ok) throw new Error(`${id}: signing refused (${response.status})`);
@@ -68,6 +74,14 @@ export class DriveMedia {
       // Relative to the API base: `/m/TOKEN` → `{api}/m/TOKEN`.
       this.urls.set(id, { url: new URL(url.replace(/^\//, ''), this.api).href, expires: expires > 1e9 ? expires : now + expires });
     }));
+    const refused = signed.find((each) => each.status === 'rejected');
+    if (refused) throw refused.reason;
+  }
+
+  /** `id` signed anew: what it was read by may have run out. */
+  async renew(id) {
+    this.urls.delete(id);
+    await this.prepare([id]);
   }
 
   access() {
@@ -180,7 +194,10 @@ export class StudioEngine {
         this.inFlight -= 1;
         this.again(m);
       } else {
-        this.described.get(m.id)?.reject(new Error(m.why));
+        const failed = this.described.get(m.id);
+        // Asked about again, it is probed again.
+        this.described.delete(m.id);
+        failed?.reject(new Error(m.why));
       }
     }
   }
@@ -272,18 +289,44 @@ export class StudioEngine {
 
   /**
    * Play `project` (a ProjectState as JSON): its media described first.
-   * Another loaded meanwhile, this one is let go.
+   * Another loaded meanwhile, this one is let go. A file that can't be had
+   * now (the network gone for a moment) is heard once it can.
    */
   async load(project) {
     const mine = (this.loads = (this.loads ?? 0) + 1);
+    const ids = mediaOf(project);
     if (this.media.prepare) {
-      await this.media.prepare(mediaOf(project));
+      await this.media.prepare(ids).catch((why) => this.failures.push({ why: String(why) }));
       this.access();
     }
-    await Promise.all(mediaOf(project).map((id) => this.describe(id).catch((why) => this.failures.push({ id, why: String(why) }))));
+    const missing = [];
+    await Promise.all(ids.map((id) => this.describe(id).catch((why) => {
+      this.failures.push({ id, why: String(why) });
+      missing.push(id);
+    })));
     await this.settled();
     if (mine !== this.loads) throw new Error('another song was loaded');
-    return this.command({ load: project });
+    const refused = await this.command({ load: project });
+    this.findLater(missing, mine);
+    return refused;
+  }
+
+  /** The files `ids` of load `mine` looked for again and again, until each is found or another project is loaded. */
+  async findLater(ids, mine) {
+    for (let wait = 1000; ids.length; wait = Math.min(8000, wait * 2)) {
+      await new Promise((later) => setTimeout(later, wait));
+      if (mine !== this.loads || this.context.state === 'closed') return;
+      const looked = await Promise.all(ids.map(async (id) => {
+        try {
+          await this.media.renew?.(id);
+          await this.found(id);
+          return null;
+        } catch {
+          return id;
+        }
+      }));
+      ids = looked.filter((id) => id !== null);
+    }
   }
 
   /**
