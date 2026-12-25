@@ -605,6 +605,7 @@ struct Around {
     help: bool,
     menu: bool,
     /// A field of its own has the keyboard while it's open.
+    entry: bool,
     field: bool,
 }
 
@@ -621,6 +622,7 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
         text: keyflow.shown_layout().right.showing() == Some(parts::TEXT),
         help: (keyflow.help)(),
         menu: (keyflow.menu)().is_some(),
+        entry: keyflow.text_entry(),
         field: (keyflow.naming)().is_some() || (keyflow.transposing)() || (keyflow.pasting)() || (keyflow.going_to)(),
     };
     let mut was = use_signal(|| around);
@@ -630,6 +632,10 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
             return;
         }
         let laid_out_anew = (before.arrangement, before.sideways) != (around.arrangement, around.sideways);
+        // The text's entry asks for it itself, and keeps it.
+        if around.entry {
+            return;
+        }
         // The text keeps it while its panel is there.
         if *keyflow.text_focused.peek() && around.text && !laid_out_anew {
             return;
@@ -732,7 +738,7 @@ fn ChartCentre() -> Element {
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
                 // A field over the page has the keyboard; the page takes it back when that closes.
-                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below,
+                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below && !keyflow.text_entry(),
                 keyboard_asked: (keyflow.keys_asked)(),
                 hint,
                 annotations: keyflow.marking.read().marks.clone(),

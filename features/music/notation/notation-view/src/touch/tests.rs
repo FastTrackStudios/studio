@@ -309,6 +309,35 @@ fn the_bar_written_and_the_one_before_it_are_seen_whole() {
 }
 
 #[test]
+fn a_section_is_shown_whole_long_ones_smaller_short_ones_larger() {
+    let text = "Song - Test\n#C 120bpm 4/4\n\nVS 4\nC F G C\n\nCH 8\nF G C F | G C F G\n";
+    let geometry = crate::engraving::engrave(text, 1, crate::engraving::Room::strip(402.0, 500.0))
+        .unwrap()
+        .geometry;
+    // From anything in it, and its name: the same place, every bar in it.
+    let chorus = section_of(&geometry, Selected::Section(2)).unwrap();
+    for selected in [
+        Selected::Bar(5),
+        Selected::Beat { bar: 12, beat: 2 },
+        Selected::Bars { from: 6, to: 7 },
+    ] {
+        assert_eq!(section_of(&geometry, selected), Some(chorus), "{selected:?}");
+    }
+    for bar in 5..=12 {
+        let on = gesture::rect_of(&geometry, Selected::Bar(bar)).unwrap();
+        assert!(on.y >= chorus.y && on.y + on.h <= chorus.y + chorus.h, "bar {bar}");
+    }
+    let verse = section_of(&geometry, Selected::Bar(1)).unwrap();
+    assert!(verse.y + verse.h <= chorus.y + 1.0);
+    assert_eq!(section_of(&geometry, Selected::Nothing), None);
+    let of = |w, h| section_near(Rect { x: 0.0, y: 0.0, w, h }, (402.0, 300.0));
+    assert_eq!(of(390.0, 200.0), 1.0, "as it's read");
+    assert_eq!(of(390.0, 320.0), 0.75, "a long one whole");
+    assert_eq!(of(390.0, 900.0), 0.75, "one that can't be, as small as reads");
+    assert_eq!(of(180.0, 80.0), 2.0, "a short one large");
+}
+
+#[test]
 fn the_page_comes_no_nearer_than_shows_two_bars_of_the_line() {
     let run = "C m{ C:416 D E F G A B C:5 B:4 A G F E D C D }";
     let texts = [

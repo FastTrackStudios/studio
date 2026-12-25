@@ -45,6 +45,15 @@ fn beside(entry: Entry) -> Vec<Beside> {
     }
 }
 
+/// `keys` of a sung word's in one row beside its field, as an upright phone's
+/// keyboard leaves room for: those pressed between any two words, else
+/// (`rest`) the others.
+fn in_a_row(keys: Vec<Beside>, rest: bool) -> (Vec<Beside>, Vec<Beside>) {
+    let often = |mark: &str| ["typing-back", "typing-hyphen", "typing-on"].contains(&mark);
+    let shown = keys.into_iter().filter(|(mark, ..)| often(mark) != rest);
+    shown.partition(|(mark, ..)| rest || *mark == "typing-back")
+}
+
 /// The keys that make `had` into `now`: back over what went, then what came,
 /// a phone's curly quotes straight.
 #[must_use]
@@ -127,12 +136,19 @@ pub fn TypingLine(typing: Typing) -> Element {
     };
     let keys = beside(entry);
     let sideways = keyflow.sideways();
-    let room = if sideways {
+    // Words: one row over the keyboard, the least the chart can lose.
+    let row = keyflow.phone() && !sideways && matches!(entry, Entry::Syllable(_));
+    let mut rest = use_signal(|| false);
+    let (keys, after) = if row { in_a_row(keys, rest()) } else { (keys, Vec::new()) };
+    let after_wide = (after.len() + 1 + usize::from(rest())) * 44;
+    let room = if row {
+        format!("flex:0 0 {}px;", (keys.len() + 1) * 44)
+    } else if sideways {
         format!("flex:0 0 {}px;", keys.len() * 64)
     } else {
         "flex:1 0 100%;".into()
     };
-    let wraps = if sideways { "nowrap" } else { "wrap" };
+    let wraps = if sideways || row { "nowrap" } else { "wrap" };
     rsx! {
         div {
             "data-touch-typing": "{entry.name()}",
@@ -142,12 +158,11 @@ pub fn TypingLine(typing: Typing) -> Element {
                     style: "{room} display:flex;",
                     // A key pressed leaves the field its focus, and the phone its keyboard.
                     onmousedown: move |event: MouseEvent| event.prevent_default(),
-                    for (mark, says, (name, shift), icon) in keys {
-                        Key { key: "{mark}", mark, says, lit: false, icon,
-                            onpress: move |()| {
-                                let _ = keyflow.keys().type_key(name, Held { shift, ..Held::default() });
-                            },
-                        }
+                    if row {
+                        Key { mark: "typing-more", says: "More keys", lit: rest(), icon: crate::touch_bar::MORE, onpress: move |()| rest.toggle() }
+                    }
+                    for key in keys {
+                        {beside_key(keyflow, key)}
                     }
                 }
             }
@@ -192,10 +207,32 @@ pub fn TypingLine(typing: Typing) -> Element {
                     }
                 },
             }
-            div { style: "flex:none; width:104px; display:flex;",
-                Key { mark: "typing-leave", says: "Leave it", lit: false, icon: crate::touch_bar::LEAVE, onpress: move |()| press("Escape") }
+            div {
+                style: if row { "flex:none; width:{after_wide}px; display:flex;" } else { "flex:none; width:104px; display:flex;" },
+                onmousedown: move |event: MouseEvent| {
+                    if row {
+                        event.prevent_default();
+                    }
+                },
+                for key in after {
+                    {beside_key(keyflow, key)}
+                }
+                if !row || rest() {
+                    Key { mark: "typing-leave", says: "Leave it", lit: false, icon: crate::touch_bar::LEAVE, onpress: move |()| press("Escape") }
+                }
                 Key { mark: "typing-write", says: "Write it", lit: true, icon: crate::touch_bar::WRITE, onpress: move |()| press("Enter") }
             }
+        }
+    }
+}
+
+/// One of the keys beside the field.
+fn beside_key(keyflow: Keyflow, (mark, says, (name, shift), icon): Beside) -> Element {
+    rsx! {
+        Key { key: "{mark}", mark, says, lit: false, icon,
+            onpress: move |()| {
+                let _ = keyflow.keys().type_key(name, Held { shift, ..Held::default() });
+            },
         }
     }
 }
@@ -223,6 +260,26 @@ mod tests {
         assert!(!verse(VERSES).contains(&"typing-verse-below"), "no verse after the last");
         assert_eq!(marks(Entry::Frets), ["typing-silent", "typing-dash"]);
         assert!(marks(Entry::Cue).is_empty());
+    }
+
+    #[test]
+    fn a_word_s_keys_are_in_one_row_and_none_is_lost() {
+        let marks = |keys: &[Beside]| keys.iter().map(|(mark, ..)| *mark).collect::<Vec<_>>();
+        let spot = Spot {
+            bar: 1,
+            verse: 2,
+            ..Spot::default()
+        };
+        let all = || beside(Entry::Syllable(spot));
+        let (before, after) = in_a_row(all(), false);
+        assert_eq!(
+            (marks(&before), marks(&after)),
+            (vec!["typing-back"], vec!["typing-hyphen", "typing-on"])
+        );
+        let (others, none) = in_a_row(all(), true);
+        assert!(none.is_empty());
+        assert_eq!(marks(&others), ["typing-hold", "typing-verse-above", "typing-verse-below"]);
+        assert_eq!(before.len() + after.len() + others.len(), all().len());
     }
 
     #[test]
