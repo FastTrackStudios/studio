@@ -267,11 +267,23 @@ fn put(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: 
     Ok(())
 }
 
+/// Whether two items' sources name one recording: held for another song, a
+/// source is named by its whole path.
+fn same_recording(whole: Option<&KindValue>, held: Option<&KindValue>) -> bool {
+    let (Some(KindValue::Text(there)), Some(KindValue::Text(held))) = (whole, held) else {
+        return whole == held;
+    };
+    there == held
+        || held
+            .strip_suffix(there.as_str())
+            .is_some_and(|folder| folder.ends_with(['/', '\\']))
+}
+
 /// How far into the item it was copied from `held` starts, in seconds; none
 /// when that item is gone (cut), or its id is another recording's now.
 fn starts_in(project: &ProjectState, held: &Item) -> Option<f64> {
     let whole = project.items.get(held.id)?;
-    if whole.kind != held.kind || whole.data.get("source") != held.data.get("source") {
+    if whole.kind != held.kind || !same_recording(whole.data.get("source"), held.data.get("source")) {
         return None;
     }
     let there = || project.in_beats().part(whole, held.position, held.end());

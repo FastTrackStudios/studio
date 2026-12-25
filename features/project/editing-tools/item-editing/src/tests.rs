@@ -1,4 +1,5 @@
 use alloc::{
+    format,
     string::{String, ToString},
     vec,
     vec::Vec,
@@ -6,7 +7,7 @@ use alloc::{
 
 use audio_item::AudioItem;
 use comping::{CompingAction, Lane, LaneId};
-use item::{Fade, Item, ItemAction, ItemId};
+use item::{Fade, Item, ItemAction, ItemId, KindValue};
 use project::{ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use track::{Track, TrackAction, TrackId};
 
@@ -852,13 +853,26 @@ fn what_was_cut_is_pasted_with_its_ride_though_another_item_has_its_id_now() {
     };
     let (cut, _) = after(&cut, &halves);
     assert!(cut.items.get(ItemId(2)).is_some(), "the new half's");
-    let outcome = paste(&cut, &project, &held, 10.0, None).unwrap();
-    let made = outcome.report.made[0];
-    let actions: Vec<ProjectAction> = outcome.items.into_iter().map(Into::into).chain(outcome.carried).collect();
-    let pasted = cut.apply_all(&actions).unwrap();
-    let envelope = pasted.automation.on(&Target::ItemVolume(made).address()).unwrap();
-    let points: Vec<(f64, f64)> = envelope.points.iter().map(|point| (point.at, point.value)).collect();
-    assert_eq!(points, [(0.0, 0.25), (1.0, 0.5)]);
+    let ridden = |song: &ProjectState, held: &[Item]| {
+        let outcome = paste(song, &project, held, 10.0, None).unwrap();
+        let made = outcome.report.made[0];
+        let actions: Vec<ProjectAction> = outcome.items.into_iter().map(Into::into).chain(outcome.carried).collect();
+        let pasted = song.apply_all(&actions).unwrap();
+        let envelope = pasted.automation.on(&Target::ItemVolume(made).address())?;
+        let points = envelope.points.iter().map(|point| (point.at, point.value));
+        Some(points.collect::<Vec<(f64, f64)>>())
+    };
+    let ride = Some(vec![(0.0, 0.25), (1.0, 0.5)]);
+    assert_eq!(ridden(&cut, &held), ride);
+    // In another song it's named by its whole path.
+    let named = |folder: &str| {
+        let mut held = held.clone();
+        held[0].data.insert("source".into(), KindValue::Text(format!("{folder}take.wav")));
+        held
+    };
+    let another = with([]);
+    assert_eq!(ridden(&another, &named("/songs/first/")), ride);
+    assert_eq!(ridden(&another, &named("not ")), None, "another recording's");
 }
 
 #[test]
