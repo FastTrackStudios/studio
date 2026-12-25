@@ -443,7 +443,7 @@ fn EditButton() -> Element {
                 if on {
                     keyflow.touch_done();
                 } else {
-                    keyflow.edit_by_touch(crate::touch_edit::Pane::Select);
+                    keyflow.edit_by_touch();
                 }
             },
             IconView { icon: navigation::PEN, size: 20.0 }

@@ -41,7 +41,7 @@ impl InputMode {
             InputMode::Text => "Text",
             InputMode::Note => "Note",
             InputMode::Duration => "Pitch first",
-            InputMode::Degrees => "Duration",
+            InputMode::Degrees => "By degree",
         }
     }
 

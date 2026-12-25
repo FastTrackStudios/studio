@@ -196,10 +196,30 @@ pub struct Run {
     started: Instant,
 }
 
+/// Signal with no Pro faces: the factory's are 150 MB to read, and only
+/// what they draw needs them.
+#[component]
+fn Faceless(host: HostRef, width: f64) -> Element {
+    effect_panel::window::use_faces_provider(|| face_library::Library::open(Vec::new(), effect_schemas::all()));
+    rsx! { SignalApp { host, width } }
+}
+
 impl Run {
     pub fn open(host: HostRef, size: (u32, u32)) -> Run {
+        let width = f64::from(size.0);
+        Run::on(VirtualDom::new_with_props(Faceless, FacelessProps { host, width }), size)
+    }
+
+    /// Signal with the blocks' own faces, as it opens.
+    pub fn with_faces(host: HostRef, size: (u32, u32)) -> Run {
+        Run::on(
+            VirtualDom::new_with_props(SignalApp, SignalAppProps::new(host, f64::from(size.0))),
+            size,
+        )
+    }
+
+    fn on(vdom: VirtualDom, size: (u32, u32)) -> Run {
         let started = Instant::now();
-        let vdom = VirtualDom::new_with_props(SignalApp, SignalAppProps::new(host, f64::from(size.0)));
         let window = headless_window::Headless::new(vdom, size, 0.0);
         Run {
             window,

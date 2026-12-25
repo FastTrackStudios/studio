@@ -464,6 +464,8 @@ pub(crate) fn TextEditor(#[props(default)] entry: bool) -> Element {
         let Some((start, end)) = crate::link::range_of(&places, &page, selected) else {
             return;
         };
+        // A phone's text is typed on in: selected, the next letter would take its place.
+        let start = if entry.is_some() { end } else { start };
         let now = editor.peek().selection.primary();
         if (now.from(), now.to()) != (start, end) && end <= editor.peek().doc.len() {
             from_chart.set(Some((start, end)));

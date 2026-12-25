@@ -50,6 +50,10 @@ dioxus-native-dom.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyrender_vello.workspace = true
 
+# When a finger's event was made, by the browser's own clock.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.104"
+
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique.workspace = true
