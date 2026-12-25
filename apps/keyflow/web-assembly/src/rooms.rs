@@ -198,6 +198,7 @@ impl Rooms {
             },
             device: DEVICE,
             edits: true,
+            keeps: true,
         };
         let opened = Together::open(&base, &person, now)
             .map_err(|why| why.to_string())
@@ -271,7 +272,8 @@ impl Rooms {
                     },
                 }),
             );
-            together.enter(Arc::new(carrier.clone()), now);
+            let vouched = carrier.clone();
+            together.enter(Arc::new(carrier.clone()), Arc::new(move |peer| vouched.standing(peer)), now);
             place.room = Some((at.to_owned(), carrier, say));
         }
         let tick = together.step(now);

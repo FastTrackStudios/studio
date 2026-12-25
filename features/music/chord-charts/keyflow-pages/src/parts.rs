@@ -526,7 +526,9 @@ pub(crate) fn TextEditor(#[props(default)] entry: Option<&'static str>) -> Eleme
             let theirs = others.iter().flat_map(|other| {
                 let Some(caret) = other.chart.caret else { return Vec::new() };
                 let (from, to) = (caret.from as usize, caret.to as usize);
-                let (from, to) = (from.min(to).min(text.len()), from.max(to).min(text.len()));
+                // Theirs may be of another text by now: a place in the middle of a character is before it.
+                let at = |place: usize| (0..=place.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
+                let (from, to) = (at(from.min(to)), at(from.max(to)));
                 let hue = hue_class(other.hue);
                 let marked =
                     |range: std::ops::Range<usize>, class: String| chord_chart_view::view::editor_state::DecoratedRange::mark(range, class);
