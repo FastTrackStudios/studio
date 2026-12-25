@@ -693,6 +693,32 @@ fn a_note_let_go_of_before_its_reached_doesnt_stay() {
     }
 }
 
+/// A pedal that sends every step on its way up damps what it held as one
+/// that only sends 0 does: not as it was at the first step past the middle.
+#[test]
+fn a_pedal_lifted_in_steps_damps_as_one_lifted_at_once() {
+    let rings = |lift: &[u8]| {
+        let mut eng = mono_legato_engine(&[60, 62]);
+        eng.legato_enabled = false;
+        eng.cc(64, 127);
+        eng.note_on(60, 100);
+        let sound = Arc::new(crate::engine::cache::SampleData::from_f32(vec![0.5; 480_000], 1, 48_000, 480_000));
+        eng.voices.spawn(Voice::new(sound, 60, VoiceKind::SustainLo, 0, 1.0, 48_000));
+        render_ms(&mut eng, 200);
+        eng.note_off(60);
+        lift.iter().for_each(|value| eng.cc(64, *value));
+        (0..400)
+            .take_while(|_| {
+                render_ms(&mut eng, 10);
+                eng.voices.active_count() > 0
+            })
+            .count()
+    };
+    let (at_once, in_steps, half) = (rings(&[0]), rings(&[90, 60, 40, 10, 0]), rings(&[60]));
+    assert!(half > at_once + 1, "half-way it rings longer: {half} against {at_once}");
+    assert!(in_steps.abs_diff(at_once) <= 1, "{in_steps} against {at_once} tens of ms");
+}
+
 /// Struck again under the pedal and held, a key is still held when the
 /// pedal comes up.
 #[test]

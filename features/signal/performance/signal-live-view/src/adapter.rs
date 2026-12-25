@@ -1988,8 +1988,7 @@ impl ProfileDocument for Held {
                 .collect();
             (stacks, profile.switches.clone(), profile.layout.clone())
         };
-        if made(&was) != made(profile) {
-            self.rig.keep_profile(&was, profile);
+        if made(&was) != made(profile) && self.rig.keep_profile(&was, profile) {
             return Ok(());
         }
         let chains = |profile: &Profile| profile.rig_patches().patches;

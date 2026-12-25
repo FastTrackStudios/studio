@@ -139,6 +139,8 @@ struct Served {
     /// Web pages' way in (live mode); none when its port was taken.
     gateway: Option<web_carrier::Gateway>,
     server: RigServer,
+    /// The rig last served, as it's edited.
+    copy: std::rc::Weak<WorkingCopy>,
 }
 
 /// Where the followed show said it is.
@@ -948,6 +950,7 @@ fn serve(pass_file: &Path, port: u16) -> Result<Served, String> {
         gateway: gateway(relay.addr().port(), web_port(port)),
         _relay: relay,
         server: RigServer::new(traced(own)),
+        copy: std::rc::Weak::new(),
     })
 }
 
@@ -1045,6 +1048,12 @@ fn tell_controllers(state: &mut State) {
         ))
     });
     let failed = state.tabs.active().and_then(|open| open.failed.clone()).or(state.failed.clone());
+    // Two songs' rigs may share a name, and their patches theirs.
+    let copy = state.tabs.active().map(|open| Rc::downgrade(&open.copy)).unwrap_or_default();
+    if !copy.ptr_eq(&served.copy) {
+        served.server.another();
+        served.copy = copy;
+    }
     served.server.serve(rig, failed);
 }
 

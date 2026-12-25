@@ -89,6 +89,7 @@ pub struct RigServer {
     muted: std::collections::BTreeSet<PeerId>,
     /// Which rig is served, by count: another profile is another.
     serial: u64,
+    another: bool,
     /// The rig each controller speaks of, those that say.
     speaks_of: std::collections::BTreeMap<PeerId, u64>,
     /// Patches controllers built again, whose edit is still to come: how many
@@ -115,6 +116,7 @@ impl RigServer {
             edits: Vec::new(),
             muted: std::collections::BTreeSet::new(),
             serial: 0,
+            another: false,
             speaks_of: std::collections::BTreeMap::new(),
             rebuilt: std::collections::BTreeMap::new(),
         }
@@ -133,12 +135,18 @@ impl RigServer {
         self.carrier.peers().len()
     }
 
+    /// What's served next is another rig, whatever it's called: what the
+    /// controllers still ask of the last isn't for it.
+    pub fn another(&mut self) {
+        self.another = true;
+    }
+
     /// Serve `rig` (playing the profile or patches `value`), or nothing
     /// (`failed`: why a Load didn't); every controller is told.
     pub fn serve(&mut self, rig: Option<(Arc<dyn LiveRig>, serde_json::Value)>, failed: Option<String>) {
         self.heard_again();
         let same = matches!((&self.served, &rig), (Some((_, was)), Some((_, now))) if same_rig(was, now));
-        if !same {
+        if std::mem::take(&mut self.another) || !same {
             self.serial += 1;
         }
         self.served = rig;
@@ -559,7 +567,9 @@ mod tests {
         assert!(linked.save_kept());
         let chain = patches().patches[0].1.clone();
         linked.keep("a/a", &chain, &Chain::serial("a", vec![]));
-        server.serve(Some((rig.clone(), profile("second"))), None);
+        // Another song's rig of the same name.
+        server.another();
+        server.serve(Some((rig.clone(), profile("first"))), None);
         dial.poll();
         assert!(server.poll(|_| None).is_empty(), "the save was the first rig's");
         assert!(server.take_edits().is_empty(), "so was the edit");

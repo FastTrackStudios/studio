@@ -1,7 +1,7 @@
 //! An edit made on one screen of a patch another screen has edited since.
 
-use signal::{Block, Chain, Layer};
-use signal_performance::{Profile, Stack, patch_id};
+use signal::{Block, Chain, Macro};
+use signal_performance::{Patch, Playing, Profile, Stack};
 
 fn find<'a>(chain: &'a Chain, id: &str) -> Option<&'a Block> {
     chain.lanes.iter().flat_map(|lane| &lane.blocks).find(|block| block.id == id)
@@ -31,8 +31,9 @@ pub fn merged(mine: &Chain, was: &Chain, now: &Chain) -> Chain {
         // Blocks put in, taken out or moved: so were some here, perhaps.
         let mut chain = mine.clone();
         for ((lane, was), now) in chain.lanes.iter_mut().zip(&was.lanes).zip(&now.lanes) {
-            lane.blocks = merged_blocks(&lane.blocks, &was.blocks, &now.blocks);
+            lane.blocks = merged_list(&lane.blocks, &was.blocks, &now.blocks, |block| &block.id);
         }
+        chain.macros = merged_macros(&mine.macros, &was.macros, &now.macros);
         chain
     } else {
         now.clone()
@@ -51,97 +52,117 @@ pub fn merged(mine: &Chain, was: &Chain, now: &Chain) -> Chain {
     chain
 }
 
-/// `chain` with no blocks in it: how it's laid out.
+/// `chain` with no blocks or knobs in it: how it's laid out.
 fn emptied(chain: &Chain) -> Chain {
     let mut chain = chain.clone();
-    chain.lanes.iter_mut().for_each(|lane: &mut Layer| lane.blocks.clear());
+    chain.macros.clear();
+    chain.lanes.iter_mut().for_each(|lane| lane.blocks.clear());
     chain
 }
 
-/// `mine` with the blocks put in and taken out from `was` to `now`; moved
-/// there, in that order.
-fn merged_blocks(mine: &[Block], was: &[Block], now: &[Block]) -> Vec<Block> {
-    let has = |list: &[Block], id: &str| list.iter().any(|block| block.id == id);
-    let both = |list: &[Block], other: &[Block]| -> Vec<String> {
-        let ids = list.iter().map(|block| block.id.clone());
-        ids.filter(|id| has(other, id)).collect()
-    };
+/// `mine` with the things put in and taken out from `was` to `now`; moved
+/// there, in that order. `id` names one.
+fn merged_list<T: Clone, K: PartialEq>(mine: &[T], was: &[T], now: &[T], id: impl Fn(&T) -> &K) -> Vec<T> {
+    let has = |list: &[T], one: &T| list.iter().any(|each| id(each) == id(one));
+    let both = |list: &[T], other: &[T]| list.iter().filter(|each| has(other, each)).cloned().collect::<Vec<T>>();
     // The side that moved some has the order; the other's new ones go in
-    // after the block they follow there.
-    let (order, other) = if both(was, now) == both(now, was) {
-        (mine, now)
-    } else {
-        (now, mine)
-    };
-    let mut merged: Vec<Block> = order
-        .iter()
-        .filter(|block| has(other, &block.id) || !has(was, &block.id))
-        .cloned()
-        .collect();
-    for (at, block) in other.iter().enumerate() {
-        if has(was, &block.id) || has(&merged, &block.id) {
+    // after the one they follow there.
+    let (before, after) = (both(was, now), both(now, was));
+    let unmoved = before.iter().zip(&after).all(|(before, after)| id(before) == id(after));
+    let (order, other) = if unmoved { (mine, now) } else { (now, mine) };
+    let mut merged: Vec<T> = order.iter().filter(|each| has(other, each) || !has(was, each)).cloned().collect();
+    for (at, one) in other.iter().enumerate() {
+        if has(was, one) || has(&merged, one) {
             continue;
         }
         let after = other[..at]
             .iter()
             .rev()
-            .find_map(|before| merged.iter().position(|each| each.id == before.id));
-        merged.insert(after.map_or(0, |after| after + 1), block.clone());
+            .find_map(|before| merged.iter().position(|each| id(each) == id(before)));
+        merged.insert(after.map_or(0, |after| after + 1), one.clone());
     }
     merged
 }
 
-/// `mine` with what was changed of the profile from `was` to `now`: its
-/// patches' chains as [`merged`], and its stacks, patches, switches and
-/// layout when they were changed there.
+/// `now` where it was changed from `was`, else `mine`.
+fn turned<T: Clone + PartialEq>(mine: &T, was: &T, now: &T) -> T {
+    if now == was { mine } else { now }.clone()
+}
+
+/// `mine`'s knobs with those made, deleted and given targets from `was` to
+/// `now` (a block put in joins one); their values are the caller's.
+fn merged_macros(mine: &[Macro], was: &[Macro], now: &[Macro]) -> Vec<Macro> {
+    let mut knobs = merged_list(mine, was, now, |knob| &knob.name);
+    for knob in &mut knobs {
+        let of = |list: &[Macro]| list.iter().find(|each| each.name == knob.name).map(|each| each.targets.clone());
+        if let (Some(was), Some(now)) = (of(was), of(now)) {
+            knob.targets.retain(|target| now.contains(target) || !was.contains(target));
+            let joined = now.into_iter().filter(|target| !was.contains(target));
+            for target in joined {
+                if !knob.targets.contains(&target) {
+                    knob.targets.push(target);
+                }
+            }
+        }
+    }
+    knobs
+}
+
+/// `mine` with what was changed of the profile from `was` to `now`: each
+/// stack, patch, switch bank and layout changed there, and the patches'
+/// chains as [`merged`]; what was changed here meanwhile stays.
 #[must_use]
 pub fn merged_profile(mine: &Profile, was: &Profile, now: &Profile) -> Profile {
-    let bare = |profile: &Profile| {
-        let mut bare = profile.clone();
-        for patch in bare.stacks.iter_mut().flat_map(|stack| &mut stack.patches) {
-            patch.chain = Chain::default();
-        }
-        bare.playing = was.playing.clone();
-        bare.stacks.iter_mut().for_each(|stack: &mut Stack| stack.playing_patch = 0);
-        bare
-    };
-    let chain_in = |profile: &Profile, id: &str| {
-        profile.stacks.iter().find_map(|stack| {
-            let patch = stack.patches.iter().find(|patch| patch_id(&stack.id.0, &patch.id.0) == id)?;
-            Some(patch.chain.clone())
-        })
-    };
-    let mut profile = if bare(now) == bare(was) { mine.clone() } else { now.clone() };
-    // A stack or a patch made here since is kept.
-    for stack in &mine.stacks {
-        let before = was.stacks.iter().find(|each| each.id == stack.id);
-        match (profile.stacks.iter_mut().find(|each| each.id == stack.id), before) {
-            (Some(there), _) => {
-                let made = stack.patches.iter().filter(|patch| {
-                    let known = |each: &signal_performance::Patch| each.id == patch.id;
-                    !before.is_some_and(|before| before.patches.iter().any(known)) && !there.patches.iter().any(known)
-                });
-                let made: Vec<_> = made.cloned().collect();
-                there.patches.extend(made);
-            }
-            (None, None) => profile.stacks.push(stack.clone()),
-            (None, Some(_)) => {}
+    let mut stacks = merged_list(&mine.stacks, &was.stacks, &now.stacks, |stack| &stack.id);
+    for stack in &mut stacks {
+        let of = |profile: &Profile| profile.stacks.iter().find(|each| each.id == stack.id).cloned();
+        if let (Some(mine), Some(was), Some(now)) = (of(mine), of(was), of(now)) {
+            *stack = merged_stack(&mine, &was, &now);
         }
     }
-    // What plays is the rig's own, as long as it's still there.
-    if chain_in(&profile, &mine.playing_id()).is_some() {
-        profile.playing = mine.playing.clone();
-    }
-    profile.name.clone_from(&mine.name);
-    for stack in &mut profile.stacks {
-        for patch in &mut stack.patches {
-            let id = patch_id(&stack.id.0, &patch.id.0);
-            if let (Some(mine), Some(was), Some(now)) = (chain_in(mine, &id), chain_in(was, &id), chain_in(now, &id)) {
-                patch.chain = merged(&mine, &was, &now);
-            }
-        }
+    let mut profile = Profile {
+        name: mine.name.clone(),
+        stacks,
+        switches: turned(&mine.switches, &was.switches, &now.switches),
+        playing: mine.playing.clone(),
+        tempo_bpm: turned(&mine.tempo_bpm, &was.tempo_bpm, &now.tempo_bpm),
+        layout: turned(&mine.layout, &was.layout, &now.layout),
+    };
+    let plays = |profile: &Profile, playing: &Playing| {
+        let stack = profile.stacks.iter().find(|stack| stack.id == playing.stack);
+        stack.is_some_and(|stack| stack.patches.iter().any(|patch| patch.id == playing.patch))
+    };
+    // Deleted there: what plays there now.
+    if !plays(&profile, &mine.playing) && plays(&profile, &now.playing) {
+        profile.playing = now.playing.clone();
     }
     profile
+}
+
+fn merged_stack(mine: &Stack, was: &Stack, now: &Stack) -> Stack {
+    let mut patches = merged_list(&mine.patches, &was.patches, &now.patches, |patch| &patch.id);
+    for patch in &mut patches {
+        let of = |stack: &Stack| stack.patches.iter().find(|each| each.id == patch.id).cloned();
+        if let (Some(mine), Some(was), Some(now)) = (of(mine), of(was), of(now)) {
+            *patch = Patch {
+                id: mine.id.clone(),
+                name: turned(&mine.name, &was.name, &now.name),
+                chain: merged(&mine.chain, &was.chain, &now.chain),
+                modules: turned(&mine.modules, &was.modules, &now.modules),
+                variations: turned(&mine.variations, &was.variations, &now.variations),
+            };
+        }
+    }
+    // The same patch, wherever it is now.
+    let playing = mine.patches.get(mine.playing_patch).map(|patch| &patch.id);
+    let playing_patch = patches.iter().position(|patch| Some(&patch.id) == playing).unwrap_or(0);
+    Stack {
+        id: mine.id.clone(),
+        name: turned(&mine.name, &was.name, &now.name),
+        colour: turned(&mine.colour, &was.colour, &now.colour),
+        patches,
+        playing_patch,
+    }
 }
 
 fn merged_block(mine: &Block, was: &Block, now: &Block) -> Block {
@@ -243,7 +264,36 @@ mod tests {
             "moved there, one put in here"
         );
         mine.lanes[0].blocks.remove(0);
-        assert_eq!(ids(&merged(&mine, &was, &now)), ["delay", "drive"], "taken out here");
+        assert_eq!(ids(&merged(&mine, &was, &now)), ["drive", "delay"], "taken out here");
+    }
+
+    /// A block put in joins a knob: still only a block put in, and the knob
+    /// has it.
+    #[test]
+    fn a_block_put_in_that_joins_a_knob_leaves_the_other_sides() {
+        let target = |block: &str| signal::MacroTarget {
+            lane: "a".into(),
+            block: block.into(),
+            param: "mix".into(),
+            mode: signal::MacroMode::default(),
+            min: 0.0,
+            max: 1.0,
+        };
+        let knob = |targets: Vec<signal::MacroTarget>| signal::Macro {
+            name: "Delay".into(),
+            targets,
+            value: parameters::Normalized::new(0.5),
+        };
+        let mut was = chain(0.3, 0.2);
+        was.macros = vec![knob(vec![target("delay")])];
+        let mut mine = was.clone();
+        mine.lanes[0].blocks.push(Block::signal("chorus", "modulation"));
+        let mut now = was.clone();
+        now.lanes[0].blocks.push(Block::signal("echo", "delay"));
+        now.macros = vec![knob(vec![target("delay"), target("echo")])];
+        let kept = merged(&mine, &was, &now);
+        assert_eq!(ids(&kept).len(), 4, "{:?}", ids(&kept));
+        assert_eq!(kept.macros, now.macros);
     }
 
     /// A patch made on the phone while a knob was turned at the device.
@@ -270,5 +320,12 @@ mod tests {
             "one made on each of two phones"
         );
         assert_eq!(merged_profile(&mine, &was, &was), mine, "nothing changed there");
+        // Renamed, given another switch and one deleted, all here.
+        mine.stacks[1].name = "Named here".into();
+        mine.switches.main.swap(0, 1);
+        let gone = mine.stacks[2].patches.pop().expect("a patch");
+        let kept = merged_profile(&mine, &was, &now);
+        assert_eq!((&kept.stacks[1].name, &kept.switches), (&mine.stacks[1].name, &mine.switches));
+        assert!(kept.stacks[2].patches.iter().all(|patch| patch.id != gone.id));
     }
 }

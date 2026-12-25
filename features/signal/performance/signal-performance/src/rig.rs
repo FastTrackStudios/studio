@@ -176,9 +176,11 @@ pub trait LiveRig: Send + Sync {
         let _ = (id, was, now);
     }
     /// The profile was edited from `was` to `now` in more than its chains, on
-    /// a screen whose rig is another machine's, as [`LiveRig::keep`].
-    fn keep_profile(&self, was: &Profile, now: &Profile) {
+    /// a screen whose rig is another machine's, as [`LiveRig::keep`]; false
+    /// when that machine can't take it whole (its chains are said alone).
+    fn keep_profile(&self, was: &Profile, now: &Profile) -> bool {
         let _ = (was, now);
+        false
     }
     /// The machine that keeps the edits asked to save them to its library;
     /// false when there's none.
@@ -420,8 +422,8 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     fn keep(&self, id: &str, was: &Chain, now: &Chain) {
         (**self).keep(id, was, now);
     }
-    fn keep_profile(&self, was: &Profile, now: &Profile) {
-        (**self).keep_profile(was, now);
+    fn keep_profile(&self, was: &Profile, now: &Profile) -> bool {
+        (**self).keep_profile(was, now)
     }
     fn save_kept(&self) -> bool {
         (**self).save_kept()

@@ -3570,10 +3570,14 @@ fn half_pedal_release_frames(base_frames: usize, cc64_value: u8, curve: &str, ma
         return base_frames;
     }
     let position = (cc64_value as f32 / 63.0).clamp(0.0, 1.0);
-    let shaped = match curve.trim().to_ascii_lowercase().as_str() {
-        "squared" | "square" | "pow2" => position * position,
-        "sqrt" | "square-root" | "square_root" => position.sqrt(),
-        _ => position,
+    // No copy of the name: this runs in the audio callback.
+    let is = |names: [&str; 3]| names.iter().any(|name| curve.trim().eq_ignore_ascii_case(name));
+    let shaped = if is(["squared", "square", "pow2"]) {
+        position * position
+    } else if is(["sqrt", "square-root", "square_root"]) {
+        position.sqrt()
+    } else {
+        position
     };
     let max_multiplier = max_multiplier.max(1.0);
     let multiplier = 1.0 + (max_multiplier - 1.0) * shaped;

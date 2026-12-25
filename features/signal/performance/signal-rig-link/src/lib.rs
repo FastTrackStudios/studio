@@ -257,14 +257,14 @@ impl LiveRig for LinkedRig {
         });
     }
 
-    fn keep_profile(&self, was: &Profile, now: &Profile) {
-        if !self.keeps {
-            return;
+    fn keep_profile(&self, was: &Profile, now: &Profile) -> bool {
+        if self.keeps {
+            lock(&self.mirror).outgoing.push(Command::KeepProfile {
+                was: Box::new(was.clone()),
+                now: Box::new(now.clone()),
+            });
         }
-        lock(&self.mirror).outgoing.push(Command::KeepProfile {
-            was: Box::new(was.clone()),
-            now: Box::new(now.clone()),
-        });
+        self.keeps
     }
 
     fn save_kept(&self) -> bool {

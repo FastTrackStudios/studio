@@ -96,6 +96,7 @@ impl SharedCard {
     ///
     /// The device wouldn't open.
     pub fn hold(&self, setup: &RigSetup) -> Result<Held, RigError> {
+        let setup = &on_the_route(setup, cfg!(target_os = "ios"));
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner).upgrade();
         // One whose device went away plays nothing: opened again.
         match open.filter(|card| !card.is_closed()) {
@@ -116,6 +117,7 @@ impl SharedCard {
     /// A block that can't be made, the device wouldn't open, or as many
     /// rigs are open as the rack holds.
     pub fn rig(&self, profile: &Profile, setup: &RigSetup) -> Result<Made, RigError> {
+        let setup = &on_the_route(setup, cfg!(target_os = "ios"));
         let (rate, block) = rate_and_block(setup);
         // Said at once, before the captures are read: a rig whose interface
         // was unplugged asks every couple of seconds.
@@ -193,6 +195,22 @@ impl Files {
             }
         }
         unread
+    }
+}
+
+/// `setup` as this machine takes it. On a phone or a tablet (`one_route`)
+/// the system picks what's plugged in and gives it one name: a setup that
+/// names an interface is a computer's, and its input is that interface's.
+fn on_the_route(setup: &RigSetup, one_route: bool) -> RigSetup {
+    if !one_route || setup.device.trim().is_empty() {
+        return setup.clone();
+    }
+    RigSetup {
+        device: String::new(),
+        input_channel: 0,
+        output_channels: (0, 1),
+        mirror: None,
+        ..setup.clone()
     }
 }
 
@@ -522,6 +540,14 @@ mod tests {
         assert!(!rig.closed());
         card.close();
         assert!(rig.closed());
+    }
+
+    #[test]
+    fn a_phone_plays_on_whatever_is_plugged_in() {
+        let setup = &signal_performance::setup::owners_default().rigs[0];
+        assert_eq!(super::on_the_route(setup, false), *setup);
+        let phone = super::on_the_route(setup, true);
+        assert_eq!((phone.device.as_str(), phone.input_channel, phone.buffer), ("", 0, setup.buffer));
     }
 
     #[test]

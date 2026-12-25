@@ -3701,6 +3701,9 @@ impl SampleEngine {
                 self.cache_misses.set(self.cache_misses.get().saturating_add(1));
                 self.record_cache_miss(&path);
                 tracing::trace!("zone sample not yet loaded: {}", path.display());
+                // Off this thread, so the next hit of it sounds (a pack past
+                // the preload's budget never had it).
+                self.cache.warm_async(&path);
                 continue;
             };
 
@@ -3976,7 +3979,7 @@ impl SampleEngine {
             }
             64 => {
                 let was_held = self.cc64_held;
-                self.cc64_value = value;
+                let was_at = std::mem::replace(&mut self.cc64_value, value);
                 self.cc64_held = value >= 64;
 
                 // Sustain-pedal articulation swap: some libraries ship a full
@@ -4016,6 +4019,19 @@ impl SampleEngine {
                     }
                     // Pedal-up release noise (damper drop + mechanical return).
                     self.trigger_pedal_noise(false);
+                }
+
+                // On its way up past the middle: what it let go of on the way
+                // is damped as much as it is now.
+                if !was_held && value < was_at {
+                    let floor = if self.own_release {
+                        0
+                    } else {
+                        ms_to_frames(self.patch.spec.performance.sustain_noteoff_ms, self.sample_rate)
+                    };
+                    let at = |value| self.pedal_release_frames_at(value).max(floor).max(1) as f32;
+                    let ratio = at(value) / at(was_at);
+                    self.voices.quicken_pedal_releases(ratio);
                 }
 
                 if was_held && !self.cc64_held {
@@ -4069,6 +4085,16 @@ impl SampleEngine {
                             self.voices.note_off_with_release_frames(note, Some(release));
                         } else {
                             self.do_note_off_with_release_frames(note, velocity, release_frames);
+                        }
+                        // Their lengths by how long they were held are the
+                        // pack's own, wherever the pedal is.
+                        let by_held = self
+                            .patch
+                            .spec
+                            .articulation(&self.articulation)
+                            .is_some_and(|a| !a.release_ms_by_held.is_empty());
+                        if self.own_release || !by_held {
+                            self.voices.released_by_pedal(note);
                         }
                     }
                 }

@@ -152,6 +152,13 @@ function playAndRecord() {
   }
 }
 
+/** The input remembered isn't plugged in: nothing else is played in its place. */
+export class MissingInput extends Error {
+  constructor(label) {
+    super(`${label || 'The input chosen'} isn't plugged in: plug it in, or choose another input.`);
+  }
+}
+
 export class SignalRig {
   /**
    * The rig's node, in `context` (the engine's), or in a context of its own:
@@ -183,6 +190,7 @@ export class SignalRig {
       channelInterpretation: 'discrete',
       processorOptions: { wasm: rig.module },
     });
+    rig.listen();
     if (connect) rig.node.connect(rig.ctx.destination);
     rig.pending = new Map();
     rig.next = 1;
@@ -208,6 +216,32 @@ export class SignalRig {
     return { inputs: pick('audioinput'), outputs };
   }
 
+  /** The input come back, the context stopped under it (a call, the lid closed): played on. */
+  listen() {
+    this.heard = new AbortController();
+    const { signal } = this.heard;
+    navigator.mediaDevices?.addEventListener('devicechange', () => this.comeBack(), { signal });
+    if (!this.own) return;
+    const wake = () => {
+      if (!signal.aborted && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {});
+    };
+    this.ctx.addEventListener('statechange', wake, { signal });
+    globalThis.document?.addEventListener('visibilitychange', wake, { signal });
+  }
+
+  /** The remembered input opened again, when it went away and is back. */
+  async comeBack() {
+    if (this.heard.signal.aborted || this.coming || !this.wasMic || this.stream?.getAudioTracks()[0]?.readyState === 'live') return;
+    this.coming = true;
+    try {
+      await this.useInput();
+    } catch {
+      // Not yet: the next change of devices tries again.
+    } finally {
+      this.coming = false;
+    }
+  }
+
   ask(msg, transfer = []) {
     const reply = this.next++;
     return new Promise((resolve, reject) => {
@@ -223,19 +257,35 @@ export class SignalRig {
   /** getUserMedia for the device `choice` names (none: the system's default), every channel it gives. */
   async openStream(choice) {
     playAndRecord();
-    let deviceId = choice?.deviceId;
-    if (deviceId && choice.label) {
-      // An id from an earlier session may be stale: find the device by its label.
-      const known = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-      deviceId = chosenDevice(known.filter((d) => d.kind === 'audioinput'), choice)?.deviceId ?? deviceId;
-    }
+    // An id from an earlier session may be stale: find the device by its label.
+    const inputs = async () => (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === 'audioinput');
+    const gone = (why) => why?.name === 'OverconstrainedError' || why?.name === 'NotFoundError';
+    const open = (id) => navigator.mediaDevices.getUserMedia(inputConstraints(id));
     let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia(inputConstraints(deviceId));
-    } catch (why) {
-      // The remembered device is gone: the default one.
-      if (!deviceId || why?.name !== 'OverconstrainedError' && why?.name !== 'NotFoundError') throw why;
-      stream = await navigator.mediaDevices.getUserMedia(inputConstraints(undefined));
+    if (!choice?.deviceId) {
+      stream = await open(undefined);
+    } else {
+      const known = await inputs();
+      try {
+        stream = await open(chosenDevice(known, choice)?.deviceId ?? choice.deviceId);
+      } catch (why) {
+        if (!gone(why)) throw why;
+        // The labels are hidden until the page may listen: once it may, the
+        // device is found by its own, or it isn't there. The default input
+        // is never played instead: a laptop's microphone into a loud amp.
+        let found = null;
+        if (choice.label && !known.some((d) => d.label)) {
+          const asked = await open(undefined);
+          found = (await inputs()).find((d) => d.label === choice.label);
+          asked.getTracks().forEach((track) => track.stop());
+        }
+        if (!found) throw new MissingInput(choice.label);
+        stream = await open(found.deviceId);
+      }
+    }
+    if (this.heard?.signal.aborted) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw new Error('the rig was closed');
     }
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = stream;
@@ -246,16 +296,32 @@ export class SignalRig {
    * The instrument: `{ deviceId, channel }` (channel 0-based; omitted: the
    * remembered choice, else the default device's first channel), `'mic'`
    * (the same as omitted), or any AudioNode (a fixture, a track).
-   * Resolves to `latency()`, whose `note` says when the channel couldn't be had.
+   * Resolves to `latency()`, whose `note` says when the channel couldn't be
+   * had, or the remembered device isn't plugged in (heard once it is). An
+   * input that won't open leaves the one there playing.
    */
   async useInput(source) {
-    this.input?.disconnect();
+    const picked = source && source !== 'mic';
     if (!source || source === 'mic' || source.deviceId !== undefined || source.channel !== undefined) {
       const wanted = source && source !== 'mic' ? source : this.choice.input ?? {};
       const track = this.stream?.getAudioTracks()[0];
       const same = track && track.readyState === 'live' && (!wanted.deviceId || track.getSettings().deviceId === wanted.deviceId);
-      const stream = same ? this.stream : await this.openStream(wanted);
+      let stream = this.stream;
+      try {
+        if (!same) stream = await this.openStream(wanted);
+      } catch (why) {
+        if (picked || !(why instanceof MissingInput)) throw why;
+        this.input?.disconnect();
+        this.input = null;
+        this.wasMic = true;
+        this.note = why.message;
+        return this.latency();
+      }
+      if (!same) this.measured = null;
       const settings = stream.getAudioTracks()[0]?.getSettings?.() ?? {};
+      this.input?.disconnect();
+      this.input = null;
+      this.wasMic = true;
       const node = this.ctx.createMediaStreamSource(stream);
       // Every channel the stream has (a browser that doesn't say: stereo),
       // up to what a node takes (32).
@@ -269,6 +335,9 @@ export class SignalRig {
       this.choice.input = { deviceId: settings.deviceId ?? wanted.deviceId, label: device?.label ?? wanted.label ?? '', channel: wanted.channel ?? 0 };
       saveChoice(this.choice);
       source = node;
+    } else {
+      this.input?.disconnect();
+      this.wasMic = false;
     }
     this.input = source;
     source.connect(this.node);
@@ -280,6 +349,7 @@ export class SignalRig {
   async useOutput(deviceId) {
     if (!this.own || typeof this.ctx.setSinkId !== 'function') return false;
     await this.ctx.setSinkId(deviceId ?? '');
+    this.measured = null;
     const device = (await SignalRig.devices()).outputs.find((d) => d.deviceId === deviceId);
     this.choice.output = deviceId ? { deviceId, label: device?.label ?? '' } : null;
     saveChoice(this.choice);
@@ -301,6 +371,23 @@ export class SignalRig {
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
     return this.command('unload');
+  }
+
+  /**
+   * The rig ended for good: its input let go of, its module freed, its own
+   * context closed. A page that loads rigs all evening keeps none of them.
+   */
+  async close() {
+    if (this.heard.signal.aborted) return;
+    this.heard.abort();
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
+    this.input?.disconnect();
+    this.input = null;
+    this.wasMic = false;
+    await Promise.race([this.ask({ close: true }).catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
+    this.node.disconnect();
+    if (this.own) await this.ctx.close();
   }
 
   stats() {

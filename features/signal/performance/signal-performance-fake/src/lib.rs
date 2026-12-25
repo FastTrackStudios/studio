@@ -136,8 +136,9 @@ impl LiveRig for FakeRig {
         std::mem::take(&mut lock(&self.told).peak)
     }
 
-    fn keep_profile(&self, _: &Profile, now: &Profile) {
+    fn keep_profile(&self, _: &Profile, now: &Profile) -> bool {
         lock(&self.told).kept.push(now.clone());
+        true
     }
 
     fn mute_input(&self, muted: bool) {

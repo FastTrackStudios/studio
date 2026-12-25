@@ -39,7 +39,7 @@ use sampler_bank::{BlockTransport, DocumentPlayer, Input, LiveEvent, Schedule, S
 use sampler_dsp::spec::LibrarySpec;
 
 use crate::patch::{INSTRUMENT, PATCH_ENV, PatchFile};
-use crate::rig::{Rig, Switches};
+use crate::rig::{Rig, Switches, program_at};
 
 /// Work the audio thread asks the main thread for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1094,7 +1094,9 @@ impl SignalClap {
         let pedal = self
             .live_program
             .take()
-            .filter(|pedal| !(t.playing && is_the_timelines(&self.switches, pedal.program, t.pos_frame, frames)));
+            .filter(|pedal| !(t.playing && is_the_timelines(&self.switches, pedal.program, t.pos_frame, frames)))
+            // A start inside the song: the host may say again what it's on.
+            .filter(|pedal| !(t.playing && jumped && program_at(&self.switches, t.pos_frame) == Some(pedal.program)));
         // Surely the player's, not the track's sent by a host that doesn't
         // say which is which: play starts on it, and it's saved.
         let known = self.shared.claimed() || (status.version.load(Ordering::Relaxed) != 0 && self.current.is_some());
