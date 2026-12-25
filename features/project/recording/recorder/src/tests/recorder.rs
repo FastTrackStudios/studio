@@ -54,6 +54,8 @@ struct Bench {
     input: AudioBuffer,
     clock: u64,
     folder: tempfile::TempDir,
+    /// The media the song names.
+    named: Vec<String>,
 }
 
 impl Bench {
@@ -73,6 +75,7 @@ impl Bench {
             input: AudioBuffer::new(2, BLOCK),
             clock: 0,
             folder: tempfile::tempdir().unwrap(),
+            named: Vec::new(),
         }
     }
 
@@ -123,6 +126,7 @@ impl Bench {
             measure_seconds: 2.0,
             folder: self.folder.path(),
             song: Some(self.folder.path()),
+            named: &self.named,
             compensation: Compensation::default(),
         })
     }
@@ -602,6 +606,7 @@ fn an_unwritable_folder_refuses_the_start_and_leaves_the_recorder_idle() {
         measure_seconds: 2.0,
         folder: &locked,
         song: None,
+        named: &[],
         compensation: Compensation::default(),
     });
     assert!(matches!(refused, Err(RecorderError::Create { .. })), "{refused:?}");
@@ -766,6 +771,7 @@ fn a_recording_whose_files_are_elsewhere_is_found_beside_its_song() {
                 measure_seconds: 2.0,
                 folder: bench.folder.path(),
                 song,
+                named: &[],
                 compensation: Compensation {
                     input_frames: 0,
                     output_frames: 1_000,
@@ -1115,4 +1121,18 @@ mod capture_conformance {
         let (_recorder, capture, _tap, _midi) = crate::recorder(crate::tests::recorder::SETUP, std::sync::Arc::new(crate::Disk));
         capture
     });
+}
+
+/// A take the song names that isn't on this disk (somebody else's, a disk
+/// that's away) keeps its name: a new one is given the next.
+#[test]
+fn a_take_is_never_given_the_name_of_one_the_song_has_elsewhere() {
+    let mut bench = Bench::new();
+    bench.named = ["Media/vocal-01.WAV", "/Volumes/Away/Vocal-02.wav", "C:\\Takes\\Vocal-03.wav"]
+        .map(str::to_owned)
+        .to_vec();
+    bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
+    bench.play(0, 4);
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert_eq!(done.media, ["Vocal-04.wav"]);
 }

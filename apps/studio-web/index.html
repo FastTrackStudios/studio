@@ -15,6 +15,9 @@
                pull to refresh, a pinch), so the page takes no pan of its own. Not the
                hub (.fts), which is a page that scrolls. */
             html:not(:has(#main .fts)), html:not(:has(#main .fts)) body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-text-size-adjust: 100%; }
+            /* Safari zooms the page to a field whose text is smaller than this as a finger
+               takes it, and leaves it zoomed. */
+            @media (pointer: coarse) { input, textarea, select { font-size: max(16px, 1em) !important; } }
             /* The keyboard up, the window is what is over it: the tabs would take a row of that. */
             body[data-typing] .as-tabrow { display: none !important; }
             @media print { html:not(:has(#main .fts)), html:not(:has(#main .fts)) body { position: static; overflow: visible; } }

@@ -14,7 +14,7 @@ use room::RoomStore as _;
 use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 impl Engine {
     /// [`run`](Self::run)'s session actions (its arms, as they were).
@@ -190,12 +190,74 @@ impl Engine {
         if self.session.folder().is_some() || opened_in == to {
             return;
         }
-        let actions = whole_paths(&self.project.state(), &opened_in);
-        if !actions.is_empty()
-            && let Err(why) = self.project.execute_all(actions)
-        {
+        self.mend_media(|state| whole_paths(state, |source| Path::new(source).is_relative().then(|| opened_in.join(source))));
+        *self.brought.lock().unwrap_or_else(PoisonError::into_inner) = Some(Brought {
+            document: self.session.document(),
+            from: opened_in,
+            seen: None,
+            here: HashSet::new(),
+        });
+    }
+
+    /// The song's media named otherwise: where it is, not what anyone did,
+    /// so no undo takes it back.
+    fn mend_media(&self, make: impl FnOnce(&ProjectState) -> Vec<project::ProjectAction>) {
+        if let Err(why) = self.session.mend(make) {
             tracing::warn!(%why, "the song's media couldn't be named by whole paths: the saved copy may not find it");
         }
+    }
+
+    /// An undo in a song [brought](Self::keep_media_where_it_is) into a
+    /// folder of its own can bring back an item deleted before: it names
+    /// its media as it did then, from the folder the song was opened in.
+    /// Not with others in the session: a file of theirs not here yet may
+    /// have the name of one there.
+    pub(crate) fn follow_media_brought(&self) {
+        use sync::SharedDocument as _;
+        let mut brought = self.brought.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(song) = brought.as_mut() else { return };
+        if self.session.document() != song.document {
+            *brought = None;
+            return;
+        }
+        let version = self.session.version();
+        if song.seen.as_ref() == Some(&version) || self.session_host.others().is_some_and(|others| others > 0) {
+            return;
+        }
+        // None while it's being saved there: next time.
+        let Some(folder) = self.session.folder() else { return };
+        song.seen = Some(version);
+        let state = self.project.state();
+        let mut left: HashSet<String> = HashSet::new();
+        for source in audio_item::sources(state.items.all()) {
+            if source.is_empty() || Path::new(source).is_absolute() || song.here.contains(source) || left.contains(source) {
+                continue;
+            }
+            if !folder.join(source).exists() && song.from.join(source).is_file() {
+                left.insert(source.to_owned());
+            } else {
+                song.here.insert(source.to_owned());
+            }
+        }
+        if !left.is_empty() {
+            self.mend_media(|state| whole_paths(state, |source| left.contains(source).then(|| song.from.join(source))));
+        }
+    }
+
+    /// The names of the files beside a song brought here, and in its media
+    /// folders: an undo may bring back an item that plays one, so no new
+    /// take is given its name.
+    pub(crate) fn names_brought(&self) -> Vec<String> {
+        let brought = self.brought.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(song) = brought.as_ref().filter(|song| song.document == self.session.document()) else {
+            return Vec::new();
+        };
+        ["", "Media", "media"]
+            .iter()
+            .filter_map(|folder| std::fs::read_dir(song.from.join(folder)).ok())
+            .flat_map(|files| files.filter_map(Result::ok))
+            .map(|file| file.file_name().to_string_lossy().into_owned())
+            .collect()
     }
 
     /// Open `path`: a session folder (or the `.session` file in one), by
@@ -565,13 +627,25 @@ impl From<OpenError> for EngineError {
     }
 }
 
-/// What names every relative source of `state`'s items and their takes by
-/// its whole path in `folder`: one that isn't there now (its disk is away)
-/// too, or it would be looked for in the new folder ever after.
-fn whole_paths(state: &ProjectState, folder: &Path) -> Vec<project::ProjectAction> {
+/// A song brought from the folder it was opened in into one of its own.
+pub(crate) struct Brought {
+    document: u64,
+    from: std::path::PathBuf,
+    /// The song as last looked at.
+    seen: Option<sync::Version>,
+    /// Media named beside the song that's left as it's named: it's there,
+    /// or isn't where the song came from either.
+    here: HashSet<String>,
+}
+
+/// What names each source of `state`'s items and their takes that `at`
+/// finds a place for by its whole path there: one that isn't there now (its
+/// disk is away) too, or it would be looked for in the new folder ever after.
+fn whole_paths(state: &ProjectState, at: impl Fn(&str) -> Option<std::path::PathBuf>) -> Vec<project::ProjectAction> {
     let whole = |source: &str| {
-        let path = folder.join(source);
-        (Path::new(source).is_relative() && !source.is_empty()).then(|| path.to_string_lossy().into_owned())
+        at(source)
+            .filter(|_| !source.is_empty())
+            .map(|path| path.to_string_lossy().into_owned())
     };
     audio_item::sources_changed(state.items.all(), whole)
         .into_iter()

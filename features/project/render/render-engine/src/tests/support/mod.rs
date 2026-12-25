@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
 
@@ -20,6 +20,7 @@ pub struct Tones {
     pub marks: Marks,
     pub folder: String,
     pub key: AtomicU64,
+    media: Mutex<Vec<String>>,
 }
 
 impl Tones {
@@ -30,6 +31,7 @@ impl Tones {
             marks,
             folder: folder.to_string(),
             key: AtomicU64::new(1),
+            media: Mutex::default(),
         })
     }
 
@@ -42,6 +44,11 @@ impl Tones {
             Marks::default(),
             ".",
         )
+    }
+
+    /// The sound files the song plays, as it names them.
+    pub fn plays(&self, media: &[&str]) {
+        *self.media.lock().unwrap() = media.iter().map(|file| (*file).to_owned()).collect();
     }
 
     /// Something in the song changed.
@@ -98,6 +105,7 @@ impl Mixdown for Tones {
             marks: self.marks.clone(),
             items_end,
             selection: None,
+            media: self.media.lock().unwrap().clone(),
             key: self.key.load(Ordering::SeqCst),
         }
     }

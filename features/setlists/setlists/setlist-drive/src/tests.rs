@@ -281,3 +281,53 @@ fn a_save_with_no_network_is_tried_until_it_is_back_and_said_once() {
     let there = pollster::block_on(drive.read(&org(), &at("Studio/Setlists/Evening.setlist"))).unwrap();
     assert_eq!(there, b"evening, later");
 }
+
+thread_local! {
+    /// What a page has going, each polled in turn as a browser does.
+    static GOING: RefCell<Vec<Pin<Box<dyn Future<Output = ()>>>>> = RefCell::default();
+}
+
+fn in_turn(work: Pin<Box<dyn Future<Output = ()>>>) {
+    GOING.with_borrow_mut(|going| going.push(work));
+}
+
+fn all_done() {
+    for _ in 0..100 {
+        let mut going = GOING.take();
+        going.retain_mut(|work| work.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        GOING.with_borrow_mut(|added| added.append(&mut going));
+    }
+    assert!(GOING.take().is_empty(), "something never ends");
+}
+
+/// A browser's store answers after a while; what a closed page left is put
+/// away again as the next opens, and it's that answer that is told.
+#[test]
+fn whether_its_kept_is_told_once_the_device_has_answered() {
+    for room in [true, false] {
+        let library = Rc::new(empty(FakeDrive::new(), org(), in_turn, Texts(MemoryFiles::new([]))));
+        library.stays.set(true);
+        let mut left = Waiting::default();
+        left.charts.push(waiting::OwnChart {
+            key: "Untitled".to_owned(),
+            title: "Untitled".to_owned(),
+            song: SongId("Untitled".to_owned()),
+        });
+        let slow: PutAway = Rc::new(move |_| {
+            let mut turns = 0;
+            Box::pin(std::future::poll_fn(move |_| {
+                turns += 1;
+                if turns > 5 { Poll::Ready(room) } else { Poll::Pending }
+            }))
+        });
+        library.resume([left], slow);
+        assert!(library.waits());
+        let told = Rc::new(Cell::new(None));
+        save_soon(&library, {
+            let (library, told) = (library.clone(), told.clone());
+            move |_| told.set(Some(library.is_kept()))
+        });
+        all_done();
+        assert_eq!(told.get(), Some(room));
+    }
+}

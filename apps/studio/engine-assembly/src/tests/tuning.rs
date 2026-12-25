@@ -145,6 +145,104 @@ fn a_take_analysed_and_snapped_is_heard_tuned_undone_in_one_step_and_there_when_
     assert_eq!(render(&engine).0, recorded);
 }
 
+/// An item with a second take playing: that one is heard, tuned and written
+/// down, and the first is left as it was.
+#[test]
+fn the_take_an_item_plays_is_the_one_tuned() {
+    use comping::{CompingAction, Lane, LaneId};
+    use item::{ItemAction, Take};
+    use project::{ProjectAction, lanes};
+
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    let id = ItemId(1);
+    let sung = engine.project.state().items.get(id).unwrap().data.clone();
+    let first = AudioItem::new("Media/First take.wav").to_data();
+    let lanes = |action| {
+        ProjectAction::Lanes(lanes::LaneAction {
+            owner: lanes::Owner::Item(id),
+            action,
+        })
+    };
+    let lane = |n, name: &str| CompingAction::AddLane {
+        lane: Lane::new(LaneId(n), name),
+        at: None,
+    };
+    let second = ItemAction::SetTake {
+        id,
+        take: Take::new(LaneId(2), 0.0, sung),
+    };
+    let actions = vec![
+        lanes(lane(1, "1")),
+        lanes(lane(2, "2")),
+        ProjectAction::Item(second),
+        ProjectAction::Item(ItemAction::SetItemData { id, data: first.clone() }),
+        lanes(CompingAction::PlayLane { lane: LaneId(2) }),
+    ];
+    engine.project.execute_all(actions).unwrap();
+
+    let analysed = run(&engine, "tuner.analyse_takes", json!({ "items": [1] })).unwrap().unwrap();
+    assert_eq!(analysed, json!({ "analysed": [{ "item": 1, "notes": 1 }] }));
+    run(&engine, "tuning.set_tuned_pitch", json!({ "id": 1, "note": 1, "pitch": 57.0 })).unwrap();
+    let now = settled(&engine).1;
+    assert!((now - 57.0).abs() < 0.02, "it's sung at {now}");
+    let measured = run(&engine, "tuning_read.measure_tuning", json!({ "id": 1 })).unwrap().unwrap();
+    assert!(measured["most"].as_f64().unwrap() < 2.0, "{measured}");
+    assert_eq!(
+        engine.project.state().items.get(id).unwrap().data,
+        first,
+        "the other take is as it was"
+    );
+
+    // The first playing, whose file isn't here: it says so.
+    engine.project.execute(lanes(CompingAction::PlayLane { lane: LaneId(1) })).unwrap();
+    assert!(matches!(
+        run(&engine, "tuner.analyse_takes", json!({ "items": [1] })),
+        Err(Refusal::Tuner(TunerError::Unreadable { .. }))
+    ));
+}
+
+/// Listening takes a while: what was tuned meanwhile is kept, and a take
+/// playing another recording by then isn't given the old one's notes.
+#[test]
+fn what_was_heard_isnt_written_over_what_changed_meanwhile() {
+    use vocal_tuning::{Note, NoteEdit, NoteId, Tuning, TuningAction};
+
+    let note = Note {
+        id: NoteId(1),
+        start: 0.0,
+        end: 1.0,
+        sung: 57.4,
+        confidence: 0.9,
+        edit: NoteEdit::NONE,
+    };
+    let heard = |n| TuningAction::SetTunedNotes {
+        id: ItemId(n),
+        notes: vec![note],
+    };
+    let tuned = Tuning {
+        notes: vec![note],
+        bypass: false,
+    };
+    let state = |second, third: &str| {
+        let item = |n, data| item::Item {
+            data,
+            ..AudioItem::new("Media/a.wav").item(ItemId(n), TrackId(1), n as f64, 1.0)
+        };
+        let audio = |source: &str| AudioItem::new(source).to_data();
+        project::ProjectState::from_parts(
+            [Track::new(TrackId(1), "Lead")],
+            [item(1, audio("Media/a.wav")), item(2, second), item(3, audio(third))],
+        )
+    };
+    let untuned = AudioItem::new("Media/a.wav").to_data();
+    let before = state(untuned.clone(), "Media/a.wav");
+    let now = state(tuned.write_into(&untuned), "Media/other.wav");
+    let mut actions = vec![heard(1), heard(2), heard(3)];
+    let changed = crate::parts::project::drop_changed(&mut actions, &before, &now);
+    assert_eq!((actions, changed), (vec![heard(1)], vec![ItemId(2), ItemId(3)]));
+}
+
 #[test]
 fn a_take_is_refused_by_its_own_rules_and_written_to_a_file() {
     let dir = tempfile::tempdir().unwrap();

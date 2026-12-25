@@ -668,7 +668,7 @@ impl Screen {
             audio_shown: Signal::new(audio_editor::AudioView::default()),
             audio_remote: audio_editor_view::AudioRemote::default(),
             tuning_shown: Signal::new(tuning_editor::TuningView::default()),
-            tuning_heard: Signal::new(tuning_editor_view::Heard::new()),
+            tuning_heard: Signal::new(tuning_editor_view::Heard::default()),
             tuning_hearing: Signal::new(0),
             tuning_remote: tuning_editor_view::TuningRemote::default(),
             midi_geometry: Rc::default(),
@@ -1772,15 +1772,15 @@ impl Screen {
             let lanes = geometry
                 .as_deref()
                 .and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
-            // The project as this window last took it (`redraw`): asking
-            // the copy again was a clone of the whole project every frame.
-            let span = crate::song_views::span_of(part, &self.project.peek());
             let growing = if self.zooming.0.get().drag.time {
                 crate::song_views::Growing::Followed
             } else {
                 crate::song_views::Growing::Held
             };
             let mut views = self.song_views.borrow_mut();
+            // The project as this window last took it (`redraw`): asking
+            // the copy again was a clone of the whole project every frame.
+            let span = views.span_of(part, &self.project.peek());
             views.grow(growing);
             views.follow(key, span, now, lanes.as_ref()).map(|to| to.actions(&now))
         };
@@ -2057,21 +2057,7 @@ impl Screen {
                     hearing += 1;
                 }
             }
-            Asked::Sung(item) => {
-                let source = self
-                    .project
-                    .peek()
-                    .items
-                    .get(item)
-                    .and_then(|item| audio_item::AudioItem::from_data(&item.data))
-                    .map(|audio| audio.source);
-                if let Some(source) = source {
-                    self.ask_apart(vec![(
-                        Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }),
-                        AskedFor::Sung(source),
-                    )]);
-                }
-            }
+            Asked::Sung(item) => self.ask_sung(item, 0),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
             Asked::Play => self.run(Edit::Transport(transport::TransportAction::Play)),
             Asked::Stop => self.run(Edit::Transport(transport::TransportAction::Stop)),
@@ -2080,6 +2066,26 @@ impl Screen {
                 refused.set(Some(why));
             }
         }
+    }
+
+    /// The pitch sung in what `item` plays, asked of the engine; `tries`
+    /// times already.
+    fn ask_sung(&self, item: item::ItemId, tries: u8) {
+        let source = {
+            let project = self.project.peek();
+            let takes = project.compings.get(project::lanes::Owner::Item(item));
+            project
+                .items
+                .get(item)
+                .and_then(|item| audio_item::AudioItem::from_data(audio_item::comp::played_data(item, takes)))
+                .map(|audio| audio.source)
+        };
+        let Some(source) = source else { return };
+        let song = self.tuning_heard.peek().song();
+        self.ask_apart(vec![(
+            Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }),
+            AskedFor::Sung { item, source, song, tries },
+        )]);
     }
 
     /// An item, or a folder's tracks, opened in the editor: shown if it
@@ -2563,10 +2569,17 @@ impl Screen {
                 hearing.set(left);
             }
             match (ran.answer, asked) {
-                (Ok(Some(value)), AskedFor::Sung(source)) => {
+                (Ok(Some(value)), AskedFor::Sung { item, source, song, tries }) => {
                     if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
                         let mut heard = self.tuning_heard;
-                        heard.write().insert(source, Rc::new((&curve).into()));
+                        // Another take was chosen here, and the engine hadn't
+                        // heard of it yet: asked again.
+                        if curve.source != source.0 && heard.peek().song() == song && tries < 50 {
+                            self.ask_sung(item, tries + 1);
+                        }
+                        heard
+                            .write()
+                            .take_in(song, media::MediaId(curve.source.clone()), Rc::new((&curve).into()));
                     }
                 }
                 (Ok(Some(value)), AskedFor::BestComp(folder)) => {
@@ -2596,6 +2609,12 @@ impl Screen {
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
                     if let Ok(finding) = serde_json::from_value(value) {
                         self.media_looked_for(finding);
+                    }
+                }
+                (Ok(Some(value)), AskedFor::Notes) => {
+                    if let Some(why) = unheard(&value) {
+                        let mut refused = self.refused;
+                        refused.set(Some(why));
                     }
                 }
                 (Ok(_), _) => {}
@@ -2967,6 +2986,11 @@ impl Screen {
         // window follows before any takes in what arrived.
         self.follow_sets(now);
         self.follow_song_view();
+        let song = self.platform.studio.borrow().songs();
+        let mut heard = self.tuning_heard;
+        if heard.peek().song() != song {
+            heard.set(tuning_editor_view::Heard::of(song));
+        }
         if let Some(hub) = &self.platform.hub {
             let mut hub = hub.borrow_mut();
             {
@@ -4925,8 +4949,15 @@ enum AskedFor {
     Judged(u64),
     /// The note editor has a take's notes, or was refused them.
     Notes,
-    /// The pitch sung in this recording, for the note editor to draw.
-    Sung(media::MediaId),
+    /// The pitch sung in this recording of the window's song, by its number,
+    /// for the note editor to draw.
+    Sung {
+        item: item::ItemId,
+        source: media::MediaId,
+        song: u64,
+        /// How often it's been answered with another recording's.
+        tries: u8,
+    },
 }
 
 impl AskedFor {
@@ -4940,9 +4971,36 @@ impl AskedFor {
             | AskedFor::Preview(_)
             | AskedFor::Judged(_)
             | AskedFor::Notes
-            | AskedFor::Sung(_) => false,
+            | AskedFor::Sung { .. } => false,
         }
     }
+}
+
+/// Which takes `tuner.analyse_takes` heard no notes for, in words; none when
+/// it heard them all, or found nothing sung.
+pub(crate) fn unheard(answer: &serde_json::Value) -> Option<String> {
+    let of = |name: &str| {
+        answer
+            .get(name)
+            .and_then(serde_json::Value::as_array)
+            .filter(|some| !some.is_empty())
+    };
+    let takes = |count: usize| {
+        if count == 1 {
+            "One take".to_owned()
+        } else {
+            format!("{count} takes")
+        }
+    };
+    if let Some(unreadable) = of("unreadable") {
+        let why = unreadable[0].get("why").and_then(serde_json::Value::as_str).unwrap_or_default();
+        return Some(format!("{} couldn't be heard: {why}", takes(unreadable.len())));
+    }
+    let changed = of("changed_meanwhile")?;
+    Some(format!(
+        "{} changed while being listened to, and kept as changed",
+        takes(changed.len())
+    ))
 }
 
 /// A read's answer; refused, or not one, none and why in the log.

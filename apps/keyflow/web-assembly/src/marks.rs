@@ -21,7 +21,7 @@ pub fn kept<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(devic
         let (device, account, writing, from) = (device.clone(), account.clone(), writing.clone(), from.to_owned());
         Box::pin(async move {
             let whose = account.as_ref().map_or("", |(_, who)| who);
-            let key = format!("marks/{whose}/{from}");
+            let key = key(whose, &from);
             let (mut mine, mut on_device) = put(&device, &key, &mine).await;
             const NO_ROOM: &str = "there is no room on this device to keep your marks";
             let (Some((account, who)), Some(song)) = (account, DocPath::new(&from)) else {
@@ -52,6 +52,16 @@ pub fn kept<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(devic
             wrote.map(|()| mine)
         })
     }))
+}
+
+/// What `whose` marks on the song at `from` are kept under.
+fn key(whose: &str, from: &str) -> String {
+    format!("marks/{whose}/{from}")
+}
+
+/// `whose` marks on the song at `from`, as this device has them.
+pub async fn here<S: Device>(device: &S, whose: &str, from: &str) -> Option<Annotations> {
+    serde_json::from_slice(&device.get(&key(whose, from)).await?).ok()
 }
 
 /// `marks` brought together with those the device has now (another tab's may

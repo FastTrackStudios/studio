@@ -16,6 +16,8 @@
 //!   it goes.
 
 pub mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod folder;
 pub mod memory;
 
 use std::cell::{Cell, RefCell};
@@ -100,9 +102,10 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         if self.version(org, path).await.as_deref() == Some(hash) {
             return true;
         }
+        let asked = self.device.signed_in();
         match self.drive.read(org, path).await {
             Ok(bytes) => {
-                self.keep_file(org, path, bytes).await;
+                self.keep_file(org, path, bytes, &asked).await;
                 true
             }
             Err(_) => false,
@@ -158,8 +161,13 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         String::from_utf8(self.device.get(&version_key(org, path)).await?).ok()
     }
 
-    /// `bytes` kept as `path`, at the version they are.
-    async fn keep_file(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>) {
+    /// `bytes`, asked for while `asked` was signed in, kept as `path`, at the
+    /// version they are. Come once they had signed out, they aren't kept: the
+    /// device was cleared of what was theirs.
+    async fn keep_file(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, asked: &Option<String>) {
+        if self.device.signed_in() != *asked {
+            return;
+        }
         let hash = self.drive.hash_of(&bytes);
         // The version last, and gone while the bytes change: a page closed
         // half way leaves bytes no folder names, never bytes under another's version.
@@ -271,7 +279,10 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
 
     async fn list(&self, org: &OrgId, folder: Option<&DocPath>) -> Result<Listing, DriveError> {
         let key = folder_key(org, folder);
+        let asked = self.device.signed_in();
         match self.answer(&key, self.drive.list(org, folder)).await {
+            // Come after they signed out: nothing of it stays.
+            Ok(listing) if self.device.signed_in() != asked => Ok(listing),
             Ok(listing) => {
                 // What's gone from the folder is gone from here.
                 let before: Listing = self.kept(&key).await.unwrap_or_default();
@@ -297,7 +308,7 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
                 Ok(listing)
             }
             Err(Instead::Refused(why)) => {
-                if matches!(why, DriveError::NotFound { .. }) {
+                if matches!(why, DriveError::NotFound { .. }) && self.device.signed_in() == asked {
                     let before: Listing = self.kept(&key).await.unwrap_or_default();
                     for gone in before.entries.iter().filter(|old| !old.dir) {
                         self.forget_file(org, &gone.path).await;
@@ -312,9 +323,10 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
 
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
         let version = version_key(org, path);
+        let asked = self.device.signed_in();
         match self.answer(&version, self.drive.read(org, path)).await {
             Ok(bytes) => {
-                self.keep_file(org, path, bytes.clone()).await;
+                self.keep_file(org, path, bytes.clone(), &asked).await;
                 Ok(bytes)
             }
             Err(Instead::Kept(_)) => {
@@ -333,13 +345,14 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
     }
 
     async fn read_through(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
+        let asked = self.device.signed_in();
         let read = self.drive.read(org, path).await;
         match &read {
             Ok(bytes) => {
                 self.away.set(false);
-                self.keep_file(org, path, bytes.clone()).await;
+                self.keep_file(org, path, bytes.clone(), &asked).await;
             }
-            Err(DriveError::NotFound { .. }) => self.forget_file(org, path).await,
+            Err(DriveError::NotFound { .. }) if self.device.signed_in() == asked => self.forget_file(org, path).await,
             Err(_) => {}
         }
         read
@@ -350,10 +363,14 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
     }
 
     async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
+        let asked = self.device.signed_in();
         let hash = self.drive.write(org, path, bytes.clone(), base).await?;
         self.away.set(false);
+        if self.device.signed_in() != asked {
+            return Ok(hash);
+        }
         let size = bytes.len() as u64;
-        self.keep_file(org, path, bytes).await;
+        self.keep_file(org, path, bytes, &asked).await;
         self.name_in_folder(org, path, size, &hash).await;
         Ok(hash)
     }

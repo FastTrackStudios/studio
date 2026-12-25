@@ -385,6 +385,8 @@ pub struct Engine {
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
+    /// The song open, while it plays media from the folder it was brought from.
+    brought: Mutex<Option<parts::session::Brought>>,
     /// What a song keeps as it's left, and where one with no folder goes.
     leaving: parts::leaving::Leaving,
     pub config: Config,
@@ -1056,6 +1058,7 @@ fn start_shared(
         media_folder,
         media_finding: Mutex::default(),
         imported_from: Mutex::default(),
+        brought: Mutex::default(),
         leaving: parts::leaving::Leaving::default(),
         media,
         loading: feed,
