@@ -12,6 +12,7 @@ use notation_view::touch::Aim;
 
 use crate::actions::{Action, SpaceId};
 use crate::chord_pad::{Pace, Wrote};
+use crate::length_pad::Lengths;
 use crate::state::Keyflow;
 
 /// What a finger's tap on the page does.
@@ -22,6 +23,8 @@ pub enum Pane {
     Select,
     /// Puts a note.
     Notes,
+    /// Takes what is there in hand; the keys enter by length and degree.
+    Duration,
     /// Selects the beat the chord pad writes on.
     Chords,
     /// Selects what the next mark goes on.
@@ -29,13 +32,14 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 4] = [Pane::Select, Pane::Chords, Pane::Notes, Pane::Marks];
+    pub const ALL: [Pane; 5] = [Pane::Select, Pane::Chords, Pane::Notes, Pane::Duration, Pane::Marks];
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Pane::Select => "Select",
             Pane::Notes => "Notes",
+            Pane::Duration => "Duration",
             Pane::Chords => "Chords",
             Pane::Marks => "Marks",
         }
@@ -75,6 +79,13 @@ pub struct Touch {
     pub wrote: Option<Wrote>,
     /// The mode's other keys, in the place of its first ones.
     pub rest: bool,
+    /// Duration mode as it was last: kept from one chart to the next.
+    pub lengths: Lengths,
+    /// The next arrow in duration mode is an octave.
+    pub octave: bool,
+    /// Duration mode's chord qualities, in its switches' place, and which of
+    /// their pages.
+    pub qualities: Option<usize>,
     /// The palette gives its room to the chart on a tablet: from the first
     /// finger on the page until it's asked for.
     pub clears: bool,
@@ -93,8 +104,9 @@ impl Touch {
             return None;
         }
         match self.pane {
+            _ if entering && page.input.by_degree.is_some() => Some(Pane::Duration),
             _ if entering => Some(Pane::Notes),
-            Some(pane @ (Pane::Chords | Pane::Marks)) => Some(pane),
+            Some(pane @ (Pane::Chords | Pane::Marks | Pane::Duration)) => Some(pane),
             Some(_) => Some(Pane::Select),
             None => (page.selected != Selected::Nothing).then_some(Pane::Select),
         }
@@ -307,7 +319,7 @@ impl Keyflow {
                 space: 11.0,
                 handles: false,
             }),
-            Pane::Chords | Pane::Marks => Some(Aim {
+            Pane::Chords | Pane::Marks | Pane::Duration => Some(Aim {
                 space: 8.0,
                 handles: false,
             }),
@@ -324,10 +336,15 @@ impl Keyflow {
 
     /// `pane` chosen: in or out of note input with it.
     pub fn choose_pane(mut self, pane: Pane) {
-        let mode = self.page.peek().input.mode;
+        let (mode, by_degree) = {
+            let input = &self.page.peek().input;
+            (input.mode, input.by_degree.is_some())
+        };
         self.touch.with_mut(|touch| {
             *touch = Touch {
                 pane: Some(pane),
+                octave: false,
+                qualities: None,
                 choices: None,
                 bass: false,
                 extends: false,
@@ -337,6 +354,7 @@ impl Keyflow {
             }
         });
         self.sheet.set(None);
+        self.remember_lengths(pane == Pane::Duration);
         // Where the chart is gone on with, unless something is chosen.
         if pane == Pane::Chords
             && self.chord_at().is_none()
@@ -345,7 +363,8 @@ impl Keyflow {
             self.select(Selected::Beat { bar, beat });
         }
         match pane {
-            Pane::Notes if mode != Mode::NoteName => self.touch_does(ChartViewAction::NoteInputByName),
+            Pane::Duration => self.touch_lengths(),
+            Pane::Notes if mode != Mode::NoteName || by_degree => self.touch_does(ChartViewAction::NoteInputByName),
             Pane::Select | Pane::Chords | Pane::Marks if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
             _ => {}
         }
@@ -376,8 +395,15 @@ impl Keyflow {
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }
-        let Touch { piano, clears, pace, .. } = *self.touch.peek();
+        let Touch {
+            piano,
+            clears,
+            pace,
+            lengths,
+            ..
+        } = *self.touch.peek();
         self.touch.set(Touch {
+            lengths,
             piano,
             clears,
             pace,

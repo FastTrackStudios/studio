@@ -93,6 +93,23 @@ impl Context {
         self.written.as_ref().or(self.model.as_ref())
     }
 
+    /// The scale where the input is; where the selection is, in Normal mode.
+    #[must_use]
+    pub(crate) fn scale(&self) -> keyflow_lang::edit::Scale {
+        let state = &self.input.state;
+        let picked = state.picks.first().map(|pick| pick.bar);
+        let selected = self.editing.selected.bar().map(|bar| bar.saturating_sub(1) as usize);
+        let bar = if state.mode.is_input() { None } else { picked.or(selected) }.unwrap_or(state.cursor.bar);
+        self.model.as_ref().map(|model| model.score.scale_at(bar)).unwrap_or_default()
+    }
+
+    /// What the note in hand is called, in note input.
+    #[must_use]
+    pub(crate) fn hand(&self) -> Option<String> {
+        let model = self.model.as_ref().filter(|_| self.input.mode().is_input())?;
+        self.input.state.hand_name(&model.score)
+    }
+
     /// The note a click at `at` enters, in note input: what the page shows
     /// under the pointer, and what a press puts. None where a press does
     /// something else: while chord symbols are entered (from the keys, a
@@ -102,7 +119,8 @@ impl Context {
     pub fn shadow(&self, geometry: &Geometry, at: Point) -> Option<Shadow> {
         let state = &self.input.state;
         let notes = matches!(state.mode, Mode::NoteName | Mode::Duration) && state.target == Target::Notes;
-        if !notes || state.repitch || self.editing.typing.is_some() {
+        // In duration mode the keys say the pitch: a press takes what's there in hand.
+        if !notes || state.by_degree.is_some() || state.repitch || self.editing.typing.is_some() {
             return None;
         }
         shadow::under(geometry, self.model.as_ref()?, &self.input, at)
@@ -363,6 +381,11 @@ fn field_key(context: &mut Context, key: &str) -> Option<ChartAction> {
 /// after it those left in [`Context::more`].
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
     context.entered_again = false;
+    // Out of note input a length is its digit.
+    let action = match action {
+        ChartViewAction::ChooseLength { digit } if !context.input.mode().is_input() => ChartViewAction::ChartDigit { digit },
+        other => other,
+    };
     // The mark selected, first: taken off, or typed again.
     if let Some(done) = marked::run(context, action) {
         return done;
@@ -416,7 +439,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         let edit = context.take(step);
         // Entered by its name over the same: the place moved on, no more.
         context.entered_again = edit.is_none()
-            && matches!(action, ChartViewAction::ChartLetter { .. })
+            && matches!(action, ChartViewAction::ChartLetter { .. } | ChartViewAction::EnterDegree { .. })
             && matches!(context.input.mode(), Mode::NoteName)
             && context.input.state.cursor != from;
         if was_input && !context.input.mode().is_input() {

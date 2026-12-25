@@ -82,11 +82,11 @@ fn the_toolbars_buttons_are_the_pages_own_actions() {
     assert_eq!(Action::Input(InputMode::Note).does(), Does::Page(ChartViewAction::NoteInputByName));
     assert_eq!(
         Action::Note(keyflow_lang::edit::Value::Quarter).does(),
-        Does::Page(ChartViewAction::ChartDigit { digit: 5 })
+        Does::Page(ChartViewAction::ChooseLength { digit: 5 })
     );
     assert_eq!(
         Action::Note(keyflow_lang::edit::Value::ThirtySecond).does(),
-        Does::Page(ChartViewAction::ChartDigit { digit: 2 })
+        Does::Page(ChartViewAction::ChooseLength { digit: 2 })
     );
     assert_eq!(Action::Accidental(-1).does(), Does::Page(ChartViewAction::SetAccidental { by: -1 }));
     assert_eq!(
