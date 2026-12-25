@@ -100,9 +100,13 @@ const run = async ([name, width, height]) => {
       check("a handle draws the selection to bar 3", /\b3\b/.test(await status()), await status());
       const far = await bar(4); await key("extend"); check("extend is lit", await lit("extend")); await tap(far.x + far.w * 0.6, far.cy);
       check("a tap extends to bar 4", /\b4\b/.test(await status()), await status()); await key("extend");
-      const before = await scroll(); await touch("touchStart", [[width / 2, height * 0.5]]);
-      for (let i = 1; i <= 10; i++) { await touch("touchMove", [[width / 2, height * 0.5 - i * 12]]); await wait(16); }
-      await touch("touchEnd", []); await wait(500); const said = await status();
+      // The finger's own pace: waiting for the page to answer each touch, a busy
+      // page would make it rest first, and a finger that rested doesn't scroll.
+      const before = await scroll(), sent = [touch("touchStart", [[width / 2, height * 0.5]])];
+      for (let i = 1; i <= 10; i++) { sent.push(touch("touchMove", [[width / 2, height * 0.5 - i * 12]])); await wait(16); }
+      sent.push(touch("touchEnd", [])); await Promise.all(sent);
+      for (const end = Date.now() + 5000; Date.now() < end && (await scroll())[1] === before[1]; ) await wait(60);
+      await wait(500); const said = await status();
       check("a swipe scrolls and selects nothing", (await scroll())[1] !== before[1] && /4/.test(said), `${before} ${await scroll()} ${said}`);
       await touch("touchStart", [[width / 2, height * 0.5]]); for (let i = 1; i <= 10; i++) { await touch("touchMove", [[width / 2, height * 0.5 + i * 14]]); await wait(16); } await touch("touchEnd", []); await wait(500);
     });

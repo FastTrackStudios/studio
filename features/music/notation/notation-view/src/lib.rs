@@ -1510,7 +1510,7 @@ pub fn EngravedPage(
                             if let (touch::Said::Wait(turn), None) = (said, ontap) {
                                 let hand = finger_down.clone();
                                 spawn(async move {
-                                    futures_timer::Delay::new(std::time::Duration::from_millis(touch::HOLD)).await;
+                                    touch::rest().await;
                                     let said = hand.fingers.borrow_mut().rested(turn);
                                     hand.act(said);
                                 });

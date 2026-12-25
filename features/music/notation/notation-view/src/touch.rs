@@ -917,6 +917,31 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
     context.take(step)
 }
 
+/// How long a page that was busy is given to hear what its fingers did
+/// meanwhile, milliseconds: a few frames, as moves are told once a frame.
+const CATCH_UP: u64 = 48;
+
+/// Whether a wait of `asked` milliseconds that took `took` says the page was
+/// busy: a finger may have moved or lifted, and it isn't told yet.
+fn was_busy(asked: u64, took: u128) -> bool {
+    took > u128::from(asked) + 24
+}
+
+/// Waits [`HOLD`] for a finger to have rested, and longer on a busy page: a
+/// swipe it hasn't heard of yet is no rest.
+pub async fn rest() {
+    let mut asked = HOLD;
+    // A page that is always busy still comes to a rest.
+    for _ in 0..6 {
+        let from = web_time::Instant::now();
+        futures_timer::Delay::new(std::time::Duration::from_millis(asked)).await;
+        if !was_busy(asked, from.elapsed().as_millis()) {
+            return;
+        }
+        asked = CATCH_UP;
+    }
+}
+
 /// When the event being handled was made, in the browser's own time: a busy
 /// page is told of a finger long after it came or went. None: not told by a
 /// browser.

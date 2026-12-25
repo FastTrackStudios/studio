@@ -428,3 +428,11 @@ fn a_page_let_go_of_is_seen_from_its_top_again() {
     // Nearer: from the corner it was at.
     assert!((gone_back(60.0, 500.0, 1.0, 2.0) - 60.0).abs() < 0.01);
 }
+
+#[test]
+fn a_wait_that_took_far_longer_says_the_page_was_busy() {
+    assert!(!was_busy(HOLD, 181));
+    assert!(!was_busy(HOLD, 200));
+    assert!(was_busy(HOLD, 260));
+    assert!(was_busy(CATCH_UP, 300));
+}
