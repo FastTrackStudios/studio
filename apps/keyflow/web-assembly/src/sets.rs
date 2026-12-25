@@ -572,21 +572,9 @@ pub fn use_whose(
         }
         if let Some(now) = now {
             dioxus::prelude::spawn(async move {
-                match (reads.read)().await {
-                    Ok(read) => {
-                        // Ours is on top of what came: written too.
-                        heard.set(read.watch(Box::new(move || {
-                            refresh(());
-                            keep_waiting(());
-                            keep_up(());
-                        })));
-                        sets.set(Some(read));
-                        refresh(());
-                        // What a page closed too soon left.
-                        keep_waiting(());
-                        keep_up(());
-                    }
-                    Err(why) => said.call(why),
+                let something = (now.left)().await;
+                if of.peek().as_ref() == Some(&now) {
+                    left.set(something);
                 }
             });
         }
