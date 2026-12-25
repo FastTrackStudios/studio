@@ -139,9 +139,6 @@ struct Engine {
     #[cfg(target_arch = "wasm32")]
     brought: f64,
     opening: bool,
-    /// What was asked is being done ([`web::drain`]).
-    #[cfg(target_arch = "wasm32")]
-    draining: bool,
     /// The song whose session the engine holds.
     loaded: Option<SongOf>,
     /// The song that didn't load, until something is asked again.
@@ -530,7 +527,7 @@ impl ShowPlayer for EnginePlayer {
         #[cfg(target_arch = "wasm32")]
         let cut_off = web::cut_off(&self.engine.borrow().context);
         #[cfg(target_arch = "wasm32")]
-        if cut_off && !self.references && self.clock.position().playing {
+        if cut_off && self.hears != Hears::References && self.clock.position().playing {
             // It doesn't burst out by itself minutes later: Play goes on.
             let _ = self.act(&ShowAction::Pause);
         }
