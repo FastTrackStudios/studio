@@ -343,7 +343,7 @@ pub fn width_of(project: &ProjectState, chain: Chain) -> u16 {
     let Some(of) = wide else { return 2 };
     let sent = |send: &Send| match (chain, send.to) {
         (Chain::Track(id), routing::Destination::Track { track, channels }) if id == track && send.audio.is_some() => {
-            channels.start.saturating_add(channels.count)
+            channels.start.saturating_add(channels.count).next_multiple_of(2)
         }
         _ => 0,
     };
@@ -752,6 +752,24 @@ fn keyed<'p, 's>(effects: &'p [Placed<'s>], makes: &Makes<'_>, channels: routing
     } else {
         keys.into_iter().take(1).collect()
     }
+}
+
+/// The channels the sidechain of `block`, on a wide `chain`, hears: those
+/// its key names, or where it hears any, the first past the pair that is
+/// already its pins' (3 and 4) that something is sent to. None: its pins say.
+pub fn key_of(project: &ProjectState, chain: Chain, block: &Block) -> Option<routing::Channels> {
+    let key = block.key.as_deref()?;
+    let sent = || {
+        project.routing.sends().iter().filter_map(|send| match (chain, send.to) {
+            (Chain::Track(id), routing::Destination::Track { track, channels })
+                if id == track && channels.start >= 2 && send.audio.is_some() =>
+            {
+                Some(channels)
+            }
+            _ => None,
+        })
+    };
+    named_by(key).or_else(|| sent().min_by_key(|channels| channels.start).filter(|channels| channels.start >= 4))
 }
 
 /// Whether a block whose key is `key` hears a send into `channels`: a

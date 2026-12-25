@@ -359,6 +359,18 @@ fn a_preset_loaded_onto_another_track_leaves_the_one_it_was_saved_from() {
         ["1", "2"]
     );
 
+    // One saved when its 2 was another effect than the track's 2 is now: a
+    // number of its own, not that one's envelopes.
+    let mut other = before.chain(T1).unwrap().clone();
+    other.lanes[0].blocks[1].kind = BlockKind::Signal("level".into());
+    let swapped = before.loaded(T1, other).unwrap();
+    assert_eq!(
+        blocks(swapped.chain(T1).unwrap())
+            .map(|block| block.id.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "4"]
+    );
+
     // A module's preset names its blocks by words: numbered too.
     let worded = Chain::serial("", vec![eq("amp"), eq("cab")]);
     assert_eq!(

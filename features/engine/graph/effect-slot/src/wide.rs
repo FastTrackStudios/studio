@@ -14,7 +14,7 @@
 //!   `c + 1`; several: their sum), REAPER's default being pin `k` on
 //!   channel `k + 1`.
 //! - **The key it was given** (`sidechain:5-6`) is where its sidechain's
-//!   pins read, unless the pin map has them within it already.
+//!   pins read, unless the pin map has one within it already.
 //! - **Bypass and wet**: an effect's slot says its share ([`crate::SHARE`]);
 //!   each channel its pins write is that much of it, the rest what the
 //!   channel carried. Bypassed, every channel passes through.
@@ -50,13 +50,14 @@ impl PinMap {
 
     /// The channels input pin `pin` reads, the sidechain's pins from `key_pin`.
     fn read(&self, pin: usize, key_pin: usize) -> u64 {
-        let named = PinMap::of(&self.inputs, pin);
+        let own = PinMap::of(&self.inputs, pin);
         let Some((first, count)) = self.key.filter(|(first, count)| *count > 0 && first + count <= 64) else {
-            return named;
+            return own;
         };
         let within = (first..first + count).fold(0, |mask, channel| mask | 1u64 << channel);
-        if pin < key_pin || named & within != 0 {
-            named
+        let there = |(at, mask): &(u32, u64)| *at as usize >= key_pin && mask & within != 0;
+        if pin < key_pin || self.inputs.iter().any(there) {
+            own
         } else {
             1 << (first + (pin - key_pin) as u32 % count)
         }
