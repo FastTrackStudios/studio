@@ -478,7 +478,8 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     // The drags the macro bar starts, forwarded from the root.
     let bus = signal_widgets::drag_bus::DragBus::provide();
     // The menus' popup layer (the preset bar's ⋯, the setlist's menus).
-    signal_widgets::PopupHost::provide();
+    let popups = signal_widgets::PopupHost::provide();
+    crate::keys_back::use_keys_back_after(move || popups.is_open());
     // The window's size, which menus keep inside (old Signal's host gave
     // it): the screen's own, measured when it's laid out and on a resize.
     let mut size = use_signal(|| try_consume_context::<InitialWindow>().map_or((0.0_f64, 0.0_f64), |known| (known.0, known.1)));

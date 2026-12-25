@@ -11,12 +11,14 @@
 mod adapter;
 pub mod follow;
 pub mod history;
+mod keys_back;
 pub mod library;
 mod logic;
 mod rig;
 mod tablet;
 
 pub use adapter::{EditScope, Live, NewProfile, SongOverridesNow, new_profile};
+pub use keys_back::KeysBack;
 
 /// The box the FX row draws a block's face in: what the faces' gallery
 /// (`apps/signal/tests/blocks/gallery.rs`) draws each face at, so it shows

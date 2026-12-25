@@ -302,6 +302,7 @@ fn LiveRow(panel: AudioPanel) -> Element {
     let up = matches!(live.state, LinkState::Up { .. } | LinkState::Connecting);
     let placeholder = if live.has_pass { "Pass (remembered)" } else { "Pass" };
     rsx! {
+        crate::KeysBack {}
         input {
             "data-signal-live-address": "",
             style: select_style(),

@@ -27,7 +27,7 @@ use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
 use crate::new_rig::{NewRig, NewRigWindow};
 use crate::setlist_side::{SetPages, SetlistActions, SetlistSide};
-use crate::song_strip::{BarSong, SongStrip, StripTransport, bar_song, playhead, section_at, tempo_text};
+use crate::song_strip::{BarSong, SongStrip, StripSteps, StripTransport, bar_song, playhead, section_at, tempo_text};
 use crate::window::{GROUNDS, RigTabs, ShellKeys, Strip, TabAsk, asked};
 
 /// A section step button's look.
@@ -390,14 +390,45 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     });
     let chart_place = use_signal(ChartPlace::default);
     let bar_project = use_memo(move || bar.read().project.clone());
+    // Where the bar was tapped, in a song with no sections to go to.
+    let mut tapped = use_signal(|| None::<(setlist::EntryId, f64)>);
     let bar_head = use_memo(move || {
         let on = place().map(|(_, section)| section);
-        playhead(position(), &bar.read().starts, on) as f32
+        let tapped = up().and_then(|(_, row)| tapped().filter(|(entry, _)| *entry == row.entry));
+        playhead(position(), &bar.read().starts, on, tapped.map(|(_, seconds)| seconds)) as f32
+    });
+    // A tap on the bar or the chart: the section there, played as the pedal;
+    // a song with none has the playhead put there.
+    let go_there = use_callback({
+        let host = host.clone();
+        move |seconds: f64| {
+            let Some(entry) = up.peek().as_ref().map(|(_, row)| row.entry) else {
+                return;
+            };
+            match section_at(&bar.peek().starts, seconds) {
+                Some(section) => host.0.go_to(entry, section),
+                None => tapped.set(Some((entry, seconds))),
+            }
+        }
+    });
+    let steps = use_memo({
+        let host = host.clone();
+        move || {
+            edits();
+            let order = order.read();
+            let songs = order.as_ref().map(RunningOrder::songs).unwrap_or_default();
+            let sections: Vec<usize> = songs.iter().map(|row| host.0.sections(row.entry).len()).collect();
+            let at = place().and_then(|(entry, cue)| {
+                let song = songs.iter().position(|row| row.entry == entry)?;
+                Some(signal_cues::Place { song, cue })
+            });
+            StripSteps::of(&sections, up().map_or(0, |(at, _)| at), at)
+        }
     });
     let strip = {
         let (host_seek, host_step, host_play, host_section) = (host.clone(), host.clone(), host.clone(), host.clone());
         let transport = StripTransport {
-            playing: transported().unwrap_or_else(|| playing().is_some_and(|(_, on)| on)),
+            playing: transported().unwrap_or_default(),
             linked: transported().is_some(),
         };
         let row = up();
@@ -417,11 +448,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     if transported.peek().is_some() && host_seek.0.transport(Transport::Seek(seconds)) {
                         return;
                     }
-                    let entry = up.peek().as_ref().map(|(_, row)| row.entry);
-                    if let (Some(entry), Some(section)) = (entry, section_at(&bar.peek().starts, seconds)) {
-                        host_seek.0.go_to(entry, section);
-                    }
+                    go_there.call(seconds);
                 },
+                steps: steps(),
                 transport,
                 on_play: move |play: bool| {
                     let from = f64::from(*bar_head.peek());
@@ -572,15 +601,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                         width: (shown_width() as f32 - signal_live_view::tokens::SIDEBAR_W as f32 - 20.0).max(240.0),
                         place: chart_place(),
                         playhead: f64::from(bar_head()),
-                        on_seek: {
-                            let host = host.clone();
-                            move |seconds: f64| {
-                                let entry = up.peek().as_ref().map(|(_, row)| row.entry);
-                                if let (Some(entry), Some(section)) = (entry, section_at(&bar.peek().starts, seconds)) {
-                                    host.0.go_to(entry, section);
-                                }
-                            }
-                        },
+                        on_seek: move |seconds: f64| go_there.call(seconds),
                     }
                 },
                 rsx! { ChartFoot { place: chart_place, narrow: shown_width() < CHART_FOOT_NARROW } },
@@ -1105,11 +1126,13 @@ fn ArrangementNow(
     });
     // The show's place, when it's this song the show plays.
     let followed = use_memo(move || playing().filter(|(on, _)| *on == entry).and(position()));
-    let following = playing().is_some_and(|(on, plays)| on == entry && plays);
+    // The set stepped here with no show playing isn't one.
+    let following = followed().is_some() && playing().is_some_and(|(on, plays)| on == entry && plays);
     let Some(song) = song else {
         return rsx! { NoArrangement { why: "This song has no session to read its sections from." } };
     };
     rsx! {
+        signal_live_view::KeysBack {}
         SignalArrangement {
             title,
             song,

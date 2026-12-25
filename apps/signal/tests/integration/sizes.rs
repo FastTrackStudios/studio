@@ -32,7 +32,10 @@ fn missed(run: &Run, mark: &str) -> Vec<String> {
 /// What's drawn as a box: a character the window's font hasn't.
 fn boxes(run: &Run) -> Vec<String> {
     let missing = run.window.missing_glyphs();
-    missing.into_iter().map(|(text, glyph)| format!("no {glyph:?} for {text:?}")).collect()
+    missing
+        .into_iter()
+        .map(|(text, glyph)| format!("no {glyph:?} for {text:?}"))
+        .collect()
 }
 
 #[test]
