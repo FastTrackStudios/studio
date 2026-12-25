@@ -16,6 +16,12 @@ const SAME: f64 = 0.001;
 /// the comp that plays takes from under it.
 #[must_use]
 pub fn plays(project: &ProjectState, item: &Item) -> bool {
+    plays_in(project, item, (f64::NEG_INFINITY, f64::INFINITY))
+}
+
+/// Whether any of `item` between `from` and `to` is heard: a comp may play
+/// another take there.
+fn plays_in(project: &ProjectState, item: &Item, (from, to): (f64, f64)) -> bool {
     let Some(lane) = item.lane else { return true };
     let Some(comping) = project.compings.get(Owner::Track(item.track)) else {
         return true;
@@ -26,7 +32,8 @@ pub fn plays(project: &ProjectState, item: &Item) -> bool {
         Some(Choice::Comp(id)) => comping.comp(id).is_some_and(|comp| {
             comp.areas
                 .iter()
-                .any(|area| area.lane == lane && area.start < item.end() && area.end > item.position)
+                .filter(|area| area.lane == lane)
+                .any(|area| area.start.max(item.position).max(from) < area.end.min(item.end()).min(to))
         }),
     }
 }
@@ -51,7 +58,7 @@ pub fn reached(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeErro
             .items
             .all()
             .iter()
-            .filter(|item| on.tracks.contains(&item.track) && inside(item) && plays(project, item))
+            .filter(|item| on.tracks.contains(&item.track) && inside(item) && plays_in(project, item, (from, to)))
             .map(|item| item.id),
     );
     ids.extend(followers(project, &ids));
