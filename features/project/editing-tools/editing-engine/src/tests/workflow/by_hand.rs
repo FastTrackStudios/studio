@@ -1041,7 +1041,6 @@ fn is_heard_in_step(song: &Song) -> bool {
     let mut hits: Vec<f64> = g.events.iter().flat_map(|event| playing.heard(event)).collect();
     hits.sort_by(f64::total_cmp);
     let notes = heard_notes(song);
-    eprintln!("TMP hits {hits:?}");
     notes.len() == hits.len() && notes.iter().zip(&hits).all(|(note, hit)| (note - hit).abs() < 0.002)
 }
 
