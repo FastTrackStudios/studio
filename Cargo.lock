@@ -23346,6 +23346,7 @@ dependencies = [
  "modulation-engine",
  "parameters",
  "processor",
+ "processor-conformance",
  "project",
  "project-graph",
  "reverb",

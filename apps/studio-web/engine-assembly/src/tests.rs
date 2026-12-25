@@ -1,6 +1,6 @@
 // The fixture session stays in tests/: the `fixture` example includes it too.
-mod conformance;
 mod chart;
+mod conformance;
 mod follow;
 mod input;
 mod null;
