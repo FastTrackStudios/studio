@@ -79,6 +79,12 @@ impl Bench {
     /// One block, the playhead at `position` from its first frame (a jump
     /// to `then` at `jump` frames in, when given); the monitor's left out.
     fn block(&mut self, position: i64, playing: bool, jump: Option<(u32, i64)>) -> Vec<f32> {
+        self.block_at(position as f64, 1.0, playing, jump)
+    }
+
+    /// [`block`](Self::block) at a play rate, from an exact place.
+    fn block_at(&mut self, place: f64, rate: f64, playing: bool, jump: Option<(u32, i64)>) -> Vec<f32> {
+        let position = place.floor() as i64;
         for k in 0..BLOCK as usize {
             let frame = self.clock + k as u64;
             self.input.channel_mut(0)[k] = signal(frame);
@@ -93,8 +99,8 @@ impl Bench {
             bpm: 120.0,
             quarters_past: 0.0,
             metronome: false,
-            rate: 1.0,
-            fraction: 0.0,
+            rate,
+            fraction: place.fract(),
             looping: Default::default(),
             meter: Default::default(),
         };
@@ -468,6 +474,53 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
 
 fn items_of(done: &Done) -> Vec<Option<LaneId>> {
     items(done).iter().map(|item| item.lane).collect()
+}
+
+/// At practice speed, or pulled to a clock it follows, a recording is one
+/// take on the timeline it was played over, not one a block.
+#[test]
+fn a_take_at_another_speed_is_one_take_where_it_was_played() {
+    for (rate, blocks) in [(0.8, 100), (1.5, 100), (1.000_02, 1_000), (0.999, 1_000)] {
+        let mut bench = Bench::new();
+        bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
+        for n in 0..blocks {
+            bench.block_at(f64::from(n) * f64::from(BLOCK) * rate, rate, true, None);
+        }
+        let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+        let [take] = done.takes.as_slice() else {
+            panic!("{} takes at {rate}", done.takes.len())
+        };
+        let passed = f64::from(blocks) * f64::from(BLOCK) * rate / f64::from(RATE);
+        // Pulled, it's as long as it was heard: a hair off what it passed.
+        let hair = if (rate - 1.0_f64).abs() < 0.02 { passed * 0.002 } else { 0.000_1 };
+        assert!((take.length - passed).abs() < hair, "{} s for {passed} at {rate}", take.length);
+        assert_eq!(
+            bench.file("Vocal-01.wav").len(),
+            frames(take.length) as usize,
+            "the file is as long at {rate}"
+        );
+    }
+}
+
+/// Recording started while playing, with a pre-roll: what still plays
+/// before the jump back is no take.
+#[test]
+fn a_pre_roll_from_where_it_plays_leaves_no_sliver() {
+    let mut bench = Bench::new();
+    let settings = RecordingSettings {
+        pre_roll: recording::PreRoll { on: true, measures: 0.25 },
+        ..RecordingSettings::default()
+    };
+    let start = bench.start(&settings, vec![vocal(0)], 2.0).unwrap();
+    assert!(start.play_from < 2.0);
+    bench.play(96_000, 2);
+    let from = frames(start.play_from);
+    bench.play(from, u32::try_from(96_000 - from).unwrap() / BLOCK + 4);
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    let [take] = done.takes.as_slice() else {
+        panic!("{:?}", done.takes)
+    };
+    assert_eq!(frames(take.position), 96_000);
 }
 
 #[test]

@@ -20,7 +20,7 @@ use std::{
     time::Duration,
 };
 
-use crate::capture::{Piece, Shared};
+use crate::capture::{PULL, Piece, Shared};
 
 /// How often (in frames written) every file is brought up to date on disk.
 pub const FLUSH_FRAMES: u64 = 12_000;
@@ -112,6 +112,8 @@ struct Session {
     files: Vec<Track>,
     written: Written,
     since_flush: u64,
+    /// Where the last block written ended on the timeline.
+    last_end: Option<i64>,
 }
 
 impl Session {
@@ -120,6 +122,7 @@ impl Session {
             files,
             written: Written::default(),
             since_flush: 0,
+            last_end: None,
         }
     }
 
@@ -137,13 +140,17 @@ impl Session {
         if self.written.failed.is_some() {
             return;
         }
+        // Pulled to a clock it follows, a block starts a sample or two off
+        // where the last ended: the same pass. A jump is further.
+        let near = (f64::from(frames) * PULL) as u64 + 1;
         match self.written.passes.last_mut() {
-            Some(pass) if pass.at + pass.frames as i64 == at => pass.frames += u64::from(frames),
+            Some(pass) if self.last_end.is_some_and(|end| end.abs_diff(at) <= near) => pass.frames += u64::from(frames),
             _ => self.written.passes.push(Run {
                 at,
                 frames: u64::from(frames),
             }),
         }
+        self.last_end = Some(at + i64::from(frames));
         let mut failure = None;
         for track in &mut self.files {
             'frames: for frame in 0..frames as usize {
