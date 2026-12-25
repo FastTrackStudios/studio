@@ -237,14 +237,15 @@ impl<D: DriveAccess + Clone + 'static> Sets for Over<D> {
 
     fn project(&self, open: &Open) -> Result<Entry, String> {
         if let Some(from) = self.chart_of(&open.song) {
-            // This device's own: the window has it, as it is now.
+            // This device's own: the window has it, as it is now; gone from
+            // there, there's nothing to read.
             return Ok(Entry {
                 title: open.title.clone(),
                 from,
                 text: String::new(),
                 song: None,
                 snippet: false,
-                unread: false,
+                unread: true,
             });
         }
         let session = open.session.as_ref().ok_or_else(|| format!("{} has no project yet", open.title))?;
