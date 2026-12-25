@@ -81,3 +81,32 @@ fn a_file_of_another_version_is_left_alone_until_kept_aside() {
     assert_eq!(store.settings(), DeviceSettings::default());
     assert!(store.trouble().unwrap().contains("version 1"));
 }
+
+#[test]
+fn two_apps_open_on_one_device_keep_each_other_s_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("device.styx");
+    let open = || SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
+    let depth = |depth_ms| {
+        DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead {
+            on: None,
+            depth_ms: Some(depth_ms),
+            block_frames: None,
+        })
+    };
+    let (one, other) = (open(), open());
+    one.change(stay()).unwrap();
+    other.change(depth(400)).unwrap();
+    let both = open().settings();
+    assert_eq!(both.render_ahead.depth_ms, 400);
+    assert_eq!(both.transport, one.settings().transport);
+
+    // A newer app's, twice, each with something this one doesn't know.
+    for (n, aside_as) in [(1, "device.styx.unread"), (2, "device.styx.unread-2")] {
+        let newer = format!("{}later {{n {n}}}\n", text(&both));
+        std::fs::write(&path, &newer).unwrap();
+        one.change(depth(500 + n)).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.path().join(aside_as)).unwrap(), newer);
+    }
+    assert_eq!(open().settings().transport, both.transport);
+}

@@ -60,14 +60,33 @@ impl Places {
         }
     }
 
-    /// The recent projects, those still on the disk.
+    /// The recent projects, those on the disk now.
     pub fn recents(&self) -> Recents {
+        self.noted().still_here(|path| Path::new(path).is_dir())
+    }
+
+    /// Every recent project, those on a disk that isn't there now too.
+    fn noted(&self) -> Recents {
         let text = self
             .recent_file
             .as_deref()
             .and_then(|file| std::fs::read_to_string(file).ok())
             .unwrap_or_default();
-        Recents::parse(&text).still_here(|path| Path::new(path).is_dir())
+        Recents::parse(&text).moved(|path| self.moved(Path::new(path)).unwrap_or_else(|| path.to_owned()))
+    }
+
+    /// Where the project once at `path` is, when it isn't there and the
+    /// songs' folder has it: an iPhone moves an app's folders with an update.
+    fn moved(&self, path: &Path) -> Option<String> {
+        let songs = self.songs.file_name()?;
+        // Elsewhere a folder that isn't there is a drive that isn't, and another's name is no proof.
+        let is_a_phones = path.iter().any(|part| part == "Containers");
+        if !is_a_phones || path.is_dir() {
+            return None;
+        }
+        let before = path.ancestors().skip(1).find(|folder| folder.file_name() == Some(songs))?;
+        let now = self.songs.join(path.strip_prefix(before).ok()?);
+        now.is_dir().then(|| now.display().to_string())
     }
 
     /// `folder` opened at `at` (ms since 1970): first in the recent
@@ -78,7 +97,7 @@ impl Places {
         let title = folder
             .file_name()
             .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
-        let text = self.recents().note(&folder.display().to_string(), &title, at).text();
+        let text = self.noted().note(&folder.display().to_string(), &title, at).text();
         let written = file
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
@@ -735,6 +754,41 @@ pub fn venue_named(name: &str) -> Option<(PathBuf, Vec<u16>)> {
     universes.sort_unstable();
     universes.dedup();
     Some((venue.dir.clone(), universes))
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+
+    #[test]
+    fn recents_outlast_an_update_of_the_app_and_a_drive_that_is_not_there() {
+        let root = std::env::temp_dir().join(format!("launcher-home-recents-{}", std::process::id()));
+        let container = |id: &str| root.join("Containers/Data/Application").join(id).join("Documents/Songs");
+        let places = Places {
+            songs: container("NEW"),
+            setlists: root.join("Setlists"),
+            recent_file: Some(root.join("recent.json")),
+            presets: root.join("Presets"),
+            person: None,
+        };
+        for name in ["Tide", "Harbor"] {
+            std::fs::create_dir_all(places.songs.join(name)).expect("a song's folder");
+        }
+        let unplugged = root.join("Drive/Songs/Tide");
+        places.note(&container("OLD").join("Tide"), 1);
+        places.note(&unplugged, 2);
+        let listed = |places: &Places| -> Vec<String> { places.recents().list().iter().map(|recent| recent.path.clone()).collect() };
+        let at = |name: &str| places.songs.join(name).display().to_string();
+        assert_eq!(
+            listed(&places),
+            [at("Tide")],
+            "where the update put it, and not another of that name"
+        );
+        places.note(&places.songs.join("Harbor"), 3);
+        std::fs::create_dir_all(&unplugged).expect("plugged in again");
+        assert_eq!(listed(&places), [at("Harbor"), unplugged.display().to_string(), at("Tide")]);
+        std::fs::remove_dir_all(&root).expect("the test's own folder");
+    }
 }
 
 #[cfg(test)]

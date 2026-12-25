@@ -17,7 +17,9 @@
 //! default too, and said ([`DeviceSettingsStore::trouble`]); so a person's
 //! hand edit isn't lost, the file is copied aside (`device.styx.unread`)
 //! before it's first written again. Every change is written whole or not
-//! at all (a `.part` file, renamed).
+//! at all (a `.part` file, renamed), on top of the file as it is by then:
+//! another app of this device, open beside this one, keeps its settings
+//! in it too.
 
 use std::{
     fs,
@@ -45,6 +47,8 @@ struct Held {
     /// The file on disk holds something that didn't read: copy it aside
     /// before writing over it.
     set_aside: bool,
+    /// The last change isn't in the file: it couldn't be written.
+    unsaved: bool,
 }
 
 impl SettingsFile {
@@ -61,6 +65,7 @@ impl SettingsFile {
             is_action,
             held: Mutex::new(Held {
                 set_aside: trouble.is_some(),
+                unsaved: false,
                 settings,
                 trouble,
             }),
@@ -83,6 +88,35 @@ pub fn aside(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".unread");
     PathBuf::from(name)
+}
+
+/// [`aside`], or the first numbered one after it that nothing else is in.
+fn free_aside(path: &Path, text: &[u8]) -> PathBuf {
+    let first = aside(path);
+    let numbered = (2..).map(|n| {
+        let mut name = first.as_os_str().to_owned();
+        name.push(format!("-{n}"));
+        PathBuf::from(name)
+    });
+    let is_free = |at: &PathBuf| match fs::read(at) {
+        Ok(there) => there == text,
+        Err(why) => why.kind() == std::io::ErrorKind::NotFound,
+    };
+    std::iter::once(first.clone())
+        .chain(numbered.take(99))
+        .find(is_free)
+        .unwrap_or(first)
+}
+
+/// Held while the file is read, changed and written, by one app at a time.
+/// None: nothing can be locked there, and the change goes on without.
+fn claim(path: &Path) -> Option<fs::File> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    fs::create_dir_all(path.parent()?).ok()?;
+    let file = fs::File::options().create(true).append(true).open(PathBuf::from(name)).ok()?;
+    file.lock().ok()?;
+    Some(file)
 }
 
 /// The settings as a file holds them.
@@ -170,7 +204,9 @@ impl SettingsFile {
             fs::create_dir_all(dir).map_err(|why| format!("{}: {why}", dir.display()))?;
         }
         if held.set_aside && path.exists() {
-            fs::copy(path, aside(path)).map_err(|why| format!("{}: {why}", aside(path).display()))?;
+            let there = fs::read(path).map_err(|why| format!("{}: {why}", path.display()))?;
+            let aside = free_aside(path, &there);
+            fs::write(&aside, there).map_err(|why| format!("{}: {why}", aside.display()))?;
         }
         held.set_aside = false;
         let mut part = path.as_os_str().to_owned();
@@ -181,6 +217,20 @@ impl SettingsFile {
     }
 }
 
+impl SettingsFile {
+    /// What another app has put in the file since this one read it. What
+    /// doesn't read there is kept aside, and ours stays.
+    fn catch_up(&self, held: &mut Held) {
+        let Some(path) = self.path.as_deref().filter(|path| !held.unsaved && path.exists()) else {
+            return;
+        };
+        match read(path) {
+            (settings, None) => held.settings = settings,
+            (_, Some(_)) => held.set_aside = true,
+        }
+    }
+}
+
 impl DeviceSettingsStore for SettingsFile {
     fn settings(&self) -> DeviceSettings {
         self.held.lock().unwrap_or_else(PoisonError::into_inner).settings.clone()
@@ -188,8 +238,11 @@ impl DeviceSettingsStore for SettingsFile {
 
     fn change(&self, action: DeviceAction) -> Result<DeviceSettings, KeyError> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let _claim = self.path.as_deref().and_then(claim);
+        self.catch_up(&mut held);
         held.settings = held.settings.apply(&action, &self.is_action)?;
         held.trouble = self.keep(&mut held).err();
+        held.unsaved = held.trouble.is_some();
         Ok(held.settings.clone())
     }
 
