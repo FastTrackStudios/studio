@@ -14,7 +14,7 @@ use crate::actions::{Action, NOTE_VALUES, value_name};
 use crate::chord_pad::{MORE, QUALITIES};
 use crate::parts::Glyph;
 use crate::state::Keyflow;
-use crate::touch_bar::{BACK, ChoiceRow, DEGREE, DOWN, Does, Key, Line, NextRow, Opens, SIDE, UP};
+use crate::touch_bar::{BACK, ChoiceRow, DEGREE, DOWN, Does, KEYS, Key, Line, NextRow, Opens, SIDE, UP};
 use crate::touch_edit::{Choices, Pane, is_on};
 use crate::turning::Way;
 
@@ -160,12 +160,20 @@ impl Keyflow {
     /// Into duration mode as it was last. Notes selected stay so: its keys
     /// change them until one is entered.
     pub(crate) fn touch_lengths(self) {
-        let picked = {
-            let page = self.page.peek();
-            page.notes.is_some() && !page.input.mode.is_input()
-        };
-        if !picked {
+        if !self.notes_picked() {
             self.enter_lengths();
+        }
+    }
+
+    fn notes_picked(self) -> bool {
+        let page = self.page.peek();
+        page.notes.is_some() && !page.input.mode.is_input()
+    }
+
+    /// Entering, unless the keys are changing notes selected.
+    fn ready_to_write(self) {
+        if !self.notes_picked() {
+            self.in_lengths();
         }
     }
 
@@ -184,7 +192,7 @@ impl Keyflow {
         }
     }
 
-    fn choose_kind(mut self, kind: Kind) {
+    pub(crate) fn choose_kind(mut self, kind: Kind) {
         if self.page.peek().input.by_degree == Some(kind) {
             return;
         }
@@ -199,6 +207,7 @@ impl Keyflow {
     fn press_length(self, value: Value) {
         let lengths = self.touch.peek().lengths;
         self.keep_lengths(lengths.with_length(value));
+        self.ready_to_write();
         self.touch_does(length(value));
     }
 
@@ -232,7 +241,7 @@ impl Keyflow {
         true
     }
 
-    fn press_degree(mut self, degree: u8, octave: i8) {
+    pub(crate) fn press_degree(mut self, degree: u8, octave: i8) {
         if self.bass_on(degree) {
             return;
         }
@@ -346,7 +355,10 @@ fn Tools(kind: Kind, high: f64) -> Element {
             rsx! {
                 Line {
                     Key { mark: "push", says: "Push", lit: keyflow.hand_pushed(), off: hand.is_none(), high, onpress: move |()| keyflow.push_chord() }
-                    Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest, high }
+                    Key { mark: "note.rest", says: "Rest", glyph: Glyph::Rest, lit: false, high, onpress: move |()| {
+                        keyflow.ready_to_write();
+                        keyflow.run(Action::Rest);
+                    } }
                     {signs}
                     Key { mark: "bass", says: under.as_ref().map_or_else(|| "/".to_owned(), |under| format!("/{under}")), lit: now.bass || under.is_some(), off: hand.is_none(), high, onpress: move |()| keyflow.press_bass() }
                     Key { mark: "qualities", says: "Type", lit: now.qualities.is_some(), high, onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
@@ -363,7 +375,10 @@ fn Tools(kind: Kind, high: f64) -> Element {
                 {arrows}
                 {signs}
                 Key { mark: "octave", says: "Oct", lit: now.octave, high, off: rhythms, onpress: move |()| touch.with_mut(|touch| touch.octave = !touch.octave) }
-                Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest, high }
+                Key { mark: "note.rest", says: "Rest", glyph: Glyph::Rest, lit: false, high, onpress: move |()| {
+                        keyflow.ready_to_write();
+                        keyflow.run(Action::Rest);
+                    } }
                 {ties}
             }
         },
@@ -375,8 +390,8 @@ fn Tools(kind: Kind, high: f64) -> Element {
                 Opens { choices: Choices::Articulations, says: "> •", lit: false, high }
                 Opens { choices: Choices::Ornaments, says: "(×)", lit: false, high }
                 Key { mark: "voice", says: "V{voice + 1}", lit: voice > 0, high, onpress: move |()| keyflow.touch_does(V::SetVoice { voice: (voice + 1) % 4 + 1 }) }
-                Opens { choices: Choices::Section, says: "Section", lit: false, high }
-                Opens { choices: Choices::Bar, says: "Bar", lit: false, high }
+                Key { mark: "piano", says: "Piano", lit: now.piano, off: rhythms, high, icon: KEYS, onpress: move |()| touch.with_mut(|touch| touch.piano = !touch.piano) }
+                Key { mark: "joins", says: "Add", lit: now.joins, off: rhythms || !now.piano, high, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
             }
         },
     }
@@ -393,6 +408,18 @@ pub fn LengthPad() -> Element {
     drop(page);
     // The bass is a note.
     let says = if now.bass { Kind::Notes } else { kind };
+    // A new chart is not on the page yet as its keys come up: once it is.
+    let mut began = use_signal(|| false);
+    use_effect(move || {
+        let ready = {
+            let page = keyflow.page.read();
+            !page.status.is_empty() && page.typing.is_none()
+        };
+        if ready && !*began.peek() {
+            began.set(true);
+            keyflow.ready_to_write();
+        }
+    });
     let sideways = keyflow.sideways();
     // Rhythms have no degrees: the lengths have their room.
     let tall = if rhythms && !sideways { SIDE + DEGREE } else { SIDE };
@@ -462,12 +489,13 @@ mod tests {
         for kind in Kind::ALL {
             for names in Names::ALL {
                 for value in NOTE_VALUES {
-                    for way in Way::ALL {
+                    for (way, chord) in Way::ALL.into_iter().zip([Value::Whole, Value::Half, Value::Eighth]) {
                         let lengths = Lengths {
                             on: true,
                             kind,
                             names,
                             value,
+                            chord,
                             way,
                         };
                         assert_eq!(Lengths::named(&lengths.id()), lengths, "{}", lengths.id());

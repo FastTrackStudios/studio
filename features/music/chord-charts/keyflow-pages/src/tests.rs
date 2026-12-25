@@ -499,7 +499,7 @@ mod window {
             "the other ways are the toolbar's"
         );
         assert_eq!(says(&window, "[data-tool=way]", "data-lit").as_deref(), Some("true"));
-        assert_eq!(says(&window, "[data-tool=way]", "data-now").as_deref(), Some("Duration"));
+        assert_eq!(says(&window, "[data-tool=way]", "data-now").as_deref(), Some("Write"));
         window.in_runtime(|| assert!(keyflow.length_key("Digit6", shift)));
         window.in_runtime(|| assert!(keyflow.press("1", false, false, false)));
         quiet(&mut window, &mut at);
@@ -670,10 +670,9 @@ mod window {
         assert_eq!(window.in_runtime(|| keyflow.chart.peek().revision), was + 1, "one step");
     }
 
-    /// The chord pad's own steps, as its keys do them.
+    /// The chords' tools, as their keys do them.
     #[test]
-    fn the_chord_keys_go_by_the_pace_and_change_only_the_chord_meant() {
-        use crate::actions::Action;
+    fn a_chord_a_press_goes_on_a_bar_and_its_tools_change_it_where_it_is() {
         use notation_view::gesture::Selected;
         let mut window = window();
         let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
@@ -683,50 +682,42 @@ mod window {
             at += 50.0;
             window.settle(at);
         };
-        let beat = |bar, beat| Selected::Beat { bar, beat };
-        let place = |window: &mut Headless| window.in_runtime(|| keyflow.page.peek().selected);
+        let cursor = |window: &mut Headless| window.in_runtime(|| keyflow.page.peek().input.cursor.bar + 1);
         let chord = |window: &mut Headless, bar: u32| {
             window.in_runtime(|| {
                 let page = keyflow.last_page.peek();
                 page.bar(bar).and_then(|bar| notation_view::touch::chord_on(bar, 1))
             })
         };
-        done(&mut window, &|| keyflow.select(beat(2, 1)));
-        done(&mut window, &|| keyflow.put_chord("Dm".into()));
-        assert_eq!(place(&mut window), beat(3, 1));
-        done(&mut window, &|| keyflow.put_chord("F".into()));
-        // A bar a press, not a beat.
-        done(&mut window, &|| keyflow.step_chord(-1));
-        assert_eq!(place(&mut window), beat(3, 1));
-        done(&mut window, &|| keyflow.step_chord(-1));
-        assert_eq!(place(&mut window), beat(2, 1));
-        done(&mut window, &|| keyflow.step_chord(1));
-        // Pushed and shaped, the caret stays; Undo lets the chord just written go.
-        done(&mut window, &|| keyflow.put_chord("F".into()));
-        done(&mut window, &|| keyflow.push_chord());
-        assert_eq!(place(&mut window), beat(4, 1));
         let early = |window: &mut Headless| window.in_runtime(|| crate::chord_pad::pushed_at(&keyflow.last_page.peek(), (3, 1)).is_some());
+        done(&mut window, &|| {
+            keyflow.select(Selected::Beat { bar: 2, beat: 1 });
+            keyflow.edit_by_touch();
+        });
+        // The chart is in G; a chord is a bar.
+        done(&mut window, &|| keyflow.press_degree(2, 0));
+        assert_eq!((cursor(&mut window), chord(&mut window, 2).as_deref()), (3, Some("Am")));
+        done(&mut window, &|| keyflow.press_degree(5, 0));
+        assert_eq!((cursor(&mut window), chord(&mut window, 3).as_deref()), (4, Some("D")));
+        done(&mut window, &|| keyflow.push_chord());
         assert!(early(&mut window));
+        done(&mut window, &|| keyflow.press_bass());
+        done(&mut window, &|| keyflow.press_degree(7, 0));
+        assert_eq!(chord(&mut window, 3).as_deref(), Some("D/F#"));
+        assert_eq!(cursor(&mut window), 4, "the next goes where it went");
+        done(&mut window, &|| assert!(keyflow.sign_bass(true), "off again: F"));
+        assert_eq!(chord(&mut window, 3).as_deref(), Some("D/F"));
+        done(&mut window, &|| keyflow.press_bass());
+        assert_eq!(chord(&mut window, 3).as_deref(), Some("D"));
+        assert!(early(&mut window), "it kept its push");
         done(&mut window, &|| keyflow.push_chord());
         assert!(!early(&mut window));
-        done(&mut window, &|| keyflow.run(Action::Undo));
-        assert!(window.in_runtime(|| keyflow.wrote()).is_none());
-        // Bars selected: only the chord the line names is taken.
-        done(&mut window, &|| keyflow.select(Selected::Bars { from: 2, to: 4 }));
-        done(&mut window, &|| keyflow.take_chord());
-        assert_eq!(window.in_runtime(|| keyflow.last_page.peek().bars().count()), 4, "every bar there");
-        assert_eq!(
-            [2, 3, 4].map(|bar| chord(&mut window, bar)),
-            [None, Some("F".into()), Some("D".into())]
-        );
-        // With no chord there, back to the one before it, and no more.
-        done(&mut window, &|| keyflow.take_chord());
-        assert_eq!((place(&mut window), chord(&mut window, 1).as_deref()), (beat(1, 1), Some("G")));
-        // A rest goes on as a chord does; Delete is back on its place.
-        done(&mut window, &|| keyflow.put_rest());
-        assert_eq!((place(&mut window), chord(&mut window, 1)), (beat(2, 1), None));
-        done(&mut window, &|| keyflow.take_chord());
-        assert_eq!(place(&mut window), beat(1, 1));
+        // A section after this one, and the next chord in it.
+        let bars = window.in_runtime(|| keyflow.last_page.peek().bars().count());
+        done(&mut window, &|| keyflow.put_section(crate::actions::SectionKind::Chorus));
+        let more = window.in_runtime(|| keyflow.last_page.peek().bars().count());
+        assert!(more > bars);
+        assert!(window.in_runtime(|| keyflow.chord_at()).is_some_and(|(bar, _)| bar > 2), "in the new one");
     }
 
     #[test]
@@ -2427,26 +2418,27 @@ mod import {
             assert!(!near_now(&mut window), "{size:?}: a new chart is as it's read");
             // Note entry too, until a note is put in.
             if phone {
-                window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Notes));
-                until(&mut window, "the notes' keys", &|window| {
-                    window.in_runtime(|| keyflow.touch_pane() == Some(crate::touch_edit::Pane::Notes))
-                });
+                let notes = |window: &mut Headless| {
+                    window.in_runtime(|| {
+                        keyflow.touch_pane() == Some(crate::touch_edit::Pane::Write) && keyflow.page.peek().input.by_degree == Some(keyflow_lang::edit::Kind::Notes)
+                    })
+                };
+                window.in_runtime(|| keyflow.choose_kind(keyflow_lang::edit::Kind::Notes));
+                until(&mut window, "the notes' keys", &notes);
                 assert!(!near_now(&mut window), "{size:?}: nor for the notes' keys alone");
                 // Chords stand over the staff: the whole line for them.
-                window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Chords));
-                window.in_runtime(|| keyflow.put_chord("C".into()));
+                window.in_runtime(|| keyflow.choose_kind(keyflow_lang::edit::Kind::Chords));
+                window.in_runtime(|| keyflow.press_degree(1, 0));
                 for frame in 1..=20 {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                     window.settle(70_000.0 + f64::from(frame));
                     assert!(!near_now(&mut window), "{size:?}: nor for a chord");
                 }
-                let notes = |window: &mut Headless| {
-                    window.in_runtime(|| {
-                        keyflow.touch_pane() == Some(crate::touch_edit::Pane::Notes) && keyflow.page.peek().input.mode.is_input()
-                    })
-                };
                 let note = |window: &mut Headless, until: &mut dyn FnMut(&mut Headless, &str, &dyn Fn(&mut Headless) -> bool)| {
-                    window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Notes));
+                    window.in_runtime(|| {
+                        keyflow.edit_by_touch();
+                        keyflow.choose_kind(keyflow_lang::edit::Kind::Notes);
+                    });
                     until(window, "the notes' keys", &notes);
                     window.in_runtime(|| keyflow.keys().play_key(52, false).expect("a note put"));
                     until(window, "near for a note", &near_now);
@@ -2601,7 +2593,12 @@ mod import {
         until(&mut window, "a chart", &|window| {
             window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
         });
-        window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Write));
+        until(&mut window, "a new chart's first keys", &|window| {
+            window.in_runtime(|| keyflow.page.peek().input.by_degree == Some(keyflow_lang::edit::Kind::Chords))
+        });
+        window.in_runtime(|| {
+            keyflow.choose_kind(keyflow_lang::edit::Kind::Notes);
+        });
         until(&mut window, "the mode", &|window| {
             window.in_runtime(|| keyflow.page.peek().input.by_degree.is_some()) && drawn(window, "[data-touch-key=degree-1]")
         });
@@ -2681,16 +2678,15 @@ mod import {
             window.settle_until_quiet(at, std::time::Duration::from_millis(60), std::time::Duration::from_secs(10));
         };
         let now = |window: &mut Headless| window.in_runtime(|| (keyflow.way(), keyflow.page.peek().input.cursor));
-        done(&mut window, &|| keyflow.write_in(Way::Notes));
         done(&mut window, &|| keyflow.touch_does(chart::ChartViewAction::StepChartBar { by: 1 }));
         let ((way, on), place) = now(&mut window);
-        assert_eq!((way, on, place.bar), (Way::Notes, true, 1));
-        for next in [Way::Write, Way::Text, Way::Notes, Way::Write] {
+        assert_eq!((way, on, place.bar), (Way::Write, true, 1));
+        for next in [Way::Text, Way::Write] {
             done(&mut window, &|| keyflow.turn_way());
             assert_eq!(now(&mut window), ((next, true), place), "the cursor stays");
         }
         // From another mode: the way last used.
-        done(&mut window, &|| keyflow.choose_pane(crate::touch_edit::Pane::Chords));
+        done(&mut window, &|| keyflow.choose_pane(crate::touch_edit::Pane::Select));
         assert_eq!(now(&mut window).0, (Way::Write, false));
         done(&mut window, &|| keyflow.turn_way());
         assert_eq!(now(&mut window).0, (Way::Write, true));
@@ -2701,7 +2697,7 @@ mod import {
             write_text(keyflow, &text, 0);
         });
         done(&mut window, &|| keyflow.turn_way());
-        assert_eq!(now(&mut window).0, (Way::Notes, true));
+        assert_eq!(now(&mut window).0, (Way::Write, true));
         assert!(window.in_runtime(|| keyflow.chart.peek().text.contains("Am7")), "written");
     }
 
@@ -2768,7 +2764,6 @@ mod import {
                     "names",
                     "way",
                     "pane-Select",
-                    "pane-Chords",
                     "pane-Words",
                     "pane-Marks",
                     "double",
@@ -2790,7 +2785,7 @@ mod import {
     fn duration_mode_s_keys_stand_edge_to_edge_a_finger_wide_the_degrees_tallest() {
         for size in [(375, 667), (393, 852), (844, 390)] {
             let (mut window, keyflow, at) = a_new_chart(size);
-            window.in_runtime(|| keyflow.write_in(crate::turning::Way::Write));
+            window.in_runtime(|| keyflow.choose_kind(keyflow_lang::edit::Kind::Notes));
             window.settle_until_quiet(at + 50.0, std::time::Duration::from_millis(100), std::time::Duration::from_secs(10));
             let keys = keys_drawn(&mut window, size);
             for (mark, (_, _, wide, high)) in &keys {

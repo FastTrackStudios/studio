@@ -57,7 +57,7 @@ pub(crate) const WRITE: Icon = Icon(&["M20 6 9 17l-5-5"]);
 pub(crate) const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
 pub(crate) const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
 const FIND: Icon = Icon(&["M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0", "m21 21-5-5"]);
-const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
+pub(crate) const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
 const EXTEND: Icon = Icon(&["M4 5v14", "M20 5v14", "M8 12h8", "m13 9 3 3-3 3", "m11 9-3 3 3 3"]);
 
 /// How long a key that repeats is held before it does, and how often then,
@@ -431,12 +431,6 @@ fn TouchBar(pane: Pane) -> Element {
         }
         match pane {
             Pane::Write => rsx! {
-                if notes {
-                    if now.piano && in_frame {
-                        Key { mark: "joins", says: "Add", lit: now.joins, plain: true, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
-                    }
-                    Key { mark: "piano", says: "Piano", lit: now.piano, plain: true, icon: KEYS, onpress: move |()| touch.with_mut(|touch| touch.piano = !touch.piano) }
-                }
                 Key { mark: "rest", says: "More keys", lit: now.rest, plain: true, icon: MORE, onpress: move |()| touch.with_mut(|touch| (touch.rest, touch.choices) = (!touch.rest, None)) }
             },
             Pane::Marks => rsx! {

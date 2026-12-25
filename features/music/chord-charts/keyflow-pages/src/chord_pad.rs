@@ -118,8 +118,8 @@ impl Keyflow {
     }
 
     /// `does` with the bar the editing is in selected, as the marks and
-    /// sections want it, then back to entering, where `does` says.
-    fn beside_input(self, does: impl FnOnce(Self, u32) -> (u32, u32)) {
+    /// sections want it.
+    fn beside_input(self, does: impl FnOnce(Self, u32)) {
         if self.page.peek().input.by_degree.is_none() {
             let bar = self.chord_at().map_or(1, |(bar, _)| bar);
             does(self, bar);
@@ -128,24 +128,24 @@ impl Keyflow {
         let bar = self.chord_in_hand().unwrap_or_else(|| self.cursor_on()).0;
         self.touch_does(V::LeaveChartInput);
         self.select(Selected::Bar(bar));
-        let (bar, beat) = does(self, bar);
-        self.select(Selected::Beat { bar, beat });
-        self.touch_lengths();
+        does(self, bar);
     }
 
     /// `action` done to the bar the editing is in.
     pub(crate) fn mark_bar(self, action: Action) {
-        let at = self.cursor_on();
-        self.beside_input(|keyflow, _| {
-            keyflow.run(action);
-            at
-        });
+        let writes = self.page.peek().input.by_degree.is_some();
+        let (bar, beat) = self.cursor_on();
+        self.beside_input(|keyflow, _| keyflow.run(action));
+        if writes {
+            self.select(Selected::Beat { bar, beat });
+            self.touch_lengths();
+        }
     }
 
     /// A section of `kind` put in after the one the editing is in, which
-    /// goes on in its first bar without a chord.
+    /// goes on in its first bar: the next key pressed writes there, by when
+    /// the page has it.
     pub fn put_section(mut self, kind: SectionKind) {
-        let at = self.cursor_on();
         self.touch.write().choices = None;
         self.beside_input(|mut keyflow, bar| {
             let mut page = keyflow.last_page.peek().clone();
@@ -154,15 +154,15 @@ impl Keyflow {
             let bars = as_long(&page, bar).unwrap_or_else(|| *keyflow.section_bars.peek());
             if let Err(why) = keyflow.add_section_of(kind, bars) {
                 keyflow.said.set(Some(why));
-                return at;
+                return;
             }
             page.clone_from(&keyflow.last_page.peek());
             page.sections
                 .iter_mut()
                 .for_each(|section| section.bars.retain(|each| each.number > end));
-            let to = begins(&page).unwrap_or(at);
-            keyflow.select(Selected::Beat { bar: to.0, beat: to.1 });
-            to
+            if let Some((bar, beat)) = begins(&page) {
+                keyflow.select(Selected::Beat { bar, beat });
+            }
         });
     }
 

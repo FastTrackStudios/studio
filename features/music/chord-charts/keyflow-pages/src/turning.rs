@@ -17,9 +17,9 @@ use crate::touch_edit::Pane;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Way {
     /// A length, then the note where it is on the staff.
+    #[default]
     Notes,
     /// A length, then the key's degree: chords, notes or rhythms.
-    #[default]
     Write,
     /// Keyflow's own text.
     Text,
