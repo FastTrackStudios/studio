@@ -63,10 +63,17 @@ pub struct NamProcessor {
     prepared: bool,
 }
 
+/// The rate `model` was trained at. The NAM format's own rule for a file
+/// that doesn't say: 48 kHz (every early capture). Run at the card's rate
+/// instead, its tone moves with it.
+fn own_rate(model: &NamModel) -> f64 {
+    model.expected_sample_rate().filter(|rate| *rate > 0.0).unwrap_or(48_000.0)
+}
+
 /// `model` ready for blocks of up to `max_block` frames at `sample_rate`: run
 /// at its own rate when it says one, by the way there and back returned.
 fn prepare(model: &mut NamModel, sample_rate: f64, max_block: usize) -> Option<RateMatch> {
-    let own = model.expected_sample_rate().unwrap_or(sample_rate);
+    let own = own_rate(model);
     let matched = RateMatch::new(sample_rate, own, max_block);
     match &matched {
         Some(matched) => model.reset(own, matched.inner_block()),
@@ -190,7 +197,7 @@ impl NamProcessor {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let path = std::path::PathBuf::from(&self.model_path);
-            let rate = self.model.expected_sample_rate().unwrap_or(self.sample_rate);
+            let rate = own_rate(&self.model);
             let loudness = crate::nam_calibrate::measured_loudness(&mut self.model, &path, rate, max_block);
             self.matched = prepare(&mut self.model, self.sample_rate, max_block);
             self.model_block = max_block;
@@ -396,6 +403,18 @@ mod tests {
 
     fn fixture(name: &str) -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/assets").join(name)
+    }
+
+    /// A capture that says no rate was trained at 48 kHz: another card rate
+    /// is matched to that, not taken for the capture's own.
+    #[test]
+    fn a_capture_that_says_no_rate_is_a_48_khz_one() {
+        let model = br#"{"version":"0.5.4","architecture":"LSTM",
+            "config":{"input_size":1,"hidden_size":1,"num_layers":1},
+            "weights":[0.5,-0.25,0.75,0.1,-0.4,0.2,0.3,-0.6,0.05,-0.05,0.1,0.0,0.0,0.0,1.5,-0.2]}"#;
+        let at = |rate| NamProcessor::from_bytes(model, "early", rate, 64).expect("a model");
+        assert!(at(96_000.0).matched.is_some());
+        assert!(at(48_000.0).matched.is_none());
     }
 
     /// A known input through the `PluginInstance::process_block` planar path is

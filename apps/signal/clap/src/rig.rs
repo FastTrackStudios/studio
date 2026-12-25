@@ -223,6 +223,19 @@ impl Rig {
         self.opening
     }
 
+    /// Open on `patch` from now on: it plays before the timeline's first
+    /// switch.
+    pub fn open_on(&mut self, patch: usize) {
+        self.opening = patch.min(self.patches.len() - 1);
+    }
+
+    /// The player's own choice (the window's click, a pedal while stopped):
+    /// it plays now, and it's the patch a start opens on.
+    pub fn choose(&mut self, patch: usize) {
+        self.open_on(patch);
+        self.switch(patch);
+    }
+
     /// Switch to `patch` at once, no fade (a seek: where a play-through
     /// would be).
     pub fn jump_to(&mut self, patch: usize) {

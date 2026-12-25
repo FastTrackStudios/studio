@@ -210,6 +210,18 @@ pub fn save_setup(path: impl AsRef<Path>, setup: &Setup) -> Result<(), FileError
     write_json(path.as_ref(), setup)
 }
 
+/// `bytes` at `path`, on the disk itself when it returns: renamed over the
+/// file before and the power gone, it's never an empty one.
+///
+/// # Errors
+///
+/// It couldn't be written.
+pub fn write_through(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    std::io::Write::write_all(&mut file, bytes)?;
+    file.sync_all()
+}
+
 /// `value` as pretty JSON at `path`, atomically: `<path>.tmp`, then renamed.
 pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), FileError> {
     if let Some(dir) = path.parent() {
@@ -217,7 +229,7 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), File
     }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+    write_through(Path::new(&tmp), &serde_json::to_vec_pretty(value)?)?;
     fs::rename(&tmp, path)?;
     Ok(())
 }
@@ -245,21 +257,13 @@ pub fn open_setup(path: &Path) -> Setup {
 }
 
 /// Profile `path`, or `starter` saved there. A file that doesn't read is
-/// kept beside it (`.bad-<seconds>`), never overwritten; a saved starter
-/// older than `starter` is kept aside (`.bak-<seconds>`) and replaced; a
+/// kept beside it (`.bad-<seconds>`), never overwritten; one that reads is
+/// the player's, whatever stacks it has now, and never replaced; a
 /// profile from an earlier build is filled in, the file as it was kept
 /// beside it first.
 #[tracing::instrument(skip(starter))]
 pub fn open_profile(path: &Path, starter: Profile) -> Profile {
     match load_profile(path) {
-        Ok(profile) if is_stale_starter(&profile, &starter) => {
-            let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
-            tracing::warn!(kept = %kept.display(), "the saved starter profile is an older one; kept aside, the new starter saved");
-            if let Err(why) = fs::rename(path, &kept) {
-                tracing::error!(%why, "the old starter profile wasn't moved aside; playing it");
-                return profile;
-            }
-        }
         Ok(mut profile) => {
             if profile.fill_in() {
                 let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
@@ -320,14 +324,6 @@ pub fn set_unread_aside(path: &Path) -> std::io::Result<Option<std::path::PathBu
     fs::rename(path, &to)?;
     tracing::error!(%why, path = %path.display(), aside = %to.display(), "the profile there didn't read; set aside");
     Ok(Some(to))
-}
-
-/// A saved starter profile (its name) whose stacks aren't today's
-/// starter's: written by an older build, so stale.
-#[must_use]
-pub fn is_stale_starter(saved: &Profile, starter: &Profile) -> bool {
-    let ids = |profile: &Profile| profile.stacks.iter().map(|stack| stack.id.clone()).collect::<Vec<_>>();
-    saved.name == starter.name && ids(saved) != ids(starter)
 }
 
 /// The rig's files under a home folder: the profile saved (debounced, on
