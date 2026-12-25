@@ -105,6 +105,14 @@ pub struct Place {
     looked: Option<f64>,
 }
 
+/// What somebody who came by a link may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Guest {
+    pub edits: bool,
+    /// Drive lets them in to the others.
+    pub meets: bool,
+}
+
 /// The page's rooms.
 #[derive(Clone)]
 pub struct Rooms {
@@ -115,6 +123,8 @@ pub struct Rooms {
     /// Each chart opened, by where it's kept: one closed is still here, for
     /// what is written of it afterwards.
     open: Rc<RefCell<Vec<Open>>>,
+    /// Whoever is here came by a link, not as one of the org's own.
+    guest: Option<Guest>,
     /// How often they were stopped: a chart shared before then no longer is.
     stops: Rc<Cell<u64>>,
 }
@@ -143,8 +153,40 @@ impl Rooms {
             who: who.to_owned(),
             files: Rc::new(account),
             open: Rc::default(),
+            guest: None,
             stops: Rc::default(),
         }
+    }
+
+    /// These rooms, for somebody who came by a link: they write no file, and
+    /// change a chart only while somebody who does is there.
+    #[must_use]
+    pub fn for_guest(self, guest: Guest) -> Rooms {
+        Rooms {
+            guest: Some(guest),
+            ..self
+        }
+    }
+
+    /// Whether whoever is here came by a link.
+    #[must_use]
+    pub fn is_guests(&self) -> bool {
+        self.guest.is_some()
+    }
+
+    /// Why `together` can't be changed by whoever is here, when it can't.
+    pub(crate) fn bars(&self, together: &Together) -> Arc<keyflow_pages::live::Bars> {
+        let Some(guest) = self.guest else { return Arc::new(|| None) };
+        let room = together.room().clone();
+        Arc::new(move || {
+            let why = match guest {
+                Guest { meets: false, .. } => crate::guest::NOT_LIVE,
+                Guest { edits: false, .. } => "You were sent this chart to look at: ask for an edit link to change it",
+                _ if room.keeper().is_some() => return None,
+                _ => "Nobody who keeps this chart has it open, so it can't be changed just now",
+            };
+            Some(why.to_owned())
+        })
     }
 
     /// Nobody is signed in any more: every chart leaves its room now, and
@@ -181,7 +223,10 @@ impl Rooms {
     pub fn live(&self, entry: &Entry) -> Option<Live> {
         let (together, at) = self.opened(entry, now_ms())?;
         let keep = Arc::new(());
-        let live = together.live(Arc::new(now_ms), keep.clone());
+        let live = Live {
+            barred: self.bars(&together),
+            ..together.live(Arc::new(now_ms), keep.clone())
+        };
         dioxus::core::spawn_forever(self.clone().share(together, at, Arc::downgrade(&keep)));
         Some(live)
     }
@@ -197,8 +242,8 @@ impl Rooms {
                 device: session::DeviceId(random()),
             },
             device: DEVICE,
-            edits: true,
-            keeps: true,
+            edits: self.guest.is_none_or(|guest| guest.edits),
+            keeps: self.guest.is_none(),
         };
         let opened = Together::open(&base, &person, now)
             .map_err(|why| why.to_string())
@@ -257,7 +302,7 @@ impl Rooms {
         if place.room.as_ref().is_some_and(|(room, ..)| room != at) {
             place.room = None;
         }
-        let path = DocPath::new(at).filter(|path| self.files.is_kept(path));
+        let path = DocPath::new(at).filter(|path| self.files.is_kept(path) && self.guest.is_none_or(|guest| guest.meets));
         if let (None, Some(path)) = (&place.room, &path) {
             let carrier = DriveCarrier::new(carrier::PeerId(together.author().peer()));
             let hears = carrier.clone();

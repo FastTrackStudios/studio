@@ -1179,7 +1179,7 @@ mod marks {
     use keyflow_drive::Account;
     use keyflow_pages::supply::MarksKept;
 
-    use super::super::marks::kept;
+    use super::super::marks::{apart, kept};
 
     const SONG: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
 
@@ -1245,6 +1245,28 @@ mod marks {
         device.things.borrow_mut().insert(format!("{key}/unread"), marks);
         assert_eq!(keep(&here(), &drawn(&Annotations::default(), 2)).marks().len(), 2);
         assert_eq!(device.things.borrow().keys().collect::<Vec<_>>(), [&key], "in their place again");
+    }
+
+    #[test]
+    fn someone_signed_in_marks_a_chart_that_is_only_on_this_device() {
+        let (drive, device, org) = (FakeDrive::new(), Memory::default(), OrgId("band".to_owned()));
+        drive.add_org(org.clone());
+        let account = kept(device.clone(), Some((Account::new(drive, org), "ann".to_owned())));
+        let here = || kept::<FakeDrive, Memory>(device.clone(), None);
+        let marks = apart(["untitled.kf".to_owned()].into(), account, here());
+        let mine = drawn(&Annotations::default(), 1);
+        let on = |marks: &MarksKept, mine: &Annotations| pollster::block_on((marks.0)("untitled.kf", mine.clone()));
+        assert_eq!(on(&marks, &mine), Ok(mine.clone()), "nothing is said to be wrong");
+        assert_eq!(
+            on(&here(), &Annotations::default()),
+            Ok(mine),
+            "the device's own, which go along if it moves"
+        );
+        assert_eq!(
+            keep(&marks, &drawn(&Annotations::default(), 2)).marks().len(),
+            1,
+            "a song's are the account's"
+        );
     }
 
     #[test]

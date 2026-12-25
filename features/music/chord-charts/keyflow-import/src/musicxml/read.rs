@@ -566,7 +566,9 @@ impl Reader {
         for child in node.children().filter(Node::is_element) {
             match child.tag_name().name() {
                 "tied" => match child.attribute("type") {
-                    Some("start" | "let-ring") => note.tied = true,
+                    Some("start") => note.tied = true,
+                    // Nothing it is tied to: the next note is struck.
+                    Some("let-ring") => note.marks.push("let-ring"),
                     Some("stop") => note.tied_from = true,
                     _ => {}
                 },

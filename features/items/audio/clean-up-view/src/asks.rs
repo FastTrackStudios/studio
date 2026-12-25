@@ -1,7 +1,9 @@
 //! What the window asks for: each page's settings, as the request it is.
 
+use item::Item;
 use item_editing::{Against, ArrangeRequest, Measure, Method, On, Spot, Treat};
 use project::ProjectState;
+use tempo_map::TempoMap;
 use track::TrackId;
 
 /// The window's pages.
@@ -58,7 +60,8 @@ pub struct Settings {
     pub grid: u32,
     pub method: Method,
     pub strength: f64,
-    pub window_ms: f64,
+    /// None: what suits what's followed.
+    pub window_ms: Option<f64>,
     pub level_db: f64,
     pub by: Measure,
     pub together: bool,
@@ -83,7 +86,7 @@ impl Default for Settings {
             grid: 4,
             method: Method::Slice,
             strength: 100.0,
-            window_ms: 80.0,
+            window_ms: None,
             level_db: -18.0,
             by: Measure::Average,
             together: false,
@@ -102,6 +105,25 @@ fn treat(db: f64) -> Treat {
 }
 
 impl Settings {
+    /// Tightened to the grid: no track followed.
+    pub(crate) fn follow_grid(&mut self) {
+        self.follow.clear();
+        self.lead = false;
+    }
+
+    fn against(&self) -> Against {
+        match self.follow.as_slice() {
+            [] => Against::Grid(self.grid),
+            [lead, ..] if self.lead => Against::Lead(*lead),
+            tracks => Against::Hits(tracks.to_vec()),
+        }
+    }
+
+    /// The furthest a note is moved when nobody says, in milliseconds.
+    pub(crate) fn window_home(&self) -> f64 {
+        self.against().window() * 1_000.0
+    }
+
     /// `page`'s request on `on`, the places in `leave` left alone.
     #[must_use]
     pub fn request(&self, page: Page, on: On, leave: &[f64]) -> ArrangeRequest {
@@ -124,14 +146,10 @@ impl Settings {
             },
             Page::Tighten => ArrangeRequest::Tighten {
                 on,
-                to: match self.follow.as_slice() {
-                    [] => Against::Grid(self.grid),
-                    [lead, ..] if self.lead => Against::Lead(*lead),
-                    tracks => Against::Hits(tracks.to_vec()),
-                },
+                to: self.against(),
                 method: self.method,
                 strength: self.strength / 100.0,
-                window: self.window_ms / 1_000.0,
+                window: self.window_ms.map(|ms| ms / 1_000.0),
                 sensitivity: self.sensitivity / 100.0,
                 leave: leave.to_vec(),
             },
@@ -142,6 +160,41 @@ impl Settings {
                 together: self.together,
             },
         }
+    }
+}
+
+/// What a request's answer is worked out from: another answer once any of
+/// it has changed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Heard {
+    /// The items reached.
+    items: Vec<Item>,
+    /// What plays on the tracks followed.
+    followed: Vec<Item>,
+    /// The tempo, when it's the grid that's followed.
+    tempo: Option<TempoMap>,
+}
+
+/// What `request` hears of `project`: nothing when it reaches nothing there.
+#[must_use]
+pub fn heard(project: &ProjectState, request: &ArrangeRequest) -> Heard {
+    let (on, to) = match request {
+        ArrangeRequest::Tighten { on, to, .. } => (on, Some(to)),
+        ArrangeRequest::StripSilence { on, .. } | ArrangeRequest::CleanUp { on, .. } | ArrangeRequest::NormalizeItems { on, .. } => {
+            (on, None)
+        }
+        // The window asks for no other.
+        _ => return Heard::default(),
+    };
+    let follow: &[TrackId] = match to {
+        Some(Against::Hits(tracks)) => tracks,
+        Some(Against::Lead(track)) => std::slice::from_ref(track),
+        Some(Against::Grid(_)) | None => &[],
+    };
+    Heard {
+        items: item_editing::reached(project, on).unwrap_or_default(),
+        followed: follow.iter().flat_map(|track| project.items.on(*track)).cloned().collect(),
+        tempo: matches!(to, Some(Against::Grid(_))).then(|| project.tempo.clone()),
     }
 }
 
@@ -215,6 +268,36 @@ mod tests {
         assert_eq!(to(&settings), Against::Hits(vec![TrackId(3), TrackId(4)]));
         settings.lead = true;
         assert_eq!(to(&settings), Against::Lead(TrackId(3)));
+        assert_eq!((settings.window_home(), Settings::default().window_home()), (80.0, 50.0));
+    }
+
+    #[test]
+    fn whats_heard_changes_with_what_it_reaches_and_follows_only() {
+        use item::{ItemAction, ItemId};
+        let moved = |project: &ProjectState, id: u64| {
+            project
+                .apply_all(&[ItemAction::MoveItem {
+                    id: ItemId(id),
+                    track: TrackId(id),
+                    position: 9.0,
+                }
+                .into()])
+                .expect("it moves")
+        };
+        let tracks = [(1, "Bass"), (2, "Kick"), (3, "Vox")].map(|(id, name)| track::Track::new(TrackId(id), name));
+        let items = [1, 2, 3].map(|id| audio_item::AudioItem::new("a.wav").item(ItemId(id), TrackId(id), 0.0, 4.0));
+        let song = ProjectState::from_parts(tracks, items);
+        let on = On::items(vec![ItemId(1)]);
+        let settings = Settings {
+            follow: vec![TrackId(2)],
+            ..Settings::default()
+        };
+        let changed = |page: Page, id: u64| {
+            let request = settings.request(page, on.clone(), &[]);
+            heard(&song, &request) != heard(&moved(&song, id), &request)
+        };
+        assert_eq!([1, 2, 3].map(|id| changed(Page::Breaths, id)), [true, false, false]);
+        assert_eq!([1, 2, 3].map(|id| changed(Page::Tighten, id)), [true, true, false]);
     }
 
     #[test]

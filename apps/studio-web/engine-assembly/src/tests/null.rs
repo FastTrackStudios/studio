@@ -4,8 +4,6 @@
 //! Also what the browser test checks against: `examples/fixture.rs` writes
 //! the desktop's render beside the session for it.
 
-use super::session;
-
 use std::path::Path;
 
 use crate::{Command, WebEngine, media::CHUNK};
@@ -24,7 +22,8 @@ pub fn desktop(folder: &Path) -> (ProjectState, Vec<f32>) {
 /// [`desktop`], `more` done to the project, its chart played by `piano`.
 /// With one, the engine has the built-in instruments of Studio's assembly.
 pub(super) fn desktop_with(folder: &Path, more: Vec<project::ProjectAction>, piano: Option<ChartPiano>) -> (ProjectState, Vec<f32>) {
-    let mut actions = session::make(folder);
+    song_fixture::write_media(folder);
+    let mut actions = song_fixture::session();
     let config = Config {
         output: Output::Offline,
         ..Config::default()
@@ -42,14 +41,15 @@ pub(super) fn desktop_with(folder: &Path, more: Vec<project::ProjectAction>, pia
     engine.play_chart(piano);
     engine.transport.execute(TransportAction::Play).unwrap();
     let mut samples = Vec::new();
-    engine.render_into(session::FRAMES, &mut samples).unwrap();
+    engine.render_into(song_fixture::FRAMES, &mut samples).unwrap();
     (engine.project.state(), samples)
 }
 
 /// Each media file's channels and interleaved samples.
 pub(super) fn files(folder: &Path) -> Vec<(MediaId, u16, Vec<f32>)> {
-    ["drums.wav", "bass.wav", "keys.wav", "vox.wav"]
+    song_fixture::MEDIA
         .iter()
+        .chain([&song_fixture::REFERENCE_MEDIA])
         .map(|name| {
             let mut reader = hound::WavReader::open(folder.join(name)).unwrap();
             let channels = reader.spec().channels;
@@ -77,11 +77,14 @@ fn web(folder: &Path, project: &ProjectState, delay: usize) -> (Vec<f32>, u64) {
 /// [`web`], the engine told what `ask` tells it before it plays.
 pub(super) fn web_with(folder: &Path, project: &ProjectState, delay: usize, ask: impl FnOnce(&mut WebEngine)) -> (Vec<f32>, u64) {
     let media = files(folder);
-    let mut engine = WebEngine::new(session::RATE).unwrap();
+    let mut engine = WebEngine::new(song_fixture::RATE).unwrap();
     for (id, channels, samples) in &media {
-        engine
-            .media
-            .describe(id.clone(), *channels, samples.len() as u64 / u64::from(*channels), session::RATE);
+        engine.media.describe(
+            id.clone(),
+            *channels,
+            samples.len() as u64 / u64::from(*channels),
+            song_fixture::RATE,
+        );
     }
     let mut asked: Vec<(usize, MediaId, u64)> = Vec::new();
     let mut serve = |engine: &mut WebEngine, block: usize| {
@@ -106,7 +109,7 @@ pub(super) fn web_with(folder: &Path, project: &ProjectState, delay: usize, ask:
     engine.command(Command::Transport(TransportAction::Play)).unwrap();
     let mut samples = Vec::new();
     let mut block = 0;
-    while (samples.len() as u64) < session::FRAMES * 2 {
+    while (samples.len() as u64) < song_fixture::FRAMES * 2 {
         serve(&mut engine, block);
         samples.extend(engine.render_interleaved(128, 128));
         block += 1;
@@ -136,6 +139,71 @@ fn the_web_engine_nulls_against_the_desktop_engine() {
     assert_eq!(underruns, 0, "every chunk landed in time");
 }
 
+/// Each thing a song can have, on its own: what the desktop makes of it, the
+/// web makes of it, and it is heard (or silent, where a part is).
+#[test]
+fn every_part_of_a_song_is_the_desktop_s() {
+    let (_, base) = desktop(tempfile::tempdir().unwrap().path());
+    let mut wrong = Vec::new();
+    for part in song_fixture::Part::ALL {
+        let folder = tempfile::tempdir().unwrap();
+        let (project, reference) = desktop_with(folder.path(), part.actions(), None);
+        let (samples, underruns) = web(folder.path(), &project, 4);
+        let (difference, at) = furthest(&samples, &reference);
+        let (changes, _) = furthest(&reference, &base);
+        eprintln!("{part:?}: {difference} from the desktop's, which it changes by {changes}");
+        let quiet = part == song_fixture::Part::Reference || part == song_fixture::Part::Tempo;
+        if difference >= 1e-6 || underruns > 0 || (changes > 1e-3) == quiet {
+            wrong.push(format!(
+                "{part:?}: {difference} at frame {}, {underruns} underruns, changed {changes}",
+                at / 2
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Heard by its reference (Ignition, the site, a phone's Session): the
+/// recording itself, sample for sample, on the web as on the desktop.
+#[test]
+fn a_song_heard_by_its_reference_is_the_recording_alone() {
+    use song_fixture::{Part, REFERENCE_MEDIA};
+    let folder = tempfile::tempdir().unwrap();
+    let (_, _, recording) = {
+        song_fixture::write_media(folder.path());
+        files(folder.path()).into_iter().find(|(id, ..)| id.0 == REFERENCE_MEDIA).unwrap()
+    };
+    let recording = &recording[..song_fixture::FRAMES as usize * 2];
+    let heard = |parts: &[Part]| {
+        let song = song_fixture::project(parts);
+        reference_playback::reference_playback(&song, |kind| matches!(kind, "audio" | "midi"), false)
+    };
+    let (alone, _) = web(folder.path(), &heard(&[Part::Reference, Part::Tone, Part::Folder]), 4);
+    // Past the hundredths of a second any song comes in by from its start.
+    let in_at = song_fixture::RATE as usize / 50 * 2;
+    let apart = furthest(&alone[in_at..], &recording[in_at..]);
+    assert!(apart.0 < 1e-6, "{apart:?} from the recording");
+
+    // With all a song can have, what the desktop plays of it.
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .unwrap();
+    engine.hear(setlist::Hearing::Reference).unwrap();
+    engine.play_project(&song_fixture::project(&Part::ALL), folder.path()).unwrap();
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let mut desktop = Vec::new();
+    engine.render_into(song_fixture::FRAMES, &mut desktop).unwrap();
+    let (all, _) = web(folder.path(), &heard(&Part::ALL), 4);
+    assert!(
+        furthest(&all, &desktop).0 < 1e-6,
+        "{:?} from the desktop's",
+        furthest(&all, &desktop)
+    );
+}
+
 #[test]
 fn a_chunk_late_plays_as_silence_and_is_counted() {
     let folder = tempfile::tempdir().unwrap();
@@ -151,7 +219,7 @@ fn a_chunk_late_plays_as_silence_and_is_counted() {
 fn a_recording_described_once_its_song_plays_is_heard_and_forgotten_is_let_go() {
     let folder = tempfile::tempdir().unwrap();
     let (project, _) = desktop(folder.path());
-    let mut engine = WebEngine::new(session::RATE).unwrap();
+    let mut engine = WebEngine::new(song_fixture::RATE).unwrap();
     engine.load(project).unwrap();
     engine.command(Command::Transport(TransportAction::Play)).unwrap();
     let loud = |samples: &[f32]| samples.iter().fold(0.0f32, |most, s| most.max(s.abs()));
@@ -163,7 +231,7 @@ fn a_recording_described_once_its_song_plays_is_heard_and_forgotten_is_let_go() 
     let media = files(folder.path());
     for (id, channels, samples) in &media {
         let frames = samples.len() as u64 / u64::from(*channels);
-        engine.describe(id.clone(), *channels, frames, session::RATE).unwrap();
+        engine.describe(id.clone(), *channels, frames, song_fixture::RATE).unwrap();
         for n in 0..frames.div_ceil(CHUNK) {
             engine.media.land(id, n, chunk(samples, *channels, n));
         }
@@ -182,11 +250,11 @@ fn a_recording_described_once_its_song_plays_is_heard_and_forgotten_is_let_go() 
 fn a_mixer_edit_sounds_on_the_next_block() {
     let folder = tempfile::tempdir().unwrap();
     let (project, _) = desktop(folder.path());
-    let mut engine = WebEngine::new(session::RATE).unwrap();
+    let mut engine = WebEngine::new(song_fixture::RATE).unwrap();
     for (id, channels, samples) in files(folder.path()) {
         engine
             .media
-            .describe(id.clone(), channels, samples.len() as u64 / u64::from(channels), session::RATE);
+            .describe(id.clone(), channels, samples.len() as u64 / u64::from(channels), song_fixture::RATE);
         for n in 0..(samples.len() as u64 / u64::from(channels)).div_ceil(CHUNK) {
             engine.media.land(&id, n, chunk(&samples, channels, n));
         }

@@ -40,7 +40,7 @@ Several selected items, and whole groups, go together. Items and edges snap to t
 
 A page each for **Silence**, **Breaths** (clicks and noise too), **Tighten** and **Level**. It works on the selection, or on whole selected tracks. What it would do is listed as the settings change: press a line to hear it there, switch it off to leave it alone. **Put Back** takes the found gains off and closes the cuts.
 
-Tighten follows the kick and snare's close mics, one lead part, or the grid. *Slice* cuts and moves notes (bass, guitars); *Stretch* sets stretch markers (doubled vocals).
+Tighten follows the kick and snare's close mics, one lead part, or the grid. *Slice* cuts and moves notes (bass, guitars); *Stretch* sets stretch markers (doubled vocals). A note further than **Furthest** from what it follows is left alone: 50 ms to the drums or the grid, 80 ms to a lead part, unless you set it.
 
 ## For an agent
 

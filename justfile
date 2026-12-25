@@ -718,6 +718,7 @@ web-app-signal:
     rm -rf target/dx/signal/release/web/public
     cd apps/signal && dx bundle --platform web -p signal-app --bin signal --release
     just signal-into target/dx/signal/release/web/public/signal
+    just engine-into target/dx/signal/release/web/public/engine
     just landing-into signal target/dx/signal/release/web/public
     cp apps/studio-web/web/* target/dx/signal/release/web/public/
 
@@ -753,6 +754,7 @@ session-dev-golden *args="":
 # crate's public/), then `dx serve` from apps/signal.
 signal-serve port="8081":
     [ -f apps/signal/public/signal/signal_web.wasm ] || just signal-into apps/signal/public/signal
+    test -d apps/signal/public/engine || just engine-into apps/signal/public/engine
     cd apps/signal && dx serve --platform web -p signal-app --bin signal --addr 0.0.0.0 --port {{port}} --open false --hot-patch false
 
 # FastTrackStudio, the hub (app.fasttrackstudio.app): its pages and Chart and

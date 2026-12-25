@@ -1,14 +1,17 @@
 //! The song through Session's engine, offline: a session as Session plays it,
 //! and nothing written near it. Those that need the piano are skipped where it isn't installed.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
 use item::{Item, ItemAction, ItemId};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::{Heard, heard};
 use keyflow_pages::practise::{Plays, Practice};
+use keyflow_web_assembly::recordings::{Coming, Wanted};
 use mixer::MixerAction;
 use project::{Project as _, ProjectState};
 use studio_engine::{Config, Engine, Output};
@@ -16,7 +19,9 @@ use time::SampleRate;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport as _, TransportAction};
 
-use super::{Desk, EnginePlayer, GONE, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, lock, playing, seconds_at, tell_piano};
+use super::{
+    Desk, EnginePlayer, GONE, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, Theirs, lock, playing, seconds_at, tell_piano,
+};
 
 const RATE: u32 = 48_000;
 
@@ -217,6 +222,8 @@ fn how_the_piano_s_loading_goes_is_said() {
     let player = EnginePlayer {
         asks: std::sync::mpsc::channel().0,
         shared: shared.clone(),
+        theirs: None,
+        wanted: Rc::default(),
     };
     let pack = Path::new("piano.signalpack");
     let tell = tell_piano(pack, &shared);
@@ -228,6 +235,100 @@ fn how_the_piano_s_loading_goes_is_said() {
     assert_eq!(player.silent().as_deref(), Some("The piano didn't load: cut short"));
     tell(pack, Loading::Done);
     assert_eq!(player.silent(), None);
+}
+
+/// An account's song: its session is Drive's, and its recordings come after.
+#[test]
+fn an_account_s_song_is_heard_whole_once_its_recordings_have_come() {
+    let device = tempfile::tempdir().unwrap();
+    let made = tempfile::tempdir().unwrap();
+    let song = made.path().join("Tide");
+    std::fs::create_dir_all(&song).unwrap();
+    let file = session(&song);
+    let mut theirs = opened(&file);
+    theirs.from = "Studio/Songs/Tide/Tide.session".to_owned();
+    let (drive, org) = (drive_access_fake::FakeDrive::new(), drive_access::OrgId("home".into()));
+    drive.add_org(org.clone());
+    drive.sign_in_as("someone");
+    let put = |name: &str, from: &str| {
+        let path = drive_access::DocPath::new(&format!("Studio/Songs/Tide/Media/{name}.wav")).unwrap();
+        drive.put(&org, &path, std::fs::read(song.join(format!("Media/{from}.wav"))).unwrap());
+    };
+    for name in ["Bass", "Click", "Keys"] {
+        put(name, name);
+    }
+    let account = keyflow_drive::Account::new(drive.clone(), org.clone());
+
+    let sent = Rc::new(RefCell::new(None::<(PathBuf, Wanted)>));
+    let (asks, asked) = std::sync::mpsc::channel();
+    let shared = std::sync::Arc::new(Shared::default());
+    let player = EnginePlayer {
+        asks,
+        shared: shared.clone(),
+        theirs: Some(Theirs {
+            folder: device.path().to_owned(),
+            bring: Box::new({
+                let sent = sent.clone();
+                move |into, wanted| *sent.borrow_mut() = Some((into, wanted))
+            }),
+        }),
+        wanted: Rc::default(),
+    };
+    let mut desk = desk(Path::new("no.signalpack"));
+    let answer = |desk: &mut Desk| {
+        for ask in asked.try_iter() {
+            desk.answer(ask, &shared);
+        }
+    };
+    // The second of the song from its first, from standing still.
+    let second = |desk: &mut Desk| {
+        desk.told(TransportAction::Stop);
+        listen(&desk.engine, RATE, 0.1);
+        desk.play(1.0);
+        listen(&desk.engine, RATE, 1.0)
+    };
+    player.follow(&heard(&theirs).expect("heard"));
+    let (into, wanted) = sent.borrow_mut().take().expect("they're sent for");
+    let named = ["Bass", "Click", "Keys"].map(|name| format!("Studio/Songs/Tide/Media/{name}.wav"));
+    assert_eq!(wanted.files, named);
+    let coming = Coming {
+        left: 3,
+        here: 1 << 20,
+        all: 5 << 20,
+        ..Coming::default()
+    };
+    (wanted.tell)(&coming, false);
+    assert_eq!(player.silent().as_deref(), Some("The recordings are coming: 1 of 5 MB"));
+    answer(&mut desk);
+    assert!(loudest(&second(&mut desk)) < 1e-6, "none is here yet");
+
+    // The song edited meanwhile asks for nothing twice.
+    player.follow(&heard(&theirs).expect("heard"));
+    assert!(sent.borrow().is_none() && (wanted.still)());
+
+    pollster::block_on(keyflow_web_assembly::recordings::bring(&account, &into, &wanted));
+    assert_eq!(player.silent(), None);
+    answer(&mut desk);
+    let whole = second(&mut desk);
+    let mut here = super::tests::desk(Path::new("no.signalpack"));
+    here.follow(heard(&opened(&file)).expect("heard"));
+    let own = second(&mut here);
+    let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(loudest(&own) > 0.1);
+    assert!(apart(&own, &whole) < 1e-6, "{} apart from a folder's here", apart(&own, &whole));
+
+    // Another song opened, and this one again: the first asking is over for
+    // good, and a take rendered again meanwhile is the one heard.
+    player.follow(&Heard::nothing());
+    assert!(!(wanted.still)());
+    put("Bass", "Keys");
+    player.follow(&heard(&theirs).expect("heard"));
+    let (into, again) = sent.borrow_mut().take().expect("asked for again");
+    assert!((again.still)() && !(wanted.still)());
+    pollster::block_on(keyflow_web_assembly::recordings::bring(&account, &into, &again));
+    answer(&mut desk);
+    let newer = second(&mut desk);
+    assert!(apart(&newer, &whole) > 0.05, "the new take is heard");
 }
 
 #[test]
@@ -412,4 +513,29 @@ fn a_card_that_asks_for_nothing_is_gone() {
 
     desk.cardless = true;
     assert!(!desk.lost_its_card(now + GONE * 9), "there's none to lose");
+}
+
+/// The song every app is heard on, with all a song can have.
+#[test]
+fn a_song_with_all_a_song_can_have_sounds_as_session_plays_it() {
+    let (ours, sessions) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let file = song_fixture::write_song(ours.path(), &song_fixture::Part::ALL);
+    song_fixture::write_song(sessions.path(), &song_fixture::Part::ALL);
+    let engine = offline(song_fixture::RATE, 256);
+    engine.open(sessions.path()).expect("Session opens it");
+    let _ = engine.transport.execute(TransportAction::SetMetronome { on: false });
+    engine.transport.execute(TransportAction::Play).expect("it plays");
+    let as_session = listen(&engine, song_fixture::RATE, 4.0);
+    assert!(loudest(&as_session) > 0.1, "it sounds");
+
+    let mut desk = desk(Path::new("no.signalpack"));
+    desk.level(0.0);
+    desk.follow(heard(&opened(&file)).expect("heard"));
+    desk.play(0.0);
+    let apart = listen(&desk.engine, song_fixture::RATE, 4.0)
+        .iter()
+        .zip(&as_session)
+        .map(|(ours, session)| (ours - session).abs())
+        .fold(0.0, f32::max);
+    assert!(apart < 1e-6, "{apart} from Session's");
 }

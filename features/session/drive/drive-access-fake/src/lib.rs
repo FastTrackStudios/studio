@@ -89,7 +89,7 @@ impl State {
                 let label = folder.as_str().rsplit('/').next().unwrap_or_default().to_owned();
                 self.files
                     .iter()
-                    .filter(move |((org, path), _)| org == &link.org && path != folder && path.is_in(folder))
+                    .filter(move |((org, path), _)| org == &link.org && (path == folder || path.is_in(folder)))
                     .map(move |((_, path), bytes)| SharedFile {
                         part: part.clone(),
                         label: label.clone(),
@@ -365,6 +365,7 @@ impl DriveAccess for FakeDrive {
     }
 
     async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
+        self.reached().await?;
         let state = self.state.borrow();
         let made = state.links.get(link).and_then(|info| state.opened(link, info));
         state
@@ -446,6 +447,7 @@ impl DriveAccess for FakeDrive {
             kind: kind.to_owned(),
             created,
             parts: Vec::new(),
+            elsewhere: 0,
             docs: Vec::new(),
         };
         state.projects.insert((org.clone(), id.clone()), Kept { info, parts: Vec::new() });

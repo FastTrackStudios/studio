@@ -10,7 +10,7 @@ use super::common;
 use std::time::Duration;
 
 use common::{Run, SONG_RIG, desktop, library};
-use show_follow::Cue;
+use show_follow::{Ask, Cue};
 use show_link::{HOST, ShowHost};
 use show_position::ShowPosition;
 use signal_assembly::ShowRelay;
@@ -540,6 +540,28 @@ fn the_arrangements_cursor_is_the_followed_place_moving_not_the_section() {
         headless_window::write_png(&out, &run.window.pixels()).expect("the proof written");
         eprintln!("proof: {} at {later:.1} s (sections start {starts:?})", out.display());
     }
+
+    run.step = "the arrangement's bar asks the show";
+    assert!(
+        !run.has("[data-arrangement-press=loop]") && !run.has("[data-arrangement-press=nudge-later]"),
+        "nothing Signal has no use for"
+    );
+    let mut heard = Vec::new();
+    for (press, wanted) in [("play", Ask::Stop), ("section-forward", Ask::Seek { seconds: second.end })] {
+        run.tap(&format!("[data-arrangement-press={press}]"));
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        while !heard.contains(&wanted) && std::time::Instant::now() < until {
+            run.frame();
+            let now = run.now();
+            heard.extend(session.host.poll(now));
+        }
+        assert!(heard.contains(&wanted), "{press}: the show heard {heard:?}");
+    }
+    let mut publish = |run: &mut Run, cue: &Cue| {
+        let now = run.now();
+        session.host.poll(now);
+        session.host.publish(cue.clone(), now);
+    };
 
     run.step = "a press on the Patch lane";
     // Painted first, as a window paints every frame: the canvas learns its size.

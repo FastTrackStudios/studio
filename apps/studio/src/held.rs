@@ -20,6 +20,12 @@ impl Held {
         Held { items, from }
     }
 
+    /// Whether they're of the song whose media is named from `here`, opened
+    /// again or not.
+    pub(crate) fn is_from(&self, here: Option<&Path>) -> bool {
+        self.from.is_some() && self.from.as_deref() == here
+    }
+
     /// The items, to be put in a song whose media is named from `here`.
     pub(crate) fn items_in(&self, here: Option<&Path>) -> Vec<Item> {
         let mut items = self.items.clone();
@@ -70,6 +76,7 @@ mod tests {
             item::Take::new(comping::LaneId(2), 0.0, playing(away)),
         ];
         let held = Held::new(vec![copied.clone()], Some(first.clone()));
+        assert!(held.is_from(Some(&first)) && !held.is_from(Some(&second)) && !Held::default().is_from(None));
         assert_eq!(held.items_in(Some(&first)), std::slice::from_ref(&copied), "its own song");
         let there = |name: &str| first.join(name).to_string_lossy().into_owned();
         let whole = [there("Media/Take 1.wav"), there("Media/Not here.wav"), away.to_owned()];
