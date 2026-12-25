@@ -16,7 +16,7 @@ use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 pub mod factory;
@@ -229,28 +229,59 @@ pub fn standard(schemas: Vec<Schema>) -> Library {
 pub fn watch(library: &Arc<RwLock<Library>>, every: Duration) -> Arc<AtomicU64> {
     let reads = Arc::new(AtomicU64::new(0));
     let (shared, counted) = (Arc::downgrade(library), reads.clone());
-    let mut own = library.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let started = std::thread::Builder::new().name("faces".into()).spawn(move || {
-        loop {
-            std::thread::sleep(every);
-            if shared.strong_count() == 0 {
-                return;
-            }
-            if !own.reload_if_changed() {
-                continue;
-            }
-            for refusal in own.refused() {
-                tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
-            }
-            let Some(library) = shared.upgrade() else { return };
-            *library.write().unwrap_or_else(PoisonError::into_inner) = own.clone();
-            counted.fetch_add(1, Ordering::Release);
+    let own = library.read().unwrap_or_else(PoisonError::into_inner).clone();
+    on_its_thread(move || read_again(own, &shared, every, &counted));
+    reads
+}
+
+/// The library `read` gives, on a thread of its own: empty until it's read
+/// (the factory's is 150 MB), counted as a first reading, then watched as
+/// [`watch`] does.
+pub fn load(read: impl FnOnce() -> Library + Send + 'static, every: Duration) -> (Arc<RwLock<Library>>, Arc<AtomicU64>) {
+    let library = Arc::new(RwLock::new(Library::open(Vec::new(), Vec::new())));
+    let reads = Arc::new(AtomicU64::new(0));
+    let (shared, counted) = (Arc::downgrade(&library), reads.clone());
+    on_its_thread(move || {
+        let own = read();
+        if put(&own, &shared, &counted) {
+            read_again(own, &shared, every, &counted);
         }
     });
-    if let Err(why) = started {
+    (library, reads)
+}
+
+fn on_its_thread(work: impl FnOnce() + Send + 'static) {
+    if let Err(why) = std::thread::Builder::new().name("faces".into()).spawn(work) {
         tracing::debug!(target: "faces", %why, "the faces' folders aren't watched");
     }
-    reads
+}
+
+/// `own` read again each time its folders change, and put in `shared`,
+/// until that's dropped.
+fn read_again(mut own: Library, shared: &Weak<RwLock<Library>>, every: Duration, reads: &AtomicU64) {
+    loop {
+        std::thread::sleep(every);
+        if shared.strong_count() == 0 {
+            return;
+        }
+        if !own.reload_if_changed() {
+            continue;
+        }
+        for refusal in own.refused() {
+            tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
+        }
+        if !put(&own, shared, reads) {
+            return;
+        }
+    }
+}
+
+/// `own` in `shared`'s place. False: nobody has it any more.
+fn put(own: &Library, shared: &Weak<RwLock<Library>>, reads: &AtomicU64) -> bool {
+    let Some(library) = shared.upgrade() else { return false };
+    *library.write().unwrap_or_else(PoisonError::into_inner) = own.clone();
+    reads.fetch_add(1, Ordering::Release);
+    true
 }
 
 /// One package's folder read and checked: a package for each effect it

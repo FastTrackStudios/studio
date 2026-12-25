@@ -308,6 +308,9 @@ pub fn clear_of_selection(hue: u16) -> u16 {
     moved as u16
 }
 
+/// The most bars someone else's selection is shown over.
+const MOST_BARS: u32 = 10_000;
+
 /// Someone else on the chart.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Other {
@@ -322,7 +325,8 @@ impl Other {
     /// Up to two letters: their name's first and last words' first.
     #[must_use]
     pub fn initials(&self) -> String {
-        let words: Vec<&str> = self.name.split_whitespace().collect();
+        // `Ava (guest)` is A, not A(.
+        let words: Vec<&str> = self.name.split_whitespace().filter(|word| !word.starts_with('(')).collect();
         match words.as_slice() {
             [] => "?".to_owned(),
             [one] => one.chars().take(2).collect::<String>().to_uppercase(),
@@ -343,7 +347,14 @@ impl Other {
     /// What they've selected, as the page selects.
     #[must_use]
     pub fn selected(&self) -> Selected {
-        selected_of(self.chart.selected)
+        match selected_of(self.chart.selected) {
+            // More than any chart has is counted out by nobody.
+            Selected::Bars { from, to } => Selected::Bars {
+                from,
+                to: to.min(from.saturating_add(MOST_BARS)),
+            },
+            selected => selected,
+        }
     }
 
     /// Their pointer, as the page places one: the bar and how far across
@@ -692,5 +703,34 @@ mod follow_tests {
         assert_eq!(follow(Follows::Apart, true, false), Follows::Apart);
         assert_eq!(follow(Follows::Apart, false, false), Follows::Ours, "followed again the next time");
         assert_eq!(follow(Follows::Theirs, false, true), Follows::Ours);
+    }
+}
+
+#[cfg(test)]
+mod other_tests {
+    use super::*;
+
+    #[test]
+    fn someone_elses_word_for_where_they_are_is_held_to_a_chart() {
+        let other = Other {
+            author: session::Author {
+                person: session::PersonId(1),
+                device: session::DeviceId(1),
+            },
+            name: "Ava Marsh (guest)".to_owned(),
+            hue: 0,
+            chart: ChartPresence {
+                selected: ChartSelection::Bars { from: 2, to: u32::MAX },
+                ..ChartPresence::default()
+            },
+        };
+        assert_eq!(other.initials(), "AM");
+        assert_eq!(
+            other.selected(),
+            Selected::Bars {
+                from: 2,
+                to: 2 + MOST_BARS
+            }
+        );
     }
 }

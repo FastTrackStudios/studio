@@ -18,7 +18,8 @@ use crate::{guitar::profile, presets::rank};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "block_edit")]
 pub enum BlockEdit {
-    /// `block`, just after block `after` and in its module; none: first.
+    /// `block`, just after block `after` (none: first), in the module it
+    /// names, else in that block's.
     Add {
         block: Block,
         after: Option<String>,
@@ -121,7 +122,11 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
             block.id = free_id(chain, &block.id);
             let layer = &mut chain.lanes[lane];
             let id = block.id.clone();
+            let named = block.module.take();
             join(layer, at, block);
+            if named.is_some() {
+                layer.blocks[at].module = named;
+            }
             Ok(Some(id))
         }
         BlockEdit::Move { block, after } => {

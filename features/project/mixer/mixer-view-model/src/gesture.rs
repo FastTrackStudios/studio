@@ -215,6 +215,18 @@ pub fn dragged(control: crate::hit::Drag, grab: f64, grab_y: f32, y: f32, fine: 
     }
 }
 
+/// The edit that sets strip `id`'s `control` to `value`.
+#[must_use]
+pub fn set(control: crate::hit::Drag, id: StripId, value: f64) -> Option<Edit> {
+    use crate::hit::Drag;
+    match control {
+        Drag::Volume => Some(set_volume(id, value)),
+        Drag::Pan => Some(set_pan(id, value)),
+        Drag::Width => Some(set_width(id, value)),
+        Drag::Trim => trim_of(id, value),
+    }
+}
+
 /// What a double-click on a continuous control puts back: the fader to
 /// 0 dB, the pan to the centre, the width to as recorded, the trim to 0.
 pub fn reset(control: crate::hit::Drag, strip: &Strip) -> Option<Edit> {

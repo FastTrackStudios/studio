@@ -13,6 +13,11 @@
 //!   reads, or writes, the channels its mask names (bit `c`: channel
 //!   `c + 1`; several: their sum), REAPER's default being pin `k` on
 //!   channel `k + 1`.
+//! - **The key it was given** (`sidechain:5-6`) is where its sidechain's
+//!   pins read, unless the pin map has one within it already.
+//! - **Bypass and wet**: an effect's slot says its share ([`crate::SHARE`]);
+//!   each channel its pins write is that much of it, the rest what the
+//!   channel carried. Bypassed, every channel passes through.
 //! - **What it doesn't write passes through**, delayed by the effect's
 //!   latency as REAPER's delay compensation delays the whole track, so a
 //!   later effect hears the other channels in time with it.
@@ -30,6 +35,9 @@ pub struct PinMap {
     /// (pin, channel mask) named; any other pin is on its own channel.
     pub inputs: Vec<(u32, u64)>,
     pub outputs: Vec<(u32, u64)>,
+    /// The channels its sidechain hears, when it was given some: from this
+    /// one (0 is the first), this many.
+    pub key: Option<(u32, u32)>,
 }
 
 impl PinMap {
@@ -38,6 +46,21 @@ impl PinMap {
             .iter()
             .find(|(at, _)| *at as usize == pin)
             .map_or_else(|| if pin < 64 { 1 << pin } else { 0 }, |(_, mask)| *mask)
+    }
+
+    /// The channels input pin `pin` reads, the sidechain's pins from `key_pin`.
+    fn read(&self, pin: usize, key_pin: usize) -> u64 {
+        let own = PinMap::of(&self.inputs, pin);
+        let Some((first, count)) = self.key.filter(|(first, count)| *count > 0 && first + count <= 64) else {
+            return own;
+        };
+        let within = (first..first + count).fold(0, |mask, channel| mask | 1u64 << channel);
+        let there = |(at, mask): &(u32, u64)| *at as usize >= key_pin && mask & within != 0;
+        if pin < key_pin || self.inputs.iter().any(there) {
+            own
+        } else {
+            1 << (first + (pin - key_pin) as u32 % count)
+        }
     }
 }
 
@@ -72,6 +95,8 @@ pub struct WideSlot {
     outer_lanes_out: Vec<usize>,
     /// The effect's audio outputs written back: (its output, first pin).
     written: Vec<(usize, usize)>,
+    /// Its output that says its share, if it says one.
+    share: Option<usize>,
     /// Its other outputs, with the slot's of the same name.
     passed_out: Vec<(usize, usize)>,
     effect_in: Vec<PortBuffer>,
@@ -132,12 +157,17 @@ impl WideSlot {
         }
         let mut written = Vec::new();
         let mut passed_out = Vec::new();
+        let mut share = None;
         let mut effect_outputs = Vec::new();
         for (index, port) in effect_ports.iter().filter(|port| port.direction == Direction::Output).enumerate() {
             effect_outputs.push(PortBuffer::new(port.kind, format));
             let pin = match port.name {
                 _ if !port.kind.is::<Audio>() => None,
                 "out" => Some(0),
+                name if name == crate::SHARE.name => {
+                    share = Some(index);
+                    continue;
+                }
                 name => main_pair(name).map(|k| 2 * k),
             };
             match pin {
@@ -160,7 +190,7 @@ impl WideSlot {
         let length = (most as usize).max(effect.latency() as usize);
         let delay = effect.latency() as usize;
         WideSlot {
-            reads: (0..key_pin + 2).map(|pin| PinMap::of(&pins.inputs, pin)).collect(),
+            reads: (0..key_pin + 2).map(|pin| pins.read(pin, key_pin)).collect(),
             writes: (0..out_pins).map(|pin| PinMap::of(&pins.outputs, pin)).collect(),
             effect,
             ports,
@@ -171,6 +201,7 @@ impl WideSlot {
             outer_out,
             outer_lanes_out,
             written,
+            share,
             passed_out,
             effect_in,
             effect_outputs,
@@ -231,6 +262,10 @@ impl Processor for WideSlot {
         self.effect.automate(at, index, value);
     }
 
+    fn release_automation(&mut self) {
+        self.effect.release_automation();
+    }
+
     fn status(&self) -> processor::sleep::Status {
         self.effect.status()
     }
@@ -279,6 +314,10 @@ impl Processor for WideSlot {
         // Every channel: what its pins write, else itself, as late as the effect.
         let length = self.lines.first().map_or(0, Vec::len);
         let (delay, start) = (self.delay, self.at);
+        let share = self
+            .share
+            .and_then(|output| self.effect_outputs[output].get::<Audio>())
+            .map(|share| share.channel(0));
         for (c, (channel, line)) in self.channels.iter_mut().zip(self.lines.iter_mut()).enumerate() {
             let bit = 1u64 << c;
             let mut at = start;
@@ -307,7 +346,11 @@ impl Processor for WideSlot {
                             }
                         }
                     }
-                    sum
+                    match share.map_or(1.0, |share| share[k]) {
+                        1.0 => sum,
+                        0.0 => delayed,
+                        share => sum * share + delayed * (1.0 - share),
+                    }
                 } else {
                     delayed
                 };

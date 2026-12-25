@@ -838,7 +838,7 @@ fn a_parameters_envelope_is_written_with_its_effect_in_the_parameters_own_units(
         "<PARMENV 556 0 1 0.5\n",
         "<PARMENV 556 -1 1 0\n",
         "<PARMENV 0 10 23760 11885\n",
-        "<PARMENV 1 0 1 0.25\n",
+        "<PARMENV 1:_Gain_Low_Shelf 0 1 0.25 ",
     ] {
         assert!(written.text.contains(header), "{header} in:\n{}", written.text);
     }
@@ -847,7 +847,8 @@ fn a_parameters_envelope_is_written_with_its_effect_in_the_parameters_own_units(
         assert!(written.text.contains(point), "{point} in:\n{}", written.text);
     }
     let second = read(&written.text);
-    assert_eq!(second.automation.envelopes().len(), 4);
+    // ReaEQ's is two on Studio's EQ, whose shelf's Q goes with its gain.
+    assert_eq!(second.automation.envelopes().len(), 5);
     for (before, after) in first.automation.envelopes().iter().zip(second.automation.envelopes()) {
         assert_eq!((&after.points, after.range), (&before.points, before.range), "read back the same");
     }
@@ -925,7 +926,11 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
         slots(Owner::Input(track))
     );
     assert!(first.effects.chain(Owner::Track(track)).is_none(), "the track's own chain is empty");
-    assert_eq!(first.automation.envelopes().len(), 2, "the master's two parameter envelopes");
+    assert_eq!(
+        first.automation.envelopes().len(),
+        3,
+        "the volume's, and ReaEQ's: the shelf's Q goes with its gain on Studio's EQ"
+    );
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
@@ -944,7 +949,10 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
             && at("<JS utility/volume") < at("<TRACK"),
         "{text}"
     );
-    assert!(text.contains("<PARMENV 1 0 1 0.25"), "ReaEQ's gain over its range:\n{text}");
+    assert!(
+        text.contains("<PARMENV 1:_Gain_Low_Shelf 0 1 0.25"),
+        "ReaEQ's gain, as REAPER wrote it:\n{text}"
+    );
     assert!(text.contains("<PARMENV 1 -150 150 0"), "the slider's own range:\n{text}");
     let input = &text[at("<FXCHAIN_REC")..];
     assert!(at("<TRACK") < at("<FXCHAIN_REC"), "{text}");
@@ -963,29 +971,29 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
 /// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): ReaEQ on a
 /// track, its low shelf's gain enveloped, and on that envelope an
 /// automation item from 1 s to 3 s with its own points, played at 1.5×,
-/// its baseline and amplitude moved, looped. The item lands on the
-/// parameter's envelope, is written as its `POOLEDENVINST` in the
-/// `<PARMENV>` with its pool, and reads back as it was.
+/// its baseline and amplitude moved, looped. The item plays into the
+/// Studio EQ's lane; the envelope is written as REAPER had it, the item
+/// (`POOLEDENVINST`) in the `<PARMENV>` with its pool, and reads back as it
+/// was. Once the lane is changed, REAPER's isn't written, and is listed.
 #[test]
 fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-envelope-items.RPP");
     let first = read(&std::fs::read_to_string(path).expect("the fixture"));
-    let [envelope] = first.automation.envelopes() else {
-        panic!("one envelope: {:?}", first.automation.envelopes())
+    // The band's gain; its Q goes with it, a little.
+    let moves = |envelope: &&automation::Envelope| {
+        let values = || envelope.points.iter().map(|point| point.value);
+        values().fold(f64::MIN, f64::max) - values().fold(f64::MAX, f64::min)
     };
-    assert!(
-        matches!(
-            automation::Target::from_address(&envelope.target),
-            Some(automation::Target::Parameter { index: 1, .. })
-        ),
-        "ReaEQ's gain"
-    );
-    let [item] = first.automation_items.items() else {
-        panic!("one item: {:?}", first.automation_items.items())
-    };
-    assert_eq!(item.envelope, envelope.id, "on the effect's envelope");
-    assert_eq!((item.at, item.length, item.rate, item.loops), (1.0, 2.0, 1.5, true), "{item:?}");
+    let envelope = first
+        .automation
+        .envelopes()
+        .iter()
+        .max_by(|a, b| moves(a).total_cmp(&moves(b)))
+        .expect("the band's gain");
+    assert_eq!(first.automation_items.items(), [], "played into the lane");
+    let on_the_item = envelope.points.iter().filter(|point| (1.0..=3.0).contains(&point.at)).count();
+    assert!(on_the_item > 2, "{:?}", envelope.points);
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
@@ -998,7 +1006,7 @@ fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     let text = &written.text;
     let at = |chunk: &str| text.find(chunk).unwrap_or_else(|| panic!("{chunk} in:\n{text}"));
     assert!(at("<POOLEDENV") < at("<TRACK"), "the pool, in the project:\n{text}");
-    let parameter = &text[at("<PARMENV 1 0 1 0.25")..];
+    let parameter = &text[at("<PARMENV 1:_Gain_Low_Shelf 0 1 0.25")..];
     let parameter = &parameter[..parameter.find("WAK").expect("the slot's end")];
     assert!(parameter.contains("POOLEDENVINST "), "the item, in its envelope:\n{parameter}");
 
@@ -1006,6 +1014,22 @@ fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     assert_eq!(second.automation_items, first.automation_items, "the same pool and item:\n{text}");
     assert_eq!(second.automation, first.automation, "the same envelope:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
+
+    let changed = first
+        .apply_all(&[project::ProjectAction::Automation(
+            automation::AutomationAction::SetEnvelopeBypassed {
+                id: envelope.id,
+                bypassed: true,
+            },
+        )])
+        .expect("switched off");
+    let written = write(&changed);
+    assert!(
+        written.text.contains("<VST \"VST: ReaEQ") && !written.text.contains("<PARMENV"),
+        "{}",
+        written.text
+    );
+    assert!(written.not_written.iter().any(|entry| matches!(entry.what, What::Envelopes { .. })));
 }
 
 /// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): a Key
@@ -1196,6 +1220,44 @@ fn a_tracks_fixed_lanes_and_its_comp_are_written() {
     };
     assert_eq!(placed(&second), placed(&first), "the same items, in the same lanes:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+/// A take's rating and its markers, which REAPER keeps as one thing.
+#[test]
+fn a_takes_rating_and_its_markers_are_written() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-fixed-lanes-and-comp.RPP");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let plain = read(&text);
+    let marks = "      TKM 0 :)) 0 60\n      TKM 0.5 \"second verse\" 16777471\n      <SOURCE WAVE";
+    let first = read(&text.replacen("      <SOURCE WAVE", marks, 1));
+    let take = |project: &ProjectState| {
+        let item = project
+            .items
+            .all()
+            .iter()
+            .find(|item| !item.takes.is_empty())
+            .expect("a marked item");
+        item.take(item.lane.expect("on a lane")).expect("its lane's take").clone()
+    };
+    let marked = take(&first);
+    assert_eq!(marked.rating, Some(item::Rating::Up(2)));
+    assert_eq!(
+        marked
+            .markers
+            .iter()
+            .map(|mark| (mark.at, mark.name.as_str(), mark.color))
+            .collect::<Vec<_>>(),
+        [(0.5, "second verse", Some(0xff_00_00))]
+    );
+    let written = write(&first);
+    assert_eq!(
+        written.not_written.len(),
+        write(&plain).not_written.len(),
+        "nothing more is left out: {:?}",
+        written.not_written
+    );
+    assert_eq!(take(&read(&written.text)), marked, "{}", written.text);
 }
 
 /// A comp made here plays as areas, on no lane of its own: written, it has
@@ -1549,4 +1611,19 @@ fn reapers_own_effects_are_written_back_as_reaper_wrote_them_until_changed() {
         "{:?}",
         written.not_written
     );
+}
+
+/// An effect at less than all wet is written so (`WET`, as REAPER 7.86
+/// writes it after the effect's block), and reads back.
+#[test]
+fn an_effects_wet_is_written_with_it() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-envelopes.RPP");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let first = read(&text.replacen("      FLOATPOS", "      WET 0.3 0\n      FLOATPOS", 1));
+    let wet = |project: &ProjectState| project.effects.chains()[0].chain.lanes[0].blocks[0].wet;
+    assert_eq!(wet(&first), 0.3);
+    let written = write(&first);
+    assert!(written.text.contains("\n      WET 0.3 0\n"), "{}", written.text);
+    let second = read(&written.text);
+    assert_eq!((wet(&second), &second.effects), (0.3, &first.effects));
 }

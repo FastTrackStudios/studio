@@ -727,6 +727,7 @@ fn SongSearch(query: Signal<String>) -> Element {
                     circle { cx: "7", cy: "7", r: "4.8", fill: "none", stroke: INK_3, stroke_width: "1.6" }
                     path { d: "M10.6 10.6 14 14", stroke: INK_3, stroke_width: "1.6", stroke_linecap: "round" }
                 }
+                signal_live_view::KeysBack {}
                 input {
                     "data-testid": "setlist-search",
                     "aria-label": "Find a song",

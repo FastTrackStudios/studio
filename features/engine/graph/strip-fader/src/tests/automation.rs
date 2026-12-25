@@ -502,6 +502,35 @@ fn a_held_value_plays_and_a_release_glides_back_over_the_return_without_allocati
     assert!(trimmed.iter().all(|v| (*v - unity * 0.25).abs() < 1e-7), "0.5 trimmed by 0.5");
 }
 
+/// Let go of, and the song left before it's back: there at once, with
+/// nothing on the way past where it's going.
+#[test]
+fn a_glide_cut_short_is_back_at_once_and_never_past_it() {
+    use crate::{Held, Hold};
+    let size = 64;
+    let (controller, mut fader, mut rig) = rig(size, 4, steady(1.0));
+    let mut out = Vec::new();
+    let mut at = Block::new(0, size, RATE);
+    for (volume, return_frames) in [
+        (Held::Free, 48_000),
+        (Held::Value(0.25), 48_000),
+        (Held::Free, 48_000),
+        (Held::Free, 1),
+    ] {
+        controller.hold(Hold {
+            volume,
+            return_frames,
+            ..Hold::default()
+        });
+        block(&mut rig, &mut fader, &at, &[(0, at.start as i64)], &mut out);
+        at = at.next();
+    }
+    let unity = out[0];
+    assert!(out.iter().all(|v| (-1e-7..=unity + 1e-7).contains(v)), "never past it");
+    let last = &out[3 * size as usize + 1..];
+    assert!(last.iter().all(|v| (*v - unity).abs() < 1e-7), "back at once: {last:?}");
+}
+
 /// The strip's own gain plays under its envelope whatever a hand does: a
 /// release glides back to the two together, no step where it ends, and a
 /// trim is of the two together.

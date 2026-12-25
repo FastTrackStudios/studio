@@ -99,10 +99,14 @@ pub fn section_at(starts: &[f64], seconds: f64) -> Option<usize> {
 }
 
 /// Where the playhead stands: the host's position when it has one, else
-/// the start of cue section `on`.
+/// the start of cue section `on`; in a song with no sections of its own,
+/// where the bar or the chart was `tapped`.
 #[must_use]
-pub fn playhead(position: Option<f64>, starts: &[f64], on: Option<usize>) -> f64 {
-    position.unwrap_or_else(|| on.and_then(|k| starts.get(k)).copied().unwrap_or(0.0))
+pub fn playhead(position: Option<f64>, starts: &[f64], on: Option<usize>, tapped: Option<f64>) -> f64 {
+    position
+        .or_else(|| on.and_then(|k| starts.get(k)).copied())
+        .or(tapped)
+        .unwrap_or(0.0)
 }
 
 /// A clock: `m:ss` (old Signal's gig `clock`).
@@ -134,6 +138,61 @@ pub struct StripTransport {
     pub linked: bool,
 }
 
+/// Which of the strip's steps go somewhere: at either end of the set they
+/// don't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct StripSteps {
+    pub song_back: bool,
+    pub song_on: bool,
+    pub section_back: bool,
+    pub section_on: bool,
+}
+
+impl StripSteps {
+    /// In a set whose songs have `sections[i]` sections each, song `song`
+    /// on the strip, the set stepped to `at` (none: nothing is, and a
+    /// section step has nowhere to go from).
+    #[must_use]
+    pub fn of(sections: &[usize], song: usize, at: Option<signal_cues::Place>) -> Self {
+        let goes = |forward| at.is_some_and(|at| signal_cues::step(sections, at, forward) != at);
+        Self {
+            song_back: song > 0 && !sections.is_empty(),
+            song_on: song + 1 < sections.len(),
+            section_back: goes(false),
+            section_on: goes(true),
+        }
+    }
+}
+
+/// One of the strip's steps, dimmed where it goes nowhere.
+#[component]
+fn StepButton(
+    d: &'static str,
+    words: &'static str,
+    goes: bool,
+    onclick: EventHandler<()>,
+    #[props(extends = button)] attributes: Vec<Attribute>,
+) -> Element {
+    let cursor = if goes { "pointer" } else { "default" };
+    let ink = if goes { INK } else { INK_3 };
+    rsx! {
+        button {
+            style: "{SMALL} cursor: {cursor};",
+            title: words,
+            "aria-label": words,
+            "data-goes": "{goes}",
+            disabled: !goes,
+            onclick: move |_| onclick.call(()),
+            ..attributes,
+            Icon { key: "{ink}", d, ink }
+        }
+    }
+}
+
+/// The strip's square buttons.
+const SMALL: &str = "height: 44px; width: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; \
+                     border: none; border-radius: 8px; background: rgba(255,255,255,0.06);";
+
 /// An 18-unit icon, filled.
 #[component]
 fn Icon(d: &'static str, ink: &'static str) -> Element {
@@ -164,10 +223,10 @@ pub fn SongStrip(
     /// A section back (`false`) or on (`true`), as the pedal steps.
     #[props(default)]
     on_section: Option<EventHandler<bool>>,
+    steps: StripSteps,
 ) -> Element {
-    let small = "height: 44px; width: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; \
-                 border: none; border-radius: 8px; background: rgba(255,255,255,0.06); cursor: pointer;";
     let play_ink = if transport.linked { INK } else { INK_3 };
+    let play_cursor = if transport.linked { "pointer" } else { "default" };
     let (play_mark, play_words) = match (transport.playing, transport.linked) {
         (true, _) => (STOP, "Stop the show"),
         (false, true) => (PLAY, "Play the show"),
@@ -185,9 +244,7 @@ pub fn SongStrip(
     rsx! {
         div { "data-signal-strip": "song", style: "flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 4px 12px; \
                       border-bottom: 1px solid {RULE}; background: {SHEET}; font-family: {FONT};",
-            button { style: small, "aria-label": "Previous song", "data-signal-strip-step": "back", onclick: move |_| on_step.call(-1),
-                Icon { d: PREV, ink: INK }
-            }
+            StepButton { d: PREV, words: "Previous song", goes: steps.song_back, "data-signal-strip-step": "back", onclick: move |()| on_step.call(-1) }
             div { style: "flex: 0 1 170px; min-width: 90px; display: flex; flex-direction: column; gap: 1px; overflow: hidden;",
                 span { "data-signal-strip-title": "", style: "font-size: 14px; font-weight: 750; color: {INK}; white-space: nowrap; overflow: hidden;",
                     "{number}{title}"
@@ -197,12 +254,10 @@ pub fn SongStrip(
             // The transport: a section back, play or stop, a section on.
             div { "data-signal-transport": if transport.playing { "playing" } else { "stopped" }, style: "flex-shrink: 0; display: flex; gap: 4px;",
                 if let Some(on_section) = on_section {
-                    button { style: small, title: "Section back", "aria-label": "Section back", "data-signal-strip-section": "back", onclick: move |_| on_section.call(false),
-                        Icon { d: SECTION_BACK, ink: INK }
-                    }
+                    StepButton { d: SECTION_BACK, words: "Section back", goes: steps.section_back, "data-signal-strip-section": "back", onclick: move |()| on_section.call(false) }
                 }
                 button {
-                    style: "{small} background: {play_fill(transport)};",
+                    style: "{SMALL} background: {play_fill(transport)}; cursor: {play_cursor};",
                     title: play_words,
                     "aria-label": play_words,
                     "aria-pressed": "{transport.playing}",
@@ -216,19 +271,15 @@ pub fn SongStrip(
                     Icon { key: "{play_mark}{play_ink}", d: play_mark, ink: play_ink }
                 }
                 if let Some(on_section) = on_section {
-                    button { style: small, title: "Section on", "aria-label": "Section on", "data-signal-strip-section": "on", onclick: move |_| on_section.call(true),
-                        Icon { d: SECTION_ON, ink: INK }
-                    }
+                    StepButton { d: SECTION_ON, words: "Section on", goes: steps.section_on, "data-signal-strip-section": "on", onclick: move |()| on_section.call(true) }
                 }
             }
-            span { style: "font-size: 13px; color: {INK}; font-variant-numeric: tabular-nums; min-width: 40px; text-align: right;", "{clock(f64::from(playhead()))}" }
+            span { "data-signal-playhead": "{clock(f64::from(playhead()))}", style: "font-size: 13px; color: {INK}; font-variant-numeric: tabular-nums; min-width: 40px; text-align: right;", "{clock(f64::from(playhead()))}" }
             div { style: "flex: 1; min-width: 0;",
                 progress_view::ProgressBar { project, playhead, on_seek, height: "2.75rem".to_owned(), compact: true }
             }
             span { style: "font-size: 13px; color: {INK_2}; font-variant-numeric: tabular-nums; min-width: 40px;", "{clock(length)}" }
-            button { style: small, "aria-label": "Next song", "data-signal-strip-step": "on", onclick: move |_| on_step.call(1),
-                Icon { d: NEXT, ink: INK }
-            }
+            StepButton { d: NEXT, words: "Next song", goes: steps.song_on, "data-signal-strip-step": "on", onclick: move |()| on_step.call(1) }
         }
     }
 }
@@ -245,6 +296,20 @@ fn play_fill(transport: StripTransport) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ends_of_the_set_have_no_step_past_them() {
+        let at = |song, cue| Some(signal_cues::Place { song, cue });
+        let steps = |song, place| {
+            let steps = StripSteps::of(&[2, 0, 1], song, place);
+            [steps.song_back, steps.song_on, steps.section_back, steps.section_on]
+        };
+        assert_eq!(steps(0, at(0, 0)), [false, true, false, true]);
+        assert_eq!(steps(1, at(1, 0)), [true, true, true, true]);
+        assert_eq!(steps(2, at(2, 0)), [true, false, true, false]);
+        assert_eq!(steps(1, None), [true, true, false, false], "nothing stepped to");
+        assert_eq!(StripSteps::of(&[], 0, None), StripSteps::default());
+    }
 
     fn cues(names: &[&str]) -> Vec<SongSection> {
         names
@@ -318,9 +383,10 @@ mod tests {
         assert_eq!(section_at(&starts, 60.0), Some(2));
         assert_eq!(section_at(&starts, 500.0), Some(2));
         assert_eq!(section_at(&[], 5.0), None);
-        assert_eq!(playhead(None, &starts, Some(2)), 60.0);
-        assert_eq!(playhead(Some(12.5), &starts, Some(2)), 12.5, "a transport's position wins");
-        assert_eq!(playhead(None, &starts, None), 0.0);
+        assert_eq!(playhead(None, &starts, Some(2), Some(7.0)), 60.0);
+        assert_eq!(playhead(Some(12.5), &starts, Some(2), None), 12.5, "a transport's position wins");
+        assert_eq!(playhead(None, &starts, None, None), 0.0);
+        assert_eq!(playhead(None, &[], Some(0), Some(7.0)), 7.0, "no sections: where it was tapped");
     }
 
     #[test]

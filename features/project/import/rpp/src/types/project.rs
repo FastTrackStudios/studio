@@ -194,6 +194,10 @@ pub struct ReaperProject {
     /// text ([`PooledEnvelope::all_in`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pooled_envelopes: Vec<crate::types::envelope::PooledEnvelope>,
+    /// Blocks and markers of the project's own that couldn't be read, and
+    /// why. A track's are its own ([`Track::unread`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
 }
 
 /// A ruler lane definition (v7.62+)
@@ -327,7 +331,7 @@ pub struct ProjectProperties {
     /// is two thirds of a second by the end of a three-minute song — far
     /// past where a lighting cue or a click track stops landing.
     pub tempo: Option<(f64, i32, i32, i32)>,
-    pub play_rate: Option<(i32, i32, i32, i32)>, // PLAYRATE 1 0 0.25 4
+    pub play_rate: Option<(f64, i32, f64, f64)>, // PLAYRATE 1 0 0.25 4
     pub selection: Option<(i32, i32)>,           // SELECTION 0 0
     pub selection2: Option<(i32, i32)>,          // SELECTION2 0 0
 
@@ -944,7 +948,7 @@ impl ProjectProperties {
                         tokens[3].as_number(),
                     )
                 {
-                    self.play_rate = Some((a as i32, b as i32, c as i32, d as i32));
+                    self.play_rate = Some((a, b as i32, c, d));
                 }
             }
             "SELECTION" => {
@@ -1151,6 +1155,7 @@ impl Default for ReaperProject {
             ruler_lanes: vec![],
             ruler_height: None,
             pooled_envelopes: vec![],
+            unread: vec![],
         }
     }
 }
@@ -1177,6 +1182,7 @@ impl ReaperProject {
             ruler_lanes: Vec::new(),
             ruler_height: None,
             pooled_envelopes: Vec::new(),
+            unread: Vec::new(),
         };
 
         // Copy ruler lanes from parsed properties
@@ -1193,7 +1199,7 @@ impl ReaperProject {
                     {
                         match super::marker_region::MarkerRegion::from_marker_tokens(tokens) {
                             Ok(marker_region) => project.markers_regions.add(marker_region),
-                            Err(e) => eprintln!("Warning: Failed to parse marker: {}", e),
+                            Err(why) => project.unread.push(format!("a marker: {why}")),
                         }
                     }
                 }
@@ -1231,12 +1237,10 @@ impl ReaperProject {
                         })
                         .collect();
                     track_results.sort_by_key(|(idx, _)| *idx);
-                    for (idx, result) in track_results {
+                    for (_, result) in track_results {
                         match result {
                             Ok(track) => project.tracks.push(track),
-                            Err(e) => {
-                                eprintln!("Warning: Failed to parse track at block {idx}: {e}")
-                            }
+                            Err(why) => project.unread.push(format!("a track: {why}")),
                         }
                     }
                 }
@@ -1254,12 +1258,10 @@ impl ReaperProject {
                         })
                         .collect();
                     item_results.sort_by_key(|(idx, _)| *idx);
-                    for (idx, result) in item_results {
+                    for (_, result) in item_results {
                         match result {
                             Ok(item) => project.items.push(item),
-                            Err(e) => {
-                                eprintln!("Warning: Failed to parse item at block {idx}: {e}")
-                            }
+                            Err(why) => project.unread.push(format!("an item: {why}")),
                         }
                     }
                 }
@@ -1277,12 +1279,10 @@ impl ReaperProject {
                         })
                         .collect();
                     envelope_results.sort_by_key(|(idx, _)| *idx);
-                    for (idx, result) in envelope_results {
+                    for (_, result) in envelope_results {
                         match result {
                             Ok(envelope) => project.envelopes.push(envelope),
-                            Err(e) => {
-                                eprintln!("Warning: Failed to parse envelope at block {idx}: {e}")
-                            }
+                            Err(why) => project.unread.push(format!("an envelope: {why}")),
                         }
                     }
                 }
@@ -1300,12 +1300,10 @@ impl ReaperProject {
                         })
                         .collect();
                     fx_results.sort_by_key(|(idx, _)| *idx);
-                    for (idx, result) in fx_results {
+                    for (_, result) in fx_results {
                         match result {
                             Ok(fx) => project.fx_chains.push(fx),
-                            Err(e) => {
-                                eprintln!("Warning: Failed to parse FX chain at block {idx}: {e}")
-                            }
+                            Err(why) => project.unread.push(format!("the master's effects: {why}")),
                         }
                     }
                 }
@@ -1315,19 +1313,19 @@ impl ReaperProject {
                 match block.block_type {
                     BlockType::Track if options.parse_tracks => match Track::from_block_with_options(block, options.track_options) {
                         Ok(track) => project.tracks.push(track),
-                        Err(e) => eprintln!("Warning: Failed to parse track: {}", e),
+                        Err(why) => project.unread.push(format!("a track: {why}")),
                     },
                     BlockType::Item if options.parse_project_items => match Item::from_block(block) {
                         Ok(item) => project.items.push(item),
-                        Err(e) => eprintln!("Warning: Failed to parse item: {}", e),
+                        Err(why) => project.unread.push(format!("an item: {why}")),
                     },
                     BlockType::Envelope if options.parse_project_envelopes => match Envelope::from_block(block) {
                         Ok(envelope) => project.envelopes.push(envelope),
-                        Err(e) => eprintln!("Warning: Failed to parse envelope: {}", e),
+                        Err(why) => project.unread.push(format!("an envelope: {why}")),
                     },
                     BlockType::FxChain if options.parse_project_fxchains => match FxChain::from_block(block) {
                         Ok(fx_chain) => project.fx_chains.push(fx_chain),
-                        Err(e) => eprintln!("Warning: Failed to parse FX chain: {}", e),
+                        Err(why) => project.unread.push(format!("the master's effects: {why}")),
                     },
                     _ => {}
                 }
@@ -1616,7 +1614,7 @@ mod tests {
         assert_eq!(props.sample_rate, Some((44100, 0, 0)));
         assert_eq!(props.lock, Some(1));
         assert_eq!(props.tempo, Some((120.0, 4, 4, 0)));
-        assert_eq!(props.play_rate, Some((1, 0, 0, 4)));
+        assert_eq!(props.play_rate, Some((1.0, 0, 0.25, 4.0)));
         assert_eq!(props.selection, Some((0, 0)));
         assert_eq!(props.selection2, Some((0, 0)));
         assert_eq!(props.master_auto_mode, Some(0));

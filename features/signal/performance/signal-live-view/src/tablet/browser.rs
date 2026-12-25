@@ -435,11 +435,8 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
                 );
             }
         }
-        Kind::Profiles => {
-            if t.state.is_none() {
-                rig.say(format!("Another profile loads at start: signal --profile \"{}\"", t.name));
-            }
-        }
+        // Pressed, it says which of its patches to take: `take_from`.
+        Kind::Profiles => {}
         Kind::Module(m) => rig.try_out(&t.name, |rig| rig.apply_module_preset(m, &t.id)),
         Kind::New => {
             if let Some((_, block)) = starters().into_iter().find(|(kind, _)| *kind == t.id) {
@@ -560,6 +557,7 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
     let search_field = rsx! {
         label { style: "flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: {R}; background: {FILL};",
             SearchGlyph { size: 15, colour: INK_3 }
+            crate::KeysBack {}
             input {
                 autofocus: true,
                 onmounted: move |e| {

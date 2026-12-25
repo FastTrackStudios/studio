@@ -13,7 +13,6 @@ use super::studio_parts;
 use crate::{Config, Engine, Output};
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
-use effect_chains::EffectChains;
 use effect_chains::Owner;
 use project::Project as _;
 use serde_json::{Value, json};
@@ -64,11 +63,7 @@ fn with_a_reverb() -> (Engine, Owner, String, String, Processor) {
         parameters: reverb::parameters(),
     };
     let layer = effect_chains::new_chain(owner).lanes[0].name.clone();
-    send(
-        &engine,
-        edit::add_block(&EffectChains::default(), owner, &layer, &reverb, None).unwrap(),
-    )
-    .expect("added");
+    send(&engine, edit::add_block("1".to_owned(), owner, &layer, &reverb, None).unwrap()).expect("added");
     let block = engine.project.state().effects.chain(owner).unwrap().lanes[0].blocks[0].id.clone();
     assert_eq!(
         engine.effects().iter().map(|effect| effect.effect.as_str()).collect::<Vec<_>>(),

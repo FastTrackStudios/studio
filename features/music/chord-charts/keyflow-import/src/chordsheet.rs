@@ -471,6 +471,11 @@ impl Reader {
                 Some(key) => self.song.key = self.song.key.take().or(Some(key)),
                 None => self.aside.push(line.to_owned()),
             }
+            if let Some((_, fret)) = key.to_lowercase().split_once("capo")
+                && let Some(Some(capo)) = capo_of(fret.trim_matches([' ', ':', '=', ')', ']']))
+            {
+                self.capo = self.capo.take().or(Some(capo));
+            }
         } else if let Some(tempo) = value(&["tempo", "bpm"]) {
             let digits: String = tempo
                 .chars()
@@ -488,18 +493,13 @@ impl Reader {
                 _ => self.aside.push(line.to_owned()),
             }
         } else if let Some(fret) = value(&["capo"]).or_else(|| lower.strip_prefix("capo ").map(|fret| fret.trim().to_owned())) {
-            let fret = fret
-                .trim_start_matches("on ")
-                .trim_start_matches("at ")
-                .trim_start_matches("fret ")
-                .trim();
-            if fret.is_empty() || fret.starts_with("no") || fret.starts_with('0') {
-                return true;
+            match capo_of(&fret) {
+                Some(None) => {}
+                // One cue, at the start: a later capo isn't it.
+                Some(Some(capo)) if self.capo.as_ref().is_none_or(|first| *first == capo) => self.capo = Some(capo),
+                None if value(&["capo"]).is_none() => return false,
+                _ => self.aside.push(line.to_owned()),
             }
-            if !fret.starts_with(|c: char| c.is_ascii_digit() || matches!(c, 'i' | 'v' | 'x')) || fret.split_whitespace().count() > 3 {
-                return false;
-            }
-            self.capo = Some(format!("Capo {fret}"));
         } else {
             return false;
         }
@@ -922,4 +922,28 @@ mod tests {
         let words: Vec<&str> = chunks.iter().map(|(_, chunk)| chunk.words.trim()).collect();
         assert_eq!(words, ["The", "river runs", "on"]);
     }
+}
+
+/// `2`, `on 2nd fret`, `III` as a cue; none in it for no capo at all, and
+/// nothing for what isn't a fret.
+fn capo_of(said: &str) -> Option<Option<String>> {
+    let said = said.to_lowercase();
+    let fret = said
+        .trim_start_matches("on ")
+        .trim_start_matches("at ")
+        .trim_start_matches("fret ")
+        .trim();
+    if fret.is_empty() || fret.starts_with("no") || fret.starts_with('0') {
+        return Some(None);
+    }
+    if fret.split_whitespace().count() > 3 {
+        return None;
+    }
+    let romans = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
+    if let Some(at) = romans.iter().position(|roman| *roman == fret) {
+        return Some(Some(format!("Capo {}", at + 1)));
+    }
+    let digits = &fret[..fret.len() - fret.trim_start_matches(|c: char| c.is_ascii_digit()).len()];
+    let on_the_neck = digits.parse().is_ok_and(|at: u32| (1..=12).contains(&at));
+    on_the_neck.then(|| Some(format!("Capo {fret}")))
 }

@@ -131,6 +131,9 @@ pub enum CanvasPick {
     /// A block right-clicked, or pressed for [`HELD`]: its id, and where on
     /// the grid.
     Menu(String, (f64, f64)),
+    /// A module right-clicked, or its name pressed as long: its name, its
+    /// blocks, and where on the grid.
+    ModuleMenu(String, Vec<String>, (f64, f64)),
     /// A block dragged onto another: into its place, and into the module
     /// named when that is another than its own. Or onto a slot nothing
     /// fills, of another module.
@@ -997,7 +1000,9 @@ mod painter {
                     Some(Hit::Cell(id)) if menu && id.starts_with("slot:") => CanvasPick::Clear,
                     Some(Hit::Cell(id)) if menu => CanvasPick::Menu(id, p),
                     Some(Hit::Cell(id)) => CanvasPick::Block(id),
+                    Some(Hit::Module(name, ids)) if menu => CanvasPick::ModuleMenu(name, ids, p),
                     Some(Hit::Module(name, ids)) => CanvasPick::Module(name, ids),
+                    Some(Hit::Core) if menu => CanvasPick::ModuleMenu("Core".into(), super::core_ids(&self.modules), p),
                     Some(Hit::Core) => CanvasPick::Module("Core".into(), super::core_ids(&self.modules)),
                     None => CanvasPick::Clear,
                 };
