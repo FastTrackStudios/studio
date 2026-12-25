@@ -1526,7 +1526,7 @@ fn auto_leaves_a_persons_ending_queue_and_length() {
     // A stop over AUTO's last beat: its fill goes.
     let desk = PhoneDesk {
         library: vec![("strobe fill".into(), vec!["fill".into()])],
-        ..desk
+        ..desk.clone()
     };
     let mut busk = playing();
     let fill = busk.auto_play(&desk, AutoAsk::Think, mark - 400.0, None);
