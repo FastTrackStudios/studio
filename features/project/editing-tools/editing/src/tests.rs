@@ -637,6 +637,36 @@ fn marking_refuses_a_ride_on_itself_or_on_nothing() {
     );
 }
 
+/// A checked hit moved away keeps its id, which says where it was: what is
+/// found there now has one of its own, and what rides it rides that.
+#[test]
+fn what_is_found_where_a_moved_hit_was_has_an_id_of_its_own() {
+    let moved = Event {
+        origin: Origin::Approved,
+        ..ev("a~t1", "A", 5.0)
+    };
+    let e = with_events(vec![moved.clone()]);
+    let rider = Event {
+        ride: Some(Ride {
+            leader: id("a~t1"),
+            kind: RideKind::Grace,
+        }),
+        ..ev("r", "A", 1.02)
+    };
+    let found = EditingAction::ReplaceFound {
+        id: G,
+        span: None,
+        classes: vec![],
+        events: vec![ev("a~t1", "A", 1.0), rider],
+    };
+    let e = e.apply(&found).expect("found");
+    let new = g(&e).event(&id("a+1~t1")).expect("under its own id");
+    assert_eq!((new.at, new.id.take()), (1.0, Some("t1")));
+    assert_eq!(g(&e).event(&id("a~t1")), Some(&moved));
+    let rider = g(&e).event(&id("r")).expect("the rider");
+    assert_eq!(rider.ride.as_ref().map(|ride| &ride.leader), Some(&id("a+1~t1")));
+}
+
 #[test]
 fn renaming_keeps_everything_but_the_id_and_follows_rides() {
     let rider = Event {

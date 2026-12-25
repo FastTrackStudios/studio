@@ -684,7 +684,16 @@ fn plays(song: &Song, id: &editing::EventId) -> f64 {
 
 #[test]
 fn an_event_placed_by_hand_snaps_to_the_attack_it_is_near() {
-    let (song, _, kick, engine) = prepared();
+    let (found, _, kick, engine) = prepared();
+    // One the detector missed.
+    let missed = EditingAction::RemoveEditEvents {
+        id: GROUP,
+        ids: vec![first_kick(&found).id],
+    };
+    let song = Song {
+        editing: found.editing.apply(&missed).unwrap(),
+        ..found.clone()
+    };
     let add = |snap| EditRequest::AddSnappedEvent {
         group: GROUP,
         class: ClassLabel::new("Kick"),
@@ -705,11 +714,41 @@ fn an_event_placed_by_hand_snaps_to_the_attack_it_is_near() {
         EditingAction::AddEvent { event, .. } => event.peak_db,
         other => panic!("{other:?}"),
     };
-    let (by_hand, heard) = (loud(engine.edit(song.clone(), add(true)).unwrap()), first_kick(&song).peak_db);
+    let (by_hand, heard) = (loud(engine.edit(song.clone(), add(true)).unwrap()), first_kick(&found).peak_db);
     assert!(
         (by_hand - heard).abs() < 1.5,
         "as loud as the detector hears it: {by_hand}, {heard}"
     );
+    // Where one is marked already there is no second.
+    let again = engine.edit(found.clone(), add(true));
+    assert!(
+        matches!(again, Err(RequestError::Editing(editing::EditingError::EventExists { .. }))),
+        "{again:?}"
+    );
+    // Its marker moved away, the stroke is marked again, under a name of its own.
+    let away = EditingAction::MoveEvent {
+        id: GROUP,
+        event: first_kick(&found).id,
+        to: editing::Shift::By { ms: 60.0 },
+    };
+    let moved = Song {
+        editing: found.editing.apply(&away).unwrap(),
+        ..found.clone()
+    };
+    let outcome = engine.edit(moved.clone(), add(true)).unwrap();
+    assert!((at(outcome.clone()).0 - kick[0].1).abs() < 0.001);
+    moved.after(&outcome).expect("both are kept");
+    // A soft stroke 20 ms before a marked one isn't that one again.
+    let before = EditRequest::AddSnappedEvent {
+        group: GROUP,
+        class: ClassLabel::new("Kick"),
+        at: kick[0].1 - 0.020,
+        now: false,
+        snap: true,
+        note: String::new(),
+    };
+    let grace = at(engine.edit(found.clone(), before).unwrap()).0;
+    assert!(grace < kick[0].1 - 0.009, "{grace} beside {}", kick[0].1);
 }
 
 #[test]

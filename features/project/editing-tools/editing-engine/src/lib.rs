@@ -389,9 +389,16 @@ impl EditingEngine {
                 let heard = comps::as_cut(song, &group);
                 let cut = heard.group(group.id)?;
                 let at = detect::snapped(&self.media, &heard, cut, class, recorded, *snap)?;
+                let there = |event: &&editing::Event| event.class == *class && (event.at - at).abs() < editing::events::SAME_STROKE;
+                if let Some(event) = group.events.iter().find(there) {
+                    return Err(editing::EditingError::EventExists { id: event.id.clone() }.into());
+                }
+                let made = detect::by_hand(class, at, note);
                 let event = editing::Event {
                     peak_db: detect::peak_at(&self.media, &heard, cut, class, at),
-                    ..detect::by_hand(class, at, note)
+                    // A stroke that was here may have been moved away.
+                    id: made.id.beside(|id| group.event(id).is_some()),
+                    ..made
                 };
                 editing_only(vec![EditingAction::AddEvent { id: group.id, event }])
             }

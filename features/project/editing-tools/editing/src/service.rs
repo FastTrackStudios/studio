@@ -142,9 +142,7 @@ impl Song {
             let lanes = next.lanes.entry(*track).or_default();
             *lanes = lanes.apply(action).map_err(|why| refused(&why))?;
         }
-        for action in &outcome.items {
-            next.items.apply_in_place(action).map_err(|why| refused(&why))?;
-        }
+        next.items.apply_each(&outcome.items).map_err(|why| refused(&why))?;
         for action in &outcome.editing {
             next.editing = next.editing.apply(action)?;
         }

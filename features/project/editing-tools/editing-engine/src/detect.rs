@@ -365,7 +365,7 @@ pub fn recorded_at(song: &Song, group: &EditGroup, class: &ClassLabel, t: f64) -
 }
 
 /// A hand's event of `class` at `at` (recorded time), snapped to the
-/// attack its first source hears near it.
+/// attack its first source hears near it, nearer than any hit marked.
 ///
 /// # Errors
 ///
@@ -384,7 +384,16 @@ pub fn snapped(
     if !snap {
         return Ok(at);
     }
-    let heard = audio::hear(media, &song.source_items(track), (at - SNAP_REACH, at + SNAP_REACH))?;
+    // No further than halfway to the next hit marked: a soft stroke just
+    // before a loud one is what the hand means, not the loud one again.
+    let marked = || group.events.iter().filter(|event| event.class == *class).map(|event| event.at);
+    let from = marked()
+        .filter(|other| *other <= at)
+        .fold(at - SNAP_REACH, |from, other| from.max((other + at) / 2.0));
+    let to = marked()
+        .filter(|other| *other > at)
+        .fold(at + SNAP_REACH, |to, other| to.min((other + at) / 2.0));
+    let heard = audio::hear(media, &song.source_items(track), (from, to))?;
     let loudest = heard
         .samples
         .iter()

@@ -494,18 +494,17 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         let cut = asked || on_comped(item) || of_uncut(item) || !rows.contains(&(item.track, item.lane));
         cut && closes(item) && !reached.contains(&item.id)
     };
+    let mut gone = Vec::new();
     for item in project.items.all().iter().filter(|item| !item.locked) {
-        let gone = if let Some((group, stretches)) = kit_of(item) {
+        gone.extend(if let Some((group, stretches)) = kit_of(item) {
             kits::cut_out(to, &project.items, group, item, stretches, &mut groups)?
         } else if unreached(item) {
             cut_out(to, item, of(item.track), &mut groups)?
         } else {
             continue;
-        };
-        for id in gone {
-            gone_from(to, id)?;
-        }
+        });
     }
+    to.remove(gone)?;
     let whole = |item: &&Item| item.position >= span.0 - SHORTEST && item.end() <= span.1 + SHORTEST;
     let let_go: Vec<Landed> = loose.iter().filter(whole).map(Landed::gone).collect();
     to.carried.extend(comped::retimed(project, &comped, &let_go, |track, lane, at| {
@@ -564,16 +563,8 @@ fn take_out(to: &mut Edited, items: &[Item], (from, until): (f64, f64), groups: 
         }
         gone.extend(to.item(inside));
     }
-    for item in &gone {
-        gone_from(to, item.id)?;
-    }
+    to.remove(gone.iter().map(|item| item.id).collect())?;
     Ok(gone)
-}
-
-fn gone_from(to: &mut Edited, id: ItemId) -> Done {
-    to.make(ItemAction::RemoveItem { id })?;
-    to.report.made.retain(|made| *made != id);
-    Ok(())
 }
 
 /// The tracks' automation closed up over what each lost; and the song's

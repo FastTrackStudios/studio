@@ -1084,6 +1084,26 @@ impl Items {
         Ok(())
     }
 
+    /// `actions` in turn, in place; a run of items taken out goes at once
+    /// ([`Items::remove_all`]). Refused, some of them may be done: for a
+    /// copy that is then dropped.
+    ///
+    /// # Errors
+    /// The first refusal.
+    pub fn apply_each(&mut self, actions: &[ItemAction]) -> Result<(), ItemError> {
+        let removes = |action: &ItemAction| match action {
+            ItemAction::RemoveItem { id } => Some(*id),
+            _ => None,
+        };
+        for run in actions.chunk_by(|a, b| removes(a).is_some() && removes(b).is_some()) {
+            match run {
+                [action] => self.apply_in_place(action)?,
+                _ => self.remove_all(run.iter().filter_map(removes))?,
+            }
+        }
+        Ok(())
+    }
+
     /// The items after `action`, or why it's refused. Whether the track
     /// exists is the project's rule, not this one.
     pub fn apply(&self, action: &ItemAction) -> Result<Items, ItemError> {

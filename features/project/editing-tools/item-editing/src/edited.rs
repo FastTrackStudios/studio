@@ -2,7 +2,11 @@
 //! far, and the actions. Every action goes through the item contract's own
 //! rule, so what's planned is what will be done.
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    vec::Vec,
+};
 
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemError, ItemId, Items, KindValue};
 use project::{InBeats, ProjectState};
@@ -65,6 +69,19 @@ impl Edited {
     pub fn make(&mut self, action: ItemAction) -> Result<(), ItemError> {
         InBeats(&self.tempo).apply(&mut self.items, &action)?;
         self.actions.push(action);
+        Ok(())
+    }
+
+    /// Take `ids` out, all at once: one by one, each is a walk through
+    /// the song's items.
+    ///
+    /// # Errors
+    /// One that isn't there.
+    pub fn remove(&mut self, ids: Vec<ItemId>) -> Result<(), ItemError> {
+        self.items.remove_all(ids.iter().copied())?;
+        let gone: BTreeSet<ItemId> = ids.iter().copied().collect();
+        self.report.made.retain(|made| !gone.contains(made));
+        self.actions.extend(ids.into_iter().map(|id| ItemAction::RemoveItem { id }));
         Ok(())
     }
 
