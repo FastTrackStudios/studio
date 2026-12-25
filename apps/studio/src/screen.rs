@@ -6163,14 +6163,25 @@ fn BrowserHere() -> Element {
     use_context_provider(|| library);
     // What it reads: the project (the rig, its patch; the track's
     // effects), the selection and the presets.
+    let drawn = use_hook(|| {
+        Rc::new(std::cell::RefCell::new((
+            0_u64,
+            effect_chains::EffectChains::default(),
+            Vec::new(),
+            Vec::new(),
+        )))
+    });
     let revision = {
-        let project = screen.project.read();
-        let timeline = screen.timeline.read();
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&format!("{:?}", project.effects), &mut hasher);
-        std::hash::Hash::hash(&format!("{:?}", timeline.presence.tracks), &mut hasher);
-        std::hash::Hash::hash(&format!("{:?}", screen.presets.read().blocks), &mut hasher);
-        std::hash::Hasher::finish(&hasher)
+        let (project, timeline, presets) = (screen.project.read(), screen.timeline.read(), screen.presets.read());
+        let mut drawn = drawn.borrow_mut();
+        let (revision, effects, tracks, blocks) = &mut *drawn;
+        if *effects != project.effects || *tracks != timeline.presence.tracks || *blocks != presets.blocks {
+            *revision += 1;
+            effects.clone_from(&project.effects);
+            tracks.clone_from(&timeline.presence.tracks);
+            blocks.clone_from(&presets.blocks);
+        }
+        *revision
     };
     rsx! { browser::Browser { revision
         }

@@ -596,7 +596,7 @@ pub fn mode_owner_of(address: &Address) -> Option<ModeOwner> {
 /// Every envelope, one per target, by id; and every track's mode.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, JsonSchema)]
 pub struct Automation {
-    envelopes: Vec<Envelope>,
+    envelopes: item::SharedList<Envelope>,
     #[serde(default, skip_serializing_if = "is_default")]
     modes: TrackModes,
 }
@@ -697,8 +697,12 @@ impl Automation {
     /// on the beats they were on, as their tracks' items are.
     #[must_use]
     pub fn retimed(mut self, was: &TempoMap, now: &TempoMap, keeps_beats: impl Fn(&Envelope) -> bool) -> Automation {
-        for envelope in &mut self.envelopes {
-            if envelope.time == EnvelopeTime::Seconds && keeps_beats(envelope) {
+        let moves = |envelope: &Envelope| envelope.time == EnvelopeTime::Seconds && keeps_beats(envelope);
+        if !self.envelopes.iter().any(&moves) {
+            return self;
+        }
+        for envelope in self.envelopes.iter_mut() {
+            if moves(envelope) {
                 let beats = timebase::convert(&envelope.points, EnvelopeTime::Seconds, EnvelopeTime::Beats, was);
                 envelope.points = timebase::convert(&beats, EnvelopeTime::Beats, EnvelopeTime::Seconds, now);
             }
@@ -749,7 +753,7 @@ impl Automation {
     /// item or an effect does here.
     pub fn retain_targets(&self, keep: impl Fn(&Address) -> bool) -> Automation {
         Automation {
-            envelopes: self.envelopes.iter().filter(|envelope| keep(&envelope.target)).cloned().collect(),
+            envelopes: self.envelopes.kept(|envelope| keep(&envelope.target)),
             modes: self.modes.retain(|owner| match owner {
                 ModeOwner::Track(track) => keep(&Address::new(Holder::Track(track.0), strip::VOLUME)),
                 ModeOwner::Master => true,
@@ -1077,7 +1081,7 @@ impl Automation {
             }
         }
         // A point gone takes its author with it.
-        for envelope in &mut next.envelopes {
+        for envelope in next.envelopes.iter_mut() {
             envelope.prune_authors();
         }
         Ok(next)
