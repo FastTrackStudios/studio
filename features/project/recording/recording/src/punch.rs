@@ -168,8 +168,11 @@ pub fn plays_after(
             id
         }
     };
+    // One crossfade for them all: passes that start together do so in the
+    // comp too, however short the last one is.
+    let shortest = recorded.iter().map(|pass| pass.end - pass.start).fold(f64::INFINITY, f64::min);
+    let fade = crossfade.min(shortest / 4.0).max(0.0);
     for pass in recorded {
-        let fade = crossfade.min((pass.end - pass.start) / 4.0).max(0.0);
         let area = Area {
             fade_out: fade,
             ..Area::new(pass.start - fade / 2.0, pass.end - fade, pass.lane)

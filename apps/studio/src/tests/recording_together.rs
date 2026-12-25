@@ -321,21 +321,12 @@ fn a_punch_whose_window_draws_no_more_is_ended_by_the_engine() {
 #[test]
 fn a_take_the_windows_copy_refuses_is_kept_on_the_engines() {
     let folder = tempfile::tempdir().unwrap();
-    let network = FakeNetwork::new();
-    let mut here = Process::start(&network, 1 << 20, "Cody", Some(folder.path()));
-    here.person.borrow_mut().set_recorder(here.engine.clone());
-    run(&mut [&mut here]);
-    // The window hasn't heard of the track yet.
-    here.engine.project.execute_all(armed(TrackId(1))).expect("an armed track");
-    let by = here.person.borrow().who().author;
-    let record = |action: RecorderAction| {
-        let request = Request { by, action: action.into() };
-        here.person.borrow_mut().execute(request, 0.0).expect("it records")
-    };
-    record(RecorderAction::StartRecording);
+    let mut here = ready_to_record(folder.path());
+    does(&mut here, RecorderAction::StartRecording);
     here.engine.render_wav(24_000).unwrap();
-    record(RecorderAction::StopRecording);
-    assert_eq!(here.engine.project.state().items.on(TrackId(1)).count(), 1);
+    let by = here.person.borrow().who().author;
+    here.engine.finish_recording(&here.engine.project.state(), by).unwrap();
+    here.engine.keep_handed().unwrap();
     here.hub.announce();
     run(&mut [&mut here]);
     assert_eq!(takes(&here).len(), 1);
@@ -349,8 +340,6 @@ fn a_take_undone_right_after_the_stop_stays_undone_when_the_song_is_left() {
     here.engine.render_wav(24_000).unwrap();
     does(&mut here, RecorderAction::StopRecording);
     assert_eq!(takes(&here).len(), 1);
-    // Seen in the engine's copy, a moment later.
-    here.engine.keep_handed().unwrap();
     does(&mut here, project::HistoryAction::Undo);
     here.engine.finish();
     assert_eq!(here.engine.project.state().items.on(TrackId(1)).count(), 0);

@@ -481,7 +481,7 @@ pub struct Engine {
     pub(crate) handed: Mutex<Option<parts::recording::Handed>>,
     /// The song being recorded into: its folder, and which document it was
     /// (`SessionHistory::which`): another since, or not.
-    pub(crate) recording_in: Mutex<Option<(Option<PathBuf>, u64)>>,
+    pub(crate) recording_in: Mutex<Option<parts::recording::SongOf>>,
     /// See [`Engine::recording_step`].
     pub(crate) recording_step: Arc<Mutex<()>>,
     /// The computer's MIDI ports once opened, and the settings asked for
