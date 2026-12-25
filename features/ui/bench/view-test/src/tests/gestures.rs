@@ -180,7 +180,15 @@ fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
             },
         },
     };
-    assert_eq!(view.applied(), [Edit::Project(swiped.into())]);
+    let selected = timeline::TimelineAction::SelectTracks {
+        tracks: vec![song::VOCAL],
+        how: timeline::Pick::Only,
+    };
+    assert_eq!(
+        view.applied(),
+        [Edit::Project(swiped.into()), selected.into()],
+        "the track is the selected one too"
+    );
     let areas = view
         .project()
         .comping(Owner::Track(song::VOCAL))

@@ -646,8 +646,8 @@ impl Comping {
 
 /// Put `area` into `areas` (in time order, not overlapping), cutting away
 /// whatever it covers: a swipe. What's cut keeps the part outside it, its
-/// fades fitted to what's left; what it meets fades as long as it does
-/// there, so the two cross.
+/// fades fitted to what's left. Where `area` fades, what it meets fades
+/// just as long, so the two cross.
 fn swipe(areas: &mut Vec<Area>, area: Area) {
     let mut kept: Vec<Area> = Vec::with_capacity(areas.len() + 2);
     for old in areas.drain(..) {
@@ -663,10 +663,10 @@ fn swipe(areas: &mut Vec<Area>, area: Area) {
         }
     }
     for beside in &mut kept {
-        if beside.end == area.start {
-            beside.fade_out = beside.fade_out.max(area.fade_in).min(beside.length() - beside.fade_in);
-        } else if beside.start == area.end {
-            beside.fade_in = beside.fade_in.max(area.fade_out).min(beside.length() - beside.fade_out);
+        if beside.end == area.start && area.fade_in > 0.0 {
+            beside.fade_out = area.fade_in.min(beside.length() - beside.fade_in);
+        } else if beside.start == area.end && area.fade_out > 0.0 {
+            beside.fade_in = area.fade_out.min(beside.length() - beside.fade_out);
         }
     }
     kept.push(area);
