@@ -87,7 +87,7 @@ impl<'a> ChartParser<'a> {
         default_melody_duration: Option<String>,
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
-        let separated = Self::separate_parallel_blocks(line);
+        let separated = Self::separate_parallel_blocks(&Self::normalize_repeats_around_blocks(line));
         let rewritten = separated != line;
         let line = separated.as_str();
         let trimmed_line = line.trim();
@@ -192,6 +192,10 @@ impl<'a> ChartParser<'a> {
                         || bar.rhythm_elements.iter().any(sounds)
                 };
                 read.truncate(read.iter().rposition(holds).map_or(1, |last| last + 1));
+                // (Two chords given a length each have lost their places.)
+                if let [bar] = read.as_mut_slice() {
+                    bar.source_span = Some(TextSpan::with_location(measure_offset, trimmed.len(), 0, 0));
+                }
                 self.add_cell(&mut measures, read, &mut opening);
             }
             // A tempo or a key written in this bar was placed as if the line began here.
@@ -214,6 +218,82 @@ impl<'a> ChartParser<'a> {
 
         let meter = self.last_meter(&measures);
         self.played_again(measures, repeat_count, meter, section_type, section_measure_count)
+    }
+
+    /// The repeat signs between the blocks of `line` as the words the bars
+    /// are read with ([`Self::normalize_repeat_barlines`]); those in a block
+    /// are its own to read.
+    fn normalize_repeats_around_blocks(line: &str) -> String {
+        if !line.contains("|:") && !line.contains(":|") {
+            return line.to_owned();
+        }
+        // Each block one character, while the rest is rewritten.
+        const BLOCK: char = '\u{1}';
+        let (mut around, mut blocks) = (String::new(), Vec::new());
+        for (is_block, piece) in Self::top_level_pieces(line) {
+            if is_block {
+                around.push(BLOCK);
+                blocks.push(piece);
+            } else {
+                around.push_str(piece);
+            }
+        }
+        let mut blocks = blocks.into_iter();
+        let mut out = String::with_capacity(line.len());
+        for c in Self::normalize_repeat_barlines(&around).chars() {
+            if c == BLOCK {
+                out.push_str(blocks.next().unwrap_or_default());
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// Whether every block of `line`, repeat signs in it, is all of its bar
+    /// but for the signs, endings and words around it.
+    pub(super) fn blocks_are_bars(line: &str) -> bool {
+        let line = Self::separate_parallel_blocks(&Self::normalize_repeats_around_blocks(line));
+        Self::split_top_level_measures_spanned(&line).iter().all(|(_, bar)| {
+            let bar = bar.trim();
+            match Self::top_level_blocks(bar) {
+                0 => true,
+                1 => bar.starts_with("<<") && bar.ends_with(">>"),
+                _ => false,
+            }
+        })
+    }
+
+    /// `line`'s blocks (true) and the text before, between and after them.
+    fn top_level_pieces(line: &str) -> Vec<(bool, &str)> {
+        let b = line.as_bytes();
+        let mut pieces = Vec::new();
+        let (mut depth, mut in_quote, mut start, mut i) = (0usize, false, 0usize, 0usize);
+        while i < b.len() {
+            match b[i] {
+                b'"' => in_quote = !in_quote,
+                b'<' if !in_quote && b.get(i + 1) == Some(&b'<') => {
+                    if depth == 0 {
+                        pieces.push((false, &line[start..i]));
+                        start = i;
+                    }
+                    depth += 1;
+                    i += 1;
+                }
+                b'>' if !in_quote && b.get(i + 1) == Some(&b'>') => {
+                    depth = depth.saturating_sub(1);
+                    i += 1;
+                    if depth == 0 {
+                        pieces.push((true, &line[start..=i]));
+                        start = i + 1;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        pieces.push((false, &line[start..]));
+        pieces
     }
 
     /// Top-level `<< … >>` blocks in `line` (quotes skipped).
@@ -251,36 +331,9 @@ impl<'a> ChartParser<'a> {
         if Self::top_level_blocks(line) == 0 {
             return line.to_string();
         }
-        // Split into top-level pieces: blocks and the text between them.
-        let b = line.as_bytes();
-        let mut pieces: Vec<(bool, String)> = Vec::new();
-        let (mut depth, mut in_quote, mut start, mut i) = (0usize, false, 0usize, 0usize);
-        while i < b.len() {
-            match b[i] {
-                b'"' => in_quote = !in_quote,
-                b'<' if !in_quote && b.get(i + 1) == Some(&b'<') => {
-                    if depth == 0 {
-                        pieces.push((false, line[start..i].to_string()));
-                        start = i;
-                    }
-                    depth += 1;
-                    i += 1;
-                }
-                b'>' if !in_quote && b.get(i + 1) == Some(&b'>') => {
-                    depth = depth.saturating_sub(1);
-                    i += 1;
-                    if depth == 0 {
-                        pieces.push((true, line[start..=i].to_string()));
-                        start = i + 1;
-                    }
-                }
-                _ => {}
-            }
-            i += 1;
-        }
-        pieces.push((false, line[start..].to_string()));
+        let pieces = Self::top_level_pieces(line);
         // Nothing but quoted notes, page breaks and barlines: `^"Band In"`,
-        // `"quiet" ^"Build"`, `\break \doubleBar`.
+        // `"quiet" ^"Build"`, `\break \doubleBar`; a repeat's sign, an ending.
         let is_annotation = |t: &str| {
             let mut rest = t.trim();
             if rest.is_empty() {
@@ -288,7 +341,11 @@ impl<'a> ChartParser<'a> {
             }
             while !rest.is_empty() {
                 let word = rest.split_whitespace().next().unwrap_or_default();
-                if crate::text::breaks::parse_break(word).is_some() || crate::text::barlines::parse_barline(word).is_some() {
+                if crate::text::breaks::parse_break(word).is_some()
+                    || crate::text::barlines::parse_barline(word).is_some()
+                    || word == "@repeat-start"
+                    || Self::parse_volta_token(word).is_some()
+                {
                     rest = rest[word.len()..].trim_start();
                     continue;
                 }
@@ -303,42 +360,50 @@ impl<'a> ChartParser<'a> {
             }
             true
         };
+        // Where the barlines of a text outside the blocks are.
+        let barlines = |text: &str| -> Vec<usize> {
+            let mut quoted = false;
+            let bar = |c: char| {
+                quoted ^= c == '"';
+                c == '|' && !quoted
+            };
+            text.match_indices(bar).map(|(at, _)| at).collect()
+        };
         let mut out = String::new();
         let mut changed = false;
-        let mut pending_text: Option<String> = None;
-        let mut last_was_block = false;
-        for (k, (block, text)) in pieces.iter().enumerate() {
-            if *block {
-                if last_was_block {
-                    out.push_str(" | ");
-                    changed = true;
-                }
-                match pending_text.take() {
-                    Some(note) => {
-                        out.push_str("<< ");
-                        out.push_str(note.trim());
-                        out.push(' ');
-                        out.push_str(text.trim_start_matches("<<").trim_start());
-                    }
-                    None => out.push_str(text),
-                }
-                last_was_block = true;
-            } else if is_annotation(text) && pieces.get(k + 1).is_some_and(|(b, _)| *b) {
-                pending_text = Some(text.clone());
+        // What is left to write of the text after the last block.
+        let mut between = pieces.first().map_or("", |(_, text)| *text);
+        for (nth, pair) in pieces[1..].chunks(2).enumerate() {
+            let [(_, block), (_, after)] = pair else { break };
+            let bar = barlines(between).last().map_or(0, |at| at + 1);
+            let (earlier, opening) = between.split_at(bar);
+            let opening = Some(opening.trim()).filter(|text| is_annotation(text));
+            out.push_str(if opening.is_some() { earlier } else { between });
+            if nth > 0 && (earlier.is_empty() || opening.is_none()) && (between.trim().is_empty() || opening.is_some()) {
+                out.push_str(" | ");
                 changed = true;
-                if last_was_block {
-                    out.push_str(" | ");
-                    last_was_block = false;
-                } else {
-                    // leading space stays out; the block takes the note
-                }
-            } else {
-                if !text.trim().is_empty() {
-                    last_was_block = false;
-                }
-                out.push_str(text);
             }
+            // A repeat closed after it, before its barline.
+            let (closing, rest) = after.split_at(barlines(after).first().copied().unwrap_or(after.len()));
+            let closing = Some(closing.trim()).filter(|text| text.starts_with("@repeat-end"));
+            between = if closing.is_some() { rest } else { after };
+            if opening.is_none() && closing.is_none() {
+                out.push_str(block);
+                continue;
+            }
+            changed = true;
+            let inner = block.trim_start_matches("<<").trim_start();
+            let lane = Self::split_top_level_parallel_branches_spanned(inner.trim_end_matches(">>"))
+                .first()
+                .map_or(0, |(at, lane)| at + lane.trim_end().len());
+            let (first, others) = inner.split_at(lane);
+            out.push_str(&format!(
+                "<< {} {first} {} {others}",
+                opening.unwrap_or_default(),
+                closing.unwrap_or_default()
+            ));
         }
+        out.push_str(between);
         if !changed {
             // Untouched lines keep their exact bytes, so spans stay exact.
             return line.to_string();
@@ -483,18 +548,23 @@ impl<'a> ChartParser<'a> {
             return vec![measure];
         }
 
-        let melody = measure.melodies.into_iter().next().expect("one melody");
+        let mut measure = measure;
+        let melody = measure.melodies.pop().expect("one melody");
+        let closes = (measure.end_barline, measure.end_repeat, measure.repeat_count);
         let cue = melody.cue;
         let bar_of = |notes| Melody {
             cue,
             ..Melody::with_notes(notes)
         };
         let mut split: Vec<Measure> = Vec::new();
-        let mut current = Self::fresh_measure(time_sig);
         // What the lane opens with is its first bar's.
-        let closes = measure.end_barline;
-        current.starts = measure.starts;
-        current.volta_start = measure.volta_start;
+        let mut current = Measure {
+            melodies: Vec::new(),
+            end_barline: BarlineStyle::Normal,
+            end_repeat: RepeatMark::None,
+            repeat_count: 1,
+            ..measure
+        };
         let mut current_notes = Vec::new();
         let mut current_beats = 0.0;
 
@@ -524,7 +594,7 @@ impl<'a> ChartParser<'a> {
             split.push(current);
         }
         if let Some(last) = split.last_mut() {
-            last.end_barline = closes;
+            (last.end_barline, last.end_repeat, last.repeat_count) = closes;
         }
 
         split

@@ -203,8 +203,9 @@ impl<'a> ChartParser<'a> {
 
             // Second pass: flatten all chords and apply duration adjustments
             let mut all_chords: Vec<&mut ChordInstance> = Vec::new();
-            // The meter of each one's bar.
+            // The meter of each one's bar, and which bar it is.
             let mut meters: Vec<TimeSignature> = Vec::new();
+            let mut bars: Vec<usize> = Vec::new();
             // Each chord's rest before it, when it's a pushed or pulled chord after one.
             let mut rest_before: Vec<Option<(usize, usize)>> = Vec::new();
             for (m, measure) in section.measures_mut().iter_mut().enumerate() {
@@ -212,6 +213,7 @@ impl<'a> ChartParser<'a> {
                 let meter = meter_of(measure);
                 for chord in &mut measure.chords {
                     meters.push(meter);
+                    bars.push(m);
                     let is_moved = chord.push_pull.is_some() && chord.full_symbol != "s";
                     rest_before.push(if is_moved {
                         after_rest.get(m).and_then(|bar| bar.get(pushed)).copied().flatten()
@@ -235,8 +237,9 @@ impl<'a> ChartParser<'a> {
                 if let Some(rest) = rest_before[i] {
                     // After a rest: the rest gives the time (or takes it), the chord before keeps its own.
                     rests_shortened.push((rest, if is_push { quarters } else { -quarters }));
-                } else if let Some(before) = i.checked_sub(1) {
-                    // The chord before fills the time in. With none, a pulled one starts on silence.
+                } else if let Some(before) = i.checked_sub(1).filter(|before| bars[*before] + 1 >= bars[i]) {
+                    // The chord before fills the time in. With none, a pulled one starts on silence;
+                    // so does one after a bar of notes alone: the last chord ended bars ago.
                     all_chords[before].duration = longer(all_chords[before].duration, quarters, meters[before]);
                 }
             }

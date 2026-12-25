@@ -107,3 +107,86 @@ fn two_voices_copied_stay_as_far_apart() {
     let after = write_bars(&text, &parsed, &score, &out.changed).unwrap();
     assert!(after.contains("m{ D:44 r4 r4 r4 } ; m{ r4 B:32 r4 }"), "{after}");
 }
+
+/// Each bar of `text`, sung in voices 1 and 2, with its repeat signs, its
+/// ending and whether it is a pickup.
+fn read(text: &str) -> Vec<String> {
+    let parsed = parse_chart(text).unwrap();
+    let score = Score::from_text(text, &parsed);
+    crate::edit::bars(&parsed)
+        .iter()
+        .enumerate()
+        .map(|(n, bar)| {
+            let sung = [0, 1].map(|voice| score.voice_bars(voice)[n].to_melody());
+            let ending = bar.volta_start.as_ref().map(|volta| volta.label.clone()).unwrap_or_default();
+            let signs = format!("{:?} {:?} x{}", bar.start_repeat, bar.end_repeat, bar.repeat_count);
+            let pickup = if bar.pickup.is_some() { " pickup" } else { "" };
+            format!("{} {} {signs} {ending}{pickup}", sung[0], sung[1])
+        })
+        .collect()
+}
+
+#[test]
+fn a_repeat_s_bars_keep_every_voice_and_the_repeat_its_signs() {
+    let sung = read(&format!(
+        "{HEAD}vs 5\n\"Segno\" |: E | << A ; m{{ A:42 r2 }} ; m{{ r2 C:52 }} >> | [1] << m{{ E:41 }} ; m{{ A:31 }} >> :|x3 [2] << A ; m{{ A:41 }} >> | \"Out\" << B ; m{{ B:41 }} >>\n"
+    ));
+    assert_eq!(
+        sung,
+        [
+            "m{ r1 } m{ r1 } Forward None x1 ",
+            "m{ A:42 r2 } m{ r2 C:52 } None None x1 ",
+            "m{ E:41 } m{ A:31 } None Backward x3 1.",
+            "m{ A:41 } m{ r1 } None None x1 2.",
+            "m{ B:41 } m{ r1 } None None x1 ",
+        ]
+    );
+    // Blocks run together with a chord, no barline between, read as before.
+    let sung = read(&format!("{HEAD}vs 3\n|: << A ; m{{ A:41 }} >> E << F ; m{{ F:41 }} >> :|\n"));
+    assert_eq!(sung.len(), 3);
+    assert!(sung[0].starts_with("m{ A:41 }") && sung[2].starts_with("m{ F:41 }"), "{sung:?}");
+}
+
+#[test]
+fn a_pickup_of_two_voices_is_still_a_pickup() {
+    let sung = read(&format!(
+        "{HEAD}vs 2\n<< !T1/4 pickup m{{ G:44 }} ; m{{ E:44 }} >>\nC | F // G //\n"
+    ));
+    assert_eq!(sung.len(), 3);
+    assert!(
+        sung[0].starts_with("m{ G:44 } m{ E:44 }") && sung[0].ends_with("pickup"),
+        "{sung:?}"
+    );
+}
+
+#[test]
+fn notes_go_in_a_bar_that_two_chords_share() {
+    let text = chart("D E | G");
+    let parsed = parse_chart(&text).unwrap();
+    let mut score = Score::from_text(&text, &parsed);
+    let mut input = InputState {
+        mode: Mode::NoteName,
+        target: Target::Notes,
+        ..InputState::default()
+    };
+    let out = input.apply(&mut score, Op::Letter('A'));
+    let written = write_bars(&text, &parsed, &score, &out.changed).unwrap();
+    assert_eq!(bars(&written), "<< D_2 E_2 ; m{ A:44 r4 r2 } >> | G");
+}
+
+#[test]
+fn a_pushed_chord_leaves_the_one_before_a_bar_of_notes_its_length() {
+    let lasts = |line: &str| {
+        let parsed = parse_chart(&chart(line)).unwrap();
+        crate::edit::bars(&parsed)[0].chords[0].duration
+    };
+    assert_eq!(lasts("C // m{ C:42 } | m{ D:41 } | 'G"), lasts("C // m{ C:42 } | m{ D:41 } | G"));
+}
+
+#[test]
+fn a_bar_two_chords_share_is_editable_beside_a_block() {
+    // (`Dm %` is two bars in one cell, so each bar's place is its own reading's.)
+    let text = chart("C F | << G ; m{ D:51 } >> | Dm % | F").replace("vs 4", "vs 5");
+    let score = Score::from_text(&text, &parse_chart(&text).unwrap());
+    assert!(score.read_only.iter().all(Option::is_none), "{:?}", score.read_only);
+}
