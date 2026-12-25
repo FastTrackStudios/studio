@@ -159,3 +159,26 @@ fn a_chord_sheet_s_bars_and_sections_read_back() {
         assert_eq!(bars(&parse_chart(&written).unwrap()), bars(&first), "{written}");
     }
 }
+
+/// `N.C.` typed as a chord is one: its bar was dropped, and every bar after
+/// it played one early.
+#[test]
+fn no_chord_is_a_rest_with_its_name_over_it() {
+    use crate::text::chart::types::RhythmElement;
+    for (typed, beat, rests) in [
+        ("C | N.C. | G", 1, 1),
+        ("C NC G", 1, 1),
+        ("C | n.c. F | G", 1, 1),
+        ("C | F // N.C. // | G", 3, 1),
+        ("C | F_2 N.C._2 | G", 3, 1),
+    ] {
+        let chart = chart(&format!("VS 3\n{typed}"));
+        let bar = &chart.sections[0].measures()[1];
+        assert_eq!(chart.sections[0].measures().len(), 3, "{typed}");
+        let read = bar.rhythm_elements.iter().filter(|e| matches!(e, RhythmElement::Rest(_))).count();
+        assert_eq!(read, rests, "{typed}");
+        let said: Vec<(&str, u8)> = bar.staff_text.iter().map(|text| (text.text.as_str(), text.beat)).collect();
+        assert_eq!(said, [("N.C.", beat)], "{typed}");
+        assert_eq!(chart.sections[0].measures()[2].chords[0].full_symbol, "G", "{typed}");
+    }
+}

@@ -1,0 +1,308 @@
+//! Music that was changed or lost on its way in.
+
+use super::*;
+
+/// The headings of `text`'s sections, as they're written.
+fn text_of(name: &str, sheet: &str) -> String {
+    imported(name, sheet.as_bytes()).text
+}
+
+fn chords(name: &str, sheet: &str) -> String {
+    chords_of(&text_of(name, sheet)).join(" | ")
+}
+
+// ---- ChordPro ----
+
+#[test]
+fn chords_beside_a_plain_heading_are_its_bars() {
+    let text = text_of("a.cho", "Intro: [G] [D]\n\n[C]Amazing [F]grace\n");
+    assert_eq!(chords_of(&text), ["G", "D", "C", "F"], "{text}");
+    assert_eq!(bars_of(&text), [2, 2], "{text}");
+}
+
+#[test]
+fn a_heading_with_a_colon_or_a_comma_is_still_one() {
+    let text = text_of("a.txt", "[Intro]\nG D\n\n[Verse 1: Ed]\nC F\n\n[Chorus, loud]\nC\n");
+    assert_eq!(bars_of(&text), [2, 2, 1], "{text}");
+    let text = text_of("a.cho", "{sov: Verse 1, softly: now}\n[C]a [G]b\n{eov}\n");
+    assert_eq!(bars_of(&text), [2], "{text}");
+}
+
+#[test]
+fn a_comment_over_an_environment_heads_the_same_section() {
+    let text = text_of("a.cho", "{c: Chorus}\n{soc}\n[G]Sing [D]it\n{eoc}\n{c: Verse}\n[C]a\n{c: Chorus}\n");
+    assert_eq!(chords_of(&text), ["G", "D", "C", "G", "D"], "{text}");
+}
+
+#[test]
+fn a_recalled_chorus_keeps_what_is_said_of_it() {
+    let text = text_of("a.cho", "{soc}\n[G]Sing [D]it\n{eoc}\n{c: Twice as loud}\n{chorus}\n");
+    assert_eq!(chords_of(&text), ["G", "D", "G", "D"], "{text}");
+    assert!(text.contains("\"Twice as loud\""), "{text}");
+}
+
+#[test]
+fn headings_in_brackets_over_inline_chords_are_headings() {
+    let done = import_text("[Verse 1]\n[G]Hello [C]world\n\n[Chorus]\n[F]Sing\n\n[Guitar Break]\n[A]\n").unwrap();
+    assert_eq!(done.format, Format::ChordPro);
+    assert_eq!(chords_of(&done.text), ["G", "C", "F", "A"], "{}", done.text);
+    assert!(done.text.contains("\nCH 1\n"), "{}", done.text);
+    assert!(done.losses.is_empty(), "{:?}", done.losses);
+}
+
+#[test]
+fn a_later_verse_of_words_goes_over_the_first_ones_chords() {
+    for (name, sheet) in [
+        (
+            "a.txt",
+            "[Verse 1]\nG    D\nfirst words\nEm   C\nmore words\n\n[Verse 2]\nsecond verse\nis here\n",
+        ),
+        (
+            "a.cho",
+            "{sov}\n[G]first [D]words\n[Em]more [C]words\n{eov}\n{sov}\nsecond verse\nis here\n{eov}\n",
+        ),
+    ] {
+        let done = imported(name, sheet.as_bytes());
+        let text = &done.text;
+        assert_eq!(chords_of(text), ["G", "D", "Em", "C", "G", "D", "Em", "C"], "{text}");
+        assert!(text.contains("@1 second @2 verse") && text.contains("@3 is @4 here"), "{text}");
+        assert!(done.notes.iter().any(|note| note.contains("no chords")), "{:?}", done.notes);
+    }
+}
+
+#[test]
+fn chordpro_chords_are_read_whole_or_said() {
+    let done = imported("a.cho", b"[C7-9]x [Am7-5]y [Cmin7]z [G/B]w");
+    assert_eq!(chords_of(&done.text), ["C7b9", "Am7b5", "Cm7", "G/B"], "{}", done.text);
+}
+
+#[test]
+fn a_title_is_kept_whatever_is_in_it() {
+    for title in [
+        "(I Can't Get No) Rest",
+        "Harbor - Live",
+        "One; Two",
+        "Interlude",
+        "Solo",
+        "C",
+        "Été",
+    ] {
+        let text = text_of("a.cho", &format!("{{title: {title}}}\n{{artist: Amy}}\n{{key: Eb}}\n[Eb]a [Bb]b\n"));
+        let chart = keyflow_lang::text::chart::parse_chart(&text).unwrap();
+        let wanted = title.replace(';', ",");
+        assert_eq!(chart.metadata.title.as_deref(), Some(wanted.as_str()), "{text}");
+        assert_eq!(chart.metadata.artist.as_deref(), Some("Amy"), "{text}");
+        assert_eq!(chords_of(&text), ["Eb", "Bb"], "{text}");
+        assert!(chart.initial_key.is_some(), "{text}");
+    }
+}
+
+#[test]
+fn a_change_of_key_time_or_tempo_is_at_its_bar() {
+    let text = text_of(
+        "a.cho",
+        "{key: G}\n{time: 4/4}\n{tempo: 80}\n[G]a\n{time: 3/4}\n{key: A}\n{tempo: 120}\n[A]b [D]c\n",
+    );
+    let chart = keyflow_lang::text::chart::parse_chart(&text).unwrap();
+    let meters: Vec<(u8, u8)> = chart
+        .sections
+        .iter()
+        .flat_map(|section| section.measures())
+        .map(|bar| bar.time_signature)
+        .collect();
+    assert_eq!(meters, [(4, 4), (3, 4), (3, 4)], "{text}");
+    assert!(text.contains("\n#A\n") && text.contains("\n->120bpm\n"), "{text}");
+}
+
+#[test]
+fn old_and_wide_files_read() {
+    assert!(imported("a.cho", b"{title: Caf\xe9}\n[G]Caf\xe9\n").text.contains("Café"));
+    let wide = |text: &str| -> Vec<u8> {
+        std::iter::once(0xFEFF_u16)
+            .chain(text.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    };
+    assert!(imported("a.txt", &wide("Café\n\n[Verse]\nG  C\nla la\n")).text.contains("Café"));
+}
+
+// ---- Chord sheets ----
+
+#[test]
+fn slashes_and_dots_are_beats_wherever_they_stand() {
+    for (sheet, bars) in [
+        ("[Verse]\n| G | / / D / |\n", "G G // D //"),
+        ("[Verse]\n| G D | / / / / |\n", "G // D // D"),
+        ("[Verse]\n| G . . D |\n", "G /// D /"),
+        ("[Verse]\n| G - - D |\n", "G /// D /"),
+        ("[Verse]\n| G - D |\n", "G // D //"),
+    ] {
+        let text = text_of("a.txt", sheet);
+        assert!(text.lines().any(|line| line == bars), "{sheet}:\n{text}");
+    }
+}
+
+#[test]
+fn a_remark_after_a_line_of_chords_does_not_make_it_words() {
+    let sheet = "[Verse]\nG  D  Em  C\nwords\nAm  F  C  G  riff\nA man\n";
+    assert_eq!(chords("a.txt", sheet), "G | D | Em | C | Am | F | C | G");
+    assert!(text_of("a.txt", sheet).contains("\"riff\""));
+}
+
+#[test]
+fn no_chord_is_a_bar_of_rest() {
+    let done = imported("a.kf", b"T - A\n#C 80bpm 4/4\n\nVS 3\nC | N.C. | G\n");
+    assert_eq!(chords_of(&done.text), ["C", "", "G"]);
+}
+
+// ---- MusicXML ----
+
+const HARMONY: &str = "<harmony><root><root-step>X</root-step></root><kind>major</kind></harmony>";
+
+fn over(root: char) -> String {
+    HARMONY.replace('X', &root.to_string())
+}
+
+fn slash(length: u32) -> String {
+    format!(
+        "<note><pitch><step>B</step><octave>4</octave></pitch><duration>{length}</duration><voice>1</voice>\
+         <stem>none</stem><notehead>slash</notehead></note>"
+    )
+}
+
+/// `count` fours of `score`'s divisions of rest.
+fn quarter(length: u32) -> String {
+    format!("<note><rest/><duration>{length}</duration><voice>1</voice></note>")
+}
+
+fn from_bars(bars: &[String]) -> Imported {
+    let bars: Vec<&str> = bars.iter().map(String::as_str).collect();
+    imported("s.musicxml", &score(&bars))
+}
+
+#[test]
+fn slashes_shorter_than_the_beat_keep_their_chords() {
+    let time = "<attributes><divisions>4</divisions><time><beats>2</beats><beat-type>2</beat-type></time></attributes>\
+                <direction><direction-type><words>Easy</words></direction-type></direction>";
+    let first = format!(
+        "{time}{}{}{}{}{}{}{}{}",
+        over('C'),
+        slash(4),
+        over('D'),
+        slash(4),
+        over('E'),
+        slash(4),
+        over('F'),
+        slash(4)
+    );
+    let second = format!("{}{}{}{}{}{}", over('C'), slash(4), slash(4), slash(4), over('G'), slash(4));
+    let done = from_bars(&[first, second]);
+    assert_eq!(chords_of(&done.text), ["C D E F", "C G"], "{}", done.text);
+}
+
+#[test]
+fn an_ending_of_two_bars_is_repeated_whole() {
+    let ending = |number: u8, kind: &str| {
+        let side = if kind == "start" { "left" } else { "right" };
+        format!("<barline location=\"{side}\"><ending number=\"{number}\" type=\"{kind}\"/>")
+    };
+    let four = "<attributes><divisions>4</divisions></attributes>";
+    let again = "<repeat direction=\"backward\"/></barline>";
+    let done = from_bars(&[
+        format!(
+            "{four}<barline location=\"left\"><repeat direction=\"forward\"/></barline>{}{}",
+            over('C'),
+            quarter(16)
+        ),
+        format!("{}{}", over('D'), quarter(16)),
+        format!("{}</barline>{}{}", ending(1, "start"), over('E'), quarter(16)),
+        format!("{}{}{}{again}", over('F'), quarter(16), ending(1, "stop")),
+        format!("{}</barline>{}{}", ending(2, "start"), over('G'), quarter(16)),
+        format!("{}{}{}{again}", over('A'), quarter(16), ending(2, "stop")),
+        format!(
+            "{}</barline>{}{}{}</barline>",
+            ending(3, "start"),
+            over('B'),
+            quarter(16),
+            ending(3, "stop")
+        ),
+    ]);
+    assert_eq!(done.text.matches("|:").count(), 1, "{}", done.text);
+}
+
+#[test]
+fn chords_over_a_repeat_sign_are_the_bars_own() {
+    let sign =
+        |kind: &str| format!("<attributes><measure-style><measure-repeat type=\"{kind}\">1</measure-repeat></measure-style></attributes>");
+    let four = "<attributes><divisions>4</divisions></attributes>";
+    let done = from_bars(&[
+        format!("{four}{}{}", over('C'), quarter(16)),
+        format!("{}{}{}", sign("start"), over('F'), quarter(16)),
+        format!("{}{}", over('G'), quarter(16)),
+        format!("{}{}{}", sign("stop"), over('A'), quarter(16)),
+    ]);
+    assert_eq!(chords_of(&done.text), ["C", "F", "G", "A"], "{}", done.text);
+}
+
+#[test]
+fn chords_at_one_place_share_it_and_a_late_one_opens_the_next_bar() {
+    let four = "<attributes><divisions>4</divisions></attributes>";
+    let done = from_bars(&[
+        format!("{four}{}{}{}", over('C'), over('G'), quarter(16)),
+        format!("{}{}{}", over('F'), quarter(16), over('A')),
+        quarter(16),
+    ]);
+    assert_eq!(chords_of(&done.text), ["C G", "F", "A"], "{}", done.text);
+}
+
+#[test]
+fn chords_over_the_lower_staff_are_read_when_the_upper_has_none() {
+    let four = "<attributes><divisions>4</divisions><staves>2</staves></attributes>";
+    let low = |root| over(root).replace("</harmony>", "<staff>2</staff></harmony>");
+    let done = from_bars(&[format!("{four}{}{}", low('C'), quarter(16)), format!("{}{}", low('G'), quarter(16))]);
+    assert_eq!(chords_of(&done.text), ["C", "G"], "{}", done.text);
+}
+
+#[test]
+fn a_score_called_interlude_keeps_its_name_key_and_meter() {
+    for title in ["Interlude", "Solo", "Bm", "[Untitled]"] {
+        let four = "<attributes><divisions>4</divisions><key><fifths>-3</fifths></key>\
+                    <time><beats>3</beats><beat-type>4</beat-type></time></attributes>";
+        let xml = String::from_utf8(score(&[&format!("{four}{}{}", over('C'), quarter(12)), &quarter(12)])).unwrap();
+        let at = xml.find("<part-list>").expect("a part list");
+        let xml = format!("{}<work><work-title>{title}</work-title></work>{}", &xml[..at], &xml[at..]);
+        let done = imported("s.musicxml", xml.as_bytes());
+        let chart = keyflow_lang::text::chart::parse_chart(&done.text).unwrap();
+        assert_eq!(chart.metadata.title.as_deref(), Some(title), "{}", done.text);
+        assert_eq!(
+            chart.initial_time_signature.map(|time| (time.numerator, time.denominator)),
+            Some((3, 4)),
+            "{}",
+            done.text
+        );
+        assert_eq!(bars_of(&done.text).iter().sum::<usize>(), 2, "{}", done.text);
+    }
+}
+
+#[test]
+fn a_rehearsal_mark_called_melody_is_a_section() {
+    let mark = |name: &str| format!("<direction><direction-type><rehearsal>{name}</rehearsal></direction-type></direction>");
+    let four = "<attributes><divisions>4</divisions></attributes>";
+    let done = from_bars(&[
+        format!("{four}{}{}{}", mark("Verse"), over('C'), quarter(16)),
+        format!("{}{}{}", mark("Melody"), over('F'), quarter(16)),
+        format!("{}{}{}", mark("Chorus"), over('G'), quarter(16)),
+    ]);
+    assert_eq!(chords_of(&done.text), ["C", "F", "G"], "{}", done.text);
+    assert_eq!(bars_of(&done.text), [1, 1, 1], "{}", done.text);
+}
+
+#[test]
+fn a_score_in_another_encoding_reads() {
+    let xml = String::from_utf8(score(&[&format!("{}{}", over('C'), quarter(4))])).unwrap();
+    let wide: Vec<u8> = std::iter::once(0xFEFF_u16)
+        .chain(xml.encode_utf16())
+        .flat_map(u16::to_be_bytes)
+        .collect();
+    assert_eq!(chords_of(&imported("s.musicxml", &wide).text), ["C"]);
+}

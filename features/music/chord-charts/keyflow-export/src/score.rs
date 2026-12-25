@@ -135,6 +135,8 @@ pub struct Tone {
     /// A beam written by hand begins on it, and ends on it.
     pub beam: (bool, bool),
     pub marks: Vec<String>,
+    /// A cue: another player's line, to read and not to play.
+    pub cue: bool,
 }
 
 /// A syllable, or several words sung from one place.
@@ -360,7 +362,11 @@ impl<'c> Score<'c> {
                 }
                 let end = lane.last().map_or(0, |tone| tone.end);
                 if end < bar.length {
-                    lane.push(silent_tone(end, bar.length));
+                    let cue = lane.last().is_some_and(|tone| tone.cue);
+                    lane.push(Tone {
+                        cue,
+                        ..silent_tone(end, bar.length)
+                    });
                 }
             }
             bar.voices = lanes.into_values().filter(|lane| !lane.is_empty()).collect();
@@ -684,6 +690,7 @@ fn silent_tone(start: Ticks, end: Ticks) -> Tone {
         slur_stops: false,
         beam: (false, false),
         marks: Vec::new(),
+        cue: false,
     }
 }
 
@@ -712,6 +719,7 @@ fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
                 slur_stops: note.slur_stop,
                 beam: (note.beam_start, note.beam_stop),
                 marks: note.articulations.clone(),
+                cue: melody.cue,
             }
         })
         .collect()
@@ -724,6 +732,15 @@ fn note_length(note: &MelodyNote) -> Ticks {
         .map_or(dotted, |ratio| dotted * i64::from(ratio.denominator) / i64::from(ratio.numerator))
 }
 
+impl Bar<'_> {
+    /// The voices, the player's own before the cues.
+    pub(crate) fn lanes(&self) -> (Option<&Vec<Tone>>, impl Iterator<Item = &Vec<Tone>>) {
+        let lead = self.voices.iter().position(|lane| !lane.first().is_some_and(|tone| tone.cue));
+        let others = self.voices.iter().enumerate().filter(move |(at, _)| Some(*at) != lead);
+        (lead.map(|at| &self.voices[at]), others.map(|(_, lane)| lane))
+    }
+}
+
 fn head(note: &MelodyNote, key: Option<&Key>) -> Head {
     if note.is_space() {
         return Head::Space;
@@ -731,17 +748,15 @@ fn head(note: &MelodyNote, key: Option<&Key>) -> Head {
     if note.is_rest() {
         return Head::Rest;
     }
-    let degree = note
-        .scale_degree
-        .and_then(|degree| key?.get_scale_degree(degree))
-        .and_then(|degree| Spelling::parse(&degree.name));
-    let Some(first) = degree.or_else(|| Spelling::parse(&note.pitch)) else {
+    // A degree with no key is no note yet. A natural is its letter alone.
+    let natural = |name: &str| Spelling::parse(name.trim_end_matches('n'));
+    let Some(first) = natural(&note.pitch).filter(|_| note.scale_degree.is_none() || key.is_some()) else {
         return Head::Slash;
     };
     let more = note
         .extra_pitches
         .iter()
-        .filter_map(|(name, octave)| Some((Spelling::parse(name)?, octave.unwrap_or(4))));
+        .filter_map(|(name, octave)| Some((natural(name)?, octave.unwrap_or(4))));
     Head::Pitches([(first, note.octave.unwrap_or(4))].into_iter().chain(more).collect())
 }
 

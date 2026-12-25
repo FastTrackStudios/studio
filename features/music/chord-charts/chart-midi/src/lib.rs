@@ -702,17 +702,15 @@ fn pitch_of(spelling: Spelling, octave: u8) -> Option<u8> {
 /// the rest of its chord's. Empty for a rest, a slash, and a note whose
 /// octave isn't known.
 fn sounding(note: &MelodyNote, key: Option<&chord_chart::Key>) -> Vec<(Spelling, u8)> {
-    let own = match note.scale_degree {
-        Some(degree) => key
-            .and_then(|key| key.get_scale_degree(degree))
-            .and_then(|named| Spelling::parse(&named.name)),
-        None => Spelling::parse(&note.pitch),
-    };
-    let own = own.map(|spelling| (spelling, note.octave));
+    // A degree with no key is no note yet. A natural is its letter alone.
+    let natural = |name: &str| Spelling::parse(name.trim_end_matches('n'));
+    let own = natural(&note.pitch)
+        .filter(|_| note.scale_degree.is_none() || key.is_some())
+        .map(|spelling| (spelling, note.octave));
     let more = note
         .extra_pitches
         .iter()
-        .filter_map(|(name, octave)| Some((Spelling::parse(name)?, octave.or(note.octave))));
+        .filter_map(|(name, octave)| Some((natural(name)?, octave.or(note.octave))));
     own.into_iter()
         .chain(more)
         .filter_map(|(spelling, octave)| Some((spelling, pitch_of(spelling, octave?)?)))
@@ -742,7 +740,7 @@ fn write_melodies(
             // A slash, rest or space has no pitch: its octave (which the
             // parser gives a slash) isn't written.
             let written = match note.octave {
-                Some(octave) if note.scale_degree.is_none() && Spelling::parse(&note.pitch).is_none() => {
+                Some(octave) if note.scale_degree.is_none() && Spelling::parse(note.pitch.trim_end_matches('n')).is_none() => {
                     note.to_string().replacen(&format!(":{octave}"), "", 1)
                 }
                 _ => note.to_string(),

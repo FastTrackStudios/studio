@@ -10,7 +10,7 @@ use crate::text::chord::{ChordRhythm, LilySyntax};
 use crate::text::parsing::Lexer;
 use crate::text::rests;
 use crate::text::time::{AbsolutePosition, MusicalDuration, MusicalPosition, MusicalPositionExt};
-use chord_chart::chart::{RepeatMark, RestRun};
+use chord_chart::chart::{Placement, RepeatMark, RestRun, StaffText};
 
 /// How far a bar's beat tally may sit from the meter and still count as
 /// full. Durations are kept to a thousandth of a beat, so a triplet rounds
@@ -544,6 +544,29 @@ impl<'a> ChartParser<'a> {
             return true;
         }
         false
+    }
+
+    /// "N.C." over the rest just placed, which may have closed its bar.
+    pub(super) fn name_no_chord(st: &mut LineState) {
+        let (bar, end) = if st.current_measure.rhythm_elements.is_empty() {
+            (st.measures.last_mut(), st.beats_per_measure)
+        } else {
+            (Some(&mut st.current_measure), st.current_measure_beats)
+        };
+        let Some(bar) = bar else { return };
+        let Some(RhythmElement::Rest(rest)) = bar.rhythm_elements.last() else {
+            return;
+        };
+        let onset = end - rest.duration.to_beats(st.time_sig);
+        bar.staff_text.push(StaffText {
+            text: rests::NO_CHORD.to_owned(),
+            beat: onset.floor().max(0.0) as u8 + 1,
+            placement: Placement::Above,
+            source_default_x: None,
+            boxed: false,
+            bold: false,
+            italic: false,
+        });
     }
 
     /// `R1*4`: `bars` bars of rest, each filling its bar, that know they are

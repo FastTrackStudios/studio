@@ -14,6 +14,8 @@
 //! | `Key: G`, `Tempo: 96`, `Time: 3/4`, `Capo 2`, `Title:`, `by …` | the header; the capo a cue on the first bar |
 //! | guitar tablature | left out, and said |
 
+use keyflow_lang::text::rests::bar_rest;
+
 use crate::bars::{Bar, Sound, Struck, placed};
 use crate::chordpro::{Chunk, Head, Row, Section, Song, bring, heading_of, key_syntax, meter_of, plural};
 use crate::keyflow::MOST_BARS;
@@ -63,7 +65,7 @@ pub(crate) fn import(stem: &str, text: &str) -> Result<Imported, Refused> {
 fn bars_in(row: &Row) -> usize {
     match row {
         Row::Line(chunks) => chunks.iter().filter(|chunk| chunk.chord.is_some() || chunk.bar.is_some()).count(),
-        Row::Cue(_) => 0,
+        Row::Cue(_) | Row::Change { .. } => 0,
     }
 }
 
@@ -95,6 +97,8 @@ enum Mark {
     Closes,
     /// `/`: a beat of the chord before.
     Beat,
+    /// `.` or `-`: one too, between bar lines, in a bar drawn a beat a cell.
+    Dot,
     /// `%`: the bar before again.
     Again,
     Times(usize),
@@ -165,7 +169,8 @@ fn mark(word: &str) -> Option<Vec<Mark>> {
     }
     match word {
         "%" => return one(Mark::Again),
-        "-" | "–" | "—" | "->" | "→" | "," | "." | "..." | "…" | "~" | "*" => return Some(Vec::new()),
+        "." | "-" | "–" => return one(Mark::Dot),
+        "—" | "->" | "→" | "," | "..." | "…" | "~" | "*" => return Some(Vec::new()),
         "x" | "X" | "N.C." | "NC" | "N.C" | "n.c." => return one(Mark::NoChord),
         _ => {}
     }
@@ -193,11 +198,31 @@ fn times(word: &str) -> Option<usize> {
 fn chord_line(line: &str) -> Option<Vec<(usize, Mark)>> {
     // `x 2` apart is `x2`.
     let line = line.replace(" x ", " x").replace(" X ", " x");
-    marks(&line).filter(|marks| {
+    marks(&line).or_else(|| with_a_word_after(&line)).filter(|marks| {
         marks
             .iter()
             .any(|(_, mark)| matches!(mark, Mark::Chord(_) | Mark::NoChord | Mark::Again))
     })
+}
+
+/// `Am  F  C  G  riff`: a line of chords with a remark at its end. Three chords
+/// or more, not all one: fewer may be words that happen to be chords.
+fn with_a_word_after(line: &str) -> Option<Vec<(usize, Mark)>> {
+    let line = line.trim_end();
+    let (chords, word) = line.rsplit_once(' ')?;
+    if !word.chars().all(char::is_alphabetic) {
+        return None;
+    }
+    let mut read = marks(chords)?;
+    let named: Vec<&String> = read
+        .iter()
+        .filter_map(|(_, mark)| if let Mark::Chord(chord) = mark { Some(chord) } else { None })
+        .collect();
+    if named.len() < 3 || named.iter().all(|chord| *chord == named[0]) {
+        return None;
+    }
+    read.push((chords.chars().count() + 1, Mark::Note(word.to_owned())));
+    Some(read)
 }
 
 /// Whether `text` has a line of words straight under a line of chords. Keyflow's own
@@ -269,6 +294,16 @@ fn heads(line: &str) -> Option<(Head, usize, &str)> {
     Some((Head::called(&name)?, before.max(after).min(MOST_TIMES), rest))
 }
 
+/// The heading that `[name]` alone on a line is, with `after` behind it; none
+/// when it's a chord, or more than a heading.
+pub(crate) fn bracketed_head(name: &str, after: &str) -> Option<Head> {
+    if after.trim().is_empty() && !matches!(mark(name).as_deref(), Some([Mark::NoChord])) {
+        heads(&format!("[{name}]")).map(|(head, _, _)| head)
+    } else {
+        None
+    }
+}
+
 /// `Guitar Solo`, `Last Chorus`: words that end in a section's kind, or begin with one.
 fn last_word_heads(name: &str) -> bool {
     let mut words = name.split_whitespace();
@@ -297,6 +332,8 @@ struct Reader {
     over: Option<Vec<(usize, Mark)>>,
     /// The last bar written with bar lines, for `%`.
     last_bar: Option<String>,
+    /// What sounds at the end of the last bar with bar lines.
+    sounding: Option<Sound>,
     capo: Option<String>,
     /// Lines over the music that are none of the header's.
     aside: Vec<String>,
@@ -507,6 +544,7 @@ impl Reader {
                 head: head.clone(),
                 rows: Vec::new(),
                 recall: false,
+                stanza: false,
             });
         }
     }
@@ -587,6 +625,12 @@ impl Reader {
         let mut out: Vec<(usize, Chunk)> = Vec::new();
         let mut cue: Option<String> = None;
         for bar in marks.split(|(_, mark)| *mark == Mark::Bar) {
+            // Dots and dashes are beats where the bar has as many cells with them as beats.
+            let drawn = bar
+                .iter()
+                .filter(|(_, mark)| matches!(mark, Mark::Chord(_) | Mark::NoChord | Mark::Beat | Mark::Dot))
+                .count();
+            let dots = drawn == usize::from(self.song.meter.unwrap_or((4, 4)).0);
             let mut cells = 0;
             let mut struck: Vec<(usize, Sound)> = Vec::new();
             let mut again = false;
@@ -602,6 +646,7 @@ impl Reader {
                         cells += 1;
                     }
                     Mark::Beat => cells += 1,
+                    Mark::Dot if dots => cells += 1,
                     Mark::Again => again = true,
                     Mark::Note(note) => {
                         cue = Some(note.clone());
@@ -616,8 +661,17 @@ impl Reader {
                 if !again && cells == 0 {
                     continue;
                 }
-                self.last_bar.clone().unwrap_or_else(|| "r1".to_owned())
+                match self.sounding.clone().filter(|_| !again) {
+                    // Slashes and no chord: the last one goes on.
+                    Some(held) => self.bar_text(vec![(0, held)], cells),
+                    None => self.last_bar.clone().unwrap_or_else(|| bar_rest(self.song.meter.unwrap_or((4, 4)))),
+                }
             } else {
+                // Slashes before the first chord: the bar before's last one goes on.
+                if let Some(held) = self.sounding.clone().filter(|_| struck[0].0 > 0) {
+                    struck.insert(0, (0, held));
+                }
+                self.sounding = struck.last().map(|(_, sound)| sound.clone());
                 self.bar_text(struck, cells)
             };
             self.last_bar = Some(text.clone());

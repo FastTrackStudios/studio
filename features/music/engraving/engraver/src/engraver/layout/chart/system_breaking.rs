@@ -128,12 +128,7 @@ impl ChartLayoutEngine {
                 .zip(measured_min.iter().chain(std::iter::repeat(&0.0)))
                 .map(|(w, m)| w.max(*m).max(1.0))
                 .collect();
-            let per_line = uniform_bars_per_line(&needed, usable, self.config.max_measures_per_system.max(1));
-            return (0..measures.len())
-                .collect::<Vec<_>>()
-                .chunks(per_line)
-                .map(<[usize]>::to_vec)
-                .collect();
+            return uniform_lines(&needed, usable, self.config.max_measures_per_system.max(1));
         }
 
         // A section one bar past the cap goes on one line, when asked. Two
@@ -303,6 +298,52 @@ pub(super) fn uniform_bars_per_line(needed: &[f64], usable: f64, cap: usize) -> 
         .unwrap_or(1)
 }
 
+/// Lines of the same number of bars, as many as every line holds. A bar too
+/// wide for any line has one to itself, and the grid starts again after it:
+/// it doesn't set every other bar on a line alone too.
+fn uniform_lines(needed: &[f64], usable: f64, cap: usize) -> Vec<Vec<usize>> {
+    let bars: Vec<usize> = (0..needed.len()).collect();
+    let runs: Vec<&[usize]> = bars.chunk_by(|a, b| needed[*a] <= usable && needed[*b] <= usable).collect();
+    let per_line = runs
+        .iter()
+        .filter(|run| needed[run[0]] <= usable)
+        .map(|run| uniform_bars_per_line(&needed[run[0]..run[0] + run.len()], usable, cap))
+        .min()
+        .unwrap_or(1);
+    runs.into_iter()
+        .flat_map(|run| run.chunks(per_line).map(<[usize]>::to_vec))
+        .collect()
+}
+
+/// `systems` with every line halved, and halved again, until its words fit
+/// under it: `fits` says whether these bars' words do. A run of rest bars
+/// drawn as one stays whole.
+pub(super) fn halve_for_words(
+    systems: Vec<Vec<usize>>,
+    measures: &[crate::chart::types::Measure],
+    fits: impl Fn(&[usize]) -> bool,
+) -> Vec<Vec<usize>> {
+    let units = rest_runs::units(measures);
+    let starts_unit = |bar: usize| units.iter().any(|unit| unit.start == bar);
+    let mut out = Vec::with_capacity(systems.len());
+    let mut left: Vec<Vec<usize>> = systems.into_iter().rev().collect();
+    while let Some(mut line) = left.pop() {
+        let half = line.len().div_ceil(2);
+        let cut = (1..line.len())
+            .filter(|at| starts_unit(line[*at]))
+            .min_by_key(|at| at.abs_diff(half))
+            .filter(|_| !fits(&line));
+        match cut {
+            Some(at) => {
+                left.push(line.split_off(at));
+                left.push(line);
+            }
+            None => out.push(line),
+        }
+    }
+    out
+}
+
 /// How far past the bars-per-line cap a system may run to keep an ending with
 /// its phrase. Two, so a first and second ending both fit.
 pub(super) const VOLTA_SYSTEM_SLACK: usize = 2;
@@ -374,4 +415,29 @@ pub(crate) fn is_dense_rhythm(measure: &crate::chart::types::Measure) -> bool {
 
 pub(super) fn starts_long_volta(measure: &crate::chart::types::Measure) -> bool {
     measure.volta_start.as_ref().is_some_and(|volta| volta.length_measures > 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_too_wide_for_a_line_leaves_the_grid_of_the_others() {
+        let mut needed = vec![100.0; 9];
+        needed[4] = 700.0;
+        let lines = uniform_lines(&needed, 500.0, 4);
+        assert_eq!(lines, [vec![0, 1, 2, 3], vec![4], vec![5, 6, 7, 8]]);
+        assert_eq!(uniform_lines(&[200.0; 5], 500.0, 4), [vec![0, 1], vec![2, 3], vec![4]]);
+    }
+
+    #[test]
+    fn a_line_with_too_many_words_is_halved_until_they_fit() {
+        let bars = vec![crate::chart::types::Measure::new(); 8];
+        let systems = vec![vec![0, 1, 2, 3], vec![4, 5, 6, 7]];
+        // The second line's words are twice as wide.
+        let fits = |line: &[usize]| line.len() <= if line[0] < 4 { 4 } else { 2 };
+        assert_eq!(halve_for_words(systems, &bars, fits), [vec![0, 1, 2, 3], vec![4, 5], vec![6, 7]]);
+        let never = halve_for_words(vec![vec![0, 1, 2]], &bars, |_| false);
+        assert_eq!(never, [vec![0], vec![1], vec![2]], "a bar alone stays");
+    }
 }

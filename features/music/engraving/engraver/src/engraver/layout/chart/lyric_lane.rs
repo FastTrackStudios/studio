@@ -159,6 +159,53 @@ pub fn system_has_lyrics(section: &ChartSection, measure_indices: &[usize]) -> b
     timed_lines(section).any(|line| line.syllables.iter().any(|s| measure_indices.contains(&s.measure_index)))
 }
 
+/// How many rows of timed words these bars have under them.
+pub(super) fn lyric_rows(section: &ChartSection, measure_indices: &[usize]) -> usize {
+    timed_lines(section)
+        .filter(|line| line.syllables.iter().any(|s| measure_indices.contains(&s.measure_index)))
+        .count()
+}
+
+/// The least a row's words are drawn at, of their size, before the line
+/// gives up bars to make room for them.
+const LEAST_WORD_SCALE: f64 = 0.75;
+
+/// How wide the words of each bar are, packed tight, for each of a
+/// section's lines of lyrics.
+pub(super) struct WordWidths(Vec<std::collections::HashMap<usize, f64>>);
+
+impl WordWidths {
+    pub(super) fn of(section: &ChartSection, style: &MStyle, spatium: f64, chart_font: impl FnOnce() -> TextFontMetrics) -> Self {
+        if timed_lines(section).next().is_none() {
+            return Self(Vec::new());
+        }
+        let font = LyricFont::from_style(style, spatium);
+        let text = font.metrics(&chart_font());
+        let metrics = Metrics::of(&text, font.size, spatium);
+        let line_widths = |line: &crate::chart::lyrics::LyricLine| {
+            let mut bars = std::collections::HashMap::new();
+            for syllable in line.syllables.iter().filter(|s| !is_extender(&s.text)) {
+                let after = if syllable.hyphen_after {
+                    metrics.hyphen + 2.0 * metrics.pad
+                } else {
+                    metrics.space
+                };
+                *bars.entry(syllable.measure_index).or_insert(0.0) += text.horizontal_advance(&syllable.text, font.size) + after;
+            }
+            bars
+        };
+        Self(timed_lines(section).map(line_widths).collect())
+    }
+
+    /// Whether every line of words fits under `bars` in `room`, drawn no
+    /// smaller than words may be.
+    pub(super) fn fit(&self, bars: &[usize], room: f64) -> bool {
+        self.0
+            .iter()
+            .all(|line| bars.iter().filter_map(|bar| line.get(bar)).sum::<f64>() * LEAST_WORD_SCALE <= room)
+    }
+}
+
 fn timed_lines(section: &ChartSection) -> impl Iterator<Item = &crate::chart::lyrics::LyricLine> + '_ {
     section
         .tracks
@@ -188,13 +235,7 @@ pub(super) fn place_system_lyrics(
     };
     let font = LyricFont::from_style(system.style, spatium);
     let text_metrics = &font.metrics(text_metrics);
-    let font_size = font.size;
     let first_baseline = staff_y + spatium * (4.0 + LYRIC_BASELINE_BELOW_STAFF_SP);
-    let metrics = Metrics {
-        space: text_metrics.horizontal_advance(" ", font_size).max(spatium * 0.6),
-        hyphen: text_metrics.horizontal_advance("-", font_size),
-        pad: spatium * 0.35,
-    };
 
     let mut nodes = Vec::new();
     for (nth, line) in timed_lines(system.section).enumerate() {
@@ -202,11 +243,20 @@ pub(super) fn place_system_lyrics(
         if row.words.is_empty() && !row.leading_extender {
             continue;
         }
-        let widths: Vec<f64> = row
-            .words
-            .iter()
-            .map(|p| text_metrics.horizontal_advance(&p.text, font_size))
-            .collect();
+        let at_size = |size: f64| -> (Metrics, Vec<f64>) {
+            let widths = row.words.iter().map(|p| text_metrics.horizontal_advance(&p.text, size));
+            (Metrics::of(text_metrics, size, spatium), widths.collect())
+        };
+        // Words that don't fit the line at their size are drawn smaller.
+        let (metrics, widths) = at_size(font.size);
+        let scale = ((right_edge - left_edge) / packed_width(&row.words, &widths, &metrics)).min(1.0);
+        let font = LyricFont {
+            size: font.size * scale,
+            family: font.family.clone(),
+            ..font
+        };
+        let font_size = font.size;
+        let (metrics, widths) = if scale < 1.0 { at_size(font_size) } else { (metrics, widths) };
         let Some(baseline) = reserve_row(skyline, spatium, first_baseline, font_size, left_edge, right_edge) else {
             continue;
         };
@@ -303,11 +353,28 @@ struct Metrics {
 }
 
 impl Metrics {
+    fn of(text: &TextFontMetrics, font_size: f64, spatium: f64) -> Self {
+        // The clear space goes down with words drawn smaller.
+        Self {
+            space: text.horizontal_advance(" ", font_size).max(font_size * 0.3),
+            hyphen: text.horizontal_advance("-", font_size),
+            pad: spatium.min(font_size * 0.5) * 0.35,
+        }
+    }
+
     /// The least gap before word `p`: room for a hyphen inside a word,
     /// a space between words.
     fn gap_before(&self, p: &Placed) -> f64 {
         if p.glued { self.hyphen + 2.0 * self.pad } else { self.space }
     }
+}
+
+/// How wide the row is with its words packed tight, a hyphen it ends on
+/// included.
+fn packed_width(placed: &[Placed], widths: &[f64], m: &Metrics) -> f64 {
+    let gaps: f64 = placed.iter().skip(1).map(|p| m.gap_before(p)).sum();
+    let trailing = placed.last().filter(|p| p.hyphen_after).map_or(0.0, |_| m.hyphen + m.pad);
+    (widths.iter().sum::<f64>() + gaps + trailing).max(1.0)
 }
 
 /// Left edges for each word: where it is sung when it fits. Where words are

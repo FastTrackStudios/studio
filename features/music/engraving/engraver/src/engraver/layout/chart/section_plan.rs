@@ -5,9 +5,10 @@
 
 use std::collections::HashMap;
 
+use super::system_breaking::halve_for_words;
 use super::{
     ChartLayoutEngine, ChartMeasurements, MeasureMelodyData, PushSpillback, detect_push_spillbacks, detect_section_start_spillback,
-    prefix_renderer,
+    lyric_lane, prefix_renderer,
 };
 use crate::Chart;
 use crate::engraver::layout::context::LayoutContext;
@@ -260,7 +261,10 @@ impl ChartLayoutEngine {
         // every line: what is left is the room for bars.
         let (_, _, _, prefix_width) =
             prefix_renderer::calculate_prefix_width(self.config.spatium, true, true, prevailing_fifths_at(chart, section_idx, 0), true);
-        self.group_measures_into_systems(chart_section.measures(), breaking.content_width - prefix_width, &measured)
+        let room = breaking.content_width - prefix_width;
+        let systems = self.group_measures_into_systems(chart_section.measures(), room, &measured);
+        let words = lyric_lane::WordWidths::of(chart_section, &self.style, self.config.spatium, || self.measured_fonts().0);
+        halve_for_words(systems, chart_section.measures(), |bars| words.fit(bars, room))
     }
 }
 

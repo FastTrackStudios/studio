@@ -18,7 +18,8 @@ use keyflow_lang::text::chart::parse_chart;
 use keyflow_lang::text::lyric_lane::{BarWord, PlaceOptions, place_bar_words, write_lanes};
 use keyflow_lang::text::rests::bar_rest;
 
-use crate::title::song_name;
+use crate::symbols::Symbols;
+use crate::title::{song_name, title_apart};
 use crate::{Format, Imported, Refused};
 
 /// Every chord of one source line, the most a line of the chart holds.
@@ -42,7 +43,21 @@ pub(crate) fn import(stem: &str, text: &str) -> Result<Imported, Refused> {
 pub(crate) fn bring(song: &Song, format: Format, stem: &str, rhythm: Option<&str>) -> Result<Imported, Refused> {
     let mut losses = song.losses.clone();
     let mut chords = ChordCheck::default();
-    let written = song.write(&mut chords);
+    // A title with a dash or a bracket in it is written on a line of its own as well.
+    let mut written = song.write(&mut chords, false);
+    let whole = |text: &str| {
+        parse_chart(text).is_ok_and(|chart| {
+            let said = |read: &Option<String>, wanted: Option<String>| wanted.is_none() || *read == wanted;
+            said(&chart.metadata.title, song.title.as_deref().map(|title| song_name(Some(title), "")))
+                && said(&chart.metadata.artist, song.artist.as_deref().and_then(clean_label))
+        })
+    };
+    if (song.title.is_some() || song.artist.is_some()) && !whole(&written.text) {
+        let apart = song.write(&mut chords, true);
+        if whole(&apart.text) || parse_chart(&written.text).is_err() {
+            written = apart;
+        }
+    }
     for chord in &chords.refused {
         losses.push(format!("The chord “{chord}” isn't one Keyflow reads: its bar is left empty"));
     }
@@ -57,6 +72,12 @@ pub(crate) fn bring(song: &Song, format: Format, stem: &str, rhythm: Option<&str
             song.stanzas
         ));
     }
+    notes.extend(
+        written
+            .over
+            .iter()
+            .map(|name| format!("“{name}” has words and no chords: they are laid over the chords of the one before it")),
+    );
     if written.bars == 0 {
         return Err(Refused::DoesNotRead {
             format,
@@ -143,6 +164,9 @@ pub(crate) enum Row {
     Line(Vec<Chunk>),
     /// A comment inside the section: a text cue on the next chord.
     Cue(String),
+    /// A change of key, tempo or meter from the next bar on, as it stands on
+    /// a line of its own; `meter` where it is one.
+    Change { written: String, meter: Option<(u8, u8)> },
 }
 
 /// A section's name as Keyflow heads it.
@@ -200,6 +224,8 @@ pub(crate) struct Section {
     pub rows: Vec<Row>,
     /// `{chorus}`: the last section of this kind again.
     pub recall: bool,
+    /// Made for lines with no heading of their own.
+    pub stanza: bool,
 }
 
 /// A ChordPro file, sorted into what a chart is made of.
@@ -226,7 +252,10 @@ impl Song {
         let mut by_blank = false;
         // A section skipped (tab, grid) until its end, and what it held.
         let mut skipping: Option<(Environment, usize)> = None;
-        let mut carried: Vec<String> = Vec::new();
+        let mut carried: Vec<Row> = Vec::new();
+        // The end of a heading with chords after it on its own line (`Intro: [G] [D]`).
+        let mut heading_ends: Option<usize> = None;
+        let mut symbols = Symbols::default();
         let mut headed = false;
         let mut stanzas = 0usize;
         for line in &document.lines {
@@ -254,14 +283,27 @@ impl Song {
                         DirectiveKind::Meta(meta) => match meta.item.as_str() {
                             "artist" => song.artist = song.artist.take().or_else(|| non_empty(&meta.value)),
                             "key" => match key_syntax(&meta.value) {
+                                Some(key) if song.key.as_ref().is_some_and(|now| *now != key) && !song.sections.is_empty() => {
+                                    song.change(open, &mut carried, key, None);
+                                }
                                 Some(key) => song.key = song.key.take().or(Some(key)),
                                 None => lost.meta("key", &meta.value),
                             },
                             "tempo" => match meta.value.split_whitespace().next().and_then(|n| n.parse::<f32>().ok()) {
-                                Some(bpm) if (20.0..=400.0).contains(&bpm) => song.tempo = song.tempo.or(Some(bpm.round() as u32)),
+                                Some(bpm) if (20.0..=400.0).contains(&bpm) => {
+                                    let bpm = bpm.round() as u32;
+                                    if song.tempo.is_some() && !song.sections.is_empty() {
+                                        song.change(open, &mut carried, format!("->{bpm}bpm"), None);
+                                    } else {
+                                        song.tempo = song.tempo.or(Some(bpm));
+                                    }
+                                }
                                 _ => lost.meta("tempo", &meta.value),
                             },
                             "time" => match meter_of(&meta.value) {
+                                Some(meter) if !song.sections.is_empty() => {
+                                    song.change(open, &mut carried, format!("T{}/{}", meter.0, meter.1), Some(meter));
+                                }
                                 Some(meter) => song.meter = song.meter.or(Some(meter)),
                                 None => lost.meta("time", &meta.value),
                             },
@@ -275,13 +317,16 @@ impl Song {
                                 continue;
                             }
                             let head = head_of(*env, label.as_deref());
-                            song.sections.push(Section {
-                                head,
-                                rows: take_cues(&mut carried),
-                                recall: false,
-                            });
+                            // `{c: Chorus}` straight over `{soc}` heads the same one.
+                            if song.sections.last().is_some_and(|last| {
+                                open == Some(song.sections.len() - 1) && last.head.kind == head.kind && last.rows.is_empty() && !last.recall
+                            }) {
+                                song.sections.pop();
+                            }
+                            song.open(head, &mut carried);
                             open = Some(song.sections.len() - 1);
                             by_blank = false;
+                            heading_ends = Some(directive.span.start + directive.span.len);
                         }
                         DirectiveKind::EndOfEnvironment { .. } => {
                             open = None;
@@ -294,8 +339,9 @@ impl Song {
                                     sub: label.as_deref().and_then(clean_label),
                                     custom: false,
                                 },
-                                rows: take_cues(&mut carried),
+                                rows: std::mem::take(&mut carried),
                                 recall: true,
+                                stanza: false,
                             });
                             open = None;
                         }
@@ -305,17 +351,13 @@ impl Song {
                         | DirectiveKind::Highlight(text) => match heading_of(text) {
                             Some(head) => {
                                 headed = true;
-                                song.sections.push(Section {
-                                    head,
-                                    rows: take_cues(&mut carried),
-                                    recall: false,
-                                });
+                                song.open(head, &mut carried);
                                 open = Some(song.sections.len() - 1);
                                 by_blank = false;
                             }
                             None => match open {
                                 Some(at) => song.sections[at].rows.push(Row::Cue(text.clone())),
-                                None => carried.push(text.clone()),
+                                None => carried.push(Row::Cue(text.clone())),
                             },
                         },
                         DirectiveKind::NewSong { .. } if !song.sections.is_empty() => {
@@ -325,8 +367,30 @@ impl Song {
                         _ => lost.directive(directive),
                     }
                 }
-                Line::Lyric { chunks, .. } => {
-                    let chunks: Vec<Chunk> = chunks.iter().map(chunk_of).collect();
+                Line::Lyric { chunks, span } => {
+                    let mut chunks: Vec<Chunk> = chunks.iter().map(chunk_of).collect();
+                    // `[Chorus]` alone on its line is a heading, as chord sites write them.
+                    if let [only] = chunks.as_slice()
+                        && only.cue.is_none()
+                        && let Some(head) = only
+                            .chord
+                            .as_deref()
+                            .and_then(|name| crate::chordsheet::bracketed_head(name, &only.words))
+                    {
+                        headed = true;
+                        song.open(head, &mut carried);
+                        open = Some(song.sections.len() - 1);
+                        by_blank = false;
+                        continue;
+                    }
+                    for chunk in &mut chunks {
+                        if let Some(written) = chunk.chord.as_deref().and_then(|chord| symbols.read(chord)) {
+                            chunk.chord = Some(written);
+                        }
+                    }
+                    if heading_ends.take() == Some(span.start + span.len) {
+                        by_blank = true;
+                    }
                     if chunks
                         .iter()
                         .all(|chunk| chunk.chord.is_none() && chunk.cue.is_none() && chunk.words.trim().is_empty())
@@ -335,15 +399,10 @@ impl Song {
                     }
                     if open.is_none() {
                         // No heading: a stanza of its own.
-                        song.sections.push(Section {
-                            head: Head {
-                                kind: "VS".to_owned(),
-                                sub: None,
-                                custom: false,
-                            },
-                            rows: take_cues(&mut carried),
-                            recall: false,
-                        });
+                        song.open(Head::known("VS"), &mut carried);
+                        if let Some(made) = song.sections.last_mut() {
+                            made.stanza = true;
+                        }
                         open = Some(song.sections.len() - 1);
                         by_blank = true;
                         stanzas += 1;
@@ -363,17 +422,41 @@ impl Song {
         // Stanzas are said to be made only when nothing was headed.
         song.stanzas = if headed { 0 } else { stanzas };
         song.losses = lost.said();
+        song.losses.extend(symbols.losses());
         song
     }
 
-    /// The chart text, the words to lay on it, and how much it holds.
-    fn write(&self, chords: &mut ChordCheck) -> Written {
-        let mut text = String::new();
-        let mut header = song_name(self.title.as_deref(), "");
-        if header == "Imported chart" {
-            header = "Untitled".to_owned();
+    /// A section headed `head` from here on, with what was said before it.
+    fn open(&mut self, head: Head, carried: &mut Vec<Row>) {
+        self.sections.push(Section {
+            head,
+            rows: std::mem::take(carried),
+            recall: false,
+            stanza: false,
+        });
+    }
+
+    /// A change on the bar after the last one read: the open section's, or
+    /// the next one's.
+    fn change(&mut self, open: Option<usize>, carried: &mut Vec<Row>, written: String, meter: Option<(u8, u8)>) {
+        let row = Row::Change { written, meter };
+        match open {
+            Some(at) => self.sections[at].rows.push(row),
+            None => carried.push(row),
         }
-        if let Some(subtitle) = self.subtitle.as_deref().and_then(clean_label) {
+    }
+
+    /// The chart text, the words to lay on it, and how much it holds;
+    /// `apart`: the title and subtitle said on lines of their own.
+    fn write(&self, chords: &mut ChordCheck, apart: bool) -> Written {
+        let mut text = String::new();
+        let mut title = song_name(self.title.as_deref(), "");
+        if title == "Imported chart" {
+            title = "Untitled".to_owned();
+        }
+        let (mut header, own_line) = title_apart(&title, apart);
+        let subtitle = self.subtitle.as_deref().and_then(clean_label);
+        if let Some(subtitle) = subtitle.as_deref().filter(|_| !apart) {
             header.push_str(&format!(" ({subtitle})"));
         }
         if let Some(artist) = self.artist.as_deref().and_then(clean_label) {
@@ -388,132 +471,240 @@ impl Song {
         if let Some(tempo) = self.tempo {
             line.push(format!("{tempo}bpm"));
         }
-        let (n, d) = self.meter.unwrap_or((4, 4));
-        let rest = bar_rest((n, d));
-        line.push(format!("{n}/{d}"));
+        let mut meter = self.meter.unwrap_or((4, 4));
+        line.push(format!("{}/{}", meter.0, meter.1));
         text.push_str(&line.join(" "));
         text.push('\n');
+        text.push_str(&own_line);
+        if let Some(subtitle) = subtitle.filter(|_| apart) {
+            text.push_str(&format!("\\subtitle \"{subtitle}\"\n"));
+        }
 
         let mut words = Vec::new();
         let mut bars_so_far = 0usize;
-        let mut kinds: HashMap<String, usize> = HashMap::new();
-        let mut bar_total = 0usize;
+        // The last section of each kind that had bars.
+        let mut kinds: HashMap<String, Played> = HashMap::new();
         let mut chord_total = 0usize;
+        let mut over = Vec::new();
         for section in &self.sections {
-            let mut bars: Vec<Bar> = Vec::new();
-            if section.recall {
+            let before = kinds.get(&section.head.kind);
+            let plain = section.rows.is_empty();
+            if section.recall
+                && plain
+                && let Some(before) = before
+            {
                 // The chorus (or another) again: as many bars as the last one had.
-                let count = kinds.get(&section.head.kind).copied().unwrap_or(0);
-                text.push('\n');
-                text.push_str(&heading(&section.head, count.max(1)));
-                text.push('\n');
-                if count == 0 {
-                    text.push_str(&format!("{rest}\n"));
-                }
-                bars_so_far += count.max(1);
-                bar_total += count.max(1);
+                text.push_str(&format!("\n{}\n", heading(&section.head, before.bars.len())));
+                bars_so_far += before.bars.len();
                 continue;
             }
-            // The words of the section: each in the bar it was sung over, placed after the chart is read.
-            let mut pending: Vec<String> = Vec::new();
-            let mut section_words: Vec<(usize, String, bool)> = Vec::new();
-            for row in &section.rows {
-                match row {
-                    Row::Cue(cue) => pending.push(cue.clone()),
-                    Row::Line(chunks) => {
-                        let first_bar_of_line = bars.len();
-                        // The bar the words are sung in: none yet means the line's first.
-                        let mut current: Option<usize> = bars.len().checked_sub(1);
-                        let mut line_words: Vec<(Option<usize>, String)> = Vec::new();
-                        for (n, chunk) in chunks.iter().enumerate() {
-                            if let Some(cue) = &chunk.cue {
-                                pending.push(cue.clone());
-                            }
-                            if let Some(bar) = &chunk.bar {
-                                chord_total += 1;
-                                bars.push(Bar {
-                                    chord: Some(bar.clone()),
-                                    cues: std::mem::take(&mut pending),
-                                });
-                                current = Some(bars.len() - 1);
-                            }
-                            if let Some(chord) = &chunk.chord {
-                                chord_total += usize::from(chords.reads(chord));
-                                bars.push(Bar {
-                                    chord: chords.reads(chord).then(|| chord.clone()),
-                                    cues: std::mem::take(&mut pending),
-                                });
-                                current = Some(bars.len() - 1);
-                            }
-                            let joined_on = chunks.get(n + 1).is_some_and(|next| {
-                                next.chord.is_some() && !next.words.is_empty() && !next.words.starts_with(char::is_whitespace)
-                            });
-                            let pieces: Vec<&str> = chunk.words.split_whitespace().collect();
-                            let last = pieces.len().saturating_sub(1);
-                            for (at, piece) in pieces.iter().enumerate() {
-                                let mut word = (*piece).to_owned();
-                                if at == last && joined_on && !chunk.words.ends_with(char::is_whitespace) {
-                                    word.push('-');
-                                }
-                                line_words.push((current, word));
-                            }
-                        }
-                        if line_words.is_empty() {
-                            continue;
-                        }
-                        // Words of a line with no chord at all: a bar of their own when the
-                        // section has none yet, else the last bar's.
-                        if bars.is_empty() {
-                            bars.push(Bar {
-                                chord: None,
-                                cues: std::mem::take(&mut pending),
-                            });
-                        }
-                        let total = line_words.len();
-                        for (at, (bar, word)) in line_words.into_iter().enumerate() {
-                            let bar = bar.unwrap_or(first_bar_of_line.min(bars.len() - 1));
-                            section_words.push((bar, word, at + 1 == total));
-                        }
-                    }
+            let mut read = section.bars(chords, meter);
+            chord_total += read.chords;
+            // Words with no chords of their own, or a heading and a remark: the
+            // chords of the last one of its kind. A stanza nobody headed is
+            // that only when it goes line for line with it.
+            let again = before.filter(|before| read.chords == 0 && (!section.stanza || before.lines.len() == read.lines.len()));
+            if let Some(before) = again {
+                if !read.words.is_empty() {
+                    over.push(section.head.kind.clone());
                 }
+                read.lay_over(before);
             }
-            if bars.is_empty() {
-                bars.push(Bar {
-                    chord: None,
-                    cues: std::mem::take(&mut pending),
-                });
-            } else if !pending.is_empty() {
-                // Cues after the last chord: on it.
-                if let Some(last) = bars.last_mut() {
-                    last.cues.append(&mut pending);
-                }
-            }
-            for (bar, word, line_end) in section_words {
+            for word in read.words {
                 words.push(BarWord {
-                    bar: bars_so_far + bar + 1,
+                    bar: bars_so_far + word.0 + 1,
                     beat: None,
-                    text: word,
-                    line_end,
+                    text: word.1,
+                    line_end: word.2,
                 });
             }
-            text.push('\n');
-            text.push_str(&heading(&section.head, bars.len()));
-            text.push('\n');
-            for row in bars.chunks(BARS_A_LINE) {
-                let tokens: Vec<String> = row.iter().map(|bar| bar.token(&rest)).collect();
-                text.push_str(&tokens.join(" "));
-                text.push('\n');
+            text.push_str(&format!("\n{}\n", heading(&section.head, read.bars.len())));
+            let mut line: Vec<String> = Vec::new();
+            for bar in &read.bars {
+                if !line.is_empty() && (line.len() == BARS_A_LINE || !bar.changes.is_empty()) {
+                    text.push_str(&format!("{}\n", std::mem::take(&mut line).join(" ")));
+                }
+                for change in &bar.changes {
+                    text.push_str(&format!("{change}\n"));
+                }
+                meter = bar.meter;
+                line.push(bar.token());
             }
-            bars_so_far += bars.len();
-            bar_total += bars.len();
-            kinds.insert(section.head.kind.clone(), bars.len());
+            text.push_str(&format!("{}\n", line.join(" ")));
+            bars_so_far += read.bars.len();
+            for bar in &mut read.bars {
+                bar.cues.clear();
+                bar.changes.clear();
+            }
+            kinds.insert(
+                section.head.kind.clone(),
+                Played {
+                    bars: read.bars,
+                    lines: read.lines,
+                },
+            );
         }
         Written {
             text,
             words,
-            bars: bar_total,
+            bars: bars_so_far,
             chords: chord_total,
+            over,
         }
+    }
+}
+
+/// A section as it was written: its bars, and which of them each line of words had.
+struct Played {
+    bars: Vec<Bar>,
+    lines: Vec<std::ops::Range<usize>>,
+}
+
+/// A section's rows as bars.
+#[derive(Default)]
+struct SectionBars {
+    bars: Vec<Bar>,
+    /// Each word: its bar, itself, and whether it ends its line.
+    words: Vec<(usize, String, bool)>,
+    /// The bars of each line with words.
+    lines: Vec<std::ops::Range<usize>>,
+    chords: usize,
+}
+
+impl SectionBars {
+    /// The words over `before`'s bars, line on line where there are as many,
+    /// and what was said here over the first of them.
+    fn lay_over(&mut self, before: &Played) {
+        let said = self.bars.iter_mut().fold((Vec::new(), Vec::new()), |mut said, bar| {
+            said.0.append(&mut bar.cues);
+            said.1.append(&mut bar.changes);
+            said
+        });
+        let meter = self.bars.last().map(|bar| bar.meter);
+        self.bars.clone_from(&before.bars);
+        if let Some(first) = self.bars.first_mut() {
+            (first.cues, first.changes) = said;
+        }
+        for bar in &mut self.bars {
+            bar.meter = meter.unwrap_or(bar.meter);
+        }
+        let mut lines: Vec<Vec<String>> = vec![Vec::new()];
+        for (_, word, ends) in std::mem::take(&mut self.words) {
+            if let Some(line) = lines.last_mut() {
+                line.push(word);
+            }
+            if ends {
+                lines.push(Vec::new());
+            }
+        }
+        lines.retain(|line| !line.is_empty());
+        let total = lines.len();
+        self.lines = if before.lines.len() == total {
+            before.lines.clone()
+        } else {
+            let bars = self.bars.len();
+            (0..total)
+                .map(|nth| {
+                    let start = (nth * bars / total).min(bars.saturating_sub(1));
+                    start..((nth + 1) * bars / total).max(start + 1)
+                })
+                .collect()
+        };
+        for (line, bars) in lines.into_iter().zip(&self.lines) {
+            let count = line.len();
+            for (nth, word) in line.into_iter().enumerate() {
+                self.words.push((bars.start + nth * bars.len() / count, word, nth + 1 == count));
+            }
+        }
+    }
+}
+
+impl Section {
+    /// The section's rows as bars, from a bar of `meter` on.
+    fn bars(&self, chords: &mut ChordCheck, mut meter: (u8, u8)) -> SectionBars {
+        let mut read = SectionBars::default();
+        let mut cues: Vec<String> = Vec::new();
+        let mut changes: Vec<String> = Vec::new();
+        for row in &self.rows {
+            let chunks = match row {
+                Row::Cue(cue) => {
+                    cues.push(cue.clone());
+                    continue;
+                }
+                Row::Change { written, meter: to } => {
+                    changes.push(written.clone());
+                    meter = to.unwrap_or(meter);
+                    continue;
+                }
+                Row::Line(chunks) => chunks,
+            };
+            let first_bar_of_line = read.bars.len();
+            // The bar the words are sung in: none yet means the line's first.
+            let mut current: Option<usize> = read.bars.len().checked_sub(1);
+            let mut line_words: Vec<(Option<usize>, String)> = Vec::new();
+            for (n, chunk) in chunks.iter().enumerate() {
+                cues.extend(chunk.cue.clone());
+                let sounds = chunk.bar.clone().map(|bar| (Some(bar), true)).or_else(|| {
+                    chunk
+                        .chord
+                        .as_ref()
+                        .map(|chord| (chords.reads(chord).then(|| chord.clone()), chords.reads(chord)))
+                });
+                if let Some((chord, counts)) = sounds {
+                    read.chords += usize::from(counts);
+                    read.bars.push(Bar {
+                        chord,
+                        cues: std::mem::take(&mut cues),
+                        changes: std::mem::take(&mut changes),
+                        meter,
+                    });
+                    current = Some(read.bars.len() - 1);
+                }
+                let joined_on = chunks
+                    .get(n + 1)
+                    .is_some_and(|next| next.chord.is_some() && !next.words.is_empty() && !next.words.starts_with(char::is_whitespace));
+                let pieces: Vec<&str> = chunk.words.split_whitespace().collect();
+                let last = pieces.len().saturating_sub(1);
+                for (at, piece) in pieces.iter().enumerate() {
+                    let mut word = (*piece).to_owned();
+                    if at == last && joined_on && !chunk.words.ends_with(char::is_whitespace) {
+                        word.push('-');
+                    }
+                    line_words.push((current, word));
+                }
+            }
+            if line_words.is_empty() {
+                continue;
+            }
+            // Words of a line with no chord at all: a bar of their own when the
+            // section has none yet, else the last bar's.
+            if read.bars.is_empty() {
+                read.bars.push(Bar {
+                    chord: None,
+                    cues: std::mem::take(&mut cues),
+                    changes: std::mem::take(&mut changes),
+                    meter,
+                });
+            }
+            let total = line_words.len();
+            let first = first_bar_of_line.min(read.bars.len() - 1);
+            for (at, (bar, word)) in line_words.into_iter().enumerate() {
+                read.words.push((bar.unwrap_or(first), word, at + 1 == total));
+            }
+            read.lines.push(first..read.bars.len());
+        }
+        if read.bars.is_empty() {
+            read.bars.push(Bar {
+                chord: None,
+                cues,
+                changes,
+                meter,
+            });
+        } else if let Some(last) = read.bars.last_mut() {
+            // Cues after the last chord: on it. A change there has no bar to change.
+            last.cues.append(&mut cues);
+        }
+        read
     }
 }
 
@@ -522,17 +713,22 @@ struct Written {
     words: Vec<BarWord>,
     bars: usize,
     chords: usize,
+    /// The sections with words and no chords of their own, by kind.
+    over: Vec<String>,
 }
 
-/// One bar of the chart: its chord (none: a rest) and what is said above it.
+/// One bar of the chart: its chord (none: a rest), what is said above it, and
+/// what changes at it.
+#[derive(Debug, Clone)]
 struct Bar {
     chord: Option<String>,
     cues: Vec<String>,
+    changes: Vec<String>,
+    meter: (u8, u8),
 }
 
 impl Bar {
-    /// `rest`: a bar of nothing.
-    fn token(&self, rest: &str) -> String {
+    fn token(&self) -> String {
         let mut out = String::new();
         for cue in &self.cues {
             let cue: String = cue.chars().filter(|c| !matches!(c, '"' | ';' | '\n' | '\r')).collect();
@@ -541,18 +737,23 @@ impl Bar {
                 out.push_str(&format!("\"{cue}\" "));
             }
         }
-        out.push_str(self.chord.as_deref().unwrap_or(rest));
+        match &self.chord {
+            Some(chord) => out.push_str(chord),
+            None => out.push_str(&bar_rest(self.meter)),
+        }
         out
     }
 }
 
 pub(crate) fn heading(head: &Head, bars: usize) -> String {
+    // What follows a colon is the section's settings, and a comma parts them.
+    let plain = |words: &str| words.replace([':', ','], " ").split_whitespace().collect::<Vec<_>>().join(" ");
     let name = if head.custom {
-        format!("[{}]", head.kind)
+        format!("[{}]", plain(&head.kind))
     } else {
         head.kind.clone()
     };
-    match &head.sub {
+    match head.sub.as_deref().map(plain).filter(|sub| !sub.is_empty()) {
         Some(sub) => format!("{name} {bars} ({sub})"),
         None => format!("{name} {bars}"),
     }
@@ -618,10 +819,6 @@ fn chunk_of(chunk: &keyflow_lang::chordpro::ChordChunk) -> Chunk {
         cue: chunk.annotation.as_ref().map(|annotation| annotation.text.clone()),
         words: chunk.text.clone(),
     }
-}
-
-fn take_cues(carried: &mut Vec<String>) -> Vec<Row> {
-    carried.drain(..).map(Row::Cue).collect()
 }
 
 fn non_empty(text: &str) -> Option<String> {

@@ -86,6 +86,11 @@ pub struct MelodyNote {
     /// Original scale degree if parsed from number (1-7)
     pub scale_degree: Option<u8>,
 
+    /// The accidental written after that degree (`b` in `7b`), which
+    /// `pitch` has worked into the note's name in its key.
+    #[facet(default)]
+    pub degree_accidental: String,
+
     /// Position in the song (set during position calculation)
     pub position: Option<AbsolutePosition>,
 
@@ -148,6 +153,7 @@ impl MelodyNote {
             dotted: false,
             tuplet: None,
             scale_degree: None,
+            degree_accidental: String::new(),
             position: None,
             extra_pitches: Vec::new(),
             extra_pitch_modifiers: Vec::new(),
@@ -172,6 +178,7 @@ impl MelodyNote {
             dotted: false,
             tuplet: None,
             scale_degree: None,
+            degree_accidental: String::new(),
             position: None,
             extra_pitches: Vec::new(),
             extra_pitch_modifiers: Vec::new(),
@@ -397,6 +404,7 @@ impl MelodyNote {
                 dotted,
                 tuplet,
                 scale_degree: None,
+                degree_accidental: String::new(),
                 position: None,
                 extra_pitches: Vec::new(),
                 extra_pitch_modifiers: Vec::new(),
@@ -429,6 +437,7 @@ impl MelodyNote {
             // Check for accidental after the number
             let mut final_pitch = pitch;
             take_accidental(&mut chars, &mut final_pitch);
+            let degree_accidental = final_pitch[1..].to_owned();
 
             // Check for octave modifier
             let parsed_modifier = Self::parse_octave_modifier(&mut chars);
@@ -449,6 +458,7 @@ impl MelodyNote {
                 dotted,
                 tuplet,
                 scale_degree: Some(degree),
+                degree_accidental,
                 position: None,
                 extra_pitches: Vec::new(),
                 extra_pitch_modifiers: Vec::new(),
@@ -493,6 +503,7 @@ impl MelodyNote {
             dotted,
             tuplet,
             scale_degree: None,
+            degree_accidental: String::new(),
             position: None,
             extra_pitches: Vec::new(),
             extra_pitch_modifiers: Vec::new(),
@@ -672,10 +683,7 @@ impl fmt::Display for MelodyNote {
         // Use scale degree if available, otherwise pitch letter
         if let Some(degree) = self.scale_degree {
             write!(f, "{}", degree)?;
-            // Add accidental if present (after removing base letter)
-            if self.pitch.len() > 1 {
-                write!(f, "{}", &self.pitch[1..])?;
-            }
+            write!(f, "{}", self.degree_accidental)?;
         } else {
             write!(f, "{}", self.pitch)?;
         }
@@ -723,9 +731,7 @@ impl fmt::Display for MelodyNote {
 fn write_pitch_without_duration(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     if let Some(degree) = note.scale_degree {
         write!(f, "{}", degree)?;
-        if note.pitch.len() > 1 {
-            write!(f, "{}", &note.pitch[1..])?;
-        }
+        write!(f, "{}", note.degree_accidental)?;
     } else {
         write!(f, "{}", note.pitch)?;
     }
@@ -1211,6 +1217,23 @@ impl Melody {
     /// Get total duration in beats
     pub fn total_beats(&self) -> f64 {
         self.notes.iter().map(|n| n.duration_beats()).sum()
+    }
+
+    /// Name every note written as a scale degree by what it is in `key`:
+    /// `7b` in D is C, and drawn, heard and led from as one.
+    pub fn name_degrees(&mut self, key: &crate::key::Key) {
+        for note in &mut self.notes {
+            let Some(named) = note.scale_degree.and_then(|degree| key.get_scale_degree(degree)) else {
+                continue;
+            };
+            let Some(letter) = named.name.chars().next() else { continue };
+            let sharps = match note.degree_accidental.as_str() {
+                "n" => 0,
+                written => alteration(&named.name) + written.chars().map(|c| if c == '#' { 1 } else { -1 }).sum::<i8>(),
+            };
+            let sign = if sharps < 0 { "b" } else { "#" };
+            note.pitch = format!("{letter}{}", sign.repeat(usize::from(sharps.unsigned_abs().min(2))));
+        }
     }
 
     /// Resolve all relative notes to concrete octaves.
