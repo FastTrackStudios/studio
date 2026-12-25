@@ -932,10 +932,19 @@ fn rig() -> PhoneDesk {
 fn walk_in_is_made_from_the_desks_warm_colour_a_low_level_and_a_breathing_effect() {
     let desk = rig();
     assert_eq!(desk.wash_groups(), vec![0], "the wash, not the movers");
+    // Each at once, whatever its column's last look came in over.
+    let cut = |column: u32| DeskPress::Param {
+        column,
+        param: DeskParam::Fade,
+        value: 0.0,
+    };
     let walk_in = desk.hold_presses(Hold::WalkIn, 0.0);
     assert_eq!(
         walk_in,
         vec![
+            cut(2),
+            cut(1),
+            cut(3),
             DeskPress::Select { column: 2, entry: 201 },
             DeskPress::Select { column: 1, entry: 100 },
             DeskPress::Param {
@@ -962,6 +971,7 @@ fn walk_in_is_made_from_the_desks_warm_colour_a_low_level_and_a_breathing_effect
     assert_eq!(
         black,
         vec![
+            cut(1),
             DeskPress::Select { column: 1, entry: 102 },
             DeskPress::Param {
                 column: 5,

@@ -700,7 +700,7 @@ impl PhoneDesk {
     /// - blue out: the washes in their bluest colour, dim, the rest out;
     /// - black out: every group's level column out.
     ///
-    /// `fade`: seconds each select fades in over.
+    /// `fade`: seconds each select fades in over, 0 a cut.
     #[must_use]
     pub fn hold_presses(&self, hold: crate::busk::Hold, fade: f32) -> Vec<DeskPress> {
         use crate::busk::Hold;
@@ -752,24 +752,24 @@ impl PhoneDesk {
                 }),
             }
         }
-        if fade > 0.0 {
-            let selected: Vec<u32> = out
-                .iter()
-                .filter_map(|press| {
-                    if let DeskPress::Select { column, .. } = press {
-                        Some(*column)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            let fades = selected.into_iter().map(|column| DeskPress::Param {
-                column,
-                param: DeskParam::Fade,
-                value: fade,
-            });
-            out = fades.chain(out).collect();
-        }
+        // Always said, a cut too: a column keeps the fade its last look came
+        // in over, and a black out would take as long.
+        let selected: Vec<u32> = out
+            .iter()
+            .filter_map(|press| {
+                if let DeskPress::Select { column, .. } = press {
+                    Some(*column)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let fades = selected.into_iter().map(|column| DeskPress::Param {
+            column,
+            param: DeskParam::Fade,
+            value: fade,
+        });
+        out = fades.chain(out).collect();
         out
     }
 
