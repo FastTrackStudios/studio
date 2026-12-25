@@ -229,6 +229,7 @@ impl<'a> ChartParser<'a> {
                 // section's count, which is what a reader of the chart means.
                 let tempo_changes_before = self.tempo_changes.len();
                 self.skipped.clear();
+                self.uneven_cells = false;
                 let mut line_measures = self.parse_chord_line_with_default_chord_length(
                     line,
                     section_type,
@@ -332,7 +333,7 @@ impl<'a> ChartParser<'a> {
                 .iter()
                 .skip(cells.len())
                 .all(|m| m.source_span.is_none() && m.plays_back.is_some());
-            if cells.len() <= measures.len() && copies {
+            if cells.len() <= measures.len() && copies && !self.uneven_cells {
                 let repeated = cells.len() < measures.len();
                 for (i, m) in measures.iter_mut().enumerate() {
                     m.source_span = cells

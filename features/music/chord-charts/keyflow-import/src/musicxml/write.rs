@@ -871,7 +871,7 @@ impl Writer<'_, '_> {
             .rev()
             .take(1024)
             .find(|from| bars[*from].long_rest > 1)
-            .map(|from| from + bars[from].long_rest)
+            .map(|from| from.saturating_add(bars[from].long_rest))
         else {
             return 1;
         };

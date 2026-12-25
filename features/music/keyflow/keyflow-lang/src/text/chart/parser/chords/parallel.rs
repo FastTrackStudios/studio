@@ -114,14 +114,15 @@ impl<'a> ChartParser<'a> {
             let keys_before = self.key_changes.len();
 
             if trimmed.starts_with("<<") && trimmed.ends_with(">>") {
-                measures.append(&mut self.parse_parallel_sequence(
+                let read = self.parse_parallel_sequence(
                     trimmed,
                     section_type,
                     measure_offset,
                     default_chord_length.clone(),
                     default_melody_duration.clone(),
                     default_melody_octave,
-                )?);
+                )?;
+                self.add_cell(&mut measures, read, &mut opening);
             } else {
                 // Handing a bar that still holds a block back to the line
                 // parser would land here again, forever.
@@ -142,8 +143,12 @@ impl<'a> ChartParser<'a> {
                     self.carried_measure = Some(previous.clone());
                 }
                 self.in_parallel_part = true;
+                let in_cell = std::mem::replace(&mut self.in_cell, true);
+                // Its chords share the bar, as between any two barlines (`| F G |`).
+                let chords = trimmed.split_whitespace().filter(|word| Self::is_chord_token(word)).count();
+                let shared = (chords > 1).then(|| format!("{trimmed} |"));
                 let parsed = self.parse_chord_line_inner(
-                    trimmed,
+                    shared.as_deref().unwrap_or(trimmed),
                     section_type,
                     Some(1),
                     measure_offset,
@@ -154,14 +159,8 @@ impl<'a> ChartParser<'a> {
                 self.carried_measure = carried;
                 self.carried_bars = carried_bars;
                 self.in_parallel_part = false;
-                measures.append(&mut parsed?);
-                // `<< … >> | dyn f`: the bar before it's, or the line's first.
-                if let Some(mut marks) = self.loose_marks.take() {
-                    match measures.last_mut() {
-                        Some(last) => Self::move_marks(&mut marks, last),
-                        None => opening = Some(marks),
-                    }
-                }
+                self.in_cell = in_cell;
+                self.add_cell(&mut measures, parsed?, &mut opening);
             }
             // A tempo or a key written in this bar was placed as if the line began here.
             let into = i32::try_from(bars_before).unwrap_or(i32::MAX);
@@ -173,9 +172,7 @@ impl<'a> ChartParser<'a> {
             }
         }
 
-        if let (Some(mut marks), Some(first)) = (opening, measures.first_mut()) {
-            Self::move_marks(&mut marks, first);
-        }
+        self.open_line(&mut measures, opening);
         Ok(measures)
     }
 
@@ -346,7 +343,10 @@ impl<'a> ChartParser<'a> {
                 default_melody_octave,
             )?;
             // A lane of marks alone (`; dyn f`) is the block's first bar's.
-            let parsed = self.loose_marks.take().map_or(parsed, |marks| vec![marks]);
+            let parsed = match self.loose_marks.take() {
+                Some(marks) if parsed.is_empty() => vec![marks],
+                _ => parsed,
+            };
             let parsed = self.split_long_melody_branch_measures(parsed);
 
             if merged.len() < parsed.len() {

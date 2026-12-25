@@ -96,7 +96,13 @@ impl<'a> ChartParser<'a> {
                 .map(without_spans);
         }
 
-        if default_chord_length.is_some() && line_to_parse.contains('|') {
+        // A melody's own barlines (`m{ C:51 | D:51 }`) split nothing off, and
+        // reading the line by its cells would come back here with it for ever.
+        let has_cells = |line: &str| {
+            let cells = Self::split_top_level_measures_spanned(line);
+            line.contains('|') && !cells.is_empty() && cells.iter().all(|(_, cell)| cell.trim() != line.trim())
+        };
+        if default_chord_length.is_some() && has_cells(&line_to_parse) {
             let bars = self.parse_barred_line_with_default_chord_length(
                 &line_to_parse,
                 section_type,
@@ -879,6 +885,10 @@ impl<'a> ChartParser<'a> {
             let bar = &mut st.current_measure;
             bar.text_cues.extend(pending_cues.into_iter().map(|(_, cue)| cue));
             bar.dynamics.extend(pending_dynamics.into_iter().map(|(_, dynamic)| dynamic));
+            // Between barlines, words are a bar (`| "Break" |`).
+            if self.in_cell && !(bar.staff_text.is_empty() && bar.text_cues.is_empty()) {
+                return Ok(vec![st.current_measure]);
+            }
             self.loose_marks = Some(st.current_measure);
             return Ok(Vec::new());
         }
@@ -932,10 +942,18 @@ impl<'a> ChartParser<'a> {
     }
 }
 
-/// Whether a word before a cue's quote is plainly a chord and not its group's
+/// Whether a word before a cue's quote is plainly music and not its group's
 /// name (`@Bass gtr "…"`).
 fn is_chord(word: &str) -> bool {
-    let Some(rest) = word.strip_prefix(|c| matches!(c, 'A'..='G')) else {
+    if word.starts_with(['/', '%', '|', '\'']) || matches!(word, "N.C." | "NC") {
+        return true;
+    }
+    let sharp = word.trim_start_matches(['b', '#']);
+    let roman = ["VII", "VI", "IV", "V", "III", "II", "I", "vii", "vi", "iv", "v", "iii", "ii", "i"];
+    let Some(rest) = sharp
+        .strip_prefix(|c| matches!(c, 'A'..='G' | '1'..='7'))
+        .or_else(|| roman.iter().find_map(|root| sharp.strip_prefix(root)))
+    else {
         return false;
     };
     let qualities = ["maj", "min", "dim", "aug", "sus", "add", "alt", "m", "M"];

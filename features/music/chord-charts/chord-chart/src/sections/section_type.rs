@@ -401,15 +401,8 @@ impl SectionType {
 
         // Check if input is close enough to target (simple edit distance check)
         // For very short strings, just check if first few chars match
-        if input.len() >= 3 && target.len() >= 3 {
-            let input_prefix = &input[..input.len().min(3)];
-            let target_prefix = &target[..target.len().min(3)];
-            if input_prefix == target_prefix {
-                return true;
-            }
-        }
-
-        false
+        // (`get`: the third byte of `noël` is inside its `ë`.)
+        input.get(..3).is_some_and(|opening| target.get(..3) == Some(opening))
     }
 
     /// Parse a section marker from input (for chart parsing)

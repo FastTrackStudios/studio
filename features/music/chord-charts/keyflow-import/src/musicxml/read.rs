@@ -261,7 +261,7 @@ impl Reader {
 
     fn ticks(&self, divisions: i64) -> Ticks {
         let exact = divisions.saturating_mul(QUARTER);
-        ((exact + self.divisions / 2).div_euclid(self.divisions)).clamp(-LONGEST, LONGEST)
+        (exact.saturating_add(self.divisions / 2).div_euclid(self.divisions)).clamp(-LONGEST, LONGEST)
     }
 
     fn duration(&self, node: Node) -> Ticks {

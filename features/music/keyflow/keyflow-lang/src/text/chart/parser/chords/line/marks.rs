@@ -150,7 +150,7 @@ impl<'a> ChartParser<'a> {
     }
 
     /// The words and dynamics of `from`, put on `to`.
-    pub(in crate::text::chart::parser::chords) fn move_marks(from: &mut Measure, to: &mut Measure) {
+    fn move_marks(from: &mut Measure, to: &mut Measure) {
         to.staff_text.append(&mut from.staff_text);
         to.text_cues.append(&mut from.text_cues);
         to.dynamics.append(&mut from.dynamics);
@@ -169,6 +169,36 @@ impl<'a> ChartParser<'a> {
             && let Some(last) = st.measures.last_mut()
         {
             Self::move_marks(here, last);
+        }
+    }
+
+    /// The bars read from one cell of a line, after those before it. Marks
+    /// alone in a cell are the bar before's, or (`opening`) the line's first.
+    pub(in crate::text::chart::parser::chords) fn add_cell(
+        &mut self,
+        measures: &mut Vec<Measure>,
+        mut read: Vec<Measure>,
+        opening: &mut Option<Measure>,
+    ) {
+        self.uneven_cells |= read.len() != 1 && !read.iter().all(|bar| bar.simile_run.is_some() || bar.rest_run.is_some());
+        self.uneven_cells |= read.is_empty();
+        measures.append(&mut read);
+        if let Some(mut marks) = self.loose_marks.take() {
+            match (measures.last_mut(), opening.as_mut()) {
+                (Some(last), _) => Self::move_marks(&mut marks, last),
+                (None, Some(before)) => Self::move_marks(&mut marks, before),
+                (None, None) => *opening = Some(marks),
+            }
+        }
+    }
+
+    /// Marks before the first bar of a line read by its cells: that bar's,
+    /// or the next line's when it has none.
+    pub(in crate::text::chart::parser::chords) fn open_line(&mut self, measures: &mut [Measure], opening: Option<Measure>) {
+        let Some(mut marks) = opening else { return };
+        match measures.first_mut() {
+            Some(first) => Self::move_marks(&mut marks, first),
+            None => self.loose_marks = Some(marks),
         }
     }
 
@@ -388,7 +418,9 @@ impl<'a> ChartParser<'a> {
             .strip_prefix(':')
             .and_then(|n| n.parse().ok())
             .filter(|n| *n > 1)
-            .unwrap_or(2);
+            .unwrap_or(2)
+            // Every pass is written out to play it, as a line's `x256` is.
+            .min(crate::text::rests::MOST_BARS);
         if st.current_measure.chords.is_empty()
             && st.current_measure.rhythm_elements.is_empty()
             && st.current_measure.figured_bass.is_empty()

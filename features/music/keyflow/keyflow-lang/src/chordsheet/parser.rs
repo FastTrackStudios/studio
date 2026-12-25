@@ -79,7 +79,8 @@ fn parse_line(text: &str, line_start: usize) -> Option<LineKind> {
         return None;
     }
     let indent = text.len() - trimmed.len();
-    let rest = &trimmed[1..];
+    // Past a mark; a line that opens with an `é` has none.
+    let rest = trimmed.get(1..).unwrap_or_default();
 
     let kind = match trimmed.as_bytes()[0] {
         b'#' => LineKind::Comment(rest.trim().to_string()),
@@ -329,8 +330,11 @@ fn scan_bars(text: &str, base: usize) -> Vec<Item> {
                     let bar = scan_bar(&mut s);
                     if s.pos == before {
                         // Nothing consumed — an unrecognized byte. Skip it
-                        // rather than spin.
+                        // rather than spin: all of it, when it's an `é`'s.
                         s.pos += 1;
+                        while !s.text.is_char_boundary(s.pos) {
+                            s.pos += 1;
+                        }
                         continue;
                     }
                     items.push(Item::Bar(bar));

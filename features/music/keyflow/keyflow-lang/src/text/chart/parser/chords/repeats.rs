@@ -8,6 +8,9 @@ use crate::text::chord::ChordRhythm;
 use crate::text::sections::SectionType;
 use crate::text::time::{MusicalDuration, TimeSignature};
 
+/// The most bars the repeated lines of a chart may make.
+const MOST_REPEATED_BARS: usize = 10_000;
+
 impl<'a> ChartParser<'a> {
     /// Resolve a phrase's repeat count (explicit `xN` or auto `x^`) and expand
     /// the measure list accordingly. Split out of `parse_chord_line_inner`:
@@ -15,7 +18,7 @@ impl<'a> ChartParser<'a> {
     /// only the completed `measures` plus the prevailing meter and section
     /// context.
     pub(super) fn expand_phrase_repeats(
-        &self,
+        &mut self,
         mut measures: Vec<Measure>,
         repeat_count: RepeatCount,
         time_sig: TimeSignature,
@@ -104,6 +107,13 @@ impl<'a> ChartParser<'a> {
         // and duplicate the measures
         if final_repeat_count > 1 && !measures.is_empty() {
             let pattern_length = measures.len();
+            // Many short lines, each `x256`, would fill the memory.
+            self.repeated_bars += pattern_length.saturating_mul(final_repeat_count);
+            if self.repeated_bars > MOST_REPEATED_BARS {
+                return Err(format!(
+                    "its repeated lines (x…) make over {MOST_REPEATED_BARS} bars, more than a chart may have"
+                ));
+            }
 
             // Store repeat count on the last measure of the pattern for display purposes
             // Do this BEFORE cloning so it's preserved in the original
@@ -143,6 +153,7 @@ impl<'a> ChartParser<'a> {
     ) -> Result<Vec<Measure>, String> {
         let mut measures: Vec<Measure> = Vec::new();
         let mut split_found_something = false;
+        let mut opening = None;
         // The repeat signs are words of their bars, which splitting leaves whole.
         let line = Self::normalize_repeat_barlines(line);
         let line = line.as_str();
@@ -161,7 +172,8 @@ impl<'a> ChartParser<'a> {
             split_found_something = true;
             self.carried_measure = measures.last().cloned().or_else(|| carried_into_line.clone());
             self.carried_bars = Self::last_bars(&carried_bars, &measures);
-            let mut parsed = self.parse_chord_line_inner(
+            let in_cell = std::mem::replace(&mut self.in_cell, true);
+            let parsed = self.parse_chord_line_inner(
                 trimmed,
                 section_type,
                 Some(1),
@@ -169,9 +181,11 @@ impl<'a> ChartParser<'a> {
                 default_chord_length.clone(),
                 default_melody_duration.clone(),
                 default_melody_octave,
-            )?;
-            measures.append(&mut parsed);
+            );
+            self.in_cell = in_cell;
+            self.add_cell(&mut measures, parsed?, &mut opening);
         }
+        self.open_line(&mut measures, opening);
         self.carried_measure = carried_into_line;
         self.carried_bars = carried_bars;
 

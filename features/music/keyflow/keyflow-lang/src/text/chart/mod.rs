@@ -50,6 +50,12 @@ pub struct ChartParser<'a> {
     in_parallel_part: bool,
     /// The marks of a chord line that had nothing else on it: the next line's.
     loose_marks: Option<chord_chart::chart::types::Measure>,
+    /// Reading one cell of a line that is read a bar at a time.
+    in_cell: bool,
+    /// A cell of the line read was no bar, or several: its bars aren't its cells.
+    uneven_cells: bool,
+    /// How many bars the chart's repeated lines (`x4`) have made so far.
+    repeated_bars: usize,
     /// The words of the chord line being read that are no music, skipped.
     skipped: Vec<String>,
     /// Every line with skipped words, as written, in reading order.
@@ -79,6 +85,9 @@ impl<'a> ChartParser<'a> {
             line_texts: Vec::new(),
             in_parallel_part: false,
             loose_marks: None,
+            in_cell: false,
+            uneven_cells: false,
+            repeated_bars: 0,
             skipped: Vec::new(),
             unread: Vec::new(),
         }
