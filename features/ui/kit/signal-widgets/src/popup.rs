@@ -150,6 +150,12 @@ impl PopupHost {
         )));
     }
 
+    /// Whether anything is showing.
+    #[must_use]
+    pub fn is_open(self) -> bool {
+        self.open.read().is_some()
+    }
+
     /// Whether a sheet is showing.
     #[must_use]
     pub fn sheet_open(self) -> bool {

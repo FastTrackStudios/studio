@@ -251,6 +251,28 @@ fn a_tails_times_lie_on_the_spectrums_band() {
     assert_eq!(band("tail_seconds"), None, "one time for the whole");
 }
 
+/// The window goes on while the library is read, and has it once it is.
+#[test]
+fn a_library_loaded_is_empty_until_its_read() {
+    let local = scratch("loaded");
+    copy(&factory().join("comp/pro"), &local.join("mine"));
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let read = move || {
+        wait.recv().expect("told to go");
+        Library::open(vec![(local, Origin::Local)], effect_schemas::all())
+    };
+    let (library, reads) = load(read, Duration::from_millis(1));
+    assert!(library.read().unwrap().packages().is_empty());
+    assert_eq!(reads.load(Ordering::Acquire), 0);
+    go.send(()).expect("it waits");
+    let given_up = std::time::Instant::now() + Duration::from_secs(60);
+    while reads.load(Ordering::Acquire) == 0 {
+        assert!(std::time::Instant::now() < given_up, "it never came");
+        std::thread::yield_now();
+    }
+    assert!(!library.read().unwrap().packages().is_empty());
+}
+
 #[test]
 fn a_watched_library_has_a_saved_file_and_ends_with_its_owner() {
     let local = scratch("watched");

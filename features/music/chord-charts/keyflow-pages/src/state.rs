@@ -698,18 +698,11 @@ impl Keyflow {
                     self.step_marks(action == Action::Undo);
                     None
                 }
-                Action::Undo | Action::Redo => {
-                    // The chord just written may be what's undone.
-                    let mut touch = self.touch;
-                    if touch.peek().wrote.is_some() {
-                        touch.write().wrote = None;
-                    }
-                    self.history(if action == Action::Undo {
-                        project::HistoryAction::Undo
-                    } else {
-                        project::HistoryAction::Redo
-                    })
-                }
+                Action::Undo | Action::Redo => self.history(if action == Action::Undo {
+                    project::HistoryAction::Undo
+                } else {
+                    project::HistoryAction::Redo
+                }),
                 _ => None,
             },
         };
@@ -1560,7 +1553,8 @@ impl Keyflow {
         note.set((!self.phone()).then(|| "New chart".to_owned()));
         // By thumb, its chords are written first.
         if self.phone() {
-            self.edit_by_touch(crate::touch_edit::Pane::Chords);
+            self.enter_kind(keyflow_lang::edit::Kind::Chords);
+            self.edit_by_touch();
         }
         Ok(())
     }
