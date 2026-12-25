@@ -234,7 +234,7 @@ fn Transport() -> Element {
                 "data-phone": "practising",
                 role: "button",
                 "aria-label": "Practise: speed, loop and click",
-                style: "flex:1 1 0; min-width:0; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
+                style: "flex:1 1 0; min-width:0; overflow:hidden; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
                 onclick: move |_| practising.toggle(),
                 div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
                     "{bar}{slower}"
@@ -244,7 +244,7 @@ fn Transport() -> Element {
                 }
                 div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
-            div { style: "flex:none; display:flex; align-items:center; gap:16px;",
+            div { style: "flex:none; display:flex; align-items:center; gap:clamp(0px, calc((100vw - 361px) / 2), 16px);",
                 TopButton { mark: "previous", action: Action::PreviousSection, icon: navigation::PREVIOUS, label: "Previous section" }
                 if let Some(round) = round {
                     TopButton { mark: "play", action: round.action(), icon: round.icon(), label: round.action().label() }
@@ -611,7 +611,7 @@ pub fn PhoneColumn(children: Element) -> Element {
                         div { style: "padding:8px 0;", crate::annotate::PenTools { stacked: true } }
                     } else if only && (keyflow.practising)() {
                         div { "data-phone": "practise", style: "display:flex; justify-content:center; padding:8px; pointer-events:none;",
-                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
+                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:25px;", crate::practise::PractisePill { tall: true } }
                         }
                     }
                     if keyflow.space() == SpaceId::Chart && sheet.is_none() && keyflow.touch_pane().is_none() {
