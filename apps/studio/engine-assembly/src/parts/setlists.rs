@@ -738,13 +738,21 @@ impl set_performance::Engine for SetStage {
         }
         let outgoing = self.session.folder();
         // Its players made ready swapped in by the follow its opening makes.
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
+        {
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            mix.coming = Some(Cooking::key(folder));
+            mix.lights.song_coming(outgoing.is_some());
+        }
         self.loading
             .session(folder, loading::Opening::SetlistSong, || self.session.open(folder))
             .map_err(|why| {
                 // The song open stays, its recordings where they were.
                 self.lighting.source.land_at(0);
-                self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = None;
+                {
+                    let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+                    mix.coming = None;
+                    mix.lights.song_coming(false);
+                }
                 if let Some(open) = &outgoing {
                     self.media.set_folder(open.to_string_lossy().into_owned());
                 }

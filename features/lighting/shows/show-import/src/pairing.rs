@@ -1482,6 +1482,7 @@ fn local_types(
         return Ok(Vec::new());
     };
     let types: Vec<fixture::FixtureType> = serde_json::from_str(&text).map_err(|why| format!("{TYPES}: {why}"))?;
+    let own: Vec<String> = types.iter().map(|kind| kind.name.clone()).collect();
     let mut notes = Vec::new();
     for fixture_type in types {
         let name = fixture_type.name.clone();
@@ -1498,11 +1499,37 @@ fn local_types(
             Err(why) => notes.push(format!("{TYPES}: {name} left out: {why}")),
         }
     }
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("fixtures.json")).unwrap_or_default()).unwrap_or_default();
+    // A record that names one of them plays it, not a shipped type of a name
+    // like it, nor the shipped one it replaces.
+    for made in records.iter().filter_map(|record| patched_of(record, fixtures)) {
+        let (chan, wanted) = (made.fixture.chan, &made.fixture);
+        let said = records
+            .iter()
+            .find(|r| r["chan"].as_u64() == Some(u64::from(chan)))
+            .is_some_and(|r| r["mode"].as_str() == Some(wanted.mode.as_str()));
+        let Some(now) = patch.get(chan).map(|now| &now.fixture) else {
+            continue;
+        };
+        let other = now.fixture_type != wanted.fixture_type;
+        if !own.contains(&wanted.fixture_type) || !(other || said && now.mode != wanted.mode) {
+            continue;
+        }
+        let set = patch::PatchAction::SetType {
+            chan,
+            fixture_type: wanted.fixture_type.clone(),
+            mode: wanted.mode.clone(),
+            force: true,
+        };
+        match patch.apply(fixtures, &set) {
+            Ok(next) => *patch = next,
+            Err(why) => notes.push(format!("fixture {chan} as {}: {why}", wanted.fixture_type)),
+        }
+    }
     if unknown.iter().all(|(_, _, model)| fixtures.get(model).is_none()) {
         return Ok(notes);
     }
-    let records: Vec<serde_json::Value> =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("fixtures.json")).unwrap_or_default()).unwrap_or_default();
     let groups: Vec<serde_json::Value> = std::fs::read_to_string(dir.join("groups.json"))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())

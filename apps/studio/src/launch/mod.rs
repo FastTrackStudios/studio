@@ -1129,6 +1129,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             action: ConnectionAction::Disconnect.into(),
         });
     }
+    // Every node told the stream has ended, so a desk standing by takes over
+    // at once. Not the output's own off, which would be remembered.
+    if let Some(out) = engine.dmx_out() {
+        use dmx_out::DmxOut as _;
+        let _ = out.execute(dmx_out::OutputAction::SetEnabled { enabled: false });
+    }
     // The 3D stage's viewers end with Studio (their sockets would close
     // anyway when this process does).
     #[cfg(not(target_os = "ios"))]

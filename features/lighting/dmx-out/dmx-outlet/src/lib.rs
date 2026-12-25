@@ -468,6 +468,14 @@ impl Target {
         }
     }
 
+    /// What the wire holds now for `live`, a crossfade back from blind part
+    /// way included: what a blind parks.
+    #[must_use]
+    pub fn going_out(&self, live: Option<Lights>) -> Option<Lights> {
+        let last = self.3.lock().unwrap_or_else(PoisonError::into_inner).last;
+        self.wire(live, last, false)
+    }
+
     /// The frame parked, while blind.
     #[must_use]
     pub fn blinded(&self) -> Option<Lights> {
@@ -598,6 +606,11 @@ struct Held {
     /// strobes off.
     strobes: Vec<(u16, u16, u8)>,
     panic: bool,
+    /// Another song is coming in: the rules it's told with keep the panic as
+    /// it is ([`Source::song_coming`]).
+    song_coming: bool,
+    /// The stage frozen, under the grand master and what's in `bytes`.
+    frozen: Vec<(u16, u16, u8)>,
     /// What a panic leaves the rig's lights at, over the show's frame.
     dark: Vec<(u16, u16, u8)>,
     no_strobes: bool,
@@ -622,6 +635,8 @@ impl Default for Held {
             bytes: Vec::new(),
             strobes: Vec::new(),
             panic: false,
+            song_coming: false,
+            frozen: Vec::new(),
             dark: Vec::new(),
             no_strobes: false,
             master: 1.0,
@@ -736,17 +751,15 @@ impl Source {
         }
     }
 
-    /// The universes the current outlet last published, with the held
-    /// bytes over them. With no outlet, the last one's with the rig's lights
-    /// dark ([`Source::set_dark`]; every channel at 0 when nobody said which
-    /// they are).
+    /// What the players have, before the grand master and anything held: what
+    /// a freeze keeps.
     #[must_use]
-    pub fn lights(&self) -> Option<Lights> {
+    pub fn published(&self) -> Option<Lights> {
         let source = self.0.read().unwrap_or_else(PoisonError::into_inner);
         let (playing, left) = (source.current.as_ref().map(DmxOutletController::lights), source.left.clone());
         drop(source);
         let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
-        let published = playing.or_else(|| {
+        playing.or_else(|| {
             let mut left = *left?;
             if held.dark.is_empty() {
                 left.levels = [[0; CHANNELS]; MAX_UNIVERSES];
@@ -760,7 +773,36 @@ impl Source {
                     .collect::<Vec<_>>(),
             );
             Some(left)
-        });
+        })
+    }
+
+    /// From now on `frozen` (universe, channel from 0, byte) is the show, the
+    /// grand master over it; empty: not frozen.
+    pub fn freeze(&self, frozen: Vec<(u16, u16, u8)>) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).frozen = frozen;
+    }
+
+    /// Another song is about to be opened over this one: a panic lasts till
+    /// it's cleared, so the rules told next (the song's own) leave it as it is.
+    pub fn song_coming(&self, coming: bool) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).song_coming = coming;
+    }
+
+    /// The universes the current outlet last published, with the held
+    /// bytes over them. With no outlet, the last one's with the rig's lights
+    /// dark ([`Source::set_dark`]; every channel at 0 when nobody said which
+    /// they are).
+    #[must_use]
+    pub fn lights(&self) -> Option<Lights> {
+        let published = self.published();
+        let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+        let published = if held.frozen.is_empty() || held.panic {
+            published
+        } else {
+            let mut lights = published.unwrap_or_default();
+            lights.hold(&held.frozen);
+            Some(lights)
+        };
         let published = published.map(|mut lights| {
             if held.master < 1.0 {
                 lights.scale(&held.intensities, held.master);
@@ -863,6 +905,7 @@ impl Source {
     /// `strobes` off what's held has its strobe channels closed.
     pub fn set_safety(&self, panic: bool, strobes: bool) {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        let panic = if std::mem::take(&mut now.song_coming) { now.panic } else { panic };
         now.panic = panic;
         now.no_strobes = !strobes;
         drop(now);

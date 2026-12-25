@@ -1868,6 +1868,30 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
         fixtures(&engine).is_some() && show_import::pairing::rig(&engine.project.state()).patch.get(900).is_none(),
         "the fixture undone"
     );
+    // One named like a shipped type plays its own chart, not the shipped one.
+    let near = serde_json::json!({ "name": "Uking Par 10ch", "modes": { "10ch": { "channels": { "footprint": 10, "channels": [[0, "Dimmer"], [9, "Strobe"]] } } } });
+    press(&engine, serde_json::json!({ "action": "fixture.add_type", "fixture_type": near }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch.add_fixture", "fixture": { "chan": 901, "fixture_type": "Uking Par 10ch", "mode": "10ch" }, "address": { "universe": 3, "start_channel": 1 } }),
+    );
+    let state = engine.project.state();
+    let played = show_import::pairing::rig(&state).patch.get(901).expect("patched").fixture.clone();
+    assert_eq!((played.fixture_type.as_str(), played.mode.as_str()), ("Uking Par 10ch", "10ch"));
+    // A type its fixtures are patched as isn't taken from under them.
+    let other = serde_json::json!({ "name": "Uking Par 10ch", "modes": { "3ch": { "channels": { "footprint": 3, "channels": [[0, "Dimmer"]] } } } });
+    let refused = engine.run(actions::Request {
+        by: session::Author::LOCAL,
+        action: actions::Action::from_value(
+            serde_json::from_value(
+                serde_json::json!({ "action": "fixture.replace_type", "name": "Uking Par 10ch", "fixture_type": other }),
+            )
+            .unwrap(),
+        )
+        .unwrap(),
+    });
+    assert!(refused.is_err(), "its fixtures would go dark");
+    press(&engine, serde_json::json!({ "action": "history.undo" }));
     press(
         &engine,
         serde_json::json!({ "action": "patch_import.remove_venue_focus_point", "name": "Back Row" }),

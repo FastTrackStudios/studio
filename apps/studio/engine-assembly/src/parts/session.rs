@@ -228,7 +228,12 @@ impl Engine {
             };
             self.loading.reading_folder(folder);
             let was = self.song_opens_in(folder);
-            let opened = self.session.open(folder).inspect_err(|_| self.media_in(&was))?;
+            // (The first song opened comes with its own.)
+            self.lights.song_coming(self.session.folder().is_some());
+            let opened = self.session.open(folder).inspect_err(|_| {
+                self.lights.song_coming(false);
+                self.media_in(&was);
+            })?;
             let (how, actions) = SessionOpened::of(opened);
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
@@ -266,7 +271,9 @@ impl Engine {
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
         self.refuse_old(folder)?;
-        let (how, _) = SessionOpened::of(self.session.create(folder)?);
+        self.lights.song_coming(self.session.folder().is_some());
+        let created = self.session.create(folder).inspect_err(|_| self.lights.song_coming(false))?;
+        let (how, _) = SessionOpened::of(created);
         // Opened as every song is (nothing to move in an empty one): what
         // is put in it later isn't taken for a song just opened.
         self.song_opened_if_new();

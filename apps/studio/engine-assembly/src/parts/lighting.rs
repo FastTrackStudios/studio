@@ -49,7 +49,7 @@ impl Engine {
             // holds it), everything else live; off, back over a crossfade.
             // Held by the engine, never saved: every start is live.
             Action::DmxOutput(dmx_out::OutputAction::SetBlind { on }) => {
-                let parked = on.then(|| self.dmx.wire(self.lights.lights(), 0.0, false).unwrap_or_default());
+                let parked = on.then(|| self.dmx.going_out(self.lights.lights()).unwrap_or_default());
                 self.dmx.blind(parked);
                 tracing::info!(dmx.blind = *on, "dmx output blind");
                 Ok(answer(Ok(serde_json::json!({ "blind": self.dmx.blinded().is_some() }))))
@@ -157,6 +157,13 @@ impl Engine {
                     self.lights.set_master(next.masters.intensity, channels);
                 }
                 lighting.set_live(next.clone());
+                // A hold (a black out) pressed over a frozen stage is seen.
+                if matches!(press, playback::PlaybackAction::HoldOverShow { on: true })
+                    && self.frozen.lock().unwrap_or_else(PoisonError::into_inner).take().is_some()
+                {
+                    let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    self.hold_output(&tests);
+                }
                 // Lit though the transport has stopped.
                 self.lights.set_hands(next.over_show, pressed(&next));
                 Ok(answer(serde_json::to_value(next)))
@@ -429,9 +436,27 @@ impl Engine {
         // another cue's in this one.
         let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
         lighting.take_hand(None);
+        self.keep_panic();
         self.pair_opened();
         self.hold_tested();
         self.drums_opened();
+    }
+
+    /// A panic is the room's, not a song's: on when another song was opened,
+    /// it's on in that one too, and one cleared since isn't back with it.
+    fn keep_panic(&self) {
+        let on = self.lights.panicked();
+        if self.project.state().safety.panic == on {
+            return;
+        }
+        let action = if on {
+            light_safety::SafetyAction::Panic
+        } else {
+            light_safety::SafetyAction::ClearPanic
+        };
+        if let Err(why) = self.project.execute(action.into()) {
+            tracing::error!(error = %why, "the panic wasn't carried into the song opened");
+        }
     }
 
     /// [`song_opened`](Self::song_opened), when the session opened a song
@@ -1093,9 +1118,12 @@ fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) 
 }
 
 impl Engine {
-    /// The stage as last sent, frozen.
+    /// The stage as it plays, frozen: under the grand master, which goes on
+    /// over it.
     fn freeze_now(&self) -> Vec<Frozen> {
-        let Some(sent) = self.lights() else { return Vec::new() };
+        let Some(sent) = self.lights.published() else {
+            return Vec::new();
+        };
         freeze_bytes(&show_import::pairing::rig(&self.project.state()), &sent)
     }
 
@@ -1126,7 +1154,7 @@ impl Engine {
         } else {
             held_bytes(&show_import::pairing::rig(&self.project.state()), tests)
         };
-        let mut held = self
+        let frozen = self
             .frozen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1134,8 +1162,8 @@ impl Engine {
             .map(|(bytes, level)| frozen_at(bytes, *level))
             .unwrap_or_default();
         let under_test = tested.iter().map(|(universe, channel, _)| (*universe, *channel)).collect();
-        held.extend(tested);
-        self.lights.hold_tested(held, strobes, under_test);
+        self.lights.freeze(frozen);
+        self.lights.hold_tested(tested, strobes, under_test);
     }
 }
 
@@ -1289,7 +1317,9 @@ impl Engine {
                 };
                 let ran = (|| {
                     let venue = pairing::read(&link, &state.show.profile).map_err(unreadable)?;
-                    venue.fixtures.apply(edit).map_err(Refusal::Fixture)?;
+                    let after = venue.fixtures.apply(edit).map_err(Refusal::Fixture)?;
+                    // A fixture whose mode it no longer has would go dark.
+                    venue.patch.check_library(&venue.fixtures, &after).map_err(Refusal::Patch)?;
                     let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
                     pairing::write_type(&link, replacing, fixture_type).map_err(unreadable)?;
                     let files = changed_files(&dir, files);
