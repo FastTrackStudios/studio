@@ -20536,6 +20536,7 @@ dependencies = [
  "setlist",
  "song",
  "text-files",
+ "tracing",
 ]
 
 [[package]]
@@ -23226,8 +23227,11 @@ dependencies = [
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
+ "kept-drive-access",
  "pollster",
  "setlist",
+ "setlist-conformance",
+ "setlist-drive",
  "setlist-files",
  "signal-rig-link",
  "text-files",
