@@ -144,6 +144,7 @@ impl FxBuilder {
             preset_name: self.preset_name,
             float_pos: self.float_pos,
             wak: self.wak,
+            wet: None,
             parallel: false,
             state_data: self.state_data,
             raw_block: self.raw_block,

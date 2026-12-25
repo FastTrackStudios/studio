@@ -1225,3 +1225,18 @@ fn reapers_own_effects_are_written_back_as_reaper_wrote_them_until_changed() {
         written.not_written
     );
 }
+
+/// An effect at less than all wet is written so (`WET`, as REAPER 7.86
+/// writes it after the effect's block), and reads back.
+#[test]
+fn an_effects_wet_is_written_with_it() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-envelopes.RPP");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let first = read(&text.replacen("      FLOATPOS", "      WET 0.3 0\n      FLOATPOS", 1));
+    let wet = |project: &ProjectState| project.effects.chains()[0].chain.lanes[0].blocks[0].wet;
+    assert_eq!(wet(&first), 0.3);
+    let written = write(&first);
+    assert!(written.text.contains("\n      WET 0.3 0\n"), "{}", written.text);
+    let second = read(&written.text);
+    assert_eq!((wet(&second), &second.effects), (0.3, &first.effects));
+}

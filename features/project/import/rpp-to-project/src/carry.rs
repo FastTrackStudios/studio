@@ -720,9 +720,27 @@ pub(crate) fn chain(
         slots.push(Slot {
             enabled: (bypass_automated || !plugin.bypassed) && !in_bypassed,
             offline: plugin.offline,
+            wet: plugin.wet.map_or(1.0, |knob| knob.wet.clamp(0.0, 1.0)),
             state,
             ..Slot::new(id, effect, plugin.custom_name.as_deref().unwrap_or(default_name))
         });
+        if plugin.wet.is_some_and(|knob| knob.delta) {
+            notes.add(place, What::DeltaSolo { name: plugin.name.clone() });
+        }
+        // REAPER's own wet and delta aren't parameters of the effect. (One
+        // played as Studio's says so among its own.)
+        for from in plugin.param_envelopes.iter().filter(|from| from.active && !moved) {
+            let knob = from.param.name.as_deref().unwrap_or_default();
+            if ["wet", "delta"].contains(&knob) {
+                notes.add(
+                    place,
+                    What::KnobAutomation {
+                        name: plugin.name.clone(),
+                        knob: knob.to_owned(),
+                    },
+                );
+            }
+        }
         for modulation in &plugin.modulations {
             if let Some(kind) = modulation.kind() {
                 let parameter = modulation.param.name.as_deref().map_or_else(

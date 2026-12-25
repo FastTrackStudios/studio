@@ -125,6 +125,10 @@ pub enum What {
     /// inside: its effects play in the chain, in order, on the first two
     /// channels (`project/fx-chain`, to become the block system's).
     FxContainer { name: String, channels: i32 },
+    /// An effect of which only what it changes is heard (REAPER's delta).
+    DeltaSolo { name: String },
+    /// An envelope on REAPER's own wet or delta knob for an effect.
+    KnobAutomation { name: String, knob: String },
     /// An effect run in parallel with the one before it.
     ParallelFx { name: String },
     /// A fade's curve on a shape whose bending isn't measured yet

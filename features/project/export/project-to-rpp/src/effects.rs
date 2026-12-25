@@ -52,7 +52,7 @@
 //!
 //! Not yet, each listed: a chain holding anything else (Studio's own
 //! blocks, a VST2 played as its VST3), a slot set other than through its
-//! state (a parameter value, a wet below full), a chain that isn't a plain
+//! state (a parameter value), a chain that isn't a plain
 //! list (lanes, a key with no pins), an item's chain, an input chain switched off
 //! as one, a JS slider's envelope made here (no range read with it: the
 //! slider's is the script's).
@@ -391,9 +391,15 @@ pub(crate) fn parameter_written(project: &ProjectState, envelope: &Envelope) -> 
 /// Slot `slot`'s block, if it's one this writes, set only through its
 /// state, with its parameters' envelopes.
 fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, instances: &mut i32) -> Option<String> {
-    if slot.wet != 1.0 || !slot.params.is_empty() {
+    if !slot.params.is_empty() {
         return None;
     }
+    // REAPER writes one only when it isn't all wet.
+    let wet = if slot.wet == 1.0 {
+        String::new()
+    } else {
+        format!("      WET {} 0\n", slot.wet)
+    };
     let effect = slot.effect.0.as_str();
     let (format, id) = effect.split_once(':')?;
     let plugin = match format {
@@ -414,7 +420,7 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
             let _ = writeln!(envelopes, "      {line}");
         }
         return Some(format!(
-            "      BYPASS {} {} 0\n{plugin}      FLOATPOS 0 0 0 0\n{envelopes}      WAK 0 0\n",
+            "      BYPASS {} {} 0\n{plugin}{wet}      FLOATPOS 0 0 0 0\n{envelopes}      WAK 0 0\n",
             u8::from(!slot.enabled),
             u8::from(slot.offline),
         ));
@@ -435,6 +441,7 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
         }
         text.push_str("      >\n");
     }
+    text.push_str(&wet);
     let _ = writeln!(text, "      FLOATPOS 0 0 0 0");
     text.push_str(&parameter_envelopes(project, slot, instances));
     let _ = writeln!(text, "      WAK 0 0");

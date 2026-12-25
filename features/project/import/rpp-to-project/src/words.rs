@@ -36,6 +36,8 @@ impl fmt::Display for What {
                 "effect container \"{name}\" routes {channels} channels: its effects play in the chain, in order, on the first two (channels 3 and up reach only sidechains)"
             ),
             What::NoHostFormat { name, effect } => write!(f, "\"{name}\" ({effect}): no host loads its format; left out"),
+            What::DeltaSolo { name } => write!(f, "\"{name}\" plays only what it changes: here all of its sound is heard"),
+            What::KnobAutomation { name, knob } => write!(f, "\"{name}\"'s {knob} knob has an envelope: it stays where it's set"),
             What::ParallelFx { name } => write!(f, "\"{name}\" runs in parallel with the effect before it: kept in series"),
             What::FadeCurve { shape, curve } => write!(
                 f,

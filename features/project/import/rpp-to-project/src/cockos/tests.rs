@@ -665,3 +665,17 @@ fn an_effect_on_a_take_is_said() {
         "{said:?}"
     );
 }
+
+#[test]
+fn an_effects_wet_is_its_slots_and_whats_after_it_is_read() {
+    // As REAPER 7.86 writes one.
+    let after = envelope("0:_Threshold 0 2 1", &[(0.0, 1.0, 0), (4.0, 0.1, 0)]);
+    let file = project("0 0 0", &format!("SAMPLE_ACCURATE_WETDRY 1\nWET 0.3 1\nMULTIFXLINK 0\n{after}"));
+    let (block, said) = block(&file);
+    assert_eq!(block.wet, 0.3);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].to_string().contains("only what it changes"), "{said:?}");
+    let opened = crate::open(&file);
+    let state = project::ProjectState::default().apply_all(&opened.actions).unwrap();
+    assert_eq!(state.automation.envelopes().len(), 1, "its envelope, after the line");
+}

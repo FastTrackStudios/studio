@@ -1531,6 +1531,7 @@ mod tests {
                 preset_name: None,
                 float_pos: None,
                 wak: None,
+                wet: None,
                 parallel: false,
                 state_data: vec!["ZXE=".to_string()],
                 raw_block: String::new(),
