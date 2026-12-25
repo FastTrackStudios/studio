@@ -435,7 +435,7 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     let keyflow = keyflow.0;
     let on = keyflow.space();
     let charts = keyflow.open_tabs();
-    let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
+    let has_sets = keyflow.has_sets();
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
             TabFace { title: "Home", colour: None, open: on == SpaceId::Home, onpress: move |()| keyflow.run(Action::Space(SpaceId::Home)) }

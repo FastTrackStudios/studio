@@ -210,11 +210,26 @@ struct Laid {
 pub fn quantised(takes: &[Take], picked: &Picked, nearest: impl Fn(f64) -> f64, strength: f64) -> Vec<TuningAction> {
     by_item(picked)
         .into_iter()
-        .filter_map(|(id, notes)| {
-            let take = takes.iter().find(|take| take.item == id)?;
-            Some(on_the_grid(take, take.tuning.as_ref()?, &notes, &nearest, strength))
+        .flat_map(|(id, mut notes)| {
+            // Heard in several pieces, comped with other takes: in each, the
+            // notes that start there.
+            let mut pieces = takes.iter().filter(|take| take.item == id).peekable();
+            let mut tuning = pieces.peek().and_then(|piece| piece.tuning.clone());
+            let mut out = Vec::new();
+            for piece in pieces {
+                let Some(held) = &mut tuning else { break };
+                for action in on_the_grid(piece, held, &notes, &nearest, strength) {
+                    if let TuningAction::SetTunedTime { note, .. } = &action {
+                        notes.retain(|left| left != note);
+                    }
+                    if let Ok(next) = action.apply(held) {
+                        *held = next;
+                        out.push(action);
+                    }
+                }
+            }
+            out
         })
-        .flatten()
         .collect()
 }
 

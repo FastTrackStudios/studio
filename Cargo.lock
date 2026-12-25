@@ -21762,6 +21762,7 @@ dependencies = [
  "editing",
  "item",
  "track",
+ "vocal-tuning",
 ]
 
 [[package]]
