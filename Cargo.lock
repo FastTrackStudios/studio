@@ -23176,6 +23176,7 @@ dependencies = [
  "futures-channel",
  "futures-timer",
  "futures-util",
+ "headless-window",
  "ignition-arrangement",
  "ignition-pages",
  "item",
