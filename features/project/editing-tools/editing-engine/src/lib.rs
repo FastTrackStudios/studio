@@ -865,13 +865,18 @@ fn written(
         if let Some((item, mut content)) = into {
             let was = content.clone();
             add(&mut content);
-            out.extend(follow::put_back(song, item, &was, content));
+            let longer = follow::lengthened(song, item, &was, &mut content);
+            let pitches = follow::pitches_in(item, &was).union(&again).copied().collect();
+            let data = follow::with_pitches(content.write_into(&item.data), &pitches);
+            out.push(item::ItemAction::SetItemData { id: item.id, data });
+            out.extend(longer);
         } else {
             let mut content = midi_item::MidiItem::default();
             add(&mut content);
             let mut item = content.item(ids.take(), track, 0.0, end);
             let mark = KindValue::Number(group.id.0 as f64);
             item.data.insert(follow::WRITTEN_FROM.to_string(), mark);
+            item.data = follow::with_pitches(item.data, &again);
             out.push(item::ItemAction::AddItem { item });
         }
     }

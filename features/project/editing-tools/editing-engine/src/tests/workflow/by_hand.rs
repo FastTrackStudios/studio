@@ -781,7 +781,7 @@ fn notes_written_from_hits_go_where_the_hits_go() {
     let mut fewer = song.clone();
     let (id, data) = (item.id, item.data);
     change(&mut fewer, ItemAction::SetItemData { id, data });
-    let (fewer, ..) = run(&engine, &fewer, quantize(8));
+    let fewer = moved(&engine, &fewer, &stroke(&fewer, 1.0), 15.0);
     assert_eq!(written_notes(&fewer).len(), 12);
 }
 
@@ -845,4 +845,39 @@ fn levels_and_key_notes_are_where_the_hits_play() {
     }
     let last = steps.last().unwrap();
     assert!((last.at + last.length - to).abs() < 1e-9, "{last:?} ends at {to}");
+}
+
+#[test]
+fn written_notes_cut_in_two_are_each_played_once_after_the_next_edit() {
+    let (song, _, _, engine) = prepared();
+    let write = EditRequest::EventsToNotes {
+        group: GROUP,
+        track: TrackId(4),
+        classes: Vec::new(),
+    };
+    let (mut song, ..) = run(&engine, &song, write);
+    let whole = song.items.on(TrackId(4)).next().unwrap().id;
+    let split = ItemAction::SplitItem {
+        id: whole,
+        at: 4.25,
+        new_id: ItemId(9_000),
+    };
+    change(&mut song, split);
+    let first = |song: &Song| {
+        let item = song.items.get(whole).unwrap().clone();
+        let mut notes: Vec<i64> = midi_item::MidiItem::of(&item)
+            .unwrap()
+            .notes
+            .values()
+            .map(|note| note.start)
+            .collect();
+        notes.sort_unstable();
+        (item.end(), notes)
+    };
+    let (end, notes) = first(&song);
+    let (song, ..) = run(&engine, &song, quantize(16));
+    let (still, moved) = first(&song);
+    assert_eq!(still, end, "it isn't drawn out over the other half");
+    assert_eq!(moved.len(), notes.len());
+    assert_ne!(moved, notes, "its own notes go with the hits");
 }

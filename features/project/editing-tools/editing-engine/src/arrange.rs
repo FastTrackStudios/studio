@@ -109,15 +109,20 @@ fn rings_on(project: &ProjectState, sets: &[Together]) -> Vec<Option<usize>> {
             (kit.id, kit.events.iter().flat_map(|event| playing.heard(event)).collect())
         })
         .collect();
-    let mut before: BTreeMap<EditGroupId, usize> = BTreeMap::new();
+    // The kit's last set, and whether it has a hit.
+    let mut before: BTreeMap<EditGroupId, (usize, bool)> = BTreeMap::new();
     let ring = |(n, set): (usize, &Together)| {
         let kit = set.items.iter().find_map(|item| project.editing.group_of(item.track))?.id;
-        let before = before.insert(kit, n)?;
         let (from, to) = (set.first().position, set.first().end());
         let is_in = |at: &f64| (from - BEFORE_ATTACK..to - BEFORE_ATTACK).contains(at);
-        let hits = hits.get(&kit).filter(|hits| !hits.is_empty())?;
-        let follows = sets[before].first().end() > from - ONE_STROKE;
-        (follows && !hits.iter().any(is_in)).then_some(before)
+        let is_hit = hits.get(&kit).is_some_and(|hits| hits.iter().any(is_in));
+        let hit = before
+            .get(&kit)
+            .filter(|(_, was_hit)| *was_hit && !is_hit)
+            .map(|(before, _)| *before);
+        let hit = hit.filter(|before| sets[*before].first().end() > from - ONE_STROKE);
+        before.insert(kit, (n, is_hit));
+        hit
     };
     sets.iter().enumerate().map(ring).collect()
 }

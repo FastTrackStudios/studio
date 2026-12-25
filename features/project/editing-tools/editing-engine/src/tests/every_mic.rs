@@ -188,7 +188,7 @@ fn a_hits_ring_is_turned_up_as_much_as_the_hit_not_to_its_level() {
     song = song.apply_all(&actions).unwrap();
     let level = ArrangeRequest::NormalizeItems {
         on: on_the_kick(),
-        db: -6.0,
+        db: -3.0,
         by: Measure::Peak,
         together: false,
     };

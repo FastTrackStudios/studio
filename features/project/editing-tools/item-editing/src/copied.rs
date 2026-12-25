@@ -95,6 +95,8 @@ pub(crate) fn copies(project: &ProjectState, source: &ProjectState, made: &[(Ite
             let action = ChainAction::ReplaceChain { chain };
             out.push(EffectsAction { owner, action }.into());
         }
+        let original = source.items.get(origin.from).map_or(0.0, |from| from.length);
+        let is_whole = origin.starts == 0.0 && item.length >= original;
         for envelope in &envelopes {
             // A split takes the item's own rides along; not its effects'.
             if !origin.added && !matches!(envelope.target.holder, Holder::Slot(_)) {
@@ -103,19 +105,21 @@ pub(crate) fn copies(project: &ProjectState, source: &ProjectState, made: &[(Ite
             let Some(holder) = moved(envelope.target.holder, origin.from, item, &blocks) else {
                 continue;
             };
+            let within = Span {
+                from: origin.starts,
+                to: origin.starts + item.length,
+            };
             let envelope = Envelope {
                 id: fresh.envelope(),
                 target: Address {
                     holder,
                     ..envelope.target.clone()
                 },
-                points: take_span(
-                    envelope,
-                    Span {
-                        from: origin.starts,
-                        to: origin.starts + item.length,
-                    },
-                ),
+                points: if is_whole {
+                    envelope.points.clone()
+                } else {
+                    take_span(envelope, within)
+                },
                 point_ids: Vec::new(),
                 authors: BTreeMap::new(),
                 ..(*envelope).clone()
