@@ -277,6 +277,7 @@ impl ChartLayoutEngine {
 
         let bar_chords = self.render_bar_chords(
             &BarChordFrame {
+                chart,
                 measure,
                 section: chart_section,
                 measure_idx,

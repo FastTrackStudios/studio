@@ -444,7 +444,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                 ),
                 None => write_pass(&mut item, sounds(chart, bars, k), measure, chart, &mut region, at, bar, &loudness),
             }
-            write_melodies(&mut item, measure, own.or(key.as_ref()), at, bar, &loudness);
+            write_melodies(&mut item, measure, chart, at, bar, &loudness);
             continue;
         }
         let mut values = vec![format!("{}/{}", ts.0, ts.1)];
@@ -509,7 +509,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             }
         }
         write_marks(&mut item, measure, at, per_beat);
-        write_melodies(&mut item, measure, key.as_ref(), at, bar, &loudness);
+        write_melodies(&mut item, measure, chart, at, bar, &loudness);
     }
     for change in &chart.tempo_changes {
         // Its place is its bar within its section, and the beat in that bar;
@@ -745,11 +745,12 @@ fn sounding(note: &MelodyNote, key: Option<&chord_chart::Key>) -> Vec<(Spelling,
 fn write_melodies(
     item: &mut MidiItem,
     measure: &chord_chart::chart::types::Measure,
-    key: Option<&chord_chart::Key>,
+    chart: &Chart,
     at: i64,
     bar: &PlacedBar,
     loudness: &Loudness,
 ) {
+    let per_quarter = f64::from(measure.time_signature.1.max(1)) / 4.0;
     // Melodies one after another in a bar are one voice that runs on.
     let mut reached: BTreeMap<u8, f64> = BTreeMap::new();
     for melody in &measure.melodies {
@@ -757,6 +758,8 @@ fn write_melodies(
         let beat = reached.entry(voice).or_default();
         for note in &melody.notes {
             let length = note_length(note);
+            // A number is in the key where it is sung.
+            let key = chart.key_at(bar.section, bar.index, *beat * per_quarter);
             let sounds = sounding(note, key);
             // A slash, rest or space has no pitch: its octave (which the
             // parser gives a slash) isn't written.

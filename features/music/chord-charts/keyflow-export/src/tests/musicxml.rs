@@ -578,3 +578,10 @@ fn a_number_before_a_key_change_in_its_bar_is_in_the_key_before() {
         assert_eq!(texts(&text, "root-step"), ["C", "G"], "{bar}");
     }
 }
+
+#[test]
+fn a_tune_in_numbers_changes_key_where_its_chords_do() {
+    let text = "Song - Nobody\n#C 100bpm 4/4\n\nVS\n<< 1 // #G 1 // ; m{ 1:4_2 1:4_2 } >>\n";
+    assert_eq!(texts(text, "root-step"), ["C", "G"]);
+    assert_eq!(texts(text, "step"), ["C", "G"]);
+}

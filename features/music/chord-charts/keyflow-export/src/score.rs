@@ -349,12 +349,16 @@ impl<'c> Score<'c> {
 
     fn place_melodies(&mut self) {
         let mut cut = 0;
+        let chart = self.chart;
         for bar in &mut self.bars {
+            let (section, index) = (bar.section, bar.index);
+            let whole = QUARTER as f64 * 4.0 / f64::from(bar.meter.1);
+            let key_at = |at: Ticks| chart.key_at(section, index, at as f64 / whole);
             let mut lanes: BTreeMap<u8, Vec<Tone>> = BTreeMap::new();
             for melody in &bar.measure.melodies {
                 let lane = lanes.entry(melody.voice).or_default();
                 let from = lane.last().map_or(0, |tone| tone.end);
-                lane.extend(tones(melody, from, bar.key));
+                lane.extend(tones(melody, from, key_at));
             }
             for lane in lanes.values_mut() {
                 let whole = lane.len();
@@ -699,8 +703,8 @@ fn silent_tone(start: Ticks, end: Ticks) -> Tone {
     }
 }
 
-/// A melody's notes from `from`.
-fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
+/// A melody's notes from `from`, its numbers in the key where each is.
+fn tones<'k>(melody: &Melody, from: Ticks, key_at: impl Fn(Ticks) -> Option<&'k Key>) -> Vec<Tone> {
     let mut melody = melody.clone();
     melody.resolve_absolute_octaves();
     let mut at = from;
@@ -710,6 +714,7 @@ fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
         .map(|note| {
             let start = at;
             at += note_length(note);
+            let key = key_at(start);
             let note = &key.map_or_else(|| note.clone(), |key| note.sounded_in(key));
             Tone {
                 start,

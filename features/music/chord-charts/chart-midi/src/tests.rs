@@ -730,3 +730,19 @@ fn a_key_change_inside_a_bar_starts_where_it_is_written() {
         assert_eq!([root(0), root(1920), root(3840)], [Some(0), Some(7), Some(7)], "{out}");
     }
 }
+
+#[test]
+fn a_tune_in_numbers_changes_key_where_its_chords_do() {
+    let (chart, back, out) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS\n<< 1 // #G 1 // ; m{ 1:4_2 1:4_2 } >>\n");
+    for chart in [chart, back] {
+        let midi = write(&chart, &written_bars(&chart));
+        let mut tune: Vec<_> = midi
+            .notes
+            .values()
+            .filter(|note| note.channel >= MELODY_CHANNEL)
+            .map(|note| (note.start, note.pitch % 12))
+            .collect();
+        tune.sort_unstable();
+        assert_eq!(tune, [(0, 0), (1920, 7)], "{out}");
+    }
+}
