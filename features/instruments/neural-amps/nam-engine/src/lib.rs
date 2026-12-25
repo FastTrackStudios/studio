@@ -99,6 +99,9 @@ pub struct NeuralAmp {
     /// The rate and longest block captures are prepared for.
     #[control]
     format: (SampleRate, u32),
+    /// How late the capture last handed over plays.
+    #[control]
+    late: u32,
     /// The capture being played.
     #[init(None)]
     playing: Option<Box<NamProcessor>>,
@@ -128,6 +131,7 @@ impl NeuralAmp {
         NeuralAmp::pair(
             (Values::default(), nam::parameters()),
             (rate, max_frames),
+            0,
             returns,
             collector,
             vec![0.0; max_frames as usize],
@@ -151,6 +155,7 @@ impl NeuralAmpController {
         sync(&mut capture, &self.held.lock().0);
         let mut collector = self.collector.lock();
         collector.reserve()?;
+        *self.late.lock() = capture.latency_frames();
         // `reserve` keeps the captures in flight within the queue's capacity.
         let _ = self.send_captures(Box::new(capture));
         Ok(())
@@ -228,6 +233,19 @@ impl NeuralAmpController {
         }
         held.0 = all;
         self.set_values(all);
+    }
+
+    /// How many frames late the capture last handed over plays: from the
+    /// moment it's sent, before the processor has it.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        *self.late.lock()
+    }
+
+    /// The most latency it can have with that capture: just that.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        self.latency()
     }
 
     /// The parameters as last set.

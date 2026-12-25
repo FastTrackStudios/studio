@@ -99,6 +99,8 @@ pub struct Shared {
     /// What the last load made of the patch's rig, for the audio thread to
     /// take.
     fresh: Mutex<Option<Fresh>>,
+    /// How many frames late the rig plays: what the host is told.
+    latency: AtomicU32,
     /// What the audio thread let go of, freed by another thread.
     left: Arc<Mutex<crate::replay::Left>>,
     /// The rate, longest block and render mode it was last activated for.
@@ -159,6 +161,7 @@ impl Shared {
             read_revision: AtomicU64::new(0),
             claimed: AtomicBool::new(false),
             fresh: Mutex::new(None),
+            latency: AtomicU32::new(0),
             left: Arc::new(Mutex::new(crate::replay::Left::new())),
             activated: Mutex::new(None),
             asked: Mutex::new(None),
@@ -225,7 +228,7 @@ impl Shared {
         let rate = self.rate.load(Ordering::Acquire);
         // Keyswitch notes and typed articulations, as the patch selects them.
         let document = crate::articulation::resolve(&document, &typed, &spec);
-        self.warm(&document, crate::articulation::in_force(&spec));
+        self.warm(&document, crate::articulation::selector_at_rest(&spec));
         let schedule = annotate(&document, &spec, rate);
         if document.version < self.published.load(Ordering::Acquire) {
             return; // a newer one was published meanwhile
@@ -294,7 +297,7 @@ impl Shared {
         }
         let me = Arc::clone(self);
         let spawned = std::thread::Builder::new().name("signal-clap-warm-live".into()).spawn(move || {
-            let (selector, at_rest) = lock(&me.spec).as_ref().map_or((58, 0), crate::articulation::in_force);
+            let (selector, at_rest) = lock(&me.spec).as_ref().map_or((58, 0), crate::articulation::selector_at_rest);
             // The warmer a key at a time: the timeline's notes are decoded
             // on it too, and wait for a key at most.
             let bytes = (0..=127u8)
@@ -418,25 +421,6 @@ impl Shared {
         // it (Cinematic Studio Strings' 1st Violins: 3.4 GB).
         *lock(&self.warmer) = Some(file.bank(patch.clone(), rate));
         self.live_warmed.store(false, Ordering::Release);
-        if let Some(me) = self.myself() {
-            // Waits for the audio thread's word that live input came (a
-            // flag it sets; it never calls out itself).
-            let spawned = std::thread::Builder::new().name("signal-clap-live-watch".into()).spawn(move || {
-                let weak = Arc::downgrade(&me);
-                drop(me);
-                while let Some(me) = weak.upgrade() {
-                    if me.live_asked.load(Ordering::Acquire) {
-                        me.warm_live();
-                        return;
-                    }
-                    drop(me);
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-            });
-            if let Err(e) = spawned {
-                tracing::warn!(error = %e, "no thread to watch for live input");
-            }
-        }
         let live = file.bank(patch.clone(), rate);
         let shadow = file.bank(patch.clone(), rate);
         let spec = document.instrument_spec(INSTRUMENT);
@@ -457,6 +441,11 @@ impl Shared {
             }
         };
         let current = || self.load_generation.load(Ordering::Acquire) == generation;
+        // The last patch's schedule isn't this one's: nothing plays by it
+        // while the timeline is read against the new patch.
+        if current() {
+            self.publish(None);
+        }
         let old = {
             let mut slot = lock(&self.player);
             if !current() {
@@ -474,6 +463,26 @@ impl Shared {
             );
         }
         *lock(&self.spec) = spec;
+        // After the spec: warming reads which articulation it opens on.
+        if let Some(me) = self.myself() {
+            // Waits for the audio thread's word that live input came (a
+            // flag it sets; it never calls out itself).
+            let spawned = std::thread::Builder::new().name("signal-clap-live-watch".into()).spawn(move || {
+                let weak = Arc::downgrade(&me);
+                drop(me);
+                while let Some(me) = weak.upgrade() {
+                    if me.live_asked.load(Ordering::Acquire) {
+                        me.warm_live();
+                        return;
+                    }
+                    drop(me);
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
+            if let Err(e) = spawned {
+                tracing::warn!(error = %e, "no thread to watch for live input");
+            }
+        }
         let tails = file
             .effect_tails
             .as_deref()
@@ -491,7 +500,7 @@ impl Shared {
                     // sharing the samples.
                     let worker = crate::rig::patches_in(std::path::Path::new(file.rig.as_deref().unwrap_or_default()))
                         .map(|patches| crate::replay::Replayer::new(patches, INSTRUMENT, file.bank(patch.clone(), rate), rate, max_block))
-                        .and_then(|replayer| crate::replay::Worker::start(replayer, Arc::clone(&self.left)).map_err(|e| e.to_string()));
+                        .and_then(|replayer| crate::replay::Worker::start(replayer, Arc::downgrade(&self.left)).map_err(|e| e.to_string()));
                     match worker {
                         Ok(worker) => fresh.replay = Some(Arc::new(worker)),
                         Err(e) => tracing::warn!(error = %e, "no effect tails at a start"),
@@ -507,6 +516,7 @@ impl Shared {
             return;
         }
         *self.status.patches.lock().unwrap_or_else(PoisonError::into_inner) = names;
+        self.latency.store(fresh.rig.as_ref().map_or(0, Rig::latency), Ordering::Release);
         *lock(&self.fresh) = Some(fresh);
         crate::replay::Left::free(&self.left);
         *self.status.patch.lock().unwrap_or_else(PoisonError::into_inner) = path.display().to_string();
@@ -565,6 +575,8 @@ pub struct SignalClap {
     awaited: Option<i64>,
     /// The live setting the player last took, packed.
     applied_live: u64,
+    /// The latency the host was last told.
+    told_latency: u32,
     /// Frames since the unclaimed timeline was last checked.
     since_check: usize,
     /// Frames since the saved patch was last looked at.
@@ -595,6 +607,7 @@ impl Default for SignalClap {
             replay: None,
             awaited: None,
             applied_live: u64::MAX,
+            told_latency: 0,
             since_check: 0,
             since_patch: 0,
             leaving: None,
@@ -770,6 +783,11 @@ impl Plugin for SignalClap {
             silence(output, frames);
             return ProcessStatus::Normal;
         }
+        let latency = self.shared.latency.load(Ordering::Acquire);
+        if latency != self.told_latency {
+            self.told_latency = latency;
+            context.set_latency_samples(latency);
+        }
         // Its own handle: the player's lock is held while `self` plays the rig.
         let shared = Arc::clone(&self.shared);
         let Ok(mut player) = shared.player.try_lock() else {
@@ -913,10 +931,18 @@ impl SignalClap {
             rig.switch(rig.patch_of_program(program));
         }
         if !t.playing {
-            rig.process(left, right);
             self.awaited = None;
-            if let Some((old, _)) = self.leaving.take() {
-                self.leaving = crate::replay::Left::take(&shared.left, old).map(|old| (old, 0));
+            if let Some((old, fade)) = self.leaving.as_mut() {
+                // Stopped inside the fade: it ends as it was going.
+                hold(&mut self.held, left, right);
+                let n = left.len().min(self.held[0].len());
+                let [held_left, held_right] = &mut self.held;
+                old.process(&mut held_left[..n], &mut held_right[..n]);
+                rig.process(&mut left[..n], &mut right[..n]);
+                *fade = under(*fade, fade_frames(&shared), &mut left[..n], &mut right[..n], &self.held);
+                self.free_left(&shared);
+            } else {
+                rig.process(left, right);
             }
             return;
         }
@@ -934,9 +960,8 @@ impl SignalClap {
             if self.leaving.is_none()
                 && let Some(new) = self.replay.as_ref().and_then(|worker| worker.take(at))
             {
-                let fade = (u64::from(self.shared.rate.load(Ordering::Relaxed)) * REPLAY_FADE_MS / 1000) as usize;
                 if let Some(old) = self.rig.replace(new) {
-                    self.leaving = Some((old, fade.max(1)));
+                    self.leaving = Some((old, fade_frames(&shared)));
                 }
             }
         }
@@ -946,39 +971,57 @@ impl SignalClap {
         }
         let Some(rig) = self.rig.as_mut() else { return };
         let (from, pos) = rest;
-        if let Some((old, left_frames)) = self.leaving.as_mut() {
+        if let Some((old, fade)) = self.leaving.as_mut() {
             // The leaving rig on its own copy of the input, fading out.
-            let n = frames - from.start;
+            let (left, right) = (&mut left[from.clone()], &mut right[from]);
+            hold(&mut self.held, left, right);
+            let n = left.len().min(self.held[0].len());
             let [held_left, held_right] = &mut self.held;
-            let n = n.min(held_left.len());
-            held_left[..n].copy_from_slice(&left[from.start..from.start + n]);
-            held_right[..n].copy_from_slice(&right[from.start..from.start + n]);
             old.play(&mut held_left[..n], &mut held_right[..n], pos, &self.switches);
-            rig.play(
-                &mut left[from.start..from.start + n],
-                &mut right[from.start..from.start + n],
-                pos,
-                &self.switches,
-            );
-            let fade = *left_frames;
-            let total = (u64::from(self.shared.rate.load(Ordering::Relaxed)) * REPLAY_FADE_MS / 1000).max(1) as f32;
-            for i in 0..n {
-                let out = ((fade as f32 - i as f32) / total).clamp(0.0, 1.0);
-                left[from.start + i] = left[from.start + i] * (1.0 - out) + held_left[i] * out;
-                right[from.start + i] = right[from.start + i] * (1.0 - out) + held_right[i] * out;
-            }
-            *left_frames = fade.saturating_sub(n);
-            if *left_frames == 0
-                && let Some((old, _)) = self.leaving.take()
-            {
-                // Freed by another thread; kept a block longer when that one
-                // is at it this very moment.
-                self.leaving = crate::replay::Left::take(&shared.left, old).map(|old| (old, 0));
-            }
+            rig.play(&mut left[..n], &mut right[..n], pos, &self.switches);
+            *fade = under(*fade, fade_frames(&shared), &mut left[..n], &mut right[..n], &self.held);
+            self.free_left(&shared);
         } else {
             rig.play(&mut left[from.clone()], &mut right[from], pos, &self.switches);
         }
     }
+}
+
+impl SignalClap {
+    /// The leaving rig, faded out, to be freed by another thread; kept a
+    /// block longer when that one is at it this very moment.
+    fn free_left(&mut self, shared: &Shared) {
+        if self.leaving.as_ref().is_some_and(|(_, fade)| *fade == 0)
+            && let Some((old, _)) = self.leaving.take()
+        {
+            self.leaving = crate::replay::Left::take(&shared.left, old).map(|old| (old, 0));
+        }
+    }
+}
+
+/// How long a replayed rig fades in, in frames.
+fn fade_frames(shared: &Shared) -> usize {
+    ((u64::from(shared.rate.load(Ordering::Relaxed)) * REPLAY_FADE_MS / 1000) as usize).max(1)
+}
+
+/// A copy of the block's input into `held`, as much as it holds.
+fn hold(held: &mut [Vec<f32>; 2], left: &[f32], right: &[f32]) {
+    for (held, sound) in held.iter_mut().zip([left, right]) {
+        let n = sound.len().min(held.len());
+        held[..n].copy_from_slice(&sound[..n]);
+    }
+}
+
+/// `held` fading out under `left` and `right`, `fade` frames of its `total`
+/// left; what's left after it.
+fn under(fade: usize, total: usize, left: &mut [f32], right: &mut [f32], held: &[Vec<f32>; 2]) -> usize {
+    for (sound, held) in [&mut *left, right].into_iter().zip(held) {
+        for (i, (sound, held)) in sound.iter_mut().zip(held).enumerate() {
+            let out = fade.saturating_sub(i) as f32 / total.max(1) as f32;
+            *sound = *sound * (1.0 - out) + held * out;
+        }
+    }
+    fade.saturating_sub(left.len())
 }
 
 /// Whether the host's transport plays.

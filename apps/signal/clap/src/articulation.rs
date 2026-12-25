@@ -91,7 +91,7 @@ impl Selector<'_> {
 /// The controller that selects the patch's articulations, and what's in
 /// force on it before any value is sent.
 #[must_use]
-pub fn in_force(spec: &LibrarySpec) -> (u8, u8) {
+pub fn selector_at_rest(spec: &LibrarySpec) -> (u8, u8) {
     Selector::of(spec).map_or((ARTICULATION_CC, 0), |selector| (selector.cc(), selector.at_rest(spec)))
 }
 

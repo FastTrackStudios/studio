@@ -21,7 +21,7 @@
 //! replayed, as before: at a seek the rig rings on with whatever it held.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::Thread;
 
 use sampler_bank::{BlockTransport, RealtimeScheduler, SamplerBank, Schedule};
@@ -215,14 +215,17 @@ impl Worker {
     /// # Errors
     ///
     /// When the thread can't start.
-    pub fn start(mut replayer: Replayer, left: Arc<Mutex<Left>>) -> std::io::Result<Worker> {
+    pub fn start(mut replayer: Replayer, left: Weak<Mutex<Left>>) -> std::io::Result<Worker> {
         let asked: Arc<Mutex<Option<Request>>> = Arc::default();
         let built: Arc<Mutex<Option<(i64, Rig)>>> = Arc::default();
         let quit = Arc::new(AtomicBool::new(false));
         let (take, give, stop) = (Arc::clone(&asked), Arc::clone(&built), Arc::clone(&quit));
         let join = std::thread::Builder::new().name("signal-clap-rig-replay".into()).spawn(move || {
             while !stop.load(Ordering::Acquire) {
-                Left::free(&left);
+                // Not kept: what was let go of may hold this very worker.
+                if let Some(left) = left.upgrade() {
+                    Left::free(&left);
+                }
                 let request = lock(&take).take();
                 let Some(request) = request else {
                     std::thread::park();

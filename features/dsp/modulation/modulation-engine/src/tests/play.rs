@@ -82,6 +82,7 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
     let mut chains = Chains::new(&values, RATE, FRAMES);
     let parameters = modulation::parameters();
     let mut out = [Vec::new(), Vec::new()];
+    let mut trims = [dsp_core::Glide::new(f64::from(RATE.hz())); 2];
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
             let at = modulation::position(name).expect("a modulation parameter");
@@ -102,9 +103,9 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
         let mut left: Vec<f64> = range.clone().map(|k| f64::from(input(k, 0))).collect();
         let mut right: Vec<f64> = range.map(|k| f64::from(input(k, 1))).collect();
         chains.play(&mut left, &mut right);
-        let gain = 10.0_f32.powf(values.get(id::OUTPUT) as f32 / 20.0);
-        out[0].extend(left.iter().map(|s| *s as f32 * gain));
-        out[1].extend(right.iter().map(|s| *s as f32 * gain));
+        let gain = f64::from(10.0_f32.powf(values.get(id::OUTPUT) as f32 / 20.0));
+        out[0].extend(left.iter().map(|s| *s as f32 * trims[0].next(gain) as f32));
+        out[1].extend(right.iter().map(|s| *s as f32 * trims[1].next(gain) as f32));
     }
     out
 }

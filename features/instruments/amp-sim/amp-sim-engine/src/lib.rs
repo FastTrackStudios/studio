@@ -160,6 +160,9 @@ pub struct AmpSim {
     /// The rate and longest block amps are prepared for.
     #[control]
     format: (SampleRate, u32),
+    /// How late the rig last handed over plays.
+    #[control]
+    late: u32,
     /// The rig being played.
     #[init(None)]
     playing: Option<Box<Models>>,
@@ -189,6 +192,7 @@ impl AmpSim {
         AmpSim::pair(
             (Values::default(), amp_sim::parameters()),
             (rate, max_frames),
+            0,
             returns,
             collector,
             vec![0.0; max_frames as usize],
@@ -215,9 +219,23 @@ impl AmpSimController {
         sync(&mut models, &self.held.lock().0);
         let mut collector = self.collector.lock();
         collector.reserve()?;
+        *self.late.lock() = models.amp.latency_frames();
         // `reserve` keeps the rigs in flight within the queue's capacity.
         let _ = self.send_rigs(Box::new(models));
         Ok(())
+    }
+
+    /// How many frames late the rig last handed over plays: from the moment
+    /// it's sent, before the processor has it.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        *self.late.lock()
+    }
+
+    /// The most latency it can have with that rig: just that.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        self.latency()
     }
 
     /// Load `rig`'s models and play them.
