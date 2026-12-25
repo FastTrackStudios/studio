@@ -570,7 +570,7 @@ fn the_status_line_says_where_and_what_is_typed() {
                 typing: chord("Am")
             }
         ),
-        "Bar 5, beat 3 · chord: Am▏"
+        "5.3.00 · chord: Am▏"
     );
     assert_eq!(
         status(
@@ -784,4 +784,17 @@ fn the_status_line_names_what_is_typed() {
         }),
     };
     assert_eq!(status(&ChartPage::default(), &editing), "Section 2 · section name: Tag▏");
+}
+
+#[test]
+fn a_position_is_said_in_words_to_a_screen_reader() {
+    assert_eq!(
+        in_words("Notes · Eighth note · 4.2.25 · Esc: done"),
+        "Notes · Eighth note · bar 4, beat 2.25 · Esc: done"
+    );
+    assert_eq!(in_words("4.2.00–4.4.50"), "bar 4, beat 2 to bar 4, beat 4.5");
+    assert_eq!(in_words("0.1.00, verse 2"), "pickup, beat 1, verse 2");
+    let sentence = "bar 30 can't be edited here. Typed: 1.2 at 120.5.";
+    assert_eq!(in_words(sentence), sentence);
+    assert!(is_position("4.2.25") && is_position("4.2.00–4.4.00") && !is_position("Bar 4") && !is_position("1.2.3"));
 }

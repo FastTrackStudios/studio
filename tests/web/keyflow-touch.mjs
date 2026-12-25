@@ -32,7 +32,7 @@ const run = async ([name, width, height]) => {
   const count = (kind) => ev(`document.querySelectorAll('[data-anchor][data-kind="${kind}"]').length`);
   const names = (kind) => ev(`[...document.querySelectorAll('[data-anchor][data-kind="${kind}"]')].map((e) => e.getAttribute("aria-label")).join("|")`);
   const drawn = () => until(`document.querySelector('[data-engraved-drawing="false"]')`);
-  const status = () => ev(`(() => { const t = document.body.innerText.match(/Bars? \\d+(( to |, |–)[^\\n]*)?/g); return t ? t.at(-1) : ""; })()`);
+  const status = () => ev(`(() => { const t = document.body.innerText.match(/Bars? \\d+(( to |, |–)[^\\n]*)?|\\d+\\.\\d\\.\\d\\d(–[\\d.]+)?/g); return t ? t.at(-1) : ""; })()`);
   const scroll = () => ev(`(() => { let e = document.querySelector("[data-engraved-press]"); while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; return e ? [e.scrollLeft, e.scrollTop] : null; })()`);
   // Held, dragged, looked at while held, lifted.
   const hold = async (x, y, dx, dy, look) => {
@@ -97,9 +97,9 @@ const run = async ([name, width, height]) => {
       await touch("touchStart", [[h.cx, h.y + h.h - 3]]); await wait(40);
       for (let i = 1; i <= 8; i++) { await touch("touchMove", [[h.cx + ((to.x + to.w * 0.8 - h.cx) * i) / 8, h.y + h.h]]); await wait(16); }
       await touch("touchEnd", []); await wait(300); await shot("2-handles");
-      check("a handle draws the selection to bar 3", /3/.test(await status()), await status());
+      check("a handle draws the selection to bar 3", /\b3\b/.test(await status()), await status());
       const far = await bar(4); await key("extend"); check("extend is lit", await lit("extend")); await tap(far.x + far.w * 0.6, far.cy);
-      check("a tap extends to bar 4", /4/.test(await status()), await status()); await key("extend");
+      check("a tap extends to bar 4", /\b4\b/.test(await status()), await status()); await key("extend");
       const before = await scroll(); await touch("touchStart", [[width / 2, height * 0.5]]);
       for (let i = 1; i <= 10; i++) { await touch("touchMove", [[width / 2, height * 0.5 - i * 12]]); await wait(16); }
       await touch("touchEnd", []); await wait(500); const said = await status();
@@ -158,7 +158,7 @@ const run = async ([name, width, height]) => {
       const places = () => ev(`JSON.stringify([...document.querySelectorAll('[data-anchor][data-kind="note"]')].map((e) => [e.dataset.anchor, e.dataset.bar, e.dataset.beat]))`);
       const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'), was = await places(), b = await bar(3); await tap(note.cx, note.cy);
       const seen = await hold(note.cx, note.cy, b.x + b.w * 0.8 - note.cx, 0, async () => { await shot("12-note-carried"); return ev(`document.querySelector('[data-touch="loupe"]')?.dataset.note ?? ""`); });
-      check("a note carried says where it goes", /Bar \d+, beat \d/.test(seen), seen); check("and goes there", (await places()) !== was, was.slice(0, 200));
+      check("a note carried says where it goes", /\d+\.\d\.\d\d/.test(seen), seen); check("and goes there", (await places()) !== was, was.slice(0, 200));
       await on('[data-touch-key="open-(×)"]'); await wait(200); await shot("13-ornaments");
       const thin = await ev(`[...document.querySelectorAll("[data-touch-key]")].filter((e) => { const r = e.getBoundingClientRect(), face = e.firstElementChild; return r.width < 43.9 || r.height < 44 || face.scrollWidth > face.clientWidth; }).map((e) => e.dataset.touchKey)`);
       check("ornaments: every key is 44 px and holds its word", !thin.length, JSON.stringify(thin));

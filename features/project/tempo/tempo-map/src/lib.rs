@@ -23,6 +23,7 @@ extern crate alloc;
 mod maths;
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -179,6 +180,29 @@ pub struct BarPosition {
     pub beat: i32,
     /// How far through that beat, 0 to 1.
     pub fraction: f64,
+}
+
+impl BarPosition {
+    /// `ticks` into bar `bar`, whose beat is `beat` ticks long.
+    #[must_use]
+    pub fn in_bar(bar: i32, ticks: u32, beat: u32) -> Self {
+        let beat = beat.max(1);
+        Self {
+            bar,
+            beat: i32::try_from(ticks / beat).unwrap_or(i32::MAX - 1) + 1,
+            fraction: f64::from(ticks % beat) / f64::from(beat),
+        }
+    }
+}
+
+/// `4.2.25`: the bar, the beat, and hundredths of that beat, rounded down.
+/// The one way Session and Keyflow write a position.
+impl fmt::Display for BarPosition {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // A fraction meant as 0.29 is a hair under it in binary.
+        let hundredths = (self.fraction * 100.0 + 1e-6).clamp(0.0, 99.0) as u32;
+        write!(out, "{}.{}.{hundredths:02}", self.bar, self.beat)
+    }
 }
 
 /// The song's tempo and meter, and every change of them. Read from JSON
