@@ -472,8 +472,8 @@ pub(crate) type Players = BTreeMap<(TrackId, &'static str), (NodeId, Box<dyn Ite
 
 /// What `track`'s player of `kind` follows in `project`: nothing when the
 /// track is muted with its fader; else each item through its takes and the
-/// track's lanes, cut by the kind's own rule (only audio has one yet), the
-/// ones that play.
+/// track's lanes, cut by the kind's own rule (audio crossfades, notes are cut
+/// at the edge; the others play whatever is chosen), the ones that play.
 fn followed(
     project: &ProjectState,
     track: TrackId,
@@ -490,11 +490,21 @@ fn followed(
         return Vec::new();
     }
     let on_track = project.items.on(track).filter(|item| item.kind == kind);
-    let sounding: Vec<item::Item> = if kind == audio_item::KIND {
-        let lanes = project.compings.get(Owner::Track(track));
-        audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(Owner::Item(item)))
-    } else {
-        on_track.cloned().collect()
+    let lanes = project.compings.get(Owner::Track(track));
+    let takes = |item| project.compings.get(Owner::Item(item));
+    let sounding: Vec<item::Item> = match kind {
+        audio_item::KIND => audio_item::comp::pieces(on_track, lanes, takes),
+        midi_item::KIND => {
+            let song = item::Song::new(&project.tempo, &project.timebases);
+            let pieces = |whole| audio_item::comp::pieces_uncrossed([whole], lanes, takes);
+            on_track
+                .flat_map(|whole| {
+                    let cut = pieces(whole).into_iter();
+                    cut.map(|piece| midi_item_player::piece_of(whole, piece, &song)).collect::<Vec<_>>()
+                })
+                .collect()
+        }
+        _ => on_track.cloned().collect(),
     };
     sounding.into_iter().filter(|item| item_plays(checked, kinds, item)).collect()
 }
@@ -761,7 +771,7 @@ impl Mix {
         self.lights.set_on_stop(project.safety.on_stop);
         // A setlist's song coming in: its players swapped in, ready.
         if let Some(coming) = self.coming.take() {
-            self.swap_players(coming);
+            self.swap_players(coming, project);
         }
         let plays: Vec<Plays> = self
             .kinds
@@ -1245,13 +1255,49 @@ impl Mix {
         self.uncommitted = true;
     }
 
+    /// The song `coming` (its folder as the disk names it) is about to open
+    /// in place of `project`: what plays of `project`'s items goes. Nothing
+    /// when it's the song open already.
+    pub(crate) fn leave_song(&mut self, coming: &std::path::Path, project: &ProjectState) {
+        if self.open_song.as_deref() != Some(coming) {
+            self.forget_items(project);
+        }
+    }
+
+    /// Every player but lighting's (they play no files, and a rig shouldn't
+    /// go dark for it) told it has nothing to play: what it held open of the
+    /// last song is let go, and the next follow tells it the next one's. The
+    /// graph stays as it is: with no block run, only so many changes to it
+    /// may wait ([`GraphError::Busy`]), and one more left the song unheard.
+    fn forget_items(&self, project: &ProjectState) {
+        let envelopes = automate::item_envelopes(project);
+        let nothing = Song {
+            tempo: &project.tempo,
+            timebases: &project.timebases,
+            envelopes: &envelopes,
+        };
+        for ((_, kind), player) in &self.players {
+            if *kind != lighting_item::KIND {
+                player.follow(&[], &nothing);
+            }
+        }
+    }
+
     /// `coming`'s players in for the song open's: the song open's parked,
     /// cut from everything, and kept ready for its coming back; the
     /// incoming set unparked, connected by the description that follows.
     #[tracing::instrument(skip_all, name = "mix.swap_players")]
-    fn swap_players(&mut self, coming: std::path::PathBuf) {
+    fn swap_players(&mut self, coming: std::path::PathBuf, project: &ProjectState) {
         let leaving = self.open_song.replace(coming.clone());
-        let Some(incoming) = self.ready.remove(&coming) else { return };
+        let Some(incoming) = self.ready.remove(&coming) else {
+            // Not made ready: its own are made by the follow under way. The
+            // last song's go first, or one of the same recording name would
+            // keep the other folder's.
+            if leaving.as_ref() != Some(&coming) {
+                self.forget_items(project);
+            }
+            return;
+        };
         let mut gone: Vec<Role> = Vec::new();
         let mut cut: Vec<graph::Connection<Role>> = Vec::new();
         let mut kept = Players::new();
@@ -1290,7 +1336,10 @@ impl Mix {
             connect: Vec::new(),
         });
         if let Some(leaving) = leaving {
-            self.ready.insert(leaving, kept);
+            // In place of a set made ready before it was opened by hand.
+            for (_, (node, _)) in self.ready.insert(leaving, kept).into_iter().flatten() {
+                let _ = self.graph.remove(node);
+            }
         } else {
             for (_, (node, _)) in kept {
                 let _ = self.graph.remove(node);

@@ -104,6 +104,18 @@ fn a_song_without_a_chart_is_heard_as_it_is() {
 }
 
 #[test]
+fn a_piano_with_a_keyboard_is_there_with_nothing_written() {
+    let keyboard = ChartPiano {
+        keyboard: true,
+        ..ChartPiano::new("piano.signalpack")
+    };
+    let bare = ProjectState::default();
+    let heard = with_piano(&bare, &keyboard).expect("the piano");
+    assert!(heard.mixer.strip(piano_track(&bare)).armed);
+    assert_eq!(heard.items.all().len(), 0);
+}
+
+#[test]
 fn it_plays_with_the_notation_muted_and_beside_a_track_with_its_id() {
     let taken = piano_track(&song(None));
     let mut song = song(Some(Item { muted: true, ..chart(2) }));

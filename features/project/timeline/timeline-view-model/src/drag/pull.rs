@@ -1,7 +1,8 @@
 //! One note of a recording pulled into time by hand: the sound under the
 //! pointer goes where it's let go, what's either side stretched to fit, and
-//! nothing further off moves. Kept as stretch markers, so it can be pulled
-//! again or put back.
+//! nothing further off moves. Items that go together (the mics of one part)
+//! are pinned and pulled at the same places, so they stay together. Kept as
+//! stretch markers, so it can be pulled again or put back.
 
 use audio_item::warp::Warp;
 use item::{Item, ItemAction, StretchMarker};
@@ -9,98 +10,143 @@ use item::{Item, ItemAction, StretchMarker};
 /// How far either side of the note the sound gives, seconds: a marker or
 /// the item's end nearer than that is where it stops instead.
 const REACH: f64 = 0.25;
-/// This near a marker, it's the marker that's pulled.
-const ON_MARKER: f64 = 0.015;
-/// The most of a side that may be taken up: it plays at twice the speed at most.
-const MOST: f64 = 0.5;
+/// The fastest the sound beside a note plays.
+const FASTEST: f64 = 2.0;
+/// The least left between two markers, seconds.
+const LEAST: f64 = 0.001;
+/// Two places nearer than this are one.
+const SAME: f64 = 1e-6;
 
-/// Where a pin is: in the item's own time (its length times its rate), and
-/// in its recording.
-#[derive(Clone, Copy)]
-struct Pin {
-    position: f64,
-    source: f64,
+/// One of the items pulled, its places in seconds of the timeline.
+struct Part<'a> {
+    item: &'a Item,
+    warp: Warp,
 }
 
-impl Pin {
-    fn marker(self) -> StretchMarker {
-        StretchMarker::new(self.position, self.source)
+impl<'a> Part<'a> {
+    /// Nothing for an item played backwards, or one that hasn't the note.
+    fn with(item: &'a Item, note: f64) -> Option<Part<'a>> {
+        let has = !item.reversed && item.kind == audio_item::KIND && (item.position..item.end()).contains(&note);
+        has.then(|| Part {
+            item,
+            warp: Warp::of(item),
+        })
+    }
+
+    fn markers(&self) -> impl Iterator<Item = f64> + '_ {
+        self.item.stretch_markers.iter().map(|marker| place(self.item, marker))
+    }
+
+    fn marker_at(&self, at: f64) -> Option<usize> {
+        self.markers().position(|marker| (marker - at).abs() <= SAME)
+    }
+
+    /// The second of its recording heard at `at`.
+    fn source(&self, at: f64) -> f64 {
+        self.warp.at(at - self.item.position)
+    }
+
+    /// Where its sound stops giving before `note` and after: the nearest
+    /// marker, or as far as it reaches.
+    fn gives(&self, note: f64) -> (f64, f64) {
+        let before = self.markers().filter(|at| *at < note - SAME).fold(f64::NEG_INFINITY, f64::max);
+        let after = self.markers().filter(|at| *at > note + SAME).fold(f64::INFINITY, f64::min);
+        // A marker a little past the reach (this note's own, once pulled) will do.
+        let low = if note - before <= 2.0 * REACH {
+            before
+        } else {
+            (note - REACH).max(self.item.position)
+        };
+        let high = if after - note <= 2.0 * REACH {
+            after
+        } else {
+            (note + REACH).min(self.item.end())
+        };
+        (low, high)
+    }
+
+    /// The least time its recording from `a` to `b` takes.
+    fn least(&self, a: f64, b: f64) -> f64 {
+        ((self.source(b) - self.source(a)) / (FASTEST * self.item.rate)).max(LEAST)
+    }
+
+    /// A marker that has the sound heard at `sound` played at `at`.
+    fn pin(&self, at: f64, sound: f64) -> StretchMarker {
+        StretchMarker::new((at - self.item.position) * self.item.rate, self.source(sound))
+    }
+
+    /// What plays the note at `to`, all outside `low` and `high` as it was.
+    fn pulled(&self, note: f64, to: f64, (low, high): (f64, f64)) -> Vec<ItemAction> {
+        let id = self.item.id;
+        let new = |at: f64| self.marker_at(at).is_none();
+        let mut out: Vec<ItemAction> = [low, high]
+            .into_iter()
+            .filter(|at| new(*at))
+            .map(|at| ItemAction::AddStretchMarker {
+                id,
+                marker: self.pin(at, at),
+            })
+            .collect();
+        let position = (to - self.item.position) * self.item.rate;
+        out.push(match self.marker_at(note) {
+            Some(index) => ItemAction::SetStretchMarker {
+                id,
+                // Its index once the pin before it is in.
+                index: index as u32 + u32::from(new(low)),
+                marker: StretchMarker {
+                    position,
+                    ..self.item.stretch_markers[index]
+                },
+            },
+            None => ItemAction::AddStretchMarker {
+                id,
+                marker: self.pin(to, note),
+            },
+        });
+        out
     }
 }
 
-/// What pulls the sound of `item` at `from` to `to` (both on the timeline).
-/// Nothing for an item played backwards, one too short there, or no pull.
+/// Where one of `item`'s markers is on the timeline.
+fn place(item: &Item, marker: &StretchMarker) -> f64 {
+    item.position + marker.position / item.rate
+}
+
+/// The marker of `items` nearest `at`, no further off than `near` seconds:
+/// where it is on the timeline.
+pub fn marker_near<'a>(items: impl Iterator<Item = &'a Item>, at: f64, near: f64) -> Option<f64> {
+    items
+        .filter(|item| !item.reversed)
+        .flat_map(|item| {
+            let inside = move |place: &f64| (item.position..item.end()).contains(place);
+            item.stretch_markers.iter().map(move |marker| place(item, marker)).filter(inside)
+        })
+        .filter(|place| (place - at).abs() <= near)
+        .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
+}
+
+/// What pulls the sound of `items` at `note` to `to` (both on the timeline),
+/// as far as all of them give, each with what's done to it. Nothing for an
+/// item played backwards or without the note, nor for no pull.
 #[must_use]
-pub fn pulled(item: &Item, from: f64, to: f64) -> Vec<ItemAction> {
-    if item.reversed || item.kind != audio_item::KIND || from == to || !(item.position..item.end()).contains(&from) {
-        return Vec::new();
-    }
-    let (rate, warp) = (item.rate, Warp::of(item));
-    let whole = item.length * rate;
-    let near = |position: f64| (position - (from - item.position) * rate).abs();
-    let held = item
-        .stretch_markers
+pub fn pulled<'a>(items: &[&'a Item], note: f64, to: f64) -> Vec<(&'a Item, Vec<ItemAction>)> {
+    let parts: Vec<Part<'a>> = items.iter().filter_map(|item| Part::with(item, note)).collect();
+    let (low, high) = parts
         .iter()
-        .enumerate()
-        .filter(|(_, marker)| near(marker.position) <= ON_MARKER * rate)
-        .min_by(|a, b| near(a.1.position).total_cmp(&near(b.1.position)));
-    let pin = |position: f64| Pin {
-        position,
-        source: warp.at(position / rate),
-    };
-    let note = held.map_or_else(
-        || pin((from - item.position) * rate),
-        |(_, marker)| Pin {
-            position: marker.position,
-            source: marker.source,
-        },
-    );
-    // Where the sound stops giving: the marker before and after, or as far
-    // as it reaches, pinned there.
-    let clear = |marker: &&StretchMarker| (marker.position - note.position).abs() > 1e-9;
-    let markers = || item.stretch_markers.iter().filter(clear).map(|marker| marker.position);
-    let before = markers().filter(|at| *at < note.position).fold(f64::NEG_INFINITY, f64::max);
-    let after = markers().filter(|at| *at > note.position).fold(f64::INFINITY, f64::min);
-    // A marker a little past the reach (this note's own, once pulled) will do.
-    let reach = REACH * rate;
-    let low = if note.position - before <= 2.0 * reach {
-        before
-    } else {
-        (note.position - reach).max(0.0)
-    };
-    let high = if after - note.position <= 2.0 * reach {
-        after
-    } else {
-        (note.position + reach).min(whole)
-    };
-    if note.position - low < 1e-3 || high - note.position < 1e-3 {
+        .map(|part| part.gives(note))
+        .fold((f64::NEG_INFINITY, f64::INFINITY), |a, b| (a.0.max(b.0), a.1.min(b.1)));
+    // Right at an end, or on a marker, there's nothing to pull it from.
+    if parts.is_empty() || note - low <= SAME || high - note <= SAME {
         return Vec::new();
     }
-    let to = (note.position + (to - from) * rate).clamp(
-        note.position - (note.position - low) * MOST,
-        note.position + (high - note.position) * MOST,
-    );
-    let id = item.id;
-    let add = |pin: Pin| ItemAction::AddStretchMarker { id, marker: pin.marker() };
-    let mut out = Vec::new();
-    // Its index once the pin before it is in.
-    let shifted = u32::from(low > before);
-    if low > before {
-        out.push(add(pin(low)));
+    let first = parts.iter().map(|part| low + part.least(low, note)).fold(low, f64::max);
+    let last = parts.iter().map(|part| high - part.least(note, high)).fold(high, f64::min);
+    // Past those already (an imported marker), it stays, or goes back.
+    let to = to.clamp(first.min(note), last.max(note));
+    if (to - note).abs() <= SAME {
+        return Vec::new();
     }
-    if high < after {
-        out.push(add(pin(high)));
-    }
-    let moved = Pin { position: to, ..note };
-    out.push(match held {
-        Some((index, marker)) => ItemAction::SetStretchMarker {
-            id,
-            index: index as u32 + shifted,
-            marker: StretchMarker { position: to, ..*marker },
-        },
-        None => add(moved),
-    });
-    out
+    parts.iter().map(|part| (part.item, part.pulled(note, to, (low, high)))).collect()
 }
 
 #[cfg(test)]
@@ -110,13 +156,22 @@ mod tests {
     use item::{ItemId, Items};
     use track::TrackId;
 
-    fn after(item: &Item, from: f64, to: f64) -> Item {
+    fn all_after(were: &[Item], note: f64, to: f64) -> Vec<Item> {
         let mut items = Items::default();
-        items.apply_in_place(&ItemAction::AddItem { item: item.clone() }).unwrap();
-        for action in pulled(item, from, to) {
-            items.apply_in_place(&action).unwrap();
+        for item in were {
+            items.apply_in_place(&ItemAction::AddItem { item: item.clone() }).unwrap();
         }
-        items.get(item.id).unwrap().clone()
+        let refs: Vec<&Item> = were.iter().collect();
+        for (_, actions) in pulled(&refs, note, to) {
+            for action in actions {
+                items.apply_in_place(&action).unwrap();
+            }
+        }
+        were.iter().map(|item| items.get(item.id).unwrap().clone()).collect()
+    }
+
+    fn after(item: &Item, note: f64, to: f64) -> Item {
+        all_after(std::slice::from_ref(item), note, to).remove(0)
     }
 
     fn take(rate: f64) -> Item {
@@ -131,26 +186,80 @@ mod tests {
         Warp::of(item).at(at - item.position)
     }
 
+    /// Where `item`'s markers are on the timeline.
+    fn places(item: &Item) -> Vec<f64> {
+        item.stretch_markers.iter().map(|marker| place(item, marker)).collect()
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
     #[test]
     fn a_note_goes_where_its_pulled_and_the_rest_stays() {
         for rate in [1.0, 0.8] {
             let was = take(rate);
             let now = after(&was, 12.0, 12.05);
-            assert!((heard(&now, 12.05) - heard(&was, 12.0)).abs() < 1e-9, "at rate {rate}");
+            assert!(close(heard(&now, 12.05), heard(&was, 12.0)), "at rate {rate}");
             for far in [10.0, 11.7, 12.3, 13.9] {
-                assert!((heard(&now, far) - heard(&was, far)).abs() < 1e-9, "at {far}, rate {rate}");
+                assert!(close(heard(&now, far), heard(&was, far)), "at {far}, rate {rate}");
             }
         }
     }
 
     #[test]
-    fn pulled_again_its_the_same_marker_and_never_past_double_speed() {
+    fn pulled_again_its_the_same_marker_and_goes_back_all_the_way() {
         let once = after(&take(1.0), 12.0, 12.05);
         let twice = after(&once, 12.05, 11.98);
         assert_eq!(twice.stretch_markers.len(), 3);
-        assert!((heard(&twice, 11.98) - 7.0).abs() < 1e-9);
-        let far = after(&take(1.0), 12.0, 13.0);
-        assert!((far.stretch_markers[1].position - 2.125).abs() < 1e-9);
+        assert!(close(heard(&twice, 11.98), 7.0));
+    }
+
+    #[test]
+    fn however_often_its_pulled_it_plays_at_double_speed_at_most() {
+        for (to, furthest) in [(13.0, 12.125), (11.0, 11.875)] {
+            let mut now = take(1.0);
+            let mut note = 12.0;
+            for _ in 0..4 {
+                now = after(&now, note, to);
+                note = places(&now)[1];
+                assert!(close(note, furthest), "{note}");
+            }
+            let back = after(&now, note, 12.0);
+            assert!(close(places(&back)[1], 12.0), "it isn't stuck there");
+        }
+    }
+
+    #[test]
+    fn mics_that_start_apart_are_pulled_to_the_same_place() {
+        let (a, b) = (
+            take(1.0),
+            Item {
+                id: ItemId(2),
+                position: 9.5,
+                offset: 4.5,
+                ..take(1.0)
+            },
+        );
+        let now = all_after(&[a.clone(), b.clone()], 10.1, 9.9);
+        assert_eq!(places(&now[0]).len(), 3);
+        for (one, other) in places(&now[0]).into_iter().zip(places(&now[1])) {
+            assert!(close(one, other), "{one} and {other}");
+        }
+        assert!(close(places(&now[0])[1], 10.05), "as far as the shorter one gives");
+        for at in [10.0, 10.02, 10.05, 10.2, 11.0] {
+            assert!(close(heard(&now[0], at), heard(&now[1], at)), "together at {at}");
+        }
+    }
+
+    #[test]
+    fn a_marker_is_taken_by_how_near_it_is_and_one_out_of_the_item_never() {
+        let mut now = after(&take(1.0), 12.0, 12.05);
+        let near = |item: &Item, at, near| marker_near(std::iter::once(item), at, near);
+        assert!(near(&now, 12.07, 0.03).is_some_and(|at| close(at, 12.05)));
+        assert_eq!(near(&now, 12.07, 0.01), None);
+        now.length = 2.0;
+        assert_eq!(near(&now, 12.04, 0.03), None, "cut off");
     }
 
     #[test]
@@ -161,6 +270,6 @@ mod tests {
             reversed: true,
             ..take(1.0)
         };
-        assert!(pulled(&backwards, 12.0, 12.1).is_empty());
+        assert!(pulled(&[&backwards], 12.0, 12.1).is_empty());
     }
 }

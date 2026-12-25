@@ -41,6 +41,7 @@ mod pages {
     pub mod mode;
     pub mod sessions;
     pub mod set;
+    pub mod set_over;
     pub mod set_sheets;
     pub mod shared;
     pub mod shows;
@@ -61,6 +62,7 @@ const SESSIONS_STYLE: &str = include_str!("../assets/sessions.css");
 use dioxus::prelude::*;
 use launcher_model::navigation::{App, Opened, Place, Tab, TabSet, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
+use setlist::SetlistId;
 
 pub use chrome::{ChoosingSet, NoSetPanel, tab_icon};
 use chrome::{Foot, MoreSheet, SetChoice, SetOpen, SetsSheet, Sidebar};
@@ -223,6 +225,10 @@ pub fn LauncherPage(
     /// its own, pressing through [`InLauncher`].
     #[props(default = true)]
     foot: bool,
+    /// Its places can be gone to from its bar on a phone. Off: a panel in an
+    /// app whose own window goes to them.
+    #[props(default = true)]
+    places: bool,
     /// The Session set's pages are a thumb's (`session-touch`), on a phone
     /// or a tablet: laid out as a phone at any width, its tabs named for
     /// them.
@@ -234,16 +240,21 @@ pub fn LauncherPage(
         on_does.call(does);
     });
     let here = at();
+    // Pressed with a finger: every page's buttons are a thumb's.
+    let finger = touch.is_some();
     let touch = touch.filter(|_| here.set() == Some(TabSet::Session));
     let phone = width() <= PHONE_WIDTH || touch.is_some();
     // An app that is its view alone (Ignition): no places beside it; its
     // set is loaded from the foot's button, through the sets sheet.
     let alone = here.app.is_its_view_alone();
     let mut choosing = use_signal(|| false);
+    // There, the set looked at over it, to be changed.
+    let mut looking = use_signal(|| None::<SetlistId>);
     // The sheet that changes a set, over the page.
     let sheets = use_signal(|| None::<editing::Sheet>);
     use_context_provider(|| editing::Sheets(sheets));
     use_context_provider(|| ChoosingSet(choosing));
+    use_context_provider(|| chrome::HasPlaces(places));
     use_context_provider(|| InLauncher {
         home,
         at,
@@ -255,6 +266,16 @@ pub fn LauncherPage(
         scope: here.org.clone(),
         ..home.read().clone()
     };
+    let app = here.app;
+    let sheet = use_memo(use_reactive!(|app| [
+        STYLE,
+        APP_STYLE,
+        HOME_STYLE,
+        LAUNCHER_STYLE,
+        SESSIONS_STYLE,
+        &theme::css(app)
+    ]
+    .concat()));
     let form = if phone { "phone" } else { "desktop" };
     // The now-playing bar over the pill: the pages leave it room.
     let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
@@ -282,7 +303,7 @@ pub fn LauncherPage(
             Place::Rig => rsx! { SignalView { home: listed.clone(), phone, on_press } },
         },
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
-            SongView { song: song(), page: page.clone(), on_press, progress: progress.clone() }
+            SongView { song: song(), page: page.clone(), on_press, progress: progress.clone(), fills: finger && here.tab() == Some(Tab::Lyrics) }
         },
         // Ignition's tabs: the app's page (`ignition-pages`: the stage's feed
         // and that tab's controls), the whole stage area.
@@ -313,13 +334,9 @@ pub fn LauncherPage(
         (Some(Opened::Show(id)), _) => rsx! { ShowView { home: listed.clone(), id: id.clone(), on_press } },
     };
     rsx! {
-        style { {STYLE} }
-        style { {APP_STYLE} }
-        style { {HOME_STYLE} }
-        style { {LAUNCHER_STYLE} }
-        style { {SESSIONS_STYLE} }
-        // The app's own tokens over the shell's (theme.rs): the same on every platform.
-        style { {theme::css(here.app)} }
+        // One sheet, the app's own tokens last (theme.rs), the same on every
+        // platform: Blitz doesn't keep several in order when the page is shown again.
+        style { {sheet} }
         // Drawn still (a look drawn from state): every way in at its end,
         // as the window shows it once it's settled.
         if try_use_context::<Still>().is_some() {
@@ -329,6 +346,7 @@ pub fn LauncherPage(
             class: "ln",
             "data-home": "",
             "data-home-width": form,
+            "data-home-finger": if finger { "on" } else { "" },
             "data-home-now": if with_now { "on" } else { "" },
             "data-home-transport": if here.drives_the_engine() { "on" } else { "" },
             // A laptop's Ignition tab is the whole window: no places beside it.
@@ -371,7 +389,10 @@ pub fn LauncherPage(
                 MoreSheet { app: here.app, on_press }
             }
             if alone && choosing() {
-                SetsSheet { choices: set_choices(&listed, &here), realtime: matches!(here.top(), Some(Opened::Realtime)), on_press, on_close: move |()| choosing.set(false) }
+                SetsSheet { choices: set_choices(&listed, &here), realtime: matches!(here.top(), Some(Opened::Realtime)), on_press, on_look: move |id| looking.set(Some(id)), on_close: move |()| choosing.set(false) }
+            }
+            if alone && let Some(id) = looking() {
+                pages::set_over::SetOver { key: "{id.0}", id, home, order, phone, on_press, on_close: move |()| looking.set(None) }
             }
             pages::set_sheets::SetSheets { today: listed.today }
             {over}
@@ -405,6 +426,7 @@ fn set_choices(listed: &Launcher, here: &Where) -> Vec<SetChoice> {
         .filter(|(_, card)| !card.studio)
         .map(|(n, card)| SetChoice {
             n,
+            id: card.id.clone(),
             name: card.name.clone(),
             detail: card.detail.clone(),
             open: open == Some(&card.id),

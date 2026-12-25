@@ -1,9 +1,10 @@
-//! The piano under the note input bar: a key enters its note where the
+//! The piano in the note input's keys: a key enters its note where the
 //! input is, slid along to other octaves.
 
 use dioxus::prelude::*;
 
 use crate::state::Keyflow;
+use crate::touch_bar::SIDE;
 
 /// The lowest key and the octaves over it: a cello's C to a soprano's.
 const LOWEST: i32 = 36;
@@ -22,8 +23,9 @@ fn octave_at(midi: i32) -> f64 {
     f64::from((midi - LOWEST).div_euclid(12).clamp(0, OCTAVES - 1)) * 7.0 * WHITE
 }
 
+/// The piano, in the place of `rows` rows of keys; none: under them.
 #[component]
-pub fn Piano() -> Element {
+pub fn Piano(#[props(default)] rows: f64) -> Element {
     let keyflow: Keyflow = use_context();
     let joins = (keyflow.touch)().joins;
     // The last key pressed, lit: where the hand is.
@@ -41,7 +43,11 @@ pub fn Piano() -> Element {
         (false, false) => "#f4f4f6",
     };
     // On its side a phone is low: shorter keys, and the staff still in sight.
-    let tall = if keyflow.sideways() { LOW } else { TALL };
+    let tall = match rows {
+        _ if keyflow.sideways() => LOW,
+        0.0 => TALL,
+        rows => rows * SIDE,
+    };
     rsx! {
         div {
             "data-touch-bar": "piano",
@@ -85,7 +91,7 @@ pub fn Piano() -> Element {
 }
 
 /// A key's name (`C4`, `F♯4`).
-fn named(midi: i32) -> String {
+pub(crate) fn named(midi: i32) -> String {
     const NAMES: [&str; 12] = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
     format!("{}{}", NAMES[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1)
 }

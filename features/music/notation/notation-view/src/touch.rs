@@ -35,8 +35,8 @@ pub const SPACE: f64 = 9.0;
 /// How the page is held while it's edited by finger.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Aim {
-    /// A staff space, on screen, at least.
-    pub space: f64,
+    /// A staff space, on screen, at least. None: the whole line, as it's read.
+    pub space: Option<f64>,
     /// Whether what's selected has its two handles.
     pub handles: bool,
 }
@@ -864,21 +864,22 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
     let plain = pitch.alter == model.score.key_alter(bar, pitch.letter);
     let step = modes::edit(&model, &context.input, move |state, score| {
         state.target = Target::Notes;
-        let had = state.selected.filter(|_| joined);
-        if let Some(at) = had {
+        // Only a note is joined: over a rest the key enters its own.
+        let had = state.selected.filter(|_| joined).and_then(|at| {
+            let pick = keyflow_lang::edit::notes::drawn(score, at, state.voice, None)?;
+            let event = keyflow_lang::edit::notes::event_of(score, pick)?;
+            (!event.notes().is_empty()).then_some((at, event.duration))
+        });
+        if let Some((at, length)) = had {
             let (cursor, duration) = (state.cursor, state.duration);
             // Joined whatever the next note's length is.
-            if let Some(event) = keyflow_lang::edit::notes::drawn(score, at, state.voice, None)
-                .and_then(|pick| keyflow_lang::edit::notes::event_of(score, pick))
-            {
-                state.duration = event.duration;
-            }
+            state.duration = length;
             state.accidental = Some(pitch.alter);
             let out = state.put(score, at, pitch.step(), Put::Add);
             (state.cursor, state.duration) = (cursor, duration);
             return out;
         }
-        state.accidental = (!plain || carries(score, state.cursor, pitch)).then_some(pitch.alter);
+        state.accidental = (!plain || state.carried(score, state.cursor, pitch.letter, pitch.octave) != pitch.alter).then_some(pitch.alter);
         if state.repitch {
             return state.apply(score, keyflow_lang::edit::Op::Letter(pitch.letter));
         }
@@ -886,17 +887,6 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
         state.put(score, state.cursor, pitch.step(), Put::Replace)
     });
     context.take(step)
-}
-
-/// Whether an accidental earlier in the bar changes `pitch`'s line.
-fn carries(score: &Score, at: Pos, pitch: Pitch) -> bool {
-    let Some(bar) = score.bars.get(at.bar) else { return false };
-    bar.events
-        .iter()
-        .zip(bar.starts())
-        .filter(|(_, start)| *start < at.tick)
-        .flat_map(|(event, _)| event.notes())
-        .any(|had| had.step() == pitch.step() && had.alter != pitch.alter)
 }
 
 /// Where the fingers of `event` are in the window, the one that came first first.

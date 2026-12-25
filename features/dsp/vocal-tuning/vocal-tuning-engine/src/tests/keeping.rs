@@ -46,13 +46,17 @@ impl Song {
 
     /// The recording heard by a tuner that has just started.
     fn heard(&self) -> Arc<Heard> {
+        self.heard_by(TakeTuner::new)
+    }
+
+    fn heard_by(&self, tuner: impl FnOnce(MediaStoreRef) -> TakeTuner) -> Arc<Heard> {
         let media = FakeMediaStore::new();
         let reads = self.reads.clone();
         media.on_read(move |_| {
             reads.fetch_add(1, Ordering::Relaxed);
             Ok(Box::new(take()))
         });
-        let tuner = TakeTuner::new(Arc::new(media));
+        let tuner = tuner(Arc::new(media));
         tuner.set_folder(self.folder.path().to_str().unwrap().into());
         tuner.heard(&lead()).unwrap()
     }
@@ -149,6 +153,17 @@ fn a_recording_is_heard_where_nothing_can_be_kept() {
     assert!(!song.heard().runs.is_empty());
     assert!(!song.heard().runs.is_empty());
     assert_eq!(song.reads(), 2);
+}
+
+#[test]
+fn a_tuner_that_writes_nothing_reads_what_is_kept() {
+    let song = Song::new();
+    let quiet = |media| TakeTuner::with(media, None, false);
+    assert!(!song.heard_by(quiet).runs.is_empty());
+    assert!(!song.path("Media/Peaks").exists());
+    song.heard();
+    song.heard_by(quiet);
+    assert_eq!(song.reads(), 2, "the third read what the second kept");
 }
 
 #[test]

@@ -284,9 +284,9 @@ impl Edited {
         let (Some(a), Some(b)) = (self.item(earlier), self.item(later)) else {
             return Ok(());
         };
-        let back = (seconds / 2.0).min(room_before(&b) + b.position - at).max(0.0);
+        let back = (seconds / 2.0).min(b.room().0 + b.position - at).max(0.0);
         let (start, end) = ((at - back).max(0.0), at - back + seconds);
-        let (start, end) = (start.max(a.position), end.min(b.end()));
+        let (start, end) = (start.max(a.position), end.min(b.end()).min(a.end() + a.room().1));
         if end - start < SHORTEST {
             return Ok(());
         }
@@ -339,7 +339,10 @@ impl Edited {
             .iter()
             .filter_map(|(id, origin)| Some((self.items.get(*id)?.clone(), *origin)))
             .collect();
-        self.carried.extend(copies(&self.project, self.source(), &kept));
+        // The ids that are new once the items are cut: a split makes envelopes.
+        let actions: Vec<_> = self.actions.iter().cloned().map(project::ProjectAction::from).collect();
+        let after = self.project.apply_all(&actions).unwrap_or_else(|_| self.project.clone());
+        self.carried.extend(copies(&after, self.source(), &kept));
         self.report.spots.sort_by(|a, b| a.start.total_cmp(&b.start));
         Outcome {
             items: self.actions,
@@ -359,12 +362,6 @@ fn marked(action: &ItemAction) -> Option<ItemId> {
 /// `gain` as far as an item's goes.
 fn in_range(gain: f64) -> f64 {
     gain.clamp(0.0, 1_000.0)
-}
-
-/// How much recording there is before an item's start, on the timeline.
-#[must_use]
-pub fn room_before(item: &Item) -> f64 {
-    item.takes.iter().map(|take| take.offset).fold(item.offset, f64::min) / item.rate
 }
 
 /// An item's own gain.

@@ -5,7 +5,7 @@ use effect_making::{BuiltIns as _, Making, Unmade};
 
 #[test]
 fn eq_and_saturation_listen_to_midi_without_taking_the_instrument_slot() {
-    let effects = StudioEffects::<false>;
+    let effects = StudioEffects::<false>::default();
     for name in ["eq", "saturation"] {
         assert_eq!(effects.takes(name), Some(project_graph::Takes::AudioWithMidiTap));
         assert!(effects.key_in(name));
@@ -25,7 +25,7 @@ fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
         channels: 2,
         rendering: effect_making::Rendering::Live,
     };
-    let effects = StudioEffects::<false>;
+    let effects = StudioEffects::<false>::default();
     for name in ENGINES {
         let block = signal::Block::signal("1", *name);
         // One that needs files it hasn't (a capture, a model) says so: nothing to look at.
@@ -56,7 +56,7 @@ fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
 /// Every built-in named is made or says why, and none is the engine's own.
 #[test]
 fn every_name_is_one_this_makes() {
-    let effects = StudioEffects::<false>;
+    let effects = StudioEffects::<false>::default();
     for name in effects.names() {
         assert!(effects.takes(name).is_some(), "{name}");
         assert!(effects.parameters(name).is_some(), "{name}");

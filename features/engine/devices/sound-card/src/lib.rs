@@ -149,6 +149,8 @@ pub struct SoundCard {
     back: Option<mpsc::Receiver<Interleaver>>,
     /// The thread holding the streams, joined when they're closed.
     holder: Option<thread::JoinHandle<()>>,
+    /// The engine's callback, kept while the card rests.
+    resting: Option<Interleaver>,
 }
 
 impl SoundCard {
@@ -175,7 +177,7 @@ impl SoundCard {
             self.choice = choice;
             return Ok(());
         };
-        let interleaver = self.close_streams()?;
+        let interleaver = self.stopped()?;
         let before = std::mem::replace(&mut self.choice, choice);
         let Err(why) = self.start(config, interleaver) else {
             return Ok(());
@@ -184,6 +186,36 @@ impl SoundCard {
         let interleaver = self.take_back()?;
         self.start(config, interleaver)?;
         Err(why)
+    }
+
+    /// Close the streams and keep the engine's callback: nothing plays, and
+    /// a phone's system may put the app to sleep. Resting or not open: nothing.
+    pub fn rest(&mut self) -> Result<(), DeviceError> {
+        if self.config.is_some() && self.resting.is_none() {
+            self.resting = Some(self.close_streams()?);
+        }
+        Ok(())
+    }
+
+    /// Open the streams again after [`rest`](Self::rest), or after the system
+    /// stopped them (a phone call), the engine's clock going on from where it
+    /// was. Refused, the card rests. Not open yet: nothing.
+    pub fn wake(&mut self) -> Result<(), DeviceError> {
+        let Some(config) = self.config else { return Ok(()) };
+        let interleaver = self.stopped()?;
+        if let Err(why) = self.start(config, interleaver) {
+            self.resting = Some(self.take_back()?);
+            return Err(why);
+        }
+        Ok(())
+    }
+
+    /// The engine's callback, the streams closed if they weren't.
+    fn stopped(&mut self) -> Result<Interleaver, DeviceError> {
+        match self.resting.take() {
+            Some(interleaver) => Ok(interleaver),
+            None => self.close_streams(),
+        }
     }
 
     /// The streams closed, and the engine's callback back from them.

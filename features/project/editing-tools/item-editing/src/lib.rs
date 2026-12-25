@@ -32,12 +32,13 @@ use track::TrackId;
 mod carried;
 mod copied;
 mod edited;
+mod kits;
 mod plan;
 mod reach;
 #[cfg(test)]
 mod tests;
 
-pub use edited::{Edited, Groups, from_db, gain_of, room_before};
+pub use edited::{Edited, Groups, from_db, gain_of};
 pub use plan::{cut, paste, pieces, plan};
 pub use reach::{plays, reached};
 

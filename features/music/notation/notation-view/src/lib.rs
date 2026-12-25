@@ -249,6 +249,9 @@ pub struct PageState {
     pub typing: Option<gesture::Typing>,
     /// What the status line says.
     pub status: String,
+    /// Why the last input did nothing, or what it did: what the status line
+    /// says first, for a host whose page has none.
+    pub said: Option<String>,
     /// What the pointer is over on the chart.
     pub hovered: gesture::Selected,
     /// Whether the page was last pressed by a finger or a pencil.
@@ -354,6 +357,10 @@ pub fn EngravedPage(
     /// scrolled within).
     #[props(default)]
     whole_pages: bool,
+    /// With `paged`: the same column with no page's end in it (a phone's
+    /// chart while it is edited).
+    #[props(default)]
+    unbroken: bool,
     /// A tap on the chart is told here instead of selecting what's under it;
     /// a tap near the left or the right edge turns the page.
     #[props(default)]
@@ -434,6 +441,10 @@ pub fn EngravedPage(
     /// near as note input needs.
     #[props(default)]
     aim: Option<touch::Aim>,
+    /// Counts the charts opened here: a new one is shown as it's read, its
+    /// whole line across the view, however near the last one was pinched.
+    #[props(default)]
+    opened: u64,
     /// Told what the chart opens with (its title, tempo, key, meter) as it's
     /// pressed on the page, reading or selecting; none: a press there is any
     /// other.
@@ -493,11 +504,18 @@ pub fn EngravedPage(
     // The view's own size, as laid out (a stand fits its page to it).
     let mut pane = use_signal(|| None::<(f64, f64)>);
     let (room, margin) = match (width, paged) {
+        (Some(width), Some(height)) if unbroken => (engraving::Room::strip(f64::from(width), height.round()), engraving::COLUMN_MARGIN),
         (Some(width), Some(height)) => (engraving::Room::paged(f64::from(width), height.round()), engraving::COLUMN_MARGIN),
         (Some(width), None) => engraving::Room::for_view(f64::from(width)),
         (None, _) => (engraving::Room::FULL, engraving::VIEW_MARGIN),
     };
-    let column = !stand && !snippet && !bleed && matches!(room, engraving::Room::Reflow { .. } | engraving::Room::Paged { .. });
+    let column = !stand
+        && !snippet
+        && !bleed
+        && matches!(
+            room,
+            engraving::Room::Reflow { .. } | engraving::Room::Paged { .. } | engraving::Room::Strip { .. }
+        );
     let fit = match (stand, pane()) {
         (true, Some((width, height))) => Some(Fit::Stand {
             width,
@@ -624,14 +642,13 @@ pub fn EngravedPage(
     // As near as it was pinched, else near enough to put notes by finger
     // where a phone's page is too small to aim at, and back after.
     let entering = input.is_input() && input != Mode::Syntax && touched();
-    let wanted = aim.map(|aim| aim.space).or(entering.then_some(touch::SPACE));
+    let wanted = aim.map_or_else(|| entering.then_some(touch::SPACE), |aim| aim.space);
     let unpinched = wanted.and_then(|space| touch::near_enough(&geometry, space)).unwrap_or(1.0);
-    // A pinch is for the editing it was made in: into it and out of it the
-    // page is as near as it's held.
+    // How near it was pinched is kept until another chart is opened: that
+    // one shows its whole line.
     let mut unpinch = pinched;
-    let editing_near = wanted.is_some();
-    use_effect(use_reactive!(|editing_near| {
-        let _ = editing_near;
+    use_effect(use_reactive!(|opened| {
+        let _ = opened;
         unpinch.set(None);
     }));
     let near = pinched().unwrap_or(unpinched);
@@ -650,6 +667,7 @@ pub fn EngravedPage(
         notes: tools.context.borrow().in_common(),
         marked: tools.context.borrow().marked().cloned(),
         status: status.clone(),
+        said: refused.read().clone().or_else(|| tools.context.borrow().said.clone()),
         hovered: tools.context.borrow().hovered,
         touched: touched() && lifted(),
         typing: tools.context.borrow().editing.typing.clone(),
@@ -1321,6 +1339,7 @@ pub fn EngravedPage(
                 }
                 div {
                     "data-engraved-sheets": "",
+                    "data-engraved-near": "{near:.2}",
                     style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px; transform-origin:0 0;{scaled}",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
@@ -1631,6 +1650,7 @@ pub fn EngravedPage(
                                 onannotate.call(annotations::AnnotationAction::Draw { mark });
                             }
                         },
+                        onleft: move |()| focus(),
                         onact: move |action| {
                             if let Some(onannotate) = onannotate {
                                 onannotate.call(action);

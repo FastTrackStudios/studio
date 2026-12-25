@@ -12,6 +12,7 @@ kind = "contract"
 [dependencies]
 automation.workspace = true
 comping.workspace = true
+editing.workspace = true
 effect-chains.workspace = true
 item.workspace = true
 marker.workspace = true

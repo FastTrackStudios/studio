@@ -289,7 +289,8 @@ impl Chain {
             for (buffer, gain, peak) in [
                 (&self.audio, to_piano, &mut piano),
                 (&self.recorded, to_reference, &mut reference),
-                (&self.clicked, to_piano, &mut click),
+                // Its own switch turns it off, not the piano's.
+                (&self.clicked, 1.0, &mut click),
             ] {
                 let Some(heard) = buffer.first().and_then(PortBuffer::get::<Audio>) else {
                     continue;

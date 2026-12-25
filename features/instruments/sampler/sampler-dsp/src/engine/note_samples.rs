@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::SampleEngine;
-use super::cache::{PreloadStats, SampleCache};
+use super::cache::{InSteps, PreloadStats, SampleCache};
 use crate::PlayerPatch;
 
 /// The samples a zoned patch's notes play, decoded only as asked for and held
@@ -20,34 +20,39 @@ pub struct NoteSamples {
 }
 
 impl NoteSamples {
-    fn path(&self, note: u8, velocity: u8) -> Option<PathBuf> {
-        self.patch.resolve_zone(note, velocity, 0).map(|zone| zone.path)
+    /// Every sample a stroke may take: the next of a key's round robin is
+    /// another one.
+    fn paths(&self, note: u8, velocity: u8) -> Vec<PathBuf> {
+        self.patch.resolve_zone_candidates(note, velocity)
     }
 
-    /// The sample `note` plays at `velocity`, decoded if it isn't yet.
+    /// The samples `note` plays at `velocity`, decoded if they aren't yet.
     #[must_use]
     pub fn warm(&self, note: u8, velocity: u8) -> PreloadStats {
-        let decoded = match self.path(note, velocity) {
-            Some(path) => self.cache.hold_16_bit(&path),
-            None => {
-                return PreloadStats {
-                    failed: 1,
-                    ..PreloadStats::default()
-                };
-            }
-        };
-        match decoded {
-            Ok(None) => PreloadStats::default(),
-            Ok(Some(bytes)) => PreloadStats {
-                loaded: 1,
-                bytes,
-                ..PreloadStats::default()
-            },
-            Err(_) => PreloadStats {
-                failed: 1,
-                ..PreloadStats::default()
-            },
+        let mut stats = PreloadStats::default();
+        let paths = self.paths(note, velocity);
+        if paths.is_empty() {
+            stats.failed = 1;
         }
+        for path in paths {
+            match self.cache.hold_16_bit(&path) {
+                Ok(None) => {}
+                Ok(Some(bytes)) => {
+                    stats.loaded += 1;
+                    stats.bytes += bytes;
+                }
+                Err(_) => stats.failed += 1,
+            }
+        }
+        stats
+    }
+
+    /// The samples `note` plays at `velocity` that aren't in, each to be decoded a
+    /// little at a time while blocks are due.
+    #[must_use]
+    pub fn in_steps(&self, note: u8, velocity: u8) -> Vec<InSteps> {
+        let paths = self.paths(note, velocity);
+        paths.iter().filter_map(|path| self.cache.hold_16_bit_in_steps(path)).collect()
     }
 
     /// Bytes of decoded sound held.
@@ -59,7 +64,7 @@ impl NoteSamples {
     /// Let go of every sample but those of `notes` (each a note and a
     /// velocity). A voice still sounding one keeps it until it ends.
     pub fn keep_only(&self, notes: impl IntoIterator<Item = (u8, u8)>) {
-        let kept: std::collections::HashSet<PathBuf> = notes.into_iter().filter_map(|(note, velocity)| self.path(note, velocity)).collect();
+        let kept: std::collections::HashSet<PathBuf> = notes.into_iter().flat_map(|(note, velocity)| self.paths(note, velocity)).collect();
         for path in self.patch.sample_paths().filter(|path| !kept.contains(*path)) {
             let _ = self.cache.take_loaded(path);
         }

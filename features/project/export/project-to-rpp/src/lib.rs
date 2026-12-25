@@ -115,6 +115,8 @@ pub enum What {
     Lanes,
     /// Groups and VCAs (`GROUP_FLAGS`).
     Groups { count: usize },
+    /// What an edited kit or part keeps: its hits, its fills, its settings.
+    Edits { hits: usize },
     /// An item of a kind other than audio (MIDI, video, a cue…).
     Kind { kind: String },
     /// An item's takes beyond the one playing.
@@ -143,8 +145,10 @@ impl Notes {
 
 /// The project as a REAPER project's text, and what it can't hold.
 pub fn write(project: &ProjectState) -> Written {
-    let project = &*envelopes::in_seconds(project);
     let mut notes = Notes::default();
+    takes_notes(project, &mut notes);
+    let kept = &*envelopes::in_seconds(project);
+    let project = &*lanes::laid_out(kept);
     let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
     // The mixer's pan law and mode. REAPER reads a pan mode only with its
     // law's flags (`PANLAWFLAGS`), which the import doesn't keep: 3, what
@@ -173,7 +177,7 @@ pub fn write(project: &ProjectState) -> Written {
     marks(project, &mut text);
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
     text.push_str(&envelopes::pools(project, bpm));
-    project_notes(project, &mut notes);
+    project_notes(kept, project, &mut notes);
     let tracks = project.tracks.all();
     let mut instances = 0;
     for envelope in project.automation.envelopes() {
@@ -185,6 +189,7 @@ pub fn write(project: &ProjectState) -> Written {
         text.push_str(&chain);
     }
     let depths = depths(tracks);
+    let rides = envelopes::item_chunks(project);
     for (n, track) in tracks.iter().enumerate() {
         let place = Place::Track {
             track: n + 1,
@@ -201,7 +206,18 @@ pub fn write(project: &ProjectState) -> Written {
         if next.is_some_and(|next| next.parent.is_some_and(|parent| !open.contains(&parent))) {
             notes.add(&place, What::FolderOrder);
         }
-        write_track(project, n, track, next, &depths, &mut text, &place, &mut notes, &mut instances);
+        write_track(
+            project,
+            &rides,
+            n,
+            track,
+            next,
+            &depths,
+            &mut text,
+            &place,
+            &mut notes,
+            &mut instances,
+        );
     }
     text.push_str(">\n");
     Written {
@@ -343,24 +359,44 @@ fn marks(project: &ProjectState, text: &mut String) {
     }
 }
 
-/// What the project as a whole holds that isn't written.
-fn project_notes(project: &ProjectState, notes: &mut Notes) {
+/// The items with more takes than what plays, which is all that is written.
+fn takes_notes(project: &ProjectState, notes: &mut Notes) {
+    for (n, track) in project.tracks.all().iter().enumerate() {
+        for item in project.items.on(track.id).filter(|item| item.kind == audio_item::KIND) {
+            let comped = project.compings.get(project::lanes::Owner::Item(item.id)).is_some();
+            if !item.takes.is_empty() || comped {
+                let place = Place::Item {
+                    track: n + 1,
+                    at: item.position,
+                };
+                notes.add(&place, What::Takes { count: item.takes.len() });
+            }
+        }
+    }
+}
+
+/// What the project as a whole holds that isn't written: `kept`'s, before
+/// it was laid out as `project` (an item cut into pieces has its rides on
+/// each, and a take's are gone).
+fn project_notes(kept: &ProjectState, project: &ProjectState, notes: &mut Notes) {
     let place = Place::Project;
-    let effects = effects::unwritten(project);
+    let effects = effects::unwritten(kept);
     if effects > 0 {
         notes.add(&place, What::Effects { count: effects });
     }
     // What a track's own envelopes aren't (`envelopes::chunk_of`).
-    let unwritten = project
+    let rides = lanes::Rides::of(kept);
+    let unwritten = kept
         .automation
         .envelopes()
         .iter()
         .filter(|envelope| {
-            sends::chunk_of(project, envelope).is_none()
+            sends::chunk_of(kept, envelope).is_none()
                 && envelopes::master_chunk_of(envelope).is_none()
-                && !effects::parameter_written(project, envelope)
-                && !envelopes::item_chunk_of(envelope).is_some_and(|(item, _)| item_written(project, item))
-                && !project
+                && !effects::parameter_written(kept, envelope)
+                && !rides.written_as_the_items(kept, envelope)
+                && !envelopes::item_chunk_of(envelope).is_some_and(|(item, _)| item_written(kept, item))
+                && !kept
                     .tracks
                     .all()
                     .iter()
@@ -402,6 +438,10 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
     if groups > 0 {
         notes.add(&place, What::Groups { count: groups });
     }
+    let hits = project.editing.groups().iter().map(|group| group.events.len()).sum();
+    if !project.editing.groups().is_empty() {
+        notes.add(&place, What::Edits { hits });
+    }
 }
 
 #[allow(
@@ -410,6 +450,7 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
 )]
 fn write_track(
     project: &ProjectState,
+    rides: &envelopes::ItemChunks<'_>,
     n: usize,
     track: &Track,
     next: Option<&Track>,
@@ -521,7 +562,7 @@ fn write_track(
     }
     text.push_str(&lanes::areas(project, track.id));
     for item in project.items.all().iter().filter(|item| item.track == track.id) {
-        write_item(item, project, n, text, notes, instances);
+        write_item(item, project, rides, n, text, notes, instances);
     }
     text.push_str("  >\n");
 }
@@ -532,14 +573,18 @@ fn fade(fade: &Fade) -> String {
 
 /// Whether item `id` is written: an audio item on a track.
 fn item_written(project: &ProjectState, id: item::ItemId) -> bool {
-    project
-        .items
-        .all()
-        .iter()
-        .any(|item| item.id == id && AudioItem::from_data(&item.data).is_some())
+    project.items.get(id).is_some_and(|item| AudioItem::from_data(&item.data).is_some())
 }
 
-fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, notes: &mut Notes, instances: &mut i32) {
+fn write_item(
+    item: &Item,
+    project: &ProjectState,
+    rides: &envelopes::ItemChunks<'_>,
+    n: usize,
+    text: &mut String,
+    notes: &mut Notes,
+    instances: &mut i32,
+) {
     let place = Place::Item {
         track: n + 1,
         at: item.position,
@@ -595,18 +640,10 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >", quoted(source));
     // Its envelopes, its playing take's in REAPER, timed from its start.
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
-    for envelope in project.automation.envelopes() {
-        if let Some((of, name)) = envelopes::item_chunk_of(envelope)
-            && of == item.id
-        {
-            text.push_str(&envelopes::chunk(project, envelope, name, instances, bpm, "      "));
-        }
+    for (name, envelope) in rides.get(&item.id).into_iter().flatten() {
+        text.push_str(&envelopes::chunk(project, envelope, name, instances, bpm, "      "));
     }
     text.push_str("    >\n");
-    let comping = project.compings.get(project::lanes::Owner::Item(item.id));
-    if !item.takes.is_empty() || comping.is_some() {
-        notes.add(&place, What::Takes { count: item.takes.len() });
-    }
     let unusual = item.reversed
         || audio.channels != ChannelMode::Normal
         || item.timebase.is_some_and(|timebase| beat(timebase).is_none())
@@ -644,6 +681,7 @@ impl std::fmt::Display for What {
             ),
             What::Lanes => write!(f, "fixed lanes and comps"),
             What::Groups { count } => write!(f, "{count} groups"),
+            What::Edits { hits } => write!(f, "the hits found ({hits}) and fills an edit is made from"),
             What::Kind { kind } => write!(f, "a {kind} item: only audio items are written"),
             What::Takes { count } => write!(f, "its takes ({count} besides the one playing)"),
             What::ItemSettings => write!(

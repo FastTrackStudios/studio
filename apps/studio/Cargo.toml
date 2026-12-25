@@ -129,7 +129,6 @@ transport.workspace = true
 # The sections the transport bar's Back and Forward move between (src/presses.rs).
 marker.workspace = true
 track.workspace = true
-automation.workspace = true
 automation-writing.workspace = true
 reference-compare.workspace = true
 gain-staging.workspace = true
@@ -401,6 +400,8 @@ setlist.workspace = true
 audio-item.workspace = true
 tempfile = "3"
 library-bundle.workspace = true
+# The setlist every app makes and opens (src/tests/setlist_everywhere.rs).
+setlist-conformance.workspace = true
 # The R1 fixture's media, written for the two-process test (tests/two_processes.rs): hound, a dependency already.
 dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).

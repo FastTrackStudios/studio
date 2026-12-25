@@ -202,7 +202,7 @@ impl Engine {
             // A computed edit: worked out against the project and its media,
             // applied as one step, answered with what it came to.
             Action::Edit(_) | Action::Arrange(_) => {
-                let worked = self.work_out(self.project.state(), &action)?;
+                let worked = worked_out(&action, || self.project.state(), |song| self.work_out(song, &action))?;
                 if !worked.actions.is_empty() {
                     self.project.execute_all(worked.actions).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
@@ -348,7 +348,15 @@ impl Engine {
         let song = song_of(project.clone());
         let outcome = self.editor.edit(song.clone(), edit.clone()).map_err(actions::Refusal::Edit)?;
         let mut actions = outcome_actions(&outcome);
-        actions.extend(envelopes_carried(&project, &song, &outcome).map_err(actions::Refusal::Edit)?);
+        // Laid out afresh from the recording, a slice is as recorded.
+        let afresh = matches!(
+            edit,
+            editing::EditRequest::Revert { .. }
+                | editing::EditRequest::Requantize { .. }
+                | editing::EditRequest::SetUpKit { .. }
+                | editing::EditRequest::SetUpLanes { .. }
+        );
+        actions.extend(super::rides::carried(&project, &song, &outcome, !afresh).map_err(actions::Refusal::Edit)?);
         Ok(WorkedOut {
             answer: answer_of(&outcome),
             actions,
@@ -382,75 +390,66 @@ impl Engine {
     }
 }
 
-/// The envelopes of the items an edit cuts (volume, pan, mute, pitch), on
-/// the items it makes of them: an envelope belongs to one item, so without
-/// this a slice would lose the ride it was recorded under.
-fn envelopes_carried(
-    project: &ProjectState,
-    song: &editing::Song,
-    outcome: &EditOutcome,
-) -> Result<Vec<ProjectAction>, editing::RequestError> {
-    use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime, Span, Target, edits::take_span};
-    type OfItem = fn(item::ItemId) -> Target;
-    let on_items: Vec<(item::ItemId, OfItem, &Envelope)> = project
-        .automation
-        .envelopes()
-        .iter()
-        // One that counts beats would need the tempo to be cut: left out.
-        .filter(|envelope| envelope.time == EnvelopeTime::default())
-        .filter_map(|envelope| {
-            let (id, of): (item::ItemId, OfItem) = match Target::from_address(&envelope.target)? {
-                Target::ItemVolume(id) => (id, Target::ItemVolume),
-                Target::ItemPan(id) => (id, Target::ItemPan),
-                Target::ItemMute(id) => (id, Target::ItemMute),
-                Target::ItemPitch(id) => (id, Target::ItemPitch),
-                _ => return None,
-            };
-            Some((id, of, envelope))
-        })
-        .collect();
-    if on_items.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut next = project
-        .automation
-        .envelopes()
-        .iter()
-        .map(|envelope| envelope.id.0)
-        .max()
-        .unwrap_or(0);
-    let mut steps = Vec::new();
-    for new in editing_engine::comps::carried(song, outcome)? {
-        for (_, of, envelope) in on_items.iter().filter(|(id, ..)| *id == new.from) {
-            let span = Span {
-                from: new.starts,
-                to: new.starts + new.lasts,
-            };
-            let mut points = take_span(envelope, span);
-            for point in &mut points {
-                point.at /= new.rate;
-            }
-            next += 1;
-            let envelope = Envelope {
-                id: EnvelopeId(next),
-                target: of(new.to).into(),
-                points,
-                point_ids: Vec::new(),
-                authors: Default::default(),
-                ..(*envelope).clone()
-            };
-            steps.push(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
-        }
-    }
-    Ok(steps)
-}
-
 /// A computed edit, worked out and not made: the document actions it is,
 /// all one step, and what to tell whoever asked.
 #[derive(Debug, Clone)]
 pub struct WorkedOut {
     pub actions: Vec<ProjectAction>,
     pub answer: serde_json::Value,
+}
+
+/// What `action` comes to on the song as it is once that is known (`work` on
+/// `song`): an edit takes seconds to listen for, and the song may be edited
+/// meanwhile, by hand, by an agent, by someone else. Then it is worked out
+/// again on the song as it is now, or it would put back what was there.
+///
+/// # Errors
+/// What `work` refuses; a song that changed each time.
+pub fn worked_out(
+    action: &actions::Action,
+    song: impl Fn() -> ProjectState,
+    mut work: impl FnMut(ProjectState) -> Result<WorkedOut, actions::Refusal>,
+) -> Result<WorkedOut, actions::Refusal> {
+    /// How often it is worked out before it is refused.
+    const TRIES: usize = 3;
+    let mut on = song();
+    for _ in 0..TRIES {
+        let worked = work(on.clone())?;
+        let now = song();
+        if cut_alike(&on, &now) {
+            return Ok(worked);
+        }
+        on = now;
+    }
+    Err(actions::Refusal::Edit(editing::RequestError::Refused {
+        why: format!("the song kept changing while {} was worked out: try again", action.name()),
+    }))
+}
+
+/// Whether an edit worked out on `before` is the same on `after`: nothing it
+/// is made of (the items, their lanes and takes, what the edit groups keep,
+/// the time they are counted in, their envelopes) has changed.
+fn cut_alike(before: &ProjectState, after: &ProjectState) -> bool {
+    before.items == after.items
+        && before.compings == after.compings
+        && before.editing == after.editing
+        && before.tempo == after.tempo
+        && before.timebases == after.timebases
+        && before.tracks == after.tracks
+        && before.marks == after.marks
+        && before.automation == after.automation
+        && before.automation_items == after.automation_items
+        && effects(before).eq(effects(after))
+}
+
+/// Every effect's id, which a copy's must not have, with an item's whole
+/// chain, which its copies get. A knob turned on a track's changes none.
+fn effects(project: &ProjectState) -> impl Iterator<Item = (Vec<&str>, Option<&effect_chains::OwnedChain>)> {
+    project.effects.chains().iter().map(|owned| {
+        let blocks = owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter());
+        let items = matches!(owned.owner, effect_chains::Owner::Item(_));
+        (blocks.map(|block| block.id.as_str()).collect(), items.then_some(owned))
+    })
 }
 
 /// What the editing engine doesn't work out yet is refused by name (each

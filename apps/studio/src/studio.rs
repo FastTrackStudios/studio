@@ -117,9 +117,6 @@ pub struct RanApart {
 /// What a step run apart answers, and the version it was made from.
 type Stepped = (Option<Value>, Option<sync::Version>);
 
-/// How many times an edit is worked out while the song changes under it.
-const WORKED_OUT_AT_MOST: usize = 3;
-
 impl Apart {
     /// Run `action`: a computed edit or a project action as one step on
     /// this copy, a read of it, anything else on the engine's.
@@ -151,23 +148,22 @@ impl Apart {
         }
     }
 
-    /// `edit` worked out and made as one step: again when what it stands on
-    /// changed meanwhile, so it never lands on another song than it heard.
+    /// `edit` worked out and made as one step.
     fn work_out(&self, edit: &Action) -> Result<Stepped, Refusal> {
-        for _ in 0..WORKED_OUT_AT_MOST {
-            let heard = self.project.state();
-            let worked = self.engine.work_out(heard.clone(), edit)?;
-            self.still_open()?;
-            if worked.actions.is_empty() {
-                return Ok((Some(worked.answer), None));
-            }
-            if same_ground(&heard, &self.project.state()) {
-                let before = self.shared.version();
-                self.project.execute_all(worked.actions)?;
-                return Ok((Some(worked.answer), Some(before)));
-            }
+        let worked = studio_engine::worked_out(
+            edit,
+            || self.project.state(),
+            |song| {
+                let worked = self.engine.work_out(song, edit)?;
+                self.still_open().map(|()| worked)
+            },
+        )?;
+        if worked.actions.is_empty() {
+            return Ok((Some(worked.answer), None));
         }
-        Err(refused("The song kept changing while this was worked out: nothing was done"))
+        let before = self.shared.version();
+        self.project.execute_all(worked.actions)?;
+        Ok((Some(worked.answer), Some(before)))
     }
 
     /// Refused once the window has another song open.
@@ -183,41 +179,6 @@ impl Apart {
 /// `why`, as an edit's refusal in its own words.
 fn refused(why: &str) -> Refusal {
     Refusal::Arrange(item_editing::ArrangeError::NothingToDo { why: why.into() })
-}
-
-/// Whether an edit worked out for `heard` still fits `now`: what it's worked
-/// out from is the same. A fader moved meanwhile changes none of it.
-fn same_ground(heard: &ProjectState, now: &ProjectState) -> bool {
-    heard.items == now.items
-        && heard.tracks == now.tracks
-        && heard.compings == now.compings
-        && heard.editing == now.editing
-        && heard.tempo == now.tempo
-        && heard.marks == now.marks
-        && hung(heard).eq(hung(now))
-        && effects_on_items(heard).eq(effects_on_items(now))
-        && effects(heard).eq(effects(now))
-}
-
-/// Every envelope's id, which an edit's new ones must not have; and those
-/// that may be an item's, whole, as an edit copies them.
-fn hung(project: &ProjectState) -> impl Iterator<Item = (automation::EnvelopeId, Option<&automation::Envelope>)> {
-    use parameters::Holder;
-    project.automation.envelopes().iter().map(|envelope| {
-        let items = matches!(envelope.target.holder, Holder::Item(_) | Holder::Take { .. } | Holder::Slot(_));
-        (envelope.id, items.then_some(envelope))
-    })
-}
-
-fn effects_on_items(project: &ProjectState) -> impl Iterator<Item = &effect_chains::OwnedChain> {
-    let chains = project.effects.chains().iter();
-    chains.filter(|owned| matches!(owned.owner, effect_chains::Owner::Item(_)))
-}
-
-/// Every effect's id. A knob turned on a track's changes none.
-fn effects(project: &ProjectState) -> impl Iterator<Item = &str> {
-    let layers = project.effects.chains().iter().flat_map(|owned| owned.chain.lanes.iter());
-    layers.flat_map(|layer| layer.blocks.iter().map(|block| block.id.as_str()))
 }
 
 pub struct Studio {
@@ -272,6 +233,8 @@ pub struct Studio {
     /// sent to everyone once, when it closes, so the engine takes the
     /// batch in (and rebuilds) once, not once a step.
     grouped: Option<(sync::Version, std::time::Instant)>,
+    /// A finger's drag is on ([`Studio::drag`]).
+    dragging: bool,
     /// Which step that is, by the history's own rule (no steps kept here):
     /// another isn't begun over it, nor it ended by another's name, and one
     /// left open ends by itself, or the next undo takes a person's own work
@@ -530,6 +493,7 @@ impl Studio {
             shut_looked: None,
             prune_behind: false,
             grouped: None,
+            dragging: false,
             named: history::History::default(),
             heard: 0,
             source: std::cell::Cell::default(),
@@ -1042,6 +1006,19 @@ impl Studio {
             }
             self.timeline = view;
             self.presence_changed = true;
+        }
+    }
+
+    /// A finger's drag begins or ends: what it sets is one undo, and each
+    /// move is still sent at once, so it's heard as it goes (a history step
+    /// holds its edits back until it closes). In a step open already it's
+    /// that step's.
+    pub fn drag(&mut self, on: bool) {
+        if on && self.grouped.is_none() {
+            self.dragging = true;
+            self.project.begin_group();
+        } else if !on && std::mem::take(&mut self.dragging) && self.grouped.is_none() {
+            self.project.end_group();
         }
     }
 

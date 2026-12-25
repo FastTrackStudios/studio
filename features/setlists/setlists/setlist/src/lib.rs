@@ -179,6 +179,47 @@ pub struct Details {
     pub published: Option<Published>,
 }
 
+impl Details {
+    /// These, with what differs from `from` to `to` as in `to`.
+    #[must_use]
+    pub fn changed(&self, from: &Details, to: &Details) -> Details {
+        fn one<T: Clone + PartialEq>(now: &T, from: &T, to: &T) -> T {
+            if from == to { now } else { to }.clone()
+        }
+        // Taken apart, so a new detail can't be forgotten here.
+        let Details {
+            kind,
+            date,
+            starts,
+            call,
+            venue,
+            notes,
+            size,
+            colour,
+            event,
+            lineup,
+            from: started_from,
+            hear,
+            published,
+        } = self;
+        Details {
+            kind: one(kind, &from.kind, &to.kind),
+            date: one(date, &from.date, &to.date),
+            starts: one(starts, &from.starts, &to.starts),
+            call: one(call, &from.call, &to.call),
+            venue: one(venue, &from.venue, &to.venue),
+            notes: one(notes, &from.notes, &to.notes),
+            size: one(size, &from.size, &to.size),
+            colour: one(colour, &from.colour, &to.colour),
+            event: one(event, &from.event, &to.event),
+            lineup: lineup.changed(&from.lineup, &to.lineup),
+            from: one(started_from, &from.from, &to.from),
+            hear: one(hear, &from.hear, &to.hear),
+            published: one(published, &from.published, &to.published),
+        }
+    }
+}
+
 /// A publish of a setlist: its revision (1, 2, …), when and by whom, and
 /// what the note sent with it says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -492,6 +533,10 @@ pub enum SetlistAction {
     /// Every one of its details (old `STUDIO_SET_UPDATE`). A new event
     /// moves it there (the end of that show order, unless it recurs).
     SetDetails { setlist: SetlistId, details: Details },
+    /// Those of its details that differ from `from` (as they were when it
+    /// was changed) to `to`; the others stay as they are now, so what was
+    /// changed elsewhere since is kept.
+    ChangeDetails { setlist: SetlistId, from: Details, to: Details },
     /// Old `STUDIO_SET_DELETE`: its file goes, and its place in its event.
     DeleteSetlist { setlist: SetlistId },
     /// A copy, under a new id and name, started from it (in no event's
@@ -942,6 +987,16 @@ impl Setlists {
                 let mut changed = self.setlist(setlist)?.clone();
                 changed.name = name.clone();
                 next.put(changed)?;
+            }
+            SetlistAction::ChangeDetails { setlist, from, to } => {
+                let details = self.setlist(setlist)?.details.changed(from, to);
+                return self.apply(
+                    &SetlistAction::SetDetails {
+                        setlist: setlist.clone(),
+                        details,
+                    },
+                    library,
+                );
             }
             SetlistAction::SetDetails { setlist, details } => {
                 let mut changed = self.setlist(setlist)?.clone();

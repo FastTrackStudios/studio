@@ -76,13 +76,35 @@ pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser", "saturation"];
 
 /// Studio's built-in effects and instruments, and CLAP hosting.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct StudioEffects<const OFFLINE: bool = false>;
+#[derive(Default, Clone)]
+pub struct StudioEffects<const OFFLINE: bool = false> {
+    /// Told how each instrument's loading goes.
+    loading: Option<TellLoading>,
+}
+
+/// How a sampled instrument's loading goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Loading {
+    Started,
+    /// It's in, and sounds.
+    Done,
+    Failed(String),
+}
+
+/// Told how the instrument in that file's loading goes, from the thread that
+/// loads it.
+pub type TellLoading = Arc<dyn Fn(&Path, Loading) + Send + Sync>;
 
 /// Studio's built-ins, as the engine is given them.
 #[must_use]
 pub fn all() -> Arc<dyn BuiltIns> {
-    Arc::new(StudioEffects::<false>)
+    Arc::new(StudioEffects::<false>::default())
+}
+
+/// [`all`], `loading` told how each instrument's loading goes.
+#[must_use]
+pub fn telling(loading: TellLoading) -> Arc<dyn BuiltIns> {
+    Arc::new(StudioEffects::<false> { loading: Some(loading) })
 }
 
 /// The built-ins' parameter lists, by name: `None` for a name that has none.
@@ -121,7 +143,9 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
 
 impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
     fn offline(&self) -> Option<effect_making::BuiltInsRef> {
-        Some(Arc::new(StudioEffects::<true>))
+        Some(Arc::new(StudioEffects::<true> {
+            loading: self.loading.clone(),
+        }))
     }
 
     fn names(&self) -> Vec<&'static str> {
@@ -173,7 +197,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
         if OFFLINE && name == "saturation" {
             return offline_saturation(making);
         }
-        built_in(name, block, making)
+        built_in(name, block, making, self.loading.as_ref())
     }
 
     fn chain(&self, chain: &signal::Chain, making: Making) -> Result<Made, String> {
@@ -305,16 +329,20 @@ pub fn routed(
     }
     // REAPER's JSFX, from its Effects folders: in the engine (the sandbox
     // doesn't take them; their code is a file's text, compiled by EEL2).
-    let jsfx = jsfx_host::JsfxHost::new(jsfx_folders());
-    in_the_engine.push((
-        Format::Js,
-        Backend {
-            host: Arc::new(jsfx.clone()),
-            sound: Arc::new(jsfx),
-            reloading: None,
-            feed: None,
-        },
-    ));
+    // Never on a phone: iOS stops an app that runs code it wrote itself.
+    #[cfg(not(target_os = "ios"))]
+    {
+        let jsfx = jsfx_host::JsfxHost::new(jsfx_folders());
+        in_the_engine.push((
+            Format::Js,
+            Backend {
+                host: Arc::new(jsfx.clone()),
+                sound: Arc::new(jsfx),
+                reloading: None,
+                feed: None,
+            },
+        ));
+    }
     // What the sandbox describes plug-ins by: every format's host here.
     let catalog = PluginRouter::new(plugin_router::Setup {
         formats: in_the_engine.clone(),
@@ -369,6 +397,7 @@ pub fn routed(
 
 /// Where JSFX are for this user: `FTS_JSFX_PATH`'s folders, then REAPER's
 /// `Effects` folders (`jsfx_host::folders::standard`).
+#[cfg(not(target_os = "ios"))]
 pub fn jsfx_folders() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -609,7 +638,7 @@ fn pitch_correction_made(making: Making) -> Made {
     }
 }
 
-fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, Unmade> {
+fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&TellLoading>) -> Result<Made, Unmade> {
     let failed = |why: String| Unmade::Failed {
         id: block.kind.processor().to_string(),
         why,
@@ -735,6 +764,12 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
             let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
             let controller = std::sync::Arc::new(controller);
             let rate = making.rate.hz();
+            let loading = loading.cloned();
+            let tell = move |spec: &Path, how: Loading| {
+                if let Some(tell) = &loading {
+                    tell(spec, how);
+                }
+            };
             if spec.extension().is_some_and(|kind| kind == "signalpack") && making.rendering == effect_making::Rendering::Live {
                 if !spec.is_file() {
                     return Err(failed(format!("there's no instrument at {}", spec.display())));
@@ -742,12 +777,21 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
                 // A pack is large: decoded beside the engine, silent until
                 // it's in, so the song plays and the window answers meanwhile.
                 let into = std::sync::Arc::clone(&controller);
+                tell(&spec, Loading::Started);
                 std::thread::Builder::new()
                     .name("sampler-pack".into())
-                    .spawn(move || match instrument(&spec, rate).map(|bank| into.play(bank)) {
-                        Ok(Ok(())) => tracing::info!(sampler.instrument = %spec.display(), "sampler: the instrument is in"),
-                        Ok(Err(_)) => tracing::warn!(sampler.instrument = %spec.display(), "sampler: its bank wasn't taken"),
-                        Err(why) => tracing::warn!(sampler.instrument = %spec.display(), %why, "sampler: the instrument didn't load"),
+                    .spawn(move || {
+                        let taken = |bank| into.play(bank).map_err(|_| "its bank wasn't taken".to_owned());
+                        match instrument(&spec, rate).and_then(taken) {
+                            Ok(()) => {
+                                tracing::info!(sampler.instrument = %spec.display(), "sampler: the instrument is in");
+                                tell(&spec, Loading::Done);
+                            }
+                            Err(why) => {
+                                tracing::warn!(sampler.instrument = %spec.display(), %why, "sampler: the instrument didn't load");
+                                tell(&spec, Loading::Failed(why));
+                            }
+                        }
                     })
                     .map_err(|why| failed(why.to_string()))?;
             } else {

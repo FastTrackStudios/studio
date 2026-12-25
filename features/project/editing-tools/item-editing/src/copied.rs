@@ -1,6 +1,6 @@
 //! What hangs on an item and goes with every item made of it: its
-//! envelopes, its effects, and which of its takes plays. An action that
-//! makes an item gives it none of these but, for a split, the takes.
+//! envelopes, its effects, and which of its takes plays. An item added has
+//! none of these; one split off has all but the effects and their envelopes.
 
 use alloc::{
     collections::BTreeMap,
@@ -80,6 +80,10 @@ pub(crate) fn copies(project: &ProjectState, source: &ProjectState, made: &[(Ite
             out.push(EffectsAction { owner, action }.into());
         }
         for envelope in &envelopes {
+            // A split takes the item's own rides along; not its effects'.
+            if !origin.added && !matches!(envelope.target.holder, Holder::Slot(_)) {
+                continue;
+            }
             let Some(holder) = moved(envelope.target.holder, origin.from, item, &blocks) else {
                 continue;
             };

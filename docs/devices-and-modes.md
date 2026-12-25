@@ -74,7 +74,9 @@ it, and opening a *different* setlist replaces it. Nothing else changes it:
 browsing other songs, other setlists, Home or a project's page leaves it
 alone. (Pressing Play on a project opens that project in the engine, which
 today holds one thing, so it closes the set; a recent project pressed while
-a set is loaded only shows the project's page.) **(Built on one device:**
+a set is loaded only shows the project's page.) A song of a set pressed
+into the app's own view (Session's arrangement, Ignition's lights) is opened,
+in place of a project or another set, unless something is playing. **(Built on one device:**
 `launcher_model::loaded`, `Loaded` = Nothing · Project · Set, with `browse`
 and `play`.**)** Because Loaded is part of the show, opening a setlist on one device
 moves the whole show to it. The person needs Leader or Member to do that

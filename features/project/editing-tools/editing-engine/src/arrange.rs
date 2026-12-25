@@ -13,7 +13,7 @@ use hits_dsp::kit::{Piece, detect_kit};
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, StretchMarker};
 use item_editing::{
     Against, ArrangeError, ArrangeQuery, ArrangeRequest, Edited, Groups, Measure, Method, On, Outcome, Spot, Tight, Treat, from_db,
-    gain_of, plan, plays, reached, room_before,
+    gain_of, plan, plays, reached,
 };
 use media::MediaStoreRef;
 use part_tightening_dsp as tightening;
@@ -777,10 +777,11 @@ fn sliced(to: &mut Edited, item: &Item, pieces: &[tightening::Piece], span: (f64
     };
     let last = pieces.len() - 1;
     for (n, piece) in pieces.iter().enumerate() {
-        // Never before its recording starts.
-        let late = (whole.position - room_before(&whole) - piece.from.0).max(0.0);
-        let (start, position) = (piece.from.0 + late, piece.to.0 + late);
-        let length = piece.from.1 - start;
+        // No further than its recording goes.
+        let (before, after) = whole.room();
+        let start = piece.from.0.max(whole.position - before);
+        let (position, end) = (piece.to.0 + (start - piece.from.0), piece.from.1.min(whole.end() + after));
+        let length = end - start;
         let fade = |seconds: f64| Fade {
             seconds: seconds.clamp(0.0, length / 2.0),
             shape: FadeShape::EqualPower,
@@ -797,7 +798,7 @@ fn sliced(to: &mut Edited, item: &Item, pieces: &[tightening::Piece], span: (f64
             if n < last {
                 to.fade(whole.id, FadeEnd::Out, Fade::NONE)?;
             }
-            to.trim(whole.id, start, piece.from.1)?;
+            to.trim(whole.id, start, end)?;
             to.make(ItemAction::MoveItem {
                 id: whole.id,
                 track: whole.track,
@@ -870,7 +871,12 @@ fn stretched(
         return Ok(());
     };
     for marker in markers {
-        let position = (marker.position - whole.position) * whole.rate;
+        let into = if whole.backwards() {
+            whole.end() - marker.position
+        } else {
+            marker.position - whole.position
+        };
+        let position = into * whole.rate;
         to.make(ItemAction::AddStretchMarker {
             id: whole.id,
             marker: StretchMarker::new(position, whole.content_time(marker.source)),
