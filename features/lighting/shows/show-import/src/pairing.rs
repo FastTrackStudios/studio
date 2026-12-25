@@ -1066,6 +1066,25 @@ pub fn remove_focus_point(venue: &str, name: &str) -> Result<bool, PairError> {
     Ok(found)
 }
 
+/// A venue's file, or `None` when it has none. One that is there and
+/// doesn't read is an error: taken for none, it would be written over.
+fn read_if_there(path: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(why),
+    }
+}
+
+/// `text` written beside `path` then moved over it: a full disk must not
+/// leave the venue's file empty.
+fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+    let part = path.with_extension("part");
+    std::fs::write(&part, text)
+        .and_then(|()| std::fs::rename(&part, path))
+        .inspect_err(|_| _ = std::fs::remove_file(&part))
+}
+
 /// `venue`'s `palettes.json` focus points edited by `edit` and written back.
 fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Result<(), PairError>) -> Result<(), PairError> {
     let dir = find(venue)?;
@@ -1074,9 +1093,9 @@ fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Res
         venue: venue.to_string(),
         why,
     };
-    let mut palettes: serde_json::Value = match std::fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("palettes.json: {why}")))?,
-        Err(_) => serde_json::json!({}),
+    let mut palettes: serde_json::Value = match read_if_there(&path).map_err(|why| fail(format!("palettes.json: {why}")))? {
+        Some(text) => serde_json::from_str(&text).map_err(|why| fail(format!("palettes.json: {why}")))?,
+        None => serde_json::json!({}),
     };
     let object = palettes
         .as_object_mut()
@@ -1087,7 +1106,7 @@ fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Res
         .ok_or_else(|| fail("palettes.json's focus isn't a list".into()))?;
     edit(list)?;
     let text = serde_json::to_string_pretty(&palettes).map_err(|why| fail(why.to_string()))?;
-    std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
+    write_whole(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }
 
 /// Venue `venue`'s beam preset `name` set to `values` (its `beams.json`,
@@ -1123,13 +1142,13 @@ fn edit_beams(venue: &str, edit: impl FnOnce(&mut serde_json::Map<String, serde_
         venue: venue.to_string(),
         why,
     };
-    let mut beams: serde_json::Value = match std::fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("beams.json: {why}")))?,
-        Err(_) => serde_json::json!({}),
+    let mut beams: serde_json::Value = match read_if_there(&path).map_err(|why| fail(format!("beams.json: {why}")))? {
+        Some(text) => serde_json::from_str(&text).map_err(|why| fail(format!("beams.json: {why}")))?,
+        None => serde_json::json!({}),
     };
     edit(beams.as_object_mut().ok_or_else(|| fail("beams.json isn't an object".into()))?);
     let text = serde_json::to_string_pretty(&beams).map_err(|why| fail(why.to_string()))?;
-    std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
+    write_whole(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }
 
 /// The venue files a rig edit writes ([`write_patch`]): what undo puts back.
@@ -1148,13 +1167,17 @@ pub type RigFiles = Vec<(&'static str, Option<String>)>;
 /// back with [`restore`].
 ///
 /// # Errors
-/// The venue isn't there.
+/// The venue isn't there, or a file of it doesn't read.
 pub fn snapshot(venue: &str) -> Result<(PathBuf, RigFiles), PairError> {
     let dir = find(venue)?;
-    let files = RIG_FILES
-        .iter()
-        .map(|name| (*name, std::fs::read_to_string(dir.join(name)).ok()))
-        .collect();
+    let mut files = RigFiles::new();
+    for name in RIG_FILES {
+        let text = read_if_there(&dir.join(name)).map_err(|why| PairError::Unreadable {
+            venue: venue.to_string(),
+            why: format!("{name}: {why}"),
+        })?;
+        files.push((name, text));
+    }
     Ok((dir, files))
 }
 
@@ -1170,7 +1193,7 @@ pub fn restore(dir: &Path, files: &[(&'static str, Option<String>)]) -> Result<(
     for (name, text) in files {
         let path = dir.join(name);
         match text {
-            Some(text) => std::fs::write(&path, text).map_err(|why| fail(format!("{}: {why}", path.display())))?,
+            Some(text) => write_whole(&path, text).map_err(|why| fail(format!("{}: {why}", path.display())))?,
             None if path.is_file() => std::fs::remove_file(&path).map_err(|why| fail(format!("{}: {why}", path.display())))?,
             None => {}
         }
@@ -1195,14 +1218,14 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
         why,
     };
     let read = |name: &str| -> Result<serde_json::Value, PairError> {
-        match std::fs::read_to_string(dir.join(name)) {
-            Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{name}: {why}"))),
-            Err(_) => Ok(serde_json::json!([])),
+        match read_if_there(&dir.join(name)).map_err(|why| fail(format!("{name}: {why}")))? {
+            Some(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{name}: {why}"))),
+            None => Ok(serde_json::json!([])),
         }
     };
     let write = |name: &str, value: &serde_json::Value| -> Result<(), PairError> {
         let text = serde_json::to_string_pretty(value).map_err(|why| fail(why.to_string()))?;
-        std::fs::write(dir.join(name), format!("{text}\n")).map_err(|why| fail(format!("{name}: {why}")))
+        write_whole(&dir.join(name), &format!("{text}\n")).map_err(|why| fail(format!("{name}: {why}")))
     };
     let changed: Vec<&patch::Patched> = after.fixtures().filter(|p| before.get(p.fixture.chan) != Some(*p)).collect();
     let removed: Vec<ChanId> = before
@@ -1537,9 +1560,9 @@ pub fn write_type(venue: &str, replacing: &str, fixture_type: &fixture::FixtureT
         venue: venue.to_string(),
         why,
     };
-    let mut types: Vec<fixture::FixtureType> = match std::fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{TYPES}: {why}")))?,
-        Err(_) => Vec::new(),
+    let mut types: Vec<fixture::FixtureType> = match read_if_there(&path).map_err(|why| fail(format!("{TYPES}: {why}")))? {
+        Some(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{TYPES}: {why}")))?,
+        None => Vec::new(),
     };
     types.retain(|t| {
         fixture::normalize(&t.name) != fixture::normalize(replacing)
@@ -1547,5 +1570,5 @@ pub fn write_type(venue: &str, replacing: &str, fixture_type: &fixture::FixtureT
     });
     types.push(fixture_type.clone());
     let text = serde_json::to_string_pretty(&types).map_err(|why| fail(why.to_string()))?;
-    std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
+    write_whole(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }
