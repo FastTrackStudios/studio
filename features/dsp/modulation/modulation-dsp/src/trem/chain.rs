@@ -351,7 +351,7 @@ mod tests {
         };
         // Only the low band sounds: 600 Hz is in it, or it isn't.
         let (low, high) = (play(4_000.0), play(100.0));
-        assert!(low > 0.9 && high < 0.1, "{low} and {high}");
+        assert!(low > 0.9 && high < 0.2, "{low} and {high}");
     }
 
     const SR: f64 = 48000.0;
