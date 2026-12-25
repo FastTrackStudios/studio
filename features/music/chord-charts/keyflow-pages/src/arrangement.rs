@@ -46,6 +46,17 @@ pub const SHEET_LARGE: f64 = 0.92;
 /// The detents a sheet settles at when it's dragged.
 pub const DETENTS: [Detent; 2] = [Detent::Medium, Detent::Large];
 
+/// No phone held upright is this wide (the widest is 440), and none on its
+/// side is narrower.
+const ON_ITS_SIDE: f64 = 500.0;
+
+/// Whether a phone's window is held on its side. Not only wider than tall: an
+/// upright phone's is that too while the keyboard is up (402 by 384).
+#[must_use]
+pub fn on_its_side(width: f64, height: f64) -> bool {
+    width >= ON_ITS_SIDE && width > height
+}
+
 /// How the window is arranged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arrangement {
@@ -352,6 +363,15 @@ mod tests {
         // A wide, short window is a laptop's with little height, not a phone's.
         assert_eq!(of(1440.0, 500.0), Arrangement::Docked);
         assert_eq!(Arrangement::of(None), Arrangement::Docked, "unmeasured: as a desktop's");
+    }
+
+    #[test]
+    fn a_phone_with_its_keyboard_up_is_still_upright() {
+        assert!(!on_its_side(402.0, 714.0));
+        assert!(!on_its_side(402.0, 384.0), "the keyboard up");
+        assert!(!on_its_side(440.0, 420.0), "the widest there is");
+        assert!(on_its_side(568.0, 320.0), "the narrowest on its side");
+        assert!(on_its_side(874.0, 402.0) && on_its_side(874.0, 190.0));
     }
 
     #[test]

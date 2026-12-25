@@ -631,6 +631,33 @@ mod window {
     }
 
     #[test]
+    fn erasing_among_the_marks_takes_marks_and_never_the_music() {
+        use crate::actions::{Action, Mark};
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        let plain = text(&mut window);
+        let were = window.in_runtime(|| keyflow.last_page.peek().bars().map(|bar| bar.slots.clone()).collect::<Vec<_>>());
+        window.in_runtime(|| {
+            keyflow.select(Selected::Beat { bar: 2, beat: 1 });
+            keyflow.run(Action::Mark(Mark::Dynamic(4)));
+            keyflow.run(Action::Mark(Mark::RepeatStart));
+        });
+        window.settle(100.0);
+        assert_ne!(text(&mut window), plain);
+        // Once a mark, then on and on, as the key held does.
+        for press in 1..=5 {
+            window.in_runtime(|| keyflow.take_mark());
+            window.settle(100.0 + f64::from(press) * 50.0);
+        }
+        let left = text(&mut window);
+        assert!(chart_editing::bar_marks(&left, 2).is_empty(), "both marks off: {left}");
+        let bars = window.in_runtime(|| keyflow.last_page.peek().bars().map(|bar| bar.slots.clone()).collect::<Vec<_>>());
+        assert_eq!(bars, were, "every chord and its bar there: {left}");
+    }
+
+    #[test]
     fn a_pickup_is_added_changed_and_taken_out_from_the_page() {
         use crate::actions::Action;
         let mut window = window();
@@ -942,11 +969,13 @@ mod window {
         struck: std::cell::RefCell<Vec<Vec<u8>>>,
         playing: std::cell::Cell<bool>,
         moved: std::cell::Cell<u32>,
+        from: std::cell::Cell<f64>,
     }
 
     impl crate::playback::Playback for Told {
         fn follow(&self, _: &crate::playback::Heard) {}
-        fn play(&self, _: f64) {
+        fn play(&self, from: f64) {
+            self.from.set(from);
             self.playing.set(true);
             self.moved.set(self.moved.get() + 1);
         }
@@ -959,7 +988,7 @@ mod window {
         fn silent(&self) -> Option<String> {
             None
         }
-        fn mix(&self, _: f32) {}
+        fn level(&self, _: f32) {}
         fn strike(&self, pitches: &[u8]) {
             self.struck.borrow_mut().push(pitches.to_vec());
         }
@@ -1036,6 +1065,18 @@ mod window {
         window.in_runtime(|| state().run(crate::actions::Action::Stop));
         click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
         assert_eq!(struck(), [[61]], "stopped: heard again");
+
+        for (resume, from) in [(2.0, 2.0), (1_000.0, 0.0)] {
+            window.in_runtime(|| {
+                let mut at = state().resume;
+                at.set(resume);
+                let mut page = state().page;
+                page.write().selected = notation_view::gesture::Selected::Nothing;
+                state().run(crate::actions::Action::Play);
+                state().run(crate::actions::Action::Stop);
+            });
+            assert_eq!(told.from.get(), from, "on from where it stopped, from the top where it ended");
+        }
     }
 
     /// The menu opened by its state: `Headless` has no right button to press.
@@ -2065,6 +2106,14 @@ mod import {
         window.settle(120.0);
         assert_eq!(window.in_runtime(|| keyflow.chart.peek().title.clone()), "Paper Harbor");
         window.in_runtime(|| assert_eq!(keyflow.imports.peek().came.len(), 1));
+        // Typed there, then the sheet closed by a stray key: still in it when it opens again.
+        window.in_runtime(|| {
+            keyflow.open_paste();
+            let mut draft = keyflow.paste_draft;
+            draft.set("G  C".to_owned());
+            keyflow.run(crate::actions::Action::Play);
+            assert!(!*keyflow.pasting.peek() && *keyflow.paste_draft.peek() == "G  C");
+        });
         // What isn't a chart is said, and changes nothing.
         window.in_runtime(|| keyflow.paste("only words"));
         window.in_runtime(|| {
@@ -2188,6 +2237,45 @@ mod import {
             let (space, listed) = window.in_runtime(|| (keyflow.space(), keyflow.library.peek().len()));
             assert_eq!((space, listed), (crate::actions::SpaceId::Home, 1), "{size:?}");
         }
+    }
+
+    #[test]
+    fn a_chord_typed_on_a_phone_that_isnt_one_says_why_until_it_is_typed_on() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut until = |window: &mut Headless, done: &dyn Fn(&mut Headless) -> bool| {
+            while !done(window) {
+                std::thread::yield_now();
+                at += 10.0;
+                window.settle(at);
+                assert!(at < 60_000.0, "it comes");
+            }
+        };
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        until(&mut window, &|window| {
+            window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
+        });
+        window.in_runtime(|| keyflow.run(crate::actions::Action::TypeChord));
+        until(&mut window, &|window| drawn(window, "[data-touch-typing] input"));
+        let press = |window: &mut Headless, key: &str| {
+            window.in_runtime(|| {
+                keyflow.keys().type_key(key, notation_view::keys::Held::default());
+            });
+        };
+        for key in ["C", "D", "m"] {
+            press(&mut window, key);
+        }
+        assert!(!drawn(&window, "[data-phone-said]"), "nothing to say yet");
+        press(&mut window, "Enter");
+        until(&mut window, &|window| drawn(window, "[data-phone-said]"));
+        let said = window.in_runtime(|| keyflow.page.peek().said.clone());
+        assert!(said.as_deref().is_some_and(|said| said.contains("isn't a chord")), "{said:?}");
+        assert!(drawn(&window, "[data-touch-typing] input"), "and it is still there to mend");
+        press(&mut window, "Backspace");
+        until(&mut window, &|window| !drawn(window, "[data-phone-said]"));
     }
 
     #[test]
@@ -3283,6 +3371,53 @@ mod bars_and_sections {
         let made = typed(bars, &["<"]);
         assert!(made.contains("hairpin < 1..+1\nC\n"), "{made}");
         assert!(typed(bars, &[">"]).contains("hairpin > 1..+1\nC\n"));
+    }
+
+    #[test]
+    fn a_mark_goes_on_the_beat_selected_and_comes_off_there() {
+        use crate::actions::Mark;
+        let beat = Selected::Beat { bar: 1, beat: 3 };
+        let louder = Action::Mark(Mark::Hairpin(chart::Swell::Crescendo));
+        let made = after(beat, &[louder, louder]);
+        assert!(made[0].starts_with("VS 4\nhairpin < 3..+0\nG\n"), "{}", made[0]);
+        assert_eq!(made[1], body(TEXT), "the same again takes it off");
+    }
+
+    #[test]
+    fn another_dynamic_on_a_mark_selected_takes_its_place() {
+        use notation_view::marked::{Marked, What};
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let mut keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let dynamic = |level| {
+            Action::Mark(
+                (0..8)
+                    .map(crate::actions::Mark::Dynamic)
+                    .find(|mark| mark.id() == level)
+                    .expect("a dynamic"),
+            )
+        };
+        window.in_runtime(|| keyflow.select(Selected::Beat { bar: 1, beat: 3 }));
+        window.settle(20.0);
+        window.in_runtime(|| keyflow.run(dynamic("dynamic.mp")));
+        window.settle(30.0);
+        window.in_runtime(|| {
+            // As a press on it leaves the page.
+            let mut page = keyflow.page.write();
+            page.selected = Selected::Bar(1);
+            page.marked = Some(Marked {
+                bar: 1,
+                what: What::Mark(chart::BarMark::Dynamic {
+                    level: "mp".into(),
+                    beat: 3,
+                }),
+            });
+            drop(page);
+            keyflow.run(dynamic("dynamic.mf"));
+        });
+        window.settle(40.0);
+        let made = window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned());
+        assert!(made.starts_with("VS 4\ndyn mf@3\nG\n"), "{made}");
     }
 
     #[test]

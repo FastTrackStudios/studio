@@ -13,7 +13,7 @@ use launcher_model::editing::{self, NewSet, Played, key_name, semitones};
 use launcher_model::kind_words;
 use setlist::{Date, EntryId, EventId, ItemKind, Kind, Piece, SetlistAction, SetlistId, Transition};
 
-use crate::editing::{Editing, Sheet, Sheets, use_editing, use_sheets};
+use crate::editing::{Charts, Editing, Sheet, Sheets, use_editing, use_sheets};
 use crate::icons::{I, Icon};
 use crate::look::{self, FIFTHS};
 use crate::pages::set::{item_icon, song_hue};
@@ -35,8 +35,8 @@ pub fn SetSheets(today: Option<Date>) -> Element {
         Sheet::New { event, date } => ("New set", rsx! { NewSetSheet { editing, sheets, event, date, today } }),
         Sheet::Details(set) => ("The set", rsx! { SetInfoSheet { editing, sheets, set } }),
         Sheet::AddSongs(set) => ("Add to the set", rsx! { AddSongs { editing, sheets, set } }),
-        Sheet::Entry(set, entry) => ("In the set", rsx! { EntryEditor { editing, set, entry } }),
-        Sheet::Key(set, entry) => ("Key", rsx! { KeySheet { editing, sheets, set, entry } }),
+        Sheet::Entry(set, entry, shown) => ("In the set", rsx! { EntryEditor { editing, set, entry, shown } }),
+        Sheet::Key(set, entry, shown) => ("Key", rsx! { KeySheet { editing, sheets, set, entry, shown } }),
         Sheet::Arrangement(set, entry) => ("Arrangement", rsx! { ArrSheet { editing, sheets, set, entry } }),
     };
     rsx! {
@@ -48,9 +48,35 @@ pub fn SetSheets(today: Option<Date>) -> Element {
     }
 }
 
+/// What a field takes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Takes {
+    #[default]
+    Words,
+    Day,
+    Time,
+    Count,
+}
+
+impl Takes {
+    /// `text` as it's kept; none when it can't be read as what this takes.
+    fn tidy(self, text: &str) -> Option<String> {
+        if text.trim().is_empty() || self == Takes::Words {
+            return Some(text.to_owned());
+        }
+        match self {
+            Takes::Words => None,
+            Takes::Day => editing::parse_date(text).map(|day| editing::date_text(Some(day))),
+            Takes::Time => editing::parse_time(text).map(|time| editing::time_text(Some(time))),
+            Takes::Count => text.trim().parse::<u32>().ok().map(|count| count.to_string()),
+        }
+    }
+}
+
 /// What's typed in a field, and keeping it: once, when the field is left
-/// (another pressed, Enter, or its sheet closed), if it changed.
-fn use_typed(value: &str, on_done: EventHandler<String>) -> (Signal<String>, Callback<()>) {
+/// (another pressed, Enter, or its sheet closed), if it changed. What
+/// can't be read as what it `takes` goes back to what's kept.
+fn use_typed(value: &str, takes: Takes, on_done: EventHandler<String>) -> (Signal<String>, Callback<()>) {
     let mut text = use_signal(|| value.to_owned());
     let mut kept = use_signal(|| value.to_owned());
     let value = value.to_owned();
@@ -64,7 +90,11 @@ fn use_typed(value: &str, on_done: EventHandler<String>) -> (Signal<String>, Cal
         }
     }));
     let done = use_callback(move |()| {
-        let now = text.peek().clone();
+        let typed = text.peek().clone();
+        let now = takes.tidy(&typed).unwrap_or_else(|| kept.peek().clone());
+        if now != typed {
+            text.set(now.clone());
+        }
         if now != *kept.peek() {
             kept.set(now.clone());
             on_done.call(now);
@@ -86,9 +116,10 @@ fn Field(
     value: String,
     #[props(default)] placeholder: String,
     #[props(default = "text")] kind: &'static str,
+    #[props(default)] takes: Takes,
     on_done: EventHandler<String>,
 ) -> Element {
-    let (mut text, done) = use_typed(&value, on_done);
+    let (mut text, done) = use_typed(&value, takes, on_done);
     rsx! {
         label { class: "fieldrow",
             span { "{label}" }
@@ -112,7 +143,7 @@ fn Field(
 /// Notes, as many lines as they are.
 #[component]
 fn Notes(value: String, on_done: EventHandler<String>) -> Element {
-    let (mut text, done) = use_typed(&value, on_done);
+    let (mut text, done) = use_typed(&value, Takes::Words, on_done);
     rsx! {
         div { class: "fsec", "Notes" }
         textarea {
@@ -147,11 +178,11 @@ pub(crate) fn sign(steps: i32) -> String {
 }
 
 /// The twelve keys round the circle; the song's own marked, each saying
-/// how far it is from it.
+/// how far it is from it. `shown`: its key as its chart says it.
 #[component]
-fn KeyPick(played: Played, small: bool, on_pick: EventHandler<&'static str>) -> Element {
+fn KeyPick(played: Played, shown: Option<String>, small: bool, on_pick: EventHandler<&'static str>) -> Element {
     let own = played.own_key;
-    let minor = played.key.or(own).is_some_and(|key| key.minor);
+    let minor = editing::is_minor(&played, shown.as_deref());
     rsx! {
         div { class: if small { "keypick small" } else { "keypick" },
             for k in FIFTHS {
@@ -200,15 +231,16 @@ fn entry_of(editing: Editing, set: &SetlistId, entry: EntryId) -> Option<(setlis
 
 /// A song's key in a set.
 #[component]
-fn KeySheet(editing: Editing, sheets: Sheets, set: SetlistId, entry: EntryId) -> Element {
+fn KeySheet(editing: Editing, sheets: Sheets, set: SetlistId, entry: EntryId, shown: Option<String>) -> Element {
     let Some((set, now, played)) = entry_of(editing, &set, entry) else {
         return VNode::empty();
     };
     let title = now.piece.title();
     let name = played.key.map(key_name).unwrap_or_default();
     let moved = matches!(&now.piece, Piece::Song { key: Some(_), .. });
+    let said = shown.clone();
     let pick = move |root: Option<&'static str>| {
-        editing.change(|shelf| editing::in_key(&set, &shelf.library, entry, root));
+        editing.change(|shelf| editing::in_key(&set, &shelf.library, entry, root, said.as_deref()));
         sheets.close();
     };
     let back = pick.clone();
@@ -219,7 +251,7 @@ fn KeySheet(editing: Editing, sheets: Sheets, set: SetlistId, entry: EntryId) ->
                 span { class: "bsub", "The song's own: {key_name(own)}" }
             }
         }
-        KeyPick { played, small: false, on_pick: move |root| pick(Some(root)) }
+        KeyPick { played, shown, small: false, on_pick: move |root| pick(Some(root)) }
         if moved {
             button {
                 class: "secondary wide",
@@ -296,6 +328,11 @@ fn AddSongs(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
         return VNode::empty();
     };
     let found: Vec<song::Placed> = editing::search(&shelf.library, &query.read(), 8, 30).into_iter().cloned().collect();
+    let charts = use_hook(try_consume_context::<Charts>);
+    // Being made a song: not asked for twice.
+    let mut asked = use_signal(Vec::<String>::new);
+    let mut loose = charts.map(|charts| charts.found(&shelf.library, &query.read())).unwrap_or_default();
+    loose.retain(|chart| !asked.read().contains(&chart.key));
     let into = now.clone();
     let mut add_else = move || {
         editing.act(editing::add_else(&into, *item.peek(), &name.peek()));
@@ -318,7 +355,7 @@ fn AddSongs(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
                 oninput: move |event| query.set(event.value()),
             }
         }
-        if found.is_empty() {
+        if found.is_empty() && loose.is_empty() {
             div { class: "s1",
                 if query.read().trim().is_empty() { "No songs in the library yet." } else { "Nothing called “{query}”." }
             }
@@ -352,6 +389,25 @@ fn AddSongs(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
                             span { class: "kc", style: "--h:{song_hue(&key)}", "{key}" }
                         }
                     }
+                }
+            }
+        }
+        if let Some(charts) = charts.filter(|_| !loose.is_empty()) {
+            div { class: "fsec", "Charts" }
+            for chart in loose {
+                button {
+                    key: "{chart.key}",
+                    class: "mi big addsong",
+                    "data-set-add-chart": "{chart.title}",
+                    onclick: {
+                        let (set, chart) = (set.clone(), chart.clone());
+                        move |_| {
+                            asked.write().push(chart.key.clone());
+                            charts.add.call((set.clone(), chart.clone()));
+                        }
+                    },
+                    span { class: "ic", Icon { name: I::Plus, size: 18 } }
+                    span { class: "mid", span { class: "t1", "{chart.title}" } }
                 }
             }
         }
@@ -400,7 +456,6 @@ fn SetInfoSheet(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
             editing.act(editing::details(&now, |details| change.apply(details)));
         }
     });
-    let time = |time: Option<setlist::TimeOfDay>| time.map_or_else(String::new, |time| format!("{}:{:02}", time.hour, time.minute));
     let (copied, kept, named) = (now.clone(), now.clone(), now.clone());
     rsx! {
         div { class: "bhead",
@@ -415,12 +470,12 @@ fn SetInfoSheet(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
                 }
             }
             if details.kind != Kind::Template {
-                Field { label: "Date", kind: DAY, placeholder: "2026-12-24", value: editing::date_text(details.date), on_done: move |text| put.call(Put::Date(text)) }
+                Field { label: "Date", kind: DAY, takes: Takes::Day, placeholder: "2026-12-24", value: editing::date_text(details.date), on_done: move |text| put.call(Put::Date(text)) }
             }
-            Field { label: "Starts", placeholder: "10:30", value: time(details.starts), on_done: move |text| put.call(Put::Starts(text)) }
-            Field { label: "Band call", placeholder: "9:00", value: time(details.call), on_done: move |text| put.call(Put::Call(text)) }
+            Field { label: "Starts", placeholder: "10:30", takes: Takes::Time, value: editing::time_text(details.starts), on_done: move |text| put.call(Put::Starts(text)) }
+            Field { label: "Band call", placeholder: "9:00", takes: Takes::Time, value: editing::time_text(details.call), on_done: move |text| put.call(Put::Call(text)) }
             Field { label: "Where", value: details.venue.clone(), on_done: move |text| put.call(Put::Where(text)) }
-            Field { label: "Songs it wants", kind: "number", value: details.size.to_string(), on_done: move |text| put.call(Put::Size(text)) }
+            Field { label: "Songs it wants", kind: "number", takes: Takes::Count, value: details.size.to_string(), on_done: move |text| put.call(Put::Size(text)) }
         }
         Notes { value: details.notes.clone(), on_done: move |text| put.call(Put::Notes(text)) }
         button {
@@ -536,7 +591,13 @@ fn NewSetSheet(editing: Editing, sheets: Sheets, event: Option<EventId>, date: O
         if !recurring.is_empty() || meets.is_some() {
             div { class: "fsec", "For" }
             div { class: "seg wrap",
-                Choice { on: meets.is_none(), name: "One date", on_pick: move |()| for_event.set(None), "One date" }
+                Choice { on: meets.is_none(), name: "One date", on_pick: move |()| {
+                    // Last time's was the event's: a template can still be started from.
+                    if for_event.peek().is_some() {
+                        from.set(None);
+                    }
+                    for_event.set(None);
+                }, "One date" }
                 for event in recurring {
                     {
                         let id = event.id.clone();
@@ -651,7 +712,7 @@ fn StartFrom(on: bool, icon: I, title: String, line: String, on_pick: EventHandl
 
 /// Everything about an entry: the inspector on a desktop, a sheet on a phone.
 #[component]
-pub fn EntryEditor(editing: Editing, set: SetlistId, entry: EntryId) -> Element {
+pub fn EntryEditor(editing: Editing, set: SetlistId, entry: EntryId, shown: Option<String>) -> Element {
     let Some((now, e, played)) = entry_of(editing, &set, entry) else {
         return rsx! {
             div { class: "insp-empty", "It was taken out of the set." }
@@ -705,14 +766,15 @@ pub fn EntryEditor(editing: Editing, set: SetlistId, entry: EntryId) -> Element 
                 }
                 KeyPick {
                     played: played.clone(),
+                    shown: shown.clone(),
                     small: true,
-                    on_pick: move |root| editing.change(|shelf| editing::in_key(&keyed, &shelf.library, entry, Some(root))),
+                    on_pick: move |root| editing.change(|shelf| editing::in_key(&keyed, &shelf.library, entry, Some(root), shown.as_deref())),
                 }
                 if own_key {
                     button {
                         class: "linkbtn",
                         "data-set-press": "own-key",
-                        onclick: move |_| editing.change(|shelf| editing::in_key(&unkeyed, &shelf.library, entry, None)),
+                        onclick: move |_| editing.change(|shelf| editing::in_key(&unkeyed, &shelf.library, entry, None, None)),
                         "Back to the song's own key"
                     }
                 }
@@ -810,6 +872,7 @@ fn Tempo(value: Option<f64>, on_done: EventHandler<Option<f64>>) -> Element {
     let shown = value.map(|bpm| bpm.to_string()).unwrap_or_default();
     let (mut text, done) = use_typed(
         &shown,
+        Takes::Words,
         EventHandler::new(move |text: String| {
             let bpm = text.trim().parse::<f64>().ok().filter(|bpm| (30.0..=300.0).contains(bpm));
             if bpm.is_some() || text.trim().is_empty() {

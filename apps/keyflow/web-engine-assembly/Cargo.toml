@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Keyflow's sound in a browser: the chart on a piano and its recording along, the desktop's chain run in an AudioWorklet"
+description = "Keyflow's sound in a browser: the chart on a piano and its recording along, run in an AudioWorklet"
 
 [package.metadata.style]
 kind = "assembly"

@@ -1196,7 +1196,12 @@ fn light_type(a: u8, b: u8, c: u8, alias: String) -> fixture::FixtureType {
             Mode {
                 channels,
                 rest: vec![(6, 0)],
-                strobes: Vec::new(),
+                strobes: vec![fixture::StrobeRange {
+                    from: 10,
+                    to: 250,
+                    hz: Some((1.0, 20.0)),
+                    falling: false,
+                }],
             },
         );
     }
@@ -3896,6 +3901,8 @@ fn a_light_show_file_takes_the_lighting_and_joining_gives_the_song_back() {
     assert_eq!(from_text(&joined).expect("the joined song reads"), lit);
     let named = choosing(&song_text, "Recital 2026");
     assert!(named.contains("\nlight-show \"Recital 2026\"\n"));
+    // Another chosen takes its line's place: a second line is no session text.
+    assert_eq!(choosing(&choosing(&song_text, "Rehearsal"), "Recital 2026"), named);
     assert_eq!(chosen(&named), (Some("Recital 2026".to_string()), song_text));
 }
 

@@ -382,7 +382,7 @@ async function walk(origin, size) {
         check(at(`${name}: its tab is the one lit`), (await litTab()) === name, await litTab());
         const footNow = (await rect(".as-foot"))?.y ?? ih;
         check(at(`${name}: the sheet stands on the foot, the foot stays in sight`), Math.abs(sheet.bottom - footNow) <= 2 && footNow < ih - 40, `sheet ends ${Math.round(sheet.bottom)}, foot at ${Math.round(footNow)}`);
-        check(at(`${name}: the sheet has the shell's handle and a title`), (await present("[data-sheet-handle]")) && /\S/.test(await evaluate(`document.querySelector("[data-sheet-handle]").innerText`)));
+        check(at(`${name}: the sheet has the shell's handle, named`), (await present("[data-sheet-handle]")) && /\S/.test(await evaluate(`document.querySelector("[data-sheet-handle]").getAttribute("aria-label")`)));
         check(at(`${name}: one sheet at a time`), (await evaluate(`document.querySelectorAll("[data-sheet]").length`)) === 1);
         const room = await chartAt();
         check(at(`${name}: the chart keeps room above it`), !!room.view && room.view.bottom <= sheet.y + 1 && room.view.h >= 100, room.view && `${Math.round(room.view.h)}`);
@@ -495,7 +495,7 @@ async function walk(origin, size) {
         await page("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
         const tall = size.height > size.width ? 520 : 300;
         await resize(size.width, tall);
-        const line = await evaluate(`(() => { const s = getSelection(); if (!s || !s.rangeCount) return null; const rects = s.getRangeAt(0).getClientRects(); const r = rects[0] ?? s.getRangeAt(0).startContainer.parentElement?.getBoundingClientRect(); return r ? { y: r.y, bottom: r.bottom } : null; })()`);
+        const line = await evaluate(`(() => { const s = getSelection(); if (!s || !s.rangeCount) return null; const at = s.getRangeAt(0).startContainer, e = at.nodeType === 1 ? at : at.parentElement; const r = s.getRangeAt(0).getClientRects()[0] ?? (e?.closest(".cm-line") ?? e)?.getBoundingClientRect(); return r ? { y: r.y, bottom: r.bottom } : null; })()`);
         const shorter = await rect('[data-sheet="text"]');
         const footShort = Math.min(...(await tabs()).map((t) => t.y));
         check(at("with a keyboard's height gone, the sheet fits what's left"), !!shorter && shorter.bottom <= tall + 1 && shorter.y >= 0 && shorter.bottom <= footShort + 2, shorter && `${Math.round(shorter.y)}–${Math.round(shorter.bottom)} of ${tall}`);
@@ -523,13 +523,22 @@ async function walk(origin, size) {
       check(at("New chart opens an empty chart at once"), await until(`document.querySelector("[data-untitled]") && document.querySelectorAll('[data-anchor][data-kind="bar"]').length === 4`), `${await windowState()} ${await said()}`);
       check(at("nothing is asked first"), (await windowState()) === "chart" && !(await present("[data-name-chart]")));
       await shot("new-chart");
-      // It opens ready for its chords: done with them, then the foot back.
-      if (await until(`document.querySelector('[data-touch-key="done"]')`, 3000)) await tapOn('[data-touch-key="done"]');
+      // It opens ready for its chords, and its title is pressed there: read, not edited, a tap changes nothing.
+      await until(`document.querySelector('[data-opening="title"]')`);
+      // Pressed when the page has come to rest: it draws near for the chords.
+      for (let was = "", i = 0; i < 20; i++) {
+        const now = JSON.stringify(await rect('[data-opening="title"]'));
+        if (now === was) break;
+        was = now;
+        await wait(120);
+      }
       await tapOn('[data-opening="title"]');
-      check(at("its title pressed is Chart setup, the field ready to type in"), await until(`document.activeElement === document.querySelector("[data-name-input]")`));
+      check(at("its title pressed is Chart setup, the field ready to type in"), await until(`document.querySelector("[data-name-input]") && document.activeElement === document.querySelector("[data-name-input]")`));
       await shot("chart-setup");
       await tapOn("[data-name-cancel]");
       check(at("Cancel leaves the chart as it was"), (await until(`!document.querySelector("[data-name-chart]")`)) && (await present("[data-untitled]")));
+      // Done with them, then the foot back.
+      if (await until(`document.querySelector('[data-touch-key="done"]')`, 3000)) await tapOn('[data-touch-key="done"]');
       if (await until(`document.querySelector("[data-phone=bars]")`, 3000)) await tapOn("[data-phone=bars]");
       await tapOn(tab("Home"));
       check(at("an empty new chart isn't in the list"), (await until(`document.querySelector("[data-home]")`)) && (await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`)) === charts);
@@ -1971,7 +1980,7 @@ async function typedOver(origin) {
     await ann.key("Enter");
     await nowait(500);
     check(at("two chords run together stay in the field"), (await held())?.text === "CDm" && (await ann.evaluate(first)).startsWith("Chord F#m7,"), `${JSON.stringify(await held())} ${await ann.evaluate(first)}`);
-    check(at("and are said"), await ann.evaluate(`document.body.innerText.includes("isn't a chord")`));
+    check(at("and are said"), await ann.until(`document.querySelector("[data-phone-said]")?.innerText.includes("isn't a chord")`, 5000));
     await ann.shot("refused");
     // The rest itself selected in a new chart, not its beat: a chord key there once stopped the app.
     // What was typed isn't kept, and leaving would be asked about, for ever.

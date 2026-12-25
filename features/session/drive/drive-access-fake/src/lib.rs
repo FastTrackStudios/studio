@@ -294,6 +294,10 @@ impl DriveAccess for FakeDrive {
         read
     }
 
+    fn hash_of(&self, bytes: &[u8]) -> String {
+        hash_of(bytes)
+    }
+
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {
         self.reached().await?;
         let bytes = self.file(org, path)?;
