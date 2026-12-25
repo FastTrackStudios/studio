@@ -19,7 +19,7 @@ use time::SampleRate;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport as _, TransportAction};
 
-use super::{Desk, EnginePlayer, Loading, Playback as _, RING_OUT, Shared, playing, seconds_at, tell_piano};
+use super::{Desk, EnginePlayer, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, lock, playing, seconds_at, tell_piano};
 
 const RATE: u32 = 48_000;
 
@@ -316,13 +316,13 @@ fn practised_slower_and_round_the_place_is_the_songs_and_it_stops_at_its_end() {
         let at = seconds_at(&desk.engine.transport);
         assert!((0.99..=2.01).contains(&at), "round its loop: {at}");
     }
-    desk.look();
+    desk.look(&Shared::default());
     assert!(desk.engine.transport.state().playing);
 
     desk.follow(&song.clone().practised(Practice::default(), None));
     desk.play(song.ends - 0.5);
     listen(&desk.engine, RATE, 0.6 + RING_OUT);
-    desk.look();
+    desk.look(&Shared::default());
     listen(&desk.engine, RATE, 0.1);
     assert!(!desk.engine.transport.state().playing, "the song ended");
 }
@@ -346,7 +346,7 @@ fn a_note_struck_sounds_for_a_moment_and_none_is_while_the_song_plays() {
     assert!(loudest(&listen(&desk.engine, RATE, 0.3)) > 0.01, "struck, it sounds");
     assert_eq!(seconds_at(&desk.engine.transport), 0.0, "the place stays");
     desk.until = Instant::now();
-    desk.look();
+    desk.look(&Shared::default());
     assert!(desk.struck.is_empty(), "let go when its moment is over");
     listen(&desk.engine, RATE, 3.0);
     assert!(loudest(&listen(&desk.engine, RATE, 0.2)) < 1e-3, "and it has died away");
@@ -369,4 +369,54 @@ fn a_chart_s_recording_is_on_a_track_of_its_own_in_the_song() {
         Some("Reference")
     );
     assert!(song.ends < 10.0, "the song ends with its chart: {}", song.ends);
+}
+
+/// A song playing, one second in.
+fn a_second_in() -> (Desk, Shared) {
+    let mut desk = desk(Path::new("none"));
+    desk.follow(&heard(&OpenChart::new("Null", CHART)).expect("it plays"));
+    desk.play(0.0);
+    listen(&desk.engine, RATE, 1.0);
+    assert!(desk.engine.transport.state().playing);
+    (desk, Shared::default())
+}
+
+#[test]
+fn a_call_holds_the_song_and_it_goes_on_from_there() {
+    let (mut desk, shared) = a_second_in();
+    desk.news(News::Taken, &shared);
+    listen(&desk.engine, RATE, 0.1);
+    assert!(!desk.engine.transport.state().playing);
+    let held = lock(&shared.wanted).expect("the playhead stands where it was");
+    assert!((held - 1.0).abs() < 0.05, "held at {held}");
+    assert_eq!(lock(&shared.silent).as_deref(), Some(TAKEN));
+
+    desk.news(News::GivenBack { resume: true }, &shared);
+    listen(&desk.engine, RATE, 0.5);
+    assert!(desk.engine.transport.state().playing);
+    let now = seconds_at(&desk.engine.transport);
+    assert!((now - held - 0.5).abs() < 0.05, "goes on at {now}");
+    assert_eq!(*lock(&shared.silent), None);
+}
+
+#[test]
+fn a_song_another_app_took_over_stays_stopped() {
+    let (mut desk, shared) = a_second_in();
+    // Taken and back between two looks.
+    desk.news(News::GivenBack { resume: false }, &shared);
+    listen(&desk.engine, RATE, 0.5);
+    assert!(!desk.engine.transport.state().playing);
+    assert_eq!(*lock(&shared.wanted), None);
+    assert_eq!(*lock(&shared.silent), None);
+}
+
+#[test]
+fn stopped_during_a_call_it_doesnt_go_on_after() {
+    let (mut desk, shared) = a_second_in();
+    desk.news(News::Taken, &shared);
+    *lock(&shared.wanted) = None;
+    desk.answer(super::Ask::Stop, &shared);
+    desk.news(News::GivenBack { resume: true }, &shared);
+    listen(&desk.engine, RATE, 0.5);
+    assert!(!desk.engine.transport.state().playing);
 }
