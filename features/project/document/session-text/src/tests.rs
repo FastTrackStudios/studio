@@ -4194,7 +4194,7 @@ fn what_both_places_did_is_done_once() {
 /// changed here: the change isn't in the text put together, and that is said.
 #[test]
 fn lighting_changed_here_isnt_certain_when_the_other_names_a_show() {
-    let base = song().apply_all(&lighting_actions()).unwrap();
+    let base = song();
     let louder = base
         .apply_all(&[MixerAction::SetVolume {
             id: TrackId(1).into(),
