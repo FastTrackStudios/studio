@@ -170,6 +170,17 @@ fn a_patch_stopped_while_it_rang_is_made_fresh() {
     assert!(heard[1_000 * 128..].iter().all(|sample| *sample == 0.0), "nothing left in it");
 }
 
+/// A block that breaks as it plays (no number any more) is built again: the
+/// patch is silent a moment, not till it's switched.
+#[test]
+fn a_patch_a_block_broke_in_comes_back() {
+    let (control, mut rig) = rig(vec![("a/1", chain(&[("f", "fragile")]))], "a/1");
+    let heard = play_input(&mut rig, 60, |n| if n == 20 { 1.0 } else { 0.5 }, |_| control.freshen());
+    assert!(heard.iter().all(|sample| sample.is_finite()));
+    assert!((heard[19 * 128] - 0.5).abs() < 1e-6);
+    assert!((heard[heard.len() - 1] - 0.5).abs() < 1e-6, "{}", heard[heard.len() - 1]);
+}
+
 /// A block switched off and on: the sound fades past it and back.
 #[test]
 fn a_bypass_has_no_step() {

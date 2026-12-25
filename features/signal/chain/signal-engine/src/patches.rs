@@ -522,6 +522,11 @@ impl Patch {
         }
         self.ring.pass(on, block.frames, lengths);
         self.ring.ran(on, block.frames, loudest, lengths);
+        if on && ran_away {
+            // What a block holds is no sound any more, and stays so (a
+            // follower fed it): silent till it's built again.
+            self.stale.store(true, Relaxed);
+        }
         let quiet = self.ring.is_quiet(lengths);
         if !on && (ran_away || quiet || self.ring.is_ended()) {
             // A block given up on in it (a loop that never ends) still
@@ -756,7 +761,7 @@ impl PatchesControl {
     }
 
     /// The patches stopped with sound left in them (their tail too long, or
-    /// one too many) built again as they are, so that picking one later
+    /// one too many), and one a block ran away in, built again as they are, so that picking one later
     /// doesn't play the end of an earlier song. Control side, now and then;
     /// it reads captures, so not on a screen's thread
     /// ([`Self::has_stale`]).

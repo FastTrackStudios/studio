@@ -112,6 +112,32 @@ impl Processor for Echo {
 /// A quarter, always.
 struct Drone;
 
+/// Its input, until one frame over 0.95 breaks what it holds for good.
+struct Fragile(f32);
+
+impl Processor for Fragile {
+    fn name(&self) -> &'static str {
+        "fragile"
+    }
+    fn ports(&self) -> &[Port] {
+        SOUND
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(input), Some(output)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        for n in 0..block.frames as usize {
+            let now = input.channel(0)[n];
+            if now > 0.95 {
+                self.0 = f32::NAN;
+            }
+            for channel in output.channels_mut() {
+                channel[n] = now + self.0;
+            }
+        }
+    }
+}
+
 impl Processor for Drone {
     fn name(&self) -> &'static str {
         "drone"
@@ -150,6 +176,7 @@ pub fn make() -> MakeBlock {
             }
             "tempo" => return Ok(plain(Box::new(Tempo))),
             "drone" => return Ok(plain(Box::new(Drone))),
+            "fragile" => return Ok(plain(Box::new(Fragile(0.0)))),
             "echo" => {
                 return Ok(plain(Box::new(Echo {
                     line: vec![0.0; ECHO],
