@@ -12,6 +12,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use audio_session::{News, Use};
 use keyflow_pages::playback::{Heard, Playback};
 use midi_device::{MidiDevice as _, MidiDeviceAction};
 use midi_ports::{Clock, MidiPorts};
@@ -31,6 +32,10 @@ const RING_OUT: f64 = 1.5;
 const LOOK: Duration = Duration::from_millis(50);
 /// How often the engine frees what it's done with.
 const REPORT: Duration = Duration::from_secs(2);
+/// How long after the app is back on screen the sound may still be given back.
+const GIVEN_BACK: Duration = Duration::from_secs(2);
+/// Why the playhead stands still.
+const TAKEN: &str = "A call or another app has the sound";
 
 /// What the window asks of the thread.
 enum Ask {
@@ -200,8 +205,8 @@ fn start(config: Config, pack: &Path, shared: &Arc<Shared>) -> Option<Engine> {
 
 /// A phone's: heard with the ring switch on silent, as any player is. Nothing
 /// on a desktop.
-fn heard_on_silent() {
-    if let Err(why) = studio_assembly::audio_session().activate(audio_session::Use::Playing) {
+fn sound(wanted: Use) {
+    if let Err(why) = studio_assembly::audio_session().activate(wanted) {
         tracing::warn!(%why, "keyflow: the audio session wasn't set");
     }
 }
@@ -212,7 +217,7 @@ fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>)
         *lock(&shared.piano) = Some(format!("No piano: put the Salamander Grand pack at {}", pack.display()));
     }
     if matches!(config.output, Output::SoundCard) {
-        heard_on_silent();
+        sound(Use::Beside);
     }
     let Some(engine) = start(config, pack, shared) else {
         // Nothing plays here: said (`silent`), and never shown as playing.
@@ -229,7 +234,7 @@ fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>)
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        desk.look();
+        desk.look(shared);
     }
 }
 
@@ -276,6 +281,10 @@ struct Desk {
     hosting: bool,
     reported: Instant,
     awake: awake::Awake,
+    /// Where the song goes on from if the sound is given back.
+    held: Option<f64>,
+    /// When the app was back on screen with the sound still taken.
+    seen: Option<Instant>,
 }
 
 impl Desk {
@@ -306,6 +315,8 @@ impl Desk {
             hosting: false,
             reported: Instant::now(),
             awake: awake::Awake::new(),
+            held: None,
+            seen: None,
         }
     }
 
@@ -333,6 +344,7 @@ impl Desk {
                 if *lock(&shared.wanted) != Some(from) {
                     return;
                 }
+                self.let_be(shared);
                 self.play(from);
                 // There from the block that takes it, a few milliseconds on.
                 let transport = &self.engine.transport;
@@ -347,15 +359,78 @@ impl Desk {
                     *wanted = None;
                 }
             }
-            Ask::Stop => self.told(TransportAction::Stop),
+            Ask::Stop => {
+                self.let_be(shared);
+                self.told(TransportAction::Stop);
+            }
             Ask::Level(level) => self.level(level),
-            Ask::Strike(pitches) => self.strike(pitches),
-            Ask::Front(front) => self.awake.front(front, &self.engine),
+            Ask::Strike(pitches) => {
+                if self.awake.is_away() {
+                    self.give_up(shared);
+                }
+                self.strike(pitches);
+            }
+            Ask::Front(front) => {
+                self.seen = front.then(Instant::now);
+                self.awake.front(front, &self.engine);
+            }
+        }
+    }
+
+    /// What the system did with the sound: a song playing stands still where
+    /// it was taken, and goes on from there or stops there.
+    fn news(&mut self, news: News, shared: &Shared) {
+        match news {
+            News::Taken => {
+                self.seen = None;
+                let transport = &self.engine.transport;
+                if transport.state().playing && self.held.is_none() {
+                    let at = seconds_at(transport);
+                    self.held = Some(at);
+                    *lock(&shared.wanted) = Some(at);
+                    *lock(&shared.silent) = Some(TAKEN.to_owned());
+                    self.told(TransportAction::Stop);
+                }
+                self.awake.taken(&self.engine);
+            }
+            News::GivenBack { resume: true } => match self.held {
+                Some(at) => self.answer(Ask::Play(at), shared),
+                None => self.awake.given_back(&self.engine),
+            },
+            News::GivenBack { resume: false } => {
+                // Taken and back between two looks: stopped all the same.
+                if !self.awake.is_away() {
+                    self.news(News::Taken, shared);
+                }
+                self.give_up(shared);
+            }
+        }
+    }
+
+    /// The song isn't to go on by itself: it's stopped where it was held.
+    fn give_up(&mut self, shared: &Shared) {
+        let mut wanted = lock(&shared.wanted);
+        if self.held.is_some() && *wanted == self.held {
+            *wanted = None;
+        }
+        drop(wanted);
+        self.let_be(shared);
+        self.awake.given_back(&self.engine);
+    }
+
+    /// Nothing waits for the sound any more.
+    fn let_be(&mut self, shared: &Shared) {
+        self.seen = None;
+        if self.held.take().is_some() {
+            *lock(&shared.silent) = None;
         }
     }
 
     fn play(&mut self, from: f64) {
         self.let_go();
+        if cfg!(target_os = "ios") {
+            self.awake.play(&self.engine);
+        }
         self.told(TransportAction::Seek { seconds: from });
         self.told(TransportAction::Play);
     }
@@ -433,7 +508,7 @@ impl Desk {
 
     /// What falls due by itself: struck notes let go, the song's end, and
     /// what the engine is done with freed.
-    fn look(&mut self) {
+    fn look(&mut self, shared: &Shared) {
         if !self.struck.is_empty() && Instant::now() >= self.until {
             self.let_go();
         }
@@ -447,6 +522,12 @@ impl Desk {
         if self.reported.elapsed() >= REPORT {
             self.reported = Instant::now();
             self.engine.report();
+        }
+        if let Some(news) = studio_assembly::audio_session().news() {
+            self.news(news, shared);
+        }
+        if self.awake.is_away() && self.seen.is_some_and(|seen| seen.elapsed() >= GIVEN_BACK) {
+            self.give_up(shared);
         }
         if cfg!(target_os = "ios") {
             self.awake.look(&self.engine);

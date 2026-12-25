@@ -49,13 +49,18 @@ pub fn attack_level(samples: &[f32], rate: f64, at: usize) -> f64 {
     f64::from(attack_peak(samples, rate, from).max(attack_peak(samples, rate, at.saturating_add(crate::samples(0.002, rate)))))
 }
 
+/// Levels nearer each other than this, dB, are one cluster: a clean or a
+/// programmed track's strokes, with no bleed under them.
+const ONE_CLUSTER_DB: f64 = 6.0;
+
 /// The valley between two clusters of levels (dB): Otsu's split on a
-/// half-decibel histogram. `None` for fewer than two levels.
+/// half-decibel histogram. `None` for fewer than two levels, or for one
+/// cluster of them.
 #[must_use]
 pub fn otsu_db(levels: &[f64]) -> Option<f64> {
     let lo = levels.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = levels.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    if levels.len() < 2 || !lo.is_finite() || !hi.is_finite() {
+    if levels.len() < 2 || !lo.is_finite() || !hi.is_finite() || hi - lo < ONE_CLUSTER_DB {
         return None;
     }
     let bins = num_traits::ToPrimitive::to_usize(&((hi - lo) / 0.5).ceil())?.saturating_add(1);
@@ -198,5 +203,11 @@ mod tests {
         levels.extend([-12.0, -10.0, -11.5, -9.0]);
         let v = otsu_db(&levels).unwrap();
         assert!(v > -48.5 && v < -12.0, "{v}");
+    }
+
+    #[test]
+    fn strokes_as_loud_as_each_other_are_all_kept() {
+        assert_eq!(otsu_db(&[-3.1, -3.0, -3.2, -3.1]), None);
+        assert_eq!(otsu_db(&[-8.0, -5.0, -3.0]), None);
     }
 }

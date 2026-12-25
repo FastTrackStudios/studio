@@ -900,6 +900,21 @@ impl Where {
         self.app == App::Ignition && matches!(self.top(), Some(Opened::Setlist(_))) && self.tab().is_some_and(Tab::is_lights)
     }
 
+    /// Whether coming here from `was` opens the song here: into the app's
+    /// own view (Session's arrangement and mixer, Ignition's lights), which
+    /// shows what the engine has; the same song pressed again there too. Its
+    /// other tabs, the song unchanged, and Chart and Lyrics, read from the
+    /// files, open nothing.
+    pub fn opens_from(&self, was: &Where) -> bool {
+        let views = |at: &Where| {
+            matches!(at.top(), Some(Opened::Setlist(_)))
+                && at
+                    .tab()
+                    .is_some_and(|tab| matches!(tab, Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Editor) || tab.is_lights())
+        };
+        views(self) && (was == self || !(views(was) && was.top() == self.top() && was.song == self.song))
+    }
+
     /// The round button beside the pill: the tab's own; for what has none
     /// (a place, Notes, a show), none.
     pub fn round(&self) -> Option<Round> {

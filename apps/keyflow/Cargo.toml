@@ -113,6 +113,9 @@ web-sys = { version = "0.3", features = ["console", "Location", "Window"] }
 fontique.workspace = true
 
 [dev-dependencies]
+# src/sets.rs: the setlist every app makes and opens, in this window.
+headless-window.workspace = true
+setlist-conformance.workspace = true
 # tests/integration.rs: the first-run journeys (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
 item.workspace = true

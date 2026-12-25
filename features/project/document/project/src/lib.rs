@@ -50,9 +50,11 @@ use alloc::{
 
 mod apply;
 mod building;
+mod edits;
 pub mod lanes;
 mod outline;
 mod parts;
+mod rides;
 mod seek_preroll;
 mod undo;
 

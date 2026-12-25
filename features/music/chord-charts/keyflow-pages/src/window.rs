@@ -159,8 +159,13 @@ pub fn KeyflowWindow(
                     playhead.set(at);
                     keyflow.stop_at_the_end(at);
                 }
-                // Stopped by itself (the end): where it stopped is kept.
+                // Stopped by itself (the end, the device): where it stopped is
+                // kept, and why is still said.
                 None => {
+                    if let Some(why) = player.0.silent() {
+                        note.set(Some(why));
+                        said = None;
+                    }
                     let mut resume = keyflow.resume;
                     resume.set(*playhead.peek());
                     playhead.set(-1.0);
@@ -743,6 +748,7 @@ fn ChartCentre() -> Element {
                 untitled: (!chart.snippet && crate::naming::title_in(&chart.text).is_none()).then(|| crate::naming::UNNAMED.to_owned()),
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
                 aim: keyflow.touch_aim(),
+                opened: (keyflow.charts_opened)(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),

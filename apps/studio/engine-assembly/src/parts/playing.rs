@@ -9,6 +9,10 @@ use crate::*;
 
 use project::Project as _;
 
+/// How many of a song's changes the document takes at once: a big song
+/// whole (28 000) takes 2 GB for a moment, which a phone stops the app for.
+const AT_ONCE: usize = 256;
+
 /// Why a project handed over isn't played.
 #[derive(Debug, thiserror::Error)]
 pub enum NotPlayed {
@@ -23,6 +27,7 @@ impl Engine {
     /// Play `project`, its media under `media`, from now on: only what
     /// differs from what's played already changes, so an edit is heard as an
     /// edit is, the rest playing on. Stopped or playing, where it is.
+    /// A song with another folder is another song: it starts over.
     ///
     /// # Errors
     ///
@@ -38,16 +43,21 @@ impl Engine {
             *last != folder && !(folder.is_empty() && *last == ".")
         };
         if moved {
-            // The last song's items go first: a recording of the same name
-            // in the next song's folder is another one, opened again.
-            let mut bare = now.clone();
-            bare.items = Default::default();
-            self.project.execute_all(session_text::changes(&now, &bare))?;
+            // Another song: it starts from nothing. A recording of the same
+            // name in its folder is another one, opened again; and what the
+            // last song's changes keep to be undone by is let go.
+            self.session.start_over();
             self.media_in(media);
             now = self.project.state();
         }
         let changes = session_text::changes(&now, project);
-        if !changes.is_empty() {
+        if changes.len() > AT_ONCE {
+            // One change to who hears of it, and one step.
+            self.project.begin_group();
+            let done = changes.chunks(AT_ONCE).try_for_each(|some| self.project.execute_all(some.to_vec()));
+            self.project.end_group();
+            done?;
+        } else if !changes.is_empty() {
             self.project.execute_all(changes)?;
         }
         Ok(())

@@ -818,6 +818,12 @@ async function plays(origin, size) {
     }
     // Again: it plays on, with no second start.
     check(at("Play again plays at once, with the engine already open"), await press(playButton) && (await until(`globalThis.keyflowEngine.position() !== null`, 3000)));
+    // A phone call: the device takes the sound and doesn't give it back.
+    await evaluate(`(() => { const { context } = globalThis.keyflowEngine; context.resume = () => Promise.resolve(); context.suspend(); })()`);
+    check(at("the sound taken by the device stops the playing, and Play is back"), phone ? await until(`document.querySelector(${JSON.stringify(playButton)})`, 8000) : await until(`document.querySelector('[data-title-transport="stopped"]')`, 8000));
+    check(at("and it says why"), await until(`document.body.innerText.includes("The sound was stopped by the device: press Play to go on")`, 2000));
+    await evaluate(`delete globalThis.keyflowEngine.context.resume`);
+    check(at("one press of Play goes on"), await press(playButton) && (await until(`globalThis.keyflowEngine.levels().state === "running" && globalThis.keyflowEngine.report.transport.playing`, 5000)));
     await press(stopButton);
   } finally {
     check(at("the console has no errors"), errors.length === 0, errors.slice(0, 5).join(" | "));

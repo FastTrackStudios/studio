@@ -155,7 +155,11 @@ fn a_recording_described_once_its_song_plays_is_heard_and_forgotten_is_let_go() 
     engine.load(project).unwrap();
     engine.command(Command::Transport(TransportAction::Play)).unwrap();
     let loud = |samples: &[f32]| samples.iter().fold(0.0f32, |most, s| most.max(s.abs()));
-    assert_eq!(loud(&engine.render_interleaved(4800, 128)), 0.0, "nobody has said what its recordings are");
+    assert_eq!(
+        loud(&engine.render_interleaved(4800, 128)),
+        0.0,
+        "nobody has said what its recordings are"
+    );
     let media = files(folder.path());
     for (id, channels, samples) in &media {
         let frames = samples.len() as u64 / u64::from(*channels);

@@ -1917,7 +1917,7 @@ mod import {
                 "an empty one is shown again"
             );
             chord("G");
-            assert_eq!(listed().last(), Some(&first), "listed once a chord is in it");
+            assert_eq!(listed().first(), Some(&first), "listed once a chord is in it");
             new();
             let second = from();
             assert!(second.ends_with("untitled-2.kf"), "a name taken gets a number: {second}");
@@ -1938,7 +1938,7 @@ mod import {
                 now.text
             );
             assert_eq!(
-                keyflow.library.peek().last().map(|entry| entry.title.clone()),
+                keyflow.library.peek().first().map(|entry| entry.title.clone()),
                 Some("Lantern Road".into())
             );
             assert_eq!(keyflow.open_tabs().len(), 1);
@@ -1951,11 +1951,12 @@ mod import {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
         let mut at = 20.0;
+        let began = std::time::Instant::now();
         while window.in_runtime(|| keyflow.page.peek().status.is_empty()) || !drawn(&window, "[data-opening=title]") {
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(5));
             at += 10.0;
             window.settle(at);
-            assert!(at < 60_000.0, "the page is drawn");
+            assert!(began.elapsed().as_secs() < 10, "the page is drawn");
         }
         assert!(drawn(&window, "[data-untitled]"), "a quiet Untitled where the title goes");
         assert!(drawn(&window, "[data-opening=tempo]") && drawn(&window, "[data-opening=meter]") && drawn(&window, "[data-opening=key]"));
@@ -2043,7 +2044,7 @@ mod import {
             first.text.lines().skip(1).collect::<Vec<_>>(),
             "and the chart is the same"
         );
-        assert_eq!(library[0], first);
+        assert_eq!(library[1], first, "below the copy, which was made last");
     }
 
     #[test]
@@ -2196,6 +2197,42 @@ mod import {
     }
 
     #[test]
+    fn a_chart_with_no_document_says_so_as_it_opens_and_while_its_shown() {
+        thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+        #[component]
+        fn Refused() -> Element {
+            let entry = Entry {
+                title: "Steady".into(),
+                from: "/charts/steady.kf".into(),
+                text: super::CHART.into(),
+                song: None,
+                snippet: false,
+                unread: false,
+            };
+            let opener = use_hook(|| crate::state::Opener(std::rc::Rc::new(|_: &Entry, _| Err("out of memory".to_owned()))));
+            let (width, height) = WIDTH.with(std::cell::Cell::get);
+            rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), opener, size: Some((f64::from(width), f64::from(height))), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        for size in [(402, 874), (1440, 900)] {
+            WIDTH.with(|width| width.set(size));
+            let mut window = Headless::new(VirtualDom::new(Refused), size, 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            let drawn = |window: &Headless| headless_window::find_in(&window.tree(), "[data-document-note]", size).is_some();
+            assert!(drawn(&window), "{size:?}: from the start");
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            for action in [crate::actions::Action::NewChart, crate::actions::Action::Undo] {
+                window.in_runtime(|| keyflow.run(action));
+                window.settle(30.0);
+                window.settle(40.0);
+                assert!(drawn(&window), "{size:?}: after {action:?}");
+            }
+            let said = window.in_runtime(|| keyflow.said.peek().clone()).expect("why it can't be undone");
+            assert!(said.contains("out of memory"), "{said}");
+        }
+    }
+
+    #[test]
     fn a_window_asked_for_a_new_chart_opens_on_it_on_a_phone_too() {
         thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
         #[component]
@@ -2241,15 +2278,78 @@ mod import {
     }
 
     #[test]
+    fn a_chart_opens_with_its_whole_first_line_and_comes_near_when_something_is_placed() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        for size in [(375, 667), (393, 852), (430, 932), (852, 393), (820, 1180), (1024, 768)] {
+            let mut window = Headless::new(VirtualDom::new(Root), size, 0.0);
+            // Started, it goes to Home by itself: only then is a chart asked for.
+            for frame in 1..=20 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                window.settle(f64::from(frame));
+            }
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            let phone = window.in_runtime(|| keyflow.phone());
+            let mut at = 20.0;
+            let mut until = |window: &mut Headless, what: &str, done: &dyn Fn(&mut Headless) -> bool| {
+                while !done(window) {
+                    // In real time: the page is engraved on a thread of its own.
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    at += 10.0;
+                    window.settle(at);
+                    assert!(at < 60_000.0, "{size:?}: {what}");
+                }
+            };
+            window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+            until(&mut window, "the new chart", &|window| {
+                drawn(window, "[data-kind=bar]") && window.in_runtime(|| !keyflow.page.peek().status.is_empty())
+            });
+            assert!(!near_now(&mut window), "{size:?}: a new chart is as it's read");
+            // Note entry too, until a note is put in.
+            if phone {
+                window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Notes));
+                until(&mut window, "the notes' keys", &|window| {
+                    window.in_runtime(|| keyflow.touch_pane() == Some(crate::touch_edit::Pane::Notes))
+                });
+                assert!(!near_now(&mut window), "{size:?}: nor for the notes' keys alone");
+                window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Chords));
+                window.in_runtime(|| keyflow.put_chord("C".into()));
+                until(&mut window, "near for what's placed", &near_now);
+                window.in_runtime(|| keyflow.touch_done());
+                until(&mut window, "the whole line again", &|window| !near_now(window));
+                // Placed in one chart, another opens whole.
+                window.in_runtime(|| {
+                    keyflow.choose_pane(crate::touch_edit::Pane::Chords);
+                    keyflow.put_chord("F".into());
+                });
+                until(&mut window, "near again", &near_now);
+                window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+                until(&mut window, "another chart, whole", &|window| !near_now(window));
+            }
+        }
+    }
+
+    /// Whether the page is drawn nearer than it's read.
+    fn near_now(window: &mut Headless) -> bool {
+        let tree = window.tree();
+        let near = tree.elements.iter().find_map(|e| e.attr("data-engraved-near")).expect("a page");
+        near.parse::<f64>().expect("a number") > 1.0
+    }
+
+    #[test]
     fn a_chord_typed_on_a_phone_that_isnt_one_says_why_until_it_is_typed_on() {
         BLOCKED.with(|cell| *cell.borrow_mut() = None);
         let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
-        window.settle(10.0);
+        // Started, it goes to Home by itself: only then is a chart asked for.
+        for frame in 1..=20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            window.settle(f64::from(frame));
+        }
         let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
         let mut at = 20.0;
         let mut until = |window: &mut Headless, done: &dyn Fn(&mut Headless) -> bool| {
             while !done(window) {
-                std::thread::yield_now();
+                // In real time: the page is engraved on a thread of its own.
+                std::thread::sleep(std::time::Duration::from_millis(2));
                 at += 10.0;
                 window.settle(at);
                 assert!(at < 60_000.0, "it comes");

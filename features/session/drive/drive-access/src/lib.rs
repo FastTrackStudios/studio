@@ -35,6 +35,8 @@
 
 extern crate alloc;
 
+pub mod device;
+
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
