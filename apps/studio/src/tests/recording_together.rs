@@ -325,8 +325,8 @@ fn a_take_the_windows_copy_refuses_is_kept_on_the_engines() {
     does(&mut here, RecorderAction::StartRecording);
     here.engine.render_wav(24_000).unwrap();
     let by = here.person.borrow().who().author;
-    here.engine.finish_recording(&here.engine.project.state(), by).unwrap();
-    here.engine.keep_handed().unwrap();
+    let project = here.engine.project.state();
+    here.engine.finish_recording((&project, None), by, &mut |_| None).unwrap();
     here.hub.announce();
     run(&mut [&mut here]);
     assert_eq!(takes(&here).len(), 1);
@@ -346,18 +346,64 @@ fn a_take_undone_right_after_the_stop_stays_undone_when_the_song_is_left() {
 }
 
 #[test]
-fn a_song_left_before_the_windows_step_comes_has_the_take() {
+fn a_song_left_while_the_window_makes_its_takes_has_them_once() {
     let folder = tempfile::tempdir().unwrap();
     let mut here = ready_to_record(folder.path());
     does(&mut here, RecorderAction::StartRecording);
     here.engine.render_wav(24_000).unwrap();
-    let by = here.person.borrow().who().author;
-    let project = here.engine.project.state();
-    let handed = here.engine.finish_recording(&project, by).unwrap();
-    assert!(!handed.actions.is_empty());
-    assert_eq!(here.engine.project.state().items.on(TrackId(1)).count(), 0, "the window's to make");
+    let (by, version) = (here.person.borrow().who().author, here.person.borrow().version());
+    let (engine, project) = (here.engine.clone(), here.engine.project.state());
+    let mut leaving = None;
+    let make = &mut |actions: Vec<ProjectAction>| {
+        assert!(!actions.is_empty());
+        let (engine, (left, waits)) = (engine.clone(), std::sync::mpsc::channel());
+        leaving = Some(std::thread::spawn(move || {
+            engine.finish();
+            left.send(())
+        }));
+        let gone = waits.recv_timeout(std::time::Duration::from_millis(100));
+        assert!(gone.is_err(), "it waits for the window");
+        Some(version.clone())
+    };
+    engine.finish_recording((&project, None), by, make).unwrap();
+    let _ = leaving.expect("asked to make them").join();
+    let takes = engine.project.state().items.on(TrackId(1)).count();
+    assert_eq!(takes, 0, "the window's to make, not the engine's too");
+}
+
+#[test]
+fn a_window_not_on_the_song_recorded_yet_leaves_the_take_to_the_engine() {
+    for empty in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let mut here = ready_to_record(folder.path());
+        does(&mut here, RecorderAction::StartRecording);
+        here.engine.render_wav(24_000).unwrap();
+        let by = here.person.borrow().who().author;
+        let of_another = Some(here.engine.document() ^ 1);
+        let (project, document) = if empty {
+            (project::ProjectState::default(), None)
+        } else {
+            (here.engine.project.state(), of_another)
+        };
+        let make = &mut |_| unreachable!("its copy is of another song");
+        here.engine.finish_recording((&project, document), by, make).unwrap();
+        here.hub.announce();
+        run(&mut [&mut here]);
+        assert_eq!(takes(&here).len(), 1);
+    }
+}
+
+#[test]
+fn a_recording_stopped_before_its_start_leaves_nothing_to_come_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    set_to_punch(&mut here);
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(4_800).unwrap();
+    does(&mut here, RecorderAction::StopRecording);
+    assert_eq!(takes(&here), []);
     here.engine.finish();
-    assert_eq!(here.engine.project.state().items.on(TrackId(1)).count(), 1);
+    assert!(!folder.path().join(".session-recording").exists());
 }
 
 #[test]
