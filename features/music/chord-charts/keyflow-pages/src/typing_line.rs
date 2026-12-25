@@ -46,16 +46,17 @@ fn beside(entry: Entry) -> Vec<Beside> {
 }
 
 /// The keys beside `entry`'s field that show in `room`: all of them on a row
-/// over the field, or where there's no room for that row, those that go back
-/// and on, which stand at the field's two ends.
-fn shown_in(entry: Entry, room: Option<f64>) -> (Vec<Beside>, bool) {
+/// over the field, or where there's no room for that row, those pressed
+/// between any two words, at the field's two ends, and the others in their
+/// place once asked for (`rest`).
+fn shown_in(entry: Entry, room: Option<f64>, rest: bool) -> (Vec<Beside>, bool) {
     let keys = beside(entry);
     let one_row = room.is_some_and(|room| room < 2.0 * SIDE);
     if !one_row {
         return (keys, false);
     }
-    let ends = |mark: &str| ["typing-back", "typing-on"].contains(&mark);
-    (keys.into_iter().filter(|(mark, ..)| ends(mark)).collect(), true)
+    let often = |mark: &str| ["typing-back", "typing-hyphen", "typing-on"].contains(&mark);
+    (keys.into_iter().filter(|(mark, ..)| often(mark) != rest).collect(), true)
 }
 
 /// The keys that make `had` into `now`: back over what went, then what came,
@@ -140,15 +141,24 @@ pub fn TypingLine(typing: Typing, #[props(default)] room: Option<f64>) -> Elemen
         "none"
     };
     let sideways = keyflow.sideways();
-    let (keys, one_row) = shown_in(entry, room.filter(|_| !sideways));
-    let (before, after): (Vec<_>, Vec<_>) = keys.into_iter().partition(|(mark, ..)| !one_row || *mark != "typing-on");
+    let mut rest = use_signal(|| false);
+    let (keys, one_row) = shown_in(entry, room.filter(|_| !sideways), rest());
+    let more = one_row && !shown_in(entry, room, true).0.is_empty();
+    let resting = more && rest();
+    let (before, after): (Vec<_>, Vec<_>) = keys
+        .into_iter()
+        .partition(|(mark, ..)| !one_row || !["typing-hyphen", "typing-on"].contains(mark));
     // The field's own two keys: in one row with back and on, only the one that writes.
-    let leaves = !one_row || before.is_empty();
-    let ends = if leaves { 104.0 } else { 2.0 * SIDE };
+    let leaves = !one_row || resting || before.is_empty();
+    let ends = if one_row {
+        SIDE * (after.len() + 1 + usize::from(leaves)) as f64
+    } else {
+        104.0
+    };
     let row = if sideways {
         format!("flex:0 0 {}px;", before.len() * 64)
     } else if one_row {
-        format!("flex:0 0 {SIDE}px;")
+        format!("flex:0 0 {}px;", SIDE * (before.len() + usize::from(more)) as f64)
     } else {
         "flex:1 0 100%;".into()
     };
@@ -162,6 +172,9 @@ pub fn TypingLine(typing: Typing, #[props(default)] room: Option<f64>) -> Elemen
                     style: "{row} display:flex;",
                     // A key pressed leaves the field its focus, and the phone its keyboard.
                     onmousedown: move |event: MouseEvent| event.prevent_default(),
+                    if more {
+                        Key { mark: "typing-more", says: "More keys", lit: resting, icon: crate::touch_bar::MORE, onpress: move |()| rest.toggle() }
+                    }
                     for (mark, says, (name, shift), icon) in before {
                         Key { key: "{mark}", mark, says, lit: false, icon,
                             onpress: move |()| {
@@ -259,15 +272,18 @@ mod tests {
     #[test]
     fn a_short_room_keeps_the_field_with_back_and_on() {
         let marks = |entry, room| {
-            let (keys, one_row) = shown_in(entry, room);
+            let (keys, one_row) = shown_in(entry, room, false);
             (keys.into_iter().map(|(mark, ..)| mark).collect::<Vec<_>>(), one_row)
         };
         let words = Entry::Syllable(Spot::default());
         assert_eq!(marks(words, None).0.len(), beside(words).len());
         assert_eq!(marks(words, Some(88.0)), marks(words, None), "two whole rows");
-        assert_eq!(marks(words, Some(87.0)), (vec!["typing-back", "typing-on"], true));
-        assert_eq!(marks(words, Some(44.0)), (vec!["typing-back", "typing-on"], true));
+        assert_eq!(marks(words, Some(87.0)), (vec!["typing-back", "typing-hyphen", "typing-on"], true));
+        assert_eq!(marks(words, Some(44.0)), (vec!["typing-back", "typing-hyphen", "typing-on"], true));
         assert_eq!(marks(Entry::Cue, Some(44.0)), (Vec::new(), true));
+        // The others are a press away: none is lost.
+        let others = shown_in(words, Some(44.0), true).0.len();
+        assert_eq!(others + marks(words, Some(44.0)).0.len(), beside(words).len());
     }
 
     #[test]

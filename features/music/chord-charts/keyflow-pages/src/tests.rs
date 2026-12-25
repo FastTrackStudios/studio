@@ -2601,6 +2601,17 @@ mod import {
         (window, keyflow, at)
     }
 
+    /// The text's buffer holds `text`, the caret at `caret`: typed.
+    fn write_text(keyflow: crate::state::Keyflow, text: &str, caret: usize) {
+        use chord_chart_view::view::editor_state::{Changes, Selection, TransactionSpec};
+        let mut editor = keyflow.editor;
+        let spec = TransactionSpec::new()
+            .changes(Changes::replace(0..editor.peek().doc.len(), text))
+            .selection(Selection::caret(caret));
+        let next = editor.peek().update(spec);
+        editor.set(next);
+    }
+
     #[test]
     fn the_way_of_writing_turns_keeps_the_place_and_loses_nothing_typed() {
         use crate::turning::Way;
@@ -2625,18 +2636,67 @@ mod import {
         done(&mut window, &|| keyflow.turn_way());
         assert_eq!(now(&mut window).0, (Way::Duration, true));
         // Text typed is written as the key turns, or stays with why.
-        let text = |window: &mut Headless, typed: &str| {
-            window.in_runtime(|| {
-                for key in typed.chars() {
-                    let _ = keyflow.keys().type_key(&key.to_string(), notation_view::keys::Held::default());
-                }
-            });
-        };
         done(&mut window, &|| keyflow.turn_way());
-        text(&mut window, "Am7");
+        window.in_runtime(|| {
+            let text = keyflow.chart.peek().text.clone() + "\n\nCH 4\nAm7 F G C\n";
+            write_text(keyflow, &text, 0);
+        });
         done(&mut window, &|| keyflow.turn_way());
         assert_eq!(now(&mut window).0, (Way::Notes, true));
         assert!(window.in_runtime(|| keyflow.chart.peek().text.contains("Am7")), "written");
+    }
+
+    /// Text mode: four lines of the chart's text over the keyboard, and the
+    /// chart in all the rest, without its transport and progress. The pencil
+    /// goes back to the chart.
+    #[test]
+    fn a_phone_s_text_is_four_lines_the_rest_the_chart_at_the_caret_s_section() {
+        use crate::turning::Way;
+        let (mut window, keyflow, mut at) = a_new_chart((402, 874));
+        let mut done = |window: &mut Headless, what: &dyn Fn()| {
+            window.in_runtime(what);
+            at += 50.0;
+            window.settle_until_quiet(at, std::time::Duration::from_millis(60), std::time::Duration::from_secs(10));
+        };
+        done(&mut window, &|| keyflow.write_in(Way::Text));
+        for gone in [
+            "[data-touch-bar]",
+            "[data-phone=progress]",
+            "[data-phone=transport-row]",
+            "[data-phone=practising]",
+        ] {
+            assert!(!drawn(&window, gone), "{gone}");
+        }
+        assert!(
+            drawn(&window, "[data-phone=chart-top] [data-tool=way][data-now=Text]"),
+            "the way turns there"
+        );
+        assert!(drawn(&window, "[data-phone=edit][data-lit=true]"), "the way back is seen");
+        let lines = window.find("[data-text-lines]").expect("its lines");
+        assert!((f64::from(lines.3) - 96.0).abs() < 0.5, "four of 24: {lines:?}");
+        assert!(f64::from(lines.1 + lines.3) > 873.0, "at the window's foot: {lines:?}");
+        // The caret in the chorus: it's what the chart has selected.
+        let text = "Song - Test\n#C 120bpm 4/4\n\nVS 4\nC F G C\n\nCH 4\nF G C F\n";
+        done(&mut window, &|| write_text(keyflow, text, 0));
+        done(&mut window, &|| keyflow.flush_typed());
+        let chorus = text.find("G C F\n").expect("in the chorus");
+        done(&mut window, &|| write_text(keyflow, text, chorus));
+        let bar = window.in_runtime(|| keyflow.page.peek().selected.bar());
+        assert_eq!(bar, Some(6), "the chorus's second bar");
+        // A word half typed doesn't read: the chart stays in the chorus.
+        window.in_runtime(|| {
+            let at = keyflow.written_at(None);
+            assert_eq!(at, Some(notation_view::gesture::Selected::Bar(6)));
+            write_text(keyflow, &text.replace("F G C F\n", "F Gzz{ C F\n"), chorus);
+            assert_eq!(keyflow.written_at(at), at, "it stays");
+            write_text(keyflow, text, chorus);
+        });
+        done(&mut window, &|| keyflow.touch_done());
+        assert!(!drawn(&window, "[data-text-entry]") && drawn(&window, "[data-phone=transport-row]"));
+        assert!(
+            window.in_runtime(|| keyflow.chart.peek().text.contains("CH 4")),
+            "what's typed is the chart's"
+        );
     }
 
     /// The keys drawn, each with its place: left, top, width, height.

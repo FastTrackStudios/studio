@@ -225,6 +225,7 @@ pub fn KeyflowWindow(
     let layout = keyflow.shown_layout();
     let space = keyflow.space();
     let phone = keyflow.phone();
+    let words_room = use_memo(move || keyflow.words_room());
     // Playing, as the foot's transport needs it: told when it starts and
     // stops, not at every tick of the playhead.
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
@@ -296,7 +297,7 @@ pub fn KeyflowWindow(
                         match space {
                             SpaceId::Home => rsx! { PhoneHome {} },
                             SpaceId::Setlists => rsx! { crate::setlists::SetlistsPage {} },
-                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
+                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { room: words_room(), ChartCentre {} } },
                         }
                     }
                 } else {
@@ -611,6 +612,7 @@ struct Around {
     help: bool,
     menu: bool,
     /// A field of its own has the keyboard while it's open.
+    entry: bool,
     field: bool,
 }
 
@@ -627,6 +629,7 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
         text: keyflow.shown_layout().right.showing() == Some(parts::TEXT),
         help: (keyflow.help)(),
         menu: (keyflow.menu)().is_some(),
+        entry: keyflow.text_entry(),
         field: (keyflow.naming)().is_some() || (keyflow.transposing)() || (keyflow.pasting)() || (keyflow.going_to)(),
     };
     let mut was = use_signal(|| around);
@@ -636,6 +639,10 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
             return;
         }
         let laid_out_anew = (before.arrangement, before.sideways) != (around.arrangement, around.sideways);
+        // The text's entry asks for it itself, and keeps it.
+        if around.entry {
+            return;
+        }
         // The text keeps it while its panel is there.
         if *keyflow.text_focused.peek() && around.text && !laid_out_anew {
             return;
@@ -705,6 +712,12 @@ fn ChartCentre() -> Element {
         (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
     });
     // What a finger opened is typed in a field of its own ([`crate::typing_line`]).
+    let last_at = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
+    let written_at = use_memo(move || {
+        let at = keyflow.written_at(last_at.get());
+        last_at.set(at);
+        at
+    });
     let typed_below = {
         let page = keyflow.page.read();
         page.typing.is_some() && (keyflow.phone() || page.touched)
@@ -738,7 +751,7 @@ fn ChartCentre() -> Element {
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
                 // A field over the page has the keyboard; the page takes it back when that closes.
-                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below,
+                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below && !keyflow.text_entry(),
                 keyboard_asked: (keyflow.keys_asked)(),
                 hint,
                 annotations: keyflow.marking.read().marks.clone(),
@@ -750,7 +763,7 @@ fn ChartCentre() -> Element {
                 onopening: (!only && !chart.snippet).then(|| EventHandler::new(move |part| keyflow.set_up_at(part))),
                 untitled: (!chart.snippet && crate::naming::title_in(&chart.text).is_none()).then(|| crate::naming::UNNAMED.to_owned()),
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
-                aim: keyflow.touch_aim(),
+                aim: keyflow.touch_aim(written_at()),
                 opened: (keyflow.charts_opened)(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
