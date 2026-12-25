@@ -570,7 +570,7 @@ fn a_newer_apps_song_is_never_saved_without_what_it_has_more() {
         .unwrap()
         .store
         .store()
-        .set_read_by("99.1.0")
+        .set_saved_by("99.1.0")
         .unwrap();
     drop(session);
     fs::write(&file, &newer).unwrap();
@@ -589,8 +589,14 @@ fn a_newer_apps_song_is_never_saved_without_what_it_has_more() {
         .unwrap()
         .store
         .store()
-        .set_read_by("99.1.0")
+        .set_saved_by("99.1.0")
         .unwrap();
     drop(session);
     assert_eq!(SessionHistory::new(1).open(&other).unwrap(), Opened::History);
+}
+
+#[test]
+fn a_later_version_is_newer() {
+    assert!(crate::newer("26.12.10", "26.12.9") && crate::newer("27.1.0", "26.12.9"));
+    assert!(!crate::newer("26.12.9", "26.12.9") && !crate::newer("26.11.5", "26.12.0"));
 }

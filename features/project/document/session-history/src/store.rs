@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! meta       key → value               the schema this build writes; the app's
-//!                                      version that last read or saved it
+//!                                      version that last saved it
 //! updates    seq → at, data            every step's changes, appended, never rewritten
 //! snapshots  upto → at, data           the whole document as of update `upto`
 //! saves      seq → upto, hash, file    each `.session` write: the update it
@@ -417,10 +417,10 @@ impl Store {
         })
     }
 
-    /// The version of the app that last read or saved the song whole here.
-    pub fn read_by(&self) -> StoreResult<Option<String>> {
+    /// The version of the app that last saved the song here.
+    pub fn saved_by(&self) -> StoreResult<Option<String>> {
         run(async {
-            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = 'read_by'", ()).await?;
+            let mut rows = self.conn.query("SELECT value FROM meta WHERE key = 'saved_by'", ()).await?;
             Ok(match rows.next().await? {
                 Some(row) => Some(row.get(0)?),
                 None => None,
@@ -428,11 +428,11 @@ impl Store {
         })
     }
 
-    pub fn set_read_by(&self, version: &str) -> StoreResult<()> {
+    pub fn set_saved_by(&self, version: &str) -> StoreResult<()> {
         run(async {
             self.conn
                 .execute(
-                    "INSERT INTO meta (key, value) VALUES ('read_by', ?1) \
+                    "INSERT INTO meta (key, value) VALUES ('saved_by', ?1) \
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     (version.to_owned(),),
                 )
