@@ -337,8 +337,8 @@ fn a_fader_let_go_of_elsewhere_isnt_dragged_on() {
 #[test]
 fn a_refused_edit_is_said_to_the_control_that_asked() {
     let (_room, cody) = person();
-    let (window, screen) = drawn(cody, "Edit");
-    let to = |track: u64| {
+    let (mut window, screen) = drawn(cody, "Edit");
+    let mut to = |track: u64| {
         let gone = mixer::MixerAction::SetVolume {
             id: mixer::StripId::Track(TrackId(track)),
             gain: 0.5,
