@@ -121,6 +121,21 @@ fn a_transposing_part_comes_back_as_it_sounds() {
     }
 }
 
+/// B♭ parts of a chart in B are written in D♭, two letters up; its verse in G
+/// is in A, one up: said again there, or the verse would be in F double sharp.
+#[test]
+fn a_part_says_again_how_it_is_written_in_a_new_key() {
+    let tune = "Made Up - Nobody\n#B 100bpm 4/4\n\nVS\nB | E\n\nCH #G\nG | C\n";
+    let part = chart_editing::part_of(tune, &[2], "Their part", true).unwrap();
+    let written = crate::Transposed {
+        steps: part.steps,
+        semitones: part.semitones.into(),
+    };
+    let xml = String::from_utf8(crate::part_as_musicxml(&part.text, written).unwrap().bytes).unwrap();
+    let letters: Vec<&str> = xml.split("<diatonic>").skip(1).filter_map(|rest| rest.split('<').next()).collect();
+    assert_eq!(letters, ["-2", "-1"], "{xml}");
+}
+
 /// A sign for two bars, and one for four, go out and come back as they are.
 #[test]
 fn a_sign_for_several_bars_comes_back_as_one() {

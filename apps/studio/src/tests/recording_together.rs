@@ -13,6 +13,7 @@ use super::common;
 
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
+use actions::{Action, Request};
 use carrier_fake::FakeNetwork;
 
 use crate::{
@@ -163,4 +164,265 @@ fn a_take_recorded_in_one_studio_appears_in_the_other() {
             "and engine"
         );
     }
+}
+
+/// An armed track on the first person's copy and the engine's, the window
+/// recording through its engine.
+fn ready_to_record(folder: &std::path::Path) -> Process {
+    let network = FakeNetwork::new();
+    let mut here = Process::start(&network, 1 << 20, "Cody", Some(folder));
+    here.engine.project.execute_all(armed(TrackId(1))).expect("an armed track");
+    here.hub.announce();
+    here.person.borrow_mut().set_recorder(here.engine.clone());
+    run(&mut [&mut here]);
+    here
+}
+
+fn armed(id: TrackId) -> Vec<ProjectAction> {
+    vec![
+        TrackAction::AddTrack {
+            track: Track::new(id, "Mic"),
+        }
+        .into(),
+        ProjectAction::Mixer(MixerAction::SetInput {
+            id,
+            input: Some(Input::Audio { channel: 0 }),
+            port: None,
+        }),
+        ProjectAction::Mixer(MixerAction::SetRecordArm { id, armed: true }),
+    ]
+}
+
+/// What the window's person does, everyone told.
+fn does(here: &mut Process, action: impl Into<Action>) {
+    let by = here.person.borrow().who().author;
+    let action = action.into();
+    let name = action.name().to_string();
+    let done = here.person.borrow_mut().execute(Request { by, action }, 0.0);
+    done.unwrap_or_else(|why| panic!("{name}: {why}"));
+    run(&mut [here]);
+}
+
+/// The takes on track 1 (start and length), in the window and the engine:
+/// always the same.
+fn takes(here: &Process) -> Vec<(f64, f64)> {
+    let on = |project: project::ProjectState| -> Vec<(f64, f64)> {
+        project.items.on(TrackId(1)).map(|item| (item.position, item.length)).collect()
+    };
+    let window = on(here.person.borrow().project());
+    assert_eq!(
+        window,
+        on(here.engine.project.state()),
+        "the window and the engine have the same takes"
+    );
+    window
+}
+
+#[test]
+fn undo_after_recording_takes_back_the_recording_not_the_edit_before_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    does(
+        &mut here,
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(2), "Made by hand"),
+        },
+    );
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24_000).expect("half a second of it");
+    does(&mut here, RecorderAction::StopRecording);
+    assert_eq!(takes(&here).len(), 1);
+
+    does(&mut here, project::HistoryAction::Undo);
+    assert_eq!(takes(&here), []);
+    assert!(
+        here.person.borrow().project().tracks.get(TrackId(2)).is_some(),
+        "the edit before it stays"
+    );
+    does(&mut here, project::HistoryAction::Redo);
+    assert_eq!(takes(&here).len(), 1, "and back again");
+    // The transport's stop ends one the same way.
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24_000).expect("half a second more");
+    does(&mut here, TransportAction::Stop);
+    assert_eq!(takes(&here).len(), 2);
+    does(&mut here, project::HistoryAction::Undo);
+    assert_eq!(takes(&here).len(), 1);
+}
+
+/// The window's project set to punch in from 0.25 to 0.5 s, half a second
+/// of post-roll after it.
+fn set_to_punch(here: &mut Process) {
+    use recording::{RecordMode, RecordingAction};
+    for action in [
+        RecordingAction::SetRecordMode {
+            mode: RecordMode::Punch { start: 0.25, end: 0.5 },
+        },
+        RecordingAction::SetPostRoll { measures: 0.25 },
+        RecordingAction::SetPostRollOn { on: true },
+    ] {
+        does(here, action);
+    }
+}
+
+#[test]
+fn a_punch_started_from_the_window_ends_as_a_step_of_the_windows() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    set_to_punch(&mut here);
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24_000).unwrap();
+    run(&mut [&mut here]);
+    assert!(here.engine.recorder_state().recording(), "punched out, still in the post-roll");
+    here.engine.render_wav(18_000).unwrap();
+    // The engine leaves it to the window, whose next frame ends it.
+    here.engine.link_tick(here.engine.midi_now_us());
+    assert!(here.engine.recorder_state().recording());
+    run(&mut [&mut here]);
+    assert!(!here.engine.recorder_state().recording());
+    // The takes go to the engine with the frame after it.
+    run(&mut [&mut here]);
+    assert_eq!(takes(&here), [(0.25, 0.25)]);
+    does(&mut here, project::HistoryAction::Undo);
+    assert_eq!(takes(&here), []);
+}
+
+#[test]
+fn a_track_deleted_while_it_records_comes_back_with_its_take_as_one_step() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    here.engine.project.execute_all(armed(TrackId(2))).expect("another");
+    here.hub.announce();
+    run(&mut [&mut here]);
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24_000).unwrap();
+    does(&mut here, TrackAction::RemoveTrack { id: TrackId(2) });
+    does(&mut here, RecorderAction::StopRecording);
+    assert_eq!(takes(&here).len(), 1);
+    let tracks = |here: &Process| here.person.borrow().project().tracks.get(TrackId(2)).is_some();
+    assert!(tracks(&here), "the track comes back for its take");
+    // One step, as the recording is.
+    does(&mut here, project::HistoryAction::Undo);
+    assert_eq!((takes(&here), tracks(&here)), (vec![], false));
+}
+
+#[test]
+fn a_punch_whose_window_draws_no_more_is_ended_by_the_engine() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    set_to_punch(&mut here);
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(2 * 48_000).unwrap();
+    here.engine.link_tick(here.engine.midi_now_us());
+    assert!(!here.engine.recorder_state().recording());
+    here.hub.announce();
+    run(&mut [&mut here]);
+    assert_eq!(takes(&here), [(0.25, 0.25)]);
+}
+
+#[test]
+fn a_take_the_windows_copy_refuses_is_kept_on_the_engines() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24_000).unwrap();
+    let by = here.person.borrow().who().author;
+    let project = here.engine.project.state();
+    here.engine.finish_recording((&project, None), by, &mut |_| None).unwrap();
+    here.hub.announce();
+    run(&mut [&mut here]);
+    assert_eq!(takes(&here).len(), 1);
+}
+
+#[test]
+fn a_take_undone_right_after_the_stop_stays_undone_when_the_song_is_left() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24_000).unwrap();
+    does(&mut here, RecorderAction::StopRecording);
+    assert_eq!(takes(&here).len(), 1);
+    does(&mut here, project::HistoryAction::Undo);
+    here.engine.finish();
+    assert_eq!(here.engine.project.state().items.on(TrackId(1)).count(), 0);
+}
+
+#[test]
+fn a_song_left_while_the_window_makes_its_takes_has_them_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24_000).unwrap();
+    let (by, version) = (here.person.borrow().who().author, here.person.borrow().version());
+    let (engine, project) = (here.engine.clone(), here.engine.project.state());
+    let mut leaving = None;
+    let make = &mut |actions: Vec<ProjectAction>| {
+        assert!(!actions.is_empty());
+        let (engine, (left, waits)) = (engine.clone(), std::sync::mpsc::channel());
+        leaving = Some(std::thread::spawn(move || {
+            engine.finish();
+            left.send(())
+        }));
+        let gone = waits.recv_timeout(std::time::Duration::from_millis(100));
+        assert!(gone.is_err(), "it waits for the window");
+        Some(version.clone())
+    };
+    engine.finish_recording((&project, None), by, make).unwrap();
+    let _ = leaving.expect("asked to make them").join();
+    let takes = engine.project.state().items.on(TrackId(1)).count();
+    assert_eq!(takes, 0, "the window's to make, not the engine's too");
+}
+
+#[test]
+fn a_window_not_on_the_song_recorded_yet_leaves_the_take_to_the_engine() {
+    for empty in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let mut here = ready_to_record(folder.path());
+        does(&mut here, RecorderAction::StartRecording);
+        here.engine.render_wav(24_000).unwrap();
+        let by = here.person.borrow().who().author;
+        let of_another = Some(here.engine.document() ^ 1);
+        let (project, document) = if empty {
+            (project::ProjectState::default(), None)
+        } else {
+            (here.engine.project.state(), of_another)
+        };
+        let make = &mut |_| unreachable!("its copy is of another song");
+        here.engine.finish_recording((&project, document), by, make).unwrap();
+        here.hub.announce();
+        run(&mut [&mut here]);
+        assert_eq!(takes(&here).len(), 1);
+    }
+}
+
+#[test]
+fn a_recording_stopped_before_its_start_leaves_nothing_to_come_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    set_to_punch(&mut here);
+    does(&mut here, recording::RecordingAction::SetPreRoll { measures: 0.25 });
+    does(&mut here, recording::RecordingAction::SetPreRollOn { on: true });
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(4_800).unwrap();
+    does(&mut here, RecorderAction::StopRecording);
+    assert_eq!(takes(&here), []);
+    here.engine.finish();
+    assert!(!folder.path().join(".session-recording").exists());
+}
+
+#[test]
+fn a_recording_starts_in_the_mode_the_window_shows() {
+    use recording::RecordMode as M;
+
+    use crate::studio::mode_of_start;
+    let selection = Some(timeline::Range { start: 4.0, end: 6.0 });
+    let punch = M::Punch { start: 1.0, end: 2.0 };
+    // A punch is on the time selection as it is now, or where it was set.
+    assert_eq!(mode_of_start(punch, false, selection), M::Punch { start: 4.0, end: 6.0 });
+    assert_eq!(mode_of_start(punch, false, None), punch);
+    assert_eq!(mode_of_start(M::Normal, false, selection), M::Normal);
+    let round = M::Loop { start: 4.0, end: 6.0 };
+    assert_eq!(mode_of_start(M::Normal, true, selection), round);
+    // The last recording's loop doesn't outlive the repeat.
+    assert_eq!(mode_of_start(round, false, selection), M::Normal);
 }

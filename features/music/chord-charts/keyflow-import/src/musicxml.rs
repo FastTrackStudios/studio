@@ -42,6 +42,10 @@ pub(crate) fn import(stem: &str, bytes: &[u8]) -> Result<Imported, Refused> {
         )));
     }
     let mut part = read::part(chosen);
+    // A score's tempos, sections and jumps are often over its top part alone.
+    if let Some(top) = root.children().find(|node| node.has_tag_name("part")).filter(|top| *top != chosen) {
+        part.take_marks(read::part(top));
+    }
     let silent = |bar: &read::Bar| bar.harmonies.is_empty() && bar.voices.is_empty() && bar.sung.is_empty();
     if part.bars.iter().all(silent) {
         return Err(unreadable("it has no chords or notes to bring over".to_owned()));

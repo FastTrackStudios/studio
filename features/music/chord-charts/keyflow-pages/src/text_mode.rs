@@ -26,6 +26,18 @@ impl Keyflow {
         self.phone() && self.touch_pane() == Some(Pane::Text)
     }
 
+    /// How high the keys may stand over the keyboard: words sung are typed on
+    /// a phone in one row, the least the chart can lose.
+    pub(crate) fn words_room(self) -> Option<f64> {
+        let words = || {
+            let page = self.page.read();
+            page.typing
+                .as_ref()
+                .is_some_and(|typing| matches!(typing.entry, notation_view::gesture::Entry::Syllable(_)))
+        };
+        (self.phone() && !self.sideways() && words()).then_some(SIDE)
+    }
+
     /// Where on the chart a phone's text is being written: its caret's bar
     /// or section, whatever is on its line. `was` while the text doesn't
     /// read, as it often doesn't within a word: the chart stays put.

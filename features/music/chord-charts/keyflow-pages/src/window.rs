@@ -225,6 +225,7 @@ pub fn KeyflowWindow(
     let layout = keyflow.shown_layout();
     let space = keyflow.space();
     let phone = keyflow.phone();
+    let words_room = use_memo(move || keyflow.words_room());
     // Playing, as the foot's transport needs it: told when it starts and
     // stops, not at every tick of the playhead.
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
@@ -296,7 +297,7 @@ pub fn KeyflowWindow(
                         match space {
                             SpaceId::Home => rsx! { PhoneHome {} },
                             SpaceId::Setlists => rsx! { crate::setlists::SetlistsPage {} },
-                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
+                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { room: words_room(), ChartCentre {} } },
                         }
                     }
                 } else {
@@ -394,6 +395,12 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
         notation_view::keys::named(&pressed, &event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt })
     };
     if crate::menu::key_down(keyflow, &name) {
+        return true;
+    }
+    // The list of keys is over the page: Escape closes it, and only that.
+    let mut help = keyflow.help;
+    if name == "Escape" && *help.peek() {
+        help.set(false);
         return true;
     }
     if keyflow.length_key(&event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt }) {

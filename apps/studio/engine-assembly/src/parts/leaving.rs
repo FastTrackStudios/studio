@@ -363,6 +363,7 @@ impl Engine {
             self.stop_before_leaving();
             self.end_rides();
         }
+        self.settle_before_leaving();
         self.keep_windows_changes(if self.transport.sent().playing {
             Windows::Changed
         } else {

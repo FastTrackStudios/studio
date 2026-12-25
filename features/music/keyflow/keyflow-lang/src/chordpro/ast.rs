@@ -190,8 +190,11 @@ pub enum Environment {
     Bridge,
     Tab,
     Grid,
-    /// Generic `{start_of_section}`. Label disambiguates.
+    /// Generic `{start_of_section}`, or one of the writer's own
+    /// (`{start_of_prechorus}`). Label disambiguates.
     Section,
+    /// `{start_of_abc}`, `ly`, `svg`, `textblock`: another program's text.
+    Delegated,
 }
 
 impl Environment {
@@ -204,6 +207,7 @@ impl Environment {
             "tab" | "sot" | "eot" => Self::Tab,
             "grid" | "sog" | "eog" => Self::Grid,
             "section" => Self::Section,
+            "abc" | "ly" | "svg" | "textblock" => Self::Delegated,
             _ => return None,
         })
     }
@@ -216,6 +220,7 @@ impl Environment {
             Self::Tab => "tab",
             Self::Grid => "grid",
             Self::Section => "section",
+            Self::Delegated => "music or picture",
         }
     }
 }
@@ -345,6 +350,7 @@ impl DirectiveKind {
                 Environment::Tab => "start_of_tab",
                 Environment::Grid => "start_of_grid",
                 Environment::Section => "start_of_section",
+                Environment::Delegated => "start_of_textblock",
             },
             Self::EndOfEnvironment { env } => match env {
                 Environment::Verse => "end_of_verse",
@@ -353,6 +359,7 @@ impl DirectiveKind {
                 Environment::Tab => "end_of_tab",
                 Environment::Grid => "end_of_grid",
                 Environment::Section => "end_of_section",
+                Environment::Delegated => "end_of_textblock",
             },
             Self::ChorusRecall { .. } => "chorus",
             Self::NewPage => "new_page",
