@@ -12,6 +12,4 @@ kind = "library"
 [dependencies]
 midi.workspace = true
 processor.workspace = true
-
-[dev-dependencies]
 time.workspace = true

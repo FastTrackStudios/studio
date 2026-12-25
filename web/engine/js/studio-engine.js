@@ -270,14 +270,19 @@ export class StudioEngine {
     this.node.port.postMessage({ type: 'forget', id });
   }
 
-  /** Play `project` (a ProjectState as JSON): its media described first. */
+  /**
+   * Play `project` (a ProjectState as JSON): its media described first.
+   * Another loaded meanwhile, this one is let go.
+   */
   async load(project) {
+    const mine = (this.loads = (this.loads ?? 0) + 1);
     if (this.media.prepare) {
       await this.media.prepare(mediaOf(project));
       this.access();
     }
     await Promise.all(mediaOf(project).map((id) => this.describe(id).catch((why) => this.failures.push({ id, why: String(why) }))));
     await this.settled();
+    if (mine !== this.loads) throw new Error('another song was loaded');
     return this.command({ load: project });
   }
 

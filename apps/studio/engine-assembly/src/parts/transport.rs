@@ -584,13 +584,13 @@ impl Engine {
         use setlist::{PerformAction, PerformError, SetPerformer as _};
         use std::sync::atomic::Ordering;
         use transport::Transport as _;
-        if self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows() || matches!(self.config.output, Output::Offline) {
-            return;
-        }
         let Some(set) = self.set() else { return };
         let state = self.transport.sent();
         if !state.playing && set.performer.is_edited() {
             self.set_edited();
+        }
+        if self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows() || matches!(self.config.output, Output::Offline) {
+            return;
         }
         let Some(end) = set.performer.rolls_on_at().filter(|_| state.playing) else {
             return;

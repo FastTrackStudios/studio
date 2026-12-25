@@ -130,6 +130,8 @@ struct Inner {
     /// The setlist names another key for the song open than it's in, said
     /// while it played: taken once it stops.
     edited: bool,
+    /// The songs made ready since the setlist was opened, for edits of it.
+    readied: Vec<std::path::PathBuf>,
     /// The entries next (or previous) came to that wouldn't open, since the
     /// last song that did: the one after is gone to instead.
     refused: Vec<EntryId>,
@@ -224,6 +226,7 @@ impl<E: Engine> Performer<E> {
                 loaded: None,
                 moved: BTreeMap::new(),
                 edited: false,
+                readied: Vec::new(),
                 refused: Vec::new(),
                 stage: Stage::default(),
                 resolved: None,
@@ -495,7 +498,7 @@ impl<E: Engine> Performer<E> {
         };
         let Some(held) = held else { return Ok(resolved) };
         for (entry, found) in resolved.setlist.entries.iter().zip(&mut resolved.availability) {
-            if !matches!(found, Availability::Here { .. })
+            if matches!(found, Availability::NotHere(why) if *why != setlist::NotHere::NoSession)
                 && let Some((was, here @ Availability::Here { folder, .. })) = held.find(entry.id)
                 && was.song() == entry.song()
                 && Path::new(folder).is_dir()
@@ -544,15 +547,18 @@ impl<E: Engine> Performer<E> {
         // The songs it has now that it hadn't are made ready too.
         let had = Self::folders(inner.resolved.as_ref());
         let mut new = Self::folders(Some(&resolved));
-        new.retain(|folder| !had.contains(folder));
+        new.retain(|folder| !had.contains(folder) && !inner.readied.contains(folder));
         if !new.is_empty() {
             self.engine.prepare_more(&new);
+            inner.readied.extend(new);
         }
         let (Some(now), was) = (named(&resolved), inner.resolved.as_ref().and_then(named)) else {
+            inner.edited = false;
             return Ok(());
         };
         // Another song in the place of the one played: gone to by next.
         if was.as_ref().is_some_and(|was| was.0 != now.0) {
+            inner.edited = false;
             return Ok(());
         }
         let edited = inner.edited || was.as_ref() != Some(&now);
@@ -746,6 +752,7 @@ impl<E: Engine> SetPerformer for Performer<E> {
                 self.engine.locate(span.start, false).map_err(stage_error(""))?;
                 // Every song of it made ready, the open one first loaded.
                 self.engine.prepare(&Self::folders(inner.resolved.as_ref()));
+                inner.readied.clear();
             }
             (PerformAction::NextSong | PerformAction::PreviousSong | PerformAction::GoToSong { .. }, Some(performance)) => {
                 let span = self.go(&mut inner, performance.current)?;
@@ -779,6 +786,7 @@ impl<E: Engine> SetPerformer for Performer<E> {
                     self.engine.hear(*by);
                     // Every song made ready again, as it's now heard.
                     self.engine.prepare(&Self::folders(inner.resolved.as_ref()));
+                    inner.readied.clear();
                 }
                 // Saved with the setlist (this alone: its other details may have
                 // changed since it was opened), so it opens this way. A setlist

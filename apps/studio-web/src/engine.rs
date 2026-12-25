@@ -707,12 +707,27 @@ mod web {
     /// `song`'s session in the engine, as the set stands once it's there:
     /// what was asked for until then is in that.
     async fn load(player: &EnginePlayer, js: &JsValue, song: SongOf) {
+        /// How often the set is looked at for having gone on.
+        const LOOKED: std::time::Duration = std::time::Duration::from_millis(200);
         let project = player.project_json(&song).and_then(|json| js_sys::JSON::parse(&json).ok());
         // The song before is over, however long this one takes to come.
         let _ = ask(js, "stop", &[]).await;
         player.engine.borrow_mut().loaded = None;
         let loaded = match project {
-            Some(project) => ask(js, "load", &[project]).await.is_ok(),
+            Some(project) => {
+                // Gone on from while it still loads, it isn't waited for.
+                let args = [project];
+                let loading = std::pin::pin!(ask(js, "load", &args));
+                let left = std::pin::pin!(async {
+                    while player.clock.position().song.as_ref() == Some(&song) {
+                        futures_timer::Delay::new(LOOKED).await;
+                    }
+                });
+                match futures_util::future::select(loading, left).await {
+                    futures_util::future::Either::Left((loaded, _)) => loaded.is_ok(),
+                    futures_util::future::Either::Right(_) => return,
+                }
+            }
             None => false,
         };
         let now = player.clock.position();

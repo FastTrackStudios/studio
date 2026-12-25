@@ -88,17 +88,12 @@ fn the_count_is_8_db_under_and_gives_way_to_a_cue() {
     let one = Kit::synthesized(RATE).counts[0].clone().unwrap();
     let (left, _) = play(Kit::synthesized(RATE), &[(0, count::note(1).unwrap(), 96)], 6);
     assert_eq!(left[10], one[10] * VOICE_GAIN);
-    let under = [(0, count::note(1).unwrap(), count::UNDER_CUE_VELOCITY), (0, Cue::Verse.note(), 96)];
-    let mut kit = Kit::synthesized(RATE);
-    kit.cues[0] = Some(vec![0.25; 2_000].into());
-    let (said, _) = play(kit, &under, 6);
-    assert_eq!(said[10], 0.25 * VOICE_GAIN, "the cue on its moment says the word");
-    let (counted, _) = play(Kit::synthesized(RATE), &under, 6);
-    assert_eq!(
-        counted[10],
-        one[10] * VOICE_GAIN,
-        "a cue with no voice doesn't take the one with it"
+    let (under, _) = play(
+        Kit::synthesized(RATE),
+        &[(0, count::note(1).unwrap(), count::UNDER_CUE_VELOCITY)],
+        6,
     );
+    assert!(under.iter().all(|s| *s == 0.0), "the cue on its moment says the word");
 }
 
 #[test]

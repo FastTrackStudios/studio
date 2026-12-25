@@ -564,7 +564,10 @@ fn a_song_put_in_the_place_of_the_one_playing_is_next_and_made_ready() {
         piece: Piece::song(SongId("new".into()), ""),
         at: Some(1),
     });
-    assert!(engine.room().log.iter().any(|line| line == "prepare more /New"));
+    // Edited again, asked for once.
+    performer.take_edits().unwrap();
+    let readied = || engine.room().log.iter().filter(|line| *line == "prepare more /New").count();
+    assert_eq!((readied(), performer.is_edited()), (1, false));
     assert_eq!(performer.next_folder(), Some("/New".into()));
     performer.perform(PerformAction::NextSong).unwrap();
     assert_eq!(loaded(&engine), "/New");

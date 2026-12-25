@@ -15,7 +15,8 @@ use std::sync::{
 };
 
 use midi::{Midi, MidiEvent};
-use processor::{Block, Events, Inputs, Outputs, Port, Processor};
+use processor::{Events, Inputs, Outputs, Port, Processor};
+use time::Block;
 
 /// What a source holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
