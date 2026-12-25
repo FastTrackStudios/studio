@@ -112,7 +112,7 @@ pub fn detect(
             classes: asked.to_vec(),
             events: Vec::new(),
         };
-        return Ok((nothing, Vec::new()));
+        return Ok((nothing, vec!["nothing plays on its tracks to find hits in".to_string()]));
     };
     let (from, to) = span.map_or(whole, |s| (s.from, s.to));
     let wanted = |class: &ClassLabel| asked.is_empty() || asked.contains(class);
