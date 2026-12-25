@@ -31,11 +31,24 @@ pub fn catch_panics(folder: PathBuf) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let report = describe(info, &std::backtrace::Backtrace::force_capture().to_string());
-        let path = folder.join(format!("{PREFIX}{}{UNSENT}", stamp(std::time::SystemTime::now())));
         // Nowhere to say a failure: the app is going down.
-        let _ = std::fs::write(&path, report);
+        let _ = write_new(&folder, &stamp(std::time::SystemTime::now()), &report);
         previous(info);
     }));
+}
+
+/// `report` in a file of its own: one panic often brings on another within
+/// the second, and the first is the one that says why.
+fn write_new(folder: &Path, stamp: &str, report: &str) -> std::io::Result<()> {
+    let mut nth = 1;
+    let mut file = loop {
+        let path = folder.join(format!("{PREFIX}{stamp}-{nth}{UNSENT}"));
+        match std::fs::File::create_new(path) {
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists && nth < 9 => nth += 1,
+            made => break made?,
+        }
+    };
+    std::io::Write::write_all(&mut file, report.as_bytes())
 }
 
 /// The panic, as the file has it: one `key: value` per line, the
@@ -213,6 +226,26 @@ fn bundle_value(_key: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Held by each test that sends: `tracing` remembers for good that nobody
+    /// listens to a span when a thread without a subscriber gets there first.
+    static SENDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn sending() -> std::sync::MutexGuard<'static, ()> {
+        SENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[test]
+    fn a_second_panic_never_writes_over_the_first() {
+        let folder = tempfile::tempdir().unwrap();
+        write_new(folder.path(), "20261210-030641", "message: why\n").unwrap();
+        write_new(folder.path(), "20261210-030641", "message: then\n").unwrap();
+        let left: Vec<String> = unsent(folder.path())
+            .iter()
+            .map(|file| std::fs::read_to_string(file).unwrap())
+            .collect();
+        assert_eq!(left, ["message: why\n", "message: then\n"]);
+    }
+
     #[test]
     fn a_stamp_is_utc_and_sorts() {
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_886_401);
@@ -222,6 +255,7 @@ mod tests {
 
     #[test]
     fn a_panic_is_written_and_sent_once() {
+        let _sending = sending();
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(
             folder.path().join("crash-20261210-030641.txt"),
@@ -240,6 +274,7 @@ mod tests {
 
     #[test]
     fn a_crash_from_while_telemetry_was_off_is_never_sent() {
+        let _sending = sending();
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("crash-20261210-030641.txt"), "message: boom\n").unwrap();
         assert_eq!(report_when(folder.path(), false, false), 0);
@@ -270,6 +305,7 @@ mod tests {
             "message: no song \"SECRET\" in /Users/ada/SECRET.session\nlocation: src/a.rs:1:2\nbacktrace:\n  0: here\n",
         )
         .unwrap();
+        let _sending = sending();
         let written = Written::default();
         let to = written.clone();
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || to.clone()).finish();
