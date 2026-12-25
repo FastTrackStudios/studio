@@ -320,11 +320,12 @@ impl Keyflow {
     /// Chords, marks and words stand off the staff: for them, and as a chart
     /// opens, the whole line is across the view.
     #[must_use]
-    pub fn touch_aim(&self) -> Aim {
+    pub fn touch_aim(&self, written: Option<Selected>) -> Aim {
         let (pane, typing) = (self.touch_pane(), self.page.read().typing.is_some());
         Aim {
             space: self.note_space().filter(|_| (self.touch)().placed),
             handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
+            section: written,
         }
     }
 
@@ -356,6 +357,8 @@ impl Keyflow {
 
     /// `pane` chosen: in or out of note input with it.
     pub fn choose_pane(mut self, pane: Pane) {
+        // Text just typed is the chart the next keys write in.
+        self.flush_typed();
         let (mode, by_degree) = {
             let input = &self.page.peek().input;
             (input.mode, input.by_degree.is_some())
@@ -387,6 +390,9 @@ impl Keyflow {
         }
         match pane {
             Pane::Duration => self.touch_lengths(),
+            // A phone's text is the chart's own, all of it ([`crate::text_mode`]).
+            Pane::Text if self.phone() && mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
+            Pane::Text if self.phone() => {}
             Pane::Text if mode != Mode::Syntax => self.touch_does(ChartViewAction::NoteInputViaSyntax),
             Pane::Notes if mode != Mode::NoteName || by_degree => self.touch_does(ChartViewAction::NoteInputByName),
             Pane::Select | Pane::Chords | Pane::Marks if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
@@ -416,6 +422,7 @@ impl Keyflow {
 
     /// Done editing: a phone's chart is alone again, a tablet's bar goes.
     pub fn touch_done(mut self) {
+        self.flush_typed();
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }

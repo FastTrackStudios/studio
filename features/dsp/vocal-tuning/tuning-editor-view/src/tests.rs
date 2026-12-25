@@ -141,3 +141,22 @@ fn the_keys_are_named_as_theres_room() {
     assert!(count(20.0, Scale::CHROMATIC) > count(20.0, major), "only the scale's");
     assert!(count(8.0, major) < count(20.0, major), "only the Cs");
 }
+
+/// A take heard in two pieces, comped with another: a note dragged is drawn
+/// where it's dragged in whichever of them it's seen.
+#[test]
+fn a_drag_shows_in_every_piece_of_the_take() {
+    let score = score(2, NoteEdit::NONE);
+    let takes = [score.takes[0].clone(), score.takes[0].clone()];
+    let curves = [score.asked[0].clone(), score.asked[0].clone()];
+    let up = vocal_tuning::TuningAction::MoveTunedNotes {
+        id: ItemId(1),
+        notes: vec![NoteId(1)],
+        semitones: 2.0,
+    };
+    let (takes, curves) = view::with(&takes, &curves, &[up]).expect("it moves");
+    for (take, curve) in takes.iter().zip(&curves) {
+        assert_eq!(take.tuning.as_ref().unwrap().notes[1].pitch(), 59.0);
+        assert!((curve[300] - 59.0).abs() < 0.01, "{}", curve[300]);
+    }
+}
