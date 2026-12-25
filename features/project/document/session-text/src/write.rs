@@ -311,6 +311,7 @@ fn mixing_line(settings: &Settings, ganging: bool) -> String {
         solo_mode,
         exclusive_solo,
         master_outputs,
+        reference,
     } = settings;
     let default = Settings::default();
     let mut line = Line::new();
@@ -323,6 +324,9 @@ fn mixing_line(settings: &Settings, ganging: bool) -> String {
             "outputs",
             format!("({})", master_outputs.iter().map(output).collect::<Vec<_>>().join(" ")),
         );
+    }
+    if let Some(track) = reference {
+        line.field("reference", track.0.to_string());
     }
     line.unless("ganging", ganging, true, flag);
     line.done()

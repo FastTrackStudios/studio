@@ -571,7 +571,8 @@ impl Groups {
             | MixerAction::SetNotes { .. }
             | MixerAction::SetShownInArrangement { .. }
             | MixerAction::SetShownInMixer { .. }
-            | MixerAction::SetMasterOutputs { .. } => {}
+            | MixerAction::SetMasterOutputs { .. }
+            | MixerAction::SetReference { .. } => {}
         }
         out
     }

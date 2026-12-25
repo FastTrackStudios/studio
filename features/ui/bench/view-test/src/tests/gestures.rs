@@ -173,7 +173,11 @@ fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
         owner: Owner::Track(song::VOCAL),
         action: comping::CompingAction::AddCompArea {
             comp: song::COMP,
-            area: Area::new(30.0, 34.0, song::LANE_2),
+            area: Area {
+                fade_in: 0.01,
+                fade_out: 0.01,
+                ..Area::new(30.0, 34.0, song::LANE_2)
+            },
         },
     };
     assert_eq!(view.applied(), [Edit::Project(swiped.into())]);

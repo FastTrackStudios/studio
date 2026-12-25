@@ -971,9 +971,10 @@ fn read_header(text: &str) -> Header {
     header
 }
 
-/// Whether `word`, in a key line, is one no title is: `#C`, `120bpm`, `4/4`.
+/// Whether `word`, in a key line, is one no title is: `#C`, `120bpm`, `4/4`
+/// (`24/7` is one).
 fn says_more_than_a_key(word: &str) -> bool {
-    word.starts_with('#') || word.ends_with("bpm") || fraction(word).is_some()
+    word.starts_with('#') || word.ends_with("bpm") || fraction(word).is_some_and(|(_, value)| value.is_power_of_two())
 }
 
 fn read_title(line: &str, header: &mut Header) {

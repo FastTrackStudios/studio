@@ -130,6 +130,30 @@ fn the_reference_is_heard_at_the_mixs_loudness_then_the_mix_again() {
     assert_eq!(engine.project.state(), before, "nothing of the song changed");
 }
 
+/// Any track can be the reference; which one it is stays with the song.
+#[test]
+fn a_track_chosen_as_the_reference_is_kept_with_the_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    let choose = |track| run(&engine, ReferenceAction::Choose { track }).unwrap();
+    run(&engine, ReferenceAction::SetLevel { db: -3.0 }).unwrap();
+    let chosen = Compared {
+        track: Some(TrackId(1)),
+        ..Compared::default()
+    };
+    assert_eq!(choose(Some(TrackId(1))), chosen, "not at the other one's level");
+    assert_eq!(engine.project.state().mixer.reference, Some(TrackId(1)));
+    let folder = dir.path().join("Kept");
+    engine.new_session(&folder).unwrap();
+    engine.open(&dir.path().join("song.json")).unwrap();
+    choose(Some(TrackId(1)));
+    let kept = engine.save().unwrap();
+    choose(None);
+    assert_eq!(engine.compared(), Compared::default());
+    engine.open(&kept).unwrap();
+    assert_eq!(engine.compared(), chosen, "the song says which");
+}
+
 #[test]
 fn a_song_without_a_reference_says_so_and_plays_its_mix() {
     let dir = tempfile::tempdir().unwrap();

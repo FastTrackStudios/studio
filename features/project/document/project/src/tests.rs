@@ -296,6 +296,7 @@ fn full() -> ProjectState {
     parts.mixing = mixer::Settings {
         pan_mode: mixer::PanMode::Classic,
         exclusive_solo: true,
+        reference: Some(TrackId(3)),
         ..mixer::Settings::default()
     };
     parts.groups = Groups::default()

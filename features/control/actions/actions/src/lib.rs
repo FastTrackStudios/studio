@@ -1333,6 +1333,7 @@ actions! {
         SetShownInMixer "set_shown_in_mixer" Changes,
         SetNotes "set_notes" Changes,
         SetMasterOutputs "set_master_outputs" Changes,
+        SetReference "set_reference" Changes,
     }
     Automation("automation", automation::AutomationAction, automation::AutomationAction) {
         AddEnvelope "add_envelope" Changes,
@@ -1985,6 +1986,7 @@ actions! {
         CreateSetlist "create_setlist" Changes,
         RenameSetlist "rename_setlist" Changes,
         SetDetails "set_details" Changes,
+        ChangeDetails "change_details" Changes,
         DeleteSetlist "delete_setlist" Destroys,
         DuplicateSetlist "duplicate_setlist" Changes,
         AddEntry "add_entry" Changes,

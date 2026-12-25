@@ -645,6 +645,10 @@ impl Mix {
     /// ([`Mix::chart_piano`]), the piano's track beside its own (each kept
     /// while the project is the same); `None` when it's heard as it is.
     fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
+        let compared = reference_compare::following(self.compared, project);
+        if compared != self.compared {
+            self.set_compared(compared);
+        }
         let against = self.hearing.is_reference() || self.compared.on;
         if !against && self.chart_piano.is_none() {
             self.heard = None;
@@ -664,9 +668,10 @@ impl Mix {
             let heard = reference_compare::heard(project, &self.compared).map(Arc::new);
             if heard.is_none() {
                 // The reference is gone (another song opened): the mix.
-                self.compared.on = false;
-                self.meters.measure_master_aside(false);
-                *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner) = self.compared;
+                self.set_compared(reference_compare::Compared {
+                    on: false,
+                    ..self.compared
+                });
             }
             let heard = heard.or_else(|| self.with_chart(project).map(Arc::new));
             self.heard = Some((project.clone(), heard.clone()));
@@ -729,13 +734,17 @@ impl Mix {
             return;
         }
         let heard = self.compared.on || compared.on;
+        self.set_compared(compared);
+        if heard {
+            self.follow(project);
+        }
+    }
+
+    fn set_compared(&mut self, compared: reference_compare::Compared) {
         self.compared = compared;
         self.meters.measure_master_aside(compared.on);
         *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner) = compared;
         self.heard = None;
-        if heard {
-            self.follow(project);
-        }
     }
 
     /// Hear songs `by` from now: the song open followed again as it's now

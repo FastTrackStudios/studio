@@ -24,10 +24,12 @@ pub enum Pane {
     Notes,
     /// Selects the beat the chord pad writes on.
     Chords,
+    /// Selects what the next mark goes on.
+    Marks,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 3] = [Pane::Select, Pane::Notes, Pane::Chords];
+    pub const ALL: [Pane; 4] = [Pane::Select, Pane::Chords, Pane::Notes, Pane::Marks];
 
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -35,6 +37,7 @@ impl Pane {
             Pane::Select => "Select",
             Pane::Notes => "Notes",
             Pane::Chords => "Chords",
+            Pane::Marks => "Marks",
         }
     }
 }
@@ -91,11 +94,22 @@ impl Touch {
         }
         match self.pane {
             _ if entering => Some(Pane::Notes),
-            Some(Pane::Chords) => Some(Pane::Chords),
+            Some(pane @ (Pane::Chords | Pane::Marks)) => Some(pane),
             Some(_) => Some(Pane::Select),
             None => (page.selected != Selected::Nothing).then_some(Pane::Select),
         }
     }
+}
+
+/// Where the words are gone on with: the first bar without any; when all
+/// have, the first.
+#[must_use]
+pub fn words_begin(page: &chart::ChartPage) -> Option<(u32, u32)> {
+    let bars = || page.sections.iter().flat_map(|section| &section.bars);
+    bars()
+        .find(|bar| bar.lyric.is_none() && bar.verses.is_empty() && bar.sung.is_empty())
+        .or_else(|| bars().next())
+        .map(|bar| (bar.number, 1))
 }
 
 /// `symbol`'s quality with `pressed` put on, or taken off when it is on: a
@@ -267,7 +281,7 @@ impl Keyflow {
                 space: 11.0,
                 handles: false,
             }),
-            Pane::Chords => Some(Aim {
+            Pane::Chords | Pane::Marks => Some(Aim {
                 space: 8.0,
                 handles: false,
             }),
@@ -306,9 +320,24 @@ impl Keyflow {
         }
         match pane {
             Pane::Notes if mode != Mode::NoteName => self.touch_does(ChartViewAction::NoteInputByName),
-            Pane::Select | Pane::Chords if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
+            Pane::Select | Pane::Chords | Pane::Marks if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
             _ => {}
         }
+    }
+
+    /// Words typed: on what's selected, or going on where the chart has none
+    /// yet when nothing is or notes were being put in.
+    pub fn touch_words(self) {
+        let entering = self.page.peek().input.mode.is_input();
+        if entering {
+            self.choose_pane(Pane::Select);
+        }
+        if (entering || self.chord_at().is_none())
+            && let Some((bar, beat)) = words_begin(&self.last_page.peek())
+        {
+            self.select(Selected::Beat { bar, beat });
+        }
+        self.run(Action::Words);
     }
 
     /// Done editing: a phone's chart is alone again, a tablet's bar goes.
@@ -548,6 +577,11 @@ mod tests {
         };
         assert_eq!(reading.shown(true, &picked), None);
         assert_eq!(editing.shown(true, &picked), Some(Pane::Select));
+        let marking = Touch {
+            pane: Some(Pane::Marks),
+            ..Touch::default()
+        };
+        assert_eq!(marking.shown(true, &picked), Some(Pane::Marks));
         assert_eq!(reading.shown(false, &picked), Some(Pane::Select));
         assert_eq!(
             reading.shown(false, &PageState { touched: false, ..picked }),

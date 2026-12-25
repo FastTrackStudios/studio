@@ -127,8 +127,10 @@ pub struct Keyflow {
     pub resume: Signal<f64>,
     /// Whether a note entered, changed or pressed is heard ([`crate::strike`]).
     pub hear_notes: Signal<bool>,
-    /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
+    /// How loud the chart's piano is beside the song's own tracks: 0 to 1.
     pub mix: Signal<f32>,
+    /// Whether the piano is muted, its level kept.
+    pub piano_muted: Signal<bool>,
     /// The chart's own marks of the person here ([`crate::annotate`]).
     pub marking: Signal<crate::annotate::Marking>,
     /// What marks are being made with; none: the page is pressed as ever.
@@ -141,6 +143,8 @@ pub struct Keyflow {
     pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
+    /// Where the song the player has ends, seconds.
+    ends: Signal<f64>,
     /// Whether the chart has a melody to play beside its chords.
     pub has_melody: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
@@ -346,13 +350,15 @@ impl Keyflow {
             follows: Signal::default(),
             resume: Signal::new(0.0),
             hear_notes: Signal::new(true),
-            mix: Signal::new(0.5),
+            mix: Signal::new(1.0),
+            piano_muted: Signal::new(false),
             marking: Signal::default(),
             pen: Signal::default(),
             last_pen: Signal::default(),
             practising: Signal::default(),
             practices: Signal::default(),
             has_reference: Signal::new(false),
+            ends: Signal::new(f64::INFINITY),
             has_melody: Signal::new(false),
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
@@ -415,6 +421,19 @@ impl Keyflow {
     pub fn run(mut self, action: Action) {
         self.flush_typed();
         self.note.set(None);
+        // The sheet a chart is pasted in gives way to what's done next.
+        if *self.pasting.peek() {
+            self.pasting.set(false);
+        }
+        // One sheet asks at a time: another left under it would have no keyboard.
+        if matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
+            if self.naming.peek().is_some() {
+                self.naming.set(None);
+            }
+            if *self.transposing.peek() {
+                self.transposing.set(false);
+            }
+        }
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);
@@ -1113,7 +1132,9 @@ impl Keyflow {
             .unwrap_or(*self.resume.peek());
         let from = self.practice_now().starting(&self.last_page.peek(), from);
         self.tell_player();
-        player.0.play(self.practice_now().to_player(from));
+        // Where it ended, it's over: from the top again.
+        let from = if from >= *self.ends.peek() { 0.0 } else { from };
+        player.0.play(from);
         let (mut playhead, mut note) = (self.playhead, self.note);
         playhead.set(from);
         // Playing all the same (the page follows): news, not a refusal.
@@ -1175,13 +1196,15 @@ impl Keyflow {
         match crate::playback::heard(&self.chart.peek()) {
             Ok(heard) => {
                 let mut has_reference = self.has_reference;
-                if *has_reference.peek() == heard.references.is_empty() {
-                    has_reference.set(!heard.references.is_empty());
+                if *has_reference.peek() != heard.has_tracks() {
+                    has_reference.set(heard.has_tracks());
                 }
                 let mut has_melody = self.has_melody;
                 if *has_melody.peek() != heard.has_melody() {
                     has_melody.set(heard.has_melody());
                 }
+                let mut ends = self.ends;
+                ends.set(heard.ends);
                 let practice = self.practice_now();
                 let at = self.playhead.peek().max(*self.resume.peek());
                 let looped = practice
@@ -1189,8 +1212,26 @@ impl Keyflow {
                     .and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
                 player.0.follow(&heard.practised(practice, looped));
             }
-            Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
+            Err(why) => {
+                tracing::debug!(%why, "keyflow: nothing to hear");
+                // Playing, it plays on as it last read; stopped, Play never
+                // plays another chart's song.
+                if *self.playhead.peek() < 0.0 {
+                    player.0.follow(&crate::playback::Heard::nothing());
+                }
+            }
         }
+    }
+
+    /// Stopped once `at` is past the last bar and its sound, to play from the
+    /// start again; not in a loop, nor under a recording, which may go on.
+    pub(crate) fn stop_at_the_end(self, at: f64) {
+        if self.practice_now().looped.is_some() || *self.has_reference.peek() || !crate::playback::is_over(&self.last_page.peek(), at) {
+            return;
+        }
+        self.stop();
+        let mut resume = self.resume;
+        resume.set(0.0);
     }
 
     /// Stop; the playhead stays where it stopped, to play on from there.
@@ -1210,13 +1251,28 @@ impl Keyflow {
         None
     }
 
-    /// The mix set (held to 0..=1) and heard from the next block.
+    /// The piano's level set (held to 0..=1) and heard from the next block;
+    /// muted, it's heard again.
     pub fn set_mix(self, piano: f32) {
         let piano = (piano.clamp(0.0, 1.0) * 100.0).round() / 100.0;
-        let mut mix = self.mix;
+        let (mut mix, mut muted) = (self.mix, self.piano_muted);
         mix.set(piano);
+        muted.set(false);
+        self.tell_level();
+    }
+
+    /// The piano muted, or heard again at its level.
+    pub fn mute_piano(self) {
+        let mut muted = self.piano_muted;
+        let now = *muted.peek();
+        muted.set(!now);
+        self.tell_level();
+    }
+
+    fn tell_level(self) {
+        let level = if *self.piano_muted.peek() { 0.0 } else { *self.mix.peek() };
         if let Some(player) = self.player.peek().clone() {
-            player.0.mix(piano);
+            player.0.level(level);
         }
     }
 
@@ -1236,7 +1292,7 @@ impl Keyflow {
             && *self.follows.peek() != crate::live::Follows::Theirs
             && let Some(player) = self.player.peek().clone()
         {
-            player.0.play(self.practice_now().to_player(seconds));
+            player.0.play(seconds);
         }
     }
 
@@ -1270,7 +1326,7 @@ impl Keyflow {
         self.tell_player();
         let to = now.starting(&self.last_page.peek(), at);
         if now.speed != was.speed || to != at {
-            player.0.play(now.to_player(to));
+            player.0.play(to);
         }
     }
 

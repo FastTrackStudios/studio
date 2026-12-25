@@ -274,6 +274,7 @@ fn song() -> ProjectState {
                 law: 0.5,
             }
             .into(),
+            MixerAction::SetReference { track: Some(TrackId(2)) }.into(),
             group::GroupAction::CreateGroup {
                 id: group::GroupId(1),
                 name: "Rhythm".into(),
@@ -1196,6 +1197,7 @@ fn light_type(a: u8, b: u8, c: u8, alias: String) -> fixture::FixtureType {
             Mode {
                 channels,
                 rest: vec![(6, 0)],
+                strobes: Vec::new(),
             },
         );
     }
@@ -1429,7 +1431,7 @@ fn everything_the_project_holds_is_written_and_read_back() {
         text.contains("hidden-in-mixer true") && text.contains("hidden-in-arrangement true"),
         "{text}"
     );
-    assert!(text.contains("mixing {pan-mode stereo-pan, pan-law 0.5}"), "{text}");
+    assert!(text.contains("mixing {pan-mode stereo-pan, pan-law 0.5, reference 2}"), "{text}");
     assert!(
         text.contains("{id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow})}"),
         "{text}"
@@ -2781,7 +2783,11 @@ fn with_mixing(mut parts: Parts, settings: mixer::Settings, (groups, ganging): (
         Modifier::VcaPreFx,
         Modifier::VolumeBalance,
     ];
-    parts.mixing = settings;
+    parts.mixing = mixer::Settings {
+        // The song's own (none), or one of its tracks.
+        reference: parts.tracks.last().filter(|_| settings.exclusive_solo).map(|entry| entry.track.id),
+        ..settings
+    };
     let tracks = track::Tracks::from_tracks(parts.tracks.iter().map(|entry| entry.track.clone()));
     let mut made = Vec::new();
     for (slot, name, enabled, linked, members) in groups {

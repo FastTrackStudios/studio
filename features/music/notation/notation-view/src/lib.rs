@@ -249,6 +249,9 @@ pub struct PageState {
     pub typing: Option<gesture::Typing>,
     /// What the status line says.
     pub status: String,
+    /// Why the last input did nothing, or what it did: what the status line
+    /// says first, for a host whose page has none.
+    pub said: Option<String>,
     /// What the pointer is over on the chart.
     pub hovered: gesture::Selected,
     /// Whether the page was last pressed by a finger or a pencil.
@@ -650,6 +653,7 @@ pub fn EngravedPage(
         notes: tools.context.borrow().in_common(),
         marked: tools.context.borrow().marked().cloned(),
         status: status.clone(),
+        said: refused.read().clone().or_else(|| tools.context.borrow().said.clone()),
         hovered: tools.context.borrow().hovered,
         touched: touched() && lifted(),
         typing: tools.context.borrow().editing.typing.clone(),
@@ -1631,6 +1635,7 @@ pub fn EngravedPage(
                                 onannotate.call(annotations::AnnotationAction::Draw { mark });
                             }
                         },
+                        onleft: move |()| focus(),
                         onact: move |action| {
                             if let Some(onannotate) = onannotate {
                                 onannotate.call(action);

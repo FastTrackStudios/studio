@@ -512,6 +512,8 @@ const OVERLAY_CSS: &str = "\
   color: var(--accent-foreground, #7aa2f7);
   background: color-mix(in srgb, var(--accent-foreground, #7aa2f7) 16%, transparent);
 }
+/* A finger doesn't hover: a tap would leave the note lying on the text. */
+@media (hover: none) { .editor-hover-tooltip { display: none !important; } }
 .kf-hover-info { white-space: normal; }
 .kf-hover-info code { font-family: ui-monospace, Menlo, monospace; }
 .kf-hover-code {

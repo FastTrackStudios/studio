@@ -6,7 +6,7 @@ use mixer::{MixerAction, StripId};
 use project::{ProjectAction, ProjectState};
 use track::{Track, TrackId};
 
-use crate::{Compared, MOST_DB, ReferenceAction, Refused, after, heard, matched, tracks};
+use crate::{Compared, MOST_DB, ReferenceAction, Refused, after, following, heard, matched, tracks};
 
 const DRUMS: TrackId = TrackId(1);
 const REFERENCES: TrackId = TrackId(2);
@@ -135,6 +135,31 @@ fn every_action_sets_what_it_says() {
         ),
         Ok(on())
     );
+}
+
+#[test]
+fn the_reference_the_song_keeps_is_followed() {
+    let keeps = |track| {
+        song()
+            .apply(&MixerAction::SetReference { track }.into())
+            .expect("a track of the song")
+    };
+    let other = keeps(Some(OTHER));
+    let compared = following(on(), &other);
+    assert_eq!(
+        compared,
+        Compared {
+            on: true,
+            db: 0.0,
+            track: Some(OTHER)
+        }
+    );
+    let matched = Compared { db: 3.0, ..compared };
+    assert_eq!(following(matched, &other), matched, "still the same one: its level stays");
+    let gone = other
+        .apply(&track::TrackAction::RemoveTrack { id: OTHER }.into())
+        .expect("a track goes");
+    assert_eq!(following(matched, &gone), Compared { db: 0.0, ..on() }, "the song's own again");
 }
 
 #[test]

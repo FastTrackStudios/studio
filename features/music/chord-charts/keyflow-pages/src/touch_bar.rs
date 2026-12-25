@@ -48,6 +48,7 @@ pub(crate) const LEAVE: Icon = Icon(&["M18 6 6 18", "m6 6 12 12"]);
 pub(crate) const WRITE: Icon = Icon(&["M20 6 9 17l-5-5"]);
 pub(crate) const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
 pub(crate) const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
+const FIND: Icon = Icon(&["M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0", "m21 21-5-5"]);
 const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
 const EXTEND: Icon = Icon(&["M4 5v14", "M20 5v14", "M8 12h8", "m13 9 3 3-3 3", "m11 9-3 3 3 3"]);
 pub(crate) const EDIT: Icon = Icon(&[
@@ -101,7 +102,7 @@ pub(crate) fn Key(
     };
     // A long word is smaller, to stay in its key.
     let font = match says.chars().count() {
-        _ if wide > 1.0 => 15,
+        _ if wide > 1.0 => 14,
         0..=3 if strong => 18,
         0..=4 => 15,
         5 => 13,
@@ -191,6 +192,7 @@ pub fn OverBar(children: Element) -> Element {
         let page = keyflow.page.read();
         page.typing.clone().filter(|_| keyflow.phone() || page.touched)
     });
+    let refused = use_memo(move || keyflow.page.read().said.clone().filter(|_| keyflow.phone()));
     // A phone being edited has no bar at its top: the chart goes up to the
     // screen's own edge, clear of a notch.
     let top = if keyflow.phone() && pane().is_some() {
@@ -203,6 +205,10 @@ pub fn OverBar(children: Element) -> Element {
             div { style: "position:relative; flex:1 1 0; min-height:0;", {children} }
             // A phone's keyboard takes half the window: the keys give way to it.
             if let Some(typing) = typing() {
+                // Why what was typed isn't taken: a phone's page has no line of its own for it.
+                if let Some(why) = refused() {
+                    div { "data-phone-said": "", role: "status", style: "flex:none; padding:8px 16px; background:#1b1c20; border-top:1px solid rgba(255,255,255,0.12); color:#FD7273; font-size:13px; line-height:1.3;", "{why}" }
+                }
                 crate::typing_line::TypingLine { typing }
             } else if let Some(pane) = pane() {
                 TouchBar { pane }
@@ -228,13 +234,22 @@ fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
     }
     let status = keyflow.page.read().status.clone();
     let (main, sub) = placed(&notation_view::touch::without_keys(&status));
+    // The note just put in, by its name: its length is the key that's lit.
+    let input = &keyflow.page.read().input;
+    let put = input.mode.is_input() && input.selected.is_some_and(|at| at != input.cursor);
+    if pane == Pane::Notes && put && !input.rest {
+        return (main, format!("{} put", crate::piano::named(input.pitch.midi())), false);
+    }
     (main, sub, false)
 }
 
 /// The page's own word (`Notes · Quarter note · bar 1, beat 2`) with its
 /// place first and the rest under it.
 fn placed(status: &str) -> (String, String) {
-    let mut words: Vec<&str> = status.split(" \u{b7} ").filter(|word| *word != "Notes").collect();
+    let mut words: Vec<&str> = status
+        .split(" \u{b7} ")
+        .filter(|word| !["Notes", "voice 1"].contains(word))
+        .collect();
     let Some(at) = words.iter().position(|word| word.to_lowercase().starts_with("bar")) else {
         return (words.join(", "), String::new());
     };
@@ -296,6 +311,8 @@ fn TouchBar(pane: Pane) -> Element {
     });
     let sideways = keyflow.sideways();
     let now = touch();
+    // An upright phone's piano stands in the keys' own place.
+    let in_frame = phone && !sideways;
     let step = move |by: i32| {
         move |()| {
             touch.write().bass = false;
@@ -304,14 +321,24 @@ fn TouchBar(pane: Pane) -> Element {
     };
     let panes = rsx! {
         for each in Pane::ALL {
-            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: 1.6, onpress: move |()| keyflow.choose_pane(each) }
+            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: 1.2, onpress: move |()| keyflow.choose_pane(each) }
+            // Words are typed on the phone's own keyboard, in the keys' place.
+            if each == Pane::Notes {
+                Key { mark: "pane-Words", says: "Words", lit: false, plain: true, wide: 1.2, onpress: move |()| keyflow.touch_words() }
+            }
         }
         match pane {
             Pane::Chords => rsx! {
                 Key { mark: "rest", says: "More keys", lit: now.rest, plain: true, icon: MORE, onpress: move |()| touch.with_mut(|touch| touch.rest = !touch.rest) }
             },
             Pane::Notes => rsx! {
+                if now.piano && in_frame {
+                    Key { mark: "joins", says: "Add", lit: now.joins, plain: true, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                }
                 Key { mark: "piano", says: "Piano", lit: now.piano, plain: true, icon: KEYS, onpress: move |()| touch.with_mut(|touch| touch.piano = !touch.piano) }
+            },
+            Pane::Marks => rsx! {
+                Key { mark: "find", says: "Find a mark", lit: false, plain: true, icon: FIND, onpress: move |()| keyflow.run(Action::Palette) }
             },
             Pane::Select => rsx! {
                 Key { mark: "more", says: "More", lit: (keyflow.menu)().is_some(), plain: true, icon: MORE, onpress: move |()| crate::menu::open(keyflow, (0.0, 0.0)) }
@@ -348,10 +375,11 @@ fn TouchBar(pane: Pane) -> Element {
                     Pane::Notes => rsx! { NoteKeys {} },
                     Pane::Select => rsx! { SelectionKeys {} },
                     Pane::Chords => rsx! { ChordPad {} },
+                    Pane::Marks => rsx! { crate::mark_pad::MarkPad {} },
                 }
                 Line { {panes} }
             }
-            if pane == Pane::Notes && now.piano {
+            if pane == Pane::Notes && now.piano && !in_frame {
                 Piano {}
             }
         }
@@ -477,11 +505,8 @@ pub(crate) fn ChoiceRow(choices: Choices) -> Element {
 #[component]
 fn NoteKeys() -> Element {
     let keyflow: Keyflow = use_context();
-    let mut touch = keyflow.touch;
-    let voice = keyflow.page.read().input.voice;
-    let tuplet = keyflow.page.read().input.duration.tuplet.map(|ratio| ratio.numerator);
-    let now = touch();
-    let (long, short) = NOTE_VALUES.split_at(5);
+    let now = (keyflow.touch)();
+    let long = NOTE_VALUES.split_at(5).0;
     rsx! {
         Line {
             for each in long.iter().copied() {
@@ -490,6 +515,24 @@ fn NoteKeys() -> Element {
             Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot }
             Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest }
         }
+        if now.piano && keyflow.phone() && !keyflow.sideways() {
+            Piano { rows: 2.0 }
+        } else {
+            MoreNoteKeys {}
+        }
+    }
+}
+
+/// The note input's other two rows.
+#[component]
+fn MoreNoteKeys() -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut touch = keyflow.touch;
+    let voice = keyflow.page.read().input.voice;
+    let tuplet = keyflow.page.read().input.duration.tuplet.map(|ratio| ratio.numerator);
+    let now = touch();
+    let short = NOTE_VALUES.split_at(5).1;
+    rsx! {
         Line {
             Does { action: Action::Accidental(-1), says: "♭" }
             Does { action: Action::Accidental(0), says: "♮" }
@@ -511,7 +554,12 @@ fn NoteKeys() -> Element {
                 Key { mark: "voice", says: "V{voice + 1}", lit: voice > 0, onpress: move |()| keyflow.touch_does(V::SetVoice { voice: (voice + 1) % 4 + 1 }) }
                 Key { mark: "octave", says: "8va", lit: false, onpress: move |()| keyflow.touch_does(V::StepOctave { up: true }) }
                 Key { mark: "octave-down", says: "8vb", lit: false, onpress: move |()| keyflow.touch_does(V::StepOctave { up: false }) }
-                Key { mark: "joins", says: "Add", lit: now.joins, off: !now.piano, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                // An upright phone's piano has it beside itself.
+                if keyflow.phone() && !keyflow.sideways() {
+                    Opens { choices: Choices::Ornaments, says: "(×)", lit: false }
+                } else {
+                    Key { mark: "joins", says: "Add", lit: now.joins, off: !now.piano, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                }
             }
         }
     }
@@ -541,7 +589,7 @@ fn SelectionKeys() -> Element {
             Does { action: Action::Transpose(-1), says: "Down", icon: DOWN }
         }
         Line {
-            Does { action: Action::Words, says: "Words", wide: 1.2 }
+            Does { action: Action::RemoveBar, says: "\u{2212} Bar", wide: 1.1 }
             Opens { choices: Choices::Section, says: "Section", lit: false, wide: 1.4 }
             Does { action: Action::AddBar, says: "+ Bar", wide: 1.1 }
             Opens { choices: Choices::Bar, says: "Bar", lit: false }
@@ -583,6 +631,11 @@ mod tests {
     fn the_line_over_the_keys_has_the_place_first() {
         let say = |main: &str, sub: &str| (main.to_owned(), sub.to_owned());
         assert_eq!(placed("Notes · Quarter note · bar 1, beat 2"), say("Bar 1, beat 2", "Quarter note"));
+        assert_eq!(
+            placed("Note C4 · quarter · voice 1 · bar 3, beat 2"),
+            say("Bar 3, beat 2", "Note C4, quarter"),
+            "the only voice there is, mostly"
+        );
         assert_eq!(placed("Bars 3 to 4"), say("Bars 3 to 4", ""));
         assert_eq!(placed("Rehearsal mark"), say("Rehearsal mark", ""));
         assert_eq!(placed(""), say("", ""));

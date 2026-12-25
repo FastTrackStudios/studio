@@ -214,6 +214,16 @@ pub fn played(library: &Library, entry: &Entry) -> Played {
     }
 }
 
+/// Whether a song played as `played` is minor: with no key said, as `shown`
+/// (its chart's key, "Am") is.
+#[must_use]
+pub fn is_minor(played: &Played, shown: Option<&str>) -> bool {
+    match played.key.or(played.own_key) {
+        Some(key) => key.minor,
+        None => shown.is_some_and(|name| name.ends_with('m')),
+    }
+}
+
 /// `key` by name: "Eb", "F#m".
 #[must_use]
 pub fn key_name(key: Key) -> String {
@@ -227,13 +237,14 @@ pub fn semitones(from: Key, to: Key) -> i32 {
 }
 
 /// `entry` played in the key named `root` (none: the song's own), minor
-/// when the song is.
+/// when the song is: as the library says, else as `shown` (its chart's
+/// key, "Am") does.
 #[must_use]
-pub fn in_key(setlist: &Setlist, library: &Library, entry: EntryId, root: Option<&str>) -> Option<SetlistAction> {
+pub fn in_key(setlist: &Setlist, library: &Library, entry: EntryId, root: Option<&str>, shown: Option<&str>) -> Option<SetlistAction> {
     let key = match root {
         Some(root) => {
             let (root, sharps) = Key::parse_root(root)?;
-            let minor = played(library, setlist.entry(entry)?).key.is_some_and(|key| key.minor);
+            let minor = is_minor(&played(library, setlist.entry(entry)?), shown);
             Some(Key { root, minor, sharps })
         }
         None => None,
@@ -362,7 +373,8 @@ pub struct NewSet {
 }
 
 /// The actions that make `new`, and the id it gets; none while it has no
-/// name of its own or its event's.
+/// name of its own or its event's. A meeting that has its set already is
+/// that set, with nothing made; empty, it's given the songs of `from`.
 #[must_use]
 pub fn make(setlists: &Setlists, new: &NewSet) -> Option<(SetlistId, Vec<SetlistAction>)> {
     let event = new.event.as_ref().and_then(|id| setlists.event(id));
@@ -372,6 +384,16 @@ pub fn make(setlists: &Setlists, new: &NewSet) -> Option<(SetlistId, Vec<Setlist
         (Some(event), Some(date)) => SetlistId(event.occurrence(date)),
         _ => free_id(setlists, &name, date),
     };
+    if let Some(there) = setlists.get(&id) {
+        let from = new.from.as_ref().and_then(|from| setlists.get(from));
+        let songs = from.filter(|_| there.entries.is_empty()).into_iter().flat_map(|from| &from.entries);
+        let actions = songs.map(|entry| SetlistAction::AddEntry {
+            setlist: id.clone(),
+            piece: entry.piece.clone(),
+            at: None,
+        });
+        return Some((id.clone(), actions.collect()));
+    }
     let details = Details {
         kind: new.kind,
         date,
@@ -482,14 +504,16 @@ pub fn rename(setlist: &Setlist, name: &str) -> Option<SetlistAction> {
     })
 }
 
-/// `setlist`'s details after `change`; none when that changes nothing.
+/// `setlist`'s details after `change`, and only what it changed: the rest
+/// stays as another device left it. None when that changes nothing.
 #[must_use]
 pub fn details(setlist: &Setlist, change: impl FnOnce(&mut Details)) -> Option<SetlistAction> {
     let mut details = setlist.details.clone();
     change(&mut details);
-    (details != setlist.details).then(|| SetlistAction::SetDetails {
+    (details != setlist.details).then(|| SetlistAction::ChangeDetails {
         setlist: setlist.id.clone(),
-        details,
+        from: setlist.details.clone(),
+        to: details,
     })
 }
 
@@ -511,15 +535,35 @@ pub fn date_text(date: Option<Date>) -> String {
     date.map_or_else(String::new, |date| format!("{:04}-{:02}-{:02}", date.year, date.month, date.day))
 }
 
-/// `18:30` as a time of day.
+/// `18:30`, `6:30 PM` or `6pm` as a time of day.
 #[must_use]
 pub fn parse_time(text: &str) -> Option<TimeOfDay> {
-    let (hour, minute) = text.trim().split_once(':')?;
+    let text = text.trim().to_ascii_lowercase().replace('.', "");
+    let half = |half: &str| text.strip_suffix(half).map(str::trim_end);
+    let (said, after_noon) = match (half("am"), half("pm")) {
+        (Some(said), _) => (said, Some(false)),
+        (_, Some(said)) => (said, Some(true)),
+        _ => (text.as_str(), None),
+    };
+    // An hour alone is a time only with its half of the day.
+    let (hour, minute) = said.split_once(':').or_else(|| after_noon.map(|_| (said, "0")))?;
+    let hour: u8 = hour.trim().parse().ok()?;
+    let hour = match after_noon {
+        None => hour,
+        Some(after_noon) if (1..=12).contains(&hour) => hour % 12 + if after_noon { 12 } else { 0 },
+        Some(_) => return None,
+    };
     let time = TimeOfDay {
-        hour: hour.trim().parse().ok()?,
+        hour,
         minute: minute.trim().parse().ok()?,
     };
     time.is_valid().then_some(time)
+}
+
+/// `time` as a time field has it.
+#[must_use]
+pub fn time_text(time: Option<TimeOfDay>) -> String {
+    time.map_or_else(String::new, |time| format!("{}:{:02}", time.hour, time.minute))
 }
 
 /// Whether `set`, or a song in it, is what `query` looks for.

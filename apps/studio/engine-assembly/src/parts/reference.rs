@@ -26,6 +26,15 @@ impl Engine {
     fn compare(&self, action: &ReferenceAction) -> Result<Compared, Refused> {
         let project = self.project.state();
         let mut next = reference_compare::after(self.compared(), &project, action)?;
+        if let ReferenceAction::Choose { track } = action
+            && project.mixer.reference != *track
+        {
+            // The song's to keep: the mix follows it as any change of it.
+            self.project
+                .execute(mixer::MixerAction::SetReference { track: *track }.into())
+                .map_err(|why| Refused::NotKept { why: why.to_string() })?;
+            return Ok(self.compared());
+        }
         if let ReferenceAction::Match { from, to, mix_lufs } = action {
             let span = Span {
                 from: from.unwrap_or(0.0),
@@ -33,8 +42,15 @@ impl Engine {
             };
             let reference = self.reference_lufs(&project, next.track, span)?;
             let mix = mix_lufs.map_or_else(|| self.mix_lufs(span), Ok)?;
-            next.db = reference_compare::matched(mix, reference)?;
+            let db = reference_compare::matched(mix, reference)?;
+            // Measuring takes a while: another may have been chosen since.
+            let now = self.compared();
+            if now.track != next.track {
+                return Ok(now);
+            }
+            next = Compared { db, ..now };
         }
+        let project = self.project.state();
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).compare(next, &project);
         Ok(next)
     }

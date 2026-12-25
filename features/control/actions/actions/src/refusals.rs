@@ -296,7 +296,7 @@ reasons! {
     reference_compare::Refused {
         NotFound: NoReference NoSuchTrack;
         Refused: NotALevel Silent;
-        Failed: NotMeasured;
+        Failed: NotKept NotMeasured;
     }
     gain_staging::Refused {
         NotFound: NoSuchTrack;
