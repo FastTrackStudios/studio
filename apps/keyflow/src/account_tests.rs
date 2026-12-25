@@ -16,7 +16,7 @@ use keyflow_pages::supply::{MarksKept, Offer, Reader, Supply};
 use project::Project as _;
 
 use crate::desktop;
-use keyflow_web_assembly::account::{ASIDE, InMemory as Memory, Later, Place, Signs, Theirs, is_theirs};
+use keyflow_web_assembly::account::{ASIDE, AccountSets, InMemory as Memory, Later, Place, Signs, Theirs, is_theirs, use_account_sets};
 use keyflow_web_assembly::rooms::{Heard, Met, Rooms, Say};
 
 const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
@@ -110,8 +110,9 @@ impl Signs for Asked {
 }
 
 /// One device: its folder of charts, and what it keeps of the account.
+#[derive(Clone)]
 struct Device {
-    charts: tempfile::TempDir,
+    charts: Rc<tempfile::TempDir>,
     kept: Memory,
     unsent: Memory,
     marks: Memory,
@@ -132,7 +133,7 @@ impl Device {
         let charts = tempfile::tempdir().expect("a folder");
         std::fs::write(charts.path().join("mine.kf"), "Paper Boats\n#C 100bpm 4/4\n\nVS 2\nC\nF\n").expect("written");
         Device {
-            charts,
+            charts: Rc::new(charts),
             kept,
             unsent: Memory::default(),
             marks: Memory::default(),
@@ -144,8 +145,9 @@ impl Device {
         self.charts.path().to_owned()
     }
 
-    fn place(&self) -> Place<FakeDrive, Memory> {
+    fn place(&self, sets: AccountSets) -> Place<FakeDrive, Memory> {
         Place {
+            sets,
             signs: Rc::new(Asked {
                 device: self.kept.clone(),
                 grants: self.grants.clone(),
@@ -166,8 +168,11 @@ impl Device {
     fn window(&self) -> Window {
         type Got = Rc<RefCell<Option<(Keyflow, Rc<Theirs<FakeDrive, Memory>>)>>>;
         #[derive(Clone)]
-        struct Given(PathBuf, Rc<Cell<Option<Place<FakeDrive, Memory>>>>, Got);
+        struct Given(PathBuf, Device, Got);
         fn root(given: Given) -> Element {
+            let looked = use_signal(|| true);
+            let refused = use_callback(|_| {});
+            let sets = use_account_sets(looked.into(), refused);
             use_hook(|| {
                 let theirs: Rc<RefCell<Option<Rc<Theirs<FakeDrive, Memory>>>>> = Rc::default();
                 let account = theirs.clone();
@@ -201,15 +206,14 @@ impl Device {
                     ..supply
                 };
                 let keyflow = Keyflow::new(charts, None, Some(saved), None, Some(opener), Some(supply));
-                let made = Theirs::new(given.1.take().expect("once"), keyflow);
+                let made = Theirs::new(given.1.place(sets), keyflow);
                 *theirs.borrow_mut() = Some(made.clone());
                 *given.2.borrow_mut() = Some((keyflow, made));
             });
             rsx! {}
         }
         let got: Got = Rc::default();
-        let place = Rc::new(Cell::new(Some(self.place())));
-        let mut dom = VirtualDom::new_with_props(root, Given(self.path(), place, got.clone()));
+        let mut dom = VirtualDom::new_with_props(root, Given(self.path(), self.clone(), got.clone()));
         dom.rebuild_in_place();
         let (keyflow, theirs) = got.borrow_mut().take().expect("made");
         Window { dom, keyflow, theirs }
@@ -706,4 +710,98 @@ fn an_edit_another_device_was_to_write_is_kept_here_until_that_has_it() {
         banner.text.starts_with("You're signed out")
     });
     a.until("the last edit on Drive", drive_has(HARBOR, "F#m"));
+}
+
+/// The account's setlists as the window has them, their page shown.
+fn account_sets(window: &mut Window) -> keyflow_pages::setlists::Setlists {
+    let theirs = |keyflow: Keyflow| keyflow.supply.peek().as_ref().and_then(|supply| supply.account_sets.clone());
+    window.until("the account's setlists", |keyflow| theirs(keyflow).is_some());
+    let mut account = window.does(theirs).expect("there");
+    window.does(|_| account.shown.set(true));
+    account.sets
+}
+
+/// A set called `name` made, as its page makes one, once they are read.
+fn makes(window: &mut Window, sets: &keyflow_pages::setlists::Setlists, name: &str) {
+    window.until("a set made", |_| {
+        if sets.shelf.peek().setlists.setlists().any(|set| set.name == name) {
+            return true;
+        }
+        let new = launcher_model::editing::NewSet {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        let (set, actions) = launcher_model::editing::make(&sets.shelf.peek().setlists, &new).expect("a name");
+        let change = launcher_view::editing::Change { actions, then: Some(set) };
+        sets.act.expect("they're changed here").call(change);
+        false
+    });
+}
+
+/// Whether a setlist's file on Drive has `name`.
+fn set_on_drive(name: &str) -> bool {
+    let folder = DocPath::new("Studio/Setlists").expect("a path");
+    let listed = pollster::block_on(drive().list(&org(), Some(&folder)));
+    listed.is_ok_and(|listed| {
+        listed.entries.iter().any(|entry| {
+            let read = pollster::block_on(drive().read(&org(), &entry.path));
+            read.is_ok_and(|text| String::from_utf8_lossy(&text).contains(name))
+        })
+    })
+}
+
+fn has_account_sets(keyflow: Keyflow) -> bool {
+    let supply = keyflow.supply.peek();
+    supply.as_ref().is_some_and(|supply| supply.account_sets.is_some())
+}
+
+#[test]
+fn the_accounts_setlists_are_there_while_signed_in_and_a_change_goes_to_drive() {
+    let device = Device::new();
+    let mut window = device.window();
+    window.signs_in();
+    let sets = account_sets(&mut window);
+    makes(&mut window, &sets, "Harbor Night");
+    window.until("on Drive", |_| set_on_drive("Harbor Night"));
+    window.press("Sign out");
+    window.until("signed out", |keyflow| !has_account_sets(keyflow));
+    window.until("nothing of them on the page", |_| sets.home.peek().setlists.is_empty());
+    window.until("nothing of them on the device", |_| !device.holds().contains("Harbor Night"));
+}
+
+#[test]
+fn a_change_to_a_setlist_that_cant_be_sent_is_said_and_waits_for_the_same_person() {
+    let device = Device::new();
+    let mut window = device.window();
+    window.signs_in();
+    let sets = account_sets(&mut window);
+    makes(&mut window, &sets, "Tide Night");
+    window.until("on Drive", |_| set_on_drive("Tide Night"));
+    drive().network(Network::Down);
+    makes(&mut window, &sets, "Harbor Night");
+    window.until("put away", |_| {
+        device.unsent.things.borrow().keys().any(|key| key.starts_with("setlists/"))
+    });
+    window.press("Sign out");
+    window.until("asked", |keyflow| {
+        let supply = keyflow.supply.peek();
+        supply
+            .as_ref()
+            .is_some_and(|supply| supply.also.iter().any(|offer| offer.label.starts_with("Keep it")))
+    });
+    assert!(window.says().contains("your setlists"), "{}", window.says());
+    window.press("Keep it on this device and sign out");
+    window.until("signed out", |keyflow| !has_account_sets(keyflow));
+    window.until("said", |keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.as_ref());
+        banner.is_some_and(|banner| banner.text.contains("waits here"))
+    });
+    assert!(!set_on_drive("Harbor Night"));
+    drop(window);
+    // The same person, later: sent without its page being looked at.
+    drive().network(Network::Up);
+    let mut window = device.window();
+    window.signs_in();
+    window.until("on Drive", |_| set_on_drive("Harbor Night"));
 }
