@@ -9,6 +9,8 @@ use processor::{Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 
+use crate::live::ToPort;
+
 /// Where a track's MIDI goes: an output slot (none while its port isn't
 /// open: dropped), and the channel (1 to 16) its channel messages are
 /// moved to, or none.

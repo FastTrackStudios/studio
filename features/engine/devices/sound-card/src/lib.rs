@@ -293,7 +293,9 @@ impl SoundCard {
         if self.input_looked.is_some_and(|(at, _)| at.elapsed() < INPUT_LOOKED_EVERY) {
             return false;
         }
-        let there = input_device(&self.choice).is_some();
+        // Its own: the default in its place would be there at once, and the
+        // one waited for never opened.
+        let there = input_device(&self.choice, false).is_some();
         // Opened again without it (an output on the same hub, back first):
         // there already by the first look counts too.
         let was_away = self.input_looked.map_or(self.woke_without, |(_, away)| away);
