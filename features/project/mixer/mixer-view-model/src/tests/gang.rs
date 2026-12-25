@@ -85,6 +85,39 @@ fn a_strip_in_no_group_a_trim_and_what_no_group_links_are_as_they_were() {
     assert_eq!(gang::edit(&off, edit.clone(), false), edit, "grouping switched off");
 }
 
+/// The kick's envelope is written, the others' faders are their own: let go,
+/// each of those keeps where it was moved to. And a leader ridden moves its
+/// group by as much as it's heard to move.
+#[test]
+fn of_a_group_half_written_the_rest_keep_their_new_levels() {
+    use crate::rides::Ride;
+    let project = grouped();
+    let before = gains(&project);
+    let ride = Ride {
+        on: (KICK.into(), Drag::Volume),
+        value: before[0] * 0.5,
+        envelope: 0.5,
+    };
+    // Heard half as loud.
+    let moved = gang::held_riding(&project, &[ride], KICK.into(), Drag::Volume, before[0] * 0.25, false);
+    let halved = before.map(|gain| gain * 0.5);
+    assert_eq!(moved.iter().map(|moved| moved.own).collect::<Vec<_>>(), halved.map(Some));
+    assert_eq!((moved[0].seen, moved[0].told), (before[0] * 0.25, 0.25));
+    assert_eq!((moved[1].seen, moved[1].told), (halved[1], halved[1]));
+
+    let edit = gang::let_go(&project, &moved, Drag::Volume, &[KICK.into()], false).expect("the others");
+    let Edit::Together(actions) = edit else {
+        panic!("one step: {edit:?}")
+    };
+    let after = project.apply_all(&actions).expect("applies");
+    assert_eq!(gains(&after), [before[0], halved[1], halved[2]]);
+    let edit = gang::let_go(&project, &moved, Drag::Volume, &[], false).expect("all of them");
+    let Edit::Project(action) = edit else { panic!("one: {edit:?}") };
+    assert_eq!(gains(&project.apply(&action).expect("applies")), halved);
+    let all: Vec<StripId> = moved.iter().map(|moved| moved.id).collect();
+    assert_eq!(gang::let_go(&project, &moved, Drag::Volume, &all, false), None);
+}
+
 #[test]
 fn a_button_and_a_pan_take_the_group_along() {
     let project = grouped();

@@ -26,7 +26,7 @@ const PAIRS: [Channels; 4] = [
 pub enum Output {
     /// Its folder, or the master.
     Parent,
-    /// Another track, by the one send that is its way out.
+    /// Another track, by the send that is its way out.
     Bus { send: SendId, track: TrackId },
     /// The sound card, past the master.
     Card { send: SendId, outputs: Channels },
@@ -34,9 +34,13 @@ pub enum Output {
     Nowhere,
 }
 
-/// A send that can be a track's way out: its sound, after the fader, onto
-/// the other end's first pair (or the sound card), not muted.
+/// A send that can be a track's way out: the one made as it, or (in a
+/// project that doesn't say) its sound, after the fader, onto the other
+/// end's first pair (or the sound card), not muted.
 fn is_way_out(send: &Send) -> bool {
+    if send.output {
+        return true;
+    }
     let whole = match send.to {
         Destination::Track { channels, .. } => channels.start == 0,
         Destination::Hardware { .. } => true,
@@ -44,14 +48,16 @@ fn is_way_out(send: &Send) -> bool {
     send.audio.is_some() && !send.muted && send.tap == Tap::PostFader && whole
 }
 
-/// Where `track`'s sound goes: its folder or the master, else its first
-/// way out ([`is_way_out`]).
+/// Where `track`'s sound goes: its folder or the master, else its way out
+/// ([`is_way_out`]). Of several, the one made as it; else the first that
+/// passes the sound on as loud as it is, as an effect's send seldom does.
 #[must_use]
 pub fn output(project: &ProjectState, track: TrackId) -> Output {
     if project.routing.parent_send(track) {
         return Output::Parent;
     }
-    let way = project.routing.sends_from(track).find(|send| is_way_out(send));
+    let ways = project.routing.sends_from(track).filter(|send| is_way_out(send));
+    let way = ways.min_by_key(|send| (!send.output, (send.gain - 1.0).abs() > 1e-9));
     way.map_or(Output::Nowhere, |send| match send.to {
         Destination::Track { track, .. } => Output::Bus { send: send.id, track },
         Destination::Hardware { outputs } => Output::Card { send: send.id, outputs },
@@ -94,7 +100,17 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
             (To::Card(pair), Destination::Hardware { outputs }) => outputs == pair && is_way_out(send),
             _ => false,
         };
-        let there = project.routing.sends_from(from).find(goes_there).map(|send| send.id);
+        let there = project.routing.sends_from(from).find(goes_there);
+        if let Some(muted) = there.filter(|send| send.muted) {
+            actions.push(
+                RoutingAction::SetSendMute {
+                    id: muted.id,
+                    muted: false,
+                }
+                .into(),
+            );
+        }
+        let there = there.map(|send| send.id);
         if let Output::Bus { send, .. } | Output::Card { send, .. } = output(project, from)
             && Some(send) != there
         {
@@ -115,7 +131,10 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
         if there.is_none() {
             actions.push(
                 RoutingAction::AddSend {
-                    send: Send::new(fresh, from, destination),
+                    send: Send {
+                        output: true,
+                        ..Send::new(fresh, from, destination)
+                    },
                 }
                 .into(),
             );
@@ -132,6 +151,18 @@ pub fn new_bus(project: &ProjectState, tracks: &[TrackId]) -> Edit {
     let id = bus.id;
     let add = ProjectAction::Track(TrackAction::AddTrack { track: bus });
     Edit::Together([vec![add], put(project, tracks, To::Bus(id))].concat())
+}
+
+/// The buses among the tracks `going` taken away: every other track whose
+/// way out was one of them is on its folder or the master again, or it would
+/// be left silent.
+#[must_use]
+pub fn buses_gone(project: &ProjectState, going: &[TrackId]) -> Vec<ProjectAction> {
+    let through = |track: TrackId| matches!(output(project, track), Output::Bus { track, .. } if going.contains(&track));
+    let left = project.tracks.all().iter().map(|track| track.id);
+    left.filter(|track| !going.contains(track) && through(*track))
+        .map(|track| RoutingAction::SetParentSend { track, on: true }.into())
+        .collect()
 }
 
 /// The tracks a strip's choice is for: every one picked when it's one of
@@ -278,6 +309,64 @@ mod tests {
         assert_eq!([2, 3, 4].map(|n| label(&bussed, id(n))), ["Bus", "Bus", "Master"]);
         let again = done(&bussed, &picked(&menu(&bussed, id(4), &[]), "New bus"));
         assert_eq!(again.tracks.all().last().expect("another").name, "Bus 2");
+    }
+
+    /// On a bus with a reverb's send beside it, older or newer than the way
+    /// out: the output is the bus, and only that send goes when it changes.
+    #[test]
+    fn a_reverbs_send_is_never_taken_for_the_output() {
+        let send = |song: &ProjectState, to| {
+            let Edit::Project(add) = sends::add(song, id(3), to) else {
+                panic!("one")
+            };
+            song.apply(&add).expect("sends")
+        };
+        let on_bus = |song: &ProjectState| done(song, &picked(&menu(song, id(3), &[]), "Drums"));
+        for song in [on_bus(&send(&song(), id(4))), send(&on_bus(&song()), id(4))] {
+            assert_eq!(label(&song, id(3)), "Drums");
+            let back = done(&song, &picked(&menu(&song, id(3), &[]), "Master"));
+            let left: Vec<_> = back.routing.sends_from(id(3)).map(Send::to_track_id).collect();
+            assert_eq!((output(&back, id(3)), left), (Output::Parent, vec![Some(id(4))]));
+        }
+        // An import doesn't say which: the one turned down is the reverb's.
+        let mut old = song();
+        for (n, to, gain) in [(1, 4, 0.3), (2, 1, 1.0)] {
+            let send = Send {
+                gain,
+                ..Send::to_track(SendId(n), id(3), id(to))
+            };
+            old = old.apply(&RoutingAction::AddSend { send }.into()).expect("sends");
+        }
+        old = old
+            .apply(&RoutingAction::SetParentSend { track: id(3), on: false }.into())
+            .expect("off");
+        assert_eq!(label(&old, id(3)), "Drums");
+    }
+
+    #[test]
+    fn a_track_whose_bus_goes_is_on_the_master_again() {
+        let song = song();
+        let bussed = done(&song, &picked(&menu(&song, id(3), &[]), "Crush"));
+        let going = [id(4)];
+        let mut actions = buses_gone(&bussed, &going);
+        assert_eq!(actions.len(), 1, "the snare is in its folder still");
+        actions.push(TrackAction::RemoveTrack { id: id(4) }.into());
+        let after = bussed.apply_all(&actions).expect("goes");
+        assert_eq!((label(&after, id(3)), after.routing.sends().len()), ("Master".into(), 0));
+        assert_eq!(buses_gone(&bussed, &[id(4), id(3)]), []);
+    }
+
+    #[test]
+    fn a_muted_output_picked_again_is_heard_again() {
+        let song = song();
+        let bussed = done(&song, &picked(&menu(&song, id(3), &[]), "Crush"));
+        let send = bussed.routing.sends()[0].id;
+        let muted = bussed
+            .apply(&RoutingAction::SetSendMute { id: send, muted: true }.into())
+            .expect("mutes");
+        assert_eq!(label(&muted, id(3)), "Crush");
+        let again = done(&muted, &picked(&menu(&muted, id(3), &[]), "Crush"));
+        assert_eq!(again.routing.sends(), bussed.routing.sends());
     }
 
     /// A send that's an effect's (not the way out) stays when the output moves.

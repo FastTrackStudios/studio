@@ -747,8 +747,18 @@ impl Studio {
             }
             // The cue list by hand and the desk's presses: the engine's,
             // where the lights are played (and what's live there, read).
-            // Presets: the engine keeps the library; a load is a project
-            // step it makes, which reaches this copy as any other does.
+            // A preset loaded: read from the engine's library, and made as a
+            // step of this copy, so this person's undo takes it back.
+            Action::Presets(ref preset) if preset.loads() && self.recorder.is_some() => {
+                let engine = self.recorder.as_ref().expect("looked at just now");
+                let loaded = engine.work_out(self.project.state(), &action)?;
+                if !loaded.actions.is_empty() {
+                    self.project.execute_all(loaded.actions)?;
+                    self.stepped(before);
+                }
+                Ok(Some(loaded.answer))
+            }
+            // Presets otherwise: the engine keeps the library.
             // So is where the lights go out, and what they're sent.
             Action::Hand(_)
             | Action::Playback(_)

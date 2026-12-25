@@ -44,40 +44,25 @@ impl Engine {
                 .unwrap_or_else(|| Err(not_served())),
             // Presets: a save keeps the owner's chain in the library; a load
             // changes that chain as one step of the project.
+            Action::Presets(preset) if preset.loads() => {
+                let loaded = self.preset_loaded(&self.project.state(), preset)?;
+                if !loaded.actions.is_empty() {
+                    self.project.execute_all(loaded.actions).map_err(Refusal::from)?;
+                    self.record(request.by, vec![action.name().to_string()], None);
+                }
+                Ok(Some(loaded.answer))
+            }
             Action::Presets(preset) => {
                 use signal::PresetLibrary as _;
                 let library = self.presets.lock().unwrap_or_else(PoisonError::into_inner).clone();
-                let state = self.project.state();
-                let owner = preset.owner().map(chain_owner);
-                let chain = owner.map_or_else(
-                    || signal::Chain::serial("", Vec::new()),
-                    |owner| {
-                        state
-                            .effects
-                            .chain(owner)
-                            .cloned()
-                            .unwrap_or_else(|| effect_chains::new_chain(owner))
-                    },
-                );
-                // A save keeps what each plug-in holds now: its own window's
-                // changes are in no block until then.
-                let chain = if preset.loads() { chain } else { self.with_live_states(chain) };
-                let changed = library.apply(chain, preset.clone()).map_err(Refusal::Presets)?;
-                match owner.filter(|_| preset.loads()) {
-                    Some(owner) => {
-                        let mut after = state.clone();
-                        after.effects = state.effects.loaded(owner, changed).map_err(Refusal::Effects)?;
-                        let there = after.effects.chain(owner).cloned();
-                        let actions = session_text::changes(&state, &after);
-                        if !actions.is_empty() {
-                            self.project.execute_all(actions).map_err(Refusal::from)?;
-                            self.record(request.by, vec![action.name().to_string()], None);
-                        }
-                        let there = there.unwrap_or_else(|| effect_chains::new_chain(owner));
-                        Ok(answer(serde_json::to_value(there)))
-                    }
-                    None => Ok(answer(serde_json::to_value(library.presets()))),
-                }
+                let chain = match preset.owner().map(chain_owner) {
+                    // What each plug-in holds now: its own window's changes
+                    // are in no block until then.
+                    Some(owner) => self.with_live_states(chain_of(&self.project.state(), owner)),
+                    None => signal::Chain::serial("", Vec::new()),
+                };
+                library.apply(chain, preset.clone()).map_err(Refusal::Presets)?;
+                Ok(answer(serde_json::to_value(library.presets())))
             }
             _ => unreachable!("routed here by `run`"),
         }
@@ -642,6 +627,26 @@ impl Engine {
         Some(slots)
     }
 
+    /// What loading `preset` comes to for `project`, answering with the
+    /// chain it leaves: for whoever holds that copy to make as their step.
+    pub(crate) fn preset_loaded(
+        &self,
+        project: &project::ProjectState,
+        preset: &signal::PresetAction,
+    ) -> Result<crate::WorkedOut, actions::Refusal> {
+        use actions::Refusal;
+        use signal::PresetLibrary as _;
+        let owner = preset.owner().map(chain_owner).expect("a load is into someone's chain");
+        let library = self.presets.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let changed = library.apply(chain_of(project, owner), preset.clone()).map_err(Refusal::Presets)?;
+        let mut after = project.clone();
+        after.effects = project.effects.loaded(owner, changed).map_err(Refusal::Effects)?;
+        Ok(crate::WorkedOut {
+            answer: serde_json::to_value(chain_of(&after, owner)).expect("our own values serialize"),
+            actions: session_text::changes(project, &after),
+        })
+    }
+
     /// How many effects the engine has made, ever: what a change that
     /// should move a value live (and not make its effect again) is held to.
     pub fn effects_made(&self) -> u64 {
@@ -654,6 +659,12 @@ impl Engine {
         use signal::PresetLibrary as _;
         self.presets.lock().unwrap_or_else(PoisonError::into_inner).presets()
     }
+}
+
+/// `owner`'s chain, or the one it starts with.
+fn chain_of(project: &project::ProjectState, owner: effect_chains::Owner) -> signal::Chain {
+    let there = project.effects.chain(owner).cloned();
+    there.unwrap_or_else(|| effect_chains::new_chain(owner))
 }
 
 /// The project's owner of a chain that a preset action names by number.

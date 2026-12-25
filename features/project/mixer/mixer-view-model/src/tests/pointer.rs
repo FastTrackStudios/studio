@@ -121,18 +121,32 @@ fn a_button_is_one_edit_on_the_press() {
 
 #[test]
 fn a_fader_dragged_previews_and_lets_go_as_one_edit_and_shift_is_ten_times_finer() {
+    let place = |out: &Out<Act>| fader::position(set_value(out));
     let mut tool = MixerTool::new(scene());
     assert_eq!(press(&mut tool, "fader", 100.0, Held::NONE, 1), Out::Cursor("ns-resize".into()));
-    let plain = set_value(&moved(&mut tool, 70.0, Held::NONE));
-    let fine = set_value(&moved(&mut tool, 70.0, SHIFT));
-    let at_rest = set_value(&moved(&mut tool, 100.0, Held::NONE));
-    assert!(plain > fine && fine > at_rest, "up raises it, Shift less: {plain} {fine} {at_rest}");
-    let done = let_go(&mut tool, 70.0, Held::NONE);
+    let from = place(&moved(&mut tool, 97.0, Held::NONE));
+    let plain = place(&moved(&mut tool, 94.0, Held::NONE));
+    // Shift pressed: it stays where it is, and goes on slower from there.
+    assert_eq!(place(&moved(&mut tool, 94.0, SHIFT)), plain);
+    let fine = place(&moved(&mut tool, 91.0, SHIFT));
+    assert!((plain - from - 10.0 * (fine - plain)).abs() < 1e-6, "{from} {plain} {fine}");
+    // And lifted just before the button.
+    let done = let_go(&mut tool, 91.0, Held::NONE);
+    assert!((place(&done) - fine).abs() < 1e-9);
     assert!(
         matches!(done, Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Set { drag: Drag::Volume, guid, .. }] if guid == "1")),
         "{done:?}"
     );
     assert_eq!(moved(&mut tool, 10.0, Held::NONE), Out::Nothing, "let go: nothing held");
+}
+
+/// A press let go of where it was, or a shaky click, changes nothing.
+#[test]
+fn a_click_on_a_fader_is_no_edit() {
+    let mut tool = MixerTool::new(scene());
+    press(&mut tool, "fader", 100.0, Held::NONE, 1);
+    assert_eq!(moved(&mut tool, 101.0, Held::NONE), Out::Nothing);
+    assert_eq!(let_go(&mut tool, 101.0, Held::NONE), Out::Cancel);
 }
 
 /// Alt moves one of a group alone: a fader begun with it stays alone
@@ -150,6 +164,7 @@ fn alt_drags_and_presses_a_strip_without_its_group() {
     let done = let_go(&mut tool, 70.0, Held::NONE);
     assert!(alone(&done), "Alt let go before the button: {done:?}");
     press(&mut tool, "fader", 100.0, Held::NONE, 1);
+    moved(&mut tool, 80.0, Held::NONE);
     assert!(!alone(&let_go(&mut tool, 70.0, alt)), "begun with its group, it ends so");
     let mute = press(&mut tool, "mute", 0.0, alt, 1);
     assert!(

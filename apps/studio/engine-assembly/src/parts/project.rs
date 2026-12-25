@@ -336,6 +336,7 @@ impl Engine {
                     actions: outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried).collect(),
                 });
             }
+            actions::Action::Presets(preset) if preset.loads() => return self.preset_loaded(&project, preset),
             actions::Action::Edit(edit) => edit,
             other => {
                 return Err(actions::ActionError::NotServed {

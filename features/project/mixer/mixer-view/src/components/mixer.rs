@@ -5,6 +5,7 @@ use super::touch::{TouchHost, Touching, touch};
 use crate::controls::{Execute, MeterFeed, run, use_strips, use_track_store};
 use crate::prelude::*;
 use mixer::{Levels, StripId};
+use mixer_view_model::gang;
 use mixer_view_model::hit::{self, Control};
 use mixer_view_model::inserts::Ask;
 use mixer_view_model::list::Row;
@@ -122,6 +123,7 @@ pub fn MixerPanel(
     let store = use_track_store();
     let drafts = store.drafts();
     let touches = try_use_context::<TouchHost>();
+    let rides = try_use_context::<super::touch::RidesHost>();
     let feel = crate::core::sensitivity::DragSensitivity::DEFAULT;
     let feel = mixer_view_model::gesture::Feel {
         normal_pixels: feel.normal_pixels,
@@ -297,26 +299,22 @@ pub fn MixerPanel(
         move |effects: tool_host::host::Effects<pointer::Act>, at: (f64, f64)| {
             // A held control drawn at its value, on its strip and on those
             // that follow it; which strips those are.
-            // Heard as it moves, too: and whether that's being written.
-            let hold = |guid: &str, drag: hit::Drag, value: f64, alone: bool| -> (Vec<String>, bool) {
+            // Heard as it moves, too: and on which it's being written.
+            let riding = || rides.map(|host| host.0.peek().clone()).unwrap_or_default();
+            let hold = |guid: &str, drag: hit::Drag, value: f64, alone: bool| -> (Vec<gang::Moved>, Vec<StripId>) {
                 let mut drafts = drafts;
                 let Some(id) = mixer_view_model::id_of(guid) else {
-                    return (Vec::new(), false);
+                    return (Vec::new(), Vec::new());
                 };
-                let moving = mixer_view_model::gang::held(&song, id, drag, value, alone);
-                let writing = touch(
+                let moved = gang::held_riding(&song, &riding(), id, drag, value, alone);
+                let written = touch(
                     touches,
-                    Touching::Held(moving.iter().map(|&(id, value)| (id, drag, value)).collect()),
+                    Touching::Held(moved.iter().map(|moved| (moved.id, drag, moved.told)).collect()),
                 );
-                let moved = moving
-                    .into_iter()
-                    .map(|(id, value)| {
-                        let guid = mixer_view_model::guid_of(id);
-                        drafts.set(&guid, crate::controls::Held::of(drag), value);
-                        guid
-                    })
-                    .collect();
-                (moved, writing)
+                for moved in &moved {
+                    drafts.set(&mixer_view_model::guid_of(moved.id), crate::controls::Held::of(drag), moved.seen);
+                }
+                (moved, written)
             };
             if let tool_host::host::Preview::Show { actions, .. } = &effects.preview {
                 for act in actions {
@@ -339,17 +337,23 @@ pub fn MixerPanel(
             for act in effects.commit {
                 let strip = |guid: &str| shown.iter().map(|(track, ..)| track).find(|track| track.guid == guid).cloned();
                 match act {
-                    pointer::Act::Edit(edit) => run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, false)),
-                    pointer::Act::EditAlone(edit) => run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, true)),
+                    pointer::Act::Edit(edit) => run(execute, "mixer", gang::edit(&song, edit, false)),
+                    pointer::Act::EditAlone(edit) => run(execute, "mixer", gang::edit(&song, edit, true)),
                     pointer::Act::Set { guid, drag, value, alone } => {
                         let what = crate::controls::Held::of(drag);
-                        let (moved, writing) = hold(&guid, drag, value, alone);
-                        if writing {
-                            // Written to the envelopes: the strips' own levels stay.
-                            let mut drafts = drafts;
-                            drafts.cancel();
-                        } else if let Some(edit) = crate::controls::written(&guid, what, value) {
-                            crate::controls::commit_group(execute, drafts, mixer_view_model::gang::edit(&song, edit, alone), what, &moved);
+                        let (moved, written) = hold(&guid, drag, value, alone);
+                        let edit = gang::let_go(&song, &moved, drag, &written, alone);
+                        // Written to their envelopes, or nothing of their own to
+                        // set: the strips' own levels stay.
+                        let kept = |moved: &gang::Moved| edit.is_none() || written.contains(&moved.id);
+                        let mut drafts = drafts;
+                        let (kept, set): (Vec<_>, Vec<_>) = moved.iter().partition(|moved| kept(moved));
+                        for moved in kept {
+                            drafts.forget(&mixer_view_model::guid_of(moved.id), what);
+                        }
+                        if let Some(edit) = edit {
+                            let set: Vec<String> = set.iter().map(|moved| mixer_view_model::guid_of(moved.id)).collect();
+                            crate::controls::commit_group(execute, drafts, edit, what, &set);
                         }
                         // After the level's in the project: the fader glides to it.
                         touch(touches, Touching::LetGo);
@@ -673,7 +677,10 @@ pub fn MixerPanel(
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
                         aside,
-                        onpick: move |ask: Ask| super::rack::done(ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
+                        onpick: {
+                            let song = song.clone();
+                            move |ask: Ask| super::rack::done(&song, ask, owner_of(strip), execute, inserts_host, inserts_open, naming)
+                        },
                         onchosen: move |()| list_open.set(None),
                     }
                 }
@@ -725,7 +732,9 @@ pub fn MixerPanel(
                                             };
                                             match mixer_view_model::entry::typed(now.entry, track, &now.text) {
                                                 Ok(edit) => {
-                                                    run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, false));
+                                                    let riding = rides.map(|host| host.0.peek().clone()).unwrap_or_default();
+                                                    let edit = mixer_view_model::rides::typed(&riding, edit);
+                                                    run(execute, "mixer", gang::edit(&song, edit, false));
                                                     typing.set(None);
                                                 }
                                                 Err(why) => typing.set(Some(Typing { refused: Some(why.to_string()), ..now })),

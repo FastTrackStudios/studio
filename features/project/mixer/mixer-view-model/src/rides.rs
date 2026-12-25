@@ -1,6 +1,11 @@
 //! What a strip's fader and pan show where an envelope plays them: they
-//! move with the song, as a console's do. In trim/read the fader is its
-//! own (it trims what the envelope plays), so it stays where it's put.
+//! move with the song, as a console's do. A fader is played times its
+//! envelope, so it shows both together, what's heard; a pan's envelope is
+//! the pan. In trim/read the fader is its own (it trims what the envelope
+//! plays), so it stays where it's put.
+//!
+//! A hand moves what's shown: [`own`] is the strip's own value that shows
+//! there, [`told`] what the envelope would say.
 
 use automation::Mode;
 use curve::{Point, Scaling};
@@ -16,6 +21,8 @@ struct Lane {
     on: (StripId, Drag),
     points: Vec<Point>,
     scaling: Scaling,
+    /// The strip's own level, under a fader's envelope.
+    level: f64,
 }
 
 /// Every strip's fader and pan an envelope moves.
@@ -26,7 +33,60 @@ pub struct Rides(Vec<Lane>);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ride {
     pub on: (StripId, Drag),
+    /// What's heard, and shown.
     pub value: f64,
+    /// What the envelope says there.
+    pub envelope: f64,
+}
+
+fn riding(rides: &[Ride], id: StripId, drag: Drag) -> Option<f64> {
+    rides.iter().find(|ride| ride.on == (id, drag)).map(|ride| ride.envelope)
+}
+
+/// The strip's own value that shows `seen` where `rides` play now: a fader's
+/// is what its envelope leaves of it. None where none does: an envelope at
+/// silence, or a pan its envelope places.
+#[must_use]
+pub fn own(rides: &[Ride], id: StripId, drag: Drag, seen: f64) -> Option<f64> {
+    match (riding(rides, id, drag), drag) {
+        (None, _) => Some(seen),
+        (Some(envelope), Drag::Volume) => (envelope > 0.0).then(|| (seen / envelope).min(mixer::MAX_GAIN)),
+        (Some(_), _) => None,
+    }
+}
+
+/// A level typed on a fader, as its strip's own that shows it.
+#[must_use]
+pub fn typed(rides: &[Ride], edit: crate::Edit) -> crate::Edit {
+    use mixer::MixerAction;
+    use project::ProjectAction;
+    match edit {
+        crate::Edit::Project(ProjectAction::Mixer(MixerAction::SetVolume { id, gain })) => {
+            let gain = own(rides, id, Drag::Volume, gain).unwrap_or(gain);
+            MixerAction::SetVolume { id, gain }.into()
+        }
+        other => other,
+    }
+}
+
+/// What a strip's `own` value shows where `rides` play now.
+#[must_use]
+pub fn shown(rides: &[Ride], id: StripId, drag: Drag, own: f64) -> f64 {
+    match (riding(rides, id, drag), drag) {
+        (Some(envelope), Drag::Volume) => own * envelope,
+        (Some(envelope), _) => envelope,
+        (None, _) => own,
+    }
+}
+
+/// What's written to the envelope of a control held at `seen`, on a strip
+/// whose own level is `level`: a fader's is played times that.
+#[must_use]
+pub fn told(rides: &[Ride], id: StripId, drag: Drag, seen: f64, level: f64) -> f64 {
+    match (riding(rides, id, drag), drag) {
+        (Some(_), Drag::Volume) if level > 0.0 => seen / level,
+        _ => seen,
+    }
 }
 
 fn control(address: &Address) -> Option<(StripId, Drag)> {
@@ -64,6 +124,10 @@ impl Rides {
                 on,
                 points,
                 scaling: envelope.scaling,
+                level: match on.0 {
+                    StripId::Track(track) => project.mixer.strip(track).gain,
+                    StripId::Master(_) => project.mixer.master.gain,
+                },
             })
         });
         Rides(lanes.collect())
@@ -75,9 +139,15 @@ impl Rides {
         self.0
             .iter()
             .filter_map(|lane| {
+                let envelope = lane.scaling.gain(curve::value_at(&lane.points, seconds)?);
                 Some(Ride {
                     on: lane.on,
-                    value: lane.scaling.gain(curve::value_at(&lane.points, seconds)?),
+                    value: if lane.on.1 == Drag::Volume {
+                        envelope * lane.level
+                    } else {
+                        envelope
+                    },
+                    envelope,
                 })
             })
             .collect()
@@ -91,6 +161,40 @@ mod tests {
     use track::{Track, TrackId};
 
     const KICK: TrackId = TrackId(1);
+
+    /// A fader at half under an envelope is a quarter where that's at half:
+    /// shown so, moved from there, and its own level is what the envelope
+    /// leaves of it. A click on it changed its level to the envelope's.
+    #[test]
+    fn a_fader_under_an_envelope_is_moved_from_where_it_shows() {
+        let kick = StripId::Track(KICK);
+        let half = mixer::MixerAction::SetVolume { id: kick, gain: 0.5 }.into();
+        let song = song(Mode::Read).apply(&half).expect("allowed");
+        let rides = Rides::of(&song).at(2.0);
+        assert_eq!((rides[0].value, rides[0].envelope), (0.25, 0.5));
+        assert_eq!(own(&rides, kick, Drag::Volume, 0.25), Some(0.5), "held where it was: as it was");
+        assert_eq!(own(&rides, kick, Drag::Volume, 0.125), Some(0.25), "half as loud");
+        assert_eq!(shown(&rides, kick, Drag::Volume, 0.25), 0.125);
+        assert_eq!(told(&rides, kick, Drag::Volume, 0.125, 0.5), 0.25, "written: the envelope's value");
+
+        let silent = [Ride {
+            envelope: 0.0,
+            value: 0.0,
+            ..rides[0]
+        }];
+        assert_eq!(own(&silent, kick, Drag::Volume, 0.5), None, "no level is heard through silence");
+        // With none on it, as it is.
+        assert_eq!(
+            (own(&[], kick, Drag::Volume, 0.3), told(&[], kick, Drag::Volume, 0.3, 0.5)),
+            (Some(0.3), 0.3)
+        );
+        let panned = [Ride {
+            on: (kick, Drag::Pan),
+            value: -0.5,
+            envelope: -0.5,
+        }];
+        assert_eq!(own(&panned, kick, Drag::Pan, 0.2), None, "the envelope is the pan");
+    }
 
     fn song(mode: Mode) -> ProjectState {
         let song = ProjectState::from_parts([Track::new(KICK, "Kick")], []);
@@ -120,7 +224,8 @@ mod tests {
                 rides.at(1.0),
                 [Ride {
                     on: (StripId::Track(KICK), Drag::Volume),
-                    value: 0.75
+                    value: 0.75,
+                    envelope: 0.75
                 }],
                 "{mode:?}"
             );

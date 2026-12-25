@@ -23,6 +23,13 @@ use crate::list::{MOST, Row, folded};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     Edit(Edit),
+    /// These blocks of a chain copied to the end of each of these, by
+    /// [`copied`] once it's picked: a plug-in's state is long, and a list
+    /// offers every track.
+    Copy {
+        blocks: Vec<BlockId>,
+        onto: Vec<Owner>,
+    },
     /// This block added, its window opened with it.
     Added(BlockId, Edit),
     /// These tracks measured and brought to a loudness, by the engine.
@@ -231,12 +238,17 @@ fn step(mut actions: Vec<ProjectAction>) -> Edit {
 
 /// `blocks` of `from`'s copied to the end of each of `onto`, in their
 /// order, as one step.
-fn copied(project: &ProjectState, from: Owner, blocks: &[Block], onto: &[Owner]) -> Edit {
+#[must_use]
+pub fn copied(project: &ProjectState, blocks: &[BlockId], onto: &[Owner]) -> Edit {
+    let blocks: Vec<(Owner, &Block)> = blocks
+        .iter()
+        .filter_map(|id| project.effects.block(id.0).map(|(owner, _, block)| (owner, block)))
+        .collect();
     let mut number = fresh(project);
     let mut actions = Vec::new();
     let mut placed = Vec::new();
     for owner in onto {
-        for block in blocks {
+        for (from, block) in blocks.iter().copied() {
             placed.push((block, from, *owner, number.to_string()));
             let block = Block {
                 id: number.to_string(),
@@ -274,7 +286,11 @@ fn removed(project: &ProjectState, owner: Owner, blocks: &[(String, Block)]) -> 
 
 /// Where a chain's blocks may be copied: every other track picked at once,
 /// then any one track.
-fn copy_rows(project: &ProjectState, from: Owner, blocks: &[Block], picked: &[TrackId]) -> Vec<Row<Ask>> {
+fn copy_rows(project: &ProjectState, from: Owner, blocks: &[BlockId], picked: &[TrackId]) -> Vec<Row<Ask>> {
+    let copy = |onto: Vec<Owner>| Ask::Copy {
+        blocks: blocks.to_vec(),
+        onto,
+    };
     let others: Vec<Owner> = picked
         .iter()
         .map(|track| Owner::Track(*track))
@@ -287,7 +303,7 @@ fn copy_rows(project: &ProjectState, from: Owner, blocks: &[Block], picked: &[Tr
         rows.push(Row::Pick {
             label,
             checked: false,
-            edit: Ask::Edit(copied(project, from, blocks, &others)),
+            edit: copy(others),
         });
         rows.push(Row::Separator);
     }
@@ -296,7 +312,7 @@ fn copy_rows(project: &ProjectState, from: Owner, blocks: &[Block], picked: &[Tr
         .map(|track| Row::Pick {
             label: track.name.clone(),
             checked: false,
-            edit: Ask::Edit(copied(project, from, blocks, &[Owner::Track(track.id)])),
+            edit: copy(vec![Owner::Track(track.id)]),
         })
         .collect();
     if every.is_empty() {
@@ -482,7 +498,7 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
         Row::Separator,
         moved("Move up", at.checked_sub(1)),
         moved("Move down", (at < last).then_some(at + 2)),
-        Row::Sub("Copy to".into(), copy_rows(project, owner, std::slice::from_ref(&block), picked)),
+        Row::Sub("Copy to".into(), copy_rows(project, owner, &[id], picked)),
         Row::Sub(
             "Replace with".into(),
             folded(OFFERED.iter().filter_map(|(id, name)| named(id, name)).collect(), MOST),
@@ -530,7 +546,7 @@ pub fn chain_menu(project: &ProjectState, owner: Owner, picked: &[TrackId], pres
                 .collect(),
         )
     };
-    let whole: Vec<Block> = blocks.iter().map(|(_, block)| block.clone()).collect();
+    let whole: Vec<BlockId> = blocks.iter().filter_map(|(_, block)| block.id.parse().ok().map(BlockId)).collect();
     let pick = |label: &str, checked: bool, edit: Edit| Row::Pick {
         label: label.into(),
         checked,
@@ -607,11 +623,11 @@ mod tests {
         row.unwrap_or_else(|| panic!("no {named} in {rows:?}"))
     }
 
-    fn edit(ask: Ask) -> Option<Edit> {
-        if let Ask::Edit(edit) | Ask::Added(_, edit) = ask {
-            Some(edit)
-        } else {
-            None
+    fn edit(song: &ProjectState, ask: Ask) -> Option<Edit> {
+        match ask {
+            Ask::Edit(edit) | Ask::Added(_, edit) => Some(edit),
+            Ask::Copy { blocks, onto } => Some(copied(song, &blocks, &onto)),
+            _ => None,
         }
     }
 
@@ -620,7 +636,10 @@ mod tests {
         let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick")], []);
         for (id, name) in OFFERED {
             assert_eq!(
-                on(&done(&song, edit(pick(&add_menu(&song, KICK, &Presets::default()), name))), KICK),
+                on(
+                    &done(&song, edit(&song, pick(&add_menu(&song, KICK, &Presets::default()), name))),
+                    KICK
+                ),
                 [name],
                 "{id}"
             );
@@ -653,7 +672,7 @@ mod tests {
     fn an_inserts_list_does_what_it_says() {
         let song = song();
         let rows = menu(&song, BlockId(2), false, &[TrackId(1), TrackId(2)], &Presets::default());
-        let after = |named: &str| done(&song, edit(pick(&rows, named)));
+        let after = |named: &str| done(&song, edit(&song, pick(&rows, named)));
         assert_eq!(on(&after("Move up"), KICK), ["Compressor", "EQ"]);
         assert!(rows.contains(&Row::Dim("Move down".into())), "it's the last");
         assert_eq!(on(&after("The selected track"), SNARE), ["Compressor"]);
@@ -668,10 +687,13 @@ mod tests {
     fn a_whole_chain_is_bypassed_copied_and_cleared_in_one_step() {
         let song = song();
         let rows = chain_menu(&song, KICK, &[], &Presets::default());
-        let after = |named: &str| done(&song, edit(pick(&rows, named)));
+        let after = |named: &str| done(&song, edit(&song, pick(&rows, named)));
         let off = after("All bypassed");
         assert!(crate::fx_rows(&off, KICK).iter().all(|row| !row.enabled));
-        let back = done(&off, edit(pick(&chain_menu(&off, KICK, &[], &Presets::default()), "All bypassed")));
+        let back = done(
+            &off,
+            edit(&off, pick(&chain_menu(&off, KICK, &[], &Presets::default()), "All bypassed")),
+        );
         assert!(crate::fx_rows(&back, KICK).iter().all(|row| row.enabled));
         assert_eq!(on(&after("Snare"), SNARE), ["EQ", "Compressor"]);
         assert!(on(&after("Remove all"), KICK).is_empty());
@@ -702,7 +724,7 @@ mod tests {
         };
         assert_eq!(second.0, "block-kick-cut-2", "never over another");
         assert!(
-            matches!(edit(pick(&menu(&song, BlockId(1), false, &[], &kept), "Kick cut!")), Some(Edit::Preset(PresetAction::LoadBlockPreset { id: loaded, .. })) if loaded == id)
+            matches!(edit(&song, pick(&menu(&song, BlockId(1), false, &[], &kept), "Kick cut!")), Some(Edit::Preset(PresetAction::LoadBlockPreset { id: loaded, .. })) if loaded == id)
         );
         assert!(
             menu(&song, BlockId(2), false, &[], &kept)

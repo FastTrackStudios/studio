@@ -157,6 +157,10 @@ pub struct Send {
     /// The MIDI it carries, or none.
     #[serde(default)]
     pub midi: Option<MidiRoute>,
+    /// Its track's way out, in place of its folder or the master (what its
+    /// output button chose), not an effect's or another send beside it.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub output: bool,
 }
 
 fn unity() -> f64 {
@@ -199,6 +203,7 @@ impl Send {
             tap: Tap::PostFader,
             audio: Some(Channels::STEREO),
             midi: None,
+            output: false,
         }
     }
 

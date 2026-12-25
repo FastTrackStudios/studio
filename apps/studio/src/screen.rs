@@ -6072,27 +6072,28 @@ fn AudioEditorPanel() -> Element {
 #[derive(Default)]
 struct FaderTouches {
     open: Vec<(parameters::Address, automation_writing::Touch)>,
-    /// This hand's drag has been written to envelopes: a stop under it
-    /// doesn't make it the strip's own level when it's let go.
-    wrote: bool,
+    /// The strips on whose envelopes this hand's drag has been written: a
+    /// stop under it doesn't make it their own level when it's let go.
+    wrote: Vec<mixer::StripId>,
 }
 
 impl FaderTouches {
-    /// What the hand did, told to the engine; whether what's held is being
-    /// written to envelopes (the strip it holds is in a writing mode). Only
+    /// What the hand did, told to the engine; the strips it holds on whose
+    /// envelopes it's being written (they are in a writing mode). Only
     /// while it plays: stopped, a level is set once, when it's let go.
-    fn run(&mut self, screen: &Screen, what: mixer_view::Touching) -> bool {
+    fn run(&mut self, screen: &Screen, what: mixer_view::Touching) -> Vec<mixer::StripId> {
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
                 for (_, touch) in self.open.drain(..) {
                     let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
                 }
-                self.wrote &= !matches!(what, mixer_view::Touching::LetGo);
-                return self.wrote;
+                if matches!(what, mixer_view::Touching::LetGo) {
+                    self.wrote.clear();
+                }
+                return self.wrote.clone();
             }
         };
-        let mut writing = false;
         for (id, drag, value) in held {
             let Some(address) = touched(id, drag) else { continue };
             let known = self.open.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
@@ -6110,10 +6111,11 @@ impl FaderTouches {
             });
             let Some(touch) = touch else { continue };
             let _ = tell(screen, WritingAction::TouchValue { touch, value, at: None });
-            writing |= mixer_view_model::modes::is_written(&screen.project.peek(), &address);
+            if !self.wrote.contains(&id) && mixer_view_model::modes::is_written(&screen.project.peek(), &address) {
+                self.wrote.push(id);
+            }
         }
-        self.wrote |= writing;
-        writing
+        self.wrote.clone()
     }
 }
 

@@ -13,6 +13,7 @@ use project::{ProjectAction, ProjectState};
 
 use crate::Edit;
 use crate::hit::Drag;
+use crate::rides::{self, Ride};
 
 /// `action` as the project's: with what it does to the tracks that follow
 /// the one it moves, when any does and it isn't meant for that one `alone`.
@@ -34,6 +35,62 @@ pub fn edit(project: &ProjectState, edit: Edit, alone: bool) -> Edit {
         Edit::Project(ProjectAction::Mixer(mixed)) => Edit::Project(action(project, mixed, alone)),
         other => other,
     }
+}
+
+/// One strip a held control moves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Moved {
+    pub id: StripId,
+    /// What it shows.
+    pub seen: f64,
+    /// Its own value there: none where only its envelope can say it.
+    pub own: Option<f64>,
+    /// What's written to its envelope, on one being written.
+    pub told: f64,
+}
+
+/// [`held`] while `rides` play: `drag` on strip `id` held where it shows
+/// `seen`.
+#[must_use]
+pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Drag, seen: f64, alone: bool) -> Vec<Moved> {
+    let level = |id: StripId| match id {
+        StripId::Track(track) => project.mixer.strip(track).gain,
+        StripId::Master(_) => project.mixer.master.gain,
+    };
+    let moved = |id: StripId, seen: f64, own: Option<f64>| Moved {
+        id,
+        seen,
+        own,
+        told: rides::told(rides, id, drag, seen, level(id)),
+    };
+    let Some(own) = rides::own(rides, id, drag, seen) else {
+        return vec![moved(id, seen, None)];
+    };
+    let all = held(project, id, drag, own, alone).into_iter();
+    all.map(|(id, own)| {
+        let kept = rides::own(rides, id, drag, own).map(|_| own);
+        moved(id, rides::shown(rides, id, drag, own), kept)
+    })
+    .collect()
+}
+
+/// What a control let go of writes to the strips themselves, of those it
+/// `moved`: none on one whose envelope was `written`.
+#[must_use]
+pub fn let_go(project: &ProjectState, moved: &[Moved], drag: Drag, written: &[StripId], alone: bool) -> Option<Edit> {
+    let first = moved.first()?;
+    if written.is_empty() {
+        return Some(edit(project, crate::gesture::set(drag, first.id, first.own?)?, alone));
+    }
+    // Some of the group are written, some are not: each of these its own.
+    let own = moved.iter().filter(|moved| !written.contains(&moved.id));
+    let actions: Vec<ProjectAction> = own
+        .filter_map(|moved| match crate::gesture::set(drag, moved.id, moved.own?)? {
+            Edit::Project(action) => Some(action),
+            _ => None,
+        })
+        .collect();
+    (!actions.is_empty()).then_some(Edit::Together(actions))
 }
 
 /// `drag` on strip `id` held at `value`: every strip that shows it move and
