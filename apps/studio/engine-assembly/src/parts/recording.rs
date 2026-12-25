@@ -169,6 +169,7 @@ impl Engine {
         let (folder, song) = (self.media_folder_now(), self.session.folder());
         let mut named: Vec<String> = audio_item::sources(state.items.all()).map(str::to_owned).collect();
         named.extend(self.names_brought());
+        named.extend(song.iter().flat_map(|song| names_in(&song.join(media::ASIDE))));
         let start = self
             .recorder
             .start(recorder::StartContext {
@@ -671,6 +672,21 @@ fn is_in(done: &recorder::Done, state: &ProjectState) -> bool {
                 .on(take.track)
                 .any(|item| (&item.kind, item.position, &item.data) == (&take.kind, take.position, &take.data))
         })
+}
+
+/// The files in `folder` and the folders in it; none when it isn't there.
+fn names_in(folder: &std::path::Path) -> Vec<String> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok);
+    entries
+        .flat_map(|entry| {
+            // A link isn't followed: it may lead round to here.
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                names_in(&entry.path())
+            } else {
+                vec![entry.file_name().to_string_lossy().into_owned()]
+            }
+        })
+        .collect()
 }
 
 /// How long the recorder's writer may fall behind, in seconds of every

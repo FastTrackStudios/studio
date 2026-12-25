@@ -322,15 +322,37 @@ fn a_file_is_renamed_never_over_another_and_only_inside_the_folder() {
     std::fs::write(media.join("a.wav"), wav(1)).expect("written");
     std::fs::write(media.join("b.wav"), wav(1)).expect("written");
     assert_eq!(
-        disk::rename(&folder.0, "Media/a.wav", "Media/b.wav"),
+        disk::rename(&folder.0, "Media/a.wav", "Media/b.wav", &[]),
         Err(disk::DiskError::Exists { id: "Media/b.wav".into() })
     );
     assert!(matches!(
-        disk::rename(&folder.0, "Media/a.wav", "../a.wav"),
+        disk::rename(&folder.0, "Media/a.wav", "../a.wav", &[]),
         Err(disk::DiskError::Outside { .. })
     ));
-    assert_eq!(disk::rename(&folder.0, "Media/a.wav", "Media/c.wav"), Ok(()));
+    assert_eq!(disk::rename(&folder.0, "Media/a.wav", "Media/c.wav", &[]), Ok(()));
     assert!(media.join("c.wav").exists() && !media.join("a.wav").exists());
+}
+
+/// An undo to before a rename plays the file by its old name, so that name
+/// stays that file's, and isn't one nothing uses.
+#[test]
+fn a_file_the_song_plays_keeps_its_old_name_beside_the_new() {
+    let folder = Folder::new("renamed");
+    let media = folder.0.join("Media");
+    std::fs::write(media.join("Vox-01.wav"), wav(1)).expect("written");
+    let used = ids(&["Media/Vox-01.wav"]);
+    assert_eq!(disk::rename(&folder.0, "Media/Vox-01.wav", "Media/Vox keep.wav", &used), Ok(()));
+    for name in ["Vox-01.wav", "Vox keep.wav"] {
+        assert_eq!(std::fs::read(media.join(name)).expect("there"), wav(1), "{name}");
+    }
+    let used = ids(&["Media/Vox keep.wav"]);
+    let scan = disk::scan(&folder.0, &used, &|_| Availability::Here);
+    assert!(scan.unused.is_empty(), "{:?}", scan.unused);
+    assert_eq!(
+        disk::rename(&folder.0, "Media/Vox keep.wav", "Media/Vox-01.wav", &used),
+        Ok(()),
+        "and back"
+    );
 }
 
 fn ids(names: &[&str]) -> Vec<String> {
@@ -349,7 +371,7 @@ fn whats_put_aside_is_still_there_and_never_over_another() {
     for refused in &done[1..] {
         assert!(matches!(refused.1, Err(disk::DiskError::Outside { .. })), "{refused:?}");
     }
-    let aside = folder.0.join(disk::ASIDE);
+    let aside = folder.0.join(media::ASIDE);
     assert!(aside.join("Media/a.wav").exists() && !media.join("a.wav").exists() && media.join("b.wav").exists());
     // Another of the same name keeps it, in a folder of its own.
     std::fs::write(media.join("a.wav"), wav(2)).expect("written");
@@ -397,7 +419,7 @@ fn nothing_in_a_media_folder_linked_from_elsewhere_is_unused() {
     assert!(scan.unused.is_empty(), "{:?}", scan.unused);
     let done = disk::put_aside(&song.0, &ids(&["Media/Theirs.wav"]), &[]);
     assert!(matches!(done[0].1, Err(disk::DiskError::Outside { .. })), "{done:?}");
-    let renamed = disk::rename(&song.0, "Media/Theirs.wav", "Media/Mine.wav");
+    let renamed = disk::rename(&song.0, "Media/Theirs.wav", "Media/Mine.wav", &[]);
     assert!(matches!(renamed, Err(disk::DiskError::Outside { .. })), "{renamed:?}");
     assert!(theirs.exists());
 }

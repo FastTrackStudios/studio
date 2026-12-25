@@ -208,6 +208,39 @@ fn a_song_that_cant_be_kept_stays_open_and_is_kept_at_the_next_try() {
     assert_eq!(read(&home), ["First", "Added"]);
 }
 
+/// What opens is a folder, so a copy saved beside a song opened the song,
+/// and said it had opened the copy.
+#[test]
+fn a_copy_in_a_songs_folder_isnt_opened_as_that_song() {
+    let root = tempfile::tempdir().unwrap();
+    let (song, next) = (root.path().join("Song"), root.path().join("Next"));
+    let engine = bare();
+    engine.new_session(&song).unwrap();
+    add(&engine, 1, "One");
+    let file = engine.save().unwrap();
+    let copy = song.join("Song v2.session");
+    std::fs::copy(&file, &copy).unwrap();
+    engine.new_session(&next).unwrap();
+
+    let refused = engine.open(&copy).unwrap_err();
+    assert!(refused.to_string().contains("a folder of its own"), "{refused}");
+    let asked = json!({"action": "project_file.open_session", "path": copy.display().to_string()});
+    let asked: action_call::Value = serde_json::from_value(asked).unwrap();
+    let refused = engine.run(actions::Request::from_value(asked).unwrap());
+    assert!(
+        matches!(
+            refused,
+            Err(actions::Refusal::ProjectFile(
+                project_file::ProjectFileError::InAnotherSongsFolder { .. }
+            ))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(engine.session_folder(), Some(next), "the song open stays");
+    engine.open(&file).unwrap();
+    assert_eq!(names(&engine), ["One"]);
+}
+
 /// Asked to keep a song, and another is open by the time it's done: that
 /// one isn't put in the first's folder.
 #[test]
