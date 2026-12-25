@@ -274,6 +274,7 @@ fn hand() -> (Hand, Aim) {
             track: TrackId(n),
             alone: n == 3,
             class: [Some("Kick"), Some("Snare"), None, None][n as usize].map(ClassLabel::new),
+            kit: None,
             slices: slices(n * 10),
         })
         .collect();
@@ -292,7 +293,6 @@ fn hand() -> (Hand, Aim) {
         ]
         .into(),
         picked: Picked::new(),
-        group: None,
         tool: EditTool::Pointer,
         audio: None,
         recorded: Vec::new(),
@@ -666,7 +666,7 @@ fn cutter(tool: EditTool) -> Hand {
 fn cuts(out: Out<Act>) -> Vec<ItemAction> {
     match out {
         Out::Commit(acts) => match &acts[..] {
-            [Act::Edit(Edit::Items(actions))] => actions.clone(),
+            [Act::Edit(Edit::Items(actions) | Edit::Slipped(actions))] => actions.clone(),
             other => panic!("no edit of the audio: {other:?}"),
         },
         other => panic!("nothing done: {other:?}"),
@@ -740,44 +740,39 @@ fn a_tool_dragged_is_drawn_as_it_goes_and_done_once() {
 }
 
 #[test]
-fn a_slice_slid_by_hand_holds_its_hits_where_they_were_put() {
-    let place = geometry(HEAD, (1000.0, 450.0));
-    let mut hand = cutter(EditTool::Slip);
-    let scene = hand.scene();
-    {
-        let mut scene = scene.borrow_mut();
-        scene.group = Some(editing::EditGroupId(1));
-        scene.marks = scene.marks.iter().cloned().chain([mark("k3", "Kick", 7.0)]).collect();
-    }
-    hand.input(&place, &press(250.0, HEAD + 50.0, Button::Left));
-    hand.input(&place, &moved(290.0, HEAD + 50.0));
-    let Out::Commit(acts) = hand.input(&place, &let_go(290.0, HEAD + 50.0)) else {
-        panic!("slid")
+fn a_slice_slid_by_hand_holds_the_hits_that_went_with_it_until_theyre_let_go() {
+    use editing::{EditGroupId, EditingAction, Event};
+    let mut project = cut(LaneId(2));
+    let mut kit = project.editing.group(EditGroupId(1)).expect("the kit").clone();
+    kit.tracks[0].classes = [ClassLabel::new("Kick")].into();
+    kit.events = [0.1, 2.0, 7.0]
+        .map(|at| Event::new(EventId(format!("k{at}")), ClassLabel::new("Kick"), at))
+        .to_vec();
+    project.editing = editing::Editing::from_groups([kit]);
+    // The edit plays its first 4 s from 0.5 s on; now heard 0.2 s earlier.
+    let slip = ItemAction::SlipItem { id: ItemId(20), by: 0.2 };
+    let slid = project.apply_all(&[slip.into()]).expect("slid");
+    let held = hits::placed(&project, &slid);
+    let [EditingAction::SetPlaced { placed, .. }] = &held[..] else {
+        panic!("{held:?}")
     };
-    let [Act::Edit(Edit::Slipped { items, hits })] = &acts[..] else {
-        panic!("{acts:?}")
-    };
-    let slid = items.iter().find_map(|action| match action {
-        ItemAction::SlipItem { id, .. } => Some(*id),
-        _ => None,
-    });
-    let scene = scene.borrow();
-    let (plays, _) = scene.audio.as_ref().expect("the audio");
-    let slice = plays[0].iter().find(|item| Some(item.id) == slid).expect("the slice");
-    let within: Vec<_> = scene
-        .marks
-        .iter()
-        .filter(|mark| slice.position <= mark.at && mark.at < slice.end())
-        .collect();
-    assert!(!within.is_empty() && within.len() < scene.marks.len(), "{:?}", scene.marks);
-    let editing::EditingAction::SetPlaced { placed, .. } = hits else {
-        panic!("{hits:?}")
-    };
-    assert_eq!(placed.len(), within.len());
-    for mark in within {
-        let at = placed[&mark.id].expect("a place");
-        assert!((at - mark.at - 0.4).abs() < 1e-9, "{:?} at {at}", mark.id);
-    }
+    // The one at 7 s plays nowhere, and the one at 0.1 went past the start.
+    assert_eq!(placed.keys().collect::<Vec<_>>(), [&EventId::new("k2")]);
+    assert!((placed[&EventId::new("k2")].expect("a place") - 2.3).abs() < 1e-6, "{placed:?}");
+    assert!(hits::placed(&project, &project).is_empty());
+
+    let done = slid.apply_all(&held.into_iter().map(Into::into).collect::<Vec<_>>()).expect("held");
+    let kit = done.editing.group(EditGroupId(1)).expect("the kit");
+    let picked = ids(&["k2"]);
+    assert!(hits::all_locked(kit, &picked), "drawn as held");
+    let free = done
+        .apply_all(&hits::locked(kit, &picked).into_iter().map(Into::into).collect::<Vec<_>>())
+        .expect("let go");
+    let event = free
+        .editing
+        .group(EditGroupId(1))
+        .and_then(|kit| kit.event(&EventId::new("k2")).cloned());
+    assert_eq!(event.expect("it").placed, None);
 }
 
 #[test]
@@ -819,7 +814,7 @@ fn a_piece_of_a_comp_is_never_slipped_trimmed_or_faded() {
         hand.input(&place, &press(x, HEAD + 50.0, Button::Left));
         hand.input(&place, &moved(x + 40.0, HEAD + 50.0));
         let out = hand.input(&place, &let_go(x + 40.0, HEAD + 50.0));
-        let cut = |acts: &[Act]| acts.iter().any(|act| matches!(act, Act::Edit(Edit::Items(_))));
+        let cut = |acts: &[Act]| acts.iter().any(|act| matches!(act, Act::Edit(Edit::Items(_) | Edit::Slipped(_))));
         assert!(matches!(&out, Out::Commit(acts) if !cut(acts)), "{tool:?}: {out:?}");
         assert!(hand.scene().borrow().taken_out(0, 2.5).is_empty(), "nor taken out");
     }

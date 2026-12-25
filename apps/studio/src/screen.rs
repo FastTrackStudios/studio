@@ -2059,15 +2059,21 @@ impl Screen {
     pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
         use audio_editor_view::{Ask, Edit as Asked};
         use timeline_view_model::editing_ui::EngineAsk;
-        if let Asked::Items(_) | Asked::Slipped { .. } | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
+        if let Asked::Items(_) | Asked::Slipped(_) | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
             self.audio_asked.set(self.audio_asked.get() + 1);
         }
         match edit {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
-            Asked::Slipped { items, hits } => {
-                let items = items.into_iter().map(project::ProjectAction::Item);
-                self.run(Edit::Together(items.chain([project::ProjectAction::Editing(hits)]).collect()));
+            Asked::Slipped(items) => {
+                let mut actions: Vec<project::ProjectAction> = items.into_iter().map(project::ProjectAction::Item).collect();
+                let project = self.project.peek().clone();
+                // One that's refused is refused below, as a whole.
+                if let Ok(slid) = project.apply_all(&actions) {
+                    let placed = audio_editor_view::model::hits::placed(&project, &slid);
+                    actions.extend(placed.into_iter().map(project::ProjectAction::Editing));
+                }
+                self.run(Edit::Together(actions));
             }
             Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
             Asked::Engine(asks) => self.run(Edit::Engine(

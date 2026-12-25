@@ -870,10 +870,10 @@ pub fn find_zones(song: &Song, group: &EditGroup, span: Option<Span>) -> EditOut
         from: (ahead(s.from) - 1e-6).max(0.0),
         to: ahead(s.to) + 1e-6,
     });
+    // Every one, `span` or none: the groove they leave is the song's.
     let hits: Vec<(quantize_dsp::fills::Bank, f64)> = group
         .events
         .iter()
-        .filter(|e| span.is_none_or(|s| e.at >= s.from && e.at <= s.to))
         .map(|e| (quantize_dsp::fills::Bank::of(&group.preset, e.class.as_str()), e.at))
         .collect();
     let rules = if group.preset.name == "drums" {

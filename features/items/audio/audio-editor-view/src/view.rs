@@ -442,7 +442,6 @@ pub fn AudioEditor(
         scene.classes.clone_from(&classes);
         scene.marks = marks.read().clone();
         scene.picked = picked_there.read().clone();
-        scene.group = shown.group;
         scene.rows = shown
             .mics
             .iter()
@@ -451,6 +450,7 @@ pub fn AudioEditor(
                 track: mic.track,
                 alone: mic.alone,
                 class: mic.class.clone(),
+                kit: mic.kit,
                 slices: items
                     .iter()
                     .map(|item| Slice {
@@ -1211,6 +1211,7 @@ pub fn AudioEditor(
                 class: mic.class.clone(),
                 trigger: mic.trigger,
                 alone: mic.alone,
+                apart: shown.group.is_some() && mic.kit.is_none(),
             })
             .collect();
         let group = shown.and_then(|shown| shown.group).and_then(|id| project.editing.group(id));

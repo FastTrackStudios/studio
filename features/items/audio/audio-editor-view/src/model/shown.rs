@@ -20,6 +20,8 @@ pub struct Mic {
     pub class: Option<ClassLabel>,
     /// Its hits are found on it alone: a trigger's signal.
     pub trigger: bool,
+    /// The kit it's of.
+    pub kit: Option<EditGroupId>,
     /// Edited on its own.
     pub alone: bool,
 }
@@ -153,13 +155,15 @@ fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, pres
             classes::is_key_name(preset, name_of(project, track)),
         ),
     };
+    let kit = project.editing.group_of(track).map(|group| group.id);
     Mic {
         track,
         name,
         class,
         trigger,
-        // One of the folder's that isn't the kit's isn't cut with it.
-        alone: view.alone.contains(&track) || group.is_some_and(|group| !group.has(track)),
+        // One in the folder that's no kit's isn't cut with the one there is.
+        alone: view.alone.contains(&track) || (group.is_some() && kit.is_none()),
+        kit,
     }
 }
 
