@@ -1006,7 +1006,7 @@ impl SessionHistory {
         if !folder.join(HISTORY).exists() {
             return Ok(false);
         }
-        match self.read_ready(folder) {
+        match self.read_ready(folder, None) {
             // Written to its history as it's let go.
             Ok(song) => song.doc.inner().take_in(updates.unwrap_or_default()).map(|()| true),
             Err(why) => {
@@ -1162,11 +1162,7 @@ impl SessionHistory {
 
     /// Run actions as one step, kept in the history as it happens.
     pub fn execute_all(&self, actions: &[ProjectAction]) -> Result<(), ProjectError> {
-        {
-            let mut inner = self.inner();
-            inner.doc.execute_all(actions)?;
-            inner.keep();
-        }
+        self.inner().run(actions)?;
         self.changed();
         Ok(())
     }
