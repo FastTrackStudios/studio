@@ -920,6 +920,32 @@ fn events_become_notes_on_each_class_s_note_and_a_dead_key_track_gets_its_own() 
         assert_eq!(now.id, item.id);
         assert_eq!(midi_item::MidiItem::of(now).unwrap().notes.len(), 15);
     }
+    // Named, then split, and written again: both halves keep the hand's note,
+    // the first its name, and no hit is there twice.
+    let hand = once.items.on(TrackId(4)).next().unwrap().clone();
+    let split = item::ItemAction::SplitItem {
+        id: hand.id,
+        at: hand.end() / 2.0,
+        new_id: item::ItemId(9_000),
+    };
+    let named = item::ItemAction::SetItemNotes {
+        id: hand.id,
+        notes: "Kick and snare".into(),
+    };
+    let mut cut = once.clone();
+    cut.items = cut.items.apply(&named).unwrap().apply(&split).unwrap();
+    let (again, ..) = run(
+        &engine,
+        &cut,
+        EditRequest::EventsToNotes {
+            group: GROUP,
+            track: TrackId(4),
+            classes: Vec::new(),
+        },
+    );
+    let notes_of = |id| midi_item::MidiItem::of(again.items.get(id).unwrap()).unwrap().notes.len();
+    assert_eq!((notes_of(hand.id), notes_of(item::ItemId(9_000))), (15, 1));
+    assert_eq!(again.items.get(hand.id).unwrap().notes, "Kick and snare");
     let notes = outcome.notes;
     assert_eq!(notes.len(), 14);
     assert_eq!(notes.iter().filter(|n| n.pitch == 36).count(), 7, "the drums preset's kick note");

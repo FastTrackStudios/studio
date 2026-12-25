@@ -512,7 +512,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
         .all()
         .iter()
         .filter(|item| tracks.contains(&item.track) && item.end() > place(item) && !item.locked)
-        .filter(|item| !kits::fades_over(&seams, item, place(item)))
+        .filter(|item| !kits::fades_over(&project.items, &seams, item, place(item)))
         .cloned()
         .collect();
     if across.is_empty() {

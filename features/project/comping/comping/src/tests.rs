@@ -886,7 +886,27 @@ fn areas_go_where_their_lanes_went_and_keep_the_edges_they_share() {
     assert_eq!(moved.active(), comping().active());
     // One left with nothing goes.
     let squeezed = comping().retimed(|lane, at| if lane == l(1) { at } else { 0.0 });
-    assert!(squeezed.comps()[0].areas.is_empty(), "{:?}", squeezed.comps());
+    assert_eq!(spans(&squeezed, 10), [(0.0, 4.0, 1)]);
+}
+
+#[test]
+fn a_punch_whose_lane_moved_further_than_the_take_is_still_heard() {
+    let area = |start, end, lane| AddCompArea {
+        comp: c(10),
+        area: Area::new(start, end, l(lane)),
+    };
+    let actions = [ClearComp { id: c(10) }, area(0.0, 61.0, 1), area(10.0, 12.0, 2)];
+    let punched = actions.iter().try_fold(comping(), |comping, action| comping.apply(action)).unwrap();
+    // Half the tempo: the take starts at 0 still, the punch on its beat.
+    let slower = punched.retimed(|lane, at| if lane == l(2) { at + 10.0 } else { at });
+    assert_eq!(spans(&slower, 10), [(0.0, 20.0, 1), (20.0, 22.0, 2), (22.0, 61.0, 1)]);
+    // It moves into the take's later part, not all the way through it.
+    let near = punched.retimed(|lane, at| if lane == l(2) { at + 1.0 } else { at });
+    assert_eq!(spans(&near, 10), [(0.0, 11.0, 1), (11.0, 13.0, 2), (13.0, 61.0, 1)]);
+    // A few ms between two lanes is one edge.
+    let mics = punched.retimed(|lane, at| if lane == l(2) { at + 0.004 } else { at });
+    let areas = &mics.comps()[0].areas;
+    assert_eq!((areas[0].end, areas[1].end), (areas[1].start, areas[2].start));
 }
 
 #[test]
