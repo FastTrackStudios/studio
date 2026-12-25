@@ -8,6 +8,7 @@
 //! ([`signal_engine::rack`]), so going from one rig to another neither
 //! closes it nor clicks. It closes with the last rig on it.
 
+use std::any::Any;
 use std::path::Path;
 use std::sync::{
     Arc, Mutex, PoisonError, Weak,
@@ -16,6 +17,7 @@ use std::sync::{
 
 use audio::AudioBuffer;
 use audio_device::{AudioDevice as _, Config};
+use signal_engine::beside::{Filler, beside};
 use signal_engine::patches::PatchesControl;
 use signal_engine::rack::{Rack, Seat, rack};
 use signal_performance::setup::RigSetup;
@@ -43,9 +45,49 @@ pub type MakeRig = Arc<dyn Fn(&Profile) -> Result<Made, RigError> + Send + Sync>
 #[derive(Default)]
 pub struct SharedCard {
     open: Mutex<Weak<OpenCard>>,
+    /// Given the ring a song is put in, each time the card opens.
+    feed: Option<Box<dyn Fn(Filler) + Send + Sync>>,
 }
 
+/// The card kept open, whether or not a rig is on it, until this is dropped.
+pub struct Held {
+    _card: Box<dyn Any + Send + Sync>,
+}
+
+impl Held {
+    /// Whatever keeps the card open.
+    pub fn new(card: impl Any + Send + Sync) -> Held {
+        Held { _card: Box::new(card) }
+    }
+}
+
+/// Holds the card open for a song.
+pub type HoldCard = Arc<dyn Fn() -> Result<Held, RigError> + Send + Sync>;
+
 impl SharedCard {
+    /// A card that a song plays on beside the rigs.
+    pub fn feeding(feed: impl Fn(Filler) + Send + Sync + 'static) -> SharedCard {
+        SharedCard {
+            open: Mutex::default(),
+            feed: Some(Box::new(feed)),
+        }
+    }
+
+    /// The card open for as long as it's held: the one the rigs are on,
+    /// whatever `setup` says now (a song never moves them), else opened on
+    /// `setup`'s interface.
+    ///
+    /// # Errors
+    ///
+    /// The device wouldn't open.
+    pub fn hold(&self, setup: &RigSetup) -> Result<Held, RigError> {
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner).upgrade();
+        match open {
+            Some(card) => Ok(Held::new(card)),
+            None => Ok(Held::new(self.card(setup)?)),
+        }
+    }
+
     /// The rig of `profile` on the interface `setup` names (its device,
     /// input and outputs; a rate or buffer of 0 is 48 kHz, 128 frames),
     /// silent until it's let sound. When the card is open on another
@@ -82,7 +124,11 @@ impl SharedCard {
             }
             card.close();
         }
-        let card = Arc::new(OpenCard::open(setup)?);
+        let (card, song) = OpenCard::open(setup)?;
+        let card = Arc::new(card);
+        if let Some(feed) = &self.feed {
+            feed(song);
+        }
         *open = Arc::downgrade(&card);
         Ok(card)
     }
@@ -101,6 +147,10 @@ fn same_interface(a: &RigSetup, b: &RigSetup) -> bool {
     of(a) == of(b)
 }
 
+/// How much of a song is rendered ahead of the card, seconds: what a slow
+/// moment of the song's own thread is covered by.
+const SONG_AHEAD: f32 = 0.5;
+
 /// The sound card open, and the rack its rigs sit in.
 struct OpenCard {
     rack: Rack,
@@ -111,7 +161,8 @@ struct OpenCard {
 }
 
 impl OpenCard {
-    fn open(setup: &RigSetup) -> Result<OpenCard, RigError> {
+    /// Open on `setup`'s interface, and the end a song is put in at.
+    fn open(setup: &RigSetup) -> Result<(OpenCard, Filler), RigError> {
         let not_started = |why: String| RigError::NotStarted { why };
         let (rate, block) = rate_and_block(setup);
         let outputs = Outputs::of(setup);
@@ -129,6 +180,7 @@ impl OpenCard {
             inputs: 1,
         };
         let (rack, mut played) = rack(rate, block);
+        let (song, mut beside) = beside(rate, (rate as f32 * SONG_AHEAD) as usize);
         card.open(
             config,
             Box::new(move |block: &Block, _late: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
@@ -139,6 +191,7 @@ impl OpenCard {
                 };
                 let (left, right) = (&mut left[..frames], &mut right[..frames]);
                 played.process(&input.channel(0)[..frames], left, right);
+                beside.add(left, right);
                 // The second pair plays the same; the channels between, nothing.
                 let Some(gap) = outputs.mirror_at else { return };
                 for _ in 2..gap {
@@ -153,13 +206,14 @@ impl OpenCard {
             }),
         )
         .map_err(|why| not_started(why.to_string()))?;
-        Ok(OpenCard {
+        let open = OpenCard {
             rack,
             name: card.name(),
             card: Mutex::new(card),
             closed: AtomicBool::new(false),
             setup: setup.clone(),
-        })
+        };
+        Ok((open, song))
     }
 
     /// Close it under the rigs still on it.

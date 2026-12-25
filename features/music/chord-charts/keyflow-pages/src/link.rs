@@ -80,6 +80,77 @@ pub fn selected_at(places: &[Place], page: &ChartPage, at: usize) -> Selected {
     }
 }
 
+/// Where the bars and sections of one text are in another, someone else's
+/// edit of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// Each bar written, in order, and where it is now; none: taken out.
+    bars: Vec<(u32, Option<u32>)>,
+    sections: Vec<(u32, Option<u32>)>,
+}
+
+impl Moved {
+    /// None: one of them doesn't read, or nothing is at another number.
+    #[must_use]
+    pub fn between(had: &str, now: &str) -> Option<Moved> {
+        // Each header and each bar a line of its own, as they come.
+        let listed = |text: &str| {
+            let mut all: Vec<(Placed, String)> = places(text)?
+                .iter()
+                .filter_map(|place| {
+                    let words = text.get(place.start..place.end)?.replace('\n', " ");
+                    match place.what {
+                        Placed::Chord { .. } => None,
+                        // How many bars it says it has is another at every bar added.
+                        what @ Placed::Section { .. } => Some((what, format!("[{}]\n", words.replace(|c: char| c.is_ascii_digit(), "")))),
+                        what @ Placed::Bar { .. } => Some((what, format!("{}\n", words.trim()))),
+                    }
+                })
+                .collect();
+            all.sort_by_key(|(what, _)| match *what {
+                Placed::Bar { bar } | Placed::Chord { bar, .. } => (1, bar),
+                Placed::Section { section } => (0, section),
+            });
+            Some(all)
+        };
+        let (had, now) = (listed(had)?, listed(now)?);
+        let lines = |all: &[(Placed, String)]| all.iter().map(|(_, line)| line.as_str()).collect::<String>();
+        let to = crate::live::lines_moved(&lines(&had), &lines(&now));
+        let (mut bars, mut sections) = (Vec::new(), Vec::new());
+        for ((what, _), to) in had.iter().zip(to) {
+            let to = to.and_then(|to| now.get(to)).map(|(what, _)| *what);
+            match (*what, to) {
+                (Placed::Bar { bar }, Some(Placed::Bar { bar: to })) => bars.push((bar, Some(to))),
+                (Placed::Bar { bar }, _) => bars.push((bar, None)),
+                (Placed::Section { section }, Some(Placed::Section { section: to })) => sections.push((section, Some(to))),
+                (Placed::Section { section }, _) => sections.push((section, None)),
+                (Placed::Chord { .. }, _) => {}
+            }
+        }
+        let still = bars.iter().chain(&sections).all(|(from, to)| *to == Some(*from));
+        (!still).then_some(Moved { bars, sections })
+    }
+
+    /// Where bar `bar` is now. One with no text of its own (a recalled
+    /// section's) goes with the last before it that has.
+    #[must_use]
+    pub fn bar(&self, bar: u32) -> Option<u32> {
+        let at = self.bars.partition_point(|(from, _)| *from <= bar);
+        let written = &self.bars[..at];
+        match written.last() {
+            Some((from, to)) if *from == bar => *to,
+            _ => Some(written.iter().rev().find_map(|(from, to)| Some((*to)? + bar - from)).unwrap_or(bar)),
+        }
+    }
+
+    /// Where section `section` is now.
+    #[must_use]
+    pub fn section(&self, section: u32) -> Option<u32> {
+        let at = self.sections.iter().find(|(from, _)| *from == section);
+        at.map_or(Some(section), |(_, to)| *to)
+    }
+}
+
 /// `text`'s places, read once a text: the marks, the caret and the page's
 /// hint all ask for the same one as a key is typed. None: it doesn't read.
 #[must_use]

@@ -373,21 +373,22 @@ pub fn layout_margin_label(params: &MarginLabelParams, _ctx: &LayoutContext<'_>)
     if let Some(ref comment) = params.comment {
         // Slightly smaller than the label, and never wider than its capsule:
         // the page's edge is just past it. Capitals run about 0.7 em.
-        let widest = capsule_width / (comment.chars().count().max(1) as f64 * 0.7);
-        let comment_font_size = (base_font_size * 0.75).min(widest);
+        let (comment_font_size, lines) = fitted_note(&comment.to_uppercase(), capsule_width / 0.7, base_font_size);
         let comment_spacing = 4.0; // Gap between capsule and comment
-        let comment_y = capsule_y + capsule_height + comment_spacing + comment_font_size * 0.75;
+        let pitch = comment_font_size * 1.15;
+        let first = capsule_y + capsule_height + comment_spacing + comment_font_size * 0.75;
+        total_height += comment_spacing + comment_font_size + pitch * lines.len().saturating_sub(1) as f64;
 
         // The label's own face: one voice for the whole mark.
-        commands.push(PaintCommand::text_centered(
-            comment.to_uppercase(),
-            "sans-serif",
-            comment_font_size,
-            Point::new(capsule_center_x, comment_y),
-            Color::BLACK,
-        ));
-
-        total_height += comment_spacing + comment_font_size;
+        for (nth, line) in lines.into_iter().enumerate() {
+            commands.push(PaintCommand::text_centered(
+                line,
+                "sans-serif",
+                comment_font_size,
+                Point::new(capsule_center_x, first + pitch * nth as f64),
+                Color::BLACK,
+            ));
+        }
     }
 
     // Create layout data - include note height in bounds if present
@@ -403,6 +404,31 @@ pub fn layout_margin_label(params: &MarginLabelParams, _ctx: &LayoutContext<'_>)
     let node = SceneNode::anonymous_leaf(commands).with_bounds(total_bounds);
 
     (layout_data, node)
+}
+
+/// A note under a label `base` large: its size and its lines. `ems` is how
+/// many ems of its size 1 the label is wide. On one line while that leaves
+/// it readable, else on as many as its words need.
+fn fitted_note(note: &str, ems: f64, base: f64) -> (f64, Vec<String>) {
+    let (usual, least) = (base * 0.75, base * 0.55);
+    let fits = |chars: usize| ems / chars.max(1) as f64;
+    let whole = fits(note.chars().count());
+    if whole >= least {
+        return (usual.min(whole), vec![note.to_owned()]);
+    }
+    let longest = note.split_whitespace().map(|word| word.chars().count()).max().unwrap_or(0);
+    let size = least.min(fits(longest));
+    let mut lines: Vec<String> = Vec::new();
+    for word in note.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if fits(line.chars().count() + 1 + word.chars().count()) >= size => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    (size, lines)
 }
 
 /// Split text into lines for multiline layout.

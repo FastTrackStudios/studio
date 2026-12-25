@@ -341,6 +341,7 @@ impl ChartLayoutEngine {
                 chord_bounds: &bar_chords.chord_bounds,
                 cue_nodes,
                 bar_end,
+                line_start: content_x,
                 line_end: content_x + content_width,
                 tempo: super::annotations::tempo_change_at(chart, chart_section, measure_idx),
             },
@@ -491,7 +492,10 @@ impl ChartLayoutEngine {
                 line.draw(root, node, what);
             }
         }
-        let hairpins = line_hairpins(section.measures(), &line.bars, span, id_counter);
+        let first = line.bars.first().map_or(0, |bar| bar.measure_idx);
+        let (measures, from) = carried.run_on(section.measures(), first);
+        let marked = (&*measures, from);
+        let hairpins = line_hairpins(marked, &line.bars, span, id_counter);
         let hairpins = hairpins.into_iter().map(|(node, above)| (node, above, false));
         // The tempo's marks go on last, each where the badge leaves room.
         let (tempos, pending): (Vec<_>, Vec<_>) = std::mem::take(&mut line.pending)
@@ -518,7 +522,7 @@ impl ChartLayoutEngine {
                 line.draw(root, node, "notation");
             }
         }
-        for words in line_paces(section.measures(), &line.bars, span) {
+        for words in line_paces(marked, &line.bars, span) {
             let id = *id_counter;
             *id_counter += 1;
             let node = over_line(&mut line.skyline, &mut line.heading, gap, spatium, |dx| words.node(dx, span, id));

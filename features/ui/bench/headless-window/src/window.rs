@@ -262,8 +262,11 @@ impl Headless {
         self.now_ms = now_ms;
         let mut any = false;
         for _ in 0..8 {
-            let worked = self.document.poll(None);
+            let mut worked = self.document.poll(None);
             self.document.inner_mut().resolve(now_ms);
+            // Elements told the size they got, and what that changes run
+            // and laid out in the next round, as the window does it.
+            worked |= self.document.layout_done();
             any |= worked;
             if !worked {
                 break;
@@ -928,6 +931,30 @@ mod tests {
         }
     }
 
+    /// A bar as wide as its `onresize` says half the window is, over a list
+    /// as tall as five windows, or one and a half when the bar is short.
+    #[allow(non_snake_case)]
+    fn Measured() -> dioxus::prelude::Element {
+        let mut width = use_signal(|| 0.0);
+        let mut told = use_signal(|| 0);
+        let mut at = use_signal(|| 0.0);
+        let tall = if width() < 200.0 { 150 } else { 500 };
+        rsx! {
+            div {
+                "data-told": "{told}",
+                "data-at": "{at}",
+                style: "width:100%; height:100px; overflow:scroll;",
+                onresize: move |event: ResizeEvent| {
+                    told += 1;
+                    width.set(event.get_content_box_size().unwrap().width / 2.0);
+                },
+                onscroll: move |event: ScrollEvent| at.set(event.scroll_top()),
+                div { style: "height:{tall}%;" }
+            }
+            div { "data-bar": "", style: "width:{width}px; height:20px;" }
+        }
+    }
+
     /// Text with a character the window's font lacks (an icon font's
     /// glyph, drawn as a box) is named, with the text it's in.
     #[allow(non_snake_case)]
@@ -997,6 +1024,28 @@ mod tests {
         click(&mut screen, 1000.0);
         click(&mut screen, 1000.0);
         assert_eq!(counts(&screen).1, "1");
+    }
+
+    #[test]
+    fn an_element_hears_its_size_and_a_list_made_shorter_is_scrolled_back_to_its_end() {
+        let mut screen = Headless::new(VirtualDom::new(Measured), (600, 300), 0.0);
+        let find = |screen: &Headless, name: &str| {
+            let tree = screen.tree();
+            tree.elements.iter().find(|e| e.attr(name).is_some()).expect(name).clone()
+        };
+        let view = find(&screen, "data-told");
+        assert_eq!(view.attr("data-told"), Some("1"), "told once, with the size it got");
+        assert_eq!(find(&screen, "data-bar").rect.2 * 2.0, view.rect.2, "and drawn by it at once");
+
+        screen.wheel((50.0, 50.0), 100.0, 0.0);
+        screen.settle(16.0);
+        let to = |screen: &Headless| find(screen, "data-at").attr("data-at").unwrap().parse::<f64>().unwrap();
+        assert_eq!(to(&screen), 400.0, "at its end");
+
+        screen.resize((300, 300), 32.0);
+        let view = find(&screen, "data-told");
+        assert_eq!(find(&screen, "data-bar").rect.2 * 2.0, view.rect.2);
+        assert_eq!(to(&screen), 50.0, "its end is nearer, and it is told");
     }
 
     #[test]

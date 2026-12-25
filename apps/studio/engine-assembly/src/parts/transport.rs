@@ -22,9 +22,16 @@ impl Engine {
         match action {
             // Stopping while recording ends the recording too (its takes in,
             // one step): a stop never leaves one running.
-            Action::Transport(TransportAction::Stop) if self.recorder.state().recording() => self
-                .run_recorder(recording::RecorderAction::StopRecording, request.by)
-                .map_err(Refusal::Recording),
+            Action::Transport(TransportAction::Stop) if self.recorder.state().recording() => {
+                use transport::Transport as _;
+                let stopped = self.run_recorder(recording::RecorderAction::StopRecording, request.by);
+                // The song before's recording, just ended as this one plays
+                // on; or one that couldn't be stopped as it should.
+                if self.transport.sent().playing {
+                    self.move_transport(TransportAction::Stop).map_err(Refusal::from)?;
+                }
+                stopped.map_err(Refusal::Recording)
+            }
             Action::Transport(action) => {
                 // Studio a remote: the outside player moves, and the engine
                 // as it's heard to.
@@ -289,7 +296,9 @@ impl Engine {
         }
         self.keep_holds(now_us);
         self.roll_on();
-        self.post_roll();
+        self.recording_over();
+        self.others_watched();
+        self.follow_media_brought();
         let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             let Mode::Follow {

@@ -31,7 +31,7 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, TryLockError},
 };
 
 mod automate;
@@ -55,6 +55,8 @@ pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub use parts::hosting::EffectReport;
 pub(crate) use parts::hosting::Hosted;
+pub(crate) use parts::leaving::Windows;
+pub use parts::leaving::{Unkept, UntitledHome};
 pub use parts::lighting::LightingHold;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
@@ -383,6 +385,10 @@ pub struct Engine {
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
+    /// The song open, while it plays media from the folder it was brought from.
+    brought: Mutex<Option<parts::session::Brought>>,
+    /// What a song keeps as it's left, and where one with no folder goes.
+    leaving: parts::leaving::Leaving,
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
@@ -473,6 +479,11 @@ pub struct Engine {
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
     /// Who started the recording under way: its stop by the post-roll is theirs.
     pub(crate) recording_by: Mutex<Option<session::Author>>,
+    /// The song being recorded into: its folder, and which document it was
+    /// (`SessionHistory::which`): another since, or not.
+    pub(crate) recording_in: Mutex<Option<(Option<PathBuf>, u64)>>,
+    /// See [`Engine::recording_step`].
+    pub(crate) recording_step: Arc<Mutex<()>>,
     /// The computer's MIDI ports once opened, and the settings asked for
     /// before they were.
     midi: Mutex<MidiHost>,
@@ -959,11 +970,28 @@ fn start_shared(
     // Alone until it shares or connects (or the app attaches a carrier);
     // the network to do either is the app's (`set_session_network`).
     // Its frames are tagged with the song open now: a window still on the
-    // last one never merges it into this one (and the other way round).
+    // last one never merges it into this one (and the other way round),
+    // whether either was saved. An edit made as the song is switched goes
+    // in the song it was made in; a session joined from elsewhere is
+    // followed to the song they open, once what's recorded into this one is
+    // in it.
+    let recording_step: Arc<Mutex<()>> = Arc::default();
     let session_host = {
-        let session = session.clone();
+        let (tagged, taking, following) = (session.clone(), session.clone(), session.clone());
+        let (step, recorder) = (recording_step.clone(), recorder.clone());
         session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0)
-            .with_document(move || session.document_of_folder())
+            .with_document(move || tagged.which().1)
+            .with_documents(
+                move |document, updates| taking.receive_of(document, updates),
+                move |document| {
+                    let _step = match step.try_lock() {
+                        Ok(step) => step,
+                        Err(TryLockError::Poisoned(step)) => step.into_inner(),
+                        Err(TryLockError::WouldBlock) => return false,
+                    };
+                    !recorder.state().recording() && following.follow(document)
+                },
+            )
     };
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
@@ -1032,6 +1060,8 @@ fn start_shared(
         media_folder,
         media_finding: Mutex::default(),
         imported_from: Mutex::default(),
+        brought: Mutex::default(),
+        leaving: parts::leaving::Leaving::default(),
         media,
         loading: feed,
         streamed,
@@ -1061,6 +1091,8 @@ fn start_shared(
         switch_to: Arc::new(Mutex::new(None)),
         land_on: Arc::new(Mutex::new(None)),
         recording_by: Mutex::new(None),
+        recording_in: Mutex::new(None),
+        recording_step,
         midi: Mutex::new(MidiHost::default()),
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),

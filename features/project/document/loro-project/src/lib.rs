@@ -38,6 +38,12 @@
 //! one step. An action that is no step ([`Undo::Unstepped`]) is committed
 //! under an origin the undo leaves out (`UNSTEPPED`): it takes such a
 //! change as it does someone else's, so the steps either side stay right.
+//!
+//! Two people making something at once take one number for two things, and
+//! a map keeps one of them: the copy whose thing is gone puts it back under
+//! a fresh number when it takes the other's change in (`rescue`).
+
+mod rescue;
 
 use std::collections::BTreeMap;
 
@@ -61,7 +67,22 @@ const TRACKS: &str = "tracks";
 const ORDER: &str = "track-order";
 const ITEMS: &str = "items";
 const DATA: &str = "data";
+/// An item's takes as a document from before [`OWN_TAKE`] has them: one
+/// value. Read as the ground what's under `OWN_TAKE` is laid on, and never
+/// written.
 const TAKES: &str = "takes";
+/// A take's own fields, beside its item's. `take/<lane>` says which take is
+/// there, by an id of its own (null: none; missing: the older document's,
+/// [`OLDER`]), and `take/<lane>/<id>/<name>` is a fact of that take: a field
+/// of its data, or its `.offset`, `.rating` or `.markers` (null: it has
+/// none). One key a fact, so two people tuning, rating and marking one
+/// item's takes all keep what they did; an id a take, so one made where
+/// another was, or by two people at once, is never a mix of both.
+const OWN_TAKE: &str = "take/";
+const OLDER: &str = "0";
+/// The take made of an item's own content, as it's first rated or marked:
+/// the same whoever makes it.
+const OWN_CONTENT: &str = "own";
 const SONG: &str = "song";
 const TEMPO: &str = "tempo";
 const RECORDING: &str = "recording";
@@ -195,6 +216,13 @@ pub struct LoroProject {
     /// The top-level parts changed since the project was last read.
     roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     _roots_watch: loro::Subscription,
+    /// What this copy made, to put back when somebody else's takes its
+    /// place ([`receive`](Self::receive)).
+    made: std::sync::Arc<std::sync::Mutex<rescue::Made>>,
+    _made_watch: loro::Subscription,
+    /// Where the document was before it first put something of ours back,
+    /// until that's handed on ([`take_put_back`](Self::take_put_back)).
+    put_back_since: Option<VersionVector>,
 }
 
 /// Which of the document's items changed since they were last read: those
@@ -279,6 +307,8 @@ impl LoroProject {
         let _items_watch = watch_items(&doc, items_changed.clone());
         let roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> = std::sync::Arc::default();
         let _roots_watch = watch_roots(&doc, roots_changed.clone());
+        let made: std::sync::Arc<std::sync::Mutex<rescue::Made>> = std::sync::Arc::default();
+        let _made_watch = rescue::watch_made(&doc, made.clone());
         LoroProject {
             doc,
             undo,
@@ -289,6 +319,9 @@ impl LoroProject {
             _items_watch,
             roots_changed,
             _roots_watch,
+            made,
+            _made_watch,
+            put_back_since: None,
         }
     }
 
@@ -433,13 +466,21 @@ impl LoroProject {
     /// own; in a batch with other actions they're refused as nothing to undo.
     /// Actions that are all [`Undo::Unstepped`] make no step and keep redo.
     pub fn execute_all(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
+        self.executed(actions, false)
+    }
+
+    /// Run actions as [`execute_all`](Self::execute_all) does, but as no
+    /// step: a change nobody asked for (where the song's media is, now it
+    /// has moved), which an undo mustn't take back in place of what they did.
+    pub fn mend(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
+        self.executed(actions, true)
+    }
+
+    fn executed(&mut self, actions: &[ProjectAction], mending: bool) -> Result<Vec<u8>, ProjectError> {
         let version = self.doc.oplog_vv();
         match actions {
             [ProjectAction::History(history)] => {
-                let done = match history {
-                    HistoryAction::Undo => self.undo.undo(),
-                    HistoryAction::Redo => self.undo.redo(),
-                };
+                let done = self.step(*history);
                 // A step Loro couldn't take back isn't silence: it's said,
                 // and nothing has changed.
                 let done = done.unwrap_or_else(|error| {
@@ -459,7 +500,7 @@ impl LoroProject {
                 write(&self.doc, &before, &after).expect("an edit to our own document");
                 // Inside a group it joins the group's step: left out, it
                 // would cut the group in two.
-                let unstepped = !self.grouping && actions.iter().all(|action| action.undo() == Undo::Unstepped);
+                let unstepped = !self.grouping && (mending || actions.iter().all(|action| action.undo() == Undo::Unstepped));
                 if unstepped {
                     self.doc.set_next_commit_origin(UNSTEPPED);
                 }
@@ -474,9 +515,15 @@ impl LoroProject {
 
     /// Take in changes from other copies (or from where they were kept),
     /// as one batch. Bytes that aren't changes (corrupt, or not ours) are
-    /// refused, and nothing of them is taken.
+    /// refused, and nothing of them is taken. For a history taken in whole:
+    /// nothing is put back, as [`receive`](Self::receive) does.
     pub fn import_all(&mut self, changes: &[Vec<u8>]) -> Result<(), LoroError> {
-        self.doc.import_batch(changes).map(drop)
+        let taken = self.doc.import_batch(changes).map(drop);
+        self.made
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .forget_replaced();
+        taken
     }
 
     /// What this copy has seen, encoded.
@@ -553,6 +600,10 @@ impl LoroProject {
     /// change is taken in (once, however often it comes), and the index of
     /// the first that isn't is returned. Loro refuses bytes that aren't
     /// changes before taking anything of them.
+    ///
+    /// Something made here that somebody else's, made at the same time,
+    /// took the place of is put back under a number of its own, as a step
+    /// of this copy's which nobody has yet: [`take_put_back`](Self::take_put_back).
     pub fn receive(&mut self, changes: &[Vec<u8>]) -> Result<(), RefusedChange> {
         let _span = tracing::info_span!(
             "project.receive",
@@ -560,6 +611,7 @@ impl LoroProject {
             bytes = changes.iter().map(Vec::len).sum::<usize>()
         )
         .entered();
+        let before = self.before_taking_in();
         let mut refused = None;
         for (index, change) in changes.iter().enumerate() {
             // What this copy has all of already (a whole session sent again
@@ -569,7 +621,20 @@ impl LoroProject {
                 refused = Some(RefusedChange { index });
             }
         }
+        if let Some(before) = before {
+            let taken_in = self.doc.oplog_vv();
+            self.put_back_lost(&before);
+            if self.doc.oplog_vv() != taken_in {
+                self.put_back_since.get_or_insert(taken_in);
+            }
+        }
         refused.map_or(Ok(()), Err)
+    }
+
+    /// What [`receive`](Self::receive) put back of ours since this was last
+    /// asked, for the others.
+    pub fn take_put_back(&mut self) -> Option<Vec<u8>> {
+        self.put_back_since.take().map(|since| changes_since(&self.doc, &since))
     }
 
     /// The whole document, history and all, as one value to keep: what a
@@ -657,6 +722,32 @@ fn by_name(value: &serde_json::Value, text: &mut String) {
         }
         plain => text.push_str(&plain.to_string()),
     }
+}
+
+/// What `base` is with both what `ours` and what `theirs` changed of it, as
+/// two copies of one document would come together: each field its own, so
+/// only the same field changed in both is one or the other; two things made
+/// with one number are both there ([`rescue`]).
+#[must_use]
+pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -> ProjectState {
+    const OWN: &str = "a document of our own";
+    let mut copy = LoroProject::new(1);
+    write(&copy.doc, &ProjectState::default(), base).expect(OWN);
+    copy.doc.commit();
+    let mut other = LoroProject::new(2);
+    other.import_all(&[copy.snapshot()]).expect(OWN);
+    for (doc, state) in [(&copy.doc, ours), (&other.doc, theirs)] {
+        write(doc, base, state).expect(OWN);
+        doc.commit();
+    }
+    // Each puts back what it lost, which the other then has to hear: two
+    // at once keep one of the two each round, so it ends. (A version's bytes
+    // are in no order of their own: compared as what they say.)
+    while copy.doc.oplog_vv() != other.doc.oplog_vv() {
+        other.receive(&[copy.missing_from(&other.version())]).expect(OWN);
+        copy.receive(&[other.missing_from(&copy.version())]).expect(OWN);
+    }
+    copy.state()
 }
 
 fn changes_since(doc: &LoroDoc, version: &VersionVector) -> Vec<u8> {
@@ -879,7 +970,11 @@ struct EffectRecord {
 }
 
 fn number(fields: &loro::LoroMapValue, name: &str) -> Option<f64> {
-    match fields.get(name)? {
+    as_number(fields.get(name)?)
+}
+
+fn as_number(value: &LoroValue) -> Option<f64> {
+    match value {
         LoroValue::Double(n) => Some(*n),
         LoroValue::I64(n) => Some(*n as f64),
         _ => None,
@@ -2162,7 +2257,7 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
         muted: flag(fields, "muted"),
         data,
         lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
-        takes: fields.get(TAKES).and_then(read_record).unwrap_or_default(),
+        takes: takes_of(fields),
         timebase: field(fields, "timebase").unwrap_or_default(),
         beats: field(fields, "beats").unwrap_or_default(),
         ruler: field(fields, "ruler").unwrap_or_default(),
@@ -2177,6 +2272,112 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
         color: number(fields, "color").map(|color| color as u32),
         notes: text(fields, "notes").unwrap_or_default(),
     })
+}
+
+/// An item's takes: those of an older document, with what's been written
+/// since ([`OWN_TAKE`]) laid over them.
+fn takes_of(fields: &loro::LoroMapValue) -> Vec<item::Take> {
+    let mut takes: Vec<item::Take> = fields.get(TAKES).and_then(read_record).unwrap_or_default();
+    let own: Vec<(&str, &LoroValue)> = fields
+        .iter()
+        .filter_map(|(key, value)| Some((key.strip_prefix(OWN_TAKE)?, value)))
+        .collect();
+    let mut ids: BTreeMap<u64, &str> = takes.iter().map(|take| (take.lane.0, OLDER)).collect();
+    for (lane, there) in own.iter().filter_map(|(key, there)| Some((key.parse().ok()?, *there))) {
+        takes.retain(|take| take.lane.0 != lane);
+        ids.remove(&lane);
+        if let LoroValue::String(id) = there {
+            ids.insert(lane, id.as_str());
+            takes.push(item::Take::new(comping::LaneId(lane), 0.0, KindData::new()));
+        }
+    }
+    for (key, value) in own {
+        let mut parts = key.splitn(3, '/');
+        let (Some(lane), Some(id), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let Ok(lane) = lane.parse::<u64>() else { continue };
+        // What's left of a take that isn't there any more is passed over.
+        let take = takes.iter_mut().find(|take| take.lane.0 == lane);
+        let Some(take) = take.filter(|_| ids.get(&lane) == Some(&id)) else {
+            continue;
+        };
+        match name {
+            ".offset" => take.offset = as_number(value).unwrap_or(0.0),
+            ".rating" => take.rating = read_record(value).unwrap_or_default(),
+            ".markers" => take.markers = read_record(value).unwrap_or_default(),
+            name => match kind_value(value) {
+                Some(value) => {
+                    take.data.insert(name.into(), value);
+                }
+                None => {
+                    take.data.remove(name);
+                }
+            },
+        }
+    }
+    takes
+}
+
+/// `take` as the facts [`takes_of`] reads, by name.
+fn take_fields(take: &item::Take) -> BTreeMap<String, LoroValue> {
+    let mut fields: BTreeMap<String, LoroValue> = take.data.iter().map(|(name, value)| (name.clone(), loro_value(value))).collect();
+    fields.insert(".offset".into(), LoroValue::Double(take.offset));
+    if let Some(rating) = &take.rating {
+        fields.insert(".rating".into(), json(rating));
+    }
+    if !take.markers.is_empty() {
+        fields.insert(".markers".into(), json(&take.markers));
+    }
+    fields
+}
+
+/// Write what of `item`'s takes differs from `was` into its `record`; `peer`
+/// is the copy writing.
+fn write_takes(record: &LoroMap, was: &[item::Take], item: &Item, peer: u64) -> LoroResult<()> {
+    if was == item.takes {
+        return Ok(());
+    }
+    let LoroValue::Map(held) = record.get_deep_value() else {
+        unreachable!("a map's value is a map")
+    };
+    for take in &item.takes {
+        let lane = format!("{OWN_TAKE}{}", take.lane.0);
+        let before = was.iter().find(|was| was.lane == take.lane);
+        let id = match (before, held.get(&lane)) {
+            (Some(_), Some(LoroValue::String(id))) => id.to_string(),
+            (Some(_), _) => OLDER.to_owned(),
+            (None, _) => {
+                let id = if take.data == item.data && take.offset == item.offset {
+                    OWN_CONTENT.to_owned()
+                } else {
+                    // The first this copy hasn't used on this lane.
+                    (1..)
+                        .map(|n| format!("{peer:x}.{n}"))
+                        .find(|id| !held.keys().any(|key| key.starts_with(&format!("{lane}/{id}/"))))
+                        .expect("a lane has fewer takes")
+                };
+                record.insert(&lane, id.as_str())?;
+                id
+            }
+        };
+        let (old, new) = (before.map(take_fields).unwrap_or_default(), take_fields(take));
+        for (name, value) in new.iter().filter(|(name, value)| old.get(*name) != Some(*value)) {
+            record.insert(&format!("{lane}/{id}/{name}"), value.clone())?;
+        }
+        for name in old.keys().filter(|name| !new.contains_key(*name)) {
+            record.insert(&format!("{lane}/{id}/{name}"), LoroValue::Null)?;
+        }
+    }
+    for gone in was.iter().filter(|was| item.takes.iter().all(|take| take.lane != was.lane)) {
+        let lane = format!("{OWN_TAKE}{}", gone.lane.0);
+        record.insert(&lane, LoroValue::Null)?;
+        let own = format!("{lane}/");
+        for key in held.keys().filter(|key| key.starts_with(&own)) {
+            record.delete(key)?;
+        }
+    }
+    Ok(())
 }
 
 /// A field holding a value of its own (a shape, a ruler, a list), or
@@ -2334,8 +2535,6 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
         ("fade_out", LoroValue::Double(item.fade_out.seconds)),
         ("muted", LoroValue::Bool(item.muted)),
         ("lane", item.lane.map_or(LoroValue::Null, |lane| LoroValue::I64(lane.0 as i64))),
-        // A take's content and marks change together: one value.
-        (TAKES, to_loro(&serde_json::to_value(&item.takes).expect("takes serialize"))),
         ("fade_in_shape", json(&item.fade_in.shape)),
         ("fade_in_curve", LoroValue::Double(item.fade_in.curve)),
         ("fade_out_shape", json(&item.fade_out.shape)),
@@ -2571,6 +2770,7 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
             (Some(_), Some(data)) => data,
             _ => record.insert_container(DATA, LoroMap::new())?,
         };
+        write_takes(&record, was.map_or(&[], |was| &was.takes), item, doc.peer_id())?;
         let old = was.map(|was| &was.data);
         for (name, value) in &item.data {
             if old.is_some_and(|old| old.get(name) == Some(value)) || name == chart::MERGED {

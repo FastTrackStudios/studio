@@ -69,6 +69,35 @@ fn a_note_dragged_up_lands_on_the_scale_and_anywhere_with_shift() {
     assert!((after(&scene, &free)[0].pitch() - 58.7).abs() < 1e-9);
 }
 
+/// Another take of the item plays before the note is let go: its notes have
+/// the same numbers, and aren't the ones held.
+#[test]
+fn a_note_held_as_another_take_starts_playing_is_let_go_unmoved() {
+    let other = |scene: &SceneRef| {
+        let mut other = item(7, 0.0, 10.0, 0.0);
+        other.data = Tuning {
+            notes: notes(),
+            bypass: false,
+        }
+        .write_into(&AudioItem::new("media/second.wav").to_data());
+        scene.borrow_mut().takes = Rc::new(vec![take(&other)]);
+    };
+    let (up, held) = ((2.0, -38.0), Held::NONE);
+    for moved_after in [false, true] {
+        let scene = scene();
+        let mut hand = Hand::new(scene.clone());
+        let from = middle(&scene, 1);
+        let end = (from.0 + up.0, from.1 + up.1);
+        press(&mut hand, from, held, 1);
+        to(&mut hand, end, held);
+        other(&scene);
+        if moved_after {
+            assert!(matches!(to(&mut hand, end, held), Out::Cancel));
+        }
+        assert!(matches!(let_go(&mut hand, end, held), Out::Commit(acts) if acts.is_empty()));
+    }
+}
+
 #[test]
 fn the_picked_notes_move_together_and_one_that_isnt_moves_alone() {
     let scene = scene();

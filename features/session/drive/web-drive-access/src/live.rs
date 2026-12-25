@@ -58,6 +58,14 @@ pub struct Live {
     listeners: Rc<RefCell<Listeners>>,
 }
 
+/// What the node said of a change sent to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Saved,
+    /// Nothing that can be told: whether it has it is to be asked.
+    Unsaid,
+}
+
 impl std::fmt::Debug for Live {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Live")
@@ -74,7 +82,7 @@ impl Live {
             listeners: Rc::default(),
         };
         let telling = live.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        crate::net::spawn(async move {
             while let Some(event) = events.next().await {
                 match event {
                     drive_client::Event::Changed(doc) => telling.tell(&doc),
@@ -140,6 +148,17 @@ impl Live {
     pub fn say(&self, doc_id: &str, json: String) {
         self.drive.open(doc_id);
         self.drive.set_presence(doc_id, json);
+    }
+
+    /// Nobody is signed in any more: `orgs`' documents are closed here.
+    pub fn leave(&self, orgs: &[OrgId]) {
+        self.subscribers.borrow_mut().each.clear();
+        self.listeners.borrow_mut().each.clear();
+        for org in orgs {
+            self.drive.close(&tree::files_doc(&org.0));
+            self.drive.close(&crate::space::space_doc(org));
+        }
+        self.drive.set_token(None);
     }
 
     /// A fresh token, from the next handshake on.
@@ -253,7 +272,7 @@ impl Live {
     /// and has it as the file's version (another page's write may have come
     /// first). One the node wasn't there to take is asked for again as it is:
     /// the tree here has it already, and sends it on the next connection.
-    pub async fn put(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str, base: Option<&str>) -> Result<(), DriveError> {
+    pub async fn put(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str, base: Option<&str>) -> Result<Answer, DriveError> {
         let (doc_id, doc) = self.synced(org).await?;
         // Nothing is put in the tree while nobody is there to say what else changed.
         if self.drive.status() != drive_client::Status::Online {
@@ -268,29 +287,29 @@ impl Live {
         };
         let conflict = |now| DriveError::Conflict { path: path.0.clone(), now };
         if at().as_deref() != Some(hash) {
-            let now = js_sys::Date::now() as i64;
+            let now = crate::net::now_ms() as i64;
             tree::put_file(&doc, path.as_str(), size, hash, base, now).map_err(|found| conflict(found.now))?;
             self.drive.commit(&doc_id);
         }
-        self.saved(&doc_id).await?;
+        let heard = self.saved(&doc_id).await?;
         // This page's own subscribers hear it as any device's change.
         self.tell(&doc_id);
         match at() {
-            Some(now) if now == hash => Ok(()),
+            Some(now) if now == hash => Ok(heard),
             now => Err(conflict(now)),
         }
     }
 
     /// Every change made here to `doc_id` is on the node.
-    async fn saved(&self, doc_id: &str) -> Result<(), DriveError> {
+    pub async fn saved(&self, doc_id: &str) -> Result<Answer, DriveError> {
         let mut waited = 0;
         loop {
             match self.drive.state(doc_id) {
-                drive_client::DocState::Saved => return Ok(()),
+                drive_client::DocState::Saved => return Ok(Answer::Saved),
                 drive_client::DocState::Refused(why) => return Err(DriveError::Unexpected { why }),
                 // This browser has no room for Drive's copy, and says that in
                 // place of whether the node has the change: given a moment.
-                drive_client::DocState::NotKept(_) if waited >= UNSAID_WAIT_MS => return Ok(()),
+                drive_client::DocState::NotKept(_) if waited >= UNSAID_WAIT_MS => return Ok(Answer::Unsaid),
                 drive_client::DocState::Pending | drive_client::DocState::NotKept(_) => {}
             }
             if waited >= SYNC_WAIT_MS {
@@ -301,13 +320,5 @@ impl Live {
             drive_client::sleep(50).await;
             waited += 50;
         }
-    }
-
-    /// A file's hash in the tree as this page holds it (none: not there).
-    pub async fn hash(&self, org: &OrgId, path: &DocPath) -> Result<Option<String>, DriveError> {
-        let (_, doc) = self.synced(org).await?;
-        Ok(tree::resolve(&doc, path.as_str())
-            .filter(|found| !found.dir)
-            .map(|found| found.hash))
     }
 }

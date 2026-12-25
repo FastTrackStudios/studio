@@ -61,7 +61,7 @@ fn a_file_asked_for_later_loads_off_the_callers_thread_and_wakes_whoever_asked()
 }
 
 #[test]
-fn a_missing_file_fails_at_once_and_an_unreadable_one_once_then_is_tried_again() {
+fn a_missing_file_fails_at_once_and_an_unreadable_one_until_its_written_again() {
     let folder = tempfile::tempdir().unwrap();
     let store = store(folder.path());
     assert_eq!(
@@ -77,15 +77,15 @@ fn a_missing_file_fails_at_once_and_an_unreadable_one_once_then_is_tried_again()
     std::fs::write(folder.path().join("noise.wav"), b"not a wave file").unwrap();
     assert_eq!(store.load_later("noise.wav".into()), Loading::Pending);
     assert!(store.wait_loaded(Duration::from_secs(30)));
-    assert!(
-        matches!(
+    // Two players may wait for the one file: each is told.
+    for _ in 0..2 {
+        assert!(matches!(
             store.load_later("noise.wav".into()),
             Loading::Failed {
                 why: MediaError::Unreadable { .. }
             }
-        ),
-        "said once"
-    );
+        ));
+    }
     // Written properly since: asked again, it's tried again.
     write(&folder.path().join("noise.wav"), 48_000, 4_800);
     assert_eq!(store.load_later("noise.wav".into()), Loading::Pending);

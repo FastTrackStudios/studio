@@ -359,3 +359,97 @@ fn reads_the_history_another_process_wrote() {
     assert_eq!(read, ["Add Keys", "mark Here", "Add Bass"]);
     assert_eq!(names(&session.state()), ["Bass", "Keys"]);
 }
+
+/// One audio item on a track of its own playing each of `sources`.
+fn playing(session: &SessionHistory, sources: &[&str]) {
+    let steps: Vec<ProjectAction> = std::iter::once(ProjectAction::Track(TrackAction::AddTrack {
+        track: Track::new(TrackId(1), "Vocal"),
+    }))
+    .chain((1_u64..).zip(sources).map(|(n, source)| {
+        item::ItemAction::AddItem {
+            item: audio_item::AudioItem::new(*source).item(item::ItemId(n), TrackId(1), n as f64, 1.0),
+        }
+        .into()
+    }))
+    .collect();
+    session.execute_all(&steps).unwrap();
+}
+
+fn sources(state: &ProjectState) -> Vec<String> {
+    audio_item::sources(state.items.all()).map(str::to_owned).collect()
+}
+
+fn backed_up(session: &SessionHistory, to: &Path) -> project_file::BackupReport {
+    let action = ProjectFileAction::BackupSession {
+        to: Some(to.display().to_string()),
+    };
+    match session.run(action, When(1_764_597_907)) {
+        Ok(FileDone::Backup(report)) => report,
+        other => panic!("a backup: {other:?}"),
+    }
+}
+
+/// A backup was called good with takes missing from it, and one from
+/// outside could take the place of the song's own of the same name.
+#[test]
+fn a_backup_says_whats_missing_and_replaces_nothing_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    let outside = dir.path().join("Take.wav");
+    std::fs::write(&outside, "outside").unwrap();
+    std::fs::create_dir_all(folder.join("media")).unwrap();
+    std::fs::write(folder.join("media/1-Take.wav"), "its own").unwrap();
+    std::fs::write(folder.join("media/Whole.wav"), "whole").unwrap();
+    let whole = folder.join("media/Whole.wav").display().to_string();
+    playing(
+        &session,
+        &["media/1-Take.wav", &outside.display().to_string(), &whole, "media/Gone.wav"],
+    );
+    let report = backed_up(&session, &dir.path().join("Copies"));
+    assert!(!report.check.ok && report.check.song_loaded, "{report:?}");
+    let why = report.check.why.unwrap();
+    assert!(why.starts_with("1 of the song's") && why.contains("media/Gone.wav"), "{why}");
+    let copy = SessionHistory::new(fresh_peer());
+    copy.open(Path::new(&report.path)).unwrap();
+    let named = sources(&copy.state());
+    let held: Vec<Option<String>> = named
+        .iter()
+        .map(|source| std::fs::read_to_string(Path::new(&report.path).join(source)).ok())
+        .collect();
+    let held: Vec<Option<&str>> = held.iter().map(Option::as_deref).collect();
+    assert_eq!(held, [Some("its own"), Some("outside"), Some("whole"), None], "{named:?}");
+    assert!(named.iter().all(|source| Path::new(source).is_relative()), "all its own: {named:?}");
+}
+
+/// A copy's text saved elsewhere looked for the media beside itself.
+#[test]
+fn a_copy_saved_elsewhere_plays_the_songs_own_media() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    playing(&session, &["Media/Take.wav", "/Away/Other.wav"]);
+    let save = |to: &Path| {
+        session
+            .run(
+                ProjectFileAction::SaveSession {
+                    to: Some(to.display().to_string()),
+                },
+                When(1_764_597_907),
+            )
+            .unwrap();
+        crate::kept::rebuilt(&std::fs::read_to_string(to).unwrap()).unwrap()
+    };
+    let elsewhere = dir.path().join("Copies");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    assert_eq!(
+        sources(&save(&elsewhere.join("Mix two.session"))),
+        [folder.join("Media/Take.wav").display().to_string(), "/Away/Other.wav".to_owned()]
+    );
+    // Beside the song, as it names them; and the song itself is as it was.
+    assert_eq!(
+        sources(&save(&folder.join("Mix two.session"))),
+        ["Media/Take.wav", "/Away/Other.wav"]
+    );
+    assert_eq!(sources(&session.state()), ["Media/Take.wav", "/Away/Other.wav"]);
+}

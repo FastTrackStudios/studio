@@ -70,7 +70,12 @@ impl Engine {
                 .map_err(Refusal::from),
             // A take heard: its notes, written down as one step; or it tuned, in a file.
             Action::Tuner(ask) => {
-                let actions = self.tuner.request(self.project.state().items, ask.clone())?;
+                let before = self.project.state();
+                let mut actions = self.tuner.request(played(&before), ask.clone())?;
+                // Listening takes a while. A take tuned meanwhile, or playing
+                // another recording by now, keeps what it has.
+                let state = self.project.state();
+                let changed = drop_changed(&mut actions, &before, &state);
                 let analysed: Vec<_> = actions
                     .iter()
                     .filter_map(|action| match action {
@@ -79,30 +84,38 @@ impl Engine {
                     })
                     .collect();
                 if !actions.is_empty() {
-                    let state = self.project.state();
                     let edits = actions
                         .iter()
-                        .map(|action| action.to_item_action(&state.items).map(ProjectAction::Item))
+                        .map(|action| action.to_item_action(&state.items, takes_of(&state)).map(ProjectAction::Item))
                         .collect::<Result<_, _>>()?;
                     self.project.execute_all(edits).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
                 }
                 let mut done = serde_json::json!({ "analysed": analysed });
                 if let vocal_tuning::TuningRequest::AnalyseTakes { items, .. } = ask {
-                    let now = self.project.state().items;
-                    let tuned = |id: &item::ItemId| {
-                        now.get(*id)
-                            .is_some_and(|item| vocal_tuning::Tuning::from_data(&item.data).is_some())
-                    };
-                    let silent: Vec<_> = items.iter().filter(|id| !tuned(id)).collect();
+                    let now = self.project.state();
+                    let tuned = |id: item::ItemId| take_of(&now, id).is_some_and(|(_, tuning)| tuning.is_some());
+                    let (mut silent, mut unreadable) = (Vec::new(), Vec::new());
+                    for id in items.iter().copied().filter(|id| !tuned(*id) && !changed.contains(id)) {
+                        match self.tuner.answer(played(&now), vocal_tuning::TuningQuery::GetSungCurve { id }) {
+                            Err(why) => unreadable.push(serde_json::json!({ "item": id, "why": why.to_string() })),
+                            Ok(_) => silent.push(id),
+                        }
+                    }
                     if !silent.is_empty() {
                         done["silent"] = serde_json::json!(silent);
+                    }
+                    if !unreadable.is_empty() {
+                        done["unreadable"] = serde_json::json!(unreadable);
+                    }
+                    if !changed.is_empty() {
+                        done["changed_meanwhile"] = serde_json::json!(changed);
                     }
                 }
                 Ok(Some(done))
             }
             Action::TuningRead(query) => Ok(answer(serde_json::to_value(
-                self.tuner.answer(self.project.state().items, query.clone())?,
+                self.tuner.answer(played(&self.project.state()), query.clone())?,
             ))),
             Action::MidiItem(action) => self
                 .execute(EngineAction::MidiItem(action.clone()))
@@ -536,6 +549,40 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
     comping.chain(items).chain(editing).collect()
 }
 
+/// The comping of an item's own takes, by the item: which of them is heard.
+fn takes_of<'s>(state: &'s ProjectState) -> impl Fn(item::ItemId) -> Option<&'s comping::Comping> {
+    move |item| state.compings.get(project::lanes::Owner::Item(item))
+}
+
+/// The items, each as the take heard in it: what the tuner listens to.
+fn played(state: &ProjectState) -> item::Items {
+    audio_item::comp::played_items(&state.items, takes_of(state))
+}
+
+/// The recording heard in an item, and what's asked of its notes.
+fn take_of(state: &ProjectState, id: item::ItemId) -> Option<(media::MediaId, Option<vocal_tuning::Tuning>)> {
+    let item = state.items.get(id).filter(|item| item.kind == audio_item::KIND)?;
+    let data = audio_item::comp::played_data(item, takes_of(state)(id));
+    Some((
+        audio_item::AudioItem::from_data(data)?.source,
+        vocal_tuning::Tuning::from_data(data),
+    ))
+}
+
+/// The items whose take isn't `now` what it was `before`: what was heard in
+/// it is taken out of `actions`.
+pub(crate) fn drop_changed(actions: &mut Vec<TuningAction>, before: &ProjectState, now: &ProjectState) -> Vec<item::ItemId> {
+    let mut changed = Vec::new();
+    actions.retain(|action| {
+        let same = take_of(before, action.item()) == take_of(now, action.item());
+        if !same {
+            changed.push(action.item());
+        }
+        same
+    });
+    changed
+}
+
 /// The document actions an engine action is, against `state`: an item
 /// linked to another takes it along; an item kind's edit is the item
 /// actions its contract says. (A transport action isn't one.)
@@ -546,7 +593,7 @@ pub(crate) fn document_actions(parts: &Parts<'_>, state: &ProjectState, action: 
         EngineAction::Project(ProjectAction::Item(action)) => keep_linked(&state.items, action).into_iter().map(Into::into).collect(),
         EngineAction::Project(action) => vec![action.clone()],
         EngineAction::AudioItem(action) => action.to_item_actions(&state.items)?.into_iter().map(ProjectAction::from).collect(),
-        EngineAction::Tuning(action) => vec![action.to_item_action(&state.items)?.into()],
+        EngineAction::Tuning(action) => vec![action.to_item_action(&state.items, takes_of(state))?.into()],
         // A MIDI edit is the item actions its contract says, against the
         // items and the tempo map as they are.
         EngineAction::MidiItem(action) => action

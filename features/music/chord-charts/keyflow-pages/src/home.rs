@@ -4,11 +4,13 @@
 //! circle of fifths. A tap opens the chart. Where the entries come from is
 //! [`Keyflow::library`]'s; this only draws them.
 
-use app_frame::look::{INK, RIM};
+use app_frame::look::{DIM, INK, RIM};
 use dioxus::prelude::*;
 
 use crate::actions::{Action, SpaceId};
+use crate::parts::{ACCENT, ON_ACCENT};
 use crate::state::{Entry, Keyflow};
+use crate::supply::Shelf;
 use crate::theory::Key;
 
 /// What a chart says of itself, for its row.
@@ -62,6 +64,18 @@ impl Summary {
     }
 }
 
+/// What a row of the library says beside the title of `entry`: where it is,
+/// as it's found again in the computer's own files; on an iPhone or iPad
+/// (`folders` false), where an app's folder has no name a person knows, what
+/// it's in, as [`Summary::line`] says it.
+#[must_use]
+pub fn beside(entry: &Entry, folders: bool) -> String {
+    if folders {
+        return entry.from.clone();
+    }
+    Summary::of(entry).map(|summary| summary.line()).unwrap_or_default()
+}
+
 /// A key's hue, degrees: round the circle of fifths, as Session's key chips
 /// are (C orange, D yellow, Ab blue). None when it isn't a key.
 #[must_use]
@@ -96,6 +110,62 @@ pub fn listed(library: &[Entry], query: &str) -> (Vec<Entry>, Vec<Entry>, usize)
     let all = charts.len();
     charts.retain(|entry| finds(&entry.title, query));
     (snippets, charts, all)
+}
+
+/// `charts` as Home lists them: under one heading, or this device's and then
+/// the account's ([`Supply::shelf`](crate::supply::Supply::shelf)).
+#[must_use]
+pub(crate) fn shelved(charts: Vec<Entry>, shelf: Option<&Shelf>) -> (Vec<Entry>, Option<(String, Vec<Entry>)>) {
+    match shelf {
+        None => (charts, None),
+        Some(shelf) => {
+            let (theirs, here) = charts.into_iter().partition(|entry| (shelf.holds)(&entry.from));
+            (here, Some((shelf.name.clone(), theirs)))
+        }
+    }
+}
+
+/// On the row of a chart of this device, with an account to move it to:
+/// asked first, and once more before it goes.
+#[component]
+pub(crate) fn BringButton(entry: Entry) -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut asked = use_signal(|| false);
+    let shelf = keyflow.supply.read().as_ref().and_then(|supply| supply.shelf.clone());
+    let Some(shelf) = shelf.filter(|shelf| !entry.snippet && !(shelf.holds)(&entry.from)) else {
+        return rsx! {};
+    };
+    let touch = if keyflow.phone() {
+        "min-height:44px; padding:0 14px; font-size:14px;"
+    } else {
+        "padding:3px 10px; font-size:12px;"
+    };
+    let (label, look) = if asked() {
+        ("Move it?", format!("border:0; background:{ACCENT}; color:{ON_ACCENT};"))
+    } else {
+        (
+            "To account",
+            format!("border:1px solid {RIM}; background:transparent; color:{DIM};"),
+        )
+    };
+    rsx! {
+        button {
+            "data-action": if asked() { "library.bring" } else { "library.bring-ask" },
+            title: "Move this chart to your account, to open it on your other devices",
+            style: "flex:none; {touch} font-weight:600; border-radius:999px; cursor:pointer; {look}",
+            onclick: move |event| {
+                // The row under it opens the chart.
+                event.stop_propagation();
+                if asked() {
+                    asked.set(false);
+                    (shelf.bring)(&entry);
+                } else {
+                    asked.set(true);
+                }
+            },
+            "{label}"
+        }
+    }
 }
 
 /// Home's search over a library of `all` charts, `first` the chart Enter
@@ -173,6 +243,12 @@ pub fn PhoneHome() -> Element {
     let empty = nothing(all, &query.read(), "No charts yet: New chart makes one");
     let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
     let first = charts.first().cloned();
+    let shelf = keyflow.supply.read().as_ref().and_then(|supply| supply.shelf.clone());
+    let (charts, account) = shelved(charts, shelf.as_ref());
+    let heading = match account {
+        Some(_) => Some("On this device"),
+        None => (has_sets || !snippets.is_empty()).then_some("Charts"),
+    };
     rsx! {
         div {
             "data-home": "",
@@ -198,9 +274,12 @@ pub fn PhoneHome() -> Element {
                 div { style: "padding:8px 12px 0;", Search { query, all, first } }
             }
             // The one list needs no name.
-            Group { name: (has_sets || !snippets.is_empty()).then_some("Charts"), empty, entries: charts }
+            Group { name: heading.map(str::to_owned), empty: empty.clone(), entries: charts }
+            if let Some((name, songs)) = account {
+                Group { name, empty, entries: songs }
+            }
             if !snippets.is_empty() {
-                Group { name: "Snippets", empty: "", entries: snippets }
+                Group { name: "Snippets".to_owned(), empty: "", entries: snippets }
             }
         }
     }
@@ -208,7 +287,7 @@ pub fn PhoneHome() -> Element {
 
 /// A heading, if it has one, and its rows, as wide as the window.
 #[component]
-fn Group(name: Option<&'static str>, empty: String, entries: Vec<Entry>) -> Element {
+fn Group(name: Option<String>, empty: String, entries: Vec<Entry>) -> Element {
     let count = entries.len();
     rsx! {
         if let Some(name) = name {
@@ -252,6 +331,7 @@ fn Row(entry: Entry, first: bool) -> Element {
                     div { style: "margin-top:2px; font-size:13px; color:var(--as-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{line}" }
                 }
             }
+            BringButton { entry: entry.clone() }
             if let Some(key) = key {
                 KeyChip { name: key }
             }
@@ -356,6 +436,16 @@ mod tests {
     fn a_song_listed_but_not_read_says_only_its_name() {
         let listed = Entry { unread: true, ..entry("") };
         assert_eq!(Summary::of(&listed), None);
+    }
+
+    #[test]
+    fn a_row_says_where_a_chart_is_only_where_that_is_a_place_to_go_to() {
+        let entry = Entry {
+            from: "/var/mobile/Containers/Data/Application/79D80116/Documents/Keyflow/Steady Ground.kf".into(),
+            ..entry(&format!("Steady Ground\n{}", crate::state::new_chart_text()))
+        };
+        assert_eq!(beside(&entry, true), entry.from);
+        assert_eq!(beside(&entry, false), "120 BPM · 4/4 · 4 bars");
     }
 
     #[test]

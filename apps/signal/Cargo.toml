@@ -71,6 +71,16 @@ signal-performance.workspace = true
 signal-cues.workspace = true
 setlist.workspace = true
 song.workspace = true
+# The song played beside the rig (`src/song_player.rs`): Session's engine,
+# handed the song as a value.
+studio-engine.workspace = true
+studio-assembly.workspace = true
+chart-playback.workspace = true
+session-text.workspace = true
+project.workspace = true
+item.workspace = true
+time.workspace = true
+transport.workspace = true
 
 # The web build (`dx serve --platform web`, `just web-app-signal`): for now
 # studio-web's shell launched as Signal, with only Signal's pages. The
@@ -119,6 +129,10 @@ show-follow.workspace = true
 show-position.workspace = true
 serde_json.workspace = true
 tempfile = "3"
+# src/song_player/tests.rs: a song with a recording of a tone.
+audio-item.workspace = true
+track.workspace = true
+hound.workspace = true
 # tests/integration/mcp.rs: another app's control socket (a fake), and stopping the headless Signal.
 agent-socket.workspace = true
 actions.workspace = true

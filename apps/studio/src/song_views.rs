@@ -72,6 +72,8 @@ pub struct SongViews {
     /// Frames held since the switch; none once it's held [`HOLD_FRAMES`].
     settling: Option<u32>,
     growing: Growing,
+    /// The items last looked through, and where the last of them ends.
+    ends: Option<(item::Items, f64)>,
 }
 
 impl SongViews {
@@ -142,19 +144,31 @@ impl SongViews {
         }
     }
 
+    /// What the song shown spans: its part of a show, else from 0 to where it
+    /// ends (`z x`'s span); none while its session is empty (not arrived yet).
+    /// Asked every frame: its items are looked through only when they changed.
+    pub fn span_of(&mut self, part: Option<(f64, f64)>, project: &project::ProjectState) -> Option<(f64, f64)> {
+        use timeline_view_model::commands::{items_end, marks_end};
+        let arrived = !project.items.all().is_empty() || !project.marks.regions().is_empty() || !project.marks.markers().is_empty();
+        if !arrived || part.is_some() {
+            return part.filter(|_| arrived);
+        }
+        let end = match &self.ends {
+            Some((items, end)) if items.shares(&project.items) => *end,
+            _ => {
+                let end = items_end(&project.items);
+                self.ends = Some((project.items.clone(), end));
+                end
+            }
+        };
+        Some((0.0, marks_end(&project.marks).max(end)))
+    }
+
     /// Whether a view is still being put after a switch.
     #[must_use]
     pub fn settling(&self) -> bool {
         self.settling.is_some()
     }
-}
-
-/// What the song shown spans: its part of a show, else from 0 to where it
-/// ends (`z x`'s span); none while its session is empty (not arrived yet).
-#[must_use]
-pub fn span_of(part: Option<(f64, f64)>, project: &project::ProjectState) -> Option<(f64, f64)> {
-    let arrived = !project.items.all().is_empty() || !project.marks.regions().is_empty() || !project.marks.markers().is_empty();
-    arrived.then(|| part.unwrap_or((0.0, timeline_view_model::commands::song_end(project))))
 }
 
 #[cfg(test)]
