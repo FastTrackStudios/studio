@@ -159,6 +159,14 @@ fn the_items_position_offset_rate_mute_and_fades_apply() {
     item.offset = 0.0;
     item.rate = 2.0;
     assert_eq!(summary(&at(&item, 11.0))[0].1, 4.0, "twice as fast");
+    // Trimmed by 1 s, 2 s of its content: what's left plays when it did.
+    let mut trimmed = item.clone();
+    (trimmed.position, trimmed.offset) = (11.0, 2.0);
+    assert_eq!(summary(&at(&trimmed, 12.0)), summary(&at(&item, 12.0)));
+    // Trimmed and laid at the song's start, its content began before it.
+    let mut first = item.clone();
+    (first.position, first.offset, first.rate) = (0.0, 4.0, 1.0);
+    assert_eq!(summary(&at(&first, 0.0))[0].1, 8.0);
     item.rate = 1.0;
     item.fade_in = item::Fade {
         seconds: 2.0,

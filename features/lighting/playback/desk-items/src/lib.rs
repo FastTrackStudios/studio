@@ -198,13 +198,13 @@ struct Place {
 impl Place {
     fn of(item: &item::Item, tempo: &TempoMap) -> Place {
         Place {
-            origin: tempo.beats_at(Seconds(item.position - item.offset)).0,
+            origin: lighting_item::beats_from(tempo, lighting_item::content_start(item)),
             rate: item.rate,
         }
     }
 
     fn seconds(self, beat: f64, tempo: &TempoMap) -> f64 {
-        tempo.seconds_at(Beats(self.origin + beat / self.rate)).0
+        lighting_item::seconds_from(tempo, self.origin + beat / self.rate)
     }
 
     /// Beat of the content at `seconds`; infinite stays infinite.

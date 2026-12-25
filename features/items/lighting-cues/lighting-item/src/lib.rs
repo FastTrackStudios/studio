@@ -50,7 +50,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use show::{CueId, CueListId};
 
-pub use play::{Contribution, ContributionRef, Nested, Take};
+pub use play::{Contribution, ContributionRef, Nested, Take, beats_from, content_start, seconds_from};
 
 /// What the lighting kind's items say they are.
 pub const KIND: &str = "lighting";
@@ -1433,6 +1433,8 @@ impl LightingItemAction {
                 let nested = Item {
                     id: *new_item,
                     data: inner.to_data(),
+                    // Heard through the clip it's nested in, not beside it.
+                    muted: true,
                     ..item.clone()
                 };
                 Ok(alloc::vec![

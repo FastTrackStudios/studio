@@ -193,3 +193,22 @@ fn two_lighting_tracks_stack_by_the_item_rule() {
     assert_eq!(dimmer, 0, "priority 3 takes the dimmer over");
     assert!(red > 200, "track 1's red stays: {red}");
 }
+
+/// The only lighting track muted: its look goes, and the desk still plays.
+#[test]
+fn with_the_only_track_muted_the_look_goes_and_the_hand_still_plays() {
+    let source = LightingSource::default();
+    source.set(stage(), &show());
+    let (mut one, mut two) = (track(&source), track(&source));
+    let mut universe = Universe::new(1);
+    follow(&one, &two, &[item(1, 1, 1, 2)], &[]);
+    assert_eq!(play(&mut one, &mut two, &mut universe).0.0, 255);
+
+    follow(&one, &two, &[], &[]);
+    let ((dimmer, ..), _) = play(&mut one, &mut two, &mut universe);
+    assert_eq!(dimmer, 0, "nothing plays it now");
+
+    source.take_hand(Some((CueListId(1), CueId(2))));
+    let ((dimmer, _, blue), _) = play(&mut one, &mut two, &mut universe);
+    assert!(dimmer > 100 && blue > 100, "{dimmer}, {blue}");
+}

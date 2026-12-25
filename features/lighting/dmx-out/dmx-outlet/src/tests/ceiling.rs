@@ -38,6 +38,7 @@ fn head(at: u16) -> Lamp {
             },
         }),
         least: 0.0,
+        rests: Vec::new(),
     }
 }
 

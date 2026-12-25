@@ -536,6 +536,11 @@ impl Frame {
     fn advance(rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> Frame {
         let step = f64::from(frame_seconds.max(0.0));
         state.now += step;
+        Frame::at(rules, state.now, step)
+    }
+
+    /// The frame at `now`, `step` after the last.
+    fn at(rules: &SafetyRules, now: f64, step: f64) -> Frame {
         // A second's frames back, as `light_frames::flashing` counts them:
         // a flash exactly a second ago is out (half a frame of slack for
         // the clock's rounding; no more after a frame that came late).
@@ -547,8 +552,8 @@ impl Frame {
         )]
         let allowed = (rules.strobe.max_hz.min(rules.venue_ceiling_hz).max(0.0).floor() as usize).min(FLASH_MEMORY);
         Frame {
-            now: state.now,
-            since: state.now - window,
+            now,
+            since: now - window,
             seconds: step,
             allowed,
             panic: rules.panic,

@@ -246,6 +246,9 @@ pub struct Cooked {
 struct Shared {
     /// Every track's lighting items, as each player last followed them.
     items: BTreeMap<TrackId, Vec<Item>>,
+    /// The last track to lead: it plays on with no items on any (its track
+    /// muted, its last item gone), or the desk would be dead with them.
+    led: Option<TrackId>,
     /// The cue taken by hand, played over every item (by the leader).
     hand: Option<(show::CueListId, show::CueId)>,
     tempo: Option<TempoMap>,
@@ -319,6 +322,16 @@ fn show_as(live: &playback::Live) -> ShowAs {
 }
 
 impl Shared {
+    /// The lowest track with lighting items; with none, the last to lead,
+    /// while it's there.
+    fn leader(&self) -> Option<TrackId> {
+        let there = |led: &TrackId| {
+            let mut players = self.players.iter().filter_map(Weak::upgrade);
+            players.any(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner) == Some(*led))
+        };
+        self.items.keys().next().copied().or_else(|| self.led.filter(there))
+    }
+
     fn refresh_press_cache(&mut self, tempo: &TempoMap) {
         if !self.press_starts_dirty {
             return;
@@ -523,9 +536,7 @@ impl LightingSource {
             return;
         }
         let Some(tempo) = shared.tempo.clone() else { return };
-        let Some(leader) = shared.items.keys().next().copied() else {
-            return;
-        };
+        let Some(leader) = shared.leader() else { return };
         let stale = shared.held_stale && !(shared.live.manual && !shared.live.over_show);
         if shared.last_timeline.is_none() || shared.stage_changed || stale {
             shared.whole = true;
@@ -784,7 +795,8 @@ impl LightingSource {
         shared.refresh_press_cache(&tempo);
         let hand = shared.hand;
         let safety = shared.safety.clone();
-        let leader = shared.items.keys().next().copied();
+        let leader = shared.leader();
+        shared.led = leader;
         // The timeline's presses as the desk plays them, under the override
         // rule (#1149 steps 4 and 5), and the desk over them.
         let timeline: Vec<Item> = shared.items.values().flatten().cloned().collect();

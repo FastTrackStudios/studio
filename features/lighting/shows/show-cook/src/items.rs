@@ -572,8 +572,19 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
     let all: Vec<(&Item, &LightingItem)> = items.iter().map(|(item, read)| (*item, read)).collect();
     let fold = folded(&all, tempo);
     let mut stacked = false;
-    for (index, contribution) in &contributions {
-        let in_stack = matches!((contribution.path.as_slice(), &fold), ([id], Some(fold)) if fold.has(*index, *id));
+    let in_fold = |index: usize, c: &lighting_item::Contribution| {
+        matches!((c.path.as_slice(), &fold), ([id], Some(fold)) if fold.has(index, *id))
+    };
+    // As far up as the most of its items: one fading out takes none of the
+    // others down.
+    let up = contributions.iter().filter(|(index, c)| in_fold(*index, c));
+    let up = up.fold((0.0f64, 0.0f64), |(level, fade), (_, c)| (level.max(c.level), fade.max(c.fade)));
+    for (index, contribution) in &mut contributions {
+        let in_stack = in_fold(*index, contribution);
+        if in_stack {
+            (contribution.level, contribution.fade) = up;
+        }
+        let contribution = &*contribution;
         let layer = if in_stack {
             // The stack plays once, where its first clip is.
             if std::mem::replace(&mut stacked, true) {
@@ -676,7 +687,7 @@ pub(crate) fn runs_into(starts: &[f64], fades: &[f32], take: usize) -> Option<f3
 pub fn show_start<'a>(items: impl IntoIterator<Item = &'a Item>) -> f64 {
     items
         .into_iter()
-        .map(|item| item.position - item.offset)
+        .map(|item| lighting_item::content_start(item))
         .reduce(f64::min)
         .unwrap_or(0.0)
 }
@@ -693,7 +704,7 @@ pub fn speeds_at(tempo: &TempoMap, at: Seconds) -> SpeedMasters {
 /// The show's clock at `at` as the song counts it: its beats since `start`,
 /// as seconds at the tempo now (`CuePlayer::set_song_clock`).
 pub(crate) fn song_clock(tempo: &TempoMap, start: f64, at: Seconds) -> f32 {
-    let beats = tempo.beats_at(at).0 - tempo.beats_at(Seconds(start)).0;
+    let beats = tempo.beats_at(at).0 - lighting_item::beats_from(tempo, start);
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     let secs = (beats * 60.0 / tempo.tempo_at(at).max(1.0)) as f32;
     secs
@@ -730,11 +741,12 @@ pub fn folded(items: &[(&Item, &LightingItem)], tempo: &TempoMap) -> Option<Fold
         if item.muted || item.rate <= 0.0 {
             continue;
         }
-        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
         let (from, to) = (tempo.beats_at(Seconds(item.position)).0, tempo.beats_at(Seconds(item.end())).0);
         for (at, lane) in read.lanes.iter().enumerate().filter(|(_, lane)| !lane.muted) {
             for clip in read.clips_in_order(lane.id).filter(|clip| clip.stacks()) {
                 let start = (origin + clip.start / item.rate).max(from);
+                let trimmed = start - (origin + clip.start / item.rate);
                 let stop = (origin + clip.end() / item.rate).min(to);
                 if stop <= start {
                     continue;
@@ -755,7 +767,8 @@ pub fn folded(items: &[(&Item, &LightingItem)], tempo: &TempoMap) -> Option<Fold
                         lane: lane_id,
                         start,
                         length: stop - start,
-                        fade_in: clip.fade_in / item.rate,
+                        // Trimmed into its fade, what's left of it.
+                        fade_in: (clip.fade_in / item.rate - trimmed).max(0.0),
                         fade_out: clip.fade_out / item.rate,
                         target: clip.target.clone().or_else(|| lane.target.clone()),
                         ..clip.clone()
@@ -798,7 +811,7 @@ pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &Tempo
     if takes.is_empty() {
         return None;
     }
-    let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+    let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
     let beats = |at: f64| origin + at / item.rate.max(f64::MIN_POSITIVE);
     let mut out = StackCues {
         cues: Vec::with_capacity(takes.len()),

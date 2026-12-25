@@ -157,6 +157,11 @@ impl Flashes {
         self.next = (self.next + 1) % FLASH_MEMORY;
     }
 
+    /// One was at `now`.
+    pub(crate) fn has(&self, now: f64) -> bool {
+        self.times.iter().any(|t| t.to_bits() == now.to_bits())
+    }
+
     /// How many since `since` (exclusive).
     pub(crate) fn since(&self, since: f64, now: f64) -> usize {
         // One after `now` was in a frame taken back.

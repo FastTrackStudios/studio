@@ -35,6 +35,7 @@ fn head() -> Lamp {
             },
         }),
         least: 0.0,
+        rests: Vec::new(),
     }
 }
 
@@ -209,4 +210,116 @@ fn a_steady_lamp_doesnt_hide_the_one_beside_it() {
         lit = levels[0][1] >= 128;
     }
     assert!(flashes <= 3, "{flashes}");
+}
+
+/// The most often any one light, `of` a frame, comes up by a tenth in a
+/// second: not the limiter's own count.
+fn pulses(out: &[[u8; 3]], of: impl Fn(&[u8; 3]) -> f32) -> usize {
+    let (mut turned, mut up) = (0.0f32, false);
+    let came_up: Vec<usize> = out
+        .iter()
+        .map(|frame| {
+            let light = of(frame);
+            let turns = if up { turned - light >= 0.102 } else { light - turned >= 0.102 };
+            turned = if turns || (up && light > turned) || (!up && light < turned) { light } else { turned };
+            up ^= turns;
+            usize::from(turns && up)
+        })
+        .collect();
+    came_up.windows(HZ).map(|second| second.iter().sum()).max().unwrap()
+}
+
+/// A strobe that never gets to half, or never goes under a quarter, is one.
+#[test]
+fn a_dim_strobe_is_held_to_the_ceiling_too() {
+    for (low, high) in [(0, 127), (64, 191), (102, 153), (0, 60)] {
+        let out = sent(head(), (0..HZ * 4).map(|k| [if k % 2 == 0 { high } else { low }, 255, 255]));
+        let most = pulses(&out, |frame| f32::from(frame[0]) / 255.0);
+        assert!((1..=3).contains(&most), "{low} to {high}: {most}");
+    }
+    // In three steps, none of them a half.
+    let out = sent(head(), (0..HZ * 4).map(|k| [[0, 115, 255][k % 3], 255, 255]));
+    assert!(pulses(&out, |frame| f32::from(frame[0]) / 255.0) <= 3);
+}
+
+/// A par of red, green and white with no dimmer.
+fn par() -> Lamp {
+    Lamp {
+        dimmers: Vec::new(),
+        emitters: (0..3).map(level).collect(),
+        strobe: None,
+        ..head()
+    }
+}
+
+/// Colours swapped, and white over a steady colour, flash though the
+/// brightest channel never moves.
+#[test]
+fn colours_swapped_are_held_to_the_ceiling() {
+    for swap in [[[255, 0, 0], [0, 255, 0]], [[0, 255, 0], [0, 255, 255]]] {
+        let out = sent(par(), (0..HZ * 4).map(|k| swap[k / 2 % 2]));
+        for channel in 0..3 {
+            assert!(pulses(&out, |frame| f32::from(frame[channel]) / 255.0) <= 3, "{swap:?}, {channel}");
+        }
+        assert!(out.iter().all(|frame| *frame != [0; 3]), "held in a colour, not dark");
+    }
+}
+
+/// A slow swell, a shimmer under a tenth and a change of colour now and then
+/// go out as they are.
+#[test]
+fn light_that_doesnt_flash_is_left_alone() {
+    let swell = |k: usize| [u8::try_from(k + 60 + (k % 2) * 10).unwrap(), 255, 255];
+    let out = sent(head(), (0..160).map(swell));
+    assert_eq!(out, (0..160).map(swell).collect::<Vec<_>>());
+    let colours = |k: usize| if k / 20 % 2 == 0 { [255, 0, 0] } else { [0, 255, 40] };
+    let out = sent(par(), (0..HZ * 4).map(colours));
+    assert_eq!(out, (0..HZ * 4).map(colours).collect::<Vec<_>>());
+}
+
+/// With no flash allowed at all, a light faded up still comes up, slowly.
+#[test]
+fn with_no_flash_allowed_a_fade_comes_up_slowly() {
+    let mut wire = Wire::default();
+    wire.set(&[head()], 0.0);
+    let mut went: Vec<u8> = Vec::new();
+    for k in 0..HZ * 4 {
+        let mut levels = [[0; 512]];
+        levels[0][..3].copy_from_slice(&[u8::try_from(k.min(120)).unwrap(), 255, 255]);
+        wire.clamp(&[1], &mut levels, &[], FRAME);
+        went.push(levels[0][0]);
+    }
+    assert!(went.windows(2).all(|two| two[1].abs_diff(two[0]) <= 26), "{went:?}");
+    assert!(*went.last().unwrap() > 90, "{went:?}");
+}
+
+/// A mode or an address changed on every frame starts no second afresh.
+#[test]
+fn a_fixture_repatched_goes_on_from_the_last_second() {
+    let mut wire = Wire::default();
+    let mut lit = Vec::new();
+    for k in 0..HZ * 3 {
+        let mut other = head();
+        other.emitters.push(level(3));
+        wire.set(&[if k % 2 == 0 { head() } else { other }], 3.0);
+        let mut levels = [[0; 512]];
+        levels[0][..3].copy_from_slice(&[if k % 4 < 2 { 255 } else { 0 }, 255, 255]);
+        wire.clamp(&[1], &mut levels, &[], FRAME);
+        lit.push(f32::from(levels[0][0]) / 255.0);
+    }
+    assert!(peak_hz(&lit, HZ) <= 3);
+}
+
+/// A macro may strobe by itself: under a ceiling it rests, without one it's
+/// what was asked for.
+#[test]
+fn a_macro_rests_under_a_ceiling() {
+    for (ceiling, goes) in [(3.0, 7), (light_safety::DMX_MAX_FLASH_HZ, 200)] {
+        let mut wire = Wire::default();
+        wire.set(&[Lamp { rests: vec![(5, 7)], ..head() }], ceiling);
+        let mut levels = [[0; 512]];
+        levels[0][5] = 200;
+        wire.clamp(&[1], &mut levels, &[], FRAME);
+        assert_eq!(levels[0][5], goes);
+    }
 }

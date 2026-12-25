@@ -990,9 +990,16 @@ impl ItemLights {
                     _ => None,
                 };
                 let clip = match stacked {
-                    // The stack plays once, where its first clip is.
-                    Some(s) if found.iter().any(|f| f.clip == Source::Stack(s)) => return,
-                    Some(s) => Source::Stack(s),
+                    // The stack plays once, where its first clip is, as far up
+                    // as the most of its items: one fading out takes none of
+                    // the others down.
+                    Some(s) => {
+                        if let Some(first) = found.iter_mut().find(|f| f.clip == Source::Stack(s)) {
+                            (first.level, first.fade) = (first.level.max(c.level), first.fade.max(c.fade));
+                            return;
+                        }
+                        Source::Stack(s)
+                    }
                     None => match clips.binary_search_by(|p| (p.item, p.path.as_slice()).cmp(&(index, c.path))) {
                         Ok(clip) => Source::Clip(clip),
                         Err(_) => return,
@@ -1476,8 +1483,13 @@ pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safe
                 emitters: Vec::new(),
                 strobe: None,
                 least: least.get(&chan).copied().unwrap_or(0.0),
+                rests: Vec::new(),
             };
             for (offset, attr) in &map.channels {
+                if runs_itself(attr) {
+                    let rest = stage.defaults.get(&(chan, attr.clone())).copied().unwrap_or(0.0);
+                    lamp.rests.push((at(*offset), byte(attr, rest)));
+                }
                 let light = match attr {
                     Attribute::Dimmer => &mut lamp.dimmers,
                     Attribute::ColorAdd { .. } if patched.cell.as_ref().is_none_or(|(_, mine)| mine.contains(attr)) => &mut lamp.emitters,
@@ -1527,6 +1539,11 @@ pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safe
                         }
                     }
                     all.least = all.least.max(lamp.least);
+                    for rest in &lamp.rests {
+                        if !all.rests.contains(rest) {
+                            all.rests.push(*rest);
+                        }
+                    }
                     if let Some(strobe) = &mut all.strobe {
                         strobe.shutter.dims = !all.dimmers.is_empty() || !all.emitters.is_empty();
                     }
@@ -1540,6 +1557,18 @@ pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safe
     // One with no light and no shutter has nothing to hold.
     lamps.retain(|lamp| !(lamp.dimmers.is_empty() && lamp.emitters.is_empty() && lamp.strobe.is_none()));
     lamps
+}
+
+/// Whether a channel may start a program of the fixture's own (a macro, sound
+/// to light, a mode, or one nobody has a name for): what its light then does
+/// can't be read off the wire.
+fn runs_itself(attr: &Attribute) -> bool {
+    use light_fixture::{Function, Known};
+    let Attribute::Custom(name) = attr else { return false };
+    matches!(
+        light_fixture::resolve(name),
+        Function::Unknown(_) | Function::Known(Known::Macro | Known::ColorMacro | Known::Program | Known::Sound | Known::Control | Known::Reset)
+    )
 }
 
 /// What takes `patched`'s light away: its dimmer or emitters, else its
@@ -1724,53 +1753,113 @@ const EDGE: f64 = 1e-6;
 /// Hits are placed to a millionth of a beat.
 const BEAT_GRID: f64 = 1e6;
 
+/// Where an item's content is on the song: the song's beat it starts at, how
+/// fast it runs, and the song's beats it's heard between.
+struct Within<'c> {
+    origin: f64,
+    rate: f64,
+    from: f64,
+    to: f64,
+    /// Its clips' target, where neither they nor their lane has one.
+    target: Option<&'c palette::Target>,
+}
+
+/// An effect clip that may be a hit, at a beat of the song.
+struct Hit<'c> {
+    clip: &'c lighting_item::Clip,
+    beat: f64,
+    target: &'c palette::Target,
+}
+
+/// `read`'s effect clips, and those of the items nested in it (once through
+/// each), lane by lane.
+fn hits_in<'c>(
+    read: &'c LightingItem,
+    items: &'c [(Item, LightingItem)],
+    within: &Within<'c>,
+    inside: &mut Vec<ItemId>,
+    f: &mut dyn FnMut(Hit<'c>),
+) {
+    let mut lane_clips: Vec<&lighting_item::Clip> = Vec::new();
+    for lane in read.lanes.iter().filter(|lane| !lane.muted) {
+        lane_clips.clear();
+        lane_clips.extend(read.clips.values().filter(|clip| clip.lane == lane.id && !clip.muted));
+        lane_clips.sort_unstable_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+        for clip in lane_clips.iter().copied() {
+            let beat = within.origin + clip.start / within.rate;
+            let target = clip.target.as_ref().or(lane.target.as_ref()).or(within.target);
+            match &clip.content {
+                ClipContent::Effect { .. } => {
+                    if let Some(target) = target
+                        && beat >= within.from - 1.0 / BEAT_GRID
+                        && beat < within.to - 1.0 / BEAT_GRID
+                    {
+                        f(Hit { clip, beat, target });
+                    }
+                }
+                ClipContent::Item { item } if !inside.contains(item) && inside.len() <= lighting_item::MAX_NESTING => {
+                    let Some((_, nested)) = items.iter().find(|(other, _)| other.id == *item) else {
+                        continue;
+                    };
+                    let speed = clip.speed.max(f64::MIN_POSITIVE);
+                    inside.push(*item);
+                    let of_it = Within {
+                        origin: beat - clip.offset / speed / within.rate,
+                        rate: within.rate * speed,
+                        from: within.from.max(beat),
+                        to: within.to.min(within.origin + clip.end() / within.rate),
+                        target,
+                    };
+                    hits_in(nested, items, &of_it, inside, f);
+                    inside.pop();
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The hit clips of `items` as triggers, each at its clip's start on its
 /// target, its shape the library's FX palette of that name. A hit whose
 /// shape isn't in the library is left out.
 fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &song_map::TempoMap) -> TriggerBus {
     let mut triggers = Vec::new();
-    for (item, read) in items {
-        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
-        let mut lane_clips: Vec<&lighting_item::Clip> = Vec::new();
-        for lane in read.lanes.iter().filter(|lane| !lane.muted) {
-            lane_clips.clear();
-            lane_clips.extend(read.clips.values().filter(|clip| clip.lane == lane.id && !clip.muted));
-            lane_clips.sort_unstable_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
-            for clip in &lane_clips {
-                let ClipContent::Effect { effect, params, .. } = &clip.content else {
-                    continue;
-                };
-                let Some(target) = clip.target.as_ref().or(lane.target.as_ref()) else {
-                    continue;
-                };
-                // A hit held down on the desk: snapped to its peak and held
-                // there until the next trigger fires (its own let-go's).
-                let hold = params.get("hold").is_some_and(|held| *held > 0.5);
-                let Some(shape) = stage.profile.effects.get(effect).filter(|shape| shape.timing.once) else {
-                    continue;
-                };
-                // To a millionth of a beat: hits on the same beat in two
-                // items (each item's start a rounding off) land together,
-                // so they ring in track order, as hits on one item's lanes do.
-                let beats = (origin + clip.start / item.rate.max(f64::MIN_POSITIVE)) * BEAT_GRID;
-                let at = tempo.seconds_at(time::Beats(beats.round() / BEAT_GRID));
-                // Beats and back can land a hair before the item's start: a
-                // hit on its first beat is in it.
-                if at.0 < item.position - EDGE || at.0 >= item.end() - EDGE {
-                    continue;
-                }
-                let bars = bars_at(tempo, at);
-                let mut recipe = shape.clone();
-                recipe.target = target.selection();
-                triggers.push(light_show::Trigger {
-                    at: song_map::Position::Absolute(bars),
-                    resolved: None,
-                    recipe,
-                    name: effect.clone(),
-                    hold,
-                });
+    for (item, read) in items.iter().filter(|(item, _)| !item.muted) {
+        let within = Within {
+            origin: lighting_item::beats_from(tempo, lighting_item::content_start(item)),
+            rate: item.rate.max(f64::MIN_POSITIVE),
+            from: f64::NEG_INFINITY,
+            to: f64::INFINITY,
+            target: None,
+        };
+        hits_in(read, items, &within, &mut vec![item.id], &mut |hit| {
+            let ClipContent::Effect { effect, params, .. } = &hit.clip.content else { return };
+            // A hit held down on the desk: snapped to its peak and held
+            // there until the next trigger fires (its own let-go's).
+            let hold = params.get("hold").is_some_and(|held| *held > 0.5);
+            let Some(shape) = stage.profile.effects.get(effect).filter(|shape| shape.timing.once) else {
+                return;
+            };
+            // To a millionth of a beat: hits on the same beat in two
+            // items (each item's start a rounding off) land together,
+            // so they ring in track order, as hits on one item's lanes do.
+            let at = Seconds(lighting_item::seconds_from(tempo, (hit.beat * BEAT_GRID).round() / BEAT_GRID));
+            // Beats and back can land a hair before the item's start: a
+            // hit on its first beat is in it.
+            if at.0 < item.position - EDGE || at.0 >= item.end() - EDGE {
+                return;
             }
-        }
+            let bars = bars_at(tempo, at);
+            let mut recipe = shape.clone();
+            recipe.target = hit.target.selection();
+            triggers.push(light_show::Trigger {
+                at: song_map::Position::Absolute(bars),
+                resolved: None,
+                recipe,
+                name: effect.clone(),
+                hold,
+            });
+        });
     }
     let mut bus = TriggerBus::new(triggers);
     bus.time(|bars| crate::list::seconds_of_bars(tempo, bars).0);
@@ -1839,14 +1928,9 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
         let bpm = tempo.tempo_at(Seconds(item.position)) as f32;
         speeds.insert("Song".to_string(), bpm);
         let show = stage.show(&speeds);
-        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
         let taken_at = |clip: &lighting_item::Clip| {
-            take_time(
-                tempo
-                    .seconds_at(time::Beats(origin + clip.start / item.rate.max(f64::MIN_POSITIVE)))
-                    .0
-                    - start,
-            )
+            take_time(lighting_item::seconds_from(tempo, origin + clip.start / item.rate.max(f64::MIN_POSITIVE)) - start)
         };
         read.leaves(&nested, &mut |c: ContributionRef<'_>| {
             let own = match c.path {

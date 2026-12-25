@@ -926,3 +926,97 @@ fn an_effect_on_the_desk_loops_at_its_columns_speed() {
     }
     assert!(seen > 2, "{seen} effects that move");
 }
+
+/// Every universe of `frames` of `items` played from `tempo`.
+fn frames_of(stage: &Arc<Stage>, items: &[Item], frames: std::ops::Range<u64>) -> Vec<Vec<[u8; 512]>> {
+    let mut lights = ItemLights::build(&PlayingItems {
+        stage: stage.clone(),
+        lists: &lists(&[]),
+        items,
+        tempo: &TempoMap::constant(120.0, TimeSignature::COMMON),
+        rate: RATE,
+        hz: HZ,
+        hand: None,
+    });
+    let numbers = stage.table.universes();
+    frames
+        .map(|k| {
+            let frame = lights.evaluate(k);
+            numbers.iter().map(|n| *frame.universe(*n).unwrap()).collect()
+        })
+        .collect()
+}
+
+/// A hit on the first beat of an item, 4 s long.
+fn a_hit() -> LightingItem {
+    let lane = Lane {
+        target: Some(Target::Role("Wash".into())),
+        ..Lane::new(LaneId(1), "Hits")
+    };
+    LightingItem {
+        lanes: vec![lane],
+        clips: BTreeMap::from([(ClipId(1), clip(1, 1, 0.0, 8.0, effect("white out", None)))]),
+    }
+}
+
+/// An item muted takes its hits with it, and so does one trimmed past them
+/// and laid at the song's start.
+#[test]
+fn a_hit_of_a_muted_item_or_trimmed_away_isnt_played() {
+    let stage = Arc::new(norco());
+    let still = frames_of(&stage, &[], 0..80);
+    let item = a_hit().item(ItemId(1), TrackId(1), 0.0, 4.0);
+    assert!(frames_of(&stage, std::slice::from_ref(&item), 0..80) != still);
+    let muted = Item { muted: true, ..item.clone() };
+    assert!(frames_of(&stage, &[muted], 0..80) == still, "muted");
+    let trimmed = Item { offset: 2.0, ..item };
+    assert!(frames_of(&stage, &[trimmed], 0..80) == still, "trimmed");
+}
+
+/// A look with a fade in of four beats, its item trimmed past it: at full from
+/// its first frame, not faded in again.
+#[test]
+fn an_item_trimmed_past_a_looks_fade_starts_at_full() {
+    let stage = norco();
+    let item = sixty_sets(&stage, 60).remove(0);
+    let mut read = LightingItem::from_data(&item.data).unwrap();
+    read.clips.retain(|id, _| id.0 == 1);
+    let first = read.clips.get_mut(&ClipId(1)).unwrap();
+    (first.length, first.fade_in) = (16.0, 4.0);
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    for (trimmed, left) in [(0.0, 4.0), (1.0, 2.0), (3.0, 0.0)] {
+        let item = Item {
+            offset: trimmed,
+            position: 5.0 + trimmed,
+            length: 8.0 - trimmed,
+            ..item.clone()
+        };
+        let folded = crate::items::folded(&[(&item, &read)], &tempo).unwrap();
+        let clip = folded.read.clips.values().next().unwrap();
+        assert!((clip.fade_in - left).abs() < 1e-6, "{trimmed}: {}", clip.fade_in);
+    }
+}
+
+/// A hit grouped into an item of its own rings where it did, once.
+#[test]
+fn a_hit_in_a_group_rings_as_it_did() {
+    let stage = Arc::new(norco());
+    let alone = |start: f64| {
+        let mut read = a_hit();
+        read.clips.get_mut(&ClipId(1)).unwrap().start = start;
+        read
+    };
+    let whole = alone(1.0).item(ItemId(1), TrackId(1), 0.0, 6.0);
+    let mut outer = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Groups")],
+        clips: BTreeMap::new(),
+    };
+    let nested = ClipContent::Item { item: ItemId(2) };
+    outer.clips.insert(ClipId(1), clip(1, 1, 1.0, 8.0, nested));
+    let group = Item {
+        muted: true,
+        ..alone(0.0).item(ItemId(2), TrackId(1), 0.0, 6.0)
+    };
+    let grouped = [outer.item(ItemId(1), TrackId(1), 0.0, 6.0), group];
+    assert!(frames_of(&stage, &grouped, 0..200) == frames_of(&stage, &[whole], 0..200));
+}

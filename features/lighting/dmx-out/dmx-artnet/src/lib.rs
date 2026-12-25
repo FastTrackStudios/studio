@@ -162,7 +162,16 @@ struct Inner {
     /// The error per (universe, protocol) target that fails now, so a dead
     /// node does not flood the list every tick and one that's back leaves it.
     reported: Reported,
+    ended: Ended,
 }
+
+/// The sACN streams ended, by universe: whether it's still ended, and when it
+/// last began again.
+type Ended = HashMap<u16, (bool, Option<Instant>)>;
+
+/// A stream ended begins again at most this often: a node goes dark at the
+/// end of one, so output switched off and on and off is a strobe.
+const BEGINS_AGAIN: Duration = Duration::from_secs(1);
 
 type Reported = HashMap<String, String>;
 
@@ -214,6 +223,7 @@ impl Sender {
                 sink: None,
                 errors,
                 reported: Reported::default(),
+                ended: Ended::new(),
             }),
         }
     }
@@ -349,6 +359,15 @@ impl Sender {
             let Some(state) = inner.universes.get_mut(number) else {
                 continue;
             };
+            if cfg.sacn.is_some()
+                && let Some((ended, began)) = inner.ended.get_mut(number)
+                && *ended
+            {
+                if began.is_some_and(|began| now.saturating_duration_since(began) < BEGINS_AGAIN) {
+                    continue;
+                }
+                (*ended, *began) = (false, Some(now));
+            }
             if !state.limiter.should_send(data, now) {
                 continue;
             }
@@ -427,6 +446,7 @@ impl Sender {
                 send_sacn(sock, sacn, *number, &pkt, &mut inner.errors, &mut inner.reported);
             }
             state.limiter.reset();
+            inner.ended.entry(*number).or_default().0 = true;
         }
     }
 
@@ -1145,6 +1165,36 @@ mod tests {
         more.universes.remove(&1);
         sender.reconfigure(more, addrs);
         assert!(sacn::parse(&recv(&sacn_rx)).unwrap().is_terminated());
+    }
+
+    /// Off and on again as fast as it can be pressed: a node that goes dark at
+    /// the end of a stream comes back once a second.
+    #[test]
+    fn output_switched_off_and_on_begins_its_stream_once_a_second() {
+        let (sacn_rx, sacn_addr) = local_receiver();
+        let (_art_rx, art_addr) = local_receiver();
+        let sender = test_sender(sacn_addr, art_addr);
+        let frame = HashMap::from([(1u16, [9u8; 512])]);
+        let start = Instant::now();
+        sender.send(&frame, start);
+        for tick in 1..=80u32 {
+            if tick % 2 == 0 {
+                sender.restart();
+            } else {
+                sender.stop();
+            }
+            sender.send(&frame, start + Duration::from_millis(25) * tick);
+        }
+        sacn_rx.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let (mut dark, mut began) = (true, 0);
+        let mut packet = [0u8; 1024];
+        while let Ok((len, _)) = sacn_rx.recv_from(&mut packet) {
+            let ended = sacn::parse(&packet[..len]).unwrap().is_terminated();
+            began += u32::from(dark && !ended);
+            dark = ended;
+        }
+        // The first, the first press on, and one a second after it.
+        assert_eq!(began, 3);
     }
 
     /// A cue whose packet reached nobody goes out again at once, not at the

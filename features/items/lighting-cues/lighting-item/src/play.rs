@@ -69,6 +69,32 @@ fn envelope(t: f64, length: f64, fade_in: f64, fade_out: f64) -> f64 {
     rising.min(falling)
 }
 
+/// Where `item`'s content starts on the timeline, in seconds: before 0 for one
+/// trimmed at its start and laid at the song's.
+#[must_use]
+pub fn content_start(item: &Item) -> f64 {
+    // Its offset is of the content, which runs at its rate.
+    item.position - item.offset / if item.rate > 0.0 { item.rate } else { 1.0 }
+}
+
+/// `tempo.beats_at`, and before 0 the beats counted back at the tempo there.
+#[must_use]
+pub fn beats_from(tempo: &TempoMap, seconds: f64) -> f64 {
+    if seconds < 0.0 {
+        return seconds * tempo.tempo_at(Seconds(0.0)) / 60.0;
+    }
+    tempo.beats_at(Seconds(seconds)).0
+}
+
+/// [`beats_from`]'s way back.
+#[must_use]
+pub fn seconds_from(tempo: &TempoMap, beats: f64) -> f64 {
+    if beats < 0.0 {
+        return beats * 60.0 / tempo.tempo_at(Seconds(0.0)).max(1.0);
+    }
+    tempo.seconds_at(time::Beats(beats)).0
+}
+
 /// The rest of `x` after whole `period`s, never negative.
 fn wrap(x: f64, period: f64) -> f64 {
     let r = x % period;
@@ -147,7 +173,7 @@ impl LightingItem {
 
     /// What `item` (this item's place on the timeline) contributes at
     /// `at` seconds, through the project's `tempo` map: its content starts
-    /// at `position − offset` seconds, runs at its `rate`, and the item's
+    /// at `position − offset ÷ rate` seconds, runs at its `rate`, and the item's
     /// mute and fades apply. Outside the item, nothing.
     pub fn contributions(
         &self,
@@ -177,7 +203,7 @@ impl LightingItem {
         if item.muted || t < 0.0 || t >= item.length {
             return;
         }
-        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let origin = beats_from(tempo, content_start(item));
         let beat = (tempo.beats_at(at).0 - origin) * item.rate;
         let level = envelope(t, item.length, item.fade_in.seconds, item.fade_out.seconds);
         self.visit_at(beat, nested, &mut |c| {
