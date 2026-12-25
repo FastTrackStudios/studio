@@ -670,6 +670,65 @@ mod window {
         assert_eq!(window.in_runtime(|| keyflow.chart.peek().revision), was + 1, "one step");
     }
 
+    /// The chord pad's own steps, as its keys do them.
+    #[test]
+    fn the_chord_keys_go_by_the_pace_and_change_only_the_chord_meant() {
+        use crate::actions::Action;
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let mut at = 100.0;
+        let mut done = |window: &mut Headless, what: &dyn Fn()| {
+            window.in_runtime(what);
+            at += 50.0;
+            window.settle(at);
+        };
+        let beat = |bar, beat| Selected::Beat { bar, beat };
+        let place = |window: &mut Headless| window.in_runtime(|| keyflow.page.peek().selected);
+        let chord = |window: &mut Headless, bar: u32| {
+            window.in_runtime(|| {
+                let page = keyflow.last_page.peek();
+                page.bar(bar).and_then(|bar| notation_view::touch::chord_on(bar, 1))
+            })
+        };
+        done(&mut window, &|| keyflow.select(beat(2, 1)));
+        done(&mut window, &|| keyflow.put_chord("Dm".into()));
+        assert_eq!(place(&mut window), beat(3, 1));
+        done(&mut window, &|| keyflow.put_chord("F".into()));
+        // A bar a press, not a beat.
+        done(&mut window, &|| keyflow.step_chord(-1));
+        assert_eq!(place(&mut window), beat(3, 1));
+        done(&mut window, &|| keyflow.step_chord(-1));
+        assert_eq!(place(&mut window), beat(2, 1));
+        done(&mut window, &|| keyflow.step_chord(1));
+        // Pushed and shaped, the caret stays; Undo lets the chord just written go.
+        done(&mut window, &|| keyflow.put_chord("F".into()));
+        done(&mut window, &|| keyflow.push_chord());
+        assert_eq!(place(&mut window), beat(4, 1));
+        let early = |window: &mut Headless| window.in_runtime(|| crate::chord_pad::pushed_at(&keyflow.last_page.peek(), (3, 1)).is_some());
+        assert!(early(&mut window));
+        done(&mut window, &|| keyflow.push_chord());
+        assert!(!early(&mut window));
+        done(&mut window, &|| keyflow.run(Action::Undo));
+        assert!(window.in_runtime(|| keyflow.wrote()).is_none());
+        // Bars selected: only the chord the line names is taken.
+        done(&mut window, &|| keyflow.select(Selected::Bars { from: 2, to: 4 }));
+        done(&mut window, &|| keyflow.take_chord());
+        assert_eq!(window.in_runtime(|| keyflow.last_page.peek().bars().count()), 4, "every bar there");
+        assert_eq!(
+            [2, 3, 4].map(|bar| chord(&mut window, bar)),
+            [None, Some("F".into()), Some("D".into())]
+        );
+        // With no chord there, back to the one before it, and no more.
+        done(&mut window, &|| keyflow.take_chord());
+        assert_eq!((place(&mut window), chord(&mut window, 1).as_deref()), (beat(1, 1), Some("G")));
+        // A rest goes on as a chord does; Delete is back on its place.
+        done(&mut window, &|| keyflow.put_rest());
+        assert_eq!((place(&mut window), chord(&mut window, 1)), (beat(2, 1), None));
+        done(&mut window, &|| keyflow.take_chord());
+        assert_eq!(place(&mut window), beat(1, 1));
+    }
+
     #[test]
     fn erasing_among_the_marks_takes_marks_and_never_the_music() {
         use crate::actions::{Action, Mark};
