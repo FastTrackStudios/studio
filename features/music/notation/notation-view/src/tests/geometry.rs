@@ -227,6 +227,47 @@ fn a_phone_s_chart_has_as_many_bars_a_line_as_the_page() {
 }
 
 #[test]
+fn the_whole_first_line_is_across_every_view() {
+    let run = "C m{ C:416 D E F G A B C:5 B:4 A G F E D C D }";
+    let texts = [
+        ("new", "#C 120bpm 4/4\n\nVS 4\nr1 r1 r1 r1\n".to_owned()),
+        (
+            "long",
+            format!("Long - Test\n#C 100bpm 4/4\n\nVS 8\n{run} {run} {run} {run}\nF#m7b5 Bbmaj9/D Ebsus4 Abmaj7#11\n"),
+        ),
+    ];
+    for (name, text) in &texts {
+        for (width, height) in [
+            (320.0, 568.0),
+            (375.0, 667.0),
+            (393.0, 852.0),
+            (430.0, 932.0),
+            (852.0, 393.0),
+            (820.0, 1180.0),
+            (1024.0, 768.0),
+        ] {
+            let (view, margin) = Room::for_view(width);
+            let phone = crate::engraving::COLUMN_MARGIN;
+            for (room, margin) in [
+                (view, margin),
+                (Room::paged(width, height), phone),
+                (Room::strip(width, height), phone),
+            ] {
+                let engraved = engrave(text, 1, room).unwrap();
+                let bars: Vec<_> = engraved.geometry.of_kind("bar").map(|bar| bar.rect).collect();
+                let top = bars[0].y;
+                let right = bars
+                    .iter()
+                    .filter(|bar| (bar.y - top).abs() < 2.0)
+                    .map(|bar| bar.x + bar.w)
+                    .fold(0.0, f64::max);
+                assert!(right + 2.0 * margin <= width + 1.0, "{name} at {width}, {room:?}: ends at {right}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_phone_s_staff_is_as_large_as_four_bars_a_line_let_it_be() {
     let staff = |text: &str| {
         engrave(text, 1, Room::for_view(402.0).0)
