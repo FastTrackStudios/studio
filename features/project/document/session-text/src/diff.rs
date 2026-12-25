@@ -38,7 +38,7 @@ use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
 use song_chart::SongChartAction;
 use song_key::SongKeyAction;
 use tempo_map::{TempoAction, TempoMap};
-use timebase::{Ruler, TimebaseAction};
+use timebase::TimebaseAction;
 use track::{Track, TrackAction, TrackId};
 use vocal_leveling::LevelerAction;
 
@@ -1535,7 +1535,7 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
         });
     }
     let placed = now.track == to.track && now.position == to.position && cut.length == to.length;
-    let in_beats = now.ruler == Ruler::Project && !now.backwards();
+    let in_beats = now.follows_the_beat() && !now.backwards();
     if in_beats {
         // Counted in beats: a move or a cut sets where it starts in its
         // content by the tempo there, so that is said last.

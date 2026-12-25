@@ -201,18 +201,22 @@ fn switch_venue(screen: &Screen, busk: Signal<Busk>, venue: &str) {
             }
             futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
         }
+        let mut busk = busk;
         // A hold stays up (a black out isn't ended by a change of venue): laid
-        // on the new desk, the look under it there for when it lets go.
+        // on the new desk first, then the look under it put there for when it
+        // lets go.
         let held = busk.peek().hold;
         if let Some(hold) = held {
-            library_look_on_desk(&screen, &look);
             let now = busk.peek().clone();
             drive(&screen, &now, vec![Drive::Hold { hold, fade: 0.0 }]);
+            library_look_on_desk(&screen, &look);
+            if playing.is_some() {
+                busk.write().look = library.looks.get(&look).map(|look| look.name.clone());
+            }
             return;
         }
         // The look the busk had is the same by name: let go of it first, so
         // playing it again lands (on the new desk's columns).
-        let mut busk = busk;
         busk.write().look = None;
         from_library(&screen, busk, &look);
     });

@@ -417,17 +417,18 @@ impl Sender {
                 state.sacn_seq = state.sacn_seq.wrapping_add(1);
                 arrived &= send_sacn(sock, sacn, *number, &pkt, &mut inner.nodes, &mut inner.errors, &mut inner.reported);
             }
-            let taken = self.config.artnet_taken(*number, |other| frame.contains_key(&other));
-            let key = format!("artnet/{number}/taken");
-            if let Some(other) = taken {
-                let why = format!("Art-Net: universe {number} isn't sent: universe {other} has its address");
-                record(&mut inner.errors, &mut inner.reported, key, why);
-            } else if !inner.reported.is_empty() {
-                recovered(&mut inner.errors, &mut inner.reported, &key);
-            }
-            if taken.is_none()
-                && let (Some(art), Some(sock)) = (&cfg.artnet, &self.artnet_socket)
-            {
+            if let (Some((art, taken)), Some(sock)) = (
+                self.config.artnet_free(*number, |other| frame.contains_key(&other)),
+                &self.artnet_socket,
+            ) {
+                let art = &art;
+                let key = format!("artnet/{number}/taken");
+                if let Some(other) = taken {
+                    let why = format!("Art-Net: universe {number} isn't sent where universe {other} has its address");
+                    record(&mut inner.errors, &mut inner.reported, key, why);
+                } else {
+                    recovered(&mut inner.errors, &mut inner.reported, &key);
+                }
                 let pkt = artnet::art_dmx(state.artnet_seq, PortAddress::from(art), data);
                 // Art-Net's sequence is 1..=255; 0 means "not used".
                 state.artnet_seq = match state.artnet_seq.wrapping_add(1) {
@@ -1062,7 +1063,7 @@ mod tests {
         }
         let first = (PortAddress::new(0, 0, 0), 255);
         assert_eq!((level(&rx), level(&rx)), (first, first));
-        assert!(sender.status().errors[0].contains("universe 2 isn't sent"));
+        assert!(sender.status().errors[0].contains("universe 2 isn't sent where"));
         // Put at an address of its own, it goes out.
         cfg.universes.insert(2, at(1));
         sender.reconfigure(cfg, addrs);
