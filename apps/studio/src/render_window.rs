@@ -150,7 +150,7 @@ fn read_bounce(screen: &Screen) -> Option<BounceReport> {
 /// Whether a set is being played here, whose songs can all be bounced.
 fn in_a_set(screen: &Screen) -> bool {
     use setlist::SetPerformer as _;
-    let Some(hub) = &screen.hub else { return false };
+    let Some(hub) = &screen.platform.hub else { return false };
     // Asked while the hub is at work: as when there's none.
     hub.try_borrow()
         .is_ok_and(|hub| hub.engine.performer().is_some_and(|performer| performer.performance().is_some()))
