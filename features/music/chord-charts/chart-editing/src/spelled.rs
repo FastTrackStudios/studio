@@ -217,15 +217,9 @@ fn same_music(before: &Chart, after: &Chart) -> Result<(), ChartRefusal> {
             .sections
             .iter()
             .enumerate()
-            .flat_map(|(s, section)| {
-                section
-                    .measures()
-                    .iter()
-                    .enumerate()
-                    .map(move |(n, bar)| (key_of(chart, s, n), bar))
-            })
-            .map(|(key, bar)| {
-                let pitch = |chord: &ChordInstance| chord.root.resolve(key).map(|note| note.semitone % 12);
+            .flat_map(|(s, section)| section.measures().iter().enumerate().map(move |(n, bar)| (s, n, bar)))
+            .map(|(s, n, bar)| {
+                let pitch = |chord: &ChordInstance| chord.root.resolve(chart.key_of(s, n, chord)).map(|note| note.semitone % 12);
                 bar.chords.iter().map(|chord| (pitch(chord), chord.clone())).collect::<Vec<_>>()
             })
             .collect::<Vec<_>>()

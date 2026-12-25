@@ -277,7 +277,7 @@ impl<'c> Score<'c> {
                     RhythmElement::Chord(chord) => {
                         chords.push(Sounding {
                             chord,
-                            key: bar.key,
+                            key: self.chart.key_of(bar.section, bar.index, chord),
                             simile: bar.measure.simile,
                             start: place.start,
                             end: place.end,

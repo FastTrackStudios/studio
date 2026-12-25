@@ -719,3 +719,14 @@ fn a_melody_that_comes_back_after_a_gap_waits_for_it() {
     notes.sort_unstable();
     assert_eq!(notes, [(0, 60), (960, 67), (1920, 64)], "{text}");
 }
+
+#[test]
+fn a_key_change_inside_a_bar_starts_where_it_is_written() {
+    let (chart, back, out) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 2\n1 // #G 1 //\n1\n");
+    assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{out}");
+    for chart in [chart, back] {
+        let midi = write(&chart, &written_bars(&chart));
+        let root = |at| piano::chord_at(&midi, at).first().map(|pitch| pitch % 12);
+        assert_eq!([root(0), root(1920), root(3840)], [Some(0), Some(7), Some(7)], "{out}");
+    }
+}
