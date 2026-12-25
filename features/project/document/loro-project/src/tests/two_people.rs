@@ -633,3 +633,162 @@ fn taking_changes_in_writes_nothing_when_nothing_is_lost() {
     assert!(owed(&both, &two[0]).is_none(), "it took the item in");
     assert!(owed(&two[0], &both).is_none(), "and made no change of its own");
 }
+
+/// An item with a second take on lane 2, of a voice whose notes are known.
+fn two_takes() -> Vec<ProjectAction> {
+    let mut song = vec![track(1, "Lead")];
+    let mut lead = Item::new(ItemId(1), TrackId(1), "audio", 0.0, 4.0);
+    let text = |text: &str| item::KindValue::Text(text.into());
+    let data = [("source", "b.wav"), ("tune:1", "as sung"), ("tune:2", "as sung")];
+    let data = data.map(|(name, value)| (name.into(), text(value))).into_iter().collect();
+    lead.takes = vec![item::Take::new(comping::LaneId(2), 0.5, data)];
+    song.push(ItemAction::AddItem { item: lead }.into());
+    song.push(lane(2));
+    song
+}
+
+/// A lane of the item's own, for a take.
+fn lane(id: u64) -> ProjectAction {
+    ProjectAction::Lanes(project::lanes::LaneAction {
+        owner: project::lanes::Owner::Item(ItemId(1)),
+        action: comping::CompingAction::AddLane {
+            lane: comping::Lane::new(comping::LaneId(id), id.to_string()),
+            at: None,
+        },
+    })
+}
+
+fn take_of(copy: &LoroProject) -> item::Take {
+    copy.state().items.get(ItemId(1)).unwrap().takes[0].clone()
+}
+
+/// `copy`'s take with a field of its data changed.
+fn tuned(copy: &mut LoroProject, name: &str, to: &str) {
+    let mut take = take_of(copy);
+    take.data.insert(name.into(), item::KindValue::Text(to.into()));
+    run(copy, &[ItemAction::SetTake { id: ItemId(1), take }.into()]);
+}
+
+#[test]
+fn a_take_tuned_rated_and_marked_at_once_keeps_all_of_it() {
+    let mut copies: [LoroProject; 3] = copies(&two_takes());
+    let lane = comping::LaneId(2);
+    tuned(&mut copies[0], "tune:1", "up");
+    tuned(&mut copies[1], "tune:2", "down");
+    let rating = Some(item::Rating::Up(4));
+    let rate = ItemAction::RateTake {
+        id: ItemId(1),
+        lane,
+        rating,
+    };
+    run(&mut copies[2], &[rate.into()]);
+    let state = meet(&mut copies);
+    let take = &state.items.get(ItemId(1)).unwrap().takes[0];
+    let text = |name: &str| match take.data.get(name) {
+        Some(item::KindValue::Text(text)) => text.to_string(),
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!((text("tune:1"), text("tune:2")), ("up".into(), "down".into()));
+    assert_eq!((take.offset, take.rating), (0.5, rating));
+
+    // A step back is that person's own.
+    run(&mut copies[0], &[ProjectAction::History(HistoryAction::Undo)]);
+    let take = take_of(&copies[0]);
+    assert_eq!(take.data.get("tune:1"), Some(&item::KindValue::Text("as sung".into())));
+    assert_eq!(take.data.get("tune:2"), Some(&item::KindValue::Text("down".into())));
+}
+
+/// Two people each put a take of their own where one was: one of the two is
+/// there, whole, never a mix. One rates the item's own take as the other
+/// marks it, the first either does with it: both are kept.
+#[test]
+fn takes_made_at_once_are_never_a_mix() {
+    let mut two: [LoroProject; 2] = copies(&[two_takes(), vec![lane(3)]].concat());
+    let mut made = Vec::new();
+    for (copy, name) in two.iter_mut().zip(["x", "y"]) {
+        let text = item::KindValue::Text(name.into());
+        let data = [("source".to_owned(), text.clone()), (format!("tune:{name}"), text)];
+        let offset = if name == "x" { 1.0 } else { 2.0 };
+        let take = item::Take::new(comping::LaneId(2), offset, data.into_iter().collect());
+        let clear = ItemAction::ClearTake {
+            id: ItemId(1),
+            lane: comping::LaneId(2),
+        };
+        run(copy, &[clear.into()]);
+        let set = ItemAction::SetTake {
+            id: ItemId(1),
+            take: take.clone(),
+        };
+        run(copy, &[set.into()]);
+        made.push(take);
+    }
+    let (id, own) = (ItemId(1), comping::LaneId(3));
+    let rating = Some(item::Rating::Up(4));
+    run(&mut two[0], &[ItemAction::RateTake { id, lane: own, rating }.into()]);
+    let marker = item::TakeMarker {
+        id: item::TakeMarkerId(1),
+        at: 0.5,
+        name: "breath".into(),
+        color: None,
+    };
+    run(&mut two[1], &[ItemAction::AddTakeMarker { id, lane: own, marker }.into()]);
+    let state = meet(&mut two);
+    let item = state.items.get(id).unwrap();
+    assert!(made.contains(item.take(comping::LaneId(2)).unwrap()), "{:?}", item.takes);
+    let own = item.take(own).unwrap();
+    assert_eq!((own.rating, own.markers.len()), (rating, 1));
+}
+
+/// A document from before takes had fields of their own holds them as one
+/// value: read the same, and changed from there.
+#[test]
+fn an_older_documents_takes_are_read_and_changed() {
+    let mut made = LoroProject::new(100);
+    run(&mut made, &two_takes());
+    let takes = made.state().items.get(ItemId(1)).unwrap().takes.clone();
+    // As it was written then.
+    let record = made
+        .doc
+        .get_map(crate::ITEMS)
+        .get("1")
+        .unwrap()
+        .into_container()
+        .unwrap()
+        .into_map()
+        .unwrap();
+    let loro::LoroValue::Map(fields) = record.get_value() else {
+        panic!("a record")
+    };
+    for key in fields.keys().filter(|key| key.starts_with(crate::OWN_TAKE)) {
+        record.delete(key).unwrap();
+    }
+    let older = serde_json::to_value(&takes).unwrap();
+    record.insert(crate::TAKES, crate::to_loro(&older)).unwrap();
+    made.doc.commit();
+    let whole = made.snapshot();
+    let mut copies: [LoroProject; 2] = std::array::from_fn(|n| {
+        let mut copy = LoroProject::new(n as u64 + 1);
+        copy.import_all(std::slice::from_ref(&whole)).expect("it opens");
+        copy
+    });
+    assert_eq!(copies[0].state().items.get(ItemId(1)).unwrap().takes, takes);
+    tuned(&mut copies[0], "tune:1", "up");
+    tuned(&mut copies[1], "tune:2", "down");
+    let merged = meet(&mut copies).items.get(ItemId(1)).unwrap().takes[0].clone();
+    for (name, to) in [("tune:1", "up"), ("tune:2", "down"), ("source", "b.wav")] {
+        assert_eq!(merged.data.get(name), Some(&item::KindValue::Text(to.into())), "{name}");
+    }
+
+    // Removed, it's gone; made again, it has nothing of what was there.
+    let lane = comping::LaneId(2);
+    run(&mut copies[0], &[ItemAction::ClearTake { id: ItemId(1), lane }.into()]);
+    assert!(copies[0].state().items.get(ItemId(1)).unwrap().takes.is_empty());
+    let source = item::KindValue::Text("c.wav".into());
+    let new = item::Take::new(lane, 0.0, [("source".into(), source)].into_iter().collect());
+    let again = ItemAction::SetTake {
+        id: ItemId(1),
+        take: new.clone(),
+    };
+    run(&mut copies[0], &[again.into()]);
+    assert_eq!(meet(&mut copies).items.get(ItemId(1)).unwrap().takes, [new]);
+}
