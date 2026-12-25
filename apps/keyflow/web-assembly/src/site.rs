@@ -166,6 +166,11 @@ pub async fn start(base: &str, home: &str) -> Start {
         let made: BTreeSet<String> = charts.iter().map(|chart| chart.from.clone()).collect();
         ready.library.extend(charts);
         let was = ready.supply.banner.as_ref().map(|banner| banner.text.clone()).unwrap_or_default();
+        let marks_here = crate::marks::kept::<WebDrive, Browser>(marks_device(), None);
+        ready.supply.marks = ready
+            .supply
+            .marks
+            .map(|account| crate::marks::apart(made.clone(), account, marks_here));
         ready.keeps = apart(made, ready.keeps, here, was);
     }
     Start::Ready(Box::new(ready))
