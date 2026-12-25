@@ -119,6 +119,7 @@ impl<'a> ChartParser<'a> {
             }
             let measure_offset = line_byte_offset + part_offset + trim_left;
             let (bars_before, tempos_before) = (measures.len(), self.tempo_changes.len());
+            let keys_before = self.key_changes.len();
 
             if trimmed.starts_with("<<") && trimmed.ends_with(">>") {
                 measures.push(self.parse_parallel_measure(
@@ -167,9 +168,13 @@ impl<'a> ChartParser<'a> {
                 read.truncate(bars);
                 measures.append(&mut read);
             }
-            // A tempo written in this bar was placed as if the line began here.
+            // A tempo or a key written in this bar was placed as if the line began here.
+            let into = i32::try_from(bars_before).unwrap_or(i32::MAX);
             for change in &mut self.tempo_changes[tempos_before..] {
-                change.position.total_duration.measure += i32::try_from(bars_before).unwrap_or(i32::MAX);
+                change.position.total_duration.measure += into;
+            }
+            for change in &mut self.key_changes[keys_before..] {
+                change.position.total_duration.measure += into;
             }
         }
 

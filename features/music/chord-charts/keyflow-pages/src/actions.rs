@@ -1151,7 +1151,7 @@ impl Action {
             Action::Input(InputMode::Note) => page(V::NoteInputByName),
             Action::Input(InputMode::Duration) => page(V::NoteInputByDuration),
             Action::Leave => page(V::LeaveChartInput),
-            Action::Note(value) => page(V::ChartDigit {
+            Action::Note(value) => page(V::ChooseLength {
                 digit: value_name(value).1,
             }),
             Action::Dot => page(V::ToggleDot),

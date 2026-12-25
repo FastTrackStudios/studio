@@ -63,6 +63,8 @@ keyflow-desktop-assembly.workspace = true
 # song's own tracks (`src/player.rs`).
 studio-engine.workspace = true
 studio-assembly.workspace = true
+# What of a project is heard with its chart.
+chart-playback.workspace = true
 # Where plug-ins are looked for; whether a song's mix has any.
 studio-config.workspace = true
 signal.workspace = true
@@ -116,10 +118,6 @@ headless-window.workspace = true
 setlist-conformance.workspace = true
 # tests/integration.rs: the first-run journeys (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
-# The browser's own chain, until it plays the song itself: what the engine's
-# sound is held against.
-keyflow-web-engine-assembly.workspace = true
-keyflow-playback.workspace = true
 item.workspace = true
 audio-item.workspace = true
 track.workspace = true

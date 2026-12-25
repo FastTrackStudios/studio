@@ -173,7 +173,10 @@ impl Keyflow {
     ///
     /// It has no project, or it can't be found, in words.
     pub fn open_project(self, sets: &Setlists, open: &Open) -> Result<(), String> {
-        let entry = (sets.projects.0)(open)?;
+        let found = (sets.projects.0)(open)?;
+        // One of the window's own charts is as the window has it now.
+        let own = self.library.peek().iter().find(|entry| entry.from == found.from).cloned();
+        let entry = own.unwrap_or(found);
         let shown = self.shown_tab();
         let leaves = sets
             .up

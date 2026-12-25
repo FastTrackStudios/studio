@@ -681,7 +681,7 @@ fn ChartCentre() -> Element {
             });
         }
         let mut refused = None;
-        keyflow.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
+        keyflow.change(|chart| refused = chart.apply_all(&actions).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
     let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));

@@ -1216,8 +1216,9 @@ fn check(
             .copied()
             .flatten()
             .is_some_and(|g| written.contains(&g) && measures.get(g).is_some_and(|w| plays_again(b, w)));
-        let pushed_into =
-            || written.contains(&(i + 1)) && gives_a_push_its_time((a, before.get(i + 1).copied()), (b, measures.get(i + 1).copied()));
+        // (Or before one that plays a written bar again.)
+        let next_written = written.contains(&(i + 1)) || replays.get(i + 1).copied().flatten().is_some_and(|g| written.contains(&g));
+        let pushed_into = || next_written && gives_a_push_its_time((a, before.get(i + 1).copied()), (b, measures.get(i + 1).copied()));
         if !written.contains(&i) && !written_out && !follows && !same_music(a, b) && !pushed_into() {
             return Err(format!("That would change bar {} as well, so it was not written", i + 1));
         }

@@ -20,7 +20,7 @@ use keyflow_lang::edit::{InputState, Mode, Op, Pos, Put, Score, Target};
 
 use chart::ChartViewAction;
 
-use crate::keys::{Held, action_for, is_typing, op_for};
+use crate::keys::{Held, action_for, by_degree, is_typing, op_for};
 
 /// The chart as note input reads it: its text, parsed, and its bars.
 #[derive(Clone)]
@@ -118,6 +118,11 @@ pub fn run(model: &Model, input: &Input, action: ChartViewAction) -> Option<Step
         let sign = articulation.sign()?.to_string();
         return Some(edit(model, input, |state, score| state.toggle_mark(score, &sign)));
     }
+    // N from duration mode is the letters, not out of note input.
+    if action == ChartViewAction::NoteInputByName && input.state.by_degree.is_some() {
+        return Some(apply(model, input, Op::Mode(Mode::NoteName)));
+    }
+    let action = input.state.by_degree.map_or(action, |kind| by_degree(action, kind));
     let op = op_for(action, input.mode())?;
     Some(apply(model, input, op))
 }

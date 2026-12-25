@@ -30,8 +30,18 @@ use crate::page::drawn_bars;
 /// # Errors
 ///
 /// [`ChartRefusal`]: the text doesn't read, a bar isn't there, or one has
-/// no text of its own (a recalled bar, `%`, a line played again).
+/// no text of its own and none can be written for it.
 pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, ChartRefusal> {
+    // A bar that plays another again (a `%`, a line's `x2`, a section that
+    // is a name alone) is copied as what it plays.
+    let mut written = crate::bars::set_apart(text, from.min(to), from.max(to)).unwrap_or_else(|_| text.to_owned());
+    for bar in (from.min(to)..=from.max(to)).map(|bar| bar.saturating_sub(1) as usize) {
+        let chart = read_chart(&written).map_err(ChartRefusal::does_not_read)?;
+        if let Some(apart) = crate::bars::line_apart(&written, &chart, bar..bar + 1)? {
+            written = apart;
+        }
+    }
+    let text = written.as_str();
     let chart = read_chart(text).map_err(ChartRefusal::does_not_read)?;
     let bars = drawn_bars(&chart);
     let (from, to) = (from.min(to), from.max(to));

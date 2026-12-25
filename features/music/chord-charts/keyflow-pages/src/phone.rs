@@ -324,7 +324,7 @@ fn EditButton() -> Element {
             role: "button",
             "aria-label": "Edit the chart",
             style: "flex:none; width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border-radius:{TOUCH / 2.0}px; color:var(--as-text); cursor:pointer; touch-action:manipulation;",
-            onclick: move |_| keyflow.choose_pane(crate::touch_edit::Pane::Select),
+            onclick: move |_| keyflow.edit_by_touch(crate::touch_edit::Pane::Select),
             IconView { icon: crate::touch_bar::EDIT, size: 20.0 }
         }
     }
@@ -566,6 +566,24 @@ pub fn PhoneColumn(children: Element) -> Element {
                 {
                     area.set(size.height);
                 }
+            },
+            // Off the web a resize isn't told: measured as it's laid out, and
+            // kept so. A sheet in no room at all has no height to be seen.
+            onmounted: move |event: MountedEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
+                spawn(async move {
+                    loop {
+                        if let Ok(rect) = event.get_client_rect().await
+                            && (rect.size.height - area.peek().to_owned()).abs() >= 1.0
+                        {
+                            area.set(rect.size.height);
+                        }
+                        let wait = if *area.peek() > 0.0 { 250 } else { 50 };
+                        futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
+                    }
+                });
+                #[cfg(target_arch = "wasm32")]
+                let _ = event;
             },
             if only {
                 SongProgress {}

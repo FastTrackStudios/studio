@@ -11,6 +11,7 @@
 //! The protocol (`web/engine/js/engine-processor.js` speaks it):
 //! - `start(rate)` once;
 //! - `describe(channels, frames, source_rate)`, the media's id in the inbox;
+//! - `forget()`, the media's id in the inbox;
 //! - `land(chunk)`, the inbox holding the id's length (u32), the id, padding
 //!   to 4 bytes, then the chunk's interleaved `f32` samples;
 //! - `command()`, the inbox holding a [`Command`](crate::Command) as JSON;
@@ -80,12 +81,16 @@ pub extern "C" fn start(rate: u32) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn describe(channels: u32, frames: f64, source_rate: u32) {
-    let id = INBOX.with_borrow(|inbox| String::from_utf8_lossy(inbox).into_owned());
-    with(|engine| {
-        engine
-            .media
-            .describe(media::MediaId(id), channels as u16, frames as u64, source_rate)
-    });
+    let id = media::MediaId(INBOX.with_borrow(|inbox| String::from_utf8_lossy(inbox).into_owned()));
+    // Refused as the project's next change is, which says why.
+    let _ = with(|engine| engine.describe(id, channels as u16, frames as u64, source_rate));
+}
+
+/// Let go of the media the inbox names, and all of it that landed.
+#[unsafe(no_mangle)]
+pub extern "C" fn forget() {
+    let id = media::MediaId(INBOX.with_borrow(|inbox| String::from_utf8_lossy(inbox).into_owned()));
+    with(|engine| engine.media.forget(&id));
 }
 
 #[unsafe(no_mangle)]

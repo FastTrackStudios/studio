@@ -28,7 +28,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use self::syllables::{Sung, Syllable, VERSES};
-pub use self::view::ChartViewAction;
+pub use self::view::{ChartViewAction, Enters};
 
 /// Ticks of a whole note: a bar's places are counted in these, a whole
 /// number of them for every note value and tuplet (a quarter is 40,320).
