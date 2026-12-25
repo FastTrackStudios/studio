@@ -25,6 +25,29 @@ pub(super) struct SystemBars<'a> {
     /// The room the words under its bars take: a short line is drawn long
     /// enough for them.
     pub(super) words_width: f64,
+    /// The keys and meters printed in the section's bars.
+    pub(super) signs: &'a super::section_plan::Signs,
+}
+
+/// The least room a bar takes: its symbols (which a crowded line draws
+/// smaller), its notes, and the signs printed in it.
+#[derive(Clone, Copy, Default)]
+struct Room {
+    symbols: f64,
+    notes: f64,
+    signs: f64,
+}
+
+impl Room {
+    /// With the symbols at `scale`.
+    fn at(self, scale: f64) -> f64 {
+        (self.symbols * scale).max(self.notes) + self.signs
+    }
+}
+
+/// What a line's bars need together with their symbols at a scale.
+fn needed(rooms: &[Room]) -> impl Fn(f64) -> f64 {
+    move |scale| rooms.iter().map(|room| room.at(scale)).sum()
 }
 
 /// What a system's width planning decided.
@@ -105,7 +128,7 @@ impl ChartLayoutEngine {
         // Count-in is now rendered in the header, not on the first system.
         // We no longer need to account for count-in measures in width distribution.
 
-        let (measure_weights, measure_min_widths) = self.bar_weights_and_minimums(bars);
+        let (measure_weights, rooms) = self.bar_weights_and_rooms(bars);
 
         // Calculate base measure width based on mode
         let base_measure_width = if self.config.snippet_mode {
@@ -145,11 +168,14 @@ impl ChartLayoutEngine {
         let symbol_scale = if self.config.snippet_mode {
             1.0
         } else if is_short_system {
-            width_dist::symbol_scale_to_fit(&measure_min_widths, measures_area_width)
+            width_dist::symbol_scale_to_fit(needed(&rooms), measures_area_width)
         } else {
-            width_dist::symbol_scale_for_sparse_bars(&measure_min_widths, measures_area_width)
+            // A long rest's bars past its first are not drawn.
+            let widths: Vec<f64> = rooms.iter().map(|room| room.at(1.0)).filter(|width| *width > 0.0).collect();
+            width_dist::symbol_scale_for_sparse_bars(&widths, measures_area_width)
+                .min(width_dist::symbol_scale_to_fit(needed(&rooms), measures_area_width))
         };
-        let measure_min_widths: Vec<f64> = measure_min_widths.iter().map(|w| w * symbol_scale).collect();
+        let measure_min_widths: Vec<f64> = rooms.iter().map(|room| room.at(symbol_scale)).collect();
 
         // Distribute width proportionally using spring physics
         // For full systems, distribute the entire measures_area_width
@@ -216,10 +242,10 @@ impl ChartLayoutEngine {
         let effective_measure_count = num_measures as f64;
         let is_short_system = effective_measure_count < max_measures as f64;
 
-        let (measure_weights, measure_min_widths) = self.bar_weights_and_minimums(bars);
+        let (measure_weights, rooms) = self.bar_weights_and_rooms(bars);
         // The lines were broken for symbols this much smaller at most.
-        let symbol_scale = width_dist::symbol_scale_to_fit(&measure_min_widths, measures_area_width);
-        let measure_min_widths: Vec<f64> = measure_min_widths.iter().map(|w| w * symbol_scale).collect();
+        let symbol_scale = width_dist::symbol_scale_to_fit(needed(&rooms), measures_area_width);
+        let measure_min_widths: Vec<f64> = rooms.iter().map(|room| room.at(symbol_scale)).collect();
 
         // Distribute width proportionally using spring physics
         let has_spacing_expansion = self.has_spacing_expander(&measure_weights, &measure_min_widths, base_measure_width);
@@ -251,7 +277,7 @@ impl ChartLayoutEngine {
     /// Calculate weights and minimum widths for each measure
     /// Weights come from rhythm builder (handles triplets, etc.)
     /// Min widths come from pre-measured chord symbol widths (Pass 1 results)
-    fn bar_weights_and_minimums(&self, bars: &SystemBars<'_>) -> (Vec<f64>, Vec<f64>) {
+    fn bar_weights_and_rooms(&self, bars: &SystemBars<'_>) -> (Vec<f64>, Vec<Room>) {
         // Calculate content weights for spring-based distribution
         // Also check for spillbacks from the next measure (triplet pushes that affect current measure width)
         let all_measures = bars.measures;
@@ -268,22 +294,16 @@ impl ChartLayoutEngine {
                 // its own: the room its attacks need (the same
                 // estimate the line breaking used), not just its
                 // chord symbols'.
-                let min_width = bars
-                    .chart_measurements
-                    .get(global_idx)
-                    .map(|m| m.min_width)
-                    .unwrap_or(0.0)
-                    .max(self.melody_width_needed(m));
-                // A meter that changes here is printed in the bar.
-                let before = idx.checked_sub(1).and_then(|before| all_measures.get(before));
-                let meter = m.drawn_meter();
-                let sign = if before.is_some_and(|before| before.drawn_meter() != meter) {
-                    meter_sign_width(meter, self.config.spatium)
-                } else {
-                    0.0
+                let of = |rooms: &[f64]| rooms.get(idx).copied().unwrap_or(0.0);
+                let opens_line = bars.measure_indices.first() == Some(&idx);
+                let room = Room {
+                    symbols: bars.chart_measurements.get(global_idx).map_or(0.0, |m| m.min_width),
+                    notes: self.melody_width_needed(m),
+                    signs: of(&bars.signs.meters) + if opens_line { 0.0 } else { of(&bars.signs.keys) },
                 };
-
-                (weight, min_width + sign)
+                // A long rest is drawn as its first bar.
+                let drawn = m.rest_run.is_none_or(RestRun::is_first);
+                (weight, if drawn { room } else { Room::default() })
             })
             .unzip()
     }

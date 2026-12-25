@@ -1363,6 +1363,27 @@ fn written_length(quarters: f64) -> Option<String> {
     None
 }
 
+/// Spaces of a melody lasting `quarters` together, the longest first.
+fn waits(mut quarters: f64) -> Vec<String> {
+    let mut spaces = Vec::new();
+    while quarters > 0.01 {
+        // A melody's note has one dot at most.
+        if let Some(value) = written_length(quarters).filter(|value| !value.ends_with("..")) {
+            spaces.push(format!("s{value}"));
+            break;
+        }
+        let Some(value) = [1u32, 2, 4, 8, 16, 32]
+            .into_iter()
+            .find(|value| 4.0 / f64::from(*value) <= quarters + 0.01)
+        else {
+            break;
+        };
+        spaces.push(format!("s{value}"));
+        quarters -= 4.0 / f64::from(value);
+    }
+    spaces
+}
+
 #[allow(clippy::too_many_arguments)]
 fn text(
     bars: &[Bar],
@@ -1551,7 +1572,11 @@ fn text(
                     let mut notes = notes.clone();
                     notes.sort_by_key(|(at, _)| *at);
                     let cue = if *cue { "cue " } else { "" };
-                    format!("m{{ {cue}{} }}", notes.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join(" "))
+                    // A lane that comes in later waits for it.
+                    let late = notes.first().map_or(0, |(at, _)| at - bar.at);
+                    let waits = waits(late as f64 / TICKS_PER_QUARTER as f64);
+                    let said: Vec<String> = waits.into_iter().chain(notes.into_iter().map(|(_, t)| t)).collect();
+                    format!("m{{ {cue}{} }}", said.join(" "))
                 })
                 .collect();
             line.push_str(&format!("<< {opening}{} ; {} >>", words.join(" "), lanes.join(" ; ")));
@@ -1623,7 +1648,15 @@ fn text(
                 // The bars before this one in its line were written already: take them back.
                 out.truncate(began.get(&group[0]).copied().unwrap_or(out.len()));
                 let mut words: Vec<&str> = Vec::new();
+                // A block is a bar of its own only between barlines.
+                let blocks = group
+                    .iter()
+                    .filter_map(|k| rendered[*k].as_ref())
+                    .any(|(_, line)| line.contains("<<"));
                 for (nth, (before, line)) in group.iter().filter_map(|k| rendered[*k].as_ref()).enumerate() {
+                    if nth > 0 && blocks {
+                        words.push("|");
+                    }
                     if nth == 0 {
                         for line in before {
                             let _ = writeln!(out, "{line}");

@@ -657,6 +657,19 @@ fn melodies_one_after_another_run_on_and_a_tie_is_one_note() {
     assert!(tune("VS 1\n<< r1 ; m{ cue E:51 } >>").is_empty());
     let (_, back, text) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 1\n<< r1 ; m{ cue E:51 } >>\n");
     assert!(back.sections[0].measures()[0].melodies[0].cue, "{text}");
+    // They come in where they did.
+    let (_, back, text) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 1\nC_2 m{ C:44 D:44 } G_2 m{ cue E:44 F:44 }\n");
+    let bar = &back.sections[0].measures()[0];
+    let cues = bar.melodies.iter().find(|melody| melody.cue).expect("cue notes");
+    let waits: f64 = cues
+        .notes
+        .iter()
+        .take_while(|note| note.octave.is_none())
+        .map(|note| 4.0 / f64::from(note.duration))
+        .sum();
+    assert_eq!(waits, 2.0, "{text}");
+    let (_, back, text) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 1\nC_1 m{ C:42 C:44. } m{ cue E:48 }\n");
+    assert!(back.sections[0].measures()[0].melodies.iter().any(|melody| melody.cue), "{text}");
 }
 
 #[test]
@@ -665,6 +678,7 @@ fn marks_come_back_with_their_bars() {
         "VS 4\nC | dyn f D x2",
         "VS 4\nC @drums \"Fill\" F x2",
         "VS 2\n<Build>\nC\nF",
+        "VS 4\nC | << F ; m{ F:51 } >> x2",
         "VS 1\n\"say \\\"hi C\\\" now\" F",
         "VS 6\n@drums \"In\"\nC | <Hit> F | G x2",
     ] {

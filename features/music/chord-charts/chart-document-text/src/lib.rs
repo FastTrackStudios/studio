@@ -155,7 +155,10 @@ fn write_bars(bars: &[Bar], out: &mut String) {
         // `C F` alone would be two bars.
         let alone = !(after_bar && joins(bar)) && bars.get(at + 1).is_none_or(|next| !joins(next));
         if alone && shares_by_its_barlines(bar) {
-            out.push_str(" |");
+            // Before a comment, which would take it for its own.
+            let own = out.len() - line.len();
+            let ends = comment_start(&line).map_or(line.len(), |at| line[..at].trim_end().len());
+            out.insert_str(own + ends, " |");
         }
         out.push('\n');
         after_bar = true;
@@ -295,6 +298,7 @@ pub fn places(text: &str) -> Result<Vec<Place>, String> {
 /// Where each section's header and body are in the chart's text.
 struct Bodies<'a> {
     text: &'a str,
+    /// Where each section starts: its header, or the line of its first bar.
     starts: Vec<usize>,
     header_end: usize,
 }
@@ -304,15 +308,10 @@ impl<'a> Bodies<'a> {
         let starts: Vec<usize> = chart
             .sections
             .iter()
-            .filter_map(|section| section.source_span.map(|span| span.start))
+            .filter_map(|section| section.source_span.map(|span| span.start).or_else(|| first_line(text, section)))
             .collect();
         // Bars under no heading: the header ends where the line of the first begins.
-        let unheaded = chart.sections.first().filter(|section| section.source_span.is_none());
-        let first_bar = unheaded.and_then(|section| section.measures().iter().find_map(|bar| Some(bar.source_span?.start)));
-        let first_line = first_bar.and_then(|at| Some(text.get(..at)?.rfind('\n').map_or(0, |end| end + 1)));
-        // On the first line it is a name (`A`).
-        let first_line = first_line.filter(|&at| at > 0);
-        let header_end = first_line.or(starts.first().copied()).unwrap_or(text.len());
+        let header_end = starts.first().copied().unwrap_or(text.len());
         Bodies { text, starts, header_end }
     }
 
@@ -320,15 +319,26 @@ impl<'a> Bodies<'a> {
     fn of_section(&self, section: &chord_chart::chart::ChartSection) -> (&'a str, usize, usize) {
         let head_span = section.source_span;
         let head = head_span.map_or("", |span| self.text.get(span.start..span.start + span.len).unwrap_or_default());
-        let body_start = head_span.map_or(self.header_end, |span| span.start + span.len);
+        let body_start = head_span.map_or_else(
+            || first_line(self.text, section).unwrap_or(self.header_end),
+            |span| span.start + span.len,
+        );
         let body_end = self
             .starts
             .iter()
             .copied()
-            .find(|&start| start >= body_start)
+            .find(|&start| start > body_start)
             .unwrap_or(self.text.len());
         (head, body_start, body_end)
     }
+}
+
+/// Where the line of the first bar of a section under no heading begins.
+fn first_line(text: &str, section: &chord_chart::chart::ChartSection) -> Option<usize> {
+    let bar = section.measures().iter().find_map(|bar| Some(bar.source_span?.start))?;
+    let line = text.get(..bar)?.rfind('\n').map_or(0, |end| end + 1);
+    // On the first line it is a name (`A`).
+    (line > 0).then_some(line)
 }
 
 /// The section a header's `= X` (`= CH 1`) names, as the parser reads it.
@@ -702,8 +712,8 @@ fn loose_line(line: &str) -> Option<String> {
 /// Whether a token beside a bar is kept: `x2` and a plain barline aren't.
 fn kept(token: &str) -> bool {
     let repeat = token
-        .strip_prefix('x')
-        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        .strip_prefix(['x', 'X'])
+        .is_some_and(|n| n == "^" || (!n.is_empty() && n.chars().all(|c| c.is_ascii_digit())));
     !repeat && token != "|"
 }
 
@@ -722,11 +732,14 @@ fn joins(bar: &Bar) -> bool {
 /// Whether `bar`'s chords say no lengths (`C F`), so only a barline makes
 /// them one bar.
 fn shares_by_its_barlines(bar: &Bar) -> bool {
-    let chords = bar.events.iter().filter(|event| matches!(event, Event::Chord(_))).count();
-    chords > 1
-        && bar.events.iter().all(|event| match event {
+    let played = |event: &&Event| matches!(event, Event::Chord(_) | Event::Rest { .. });
+    let chords = bar.events.iter().any(|event| matches!(event, Event::Chord(_)));
+    let comment = |event: &&Event| matches!(event, Event::Raw { text } if text.starts_with(';'));
+    chords
+        && bar.events.iter().filter(played).count() > 1
+        && bar.events.iter().take_while(|event| !comment(event)).all(|event| match event {
             Event::Chord(chord) => chord.length.0.is_empty(),
-            Event::Rest { .. } => false,
+            Event::Rest { .. } => true,
             Event::Raw { text } => {
                 !text.starts_with('/') && !text.contains('|') && !["<<", "m{", "("].iter().any(|opens| text.starts_with(opens))
             }

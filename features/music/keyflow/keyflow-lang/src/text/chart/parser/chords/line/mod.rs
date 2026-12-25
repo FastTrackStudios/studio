@@ -135,7 +135,9 @@ impl<'a> ChartParser<'a> {
             return self
                 .parse_parallel_chord_line(
                     &line_to_parse,
+                    repeat_count,
                     section_type,
+                    section_measure_count,
                     outer_offset,
                     default_chord_length,
                     default_melody_duration,
