@@ -197,7 +197,7 @@ const run = async ([name, width, height]) => {
     });
     await step("the marks' keys", async () => {
       const were = (await rect("[data-touch-bar]")).h, box = "[data-touch-marks]"; await key("pane-Marks"); await until(`document.querySelector("${box}")`); await wait(400); await shot("23-marks");
-      check("the marks take the keys' place", name !== "phone" || Math.abs((await rect("[data-touch-bar]")).h - were) < 1, `${were} ${(await rect("[data-touch-bar]")).h}`);
+      check("the marks take the keys' place", !name.startsWith("phone") || Math.abs((await rect("[data-touch-bar]")).h - were) < 1, `${were} ${(await rect("[data-touch-bar]")).h}`);
       const tight = await ev(`[...document.querySelectorAll("${box} [data-touch-key]")].filter((e) => { const r = e.getBoundingClientRect(), face = e.firstElementChild; return r.width < 43.9 || r.height < 44 || face.scrollWidth > face.clientWidth; }).map((e) => e.dataset.touchKey)`);
       check("every mark's key is 44 px and holds its word", !tight.length, JSON.stringify(tight));
       const b = await bar(3); await tap(b.x + b.w * 0.6, b.cy); await wait(300); const had = await count("dynamic"); await key("mark.dynamic.mf"); await drawn(); await wait(300);

@@ -525,6 +525,13 @@ async function walk(origin, size) {
       await shot("new-chart");
       // It opens ready for its chords, and its title is pressed there: read, not edited, a tap changes nothing.
       await until(`document.querySelector('[data-opening="title"]')`);
+      // Pressed when the page has come to rest: it draws near for the chords.
+      for (let was = "", i = 0; i < 20; i++) {
+        const now = JSON.stringify(await rect('[data-opening="title"]'));
+        if (now === was) break;
+        was = now;
+        await wait(120);
+      }
       await tapOn('[data-opening="title"]');
       check(at("its title pressed is Chart setup, the field ready to type in"), await until(`document.querySelector("[data-name-input]") && document.activeElement === document.querySelector("[data-name-input]")`));
       await shot("chart-setup");
