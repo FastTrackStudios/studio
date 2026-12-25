@@ -1753,6 +1753,7 @@ impl SignalHost for Desktop {
                 stopped = on.filter(|on| !on.playing);
                 wanted = on.filter(|on| on.playing).map(|on| follower::Followed {
                     entry: Some(on.entry.0),
+                    setlist: None,
                     seconds: on.seconds,
                     playing: on.playing,
                     section: None,
