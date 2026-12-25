@@ -166,3 +166,36 @@ fn a_folder_isnt_staged_by_a_trim_nothing_goes_through() {
     assert_eq!((held(1), held(9)), (None, Some(Held::Received)));
     assert_eq!(engine.project.state().mixer.strip(TrackId(9)).trim, 0.0);
 }
+
+/// A folder and what's in it, by their faders: together the folder alone
+/// moves, each alone what's inside it does, and one moved by hand while it
+/// was measured stays.
+#[test]
+fn a_folder_and_its_tracks_arent_moved_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path(), &[0.1]);
+    let inside = track::TrackAction::MoveTrack {
+        id: TrackId(1),
+        to: 1,
+        parent: Some(TrackId(9)),
+    };
+    engine.project.execute(inside.into()).unwrap();
+    let wanted = |together| MatchLoudness {
+        control: Where::Fader,
+        together,
+        dry_run: true,
+        ..ask(&[1, 9])
+    };
+    let held = |staged: &Staged| [1, 9].map(|id| staged.moves.iter().find(|one| one.track == TrackId(id)).and_then(|one| one.held));
+    assert_eq!(held(&stage(&engine, wanted(true)).unwrap()), [Some(Held::Nested), None]);
+    let each = stage(&engine, wanted(false)).unwrap();
+    assert_eq!(held(&each), [None, Some(Held::Nested)]);
+    let mut state = engine.project.state();
+    assert_eq!(crate::gain_staged(&each, &state).len(), 1);
+    let by_hand = mixer::MixerAction::SetVolume {
+        id: TrackId(1).into(),
+        gain: 0.5,
+    };
+    state = state.apply(&by_hand.into()).unwrap();
+    assert!(crate::gain_staged(&each, &state).is_empty(), "somebody's hand was there since");
+}

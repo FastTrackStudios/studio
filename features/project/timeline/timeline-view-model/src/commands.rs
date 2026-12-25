@@ -395,8 +395,16 @@ fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectActio
                     .collect(),
                 None => vec![(None, item.clone())],
             };
+            let on_its_lane = || {
+                project
+                    .items
+                    .on(*track)
+                    .filter(|other| other.lane == item.lane && other.kind == item.kind)
+            };
+            let joined = audio_item::comp::joined(item, on_its_lane());
             for (take, played) in &played {
-                for piece in audio_item::comp::flatten([played], &comping, |_| None, lane, || item::ItemId(item_id())) {
+                for piece in audio_item::comp::pieces_of(played, joined, &comping) {
+                    let piece = audio_item::comp::laid(piece, lane, item::ItemId(item_id()));
                     let rides = project.rides_of_piece(item, *take, &piece);
                     laid.push(ItemAction::AddItem { item: piece }.into());
                     laid.extend(rides.into_iter().map(|ride| {
@@ -874,14 +882,22 @@ mod tests {
                 track,
                 CompingAction::AddCompArea {
                     comp: CompId(9),
-                    area: Area::new(0.0, 2.0, LaneId(1)),
+                    area: Area {
+                        fade_in: 0.01,
+                        fade_out: 0.01,
+                        ..Area::new(0.0, 2.0, LaneId(1))
+                    },
                 },
             ));
             actions.push(on(
                 track,
                 CompingAction::AddCompArea {
                     comp: CompId(9),
-                    area: Area::new(2.0, 4.0, LaneId(2)),
+                    area: Area {
+                        fade_in: 0.01,
+                        fade_out: 0.01,
+                        ..Area::new(2.0, 4.0, LaneId(2))
+                    },
                 },
             ));
         }

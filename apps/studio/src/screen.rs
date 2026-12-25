@@ -279,6 +279,8 @@ pub struct Screen {
     pub hearing: Signal<setlist::Hearing>,
     /// The mix against its reference, as the engine has it.
     pub compared: Signal<reference_compare::Compared>,
+    /// How many times the master's loudness was measured afresh.
+    pub measured_afresh: Signal<u64>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
     /// The link's follow offset, ms (`transport_link.set_follow_offset`).
@@ -616,6 +618,7 @@ impl Screen {
             link: Signal::new(transport_link::Following::default()),
             hearing: Signal::new(setlist::Hearing::default()),
             compared: Signal::new(reference_compare::Compared::default()),
+            measured_afresh: Signal::new(0),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
@@ -2557,7 +2560,9 @@ impl Screen {
                         self.run(timeline::TimelineAction::SetEditCursor { at }.into());
                     }
                 }
-                (Ok(Some(value)), AskedFor::Staging) => {
+                // Another song opened while the engine listened.
+                (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {}
+                (Ok(Some(value)), AskedFor::Staging(_)) => {
                     // Set here, not in the engine: one step this window undoes.
                     if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
                         if let Some(peak) = staged.peak_that_held_all() {
@@ -2568,7 +2573,8 @@ impl Screen {
                             let mut refused = self.refused;
                             refused.set(Some("A trim isn't on what other tracks send here: stage the fader".into()));
                         }
-                        self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
+                        let made = studio_engine::gain_staged(&staged, &self.platform.studio.borrow().project());
+                        self.run_actions(made.into_iter().filter_map(named).collect());
                     }
                 }
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
@@ -2649,8 +2655,16 @@ impl Screen {
         let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
         self.ask_apart(vec![(
             gain_staging::GainStagingAction::MatchLoudness(measured).into(),
-            AskedFor::Staging,
+            AskedFor::Staging(self.song_file()),
         )]);
+    }
+
+    /// Where the open song is: its session's folder and the file it came
+    /// from. Another song is another of them.
+    fn song_file(&self) -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
+        let hub = self.platform.hub.as_ref().map(|hub| hub.borrow());
+        hub.map(|hub| (hub.session_folder(), hub.engine().imported_from()))
+            .unwrap_or_default()
     }
 
     /// The song's missing files looked for, in `folder` or beside the song,
@@ -3257,6 +3271,10 @@ impl Screen {
         self.meter_pace.set((pace, if due { now_ms } else { last }));
         if !due {
             return;
+        }
+        let (afresh, mut known) = (meters.measured_afresh(), self.measured_afresh);
+        if *known.peek() != afresh {
+            known.set(afresh);
         }
         let now = meters.levels();
         let read: Vec<(mixer::StripId, mixer::Levels)> = std::iter::once((mixer::StripId::MASTER, now.master))
@@ -4832,8 +4850,9 @@ enum AskedFor {
     Cursor,
     /// The files found are played from where they are.
     MissingMedia,
-    /// The gains proposed are set.
-    Staging,
+    /// The gains proposed are set, in the song they were asked for
+    /// ([`Screen::song_file`]).
+    Staging((Option<std::path::PathBuf>, Option<std::path::PathBuf>)),
     /// The audio editor draws what a quantise would do, by its number.
     Preview(u64),
     /// Its list of what to hear.
@@ -4848,7 +4867,7 @@ impl AskedFor {
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Done | AskedFor::BestComp(_) | AskedFor::Staging => true,
+            AskedFor::Done | AskedFor::BestComp(_) | AskedFor::Staging(_) => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia

@@ -166,3 +166,18 @@ fn a_song_without_a_reference_says_so_and_plays_its_mix() {
     let refused = run(&engine, ReferenceAction::Swap).unwrap_err();
     assert!(refused.to_string().contains("no reference"), "{refused}");
 }
+
+/// The next song opened is heard as its mix, at its own reference's level,
+/// and its loudness is measured from nothing.
+#[test]
+fn a_song_opened_is_heard_as_its_mix_and_measured_from_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    run(&engine, ReferenceAction::SetLevel { db: -6.0 }).unwrap();
+    assert!(run(&engine, ReferenceAction::Swap).unwrap().on);
+    let measured = engine.levels().measured_afresh();
+    engine.open(&dir.path().join("song.json")).unwrap();
+    let now = engine.compared();
+    assert_eq!((now.on, now.db), (false, 0.0), "{now:?}");
+    assert!(engine.levels().measured_afresh() > measured);
+}

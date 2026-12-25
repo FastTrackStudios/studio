@@ -260,6 +260,7 @@ impl Engine {
         *self.imported_from.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_path_buf());
         *self.not_imported.lock().unwrap_or_else(PoisonError::into_inner) =
             Arc::new(not_carried.iter().map(|entry| entry.said.clone()).collect());
+        self.heard_afresh();
         self.find_opened_media(Some(moved));
         Ok(Open::Imported(not_carried))
     }

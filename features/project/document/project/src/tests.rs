@@ -997,6 +997,100 @@ mod lane_rules {
         assert_eq!(on_track.active(), Some(Choice::Comp(CompId(3))));
     }
 
+    /// The next phrase of a take, exploded after the first: on the same
+    /// lanes, and each goes on sounding what it did.
+    #[test]
+    fn exploding_a_second_item_changes_nothing_heard_of_the_first() {
+        let (first, second) = (ItemId(10), ItemId(20));
+        let split = with_takes()
+            .apply_all(&[
+                ItemAction::SplitItem {
+                    id: first,
+                    at: 5.0,
+                    new_id: second,
+                }
+                .into(),
+                on(Owner::Item(second), C::PlayLane { lane: l(7) }),
+            ])
+            .unwrap();
+        let explode = |item, ids: [u64; 2]| {
+            TakesAction::ExplodeTakes {
+                item,
+                new_ids: ids.map(ItemId).to_vec(),
+            }
+            .into()
+        };
+        let both = split.apply_all(&[explode(first, [11, 12]), explode(second, [21, 22])]).unwrap();
+        let lanes = both.comping(TRACK);
+        assert_eq!(lanes.lanes().len(), 3, "the same lanes");
+        let areas = &lanes.active_comp().expect("a comp of the two").areas;
+        assert_eq!(areas[..], [Area::new(2.0, 5.0, l(6)), Area::new(5.0, 10.0, l(7))]);
+        // Over another item on those lanes: lanes of its own.
+        let over = split
+            .apply_all(&[
+                ItemAction::MoveItem {
+                    id: second,
+                    track: TrackId(1),
+                    position: 3.0,
+                }
+                .into(),
+                explode(first, [11, 12]),
+                explode(second, [21, 22]),
+            ])
+            .unwrap();
+        assert_eq!(over.comping(TRACK).lanes().len(), 6);
+        let playing = over.items.get(ItemId(22)).unwrap().lane.unwrap();
+        assert_eq!(over.comping(TRACK).active_comp().unwrap().areas[1].lane, playing);
+    }
+
+    /// Takes comped across lanes, imploded, are the same comp of its takes.
+    #[test]
+    fn imploding_a_comp_keeps_what_was_heard() {
+        let comp = CompId(4);
+        let across = |start, end, lane, fade_in, fade_out| {
+            on(
+                TRACK,
+                C::AddCompArea {
+                    comp,
+                    area: Area {
+                        fade_in,
+                        fade_out,
+                        ..Area::new(start, end, l(lane))
+                    },
+                },
+            )
+        };
+        let explode = TakesAction::ExplodeTakes {
+            item: ItemId(10),
+            new_ids: vec![ItemId(11), ItemId(12)],
+        };
+        let comped = with_takes()
+            .apply_all(&[
+                explode.into(),
+                on(
+                    TRACK,
+                    C::CreateComp {
+                        id: comp,
+                        name: "best".to_string(),
+                    },
+                ),
+                across(2.0, 6.0, 5, 0.0, 0.1),
+                across(6.0, 12.0, 7, 0.1, 0.0),
+                on(TRACK, C::SetActiveComp { id: Some(comp) }),
+            ])
+            .unwrap();
+        let implode = TakesAction::ImplodeTakes {
+            items: vec![ItemId(10), ItemId(11), ItemId(12)],
+        };
+        let takes = comped.apply(&implode.into()).unwrap().comping(Owner::Item(ItemId(10)));
+        let areas = &takes.active_comp().expect("comped still").areas;
+        let areas: Vec<_> = areas
+            .iter()
+            .map(|area| (area.start, area.end, area.lane, area.fade_in, area.fade_out))
+            .collect();
+        assert_eq!(areas, [(0.0, 4.0, l(5), 0.0, 0.1), (4.0, 8.0, l(7), 0.1, 0.0)]);
+    }
+
     #[test]
     fn explode_and_implode_are_refused_when_they_can_t_be_done() {
         assert_eq!(

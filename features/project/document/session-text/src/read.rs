@@ -1007,6 +1007,22 @@ impl<'t> Reader<'t> {
                 .collect::<Result<_>>()?,
             None => Vec::new(),
         };
+        let parents_off = fields
+            .take("parents-off")
+            .map(|v| {
+                self.sequence(v, "tracks ((1 2 …))")?
+                    .iter()
+                    .map(|track| self.whole(track, "a track's id").map(TrackId))
+                    .collect::<Result<BTreeSet<_>>>()
+            })
+            .transpose()?;
+        let chains_off = fields
+            .take("chains-off")
+            .map(|v| {
+                let chains = self.sequence(v, "chains ((@track(1) …))")?;
+                chains.iter().map(|on| self.chain(on)).collect::<Result<BTreeSet<_>>>()
+            })
+            .transpose()?;
         let mut fx = BTreeMap::new();
         if let Some(v) = fields.take("fx") {
             for entry in self.sequence(v, "effects ({slot 1, chain @track(1), name EQ, on true, params ()} …)")? {
@@ -1045,6 +1061,8 @@ impl<'t> Reader<'t> {
             strips,
             sends,
             fx,
+            parents_off,
+            chains_off,
             parent,
         };
         Ok((id, snapshot, head, place))

@@ -6,7 +6,7 @@ use mixer::{MixerAction, StripId};
 use project::{ProjectAction, ProjectState};
 use track::{Track, TrackId};
 
-use crate::{Compared, MOST_DB, ReferenceAction, Refused, after, following, heard, matched, tracks};
+use crate::{Compared, MOST_DB, MOST_UP_DB, ReferenceAction, Refused, after, faders, following, heard, matched, tracks};
 
 const DRUMS: TrackId = TrackId(1);
 const REFERENCES: TrackId = TrackId(2);
@@ -186,6 +186,11 @@ fn what_cant_be_compared_is_refused() {
 fn a_reference_is_moved_to_the_mixs_loudness_and_silence_matches_nothing() {
     assert_eq!(matched(-14.0, -9.5), Ok(-4.5));
     assert_eq!(matched(-60.0, -9.0), Ok(-MOST_DB));
+    assert_eq!(matched(-9.0, -60.0), Ok(MOST_UP_DB));
+    assert!(
+        mix_variants::db_to_gain(MOST_UP_DB) <= mixer::MAX_GAIN,
+        "the master's fader takes it"
+    );
     assert_eq!(
         matched(-14.0, -200.0),
         Err(Refused::Silent {
@@ -193,4 +198,16 @@ fn a_reference_is_moved_to_the_mixs_loudness_and_silence_matches_nothing() {
         })
     );
     assert_eq!(matched(f64::NEG_INFINITY, -9.0), Err(Refused::Silent { what: "the mix".into() }));
+}
+
+/// Measured before its fader, a reference in a folder that's turned down is
+/// heard as far down.
+#[test]
+fn a_references_faders_are_its_own_and_its_folders() {
+    let turned = |id: TrackId, gain| ProjectAction::from(MixerAction::SetVolume { id: id.into(), gain });
+    let song = song()
+        .apply_all(&[turned(ROUGH, 0.5), turned(REFERENCES, 0.5)])
+        .expect("two faders");
+    assert_eq!(faders(&song, ROUGH), 0.25);
+    assert_eq!(faders(&song, REFERENCES), 0.5);
 }

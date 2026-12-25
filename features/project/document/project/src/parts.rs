@@ -135,7 +135,8 @@ impl ProjectState {
         let snapshots = MixSnapshots::from_parts(
             parts.snapshots.all().map(|(id, snapshot)| (id, snapshot.clone())),
             parts.snapshots.head,
-        );
+        )
+        .comparing(parts.snapshots.comparing);
         let there = |owner| owner_is_there(owner, &tracks, &items);
         let effects = if parts.effects.is_empty() {
             // Written with slots: each owner's slots its flat chain (a slot

@@ -335,12 +335,14 @@ impl Comping {
 
     /// The comp an edit by hand goes into: the one chosen, whatever is
     /// auditioned over it; behind a lane, the one it was made of by its name
-    /// (REAPER's rendered comp, a comp flattened); else the last one made.
+    /// (REAPER's rendered comp). None behind any other lane (a comp flattened
+    /// and edited since, a take recorded over it): going back to a comp for
+    /// one edit would lose all that's heard. With nothing chosen, the last.
     pub fn comp_to_edit(&self) -> Option<&Comp> {
         let named = |name: &str| self.comps.iter().rfind(|comp| !name.is_empty() && comp.name == name);
         match self.active {
             Some(Choice::Comp(id)) => self.comp(id),
-            Some(Choice::Lane(lane)) => self.lane(lane).and_then(|lane| named(&lane.name)).or(self.comps.last()),
+            Some(Choice::Lane(lane)) => self.lane(lane).and_then(|lane| named(&lane.name)),
             None => self.comps.last(),
         }
     }

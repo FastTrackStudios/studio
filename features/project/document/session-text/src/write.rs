@@ -421,6 +421,8 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
         strips,
         sends,
         fx,
+        parents_off,
+        chains_off,
         parent,
     } = snapshot;
     let mut line = Line::new();
@@ -447,6 +449,14 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
     line.field("strips", format!("({})", strips.join(" ")));
     if !sends.is_empty() {
         line.field("sends", format!("({})", sends.iter().map(send).collect::<Vec<_>>().join(" ")));
+    }
+    if let Some(off) = parents_off {
+        let tracks: Vec<String> = off.iter().map(|track| track.0.to_string()).collect();
+        line.field("parents-off", format!("({})", tracks.join(" ")));
+    }
+    if let Some(off) = chains_off {
+        let chains: Vec<String> = off.iter().map(|on| chain(*on)).collect();
+        line.field("chains-off", format!("({})", chains.join(" ")));
     }
     if !fx.is_empty() {
         let effects: Vec<String> = fx

@@ -9,6 +9,7 @@ fn heard(track: u64, integrated_lufs: f64, true_peak_dbtp: f64, set_db: f64) -> 
         true_peak_dbtp,
         set_db,
         received: false,
+        nested: false,
     }
 }
 
@@ -98,6 +99,21 @@ fn a_track_that_plays_what_it_is_sent_is_staged_by_its_fader_alone() {
     };
     assert!(of(staged(&[bus], Where::Trim, false)).none_in_reach());
     assert!(!of(staged(&[bus, own], Where::Trim, false)).none_in_reach());
+}
+
+/// A folder asked for with its tracks: moved once, not by both faders.
+#[test]
+fn what_another_asked_for_moves_isnt_moved_twice() {
+    let inside = Heard {
+        nested: true,
+        ..heard(1, -20.0, -10.0, 0.0)
+    };
+    let staged = moves(&[inside, heard(2, -26.0, -20.0, 0.0)], Target::default(), Where::Fader, true);
+    assert_eq!(
+        by(&staged),
+        [(0.0, Some(Held::Nested)), (3.0, None)],
+        "nor does it hold the folder back"
+    );
 }
 
 #[test]

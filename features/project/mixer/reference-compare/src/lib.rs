@@ -31,8 +31,10 @@ use track::TrackId;
 #[cfg(test)]
 mod tests;
 
-/// The furthest a reference is moved to match, dB each way.
+/// The furthest a reference is moved down to match, dB.
 pub const MOST_DB: f64 = 24.0;
+/// The furthest up: as far as the master's fader goes ([`mixer::MAX_GAIN`]).
+pub const MOST_UP_DB: f64 = 12.0;
 
 /// What a comparison is set to: the engine's own, but for the track, which
 /// is the song's ([`mixer::Mixer::reference`]).
@@ -119,6 +121,22 @@ fn over(project: &ProjectState, track: TrackId) -> impl Iterator<Item = TrackId>
     core::iter::successors(parent(track), move |id| parent(*id)).take(project.tracks.all().len())
 }
 
+/// The gain `track`'s sound has on its way to the master besides its trim:
+/// its fader's and those of the folders it goes up through.
+#[must_use]
+pub fn faders(project: &ProjectState, track: TrackId) -> f64 {
+    let mut gain = project.mixer.strip(track).gain;
+    let mut at = track;
+    for folder in over(project, track) {
+        if !project.routing.parent_send(at) {
+            break;
+        }
+        gain *= project.mixer.strip(folder).gain;
+        at = folder;
+    }
+    gain
+}
+
 /// `compared` after `action`, over `project`; [`ReferenceAction::Match`] is
 /// what [`matched`] says of the loudness measured, so it changes nothing here.
 ///
@@ -138,7 +156,7 @@ pub fn after(compared: Compared, project: &ProjectState, action: &ReferenceActio
         ReferenceAction::HearReference { reference } => hear(*reference),
         ReferenceAction::Swap => hear(!compared.on),
         ReferenceAction::SetLevel { db } if db.is_finite() => Ok(Compared {
-            db: db.clamp(-MOST_DB, MOST_DB),
+            db: db.clamp(-MOST_DB, MOST_UP_DB),
             ..compared
         }),
         ReferenceAction::SetLevel { .. } => Err(Refused::NotALevel),
@@ -178,7 +196,7 @@ pub fn matched(mix: f64, reference: f64) -> Result<f64, Refused> {
     // Quieter than the meters' own gate: nothing was heard.
     let heard = |lufs: f64| lufs.is_finite() && lufs > -70.0;
     match (heard(mix), heard(reference)) {
-        (true, true) => Ok((mix - reference).clamp(-MOST_DB, MOST_DB)),
+        (true, true) => Ok((mix - reference).clamp(-MOST_DB, MOST_UP_DB)),
         (false, _) => Err(Refused::Silent { what: "the mix".into() }),
         (_, false) => Err(Refused::Silent {
             what: "the reference".into(),

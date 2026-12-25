@@ -819,3 +819,56 @@ fn an_old_snapshot_of_a_delay_puts_its_milliseconds_back() {
     let back = params(&song);
     assert_eq!((back["1"], back["3"], back["4"], back["5"]), (0.4, 0.0, 0.5, 0.5));
 }
+
+// ── what a snapshot wasn't heard with ─────────────────────────────────
+
+/// A track sent out of an output of its own since is heard through its
+/// folder again, once; a snapshot from before that was kept leaves it.
+#[test]
+fn a_recall_puts_back_whether_a_track_plays_into_its_folder() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[Change::Routing(RoutingAction::SetParentSend { track: t(2), on: false })]);
+    let apart = song.clone();
+    let differs = differences(&kept, &song.snapshot(None, None), None);
+    assert_eq!(differs.len(), 1);
+    assert_eq!(
+        (differs[0].category, differs[0].subject),
+        (Category::Sends, Subject::Strip(t(2).into()))
+    );
+    song.recall(&kept, None);
+    assert!(song.routing.parent_send(t(2)));
+    let mut old = kept;
+    old.parents_off = None;
+    let mut left = apart.clone();
+    left.recall(&old, None);
+    assert_eq!(left, apart);
+}
+
+/// An effect put in since wasn't heard in the kept mix: it's bypassed, and
+/// a chain bypassed whole since is on again.
+#[test]
+fn a_recall_bypasses_the_effects_added_since() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    let on = |owner, action| Change::Effects(EffectsAction { owner, action });
+    song.run(&[
+        on(
+            Chain::Track(t(2)),
+            ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: Block::new("9", signal::BlockKind::Signal("gate".into())),
+                at: None,
+            },
+        ),
+        on(Chain::Track(t(4)), ChainAction::BypassChain { bypass: true }),
+    ]);
+    let with = song.snapshot(None, None);
+    assert!(!same(&kept, &with));
+    song.recall(&kept, None);
+    let now = song.snapshot(None, None);
+    assert!(!now.fx[&BlockId(9)].enabled);
+    assert!(same(&kept, &now), "it sounds as it did");
+    song.recall(&with, None);
+    assert!(same(&with, &song.snapshot(None, None)), "and the later mix has it");
+}

@@ -82,6 +82,10 @@ pub struct Heard {
     /// trim isn't on.
     #[serde(default)]
     pub received: bool,
+    /// It would go twice: asked for with the folder it's in, moved with it
+    /// (`together`), or with what's inside it, which moves it.
+    #[serde(default)]
+    pub nested: bool,
 }
 
 /// Why a track isn't brought all the way.
@@ -97,6 +101,9 @@ pub enum Held {
     /// What it plays comes from other tracks, and a trim is only on what
     /// is its own: its fader is the one to move.
     Received,
+    /// Its folder's fader moves it, or what's inside it does: both would
+    /// move it twice.
+    Nested,
 }
 
 /// One track's move.
@@ -123,7 +130,7 @@ pub const GATE: f64 = -70.0;
 pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) -> Vec<Move> {
     let (low, high) = control.range();
     let out_of_reach = |of: &Heard| control == Where::Trim && of.received;
-    let moved = |of: &&Heard| of.integrated_lufs > GATE && !out_of_reach(of);
+    let moved = |of: &&Heard| of.integrated_lufs > GATE && !out_of_reach(of) && !of.nested;
     // How far one may go, and what stops it there.
     let wanted = |of: &Heard| -> (f64, Option<Held>) {
         if of.integrated_lufs <= GATE {
@@ -131,6 +138,9 @@ pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) ->
         }
         if out_of_reach(of) {
             return (0.0, Some(Held::Received));
+        }
+        if of.nested {
+            return (0.0, Some(Held::Nested));
         }
         let mut by = target.lufs - of.integrated_lufs;
         let mut held = None;
