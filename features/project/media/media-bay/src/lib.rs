@@ -25,6 +25,7 @@ pub use model::{
 
 use actions::Action;
 use dioxus::prelude::*;
+use item::Items;
 use project::ProjectState;
 
 const STYLE: &str = include_str!("media_bay.css");
@@ -158,6 +159,7 @@ pub fn MediaBay(
                 Tools {
                     key: "{row.id}",
                     row: row.clone(),
+                    items: project.items.clone(),
                     others: all.iter().filter(|other| other.id != row.id && other.kind == row.kind).map(|other| other.id.clone()).collect::<Vec<_>>(),
                     tool,
                     execute,
@@ -228,6 +230,7 @@ fn Line(row: MediaRow, picked: bool, on_pick: EventHandler<String>) -> Element {
 #[component]
 fn Tools(
     row: MediaRow,
+    items: Items,
     others: Vec<String>,
     tool: Signal<Option<Tool>>,
     execute: EventHandler<Vec<Action>>,
@@ -267,12 +270,13 @@ fn Tools(
                             class: "pick",
                             "data-media-replacement": "{other}",
                             onclick: {
-                                let replacing = replacing.clone();
+                                let (items, replacing) = (items.clone(), replacing.clone());
                                 let other = other.clone();
                                 move |_| {
                                     tool.set(None);
-                                    if let Some(action) = replace(&replacing, &other) {
-                                        execute.call(vec![action]);
+                                    let actions = replace(&items, &replacing, &other);
+                                    if !actions.is_empty() {
+                                        execute.call(actions);
                                     }
                                 }
                             },
