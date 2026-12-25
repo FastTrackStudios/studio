@@ -428,7 +428,11 @@ fn TouchBar(pane: Pane) -> Element {
         }
     });
     // On a tablet the status line is under it, and clear of the home indicator itself.
-    let foot = if phone { "padding-bottom:env(safe-area-inset-bottom, 0px);" } else { "" };
+    let foot = if phone {
+        "padding-bottom:env(safe-area-inset-bottom, 0px);"
+    } else {
+        ""
+    };
     let sideways = keyflow.sideways();
     let by_hand = phone || keyflow.page.read().touched;
     let now = touch();

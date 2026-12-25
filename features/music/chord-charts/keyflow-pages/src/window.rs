@@ -468,7 +468,7 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
 const CONTROLS: &str = "
 [data-keyflow-window] :is(button, input, select, textarea) { font-family: inherit; }
 @media (pointer: coarse) {
-    [data-home] [data-action^="chart."] { min-height: 44px; padding: 0 14px !important; font-size: 14px !important; }
+    [data-home] [data-action^=chart] { min-height: 44px; padding: 0 14px !important; font-size: 14px !important; }
     .kf-by-key { display: none; }
 }
 @media (hover: hover) {
