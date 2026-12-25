@@ -548,6 +548,9 @@ fn make_ready(
             state.loaded += loaded;
             state.streamed += streamed;
         }
+        if ready.opening.load(Ordering::Acquire) == opening {
+            media.0.forget_before();
+        }
         let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.done = state.ready >= state.songs;
     });
@@ -912,6 +915,10 @@ impl set_performance::Engine for SetStage {
             // song left isn't built again to keep.
             self.streamed.0.forget_unplayed();
             return Ok(());
+        }
+        // What still played of a setlist before as this one was made ready.
+        if self.ready.state.lock().unwrap_or_else(PoisonError::into_inner).done {
+            self.streamed.0.forget_before();
         }
         // The song left: its lights built again from it as it was left (an
         // edit while it played), replacing those kept.

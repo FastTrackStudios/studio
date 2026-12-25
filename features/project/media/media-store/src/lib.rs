@@ -84,6 +84,9 @@ pub struct FileStore {
     rate: u32,
     folder: Mutex<PathBuf>,
     loaded: loads::Held,
+    /// Of those, the ones of setlists before, not asked for since
+    /// ([`forget_prepared`](Self::forget_prepared)).
+    before: Mutex<std::collections::HashSet<PathBuf>>,
     /// Loads asked for with `load_later`, decoded on the store's loading
     /// threads ([`loads`]).
     loads: Arc<loads::Loads>,
@@ -121,6 +124,7 @@ impl FileStore {
             rate: rate.hz(),
             folder: Mutex::new(PathBuf::from(".")),
             loaded: Arc::new(Mutex::new(HashMap::new())),
+            before: Mutex::default(),
             loads: Arc::new(loads::Loads::default()),
             ready: Arc::default(),
             opened: Arc::default(),
@@ -217,9 +221,33 @@ impl FileStore {
         self.load(id).map(|_| true)
     }
 
-    /// The windows made ready let go (another setlist made ready).
+    /// The windows made ready let go (another setlist made ready). The
+    /// files loaded whole go once it's ready, those it hasn't
+    /// ([`forget_before`](Self::forget_before)).
     pub fn forget_prepared(&self) {
         self.ready.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        let loaded: Vec<PathBuf> = self.loaded.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
+        self.before.lock().unwrap_or_else(PoisonError::into_inner).extend(loaded);
+    }
+
+    /// The files loaded whole for setlists before that this one never asked
+    /// for let go; one still playing stays until it's asked again. How many.
+    pub fn forget_before(&self) -> usize {
+        let before = std::mem::take(&mut *self.before.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        let had = loaded.len();
+        let mut playing = Vec::new();
+        for path in before {
+            match loaded.get(&path).map(Arc::strong_count) {
+                Some(1) => drop(loaded.remove(&path)),
+                Some(_) => playing.push(path),
+                None => {}
+            }
+        }
+        let gone = had - loaded.len();
+        drop(loaded);
+        self.before.lock().unwrap_or_else(PoisonError::into_inner).extend(playing);
+        gone
     }
 
     /// The files loaded whole that nothing plays now (the store alone holds
@@ -354,6 +382,7 @@ impl media::MediaStore for FileStore {
 
     fn audio(&self, id: MediaId) -> Option<Arc<Decoded>> {
         let path = self.path(&id);
+        self.before.lock().unwrap_or_else(PoisonError::into_inner).remove(&path);
         self.loaded.lock().unwrap_or_else(PoisonError::into_inner).get(&path).cloned()
     }
 

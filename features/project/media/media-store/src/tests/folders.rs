@@ -120,3 +120,25 @@ fn files_nothing_plays_are_let_go_and_those_playing_kept() {
     drop(playing);
     assert_eq!(store.forget_unplayed(), 1, "song two's too, once nothing plays it");
 }
+
+/// Another setlist made ready: the files only the one before had go, those
+/// it shares stay, and one still playing goes once it no longer does.
+#[test]
+fn another_setlist_lets_go_of_the_files_of_the_one_before() {
+    let root = tempfile::tempdir().unwrap();
+    let songs = ["One", "Two", "Three"].map(|name| root.path().join(name));
+    let store = FileStore::new(SampleRate::constant(48_000));
+    let file = |song: usize| media::MediaId(songs[song].join("Media/a.ogg").display().to_string());
+    for (n, folder) in songs.iter().enumerate() {
+        song(folder, false);
+        store.prepare(file(n)).unwrap();
+    }
+    let playing = store.audio(file(0)).unwrap();
+    store.forget_prepared();
+    store.prepare(file(2)).unwrap();
+    assert_eq!(store.forget_before(), 1, "two's; one's still plays");
+    drop(playing);
+    assert_eq!(store.forget_before(), 1);
+    assert!(store.audio(file(2)).is_some(), "in this setlist too");
+    assert!(store.audio(file(0)).is_none() && store.audio(file(1)).is_none());
+}
