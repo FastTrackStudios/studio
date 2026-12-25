@@ -31,6 +31,7 @@ mod card;
 #[cfg(unix)]
 pub mod device;
 mod host;
+mod own_song;
 mod pedal;
 mod relay;
 #[cfg(unix)]
@@ -38,13 +39,18 @@ mod served;
 pub mod song;
 
 pub use agents::{ANSWER_WITHIN, Agents};
-pub use card::{Made, MakeRig, SharedCard, choose_interface};
+pub use card::{Held, HoldCard, Made, MakeRig, SharedCard, choose_interface};
 pub use host::{CUE_SHEET, Desktop, LAST_RIG, Plan, RIG_PORT, SHOW_PORT, VIEW_PREFS, web_port};
+pub use own_song::{Asked, Now, SongPlayer};
 pub use relay::ShowRelay;
 #[cfg(unix)]
 pub use served::{WindowHost, serve_agents};
 
+/// The song's end of the ring its sound goes to the card by.
+pub use signal_engine::beside::{Beside, Filler, Played, beside};
+
 use std::path::Path;
+use std::sync::Arc;
 
 /// The sets and songs kept in the folders `songs` and `setlists`, as
 /// [`Desktop`] reads them.
@@ -59,12 +65,28 @@ pub fn setlist_store(songs: &Path, setlists: &Path) -> Box<dyn setlist::SetlistS
 /// Rigs made on this machine's sound card, one card for all of them,
 /// through the interface the setup in Signal's home `home` chooses.
 pub fn sound_card_rig(home: &Path) -> MakeRig {
+    rigs_on(Arc::default(), home)
+}
+
+/// [`sound_card_rig`], and the same card for a song beside the rigs: each
+/// time it opens, `feed` is given the ring its song is put in.
+pub fn sound_card_rig_and_song(home: &Path, feed: impl Fn(Filler) + Send + Sync + 'static) -> (MakeRig, HoldCard) {
+    let card = Arc::new(SharedCard::feeding(feed));
+    let hold = {
+        let (card, home) = (card.clone(), home.to_owned());
+        Arc::new(move || card.hold(&interface_in(&home)))
+    };
+    (rigs_on(card, home), hold)
+}
+
+fn rigs_on(card: Arc<SharedCard>, home: &Path) -> MakeRig {
     let home = home.to_owned();
-    let card = SharedCard::default();
-    std::sync::Arc::new(move |profile: &signal_performance::Profile| {
-        let setup = signal_performance_store::open_setup(&signal_performance_store::setup_path_in(&home));
-        card.rig(profile, &choose_interface(&setup))
-    })
+    Arc::new(move |profile: &signal_performance::Profile| card.rig(profile, &interface_in(&home)))
+}
+
+/// The interface the setup in Signal's home `home` chooses.
+fn interface_in(home: &Path) -> signal_performance::RigSetup {
+    choose_interface(&signal_performance_store::open_setup(&signal_performance_store::setup_path_in(home)))
 }
 
 /// Signal's home: where the profiles, the setup, the captures and the

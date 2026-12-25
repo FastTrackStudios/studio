@@ -68,7 +68,9 @@ plays its show against that timeline, Signal its patch changes; neither is a
 thin receiver of cues. Only Session plays the tracks. Ignition on its own
 clock plays each song's reference, nothing else, on a computer and in a
 browser (see Ignition's playback); joined to another device it leaves the
-sound to it. Signal loads no track audio.
+sound to it. Signal, with no show to follow, plays the set's song beside the
+rig from its own Play (its tracks, or its reference, as the set says), on a
+computer or a phone; following one it is silent.
 
 **Signal shows the song while it plays (owner, 2026-12-11).** Like
 Ignition, Signal carries the song's progress bar (sections, bar and beat,
