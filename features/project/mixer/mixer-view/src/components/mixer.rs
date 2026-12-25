@@ -293,20 +293,23 @@ pub fn MixerPanel(
     // What the tool says, done: a held control drawn at its value, then
     // written once; an edit run; a folder folded; the input list opened.
     let song = std::rc::Rc::new(project.clone());
+    let gripped = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Vec<mixer_view_model::rides::Ride>>)));
     let apply = {
-        let (shown, song) = (shown.clone(), song.clone());
+        let (shown, song, gripped) = (shown.clone(), song.clone(), gripped.clone());
         let aimed_now = aimed.clone();
         move |effects: tool_host::host::Effects<pointer::Act>, at: (f64, f64)| {
             // A held control drawn at its value, on its strip and on those
             // that follow it; which strips those are.
             // Heard as it moves, too: and on which it's being written.
+            // Its envelopes are read as it's taken hold of, not as they move on.
             let riding = || rides.map(|host| host.0.peek().clone()).unwrap_or_default();
             let hold = |guid: &str, drag: hit::Drag, value: f64, alone: bool| -> (Vec<gang::Moved>, Vec<StripId>) {
                 let mut drafts = drafts;
                 let Some(id) = mixer_view_model::id_of(guid) else {
                     return (Vec::new(), Vec::new());
                 };
-                let moved = gang::held_riding(&song, &riding(), id, drag, value, alone);
+                let mut gripped = gripped.borrow_mut();
+                let moved = gang::held_riding(&song, gripped.get_or_insert_with(riding), id, drag, value, alone);
                 let written = touch(
                     touches,
                     Touching::Held(moved.iter().map(|moved| (moved.id, drag, moved.told)).collect()),
@@ -328,6 +331,7 @@ pub fn MixerPanel(
                 let mut drafts = drafts;
                 drafts.cancel();
                 touch(touches, Touching::LetGo);
+                gripped.take();
             }
             let mut open = |which: hit::Menu, guid: &str| {
                 if let Some(strip) = mixer_view_model::id_of(guid) {
@@ -357,6 +361,7 @@ pub fn MixerPanel(
                         }
                         // After the level's in the project: the fader glides to it.
                         touch(touches, Touching::LetGo);
+                        gripped.take();
                     }
                     pointer::Act::Fold { guid } => {
                         let Some(track) = strip(&guid) else { continue };
@@ -383,7 +388,7 @@ pub fn MixerPanel(
                     pointer::Act::Open { guid, menu } => open(menu, &guid),
                     pointer::Act::Type { guid, entry } => {
                         if let Some(track) = strip(&guid) {
-                            typing.set(Some(Typing::over(&track, entry, &aimed_now.borrow())));
+                            typing.set(Some(Typing::over(&riding_strip(&track, rides), entry, &aimed_now.borrow())));
                         }
                     }
                 }
@@ -730,7 +735,8 @@ pub fn MixerPanel(
                                                 typing.set(None);
                                                 return;
                                             };
-                                            match mixer_view_model::entry::typed(now.entry, track, &now.text) {
+                                            // `+3` is from the level it shows.
+                                            match mixer_view_model::entry::typed(now.entry, &riding_strip(track, rides), &now.text) {
                                                 Ok(edit) => {
                                                     let riding = rides.map(|host| host.0.peek().clone()).unwrap_or_default();
                                                     let edit = mixer_view_model::rides::typed(&riding, edit);
@@ -751,6 +757,14 @@ pub fn MixerPanel(
             }
         }
     }
+}
+
+/// `strip` with the level its fader shows: its envelope's part of it too.
+fn riding_strip(strip: &Track, rides: Option<super::touch::RidesHost>) -> Track {
+    let volume = rides.map_or(strip.volume, |host| {
+        mixer_view_model::rides::shown(&host.0.peek(), strip.id, hit::Drag::Volume, strip.volume)
+    });
+    Track { volume, ..strip.clone() }
 }
 
 /// Whose effects strip `id`'s inserts are.

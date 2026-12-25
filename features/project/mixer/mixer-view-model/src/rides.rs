@@ -5,7 +5,7 @@
 //! plays), so it stays where it's put.
 //!
 //! A hand moves what's shown: [`own`] is the strip's own value that shows
-//! there, [`told`] what the envelope would say.
+//! there ([`crate::gang::held_riding`] moves a group so).
 
 use automation::Mode;
 use curve::{Point, Scaling};
@@ -50,7 +50,7 @@ fn riding(rides: &[Ride], id: StripId, drag: Drag) -> Option<f64> {
 pub fn own(rides: &[Ride], id: StripId, drag: Drag, seen: f64) -> Option<f64> {
     match (riding(rides, id, drag), drag) {
         (None, _) => Some(seen),
-        (Some(envelope), Drag::Volume) => (envelope > 0.0).then(|| (seen / envelope).min(mixer::MAX_GAIN)),
+        (Some(envelope), Drag::Volume) => (envelope > 0.0).then(|| seen / envelope),
         (Some(_), _) => None,
     }
 }
@@ -62,7 +62,7 @@ pub fn typed(rides: &[Ride], edit: crate::Edit) -> crate::Edit {
     use project::ProjectAction;
     match edit {
         crate::Edit::Project(ProjectAction::Mixer(MixerAction::SetVolume { id, gain })) => {
-            let gain = own(rides, id, Drag::Volume, gain).unwrap_or(gain);
+            let gain = own(rides, id, Drag::Volume, gain).unwrap_or(gain).min(mixer::MAX_GAIN);
             MixerAction::SetVolume { id, gain }.into()
         }
         other => other,
@@ -76,16 +76,6 @@ pub fn shown(rides: &[Ride], id: StripId, drag: Drag, own: f64) -> f64 {
         (Some(envelope), Drag::Volume) => own * envelope,
         (Some(envelope), _) => envelope,
         (None, _) => own,
-    }
-}
-
-/// What's written to the envelope of a control held at `seen`, on a strip
-/// whose own level is `level`: a fader's is played times that.
-#[must_use]
-pub fn told(rides: &[Ride], id: StripId, drag: Drag, seen: f64, level: f64) -> f64 {
-    match (riding(rides, id, drag), drag) {
-        (Some(_), Drag::Volume) if level > 0.0 => seen / level,
-        _ => seen,
     }
 }
 
@@ -175,7 +165,6 @@ mod tests {
         assert_eq!(own(&rides, kick, Drag::Volume, 0.25), Some(0.5), "held where it was: as it was");
         assert_eq!(own(&rides, kick, Drag::Volume, 0.125), Some(0.25), "half as loud");
         assert_eq!(shown(&rides, kick, Drag::Volume, 0.25), 0.125);
-        assert_eq!(told(&rides, kick, Drag::Volume, 0.125, 0.5), 0.25, "written: the envelope's value");
 
         let silent = [Ride {
             envelope: 0.0,

@@ -100,8 +100,22 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
             (To::Card(pair), Destination::Hardware { outputs }) => outputs == pair && is_way_out(send),
             _ => false,
         };
-        let there = project.routing.sends_from(from).find(goes_there);
-        if let Some(muted) = there.filter(|send| send.muted) {
+        let there = project.routing.sends_from(from).filter(goes_there).min_by_key(|send| !send.output);
+        // One that isn't said to be the way out is, from now on: made again
+        // as it was, if nothing moves it (its envelopes would go with it).
+        let moved = |send: &Send| {
+            let mut envelopes = project.automation.envelopes().iter();
+            envelopes.any(|envelope| envelope.target.holder == parameters::Holder::Send(send.id.0))
+        };
+        if let Some(send) = there.filter(|send| !send.output && !moved(send)) {
+            actions.push(RoutingAction::RemoveSend { id: send.id }.into());
+            let send = Send {
+                output: true,
+                muted: false,
+                ..send.clone()
+            };
+            actions.push(RoutingAction::AddSend { send }.into());
+        } else if let Some(muted) = there.filter(|send| send.muted) {
             actions.push(
                 RoutingAction::SetSendMute {
                     id: muted.id,
@@ -354,6 +368,24 @@ mod tests {
         let after = bussed.apply_all(&actions).expect("goes");
         assert_eq!((label(&after, id(3)), after.routing.sends().len()), ("Master".into(), 0));
         assert_eq!(buses_gone(&bussed, &[id(4), id(3)]), []);
+    }
+
+    /// A track with sends to two effects put on the second as its output is
+    /// on that one, whichever was made first.
+    #[test]
+    fn a_send_there_already_becomes_the_output() {
+        let mut song = song();
+        for to in [1, 4] {
+            let Edit::Project(add) = sends::add(&song, id(3), id(to)) else {
+                panic!("one")
+            };
+            song = song.apply(&add).expect("sends");
+        }
+        let on = done(&song, &picked(&menu(&song, id(3), &[]), "Crush"));
+        assert_eq!((label(&on, id(3)), on.routing.sends().len()), ("Crush".into(), 2));
+        let back = done(&on, &picked(&menu(&on, id(3), &[]), "Master"));
+        let left: Vec<_> = back.routing.sends().iter().map(Send::to_track_id).collect();
+        assert_eq!(left, [Some(id(1))]);
     }
 
     #[test]

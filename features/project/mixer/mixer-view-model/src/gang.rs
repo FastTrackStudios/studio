@@ -49,29 +49,85 @@ pub struct Moved {
     pub told: f64,
 }
 
-/// [`held`] while `rides` play: `drag` on strip `id` held where it shows
-/// `seen`.
+/// [`held`] where `rides` played as it was taken hold of: `drag` on strip
+/// `id` now showing `seen`. An envelope that moves on under the hand moves
+/// neither what the hand says nor how far the group goes with it.
 #[must_use]
 pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Drag, seen: f64, alone: bool) -> Vec<Moved> {
-    let level = |id: StripId| match id {
-        StripId::Track(track) => project.mixer.strip(track).gain,
-        StripId::Master(_) => project.mixer.master.gain,
+    let strip = |id: StripId| match id {
+        StripId::Track(track) => project.mixer.strip(track),
+        StripId::Master(_) => project.mixer.master,
     };
-    let moved = |id: StripId, seen: f64, own: Option<f64>| Moved {
+    let envelope = |id: StripId| rides.iter().find(|ride| ride.on == (id, drag)).map(|ride| ride.envelope);
+    let plain = |id: StripId, value: f64| Moved {
         id,
-        seen,
-        own,
-        told: rides::told(rides, id, drag, seen, level(id)),
+        seen: value,
+        own: Some(value),
+        told: value,
     };
-    let Some(own) = rides::own(rides, id, drag, seen) else {
-        return vec![moved(id, seen, None)];
-    };
-    let all = held(project, id, drag, own, alone).into_iter();
-    all.map(|(id, own)| {
-        let kept = rides::own(rides, id, drag, own).map(|_| own);
-        moved(id, rides::shown(rides, id, drag, own), kept)
-    })
-    .collect()
+    match (drag, envelope(id)) {
+        (Drag::Volume, lead) => {
+            // A fader is played times its envelope, so its own level is what
+            // the envelope leaves of what it shows.
+            let moved = |id: StripId, own: f64| match envelope(id) {
+                Some(envelope) => {
+                    let level = strip(id).gain;
+                    let seen = own * envelope;
+                    Moved {
+                        id,
+                        seen,
+                        own: Some(own.min(mixer::MAX_GAIN)),
+                        told: if level > 0.0 { seen / level } else { seen },
+                    }
+                }
+                None => plain(id, own),
+            };
+            let Some(asked) = rides::own(rides, id, drag, seen) else {
+                // Up from an envelope at silence: no level of its own is
+                // heard through that, and nothing says how far the rest go.
+                let level = strip(id).gain;
+                return vec![Moved {
+                    id,
+                    seen,
+                    own: None,
+                    told: if level > 0.0 { seen / level } else { seen },
+                }];
+            };
+            // A ride may be lifted past where the strip's own level ends.
+            let within = asked.min(mixer::MAX_GAIN);
+            let all = held(project, id, drag, within, alone);
+            let stopped = all.first().is_none_or(|(_, own)| *own != within);
+            let leads = |each: StripId| each == id && lead.is_some() && !stopped;
+            all.into_iter()
+                .map(|(each, own)| moved(each, if leads(each) { asked } else { own }))
+                .collect()
+        }
+        (Drag::Pan, lead) => {
+            // As far as the hand moved it, from wherever each is.
+            let from = lead.unwrap_or(strip(id).pan);
+            let asked = (strip(id).pan + seen - from).clamp(-1.0, 1.0);
+            let all = held(project, id, drag, asked, alone).into_iter();
+            all.map(|(each, own)| match envelope(each) {
+                Some(envelope) => {
+                    let to = if each == id { seen } else { envelope + own - strip(each).pan };
+                    let to = to.clamp(-1.0, 1.0);
+                    // Its envelope is its pan: it has none of its own.
+                    Moved {
+                        id: each,
+                        seen: to,
+                        own: None,
+                        told: to,
+                    }
+                }
+                None => plain(each, own),
+            })
+            .collect()
+        }
+        (Drag::Width | Drag::Trim, _) => held(project, id, drag, seen, alone)
+            .into_iter()
+            .map(|(id, value)| plain(id, value))
+            .collect(),
+    }
 }
 
 /// What a control let go of writes to the strips themselves, of those it
@@ -79,10 +135,10 @@ pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Dr
 #[must_use]
 pub fn let_go(project: &ProjectState, moved: &[Moved], drag: Drag, written: &[StripId], alone: bool) -> Option<Edit> {
     let first = moved.first()?;
-    if written.is_empty() {
+    if written.is_empty() && moved.iter().all(|moved| moved.own.is_some()) {
         return Some(edit(project, crate::gesture::set(drag, first.id, first.own?)?, alone));
     }
-    // Some of the group are written, some are not: each of these its own.
+    // Some of the group are their envelopes': each of the others its own.
     let own = moved.iter().filter(|moved| !written.contains(&moved.id));
     let actions: Vec<ProjectAction> = own
         .filter_map(|moved| match crate::gesture::set(drag, moved.id, moved.own?)? {
