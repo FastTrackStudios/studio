@@ -114,7 +114,7 @@ pub fn FxPresetBar() -> Element {
     // Any other block: its kind's block presets.
     let kind = kind_of(&b);
     let mine = rig.live.files.presets(&kind);
-    let applied = rig.applied.read().get(&b.id).cloned();
+    let applied = rig.applied_here().remove(&b.id);
     let playing = applied
         .as_ref()
         .map(|(name, _)| name.clone())

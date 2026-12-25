@@ -345,7 +345,15 @@ pub fn new_stack(rig: &Rig) {
 /// The edit `picked` makes (if any) done; a new patch played.
 fn act(rig: &Rig, edit: Option<ProfileEdit>) {
     let Some(edit) = edit else { return };
+    let is_new = matches!(
+        edit,
+        ProfileEdit::NewStack { .. }
+            | ProfileEdit::DuplicateStack { .. }
+            | ProfileEdit::NewPatch { .. }
+            | ProfileEdit::MovePatch { copy: true, .. }
+    );
     if let Ok(made) = rig.edit_profile(edit)
+        && is_new
         && let (Some(stack), Some(patch)) = (made.stack, made.patch)
     {
         rig.play_patch(&stack, &patch);
@@ -536,7 +544,7 @@ fn ToolButton(label: &'static str, on: bool, onclick: EventHandler<MouseEvent>) 
 fn ModuleCard(module: layout::Module, blocks: Vec<signal::Block>) -> Element {
     let rig = use_context::<Rig>();
     let presets = module_presets(&rig, &module.name);
-    let playing_preset = rig.modules_applied.read().get(&module.name).cloned();
+    let playing_preset = rig.module_applied(&module.name);
     let items = module_items(&module.name, &presets, playing_preset.as_deref());
     let on_pick = {
         let (rig, module) = (rig.clone(), module.clone());

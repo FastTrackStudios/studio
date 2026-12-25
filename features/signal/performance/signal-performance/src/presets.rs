@@ -54,31 +54,51 @@ pub fn module_blocks(module: &str) -> &'static [&'static str] {
 }
 
 /// Where a block of id `id` goes in a one-lane patch: the guitar chain's
-/// order (gate, captures, reverbs, delays, chorus, then the rest).
+/// order (gate, captures, reverbs, delays, chorus). One the order hasn't
+/// goes before the limiter, which nothing may pass by.
 pub(crate) fn rank(id: &str) -> usize {
-    const ORDER: [&str; 20] = [
+    const ORDER: [&str; 37] = [
         "input",
+        "transpose",
         "gate",
         "precomp",
+        "swell",
         "pitch",
+        "harmonizer",
+        "filter",
+        "volume",
+        "boost-pedal",
         "drive-1",
         "drive-2",
         "drive-3",
+        "drive",
+        "premod",
+        "predelay",
         "premotion",
+        "spring",
         "amp",
         "cab",
         "amp-r",
+        "amp2",
         "ampeq",
         "comp",
+        "trem",
+        "vibrato",
+        "rotary",
         "verb",
         "verb2",
         "delay",
         "delay2",
         "chorus",
+        "flanger",
+        "phaser",
         "boost",
-        "limit",
+        "mastereq",
     ];
-    ORDER.iter().position(|each| *each == id).unwrap_or(ORDER.len())
+    match id {
+        "limit" => ORDER.len() + 1,
+        _ => ORDER.iter().position(|each| *each == id).unwrap_or(ORDER.len()),
+    }
 }
 
 /// Module `module`'s preset `preset` on `chain`: each of its blocks takes

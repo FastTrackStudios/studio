@@ -40,7 +40,7 @@ use crate::{adapter::Rig, rig};
 pub fn Routing() -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
-    let applied = rig.applied.read().clone();
+    let applied = rig.applied_here();
     let faces = use_faces();
     let blocks = rig::blocks(&profile);
     // A delay's machine, a reverb's algorithm: what picks its face.

@@ -305,12 +305,12 @@ pub struct Rig {
     pub pressed: Signal<Vec<Press>>,
     pub taps: Signal<logic::TapTempo>,
     pub tuner: Signal<TunerView>,
-    /// The block preset last applied to each block (by block id): what the
+    /// The block preset last applied to each block (by patch and block id): what the
     /// preset bar names, and what its dot compares against.
-    pub applied: Signal<std::collections::BTreeMap<String, (String, signal_performance::presets::BlockPreset)>>,
-    /// The module preset last applied, by module (`Time` → `Ambience · Hall`):
+    applied: Signal<std::collections::BTreeMap<(String, String), (String, signal_performance::presets::BlockPreset)>>,
+    /// The module preset last applied, by patch and module (`Time` → `Ambience · Hall`):
     /// what the browser marks as playing.
-    pub modules_applied: Signal<std::collections::BTreeMap<String, String>>,
+    modules_applied: Signal<std::collections::BTreeMap<(String, String), String>>,
     /// Program mode: a patch pressed on the screen while following is
     /// written into the section the show is in (the app's `program`).
     pub program: Signal<bool>,
@@ -320,6 +320,17 @@ pub struct Rig {
     pub song: Signal<Option<SongOverridesNow>>,
     /// Where an edit of a block goes: the profile, or the song on.
     pub scope: Signal<EditScope>,
+}
+
+/// Patch `which` of `to` made as `from` has it, when both have it.
+fn copy_patch(which: &Playing, from: &Profile, to: &mut Profile) {
+    let was = from.stacks.iter().find(|stack| stack.id == which.stack);
+    let was = was.and_then(|stack| stack.patches.iter().find(|patch| patch.id == which.patch));
+    let on = to.stacks.iter_mut().find(|stack| stack.id == which.stack);
+    let on = on.and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == which.patch));
+    if let (Some(on), Some(was)) = (on, was) {
+        on.clone_from(was);
+    }
 }
 
 /// Where the FX row's edits go.
@@ -572,7 +583,7 @@ impl Rig {
         let at = pressed.peek().iter().position(|press| press.switch == switch);
         let press = at.map(|at| pressed.write().remove(at));
         if let Some(press) = press.filter(|press| !press.held) {
-            let hold = logic::is_hold(press.at.elapsed());
+            let hold = logic::is_hold(press.at.elapsed()) && self.profile.peek().has_hold(switch);
             self.by_hand(PerformAction::Press { switch, hold });
         }
     }
@@ -653,6 +664,32 @@ impl Rig {
             Ok(()) => self.say(format!("Programmed: {name}")),
             Err(why) => self.say(format!("Not programmed: {why}")),
         }
+    }
+
+    /// `what` of the patch playing: another patch's of the same name is
+    /// another.
+    fn here(&self, what: &str) -> (String, String) {
+        (self.profile.peek().playing_id(), what.to_owned())
+    }
+
+    /// The block preset last applied to each block of the patch playing, by
+    /// block id: its name and what it set.
+    #[must_use]
+    pub fn applied_here(&self) -> std::collections::BTreeMap<String, (String, signal_performance::presets::BlockPreset)> {
+        let id = self.profile.read().playing_id();
+        let applied = self.applied.read();
+        applied
+            .iter()
+            .filter(|((patch, _), _)| *patch == id)
+            .map(|((_, block), preset)| (block.clone(), preset.clone()))
+            .collect()
+    }
+
+    /// The preset last applied of module `module` on the patch playing.
+    #[must_use]
+    pub fn module_applied(&self, module: &str) -> Option<String> {
+        let id = self.profile.read().playing_id();
+        self.modules_applied.read().get(&(id, module.to_owned())).cloned()
     }
 
     /// Pick a block in the chain (`None`: let it go).
@@ -838,15 +875,23 @@ impl Rig {
     /// starter profile's same scene, else the middle.
     #[must_use]
     pub fn macro_rest(&self, name: &str) -> f64 {
-        let playing = self.profile.peek().playing.clone();
-        self.live
-            .starter
-            .stacks
+        let profile = self.profile.peek();
+        let playing = &profile.playing;
+        let knob = |patch: &signal_performance::Patch| patch.chain.macros.iter().find(|m| m.name == name).cloned();
+        let stacks = &self.live.starter.stacks;
+        let same = stacks
             .iter()
             .find(|s| s.id == playing.stack)
             .and_then(|s| s.patches.iter().find(|p| p.id == playing.patch))
-            .and_then(|p| p.chain.macros.iter().find(|m| m.name == name))
-            .map_or(0.5, |m| m.value.get())
+            .and_then(knob);
+        // A patch made since, from one of the starter's: that one's knob,
+        // which moves what this one does.
+        let copied = || {
+            let mine = knob(profile.playing_patch())?;
+            let mut all = stacks.iter().flat_map(|s| &s.patches).filter_map(knob);
+            all.find(|theirs| !mine.targets.is_empty() && theirs.targets == mine.targets)
+        };
+        same.or_else(copied).map_or(0.5, |m| m.value.get())
     }
 
     /// Apply block preset `name` to block `block` of the playing patch:
@@ -888,7 +933,7 @@ impl Rig {
             });
         }
         let mut applied = self.applied;
-        applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+        applied.write().insert(self.here(block), (name.to_owned(), preset));
     }
 
     /// Module preset `name` of module `module` on the playing patch: each of
@@ -904,7 +949,7 @@ impl Rig {
         if let Ok(ids) = changed {
             tracing::info!(%module, %name, blocks = ?ids, "module preset applied");
             let mut applied = self.modules_applied;
-            applied.write().insert(module.to_owned(), name.to_owned());
+            applied.write().insert(self.here(module), name.to_owned());
             self.say(format!("{module}: {name}"));
         }
     }
@@ -928,6 +973,15 @@ impl Rig {
         };
         // Looked up first: a block in its place is picked, which writes it.
         let replacing = self.replacing.peek().clone();
+        // In SONG or SCENE it's the song's, as the preset bar's is.
+        if replacing.is_none() && self.override_scope().is_some() {
+            let blocks = self.profile.peek().blocks();
+            let is = |block: &&signal::Block| block.kind == signal::BlockKind::Signal(kind.to_owned());
+            let picked = blocks.iter().filter(is).find(|block| Some(&block.id) == target.as_ref());
+            if let Some(block) = picked.or_else(|| blocks.iter().find(is)) {
+                return self.apply_block_preset(&block.id, kind, name);
+            }
+        }
         if let Some(block) = replacing.filter(|id| !of_kind(id)) {
             self.edit_blocks(BlockEdit::Replace {
                 block,
@@ -940,7 +994,7 @@ impl Rig {
             let had = self.profile.peek().blocks().into_iter().find(|each| each.id == id);
             preset.params = crate::library::stated(kind, &preset, &had.map(|had| had.params).unwrap_or_default());
             let mut applied = self.applied;
-            applied.write().insert(id.clone(), (name.to_owned(), preset));
+            applied.write().insert(self.here(&id), (name.to_owned(), preset));
             self.say(format!("{name} on {id}"));
         }
     }
@@ -1121,12 +1175,20 @@ impl Rig {
         if now.before_heard == before {
             return;
         }
-        if before {
-            // With what was turned since.
-            now.after = self.profile.peek().clone();
-        }
         now.before_heard = before;
-        self.put_profile(self.as_played(if before { now.before.clone() } else { now.after.clone() }));
+        // The patch tried on goes back and forth, each way with what was
+        // turned since; an edit of any other stays.
+        let here = self.profile.peek().clone();
+        let tried = now.before.playing.clone();
+        let (left, put) = if before {
+            (&mut now.after, &now.before)
+        } else {
+            (&mut now.before, &now.after)
+        };
+        let mut next = here.clone();
+        copy_patch(&tried, put, &mut next);
+        copy_patch(&tried, &here, left);
+        self.put_profile(next);
         let mut trying = self.trying;
         trying.set(Some(now));
     }
@@ -1140,13 +1202,7 @@ impl Rig {
             // The patch tried on, and no other edited since.
             let mut back = self.profile.peek().clone();
             let tried = now.before.playing.clone();
-            let was = now.before.stacks.into_iter().find(|stack| stack.id == tried.stack);
-            let was = was.and_then(|stack| stack.patches.into_iter().find(|patch| patch.id == tried.patch));
-            let on = back.stacks.iter_mut().find(|stack| stack.id == tried.stack);
-            let on = on.and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == tried.patch));
-            if let (Some(on), Some(was)) = (on, was) {
-                *on = was;
-            }
+            copy_patch(&tried, &now.before, &mut back);
             self.change(back);
         }
     }
@@ -1211,7 +1267,7 @@ impl Rig {
                     bypass: preset.bypass,
                 };
                 let mut applied = self.applied;
-                applied.write().insert(block.to_owned(), (name.to_owned(), applied_now));
+                applied.write().insert(self.here(block), (name.to_owned(), applied_now));
                 self.say(format!("Saved {name}"));
             }
             Err(why) => self.say(format!("Not saved: {why}")),
@@ -1228,7 +1284,7 @@ impl Rig {
                     to: to.to_owned(),
                 }));
                 let mut applied = self.applied;
-                if let Some(entry) = applied.write().get_mut(block) {
+                if let Some(entry) = applied.write().get_mut(&self.here(block)) {
                     entry.0 = to.to_owned();
                 }
             }
@@ -1249,7 +1305,7 @@ impl Rig {
                     was,
                 }));
                 let mut applied = self.applied;
-                applied.write().remove(block);
+                applied.write().remove(&self.here(block));
                 self.say(format!("Deleted {name}"));
             }
             Err(why) => self.say(format!("Not deleted: {why}")),
@@ -1510,7 +1566,7 @@ impl Rig {
                     was,
                 }));
                 let mut applied = self.modules_applied;
-                applied.write().insert(module.name.clone(), name.trim().to_owned());
+                applied.write().insert(self.here(&module.name), name.trim().to_owned());
                 self.say(format!("{}: kept as {}", module.name, name.trim()));
             }
             Err(why) => self.say(format!("Not kept: {why}")),
@@ -1527,8 +1583,9 @@ impl Rig {
                     to: to.trim().to_owned(),
                 }));
                 let mut applied = self.modules_applied;
-                if applied.peek().get(module).is_some_and(|name| name == from) {
-                    applied.write().insert(module.to_owned(), to.trim().to_owned());
+                let mut applied = applied.write();
+                for (_, name) in applied.iter_mut().filter(|((_, of), name)| of == module && *name == from) {
+                    *name = to.trim().to_owned();
                 }
             }
             Err(why) => self.say(format!("Not renamed: {why}")),
@@ -1547,9 +1604,7 @@ impl Rig {
                     was,
                 }));
                 let mut applied = self.modules_applied;
-                if applied.peek().get(module).is_some_and(|playing| playing == name) {
-                    applied.write().remove(module);
-                }
+                applied.write().retain(|(_, of), playing| of != module || playing != name);
                 self.say(format!("{module}: {name} deleted"));
             }
             Err(why) => self.say(format!("Not deleted: {why}")),
@@ -1744,7 +1799,8 @@ impl Rig {
             for press in pressed.write().iter_mut().filter(|press| press.switch == switch) {
                 press.held = true;
             }
-            self.by_hand(PerformAction::Press { switch, hold: true });
+            let hold = self.profile.peek().has_hold(switch);
+            self.by_hand(PerformAction::Press { switch, hold });
         }
         if let Some(reading) = self.live.tuner.take() {
             let mut tuner = self.tuner;
@@ -2332,6 +2388,76 @@ mod tests {
             rig.compare(true);
             rig.try_out("Off", |_| {});
             assert!(rig.trying.peek().is_none(), "nothing changed, nothing tried");
+        });
+    }
+
+    /// While Before is heard, another patch is edited: that's kept.
+    #[test]
+    fn an_edit_made_while_before_is_heard_is_kept() {
+        after_on(guitar, |rig, _| {
+            let was = rig.profile.peek().clone();
+            let other = was
+                .stacks
+                .iter()
+                .find(|stack| stack.id != was.playing.stack)
+                .expect("another")
+                .clone();
+            rig.try_out("Off", |rig| rig.set_bypass("delay", Some(true)));
+            rig.compare(true);
+            rig.play_patch(&other.id, &other.patches[0].id);
+            rig.set_bypass("limit", Some(true));
+            let limit = |rig: &Rig| {
+                let blocks = rig.profile.peek().blocks();
+                blocks.into_iter().find(|block| block.id == "limit").expect("a limiter").bypass
+            };
+            assert!(limit(rig));
+            rig.end_try(true);
+            assert!(limit(rig), "still off");
+            rig.play_patch(&was.playing.stack, &was.playing.patch);
+            let blocks = rig.profile.peek().blocks();
+            assert!(
+                blocks.iter().any(|block| block.id == "delay" && block.bypass),
+                "and the try is kept"
+            );
+        });
+    }
+
+    /// What was applied to a patch's block says nothing of another's.
+    #[test]
+    fn a_preset_applied_is_the_patchs_alone() {
+        after_on(guitar, |rig, _| {
+            rig.save_block_preset("delay", "delay", "Slap");
+            rig.apply_block_preset("delay", "delay", "Slap");
+            assert!(rig.applied_here().contains_key("delay"));
+            let was = rig.profile.peek().clone();
+            let other = was.stacks.iter().find(|stack| stack.id != was.playing.stack).expect("another");
+            rig.play_patch(&other.id, &other.patches[0].id);
+            assert!(rig.applied_here().is_empty());
+        });
+    }
+
+    /// Switch 1 with no hold of its own, held: pressed all the same.
+    #[test]
+    fn a_slow_press_on_a_switch_with_no_hold_is_a_press() {
+        fn no_holds() -> Profile {
+            let mut profile = guitar();
+            profile.switches.hold = std::array::from_fn(|_| signal_performance::Switch::Empty);
+            let other = profile
+                .stacks
+                .iter()
+                .find(|stack| stack.id != profile.playing.stack)
+                .expect("another");
+            profile.switches.main[1] = signal_performance::Switch::Stack(other.id.clone());
+            profile
+        }
+        after_on(no_holds, |rig, _| {
+            let was = rig.profile.peek().playing.clone();
+            rig.switch_down(1);
+            let mut pressed = rig.pressed;
+            let long_ago = Instant::now().checked_sub(Duration::from_secs(1)).expect("a time before");
+            pressed.write()[0].at = long_ago;
+            rig.switch_up(1);
+            assert_ne!(rig.profile.peek().playing.stack, was.stack);
         });
     }
 

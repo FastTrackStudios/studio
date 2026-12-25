@@ -204,6 +204,42 @@ pub fn chain_macros(chain: &Chain) -> Vec<Macro> {
     macros
 }
 
+/// Block `id`, new on `chain`, moved by the knobs that move such a block: a
+/// knob the chain has takes it on; a chain with none gets the bar.
+pub fn connect(chain: &mut Chain, id: &str) {
+    let blocks: Vec<Block> = chain.lanes.iter().flat_map(|l| l.blocks.iter().cloned()).collect();
+    let bass = blocks.iter().any(|b| crate::starter::BASS_BLOCKS.contains(&b.id.as_str()));
+    let bar = if bass {
+        crate::starter::macros_for(&blocks)
+    } else {
+        chain_macros(chain)
+    };
+    if chain.macros.is_empty() {
+        chain.macros = bar;
+        return;
+    }
+    for knob in &mut chain.macros {
+        let Some(made) = bar.iter().find(|made| made.name == knob.name) else {
+            continue;
+        };
+        let new: Vec<MacroTarget> = made
+            .targets
+            .iter()
+            .filter(|target| target.block == id)
+            .filter(|target| !knob.targets.iter().any(|has| has.block == id && has.param == target.param))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            continue;
+        }
+        if knob.targets.is_empty() {
+            // It moved nothing: where the block is, so a touch doesn't jump.
+            knob.value = made.value;
+        }
+        knob.targets.extend(new);
+    }
+}
+
 /// Every patch of `profile` given old Signal's knobs (what it had is
 /// replaced), each at rest: the Gig profile's, an imported one's.
 pub fn give_old_macros(profile: &mut Profile) {

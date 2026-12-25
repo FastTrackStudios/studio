@@ -287,7 +287,7 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
             })
             .collect(),
         Kind::Module(m) => {
-            let applied = rig.modules_applied.read().get(m).cloned();
+            let applied = rig.module_applied(m);
             disk.modules
                 .iter()
                 .filter(|(each, _)| each == m)
@@ -314,7 +314,7 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
             })
             .collect(),
         Kind::Block(b) => {
-            let applied = rig.applied.read();
+            let applied = rig.applied_here();
             disk.blocks
                 .iter()
                 .filter(|(each, _)| each == b)

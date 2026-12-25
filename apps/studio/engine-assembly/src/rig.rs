@@ -196,6 +196,13 @@ fn rig_track(state: &project::ProjectState) -> (TrackId, bool) {
 #[must_use]
 pub fn make_block(built_ins: BuiltInsRef) -> MakeBlock {
     Arc::new(move |block: &signal::Block, making: Making| {
+        // The module and phase it's drawn in say nothing of how it sounds; a
+        // track's chain reads them, and would make it another way.
+        let block = &signal::Block {
+            module: None,
+            phase: None,
+            ..block.clone()
+        };
         let made = effects::make(block, &built_ins, None, making);
         // A capture not on this machine: the amp passes its input through,
         // so the rest of the rig still plays.

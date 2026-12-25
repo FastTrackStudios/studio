@@ -419,7 +419,10 @@ impl Desktop {
                 Gesture::Tap(STEP_SWITCH) if state.place.is_some() => self.step_section(state, true),
                 Gesture::Hold(STEP_SWITCH) if state.place.is_some() => self.step_section(state, false),
                 Gesture::Tap(switch) => self.pedal.press(switch, false, at),
-                Gesture::Hold(switch) => self.pedal.press(switch, true, at),
+                Gesture::Hold(switch) => {
+                    let hold = self.profile_on(state).has_hold(switch);
+                    self.pedal.press(switch, hold, at);
+                }
             }
         }
     }

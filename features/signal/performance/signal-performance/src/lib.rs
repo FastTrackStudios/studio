@@ -347,6 +347,13 @@ impl Profile {
         self.play_patch(stack, patch)
     }
 
+    /// Whether holding switch `switch` does something of its own. One that
+    /// doesn't is pressed however long the foot stays on it.
+    #[must_use]
+    pub fn has_hold(&self, switch: usize) -> bool {
+        self.switches.hold.get(switch).is_some_and(|on| *on != Switch::Empty)
+    }
+
     fn press(&mut self, switch: usize, hold: bool) -> Result<Outcome, PerformError> {
         let row = if hold { &self.switches.hold } else { &self.switches.main };
         match row.get(switch).ok_or(PerformError::NoSwitch(switch))?.clone() {

@@ -122,6 +122,7 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
             let layer = &mut chain.lanes[lane];
             let id = block.id.clone();
             join(layer, at, block);
+            crate::macros::connect(chain, &id);
             Ok(Some(id))
         }
         BlockEdit::Move { block, after } => {
@@ -176,6 +177,7 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
             let name = layer.name.clone();
             if !same_kind {
                 let_go(chain, &name, &block);
+                crate::macros::connect(chain, &block);
             }
             Ok(Some(block))
         }
@@ -444,6 +446,49 @@ mod tests {
         )
         .expect("added");
         assert_eq!(ids(&chain)[0], "comp");
+    }
+
+    /// Whatever slot is filled, nothing goes past the limiter.
+    #[test]
+    fn no_slot_is_filled_after_the_limiter() {
+        let mut chain = chain();
+        chain.lanes[0].blocks.push(Block::signal("limit", "limiter"));
+        for id in crate::layout::guitar()
+            .into_iter()
+            .flat_map(|module| module.slots)
+            .flat_map(|slot| slot.blocks)
+        {
+            if id != "limit" {
+                assert_ne!(comes_after(&chain, &id).as_deref(), Some("limit"), "{id}");
+            }
+        }
+        assert_eq!(comes_after(&chain, "boost-pedal"), None, "before the drives");
+    }
+
+    /// A delay taken out and put back is the Delay knob's again.
+    #[test]
+    fn a_block_put_back_is_its_knobs_again() {
+        let mut chain = chain();
+        chain.macros.clear();
+        let delay = || starting("delay", "delay", "DLY 1").expect("a delay");
+        let add = |chain: &mut Chain| {
+            let edit = BlockEdit::Add {
+                block: delay(),
+                after: Some("verb".into()),
+            };
+            edit_blocks(chain, edit).expect("added");
+        };
+        let moved = |chain: &Chain| {
+            let knob = chain.macros.iter().find(|knob| knob.name == "Delay").expect("the knob");
+            knob.targets.iter().filter(|target| target.block == "delay").count()
+        };
+        add(&mut chain);
+        let all = moved(&chain);
+        assert!(all > 0, "a patch with no knobs gets them");
+        edit_blocks(&mut chain, BlockEdit::Delete { block: "delay".into() }).expect("deleted");
+        assert_eq!(moved(&chain), 0);
+        add(&mut chain);
+        assert_eq!(moved(&chain), all, "once each");
     }
 
     #[test]

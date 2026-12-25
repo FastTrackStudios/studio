@@ -429,6 +429,34 @@ fn a_blocks_midi_is_the_rigs() {
     assert!(last.iter().all(|sample| *sample == 0.0), "let go of");
 }
 
+/// A patch's level, its one lane's gain, is heard; so is its mute.
+#[test]
+fn a_one_lane_patch_plays_at_its_level() {
+    for (gain_db, mute, level) in [(0.0, false, 1.0), (-6.0206, false, 0.5), (0.0, true, 0.0)] {
+        let mut quiet = chain(&[("g", "gain")]);
+        let mut plain = quiet.clone();
+        (quiet.lanes[0].gain_db, quiet.lanes[0].mute) = (gain_db, mute);
+        plain.lanes[0].gain_db = 0.0;
+        let last = |chain| {
+            let (_control, mut rig) = rig(vec![("a", chain)], "a");
+            let mut buffers = Rig::new(&rig, &FORMAT);
+            for n in 0..60 {
+                for channel in buffers.input::<Audio>(0).expect("an input").channels_mut() {
+                    channel[..128].fill(0.5);
+                }
+                buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+            }
+            buffers.output::<Audio>(0).expect("an output").channel(0)[127]
+        };
+        let (quiet, plain) = (last(quiet), last(plain));
+        assert!(plain > 0.1, "{plain}");
+        assert!(
+            (quiet - level * plain).abs() < 1e-3,
+            "{gain_db} dB, mute {mute}: {quiet} of {plain}"
+        );
+    }
+}
+
 /// The pedal and the pitch wheel moved while a block that listens was out of
 /// the sound, on another channel than the first: it has them when it's back.
 #[test]

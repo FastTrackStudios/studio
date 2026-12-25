@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use signal::{Block, BlockKind, Chain, Since};
 use signal_performance::Profile;
+use signal_performance::macros::connect;
 use signal_performance::presets::{BlockPreset, ModulePreset};
 
 /// The guitar chain's blocks in order, by id (the importer's and the
@@ -66,7 +67,9 @@ fn lane(chain: &mut Chain) -> Option<&mut Vec<Block>> {
 
 /// Module preset `preset` on `chain`: each block of it takes the place of
 /// the chain's block of the same id (that block's id and place kept), and
-/// one the chain hasn't is added where it goes. The ids changed, in order.
+/// one the chain hasn't is added where it goes. An amp whose preset has no
+/// cabinet has it in its capture: the chain's own is bypassed. The ids
+/// changed, in order.
 pub fn apply_module(chain: &mut Chain, preset: &ModulePreset) -> Vec<String> {
     let mut changed = Vec::new();
     for from in &preset.blocks {
@@ -83,11 +86,25 @@ pub fn apply_module(chain: &mut Chain, preset: &ModulePreset) -> Vec<String> {
                 *here = Block { id, ..from.clone() };
             }
             None => match lane(chain) {
-                Some(blocks) => insert(blocks, from.clone()),
+                Some(blocks) => {
+                    insert(blocks, from.clone());
+                    connect(chain, &from.id);
+                }
                 None => continue,
             },
         }
         changed.push(from.id.clone());
+    }
+    let sets = |id: &str| preset.blocks.iter().any(|block| block.id == id);
+    if sets("amp") && !sets("cab") {
+        for cab in chain
+            .lanes
+            .iter_mut()
+            .flat_map(|lane| &mut lane.blocks)
+            .filter(|block| block.id == "cab")
+        {
+            cab.bypass = true;
+        }
     }
     changed
 }
@@ -119,6 +136,7 @@ pub fn apply_block(chain: &mut Chain, kind: &str, preset: &BlockPreset, target: 
             let id = free_id(chain, kind);
             let blocks = lane(chain).ok_or("the patch has no blocks")?;
             insert(blocks, Block::signal(id.clone(), kind));
+            connect(chain, &id);
             id
         }
     };
@@ -295,6 +313,21 @@ mod tests {
         assert_eq!(ids(&patch), ["gate", "amp", "delay", "verb", "limit"]);
         assert_eq!(patch.lanes[0].blocks[2].params["mix"], 0.4);
         assert_eq!(patch.lanes[0].blocks[3].params["mix"], 0.3);
+    }
+
+    /// A capture with its cabinet in it doesn't play through another too.
+    #[test]
+    fn an_amp_with_its_cab_in_it_leaves_none_playing() {
+        let mut patch = chain(&[("amp", "nam"), ("cab", "cab"), ("limit", "limiter")]);
+        let amp = Block::signal("amp", "nam");
+        let whole = ModulePreset { blocks: vec![amp.clone()] };
+        assert_eq!(apply_module(&mut patch, &whole), ["amp"]);
+        assert!(patch.lanes[0].blocks[1].bypass);
+        let apart = ModulePreset {
+            blocks: vec![amp, Block::signal("cab", "cab")],
+        };
+        apply_module(&mut patch, &apart);
+        assert!(!patch.lanes[0].blocks[1].bypass, "one with a cab plays it");
     }
 
     #[test]
