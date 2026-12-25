@@ -159,8 +159,13 @@ pub fn KeyflowWindow(
                     playhead.set(at);
                     keyflow.stop_at_the_end(at);
                 }
-                // Stopped by itself (the end): where it stopped is kept.
+                // Stopped by itself (the end, the device): where it stopped is
+                // kept, and why is still said.
                 None => {
+                    if let Some(why) = player.0.silent() {
+                        note.set(Some(why));
+                        said = None;
+                    }
                     let mut resume = keyflow.resume;
                     resume.set(*playhead.peek());
                     playhead.set(-1.0);
