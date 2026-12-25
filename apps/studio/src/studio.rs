@@ -908,20 +908,18 @@ impl Studio {
     fn end_recording(&mut self, recorder: &(dyn Recording + Send + Sync), by: Author) -> Result<Option<Value>, Refusal> {
         let copy = (self.project.state(), self.host.document());
         let before = self.shared.version();
-        let mut made = false;
-        let answer = recorder.finish(copy, by, &mut |actions| match self.project.execute_all(actions) {
+        let make = &mut |actions| match self.project.execute_all(actions) {
             Ok(()) => {
-                made = true;
+                // Told before a song switch that waits for this goes on.
+                self.stepped(before.clone());
                 Some(self.shared.version())
             }
             Err(why) => {
                 tracing::warn!(%why, "this window's copy refused the takes: put in the engine's");
                 None
             }
-        });
-        if made {
-            self.stepped(before);
-        }
+        };
+        let answer = recorder.finish(copy, by, make);
         answer.map(Some).map_err(Refusal::Recording)
     }
 
