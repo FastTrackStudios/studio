@@ -14,7 +14,7 @@
 
 use alloc::vec::Vec;
 
-use curve::{Point, Shape, value_at};
+use curve::{Point, Shape};
 use parameters::{Address, ParameterId, Unit, strip};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -172,7 +172,7 @@ fn straightened(envelope: &mut Envelope, at: f64) {
     let lines: Vec<Point> = (1..BENT)
         .filter_map(|n| {
             let at = from.at + (end - from.at) * f64::from(n) / f64::from(BENT);
-            Some(Point::new(at, value_at(&envelope.points, at)?))
+            Some(Point::new(at, envelope.value_at(at)?))
         })
         .collect();
     (envelope.points[start].shape, envelope.points[start].tension) = (Shape::Linear, 0.0);
@@ -195,7 +195,7 @@ pub fn pin_edges(envelope: &Envelope, span: Span) -> Envelope {
         if pinned.points.iter().any(|point| point.at == edge) {
             continue;
         }
-        let Some(value) = value_at(&envelope.points, edge) else { continue };
+        let Some(value) = envelope.value_at(edge) else { continue };
         straightened(&mut pinned, edge);
         if pinned.points.iter().any(|point| point.at == edge) {
             continue;
