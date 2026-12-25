@@ -377,7 +377,12 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     // Where the finger went down, and how far it's gone (down positive).
     let mut drag = use_signal(|| None::<(f64, f64)>);
     // Typed in, with the keyboard up: the text has all the room there is.
-    let written = sheet == Sheet::Inspector || (sheet == Sheet::Text && (keyflow.text_focused)());
+    let mut field_focused = use_signal(|| false);
+    let written = match sheet {
+        Sheet::Text => (keyflow.text_focused)(),
+        Sheet::Inspector => field_focused(),
+        Sheet::Palette => false,
+    };
     let typing = written && arrangement::is_short(area);
     let height = match drag() {
         None if typing => area,
@@ -435,7 +440,10 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
                     div { style: "position:absolute; right:16px; bottom:8px;", InputModes {} }
                 }
             }
-            div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
+            div {
+                style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
+                onfocusin: move |_| field_focused.set(true),
+                onfocusout: move |_| field_focused.set(false),
                 SheetPart { key: "{part.id}", part }
             }
         }
