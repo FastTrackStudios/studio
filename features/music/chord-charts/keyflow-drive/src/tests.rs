@@ -459,6 +459,24 @@ fn a_change_made_while_a_song_is_being_read_is_a_conflict_not_written_over() {
     assert_eq!(stored(&drive, &held.path).tracks.len(), theirs.tracks.len(), "their track is kept");
 }
 
+/// Read again as this page's own write lands: what comes is from before it.
+#[test]
+fn a_song_read_again_too_late_undoes_nothing() {
+    let drive = drive();
+    let held = put_song(&drive, "Harbor Lights");
+    let account = account(&drive);
+    let song = pollster::block_on(account.open(&held.path)).expect("it opens");
+    let mine = edited(&song, &chord(1, "Am"));
+    let (writer, at, written) = (account.clone(), held.path.clone(), mine.clone());
+    drive.after_next_read(move || {
+        let saved = pollster::block_on(writer.write(&at, written, &mut |_, _| None));
+        assert_eq!(saved, Ok(Saved::Written));
+    });
+    let looked = pollster::block_on(account.look(&held.path, &mine, &|_| false, &mut |_, _| panic!("nothing is news")));
+    assert_eq!(looked.ok(), Some(crate::Looked::Nothing));
+    assert_eq!(account.base(&held.path).map(|base| chart_text(&base)), Some(chart_text(&mine)));
+}
+
 #[test]
 fn a_song_changed_elsewhere_at_every_try_ends_as_a_copy() {
     let drive = drive();

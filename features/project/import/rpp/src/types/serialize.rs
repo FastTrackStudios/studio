@@ -417,6 +417,19 @@ impl Take {
             }
             out.push('\n');
         }
+        for marker in &self.markers {
+            out.push_str(&format!(
+                "{}TKM {} {} {}",
+                indent,
+                marker.position,
+                rpp_token(&marker.name),
+                marker.color
+            ));
+            if let Some(length) = marker.length {
+                out.push_str(&format!(" {}", length));
+            }
+            out.push('\n');
+        }
         if let Some(source) = &self.source {
             source.write_rpp(out, indent);
         }
@@ -467,6 +480,7 @@ fn first_take_of(item: &Item) -> Take {
         } else {
             item.stretch_markers.clone()
         },
+        markers: base.markers,
         extra_blocks: base.extra_blocks,
     }
 }
@@ -850,6 +864,9 @@ impl RppSerialize for Track {
         out.push_str(&format!("{}FX {}\n", inner, b(self.fx_enabled)));
         if let Some(perf) = self.perf {
             out.push_str(&format!("{}PERF {}\n", inner, perf));
+        }
+        if let Some((offset, flags)) = self.play_offset {
+            out.push_str(&format!("{}PLAYOFFS {} {}\n", inner, offset, flags));
         }
         if let Some((tcp, mcp)) = &self.layouts {
             out.push_str(&format!("{}LAYOUTS \"{}\" \"{}\"\n", inner, rpp_escape(tcp), rpp_escape(mcp)));
@@ -1531,6 +1548,7 @@ mod tests {
                 preset_name: None,
                 float_pos: None,
                 wak: None,
+                wet: None,
                 parallel: false,
                 state_data: vec!["ZXE=".to_string()],
                 raw_block: String::new(),

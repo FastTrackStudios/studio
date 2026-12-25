@@ -11,7 +11,7 @@ use effect_chains::{BlockId, Owner as Chain, ParamValue};
 use group::{Family, Group, GroupId, Groups, Member};
 use item::{Fade, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker, TakeMarkerId};
 use marker::{MarkId, Marker, Region};
-use mix_snapshot::{Category, FxMix, MixSnapshots, Snapshot, SnapshotId, StripMix};
+use mix_snapshot::{Category, FxMix, MixSnapshots, Panning, Snapshot, SnapshotId, StripMix};
 use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, MidiPort, Monitoring, Record, Settings, Strip, TrackPorts};
 use project::{
     Parts, ProjectState, TrackEntry,
@@ -378,13 +378,7 @@ impl<'t> Reader<'t> {
             strip.pan_law = Some(self.number(v)?);
         }
         if let Some(v) = fields.take("dual-pan") {
-            let [left, right] = self.sequence(v, "a dual pan (left right)")? else {
-                return Err(self.expected(v, "a dual pan (left right)"));
-            };
-            strip.dual = DualPan {
-                left: self.number(left)?,
-                right: self.number(right)?,
-            };
+            strip.dual = self.dual_pan(v)?;
         }
         if let Some(v) = fields.take("solo-safe") {
             strip.solo_safe = self.flag(v)?;
@@ -862,6 +856,9 @@ impl<'t> Reader<'t> {
                 .map(|output| self.output(output))
                 .collect::<Result<_>>()?;
         }
+        if let Some(v) = fields.take("reference") {
+            settings.reference = Some(TrackId(self.whole(v, "a track's id")?));
+        }
         let ganging = fields.take("ganging").map(|v| self.flag(v)).transpose()?.unwrap_or(true);
         self.finish(fields)?;
         Ok((settings, ganging))
@@ -937,9 +934,33 @@ impl<'t> Reader<'t> {
             muted: self.flag(self.required(&mut fields, "mute")?)?,
             soloed: self.flag(self.required(&mut fields, "solo")?)?,
             inverted: self.flag(self.required(&mut fields, "invert")?)?,
+            trim: fields.take("trim").map(|v| self.number(v)).transpose()?,
+            panning: fields.take("panning").map(|v| self.panning(v)).transpose()?,
         };
         self.finish(fields)?;
         Ok(mix)
+    }
+
+    fn panning(&self, value: &Value) -> Result<Panning> {
+        let mut fields = self.fields(value, "how a strip pans ({mode balance, law 1, dual (-1 1)})")?;
+        let panning = Panning {
+            mode: fields.take("mode").map(|v| self.word(v)).transpose()?,
+            law: fields.take("law").map(|v| self.number(v)).transpose()?,
+            dual: fields.take("dual").map(|v| self.dual_pan(v)).transpose()?.unwrap_or_default(),
+        };
+        self.finish(fields)?;
+        Ok(panning)
+    }
+
+    fn dual_pan(&self, value: &Value) -> Result<DualPan> {
+        const WHAT: &str = "a dual pan (left right)";
+        let [left, right] = self.sequence(value, WHAT)? else {
+            return Err(self.expected(value, WHAT));
+        };
+        Ok(DualPan {
+            left: self.number(left)?,
+            right: self.number(right)?,
+        })
     }
 
     /// One mix snapshot: its id, the snapshot, whether it's the head.
@@ -986,6 +1007,22 @@ impl<'t> Reader<'t> {
                 .collect::<Result<_>>()?,
             None => Vec::new(),
         };
+        let parents_off = fields
+            .take("parents-off")
+            .map(|v| {
+                self.sequence(v, "tracks ((1 2 …))")?
+                    .iter()
+                    .map(|track| self.whole(track, "a track's id").map(TrackId))
+                    .collect::<Result<BTreeSet<_>>>()
+            })
+            .transpose()?;
+        let chains_off = fields
+            .take("chains-off")
+            .map(|v| {
+                let chains = self.sequence(v, "chains ((@track(1) …))")?;
+                chains.iter().map(|on| self.chain(on)).collect::<Result<BTreeSet<_>>>()
+            })
+            .transpose()?;
         let mut fx = BTreeMap::new();
         if let Some(v) = fields.take("fx") {
             for entry in self.sequence(v, "effects ({slot 1, chain @track(1), name EQ, on true, params ()} …)")? {
@@ -996,6 +1033,9 @@ impl<'t> Reader<'t> {
                 let enabled = self.flag(self.required(&mut kept, "on")?)?;
                 let params = self.keyed_params(self.required(&mut kept, "params")?)?;
                 let state = kept.take("state").map(|v| self.text(v)).transpose()?;
+                let processor = kept.take("effect").map(|v| self.text(v)).transpose()?;
+                let algorithm = kept.take("algorithm").map(|v| self.text(v)).transpose()?;
+                let wet = kept.take("wet").map(|v| self.number(v)).transpose()?;
                 self.finish(kept)?;
                 fx.insert(
                     slot,
@@ -1005,6 +1045,9 @@ impl<'t> Reader<'t> {
                         enabled,
                         params,
                         state,
+                        processor,
+                        algorithm,
+                        wet,
                     },
                 );
             }
@@ -1018,6 +1061,8 @@ impl<'t> Reader<'t> {
             strips,
             sends,
             fx,
+            parents_off,
+            chains_off,
             parent,
         };
         Ok((id, snapshot, head, place))
@@ -1227,7 +1272,11 @@ impl<'t> Reader<'t> {
             tap: Tap::PostFader,
             audio: Some(Channels::STEREO),
             midi: None,
+            output: None,
         };
+        if let Some(v) = fields.take("output") {
+            send.output = Some(self.flag(v)?);
+        }
         if let Some(v) = fields.take("gain") {
             send.gain = self.gain(v)?;
         }

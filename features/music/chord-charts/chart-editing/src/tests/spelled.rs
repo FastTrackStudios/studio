@@ -88,3 +88,9 @@ fn every_chart_is_the_same_music_in_numbers() {
         refused.join("\n")
     );
 }
+
+#[test]
+fn letters_on_both_sides_of_a_key_change_become_numbers() {
+    let numbers = spelled("Song - Band\n#C 100bpm 4/4\n\nVS\nC // #G G //\n", Spelled::Numbers).unwrap();
+    assert!(numbers.contains("1 // #G 1 //"), "{numbers}");
+}

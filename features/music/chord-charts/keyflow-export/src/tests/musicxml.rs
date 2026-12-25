@@ -338,6 +338,12 @@ fn words_are_on_the_notes_they_are_sung_on() {
 }
 
 #[test]
+fn a_hyphen_inside_a_syllable_is_a_plain_one() {
+    let out = xml("Sung - Nobody\n#C 100bpm 4/4\n\nVS\n<< C ; m{ E:41 } >>\n[lyrics lrc]\n@1 twenty\u{2011}one\n");
+    assert!(out.contains("<text>twenty-one</text>"), "{out}");
+}
+
+#[test]
 fn what_the_score_can_t_hold_is_said() {
     let said = |text: &str| export(&chart(text), Format::MusicXml).losses;
     assert_eq!(
@@ -563,4 +569,19 @@ fn a_chord_pushed_into_a_simile_bar_is_named() {
         .filter_map(|node| node.descendants().find(|node| node.has_tag_name("root-step"))?.text())
         .collect();
     assert_eq!(shown, ["C", "F"], "{out}");
+}
+
+#[test]
+fn a_number_before_a_key_change_in_its_bar_is_in_the_key_before() {
+    for (bar, meter) in [("1 // #G 1 //", "4/4"), ("1 // #G '1 //", "4/4"), ("1 /// #G 1 ///", "6/8")] {
+        let text = format!("Song - Nobody\n#C 100bpm {meter}\n\nVS\n{bar}\n");
+        assert_eq!(texts(&text, "root-step"), ["C", "G"], "{bar}");
+    }
+}
+
+#[test]
+fn a_tune_in_numbers_changes_key_where_its_chords_do() {
+    let text = "Song - Nobody\n#C 100bpm 4/4\n\nVS\n<< 1 // #G 1 // ; m{ 1:4_2 1:4_2 } >>\n";
+    assert_eq!(texts(text, "root-step"), ["C", "G"]);
+    assert_eq!(texts(text, "step"), ["C", "G"]);
 }

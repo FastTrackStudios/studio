@@ -84,6 +84,7 @@ impl ProjectAction {
                 R::SetSendMono { .. } => "Send mono",
                 R::SetSendPolarity { .. } => "Send polarity",
                 R::SetSendTap { .. } => "Send tap",
+                R::SetSendOutput { .. } => "Track output",
                 R::SetSendChannels { .. } => "Send channels",
                 R::SetSendMidi { .. } => "Send MIDI",
                 R::SetParentSend { .. } => "Parent send",
@@ -109,6 +110,7 @@ impl ProjectAction {
                 X::SetNotes { .. } => "Track notes",
                 X::SetShownInArrangement { .. } | X::SetShownInMixer { .. } => "Track visibility",
                 X::SetMasterOutputs { .. } => "Master outputs",
+                X::SetReference { .. } => "Reference",
             },
             ProjectAction::Grouped { grouped } => return ProjectAction::Mixer(grouped.clone()).undo(),
             ProjectAction::Group(action) => match action {

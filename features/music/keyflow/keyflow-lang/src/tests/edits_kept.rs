@@ -206,3 +206,18 @@ fn a_bar_two_chords_share_is_editable_beside_a_block() {
     let score = Score::from_text(&text, &parse_chart(&text).unwrap());
     assert!(score.read_only.iter().all(Option::is_none), "{:?}", score.read_only);
 }
+
+#[test]
+fn a_note_is_not_shortened_past_what_the_rest_after_it_can_be() {
+    let text = chart("m{ C:432 r32 r16 r8 r4 r2 }");
+    let parsed = parse_chart(&text).unwrap();
+    let mut score = Score::from_text(&text, &parsed);
+    let out = change(&mut score, &mut vec![pick(0, 0)], Change::ByDot(false));
+    let why = out.refused.or_else(|| write_bars(&text, &parsed, &score, &out.changed).err());
+    assert!(why.is_some_and(|why| why.contains("sixty-fourth")), "a bar left short");
+}
+
+#[test]
+fn a_bar_written_short_of_its_time_is_edited_as_it_is() {
+    assert!(note_up("m{ C:48t D:4 }", 0).contains("C#:48t"));
+}

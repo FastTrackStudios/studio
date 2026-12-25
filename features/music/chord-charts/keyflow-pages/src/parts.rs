@@ -464,6 +464,8 @@ pub(crate) fn TextEditor(#[props(default)] entry: bool) -> Element {
         let Some((start, end)) = crate::link::range_of(&places, &page, selected) else {
             return;
         };
+        // A phone's text is typed on in: selected, the next letter would take its place.
+        let start = if entry.is_some() { end } else { start };
         let now = editor.peek().selection.primary();
         if (now.from(), now.to()) != (start, end) && end <= editor.peek().doc.len() {
             from_chart.set(Some((start, end)));
@@ -482,21 +484,33 @@ pub(crate) fn TextEditor(#[props(default)] entry: bool) -> Element {
     });
     let reached = id.clone();
     let mut chosen = use_hook(|| CopyValue::new(None));
+    let mut presses = use_hook(|| CopyValue::new(0));
+    // The text as it was when the chart was pressed, until something is typed.
+    let mut pressed_at = use_hook(|| CopyValue::new(None::<String>));
     use_effect(move || {
         let selected = keyflow.page.read().selected;
         let text = keyflow.chart.read().text.clone();
         let anew = chosen.replace(Some(selected)) != Some(selected);
+        let count = (keyflow.text_pressed)();
+        let pressed = presses.replace(count) != count;
+        if pressed {
+            pressed_at.set(Some(editor.peek().doc.to_string()));
+        }
+        // What the press selects is told after it.
+        let answers = pressed_at.peek().as_ref().is_some_and(|had| *had == editor.peek().doc.to_string());
         // While someone types here the caret is theirs: the page picks
         // another bar as the bars change under it, and selecting that here
         // would put the next letter over it. It follows once they leave.
         let mut focused = keyflow.text_focused;
-        if focused() {
+        if focused() && !(anew && answers) {
             return;
         }
-        follow(selected, &text);
+        if anew || !pressed {
+            follow(selected, &text);
+        }
         // A phone's lines have the keyboard as they open, and again when the
         // chart is pressed, the caret there by then. Not when it's put away.
-        if let Some(id) = reached.as_ref().filter(|_| anew)
+        if let Some(id) = reached.as_ref().filter(|_| anew || pressed)
             && chord_chart_view::view::focus(id).is_ok()
             && !cfg!(target_arch = "wasm32")
         {

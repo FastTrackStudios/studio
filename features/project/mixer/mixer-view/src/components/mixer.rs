@@ -5,6 +5,7 @@ use super::touch::{TouchHost, Touching, touch};
 use crate::controls::{Execute, MeterFeed, run, use_strips, use_track_store};
 use crate::prelude::*;
 use mixer::{Levels, StripId};
+use mixer_view_model::gang;
 use mixer_view_model::hit::{self, Control};
 use mixer_view_model::inserts::Ask;
 use mixer_view_model::list::Row;
@@ -73,13 +74,30 @@ pub fn MixerPanel(
         .as_ref()
         .map(|timeline| timeline.presence.tracks.clone())
         .unwrap_or_default();
+    // What the faders are: the tracks' own levels, or the sends to one.
+    let own_faders = use_signal(|| None);
+    let mut faders = try_use_context::<super::rack::FadersShown>().map_or(own_faders, |shown| shown.0);
+    let sends_to = faders().filter(|to| project.tracks.get(*to).is_some());
     let mut folders = mixer_store::use_folder_state();
     let mut measured_h = use_signal(|| Option::<f32>::None);
+    // An edit made on the sends' faders is the sends'.
+    let edited = project.clone();
+    let execute = use_callback(move |edit: Edit| {
+        execute.call(match sends_to {
+            Some(to) => mixer_view_model::faders::edit(&edited, to, edit),
+            None => edit,
+        })
+    });
     let execute = use_context_provider(|| Execute(execute));
 
     // The vector controls read their track from here, reseeded from the
     // view model's rows whenever the project changes.
     let mut strips = mixer_view_model::strips(&project, timeline.as_ref());
+    if let Some(to) = sends_to {
+        for strip in &mut strips {
+            mixer_view_model::faders::strip(&project, to, strip);
+        }
+    }
     mixer_store::use_missing_ports(&mut strips);
     use_strips(use_track_store(), strips.clone());
 
@@ -122,6 +140,7 @@ pub fn MixerPanel(
     let store = use_track_store();
     let drafts = store.drafts();
     let touches = try_use_context::<TouchHost>();
+    let rides = try_use_context::<super::touch::RidesHost>();
     let feel = crate::core::sensitivity::DragSensitivity::DEFAULT;
     let feel = mixer_view_model::gesture::Feel {
         normal_pixels: feel.normal_pixels,
@@ -211,6 +230,10 @@ pub fn MixerPanel(
     // drawn again as it moves.
     let mut scrolled = use_signal(|| 0.0f64);
     let view_w = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
+    // The hit areas reach as far as the strips are seen: laid out again as
+    // that changes, or a panel made wider had strips that took no press.
+    let mut measured_w = use_signal(|| 0.0f64);
+    let _ = measured_w();
     let length = canvas_strips.length();
     {
         let at = scroll.get().clamp(0.0, (length - view_w.get()).max(0.0));
@@ -290,33 +313,52 @@ pub fn MixerPanel(
     *aimed.borrow_mut() = (*geometry_now).clone();
     // What the tool says, done: a held control drawn at its value, then
     // written once; an edit run; a folder folded; the input list opened.
+    // Worked out from the project, or from it as the faders have it.
     let song = std::rc::Rc::new(project.clone());
+    let sent = sends_to.map(|to| std::rc::Rc::new(mixer_view_model::faders::song(&project, to)));
+    let grouped = {
+        let (song, sent) = (song.clone(), sent.clone());
+        move |edit: Edit, alone: bool| match &sent {
+            Some(_) if mixer_view_model::faders::is_of_a_send(&edit) => edit,
+            _ => gang::edit(&song, edit, alone),
+        }
+    };
+    let gripped = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Gripped>)));
+    // Where the pointer last was in a drag, in the strips' coordinates.
+    let dragged = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<tool::Point>)));
     let apply = {
-        let (shown, song) = (shown.clone(), song.clone());
+        let (shown, song, gripped, grouped) = (shown.clone(), song.clone(), gripped.clone(), grouped.clone());
         let aimed_now = aimed.clone();
         move |effects: tool_host::host::Effects<pointer::Act>, at: (f64, f64)| {
             // A held control drawn at its value, on its strip and on those
             // that follow it; which strips those are.
-            // Heard as it moves, too: and whether that's being written.
-            let hold = |guid: &str, drag: hit::Drag, value: f64, alone: bool| -> (Vec<String>, bool) {
+            // Heard as it moves, too: and on which it's being written.
+            // Its envelopes are read as it's taken hold of, not as they move on.
+            let riding = || rides.map(|host| host.0.peek().clone()).unwrap_or_default();
+            let from = |drag: hit::Drag| match &sent {
+                Some(sent) if matches!(drag, hit::Drag::Volume | hit::Drag::Pan) => sent,
+                _ => &song,
+            };
+            let hold = |guid: &str, drag: hit::Drag, value: f64, alone: bool| -> (Vec<gang::Moved>, Vec<StripId>) {
                 let mut drafts = drafts;
                 let Some(id) = mixer_view_model::id_of(guid) else {
-                    return (Vec::new(), false);
+                    return (Vec::new(), Vec::new());
                 };
-                let moving = mixer_view_model::gang::held(&song, id, drag, value, alone);
-                let writing = touch(
+                let mut gripped = gripped.borrow_mut();
+                let gripped = gripped.get_or_insert_with(|| Gripped { sends_to, rides: riding() });
+                // The faders changed under the hand, or it has nothing there.
+                if gripped.sends_to != sends_to || sends_to.is_some_and(|to| !mixer_view_model::faders::moves(&song, to, id, drag)) {
+                    return (Vec::new(), Vec::new());
+                }
+                let moved = gang::held_riding(from(drag), &gripped.rides, id, drag, value, alone);
+                let written = touch(
                     touches,
-                    Touching::Held(moving.iter().map(|&(id, value)| (id, drag, value)).collect()),
+                    Touching::Held(moved.iter().filter_map(|moved| Some((moved.id, drag, moved.told?))).collect()),
                 );
-                let moved = moving
-                    .into_iter()
-                    .map(|(id, value)| {
-                        let guid = mixer_view_model::guid_of(id);
-                        drafts.set(&guid, crate::controls::Held::of(drag), value);
-                        guid
-                    })
-                    .collect();
-                (moved, writing)
+                for moved in &moved {
+                    drafts.set(&mixer_view_model::guid_of(moved.id), crate::controls::Held::of(drag), moved.seen);
+                }
+                (moved, written)
             };
             if let tool_host::host::Preview::Show { actions, .. } = &effects.preview {
                 for act in actions {
@@ -325,11 +367,14 @@ pub fn MixerPanel(
                     }
                 }
             }
-            // Escape in the middle of a drag: the faders back where they were.
-            if effects.preview == tool_host::host::Preview::Clear && effects.commit.is_empty() {
+            // Escape in the middle of a drag, or a list opened over it: the
+            // faders back where they were.
+            let set = effects.commit.iter().any(|act| matches!(act, pointer::Act::Set { .. }));
+            if effects.preview == tool_host::host::Preview::Clear && !set {
                 let mut drafts = drafts;
                 drafts.cancel();
                 touch(touches, Touching::LetGo);
+                gripped.take();
             }
             let mut open = |which: hit::Menu, guid: &str| {
                 if let Some(strip) = mixer_view_model::id_of(guid) {
@@ -339,20 +384,32 @@ pub fn MixerPanel(
             for act in effects.commit {
                 let strip = |guid: &str| shown.iter().map(|(track, ..)| track).find(|track| track.guid == guid).cloned();
                 match act {
-                    pointer::Act::Edit(edit) => run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, false)),
-                    pointer::Act::EditAlone(edit) => run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, true)),
+                    // A press where a track sends nothing makes no send.
+                    pointer::Act::Edit(edit) | pointer::Act::EditAlone(edit) if nothing_sent(&song, sends_to, &edit) => {}
+                    pointer::Act::Edit(edit) => run(execute, "mixer", grouped(edit, false)),
+                    pointer::Act::EditAlone(edit) => run(execute, "mixer", grouped(edit, true)),
                     pointer::Act::Set { guid, drag, value, alone } => {
                         let what = crate::controls::Held::of(drag);
-                        let (moved, writing) = hold(&guid, drag, value, alone);
-                        if writing {
-                            // Written to the envelopes: the strips' own levels stay.
-                            let mut drafts = drafts;
+                        let (moved, written) = hold(&guid, drag, value, alone);
+                        let edit = gang::let_go(from(drag), &moved, drag, &written, alone);
+                        // Written to their envelopes, or nothing of their own to
+                        // set: the strips' own levels stay.
+                        let kept = |moved: &gang::Moved| edit.is_none() || written.contains(&moved.id);
+                        let mut drafts = drafts;
+                        if moved.is_empty() {
                             drafts.cancel();
-                        } else if let Some(edit) = crate::controls::written(&guid, what, value) {
-                            crate::controls::commit_group(execute, drafts, mixer_view_model::gang::edit(&song, edit, alone), what, &moved);
+                        }
+                        let (kept, set): (Vec<&gang::Moved>, Vec<&gang::Moved>) = moved.iter().partition(|moved| kept(moved));
+                        for moved in kept {
+                            drafts.forget(&mixer_view_model::guid_of(moved.id), what);
+                        }
+                        if let Some(edit) = edit {
+                            let set: Vec<String> = set.iter().map(|moved| mixer_view_model::guid_of(moved.id)).collect();
+                            crate::controls::commit_group(execute, drafts, edit, what, &set);
                         }
                         // After the level's in the project: the fader glides to it.
                         touch(touches, Touching::LetGo);
+                        gripped.take();
                     }
                     pointer::Act::Fold { guid } => {
                         let Some(track) = strip(&guid) else { continue };
@@ -379,7 +436,7 @@ pub fn MixerPanel(
                     pointer::Act::Open { guid, menu } => open(menu, &guid),
                     pointer::Act::Type { guid, entry } => {
                         if let Some(track) = strip(&guid) {
-                            typing.set(Some(Typing::over(&track, entry, &aimed_now.borrow())));
+                            typing.set(Some(Typing::over(&riding_strip(&track, rides), entry, &aimed_now.borrow())));
                         }
                     }
                 }
@@ -447,13 +504,13 @@ pub fn MixerPanel(
                 (apply.borrow_mut())(effects, (at.x - geometry.visible.x, at.y));
             };
             let at = match input {
-                PointerInput::Press { at, held, clicks } => {
+                PointerInput::Press { at, held, button, clicks } => {
                     let at = point(Some(&at))?;
                     give(
                         Raw::Down {
                             at,
                             held,
-                            button: tool::Button::Left,
+                            button,
                             clicks: clicks.max(1),
                         },
                         at,
@@ -490,14 +547,30 @@ pub fn MixerPanel(
     // A move or a release anywhere over the panel: to the tool host, placed
     // in the strips' coordinates against the surface found at the press.
     let follow = {
-        let (tools, aimed, surface_top, scroll, mut apply) =
-            (tools.clone(), aimed.clone(), surface_top.clone(), scroll.clone(), apply.clone());
+        let dragged = dragged.clone();
+        let (tools, aimed, surface_top, scroll, mut apply, gripped) = (
+            tools.clone(),
+            aimed.clone(),
+            surface_top.clone(),
+            scroll.clone(),
+            apply.clone(),
+            gripped.clone(),
+        );
         move |evt: MouseEvent, up: bool| {
             let client = evt.client_coordinates();
-            let at = tool::Point {
+            let mut at = tool::Point {
                 x: client.x + scroll.get(),
                 y: client.y - surface_top.get(),
             };
+            // Let go of where nobody told us (another window, a lock
+            // screen): the pointer comes back with no button down, and the
+            // control stays where the hand last had it.
+            let lost = !up && gripped.borrow().is_some() && evt.held_buttons().is_empty();
+            if lost {
+                at = dragged.get().unwrap_or(at);
+            }
+            dragged.set(Some(at));
+            let up = up || lost;
             let held = held_of(evt.modifiers());
             let raw = if up {
                 tool_host::host::Raw::Up { at, held }
@@ -517,7 +590,14 @@ pub fn MixerPanel(
         div { "data-mixer": "", style: "height:100%; width:100%; display:flex; flex-direction:column; overflow:{cut}; background:{look.mixer.strip.css()};",
             onmousemove: move |evt: MouseEvent| follow_move(evt, false),
             onmouseup: move |evt: MouseEvent| follow_up(evt, true),
-            onmouseleave: move |evt: MouseEvent| follow_leave(evt, true),
+            // A held control goes on past the panel's edge (the strips keep the
+            // pointer, `data-pointer-capture`): the button let go ends it. A
+            // browser's page has no such hold, and it ends here.
+            onmouseleave: move |evt: MouseEvent| {
+                if cfg!(target_arch = "wasm32") || evt.held_buttons().is_empty() {
+                    follow_leave(evt, true);
+                }
+            },
             // One meter feed for the whole mixer, and its readings copied to
             // the canvas (a leaf: a meter moving renders it alone).
             if let Some(levels) = levels {
@@ -526,6 +606,12 @@ pub fn MixerPanel(
             MeterCopy { guids: shown.iter().map(|(track, ..)| track.guid.clone()).collect::<Vec<_>>(), meters: meters.clone() }
 
             super::touch::RideCopy { meters: meters.clone(), drafts, scene: super::touch::Shared(scene.clone()) }
+
+            // What the faders are, when not the tracks' own levels: the
+            // master's panel as tall, so its fader stays in line.
+            if let Some(to) = sends_to {
+                SendsBar { name: (!master).then(|| project.tracks.get(to).map(|track| track.name.clone())).flatten(), onshut: move |()| faders.set(None) }
+            }
 
             // The tracks' inserts, over their strips.
             super::rack::InsertRack {
@@ -544,6 +630,7 @@ pub fn MixerPanel(
             // The strips: one painted widget, and one surface over it that
             // takes every press, move and wheel.
             div {
+                "data-pointer-capture": "strips",
                 style: "position:relative; flex:1 1 0; min-height:0; overflow:{cut};",
                 onresize: move |evt| {
                     if let Ok(size_box) = evt.get_content_box_size()
@@ -652,6 +739,9 @@ pub fn MixerPanel(
                         let view_w = view_w.clone();
                         move |(width, height): (f64, f64)| {
                             view_w.set(width);
+                            if *measured_w.peek() != width {
+                                measured_w.set(width);
+                            }
                             if *measured_h.peek() != Some(height as f32) {
                                 measured_h.set(Some(height as f32));
                             }
@@ -668,12 +758,18 @@ pub fn MixerPanel(
                 if let Some((which, strip, left, top)) = list_open() {
                     super::strip_list::AskList {
                         named: which.name(),
-                        rows: rows_of(which, &project, strip, &selected),
+                        rows: rows_of(which, &project, strip, &selected, sends_to),
                         left,
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
                         aside,
-                        onpick: move |ask: Ask| super::rack::done(ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
+                        onpick: {
+                            let project = project.clone();
+                            move |ask: Ask| match ask {
+                                Ask::Faders(to) => faders.set(to),
+                                ask => super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
+                            }
+                        },
                         onchosen: move |()| list_open.set(None),
                     }
                 }
@@ -686,7 +782,7 @@ pub fn MixerPanel(
                         let (top, w, h) = (now.rect.1, now.rect.2.max(64.0), now.rect.3.max(22.0));
                         let refused = now.refused.clone();
                         let border = if refused.is_some() { "#e5484d" } else { "#3b82f6" };
-                        let (shown, song) = (shown.clone(), song.clone());
+                        let (shown, grouped) = (shown.clone(), grouped.clone());
                         // What's typed, set: the entry as it was refused, else none.
                         let set = std::rc::Rc::new(move || {
                             let now = typing.peek().clone()?;
@@ -695,9 +791,12 @@ pub fn MixerPanel(
                                 return None;
                             }
                             let track = shown.iter().map(|(track, ..)| track).find(|track| track.guid == now.guid)?;
-                            match mixer_view_model::entry::typed(now.entry, track, &now.text) {
+                            // `+3` is from the level it shows.
+                            match mixer_view_model::entry::typed(now.entry, &riding_strip(track, rides), &now.text) {
                                 Ok(edit) => {
-                                    run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, false));
+                                    let riding = rides.map(|host| host.0.peek().clone()).unwrap_or_default();
+                                    let edit = mixer_view_model::rides::typed(&riding, edit);
+                                    run(execute, "mixer", grouped(edit, false));
                                     None
                                 }
                                 Err(why) => Some(Typing { refused: Some(why.to_string()), ..now }),
@@ -750,6 +849,53 @@ pub fn MixerPanel(
     }
 }
 
+/// The line over the strips while the faders are the sends to `name` (none:
+/// kept empty, beside the panel that says it): a press puts them back.
+#[component]
+fn SendsBar(name: Option<String>, onshut: EventHandler<()>) -> Element {
+    let accent = ::theme::current::use_look().chrome.accent.css();
+    rsx! {
+        div { style: "flex:0 0 32px; height:32px; box-sizing:border-box; display:flex; align-items:center; border-bottom:2px solid {accent};",
+            if let Some(name) = name {
+                button {
+                    "data-sends-on-faders": "{name}",
+                    r#type: "button",
+                    style: "height:100%; padding:0 14px; border:0; background:transparent; color:{accent}; font-size:13px; font-weight:600; display:flex; align-items:center; gap:10px; cursor:pointer;",
+                    onmousedown: move |evt: MouseEvent| evt.stop_propagation(),
+                    onclick: move |_| onshut.call(()),
+                    "Sends to {name}"
+                    span { style: "font-size:15px;", "×" }
+                }
+            }
+        }
+    }
+}
+
+/// What a drag was taken hold of in: the faders as they were, and where the
+/// envelopes played them.
+struct Gripped {
+    sends_to: Option<track::TrackId>,
+    rides: Vec<mixer_view_model::rides::Ride>,
+}
+
+/// Whether `edit`, made on the faders of the sends to `sends_to`, is on a
+/// strip that sends nothing there.
+fn nothing_sent(project: &ProjectState, sends_to: Option<track::TrackId>, edit: &Edit) -> bool {
+    use mixer::MixerAction::{SetMute, SetPan, SetVolume};
+    let Edit::Project(project::ProjectAction::Mixer(SetVolume { id, .. } | SetPan { id, .. } | SetMute { id, .. })) = edit else {
+        return false;
+    };
+    sends_to.is_some_and(|to| !mixer_view_model::faders::sends_there(project, to, *id))
+}
+
+/// `strip` with the level its fader shows: its envelope's part of it too.
+fn riding_strip(strip: &Track, rides: Option<super::touch::RidesHost>) -> Track {
+    let volume = rides.map_or(strip.volume, |host| {
+        mixer_view_model::rides::shown(&host.0.peek(), strip.id, hit::Drag::Volume, strip.volume)
+    });
+    Track { volume, ..strip.clone() }
+}
+
 /// Whose effects strip `id`'s inserts are.
 fn owner_of(id: StripId) -> effect_chains::Owner {
     match id {
@@ -759,11 +905,21 @@ fn owner_of(id: StripId) -> effect_chains::Owner {
 }
 
 /// The list button `which` of `strip` opens.
-fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[track::TrackId]) -> Vec<Row<Ask>> {
+fn rows_of(
+    which: hit::Menu,
+    project: &ProjectState,
+    strip: StripId,
+    picked: &[track::TrackId],
+    sends_to: Option<track::TrackId>,
+) -> Vec<Row<Ask>> {
     use mixer_view_model::{groups, inserts, modes, output, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
     match (which, strip) {
-        (hit::Menu::Sends, StripId::Track(track)) => edits(sends::menu(project, track)),
+        (hit::Menu::Sends, StripId::Track(track)) => {
+            let mut rows: Vec<_> = edits(sends::menu(project, track));
+            rows.extend(mixer_view_model::faders::menu(project, track, sends_to));
+            rows
+        }
         (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
         (hit::Menu::Automation, _) => edits(modes::automation_menu(project, strip, picked)),
@@ -780,15 +936,24 @@ fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[t
             ];
             let lists = lists
                 .into_iter()
-                .map(|(label, which)| (label, rows_of(which, project, strip, picked)));
+                .map(|(label, which)| (label, rows_of(which, project, strip, picked, sends_to)));
             let staging = match strip {
                 StripId::Track(track) => mixer_view_model::staging::menu(track, picked),
                 StripId::Master(_) => Vec::new(),
             };
+            let reference = match strip {
+                StripId::Track(track) => Some(mixer_view_model::staging::reference(track, project.mixer.reference)),
+                StripId::Master(_) => None,
+            };
+            let mixes = match strip {
+                StripId::Track(_) => Vec::new(),
+                StripId::Master(_) => edits(mixer_view_model::mixes::menu(project)),
+            };
             lists
-                .chain([("Gain stage", staging)])
+                .chain([("Gain stage", staging), ("Mixes", mixes)])
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
+                .chain(reference)
                 .collect()
         }
         // The master goes to the outputs, and is in no group. The input's

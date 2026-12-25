@@ -281,6 +281,7 @@ mod tests {
             ruler_lanes: Vec::new(),
             ruler_height: None,
             pooled_envelopes: Vec::new(),
+            unread: Vec::new(),
         }
     }
 

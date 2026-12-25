@@ -19,8 +19,15 @@ pub struct Says {
     /// The last version of the file it's known to hold whole, and all of them.
     pub base: u64,
     pub known: Vec<u64>,
+    /// What the file was last known to be. None: from a build that doesn't say.
+    #[serde(default)]
+    pub filed: Option<u64>,
     /// What it has.
     pub version: Version,
+    /// What of that the file has: what was last written to it. None: from a
+    /// build that doesn't say.
+    #[serde(default)]
+    pub wrote: Option<Version>,
     /// Whether its device may change the song, and whether it writes the file.
     pub edits: bool,
     pub keeps: bool,
@@ -40,6 +47,7 @@ impl Says {
             edits: false,
             keeps: false,
             took: Vec::new(),
+            wrote: None,
             ..self
         }
     }

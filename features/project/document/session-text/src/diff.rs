@@ -89,7 +89,10 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
             venue: to.show.venue.clone(),
         });
     }
-    if plan.state == *to {
+    // Which kept mix is heard against the mix as it was isn't written.
+    let mut to_reach = to.clone();
+    to_reach.snapshots.comparing.clone_from(&plan.state.snapshots.comparing);
+    if plan.state == to_reach {
         plan.actions
     } else if let Some(refused) = venue_put_back(&plan.state, to) {
         // A paired session's text edited to hold its venue again: the steps
@@ -1408,10 +1411,7 @@ fn building(comp: &Comp) -> Vec<CompingAction> {
         id: comp.id,
         name: comp.name.clone(),
     }];
-    actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea {
-        comp: comp.id,
-        area: *area,
-    }));
+    actions.extend(comp.laying());
     actions
 }
 
@@ -1496,8 +1496,8 @@ fn comp_edits(comping: &Comping, now: &Comp, to: &Comp) -> Vec<CompingAction> {
         }
     } else {
         step(CompingAction::ClearComp { id }, &mut sim);
-        for area in &to.areas {
-            step(CompingAction::AddCompArea { comp: id, area: *area }, &mut sim);
+        for action in to.laying() {
+            step(action, &mut sim);
         }
     }
     edits
@@ -1776,6 +1776,9 @@ fn send_edits(now: &Send, to: &Send) -> Vec<ProjectAction> {
     }
     if now.tap != to.tap {
         edits.push(RoutingAction::SetSendTap { id, tap: to.tap });
+    }
+    if let Some(output) = routing::said_output(now.output, to.output) {
+        edits.push(RoutingAction::SetSendOutput { id, output });
     }
     if now.audio != to.audio || now.to != to.to {
         edits.push(RoutingAction::SetSendChannels {

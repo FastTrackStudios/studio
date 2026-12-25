@@ -113,6 +113,7 @@ pub fn ChartView(
             div { style: "position: relative; top: {-place.y:.0}px; padding: 8px 10px;",
                 match chart {
                     Some((page, Some(text))) => rsx! {
+                        signal_live_view::KeysBack {}
                         notation_view::EngravedPage {
                             reading: true,
                             quiet: true,

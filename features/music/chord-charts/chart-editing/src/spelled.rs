@@ -199,17 +199,6 @@ fn same_sound(a: &ChordInstance, b: &ChordInstance) -> bool {
     same_quality(&a.parsed, &b.parsed) && a.push_pull == b.push_pull && a.rhythm == b.rhythm && a.duration == b.duration
 }
 
-/// The key of bar `bar` of section `section`.
-pub(crate) fn key_of(chart: &Chart, section: usize, bar: usize) -> Option<&Key> {
-    let at = |change: &chord_chart::chart::types::KeyChange| {
-        let bar = usize::try_from(change.position.total_duration.measure).unwrap_or(0);
-        (change.section_index, bar)
-    };
-    let changes = chart.key_changes.iter().filter(|change| at(change) <= (section, bar));
-    let last = changes.max_by_key(|change| at(change));
-    last.map(|change| &change.to_key).or(chart.initial_key.as_ref())
-}
-
 /// That `after` is `before` bar for bar and chord for chord.
 fn same_music(before: &Chart, after: &Chart) -> Result<(), ChartRefusal> {
     let bars = |chart: &Chart| {
@@ -217,15 +206,9 @@ fn same_music(before: &Chart, after: &Chart) -> Result<(), ChartRefusal> {
             .sections
             .iter()
             .enumerate()
-            .flat_map(|(s, section)| {
-                section
-                    .measures()
-                    .iter()
-                    .enumerate()
-                    .map(move |(n, bar)| (key_of(chart, s, n), bar))
-            })
-            .map(|(key, bar)| {
-                let pitch = |chord: &ChordInstance| chord.root.resolve(key).map(|note| note.semitone % 12);
+            .flat_map(|(s, section)| section.measures().iter().enumerate().map(move |(n, bar)| (s, n, bar)))
+            .map(|(s, n, bar)| {
+                let pitch = |chord: &ChordInstance| chord.root.resolve(chart.key_of(s, n, chord)).map(|note| note.semitone % 12);
                 bar.chords.iter().map(|chord| (pitch(chord), chord.clone())).collect::<Vec<_>>()
             })
             .collect::<Vec<_>>()
