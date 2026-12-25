@@ -188,6 +188,10 @@ pub fn Hub(ready: Ready) -> Element {
         let (library, reread) = (library.clone(), reread.clone());
         move || Rc::new(crate::library::watch(&library, reread))
     });
+    use_hook({
+        let (library, reread) = (library.clone(), reread.clone());
+        move || spawn(crate::library::keep_up(library, reread))
+    });
     let save = {
         let (library, runtime) = (library.clone(), runtime.clone());
         move || {

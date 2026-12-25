@@ -127,11 +127,12 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
                 return Err("Signed in: going back…".into());
             }
             // The demo is a guest's: its own API, and no sign-in sent whoever is signed in here.
-            let drive = match &sandbox {
-                Some(sandbox) => studio_web_assembly::guest_drive(&sandbox.api),
-                None => studio_web_assembly::web_drive(&config.drive, link.clone()),
+            let drive = match (&sandbox, &link) {
+                (Some(sandbox), _) => AnyDrive::Web(studio_web_assembly::guest_drive(&sandbox.api)),
+                (None, Some(link)) => AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, Some(link.clone()))),
+                (None, None) => AnyDrive::Kept(studio_web_assembly::kept_drive(&config.drive)),
             };
-            (AnyDrive::Web(drive), None)
+            (drive, None)
         }
         None => (
             AnyDrive::Fake(fixture::drive(browser::today_days())?),
@@ -555,6 +556,11 @@ pub fn Studio(ready: Ready) -> Element {
         let (library, refresh) = (library.clone(), refresh.clone());
         move || Rc::new(library::watch(&library, refresh))
     });
+    // Opened with no network: what others changed meanwhile is heard once there is one.
+    use_hook({
+        let (library, refresh) = (library.clone(), refresh.clone());
+        move || spawn(library::keep_up(library, refresh))
+    });
     // An edit saved to Drive: written over the version read, or (changed
     // elsewhere first) read again and said.
     #[cfg(feature = "session-pages")]
@@ -967,6 +973,7 @@ const GIVE_UP_SECS: u32 = 150;
 /// with the step it was on, and a panic is shown too (`browser::show_panic`).
 #[component]
 pub fn App() -> Element {
+    use_hook(browser::keep_page);
     let opening = use_hook(Opening::from_page);
     #[cfg(feature = "signal-pages")]
     if crate::product::get().app == launcher_model::navigation::App::Signal && opening.wants_rig_first() {
