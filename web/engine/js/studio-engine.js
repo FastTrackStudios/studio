@@ -314,7 +314,7 @@ export class StudioEngine {
     if (mine !== this.loads) throw new Error('another song was loaded');
     const refused = await this.command({ load: project });
     // The songs before let go of: a long set doesn't fill the memory.
-    if (!refused) [...this.described.keys()].filter((id) => !ids.includes(id)).forEach((id) => this.forget(id));
+    if (!refused && mine === this.loads) [...this.described.keys()].filter((id) => !ids.includes(id)).forEach((id) => this.forget(id));
     this.findLater(missing, mine);
     return refused;
   }

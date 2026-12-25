@@ -285,6 +285,9 @@ pub struct MtcFollower {
     heard_us: Option<u64>,
     /// A full frame came after the last quarter frame: parked there.
     parked: bool,
+    /// Running again from where it was parked: known to be going on with its
+    /// first frame, not its second.
+    unparked: bool,
     notes: SongNote,
 }
 
@@ -304,6 +307,7 @@ impl MtcFollower {
                 self.last = None;
                 self.run = 0;
                 self.speed = None;
+                self.unparked = self.parked;
             }
             self.heard_us = Some(at_us);
             self.parked = false;
@@ -327,10 +331,11 @@ impl MtcFollower {
                 self.run += 1;
             }
             _ => {
-                self.run = 0;
+                self.run = u32::from(self.unparked);
                 self.speed = None;
             }
         }
+        self.unparked = false;
         self.last = Some((seconds, at_us));
     }
 

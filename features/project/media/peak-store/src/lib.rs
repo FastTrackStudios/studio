@@ -243,11 +243,12 @@ impl media::PeakStore for PeakFiles {
             return;
         }
         // Another song's names are other files.
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|id, _| Path::new(&id.0).is_absolute());
-        self.version.fetch_add(1, Ordering::Relaxed);
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = held.len();
+        held.retain(|id, _| Path::new(&id.0).is_absolute());
+        if held.len() < all {
+            self.version.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     fn version(&self) -> u64 {

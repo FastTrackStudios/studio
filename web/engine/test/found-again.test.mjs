@@ -65,6 +65,22 @@ test('a stem that never answers holds up neither the song nor the next, and a so
   assert.deepEqual([...playing.described.keys()], ['bass']);
 });
 
+test('a song left while it loads lets go of nothing of the next', async () => {
+  here = new Set(['drums', 'bass']);
+  const playing = engine({ access: () => ({}) });
+  const post = playing.node.port.postMessage;
+  // The first song takes a while to reach the engine.
+  playing.node.port.postMessage = function (m) {
+    if (m.type === 'command' && m.json.includes('drums')) setTimeout(() => post.call(this, m), 60);
+    else post.call(this, m);
+  };
+  const first = playing.load(song('drums'));
+  await new Promise((later) => setTimeout(later, 30));
+  await playing.load(song('bass'));
+  await first;
+  assert.ok(playing.described.has('bass'));
+});
+
 test('signing takes a sign-in fresh at the time, and goes on past one refused', async () => {
   let now = 0;
   const sent = [];
