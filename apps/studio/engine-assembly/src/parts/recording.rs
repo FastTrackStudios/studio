@@ -184,6 +184,10 @@ impl Engine {
                     })?;
                     self.record(by, vec!["recorder.stop_recording".into()], Some("Record".into()));
                 }
+                // What came until then is in; that there is no more is said.
+                if let Some(failed) = done.failed {
+                    return Err(recorder::RecorderError::Write(failed).into());
+                }
                 Ok(json(serde_json::to_value(serde_json::json!({
                     "takes": done.takes,
                     "media": done.media,
