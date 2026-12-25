@@ -379,12 +379,13 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
 
     /// What was done with nobody signed in (`left`), done here too: its sets
     /// beside the ones there are, none changed or taken away.
-    /// Its charts are projects of `project`'s making.
-    fn take_in(&self, mut left: Waiting, project: &dyn Fn(&str) -> String) {
-        left.beside(&*self.store, project);
+    /// Its charts are projects of `project`'s making: where, by their keys.
+    fn take_in(&self, mut left: Waiting, project: &dyn Fn(&str) -> String) -> Vec<(String, PathBuf)> {
+        let went = left.beside(&*self.store, project);
         let lost = left.again(&*self.store, None);
         self.lost.set(self.lost.get() + lost);
         self.waiting.borrow_mut().join(left);
+        went
     }
 
     /// What isn't on Drive.

@@ -88,6 +88,10 @@ impl Signs for Here {
         sign_in::sign_out();
         forget_copies(&self.folder);
     }
+
+    fn ran_out(&self) {
+        forget_copies(&self.folder);
+    }
 }
 
 /// Drive's client's copies taken away: they are of whoever was signed in.

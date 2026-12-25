@@ -1,10 +1,10 @@
 //! Charts made or changed with nobody signed in: put away on the device as
 //! they change, so a page closed, reloaded or thrown out by a phone loses
 //! none. They are listed again by the next page, signed in or not, and are
-//! never written to anyone's Drive.
+//! written to a person's Drive only when they say so ([`crate::made_here`]).
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use dioxus::prelude::{ReadableExt as _, WritableExt as _};
@@ -31,6 +31,8 @@ pub struct Here<S> {
     seen: Rc<RefCell<BTreeMap<String, Vec<u8>>>>,
     /// Where this page's charts go whose place another tab changed, and the number after their names.
     beside: Rc<RefCell<BTreeMap<String, (String, usize)>>>,
+    /// Those that went to an account, until they're changed again.
+    gone: Rc<RefCell<BTreeSet<String>>>,
 }
 
 impl<S: Device> Here<S> {
@@ -40,6 +42,7 @@ impl<S: Device> Here<S> {
             changed: Rc::default(),
             seen: Rc::default(),
             beside: Rc::default(),
+            gone: Rc::default(),
         }
     }
 
@@ -52,6 +55,10 @@ impl<S: Device> Here<S> {
     /// (a private window, a full device), and says so to no one. Another
     /// tab's chart in its place stays, and this goes beside it.
     pub async fn put(&self, chart: &OpenChart) -> bool {
+        // Its last change was still on its way here as it went.
+        if self.gone.borrow().contains(&chart.from) {
+            return true;
+        }
         let (from, json) = loop {
             let (from, title) = self.place(&chart.from, &chart.title);
             let Ok(json) = serde_json::to_vec(&(&title, &chart.text)) else {
@@ -133,6 +140,7 @@ impl<S: Device> Here<S> {
             snippet: false,
             unread: false,
         };
+        self.gone.borrow_mut().remove(&chart.from);
         self.changed.borrow_mut().insert(chart.from.clone(), entry);
     }
 
@@ -196,6 +204,30 @@ impl<S: Device> Here<S> {
             charts.push((chart, json));
         }
         charts
+    }
+
+    /// `chart`, one of [`Here::all`], gone from here: it is in an account.
+    /// False: it is something else here by now, and stays.
+    pub async fn forget(&self, chart: &Entry) -> bool {
+        let as_it_was = |now: &Entry| now.title == chart.title && now.text == chart.text;
+        if !self.all().await.iter().any(|now| now.from == chart.from && as_it_was(now)) {
+            return false;
+        }
+        // The page's own name for it, where it was put beside another tab's.
+        let here = |from: &String| self.place(from, "").0 == chart.from;
+        let ours: Vec<String> = self.changed.borrow().keys().filter(|from| here(from)).cloned().collect();
+        for from in &ours {
+            self.changed.borrow_mut().remove(from);
+        }
+        self.gone.borrow_mut().extend(ours);
+        self.device.remove(&format!("{LIST}{}", chart.from)).await;
+        self.seen.borrow_mut().remove(&chart.from);
+        let mut list = self.list().await;
+        list.retain(|from| *from != chart.from);
+        if let Ok(json) = serde_json::to_vec(&list) {
+            self.device.put(LIST, json).await;
+        }
+        true
     }
 }
 

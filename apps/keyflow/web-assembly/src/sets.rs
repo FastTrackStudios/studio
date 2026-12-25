@@ -3,6 +3,9 @@
 //! and on Drive soon after (`setlist-drive`, the same rules Studio's pages
 //! keep them by).
 
+use std::any::Any;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -23,7 +26,6 @@ use setlist_drive::{Library, Saved, doc_path};
 use setlist_files::FolderStore;
 use text_files::{Files as _, InMemory as _, MemoryFiles};
 
-use crate::here::{Here, joined};
 use crate::own::{How, OpenSets, Own};
 
 /// The setlists over `D`, in memory.
@@ -66,6 +68,8 @@ pub trait Sets {
     fn project(&self, open: &Open) -> Result<Entry, String>;
     /// What's only on this device.
     fn waiting(&self) -> Option<setlist_drive::Waiting>;
+    /// The library itself, for who knows which it is.
+    fn library(&self) -> &dyn Any;
 }
 
 /// The setlists being read.
@@ -77,8 +81,62 @@ pub type Reading = Pin<Box<dyn Future<Output = Result<Rc<dyn Sets>, String>>>>;
 pub struct Reads {
     read: Rc<dyn Fn() -> Reading>,
     left: Rc<dyn Fn() -> Pin<Box<dyn Future<Output = bool>>>>,
+    /// Sets made here with nobody signed in taken into them; none: they
+    /// aren't an account's.
+    take: Option<Rc<Takes>>,
+    /// The pages that have them.
+    page: Rc<RefCell<Option<Page>>>,
     /// They play this device's charts: nobody is signed in.
     own_charts: bool,
+}
+
+/// Takes the sets made here into those read, their charts these: where each
+/// chart's song is, by its key.
+type Takes = dyn Fn(Rc<dyn Sets>, Vec<Entry>) -> Pin<Box<dyn Future<Output = Result<Vec<(String, DocPath)>, String>>>>;
+
+/// The pages that show the setlists, for what's done to them elsewhere.
+#[derive(Clone, Copy)]
+struct Page {
+    held: Signal<Option<Rc<dyn Sets>>>,
+    /// Reads them now, looked at or not.
+    look: Callback<()>,
+    /// They changed: shown, and written.
+    changed: Callback<()>,
+}
+
+/// How long the account's setlists are waited for.
+const READ_WITHIN_MS: u32 = 20_000;
+
+impl Reads {
+    /// The sets made here with nobody signed in taken into the account's,
+    /// their charts among `charts`, because the person said so: where the
+    /// song of each chart is now, by its key.
+    ///
+    /// # Errors
+    ///
+    /// The account's couldn't be read, or this device keeps nothing: the sets are where they were.
+    pub async fn take(&self, charts: Vec<Entry>) -> Result<Vec<(String, DocPath)>, String> {
+        let unread = || "your account's setlists couldn't be read".to_owned();
+        let take = self.take.clone().ok_or_else(unread)?;
+        let page = (*self.page.borrow()).ok_or_else(unread)?;
+        let mut waited = 0;
+        let sets = loop {
+            if let Some(sets) = page.held.peek().clone() {
+                break sets;
+            }
+            if waited == 0 {
+                page.look.call(());
+            }
+            if waited >= READ_WITHIN_MS {
+                return Err(unread());
+            }
+            web_page::sleep(SENT_STEP_MS).await;
+            waited += SENT_STEP_MS;
+        };
+        let went = take(sets, charts).await;
+        page.changed.call(());
+        went
+    }
 }
 
 impl PartialEq for Reads {
@@ -88,9 +146,9 @@ impl PartialEq for Reads {
 }
 
 /// `org`'s setlists on `drive`; what isn't written there yet is kept on
-/// `device`, for `who`. Sets made here with nobody signed in are taken into
-/// them, their charts `here`'s.
-pub fn reads<D, S>(drive: D, org: OrgId, device: S, who: Option<&str>, here: Here<S>) -> Reads
+/// `device`, for `who`. Sets made here with nobody signed in stay here until
+/// the person moves them ([`Reads::take`]).
+pub fn reads<D, S>(drive: D, org: OrgId, device: S, who: Option<&str>) -> Reads
 where
     D: DriveAccess + Clone + 'static,
     S: Device + Clone + 'static,
@@ -100,27 +158,39 @@ where
         let (device, key) = (device.clone(), key.clone());
         move || -> Pin<Box<dyn Future<Output = bool>>> {
             let (device, key) = (device.clone(), key.clone());
+            Box::pin(async move { setlist_drive::on_device::left_something(&device, &key).await })
+        }
+    };
+    let take = {
+        let device = device.clone();
+        move |sets: Rc<dyn Sets>, charts: Vec<Entry>| -> Pin<Box<dyn Future<Output = Result<Vec<(String, DocPath)>, String>>>> {
+            let device = device.clone();
             Box::pin(async move {
-                setlist_drive::on_device::left_something(&device, &key).await || setlist_drive::on_device::left_here(&device).await
+                let library = sets
+                    .library()
+                    .downcast_ref::<Over<D>>()
+                    .ok_or("these aren't the account's setlists")?;
+                let went = setlist_drive::on_device::take_up(library, device, &|key| project_of(&charts, key)).await;
+                let went = went.ok_or("there is no room on this device to move them safely")?;
+                Ok(went.into_iter().filter_map(|(key, path)| Some((key, doc_path(&path)?))).collect())
             })
         }
     };
     let read = move || -> Reading {
-        let (drive, org, device, key, here) = (drive.clone(), org.clone(), device.clone(), key.clone(), here.clone());
+        let (drive, org, device, key) = (drive.clone(), org.clone(), device.clone(), key.clone());
         Box::pin(async move {
             let opened = open(drive, org)
                 .await
                 .map_err(|why| format!("Your setlists couldn't be read: {why}"))?;
-            setlist_drive::on_device::keep(&opened, device.clone(), &key).await;
-            // What was made here before signing in is the account's now.
-            let charts = joined(crate::made_up(), here.charts().await);
-            setlist_drive::on_device::take_up(&opened, device, &|key| project_of(&charts, key)).await;
+            setlist_drive::on_device::keep(&opened, device, &key).await;
             Ok(Rc::new(opened) as Rc<dyn Sets>)
         })
     };
     Reads {
         read: Rc::new(read),
         left: Rc::new(waits),
+        take: Some(Rc::new(take)),
+        page: Rc::default(),
         own_charts: false,
     }
 }
@@ -145,6 +215,8 @@ where
     Reads {
         read: Rc::new(read),
         left: Rc::new(|| Box::pin(async { false })),
+        take: None,
+        page: Rc::default(),
         own_charts: true,
     }
 }
@@ -170,6 +242,26 @@ pub async fn copied<S: Device>(device: S, open: Option<setlist_drive::Waiting>, 
     let unread = setlist_drive::on_device::unread_here(&device).await;
     copied.extend((1..).zip(unread).map(|(n, bytes)| (format!("Unread/Setlists {n}.json"), bytes)));
     copied
+}
+
+/// The sets on a device made with nobody signed in.
+pub struct MadeHere {
+    pub sets: usize,
+    /// The charts of this device in them, by their keys.
+    pub plays: BTreeSet<String>,
+}
+
+/// The setlists made on `device` with nobody signed in, those no open page has written down left out.
+pub async fn made_here<S: Device>(device: &S) -> MadeHere {
+    // No Drive is asked: only the store is used.
+    let into = nobodys(web_drive_access::WebDrive::new("", None));
+    let plays = setlist_drive::on_device::copy(&into, None, device, &|_| String::new()).await;
+    let sets = into.store.setlists();
+    MadeHere {
+        // A show with no set in it yet is something made here too.
+        sets: sets.setlists().count().max(usize::from(sets.events().count() > 0)),
+        plays: plays.into_iter().map(|(key, _)| key).collect(),
+    }
 }
 
 /// The text of a project made from a copy of the chart `key`: an empty one
@@ -290,6 +382,10 @@ impl<D: DriveAccess + Clone + 'static> Sets for Over<D> {
 
     fn waiting(&self) -> Option<setlist_drive::Waiting> {
         Some(Library::waiting(self))
+    }
+
+    fn library(&self) -> &dyn Any {
+        self
     }
 
     fn project(&self, open: &Open) -> Result<Entry, String> {
@@ -555,8 +651,16 @@ pub fn use_whose(
     // Whose are shown: another's, and nothing of the last ones stays.
     let mut of = use_signal(|| reads.peek().clone());
     let mut asked = use_signal(|| false);
+    let look = use_callback(move |()| left.set(true));
+    let changed = use_callback(move |()| {
+        refresh(());
+        keep_waiting(());
+    });
     use_effect(move || {
         let now = reads();
+        if let Some(now) = &now {
+            *now.page.borrow_mut() = Some(Page { held: sets, look, changed });
+        }
         if *of.peek() != now {
             of.set(now.clone());
             heard.write().clear();
@@ -576,14 +680,16 @@ pub fn use_whose(
         if let Some(now) = now {
             dioxus::prelude::spawn(async move {
                 let something = (now.left)().await;
-                if of.peek().as_ref() == Some(&now) {
-                    left.set(something);
+                if something && of.peek().as_ref() == Some(&now) {
+                    left.set(true);
                 }
             });
         }
     });
     use_effect(move || {
-        let Some(from) = of().filter(|_| looked() || left()) else {
+        // Both heard, whichever it is.
+        let (looked, left) = (looked(), left());
+        let Some(from) = of().filter(|_| looked || left) else {
             return;
         };
         if sets.peek().is_some() || reading.replace(true) {
@@ -648,6 +754,7 @@ pub fn use_whose(
 
 #[cfg(test)]
 mod tests {
+    use crate::here::Here;
     use drive_access_fake::{FakeDrive, Network};
     use kept_drive_access::memory::Memory;
     use launcher_model::editing::{NewSet, Playing, add_song, make, open_entry};
@@ -1026,7 +1133,7 @@ mod tests {
     }
 
     #[test]
-    fn a_set_made_signed_out_stays_on_the_device_and_moves_once_to_the_account_that_signs_in() {
+    fn a_set_made_signed_out_stays_on_the_device_until_asked_for_and_then_moves_once() {
         let (drive, device) = (drive(), Memory::default());
         let account = || {
             reads(
@@ -1034,7 +1141,6 @@ mod tests {
                 org(),
                 device.clone(),
                 Some("somebody"),
-                Here::new(device.clone()),
             )
         };
         // The account has a Tuesday of its own, of two songs.
@@ -1068,10 +1174,23 @@ mod tests {
         assert_eq!(pressed(&*again, "Tuesday", 0).from, "Harbor.kf", "the chart itself, not a copy");
         drop(again);
 
-        // Signed in: beside the account's own, which is as it was.
-        assert!(pollster::block_on((account().left)()), "read at once, looked at or not");
+        // Signed in: here still, and not in the account, until the person says so.
+        let theirs = account();
+        assert!(!pollster::block_on((theirs.left)()), "nothing of the account's waits");
+        let in_account = sets(&theirs);
+        assert_eq!(named(&*in_account), [("Tuesday".to_owned(), 2)]);
+        let made = pollster::block_on(made_here(&device));
+        assert_eq!(
+            (made.sets, made.plays.into_iter().collect::<Vec<_>>()),
+            (1, vec!["Harbor.kf".to_owned()])
+        );
+        assert_eq!(named(&*here()), [("Tuesday".to_owned(), 1)]);
+        // Moved: beside the account's own, which is as it was.
+        let take = theirs.take.clone().unwrap();
+        let went = pollster::block_on(take(in_account.clone(), vec![chart("Harbor")])).unwrap();
+        let project = DocPath::new("Studio/Songs/Harbor 2/Harbor 2.session").unwrap();
+        assert_eq!(went, [("Harbor.kf".to_owned(), project)]);
         let both = [("Tuesday".to_owned(), 2), ("Tuesday 2".to_owned(), 1)];
-        let in_account = sets(&account());
         assert_eq!(named(&*in_account), both);
         let notes = |sets: &dyn Sets| {
             let shelf = sets.shelf();
@@ -1109,7 +1228,7 @@ mod tests {
 
     #[test]
     fn a_show_made_signed_out_never_takes_the_place_of_the_accounts() {
-        use setlist::{Event, EventId};
+        use setlist::Event;
         let (drive, device) = (drive(), Memory::default());
         let show = |notes: &str| {
             let mut event = Event::named("sunday", "Sunday");
@@ -1122,13 +1241,10 @@ mod tests {
         let page = sets(&reads_here(FakeDrive::new(), device.clone(), OpenSets::default()));
         page.change(vec![show("made here")]).unwrap();
         drop(page);
-        let account = sets(&reads(
-            OnDevice::new(drive.clone(), device.clone()),
-            org(),
-            device.clone(),
-            None,
-            Here::new(device),
-        ));
+        let reads = reads(OnDevice::new(drive.clone(), device.clone()), org(), device.clone(), None);
+        let account = sets(&reads);
+        assert_eq!(account.shelf().setlists.events().count(), 1, "until it's asked for");
+        pollster::block_on(reads.take.clone().unwrap()(account.clone(), Vec::new())).unwrap();
         let shelf = account.shelf();
         let notes: Vec<&str> = shelf.setlists.events().map(|event| event.notes.as_str()).collect();
         assert_eq!(notes, ["theirs", "made here"], "beside it");
@@ -1294,21 +1410,226 @@ mod tests {
         }
     }
 
+    thread_local! {
+        /// The Drive of whoever signs in to the window under test.
+        static DRIVE: std::cell::RefCell<FakeDrive> = std::cell::RefCell::new(FakeDrive::new());
+        static STATE: Cell<Option<Keyflow>> = const { Cell::new(None) };
+    }
+
+    /// The window with ann signed in, as the page opens it, over the same device.
+    #[component]
+    fn Ann() -> Element {
+        let mut state = use_signal(|| None::<Keyflow>);
+        let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == SpaceId::Setlists));
+        let (device, drive) = (DEVICE.with(Memory::clone), DRIVE.with_borrow(FakeDrive::clone));
+        let drive = OnDevice::new(drive, device.clone());
+        let who = "ann@example.com";
+        let reads = use_hook(|| reads(drive.clone(), org(), device.clone(), Some(who)));
+        // Out of reach, a change waits, and the page says so; nothing else may be said.
+        let said = use_callback(|why: String| assert!(why.starts_with("No connection"), "{why}"));
+        let sets = use_setlists(Some(reads.clone()), None, None, looked.into(), use_hook(today), said);
+        let from_here = use_hook(|| {
+            let account = keyflow_drive::Account::new(drive, org());
+            Rc::new(crate::made_here::FromHere {
+                marks: crate::marks::kept(device.clone(), Some((account.clone(), who.to_owned()))),
+                account,
+                org: org(),
+                who: who.to_owned(),
+                sets: reads,
+                here: Here::new(device.clone()),
+                marks_here: device.clone(),
+                device: device.clone(),
+            })
+        });
+        let supply = use_hook(|| Supply {
+            sets: Some(sets),
+            home_first: true,
+            ..Supply::default()
+        });
+        let library = use_hook(|| pollster::block_on(Here::new(device).charts()));
+        rsx! {
+            KeyflowWindow { title: "Keyflow", library, open: None, supply, ready: move |keyflow| {
+                state.set(Some(keyflow));
+                STATE.set(Some(keyflow));
+                dioxus::core::spawn_forever(from_here.clone().offer(keyflow));
+            } }
+        }
+    }
+
+    /// Two charts, one marked and in a set, made with nobody signed in.
+    fn made_signed_out(device: &Memory) {
+        device.things.borrow_mut().clear();
+        device.close_pages();
+        let here = Here::new(device.clone());
+        for title in ["Harbor", "Loose"] {
+            let mine = keyflow_pages::chart::OpenChart {
+                from: format!("{title}.kf"),
+                ..keyflow_pages::chart::OpenChart::new(title, chart(title).text)
+            };
+            assert!(pollster::block_on(here.put(&mine)));
+        }
+        let marks = crate::marks::kept::<FakeDrive, Memory>(device.clone(), None);
+        pollster::block_on((marks.0)("Harbor.kf", a_mark())).unwrap();
+        tuesday_of(&*sets(&reads_here(FakeDrive::new(), device.clone(), OpenSets::default())), "Harbor");
+    }
+
+    fn a_mark() -> annotations::Annotations {
+        use annotations::{Anchor, AnnotationAction, Annotations, Colour, Kind, Mark, Point};
+        let mark = Mark {
+            id: 1,
+            on: Anchor {
+                section: "Verse".into(),
+                bar: 1,
+            },
+            colour: Colour::Red,
+            kind: Kind::Ink {
+                points: vec![Point { across: 0.5, down: 0.0 }],
+            },
+        };
+        let drawn = Annotations::default().apply(&AnnotationAction::Draw { mark });
+        drawn.expect("drawn").annotations
+    }
+
+    fn on_drive(path: &str) -> Option<String> {
+        let drive = DRIVE.with_borrow(FakeDrive::clone);
+        let bytes = pollster::block_on(drive.read(&org(), &DocPath::new(path)?)).ok()?;
+        String::from_utf8(bytes).ok()
+    }
+
+    /// Everything on the account's Drive that a person made here.
+    fn went_there() -> Vec<bool> {
+        [
+            "Studio/Songs/Harbor/Harbor.session",
+            "Studio/Songs/Loose/Loose.session",
+            "Studio/Setlists/Tuesday.setlist",
+        ]
+        .map(|path| on_drive(path).is_some())
+        .to_vec()
+    }
+
+    /// On a shared computer the sets and charts may be another's.
+    #[test]
+    fn what_was_made_signed_out_is_asked_for_once_and_moves_only_when_told_to() {
+        for (size, tab) in [((1280, 800), "[data-tab=Setlists]"), ((402, 860), "[data-phone-setlists]")] {
+            let drive = FakeDrive::new();
+            drive.add_org(org());
+            DRIVE.with_borrow_mut(|there| *there = drive);
+            let device = DEVICE.with(Memory::clone);
+            made_signed_out(&device);
+
+            // Asked, and nobody answers: the window is closed.
+            let mut hand = Hand::over(Ann, size);
+            assert!(hand.comes("[data-made-here=asks]"));
+            hand.picture(&format!("made-here-asks-{}", size.0));
+            drop(hand);
+            device.close_pages();
+            assert_eq!(went_there(), [false; 3]);
+
+            // Not again, but Setlists offers it, and has the account's alone.
+            let mut hand = Hand::over(Ann, size);
+            assert!(!hand.has("[data-made-here]"), "asked once");
+            hand.press(tab);
+            assert!(hand.comes("[data-made-here=offers]"));
+            assert!(!hand.has("[data-home-setlist=Tuesday]"));
+            hand.picture(&format!("made-here-offers-{}", size.0));
+            assert_eq!(went_there(), [false; 3]);
+
+            hand.press("[data-action=made-here.move]");
+            assert!(hand.comes("[data-home-setlist=Tuesday]"));
+            hand.until("all of it there", || went_there() == [true; 3]);
+            hand.until("nothing here", || {
+                pollster::block_on(Here::new(DEVICE.with(Memory::clone)).charts()).is_empty()
+            });
+            hand.picture(&format!("made-here-moved-{}", size.0));
+            assert_eq!(pollster::block_on(made_here(&device)).sets, 0);
+            // One Harbor, the set's, with the marks made over it.
+            assert!(on_drive("Studio/Songs/Harbor 2/Harbor 2.session").is_none());
+            let account = keyflow_drive::Account::new(DRIVE.with_borrow(FakeDrive::clone), org());
+            let song = DocPath::new("Studio/Songs/Harbor/Harbor.session").unwrap();
+            let marks = pollster::block_on(account.keep_marks(&song, "ann@example.com", &annotations::Annotations::default())).unwrap();
+            assert_eq!(marks, a_mark());
+            assert!(!device.things.borrow().contains_key("marks//Harbor.kf"));
+            let library = hand.window.in_runtime(|| STATE.get().unwrap().library.peek().clone());
+            assert!(library.iter().all(|entry| entry.from.starts_with("Studio/")), "{library:?}");
+        }
+    }
+
+    #[test]
+    fn kept_on_this_device_or_out_of_reach_everything_stays() {
+        let drive = FakeDrive::new();
+        drive.add_org(org());
+        DRIVE.with_borrow_mut(|there| *there = drive.clone());
+        let device = DEVICE.with(Memory::clone);
+        made_signed_out(&device);
+        let all = |device: &Memory| {
+            let charts = pollster::block_on(Here::new(device.clone()).charts()).len();
+            (charts, pollster::block_on(made_here(device)).sets)
+        };
+        let mut hand = Hand::over(Ann, (1280, 800));
+        hand.press("[data-action=made-here.keep]");
+        assert!(!hand.has("[data-made-here]"));
+        assert_eq!((went_there(), all(&device)), (vec![false; 3], (2, 1)));
+
+        // The setlists read, and then no network: they wait on this device
+        // for the account, and the chart in none stays where it was.
+        hand.press("[data-tab=Setlists]");
+        hand.settle();
+        drive.network(Network::Down);
+        hand.press("[data-action=made-here.move]");
+        hand.until("told", || {
+            let state = STATE.get().unwrap();
+            let supply = state.supply.peek();
+            let said = supply.as_ref().and_then(|supply| supply.made_here.as_ref()?.said.clone());
+            said.is_some_and(|said| said.contains("“Loose” is still on this device"))
+        });
+        assert_eq!(all(&device), (1, 0));
+        drop(hand);
+        drive.network(Network::Up);
+        device.close_pages();
+        let mut hand = Hand::over(Ann, (1280, 800));
+        hand.until("sent", || went_there() == [true, false, true]);
+    }
+
     struct Hand {
         window: Headless,
         now: f64,
     }
 
     impl Hand {
-        fn page(size: (u32, u32)) -> Hand {
+        fn over(root: fn() -> Element, size: (u32, u32)) -> Hand {
             let mut hand = Hand {
-                window: Headless::new(VirtualDom::new(Nobody), size, 0.0),
+                window: Headless::new(VirtualDom::new(root), size, 0.0),
                 now: 0.0,
             };
             hand.settle();
             // Drawn once: the window knows its size then.
             let _ = hand.window.pixels();
             hand.settle();
+            hand
+        }
+
+        /// The window run until `there`.
+        fn until(&mut self, what: &str, there: impl Fn() -> bool) {
+            let began = std::time::Instant::now();
+            while !self.window.in_runtime(&there) {
+                assert!(began.elapsed().as_secs() < 15, "never: {what}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                self.settle();
+            }
+        }
+
+        /// Whether `selector` is drawn, or will be soon.
+        fn comes(&mut self, selector: &str) -> bool {
+            let began = std::time::Instant::now();
+            while !self.has(selector) && began.elapsed().as_secs() < 15 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                self.settle();
+            }
+            self.has(selector)
+        }
+
+        fn page(size: (u32, u32)) -> Hand {
+            let mut hand = Hand::over(Nobody, size);
             hand.picture(&format!("kept-here-home-{}", size.0));
             hand
         }

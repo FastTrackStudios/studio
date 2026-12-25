@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 
-use crate::here::Here;
 use crate::library::{self, Keeper, Unsaved};
+use crate::made_here;
 use crate::rooms::Rooms;
 use crate::sets::{Reads, Whose, use_whose};
 use crate::unwritten::Unwritten;
@@ -29,13 +29,15 @@ use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId, SignIn};
 use futures_util::FutureExt as _;
 use kept_drive_access::{Device, Kept};
-use keyflow_drive::{Account, Listed, Waiting, session_path};
+use keyflow_drive::{Account, Listed, Waiting};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::live::Live;
+use keyflow_pages::made_here::MadeHere;
 use keyflow_pages::naming::filed;
 use keyflow_pages::setlists::Setlists;
 use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_pages::supply::{Banner, MarksKept, Offer, Reader, Reading, Shelf};
+use launcher_model::editing::{self, Playing};
 use project::{Project as _, ProjectState};
 
 /// The folder, beside a chart of this device, one moved to the account is
@@ -69,6 +71,8 @@ pub trait Signs {
     fn sign_in(&self, issuer: Option<SignIn>) -> Later<Result<(), String>>;
     /// It's forgotten, with what Drive's client keeps.
     fn sign_out(&self);
+    /// It ran out: what Drive's client keeps is forgotten, being its person's.
+    fn ran_out(&self);
 }
 
 /// What the account is reached by, and where its things are kept here.
@@ -130,6 +134,8 @@ struct Open<D, S> {
     marks: MarksKept,
     rooms: Option<Rooms>,
     sets: Reads,
+    /// The sign-in it was last opened with.
+    sign_in: RefCell<Option<String>>,
 }
 
 /// The window's account: nobody's until someone signs in.
@@ -312,11 +318,16 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         let session = match session {
             Ok(session) if session.signed_in => session,
             _ if !self.place.signs.signed_in() => {
+                // What's typed is the charts' first, and put away for them.
+                self.behind();
                 let open = self.open.borrow().clone();
                 self.forget_songs();
                 if let Some(open) = open {
+                    // Whoever signs in next finds nothing of theirs, nor sends it.
+                    (self.place.leave)(&open.drive, std::slice::from_ref(&open.org));
                     *self.ended.borrow_mut() = Some(open);
                 }
+                self.place.signs.ran_out();
                 return self.nobody(Some(
                     "Your sign-in ran out. What you changed is kept, and is sent when you sign in again.",
                 ));
@@ -348,15 +359,26 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         let who = session.who.unwrap_or_default();
         // Open before: the same, with what waits in it and the places it has on this device.
         let before = self.open.borrow().clone().or_else(|| self.ended.borrow_mut().take());
-        let before = before.filter(|open| open.org == org && open.who == who);
         let (open, resumed) = match before {
-            Some(open) => {
+            Some(open) if open.org == org && open.who == who => {
                 // It is told of the sign-in there is now.
                 let _ = open.kept.session().await;
                 (open, Vec::new())
             }
-            None => self.opened(drive, kept, org, who).await,
+            another => {
+                // Someone else's: nothing of theirs stays in the window, and
+                // what waits is put away under their name.
+                if another.is_some() && self.open.borrow().is_some() {
+                    self.behind();
+                    self.forget_songs();
+                }
+                if let Some(another) = another {
+                    (self.place.leave)(&another.drive, std::slice::from_ref(&another.org));
+                }
+                self.opened(drive, kept, org, who).await
+            }
         };
+        *open.sign_in.borrow_mut() = self.place.kept.signed_in();
         let listed = open.account.songs(|_| {}).await;
         if !still() {
             return;
@@ -365,6 +387,10 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         self.supply(&open);
         self.show(&open, listed.as_deref().unwrap_or_default(), &resumed);
         self.say_how(&open, &listed);
+        self.offer_here(&open).await;
+        if !still() {
+            return;
+        }
         open.keeper.resume();
         self.run(|this| async move {
             this.send_marks(&open).await;
@@ -386,7 +412,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         let keeper = Keeper::new(account.clone(), self.keyflow, unsaved.clone(), unwritten.clone(), rooms.clone());
         let marks = self.marks(&account, &who);
         let device = self.place.unsent.clone();
-        let sets = crate::sets::reads(kept.clone(), org.clone(), device.clone(), Some(&who), Here::new(device));
+        let sets = crate::sets::reads(kept.clone(), org.clone(), device.clone(), Some(&who));
         let open = Open {
             drive,
             kept,
@@ -399,6 +425,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             marks,
             rooms,
             sets,
+            sign_in: RefCell::default(),
         };
         (Rc::new(open), resumed)
     }
@@ -526,6 +553,10 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             if self.turn.get() != turn {
                 return;
             }
+            // Another window here signed someone else in.
+            if self.place.signs.signed_in() && *open.sign_in.borrow() != self.place.kept.signed_in() {
+                return self.run(Self::open);
+            }
             let listed = open.account.songs(|_| {}).await;
             if self.turn.get() != turn {
                 return;
@@ -536,6 +567,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             }
             if let Ok(songs) = &listed {
                 self.show(&open, songs, &[]);
+                self.offer_here(&open).await;
             }
             if away || listed.is_err() || open.kept.away() {
                 self.say_how(&open, &listed);
@@ -805,6 +837,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             supply.read.clone_from(&self.own_read);
             supply.shelf = None;
             supply.account_sets = None;
+            supply.made_here = None;
             supply.whose = None;
             supply.marks.clone_from(&self.own_marks);
         }
@@ -830,6 +863,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         if let Some(open) = open {
             // What still waits is kept elsewhere by now, or was sent.
             while open.unsaved.done().is_some() {}
+            open.unsaved.forget_refused();
             (self.place.leave)(&open.drive, std::slice::from_ref(&open.org));
         }
         self.place.signs.sign_out();
@@ -850,7 +884,11 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         let Some(open) = open else { return };
         self.say(format!("Moving “{}” to your account…", entry.title), None, vec![self.out()]);
         let said = match self.moved(&open, &entry).await {
-            Ok(said) => said,
+            Ok(said) => std::iter::once(format!("“{}” is in your account now.", said.title))
+                .chain(said.of_note)
+                .chain(said.aside)
+                .collect::<Vec<_>>()
+                .join(" "),
             Err(why) => format!("“{}” is still on this device: {why}", entry.title),
         };
         if self.open.borrow().is_some() {
@@ -858,7 +896,120 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         }
     }
 
-    async fn moved(&self, open: &Open<D, S>, entry: &Entry) -> Result<String, String> {
+    /// This device's charts offered to the account: asked, the first time
+    /// someone has it here. Unanswered, they stay.
+    async fn offer_here(self: &Rc<Self>, open: &Rc<Open<D, S>>) {
+        let key = made_here::asked_key(&open.org, &open.who);
+        let device = &self.place.unsent;
+        let first = device.get(&key).await.is_none();
+        let still = self.open.borrow().as_ref().is_some_and(|now| Rc::ptr_eq(now, open));
+        let before = self.keyflow.supply.peek().as_ref().and_then(|supply| supply.made_here.clone());
+        if !still || before.as_ref().is_some_and(|before| before.moving) {
+            return;
+        }
+        let this = Rc::downgrade(self);
+        let made = MadeHere {
+            account: made_here::called(&open.org, &open.who),
+            // The device's setlists are its folder's, for every Studio app here, and never leave it.
+            sets: 0,
+            charts: self.own_charts().len(),
+            asks: before.as_ref().map_or(first, |before| before.asks),
+            moving: false,
+            said: before.as_ref().and_then(|before| before.said.clone()),
+            seen: made_here::seen(device, &key),
+            moves: match &before {
+                Some(before) => before.moves.clone(),
+                None => Rc::new(move || {
+                    if let Some(this) = this.upgrade() {
+                        this.run(Self::bring_all);
+                    }
+                }),
+            },
+        };
+        let is_any = made.charts > 0 || made.said.is_some();
+        made_here::show(self.keyflow, Some(made).filter(|_| is_any));
+    }
+
+    /// The charts of this device that can be songs of an account: its own
+    /// files, but for a song with more than its chart and what a setlist here plays.
+    fn own_charts(&self) -> Vec<Entry> {
+        let played = self.played_here();
+        let library = self.keyflow.library.peek();
+        let own = library
+            .iter()
+            .filter(|entry| !entry.snippet && Path::new(&entry.from).is_absolute());
+        own.filter(|entry| !played.contains(&entry.from) && goes(Path::new(&entry.from)).is_ok())
+            .cloned()
+            .collect()
+    }
+
+    /// Where the songs of this device's setlists are.
+    fn played_here(&self) -> BTreeSet<String> {
+        let sets = self.keyflow.supply.peek().as_ref().and_then(|supply| supply.sets.clone());
+        let Some(sets) = sets else { return BTreeSet::new() };
+        let shelf = sets.shelf.peek();
+        let entries = shelf.setlists.setlists().flat_map(|set| {
+            let of = |entry: &setlist::Entry| Playing {
+                setlist: set.id.clone(),
+                entry: entry.id,
+            };
+            set.entries.iter().map(of)
+        });
+        entries
+            .filter_map(|playing| editing::open_entry(&shelf, &playing))
+            .filter_map(|open| Some((sets.projects.0)(&open).ok()?.from))
+            .collect()
+    }
+
+    /// Every chart of this device's own moved, the person having said so.
+    pub async fn bring_all(self: Rc<Self>) {
+        let open = self.open.borrow().clone();
+        let before = self.keyflow.supply.peek().as_ref().and_then(|supply| supply.made_here.clone());
+        let (Some(open), Some(before)) = (open, before) else { return };
+        let charts = self.own_charts();
+        let made = |charts: usize| MadeHere {
+            charts,
+            asks: false,
+            ..before.clone()
+        };
+        made_here::show(
+            self.keyflow,
+            Some(MadeHere {
+                moving: true,
+                said: None,
+                ..made(charts.len())
+            }),
+        );
+        let (mut moved, mut of_note) = (0, Vec::new());
+        for entry in &charts {
+            let went = self.moved(&open, entry).await;
+            // Signed out meanwhile: the rest stay.
+            if !self.open.borrow().as_ref().is_some_and(|now| Rc::ptr_eq(now, &open)) {
+                return;
+            }
+            match went {
+                Ok(said) => {
+                    moved += 1;
+                    of_note.extend(said.of_note.iter().map(|note| format!("“{}”: {note}", said.title)));
+                }
+                Err(why) => of_note.push(format!("“{}” is still on this device: {why}.", entry.title)),
+            }
+        }
+        if moved > 0 {
+            of_note.push(format!("What was here is in the folder “{ASIDE}”."));
+        }
+        let gone = if moved > 0 { made(moved).counted() } else { String::new() };
+        made_here::show(
+            self.keyflow,
+            Some(MadeHere {
+                moving: false,
+                said: Some(made_here::told(&gone, &before.account, &of_note)),
+                ..made(self.own_charts().len())
+            }),
+        );
+    }
+
+    async fn moved(&self, open: &Open<D, S>, entry: &Entry) -> Result<Moved, String> {
         // What's typed in it is in its file first, and nobody goes on editing it there.
         let from = PathBuf::from(&entry.from);
         let charts = self.keyflow.open_charts();
@@ -879,7 +1030,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         let entry = (self.place.entry)(&from).ok_or("its file doesn't read")?;
         let goes = goes(&from)?;
         let taken = |path: &DocPath| self.keyflow.library.peek().iter().any(|entry| entry.from == path.as_str());
-        let (title, path, state) = song_of(&open.account, &entry, taken)?;
+        let (title, path, state) = made_here::song_of(&open.account, &entry, taken)?;
         let lost = match &entry.song {
             Some(_) => Vec::new(),
             None => keyflow_drive::what_changed(&entry.text, &state, &title).lost,
@@ -907,7 +1058,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             Ok(marks) if marks != Annotations::default() => (open.marks.0)(path.as_str(), marks).await.map(|_| ()),
             other => other.map(|_| ()),
         };
-        let mut said = vec![format!("“{title}” is in your account now.")];
+        let mut said = Vec::new();
         if !lost.is_empty() {
             said.push(format!("Its song doesn't hold: {}.", lost.join("; ")));
         }
@@ -920,51 +1071,35 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             && (self.place.entry)(&from).is_some_and(|now| now.text == entry.text && now.song == entry.song);
         if !is_as_sent {
             said.push("The one here was opened or changed meanwhile, and stays here.".to_owned());
-            return Ok(said.join(" "));
+            return Ok(Moved {
+                title,
+                of_note: said,
+                aside: None,
+            });
         }
+        let mut aside = None;
         match put_aside(&goes) {
             Ok(()) => {
                 library.write().retain(|listed| listed.from != entry.from);
-                said.push(format!("The one that was here is in the folder “{ASIDE}”."));
+                aside = Some(format!("The one that was here is in the folder “{ASIDE}”."));
             }
             Err(why) => said.push(format!("The one here couldn't be put aside, and is still listed: {why}.")),
         }
-        Ok(said.join(" "))
+        Ok(Moved {
+            title,
+            of_note: said,
+            aside,
+        })
     }
 }
 
-/// `entry` as a song of `account` by a name nothing of it has: what it's
-/// called, where it goes and what it holds. Nothing is written.
-fn song_of<D: DriveAccess>(
-    account: &Account<D>,
-    entry: &Entry,
-    taken: impl Fn(&DocPath) -> bool,
-) -> Result<(String, DocPath, ProjectState), String> {
-    let name = filed(&entry.title);
-    let Some(song) = &entry.song else {
-        let created = account
-            .create(&name, |_| entry.text.clone(), taken)
-            .map_err(|why| why.to_string())?;
-        return Ok((created.title, created.held.path, created.held.state));
-    };
-    let numbered = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name} {n}") });
-    let (title, path) = numbered
-        .map(|title| (session_path(&title), title))
-        .find_map(|(path, title)| match path {
-            None => Some(Err("it needs a name first".to_owned())),
-            Some(path) => (!taken(&path)).then_some(Ok((title, path))),
-        })
-        .expect("a name not taken is found")?;
-    // Held as never on Drive: written only where nothing is.
-    let waiting = Waiting {
-        path: path.clone(),
-        title: title.clone(),
-        base: None,
-        was: session_text::to_text(&ProjectState::default()),
-        now: session_text::to_text(song),
-    };
-    let state = account.resume(&waiting).map_err(|why| why.to_string())?;
-    Ok((title, path, state))
+/// A chart of this device that is a song of the account now.
+struct Moved {
+    title: String,
+    /// What isn't as one would think.
+    of_note: Vec<String>,
+    /// Where the one here went.
+    aside: Option<String>,
 }
 
 /// What goes with the chart at `from`: itself, or its song's folder, with the marks made over it.

@@ -2,6 +2,7 @@
 //! page closed with no network loses nothing: each open page in a place of
 //! its own, what closed ones left taken up by the next.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use drive_access::device::{Claim, Device};
@@ -75,8 +76,10 @@ pub async fn left_here<S: Device>(device: &S) -> bool {
 /// `library` (after [`keep`]): beside the account's own, which stay as they
 /// are, each chart in them a project `project` makes of it (its text, by the
 /// chart's key). They leave the device's place only once they're in the
-/// account's, so they are moved once.
-pub async fn take_up<D, T, S>(library: &Library<D, T>, device: S, project: &dyn Fn(&str) -> String)
+/// account's, so they are moved once. Only ever because the person asked.
+/// Where each chart's project is, by its key; none: this device keeps nothing,
+/// and the sets are still in their place.
+pub async fn take_up<D, T, S>(library: &Library<D, T>, device: S, project: &dyn Fn(&str) -> String) -> Option<Vec<(String, PathBuf)>>
 where
     D: DriveAccess,
     T: InMemory + SetlistStore,
@@ -84,9 +87,9 @@ where
 {
     // Moved only where it's kept: else it would be here and there.
     if !library.kept().await {
-        return;
+        return None;
     }
-    let mut taken = Vec::new();
+    let (mut taken, mut went) = (Vec::new(), Vec::new());
     for place in places(HERE) {
         // One open in another page is that page's still: the next time.
         let Some(claim) = device.claim(&place).await else { continue };
@@ -100,7 +103,7 @@ where
         let mut taking = Vec::new();
         for (at, waiting) in [(place.clone(), waiting), (unread(&place), aside)] {
             if let Some(waiting) = waiting {
-                library.take_in(waiting, project);
+                went.extend(library.take_in(waiting, project));
                 taking.push(at);
             }
         }
@@ -108,36 +111,49 @@ where
             taken.push((taking, claim));
         }
     }
-    if !taken.is_empty() && library.kept().await {
-        for (places, _claim) in taken {
-            for place in places {
-                device.remove(&place).await;
-            }
+    if taken.is_empty() {
+        return Some(went);
+    }
+    if !library.kept().await {
+        return None;
+    }
+    for (places, _claim) in taken {
+        for place in places {
+            device.remove(&place).await;
         }
     }
+    Some(went)
 }
 
 /// A copy of the sets made on `device` with nobody signed in put in `into`
 /// (an empty library), as [`take_up`] would and with the same projects, and
 /// nothing moved. `open`'s come first, the page's own: on the device or not.
-pub async fn copy<D, T, S>(into: &Library<D, T>, open: Option<Waiting>, device: &S, project: &dyn Fn(&str) -> String)
+/// Where each chart's project is, by its key.
+pub async fn copy<D, T, S>(
+    into: &Library<D, T>,
+    open: Option<Waiting>,
+    device: &S,
+    project: &dyn Fn(&str) -> String,
+) -> Vec<(String, PathBuf)>
 where
     D: DriveAccess,
     T: InMemory + SetlistStore,
     S: Device,
 {
     let own = open.as_ref().map(Waiting::to_json);
+    let mut went = Vec::new();
     if let Some(open) = open {
-        into.take_in(open, project);
+        went.extend(into.take_in(open, project));
     }
     for place in places(HERE) {
         for at in [unread(&place), place] {
             let kept = device.get(&at).await.filter(|kept| Some(kept) != own.as_ref());
             if let Some(waiting) = kept.and_then(|kept| Waiting::from_json(&kept)) {
-                into.take_in(waiting, project);
+                went.extend(into.take_in(waiting, project));
             }
         }
     }
+    went
 }
 
 /// What [`copy`] can't take of the sets made with nobody signed in, as it is:

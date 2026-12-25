@@ -41,7 +41,7 @@ impl How {
             How::Nothing if signed_in => {
                 "This browser keeps nothing of the charts made before signing in. Save a copy before you close this page."
             }
-            How::Lasts => "What you made here is kept in this browser only. Sign in, and your setlists go to your account.",
+            How::Lasts => "What you made here is kept in this browser only. Sign in, and you can move it to your account.",
             How::ForNow => "What you made here is only in this browser, which may clear it. Save a copy.",
             How::Nothing => "This browser keeps nothing of what you make. Save a copy before you sign in or close this page.",
         }

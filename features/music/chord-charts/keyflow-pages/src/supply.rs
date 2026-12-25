@@ -66,6 +66,9 @@ pub struct Supply {
     pub sets: Option<crate::setlists::Setlists>,
     /// An account's setlists, on the same page as `sets`, one or the other shown.
     pub account_sets: Option<crate::setlists::AccountSets>,
+    /// What is on this device and could be the account's: moved when the
+    /// person says so. None: nobody is signed in, or there is nothing.
+    pub made_here: Option<crate::made_here::MadeHere>,
 }
 
 /// A person's own choices, kept on their device (the app's).
