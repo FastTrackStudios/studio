@@ -2079,6 +2079,14 @@ mod import {
         window.settle(120.0);
         assert_eq!(window.in_runtime(|| keyflow.chart.peek().title.clone()), "Paper Harbor");
         window.in_runtime(|| assert_eq!(keyflow.imports.peek().came.len(), 1));
+        // Typed there, then the sheet closed by a stray key: still in it when it opens again.
+        window.in_runtime(|| {
+            keyflow.open_paste();
+            let mut draft = keyflow.paste_draft;
+            draft.set("G  C".to_owned());
+            keyflow.run(crate::actions::Action::Play);
+            assert!(!*keyflow.pasting.peek() && *keyflow.paste_draft.peek() == "G  C");
+        });
         // What isn't a chart is said, and changes nothing.
         window.in_runtime(|| keyflow.paste("only words"));
         window.in_runtime(|| {
@@ -3336,6 +3344,53 @@ mod bars_and_sections {
         let made = typed(bars, &["<"]);
         assert!(made.contains("hairpin < 1..+1\nC\n"), "{made}");
         assert!(typed(bars, &[">"]).contains("hairpin > 1..+1\nC\n"));
+    }
+
+    #[test]
+    fn a_mark_goes_on_the_beat_selected_and_comes_off_there() {
+        use crate::actions::Mark;
+        let beat = Selected::Beat { bar: 1, beat: 3 };
+        let louder = Action::Mark(Mark::Hairpin(chart::Swell::Crescendo));
+        let made = after(beat, &[louder, louder]);
+        assert!(made[0].starts_with("VS 4\nhairpin < 3..+0\nG\n"), "{}", made[0]);
+        assert_eq!(made[1], body(TEXT), "the same again takes it off");
+    }
+
+    #[test]
+    fn another_dynamic_on_a_mark_selected_takes_its_place() {
+        use notation_view::marked::{Marked, What};
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let mut keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let dynamic = |level| {
+            Action::Mark(
+                (0..8)
+                    .map(crate::actions::Mark::Dynamic)
+                    .find(|mark| mark.id() == level)
+                    .expect("a dynamic"),
+            )
+        };
+        window.in_runtime(|| keyflow.select(Selected::Beat { bar: 1, beat: 3 }));
+        window.settle(20.0);
+        window.in_runtime(|| keyflow.run(dynamic("dynamic.mp")));
+        window.settle(30.0);
+        window.in_runtime(|| {
+            // As a press on it leaves the page.
+            let mut page = keyflow.page.write();
+            page.selected = Selected::Bar(1);
+            page.marked = Some(Marked {
+                bar: 1,
+                what: What::Mark(chart::BarMark::Dynamic {
+                    level: "mp".into(),
+                    beat: 3,
+                }),
+            });
+            drop(page);
+            keyflow.run(dynamic("dynamic.mf"));
+        });
+        window.settle(40.0);
+        let made = window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned());
+        assert!(made.starts_with("VS 4\ndyn mf@3\nG\n"), "{made}");
     }
 
     #[test]

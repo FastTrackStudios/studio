@@ -299,6 +299,36 @@ fn the_setlists_wear_keyflows_colours_each_time_they_are_shown() {
     assert!(first == again, "the rail changed its look");
 }
 
+/// The chart is out of sight there: a field's cut, paste and undo are its own.
+#[test]
+fn keys_on_the_setlists_page_leave_the_open_chart_alone() {
+    let mut person = Person::at_the_set(LAPTOP);
+    person.press("[data-home-song=Harbor]");
+    person.does(|keyflow| keyflow.select(notation_view::gesture::Selected::Bar(2)));
+    person.look();
+    let text = |person: &mut Person| person.does(|keyflow| keyflow.chart.peek().text.clone());
+    let had = text(&mut person);
+    person.press("[data-set-name]");
+    for (key, ctrl, shift) in [
+        ("x", true, false),
+        ("v", true, false),
+        ("z", true, false),
+        ("ArrowUp", true, true),
+        ("r", false, false),
+    ] {
+        assert!(
+            !person.does(|keyflow| keyflow.key_down(key, ctrl, false, shift)),
+            "{key} is the field's"
+        );
+        person.look();
+    }
+    assert_eq!(text(&mut person), had);
+    assert!(
+        person.does(|keyflow| keyflow.key_down("2", true, false, false)),
+        "back to the chart"
+    );
+}
+
 #[test]
 fn a_song_with_no_project_says_so_and_nothing_opens() {
     let mut person = Person::at_the_set(LAPTOP);

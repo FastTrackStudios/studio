@@ -338,6 +338,18 @@ impl Marked {
         matches!(self.what, What::Mark(BarMark::Hairpin { .. }))
     }
 
+    /// The beat it's on or starts on: 1 for what is the bar's.
+    #[must_use]
+    pub fn beat(&self) -> u32 {
+        match &self.what {
+            What::Mark(
+                BarMark::Dynamic { beat, .. } | BarMark::Hairpin { beat, .. } | BarMark::Gradual { beat, .. } | BarMark::ATempo { beat },
+            ) => u32::from(*beat),
+            What::Chord { beat, .. } | What::Push { beat } => *beat,
+            _ => 1,
+        }
+    }
+
     /// The status line's name for it.
     pub fn said(&self) -> String {
         let bar = self.bar;
