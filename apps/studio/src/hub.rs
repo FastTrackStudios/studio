@@ -79,8 +79,8 @@ pub type Rejoin = Box<dyn Fn(u64) -> Result<(CarrierRef, Invite), String>>;
 /// A window following the engine's session, and how its copy is made.
 type FollowingWindow = (Rc<RefCell<crate::studio::Studio>>, fn(u64) -> studio_assembly::ProjectCopy);
 
-/// A session's folder and its song in the setlist.
-type Opened = (Option<std::path::PathBuf>, Option<(SetlistId, EntryId)>);
+/// A session's folder, its song in the setlist, and its document's id.
+type Opened = (Option<std::path::PathBuf>, Option<(SetlistId, EntryId)>, u64);
 
 /// The windows following the engine's session, how each gets a new copy
 /// and carrier, and the session (folder and song) they follow now.
@@ -440,7 +440,7 @@ impl Hub {
         }
         let performance = self.engine.performer().and_then(|performer| performer.performance());
         let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
-        let now = (self.engine.session_folder(), song);
+        let now = (self.engine.session_folder(), song, self.engine.document());
         let Some(was) = self.following.session.replace(now.clone()) else {
             return false;
         };
@@ -449,7 +449,9 @@ impl Hub {
         }
         // Another song of the same session (a part of the show): a seek, no
         // document replaced, nothing for the windows to follow.
-        let replaced = was.0 != now.0;
+        // Nor for a song that had no folder and was given one: the same
+        // document, whose undo is in the windows' copies.
+        let replaced = was.2 != now.2 || (was.0 != now.0 && was.0.is_some());
         // Switched to by someone else (MCP, a hand-over): the sets follow too.
         if let Some(performance) = &performance
             && (self.sets.shown.as_ref() != Some(&performance.setlist)

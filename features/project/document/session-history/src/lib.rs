@@ -527,9 +527,11 @@ impl SessionHistory {
     }
 
     /// The songs made ready dropped (another setlist opened), but for those
-    /// opened to be edited ([`song`](Self::song)).
+    /// opened to be edited ([`song`](Self::song)) and any whose edits its
+    /// disk refused.
     pub fn forget_prepared(&self) {
-        self.prepared().retain(|_, prepared| prepared.pinned);
+        self.prepared()
+            .retain(|_, prepared| prepared.pinned || prepared.doc.own_trouble() != std::task::Poll::Ready(None));
     }
 
     /// A prepared song's project, as it was made ready, left, or edited since.
@@ -867,9 +869,16 @@ impl SessionHistory {
         // What's open written whole first: reopening the same folder reads
         // its history file from a second handle, which a write still on
         // the writer's thread would hold locked.
-        self.flush();
+        self.write_all();
+        // Read again over edits the disk refused, they'd be gone.
+        if let Some(open) = &self.inner().folder
+            && Self::key(&open.path) == key
+        {
+            open.check()?;
+        }
         let (inner, opened) = Self::read(folder, &before)?;
-        *self.inner() = inner;
+        let outgoing = std::mem::replace(&mut *self.inner(), inner);
+        self.hold_unwritten(outgoing);
         drop(reading);
         self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
@@ -894,6 +903,103 @@ impl SessionHistory {
                 waiting.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(then));
             }
         });
+    }
+
+    /// Leave what's open for an empty document of its own with no folder:
+    /// the song it was is whole in its folder, or kept here till it is.
+    pub fn blank(&self) {
+        self.write_all();
+        let outgoing = {
+            let mut blank = Inner::empty(fresh_peer());
+            let mut open = self.inner();
+            blank.kept.reopened(&open.kept.files);
+            std::mem::replace(&mut *open, blank)
+        };
+        // Its writes finished with nothing locked.
+        self.hold_unwritten(outgoing);
+        self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.changed();
+    }
+
+    /// Every song edited here whole on disk: the one open, and those kept
+    /// ready beside it.
+    pub fn finish(&self) {
+        let beside: Vec<SessionHistory> = self.prepared().values().map(|song| song.doc.clone()).collect();
+        for song in std::iter::once(self).chain(&beside) {
+            song.write_all();
+        }
+    }
+
+    /// Everything the history file lacks written, what a write before was
+    /// refused included, and waited for.
+    fn write_all(&self) {
+        self.inner().keep();
+        self.flush();
+    }
+
+    /// A song just left, let go once it's whole in its history file. One
+    /// that can't be written (a full disk) is kept beside the song open, as
+    /// one being edited: its edits are only here, and they're written when
+    /// they can be ([`trouble`](Self::trouble)).
+    fn hold_unwritten(&self, left: Inner) {
+        let Some(key) = left
+            .folder
+            .as_ref()
+            .filter(|folder| folder.store.failed().is_some())
+            .map(|folder| Self::key(&folder.path))
+        else {
+            return;
+        };
+        tracing::warn!(folder = %key.display(), "a song left with edits its disk refused: kept until they're written");
+        let state = left.doc.state();
+        let mut ready = Prepared::new(left, state);
+        ready.pinned = true;
+        self.prepared().insert(key, ready);
+    }
+
+    /// Why the changes of the song open, or of one kept beside it, aren't
+    /// being written to its history file (a full disk), or none when they
+    /// are. What isn't written is tried again, so asking now and then writes
+    /// it once it can be. `Pending` while the session is being changed:
+    /// never waited for.
+    pub fn trouble(&self) -> std::task::Poll<Option<String>> {
+        use std::task::Poll;
+        let Poll::Ready(open) = self.own_trouble() else {
+            return Poll::Pending;
+        };
+        let beside: Vec<SessionHistory> = {
+            let Ok(prepared) = self.shared.prepared.try_lock() else {
+                return Poll::Pending;
+            };
+            prepared.values().map(|song| song.doc.clone()).collect()
+        };
+        // Every one asked, so every one is tried again.
+        let beside: Vec<String> = beside
+            .iter()
+            .filter_map(|song| match song.own_trouble() {
+                Poll::Ready(Some(why)) => Some(format!(
+                    "{}: {why}",
+                    song.folder().map(|folder| name_of(&folder)).unwrap_or_default()
+                )),
+                _ => None,
+            })
+            .collect();
+        Poll::Ready(open.or_else(|| beside.into_iter().next()))
+    }
+
+    /// [`trouble`](Self::trouble) of this one song.
+    fn own_trouble(&self) -> std::task::Poll<Option<String>> {
+        let Ok(mut inner) = self.shared.inner.try_lock() else {
+            return std::task::Poll::Pending;
+        };
+        let why = inner.folder.as_ref().and_then(|folder| folder.store.failed());
+        if why.is_some() {
+            inner.keep();
+            if let Some(folder) = &inner.folder {
+                folder.store.retry();
+            }
+        }
+        std::task::Poll::Ready(why)
     }
 
     /// Wait until the history file holds every change made so far: they're

@@ -43,6 +43,12 @@ impl Engine {
                 .and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
             // Set playback: the performer's, which loads and plays the set's songs.
             Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| {
+                if let set_playback::SetAction::PlaySong { song, .. } = *act {
+                    self.leave_for_set().map_err(|unkept| {
+                        self.tell(unkept.to_string());
+                        Refusal::SetPlayback(set_playback::SetError::NotHere { song })
+                    })?;
+                }
                 // It may go to another song.
                 let _step = self.recording_step();
                 set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)
@@ -253,8 +259,20 @@ impl Engine {
     /// performs: [`performer`](Self::performer)'s own `perform` switches
     /// songs without their on-open steps, until the engine next runs.
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        use setlist::PerformAction as Act;
         use setlist::SetPerformer as _;
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
+        // The song open may be left for another: what its plug-ins' windows
+        // did is kept first, while their instances are still its.
+        if matches!(
+            action,
+            Act::OpenSetlist { .. } | Act::NextSong | Act::PreviousSong | Act::GoToSong { .. }
+        ) {
+            self.leave_for_set().map_err(|unkept| setlist::PerformError::Stage {
+                folder: unkept.folder,
+                why: unkept.why,
+            })?;
+        }
         let done = {
             // Never while a recording's takes are being put in the song open.
             let _step = self.recording_step();
@@ -767,6 +785,13 @@ impl set_performance::Engine for SetStage {
             }
         }
         Ok(())
+    }
+
+    /// Compared as the disk names them: a folder is reached by several paths.
+    fn is_open(&self, folder: &Path) -> bool {
+        self.session
+            .folder()
+            .is_some_and(|open| open == folder || Cooking::key(&open) == Cooking::key(folder))
     }
 
     fn project(&self) -> ProjectState {

@@ -527,6 +527,12 @@ fn a_window_closed_by_hand_lets_go_of_its_editor() {
         std::thread::yield_now();
     }
     assert_eq!(host.close_editor(instance), Err(PluginError::EditorClosed));
+    assert_eq!(
+        host.changes(instance).unwrap().last(),
+        Some(&ParameterChange::State),
+        "what was done in it is worth keeping"
+    );
+    assert_eq!(host.changes(instance), Ok(Vec::new()), "said once");
     host.open_editor(instance).unwrap();
     assert_eq!(windows.windows().len(), 2, "opened again: a new window");
 }
