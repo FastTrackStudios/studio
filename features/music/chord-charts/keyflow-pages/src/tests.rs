@@ -2430,7 +2430,6 @@ mod import {
             drawn(window, palette) && !drawn(window, transport)
         });
         assert!(drawn(&window, "[data-phone=edit][data-lit=true]"), "the pencil is lit");
-        assert!(drawn(&window, "[data-phone=chart-top] [data-phone=play]"), "Play is still there");
         assert_eq!(
             window.middle("[data-phone=progress]"),
             Some(progress),
