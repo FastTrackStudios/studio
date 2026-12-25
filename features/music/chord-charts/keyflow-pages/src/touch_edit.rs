@@ -326,6 +326,7 @@ impl Keyflow {
             space: self.note_space().filter(|_| (self.touch)().placed),
             handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
             section: written,
+            typed: self.text_entry(),
         }
     }
 

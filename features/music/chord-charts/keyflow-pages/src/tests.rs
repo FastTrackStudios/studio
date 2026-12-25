@@ -2827,6 +2827,7 @@ mod import {
         };
         let line = caret as f64 * 24.0 - scrolled;
         assert!((0.0..=72.5).contains(&line), "line {caret} is at {line} of 96, {scrolled} scrolled");
+        window.by_finger(true);
         // The bar it's in pressed again: the keyboard stays, and what's typed goes on there.
         let had = window.in_runtime(|| keyflow.page.peek().selected.bar()).expect("a bar");
         let bar = window
@@ -2841,7 +2842,6 @@ mod import {
             "the same bar pressed: still typed in"
         );
         // Undo pressed by a finger: the text keeps the keyboard.
-        window.by_finger(true);
         let undo = window.middle("[data-phone=undo]").expect("over the chart");
         let at = settle(&mut window);
         window.down(undo, at + 10.0);

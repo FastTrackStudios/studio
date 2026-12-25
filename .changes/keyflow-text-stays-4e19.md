@@ -1,5 +1,6 @@
 ---
 "keyflow-pages" = "patch"
+"notation-view" = "patch"
 "keyflow-lang" = "patch"
 "chord-chart" = "patch"
 ---
