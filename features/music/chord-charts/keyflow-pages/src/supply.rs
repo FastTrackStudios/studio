@@ -46,6 +46,9 @@ pub struct Supply {
     /// The window opens on a new chart, over whatever it would open on
     /// (the landing page's Open the editor).
     pub new_first: bool,
+    /// The window opens on the library's first chart, read then, on a phone
+    /// too (the one chart a link is for).
+    pub open_first: bool,
     /// Prints the chart and saves it as a file ([`crate::handout`]); none:
     /// the window doesn't offer to.
     pub hand_out: Option<crate::handout::HandsOut>,

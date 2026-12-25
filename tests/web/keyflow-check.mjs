@@ -2081,8 +2081,9 @@ async function sharing(root, node) {
   const tokens = JSON.stringify({ issuer: "http://127.0.0.1:9", client_id: "fixture", access_token: "fixture", refresh_token: null, expires_at: 1e15, sign_in: "fixture" });
   const info = `document.querySelector('[data-share]')`;
   const showsInfo = async (who) => {
-    if (await who.until(info, 3000)) return true;
-    await who.click('[data-panel-tab="inspector"], [aria-label="Info"]');
+    const open = `document.querySelector('[data-panel="inspector"]')`;
+    if (!(await who.evaluate(`!!${open}`))) await pressed(who, "i", "KeyI", 2);
+    check(at("Info opens"), await who.until(open, 5000));
     return who.until(info, 5000);
   };
   const visits = async (who, address) => {
