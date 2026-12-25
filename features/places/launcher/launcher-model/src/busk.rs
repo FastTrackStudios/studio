@@ -794,7 +794,15 @@ impl Busk {
     pub fn press(&mut self, press: BuskPress) -> Vec<Drive> {
         let mut out = Vec::new();
         match press {
-            BuskPress::Auto => self.auto = !self.auto,
+            BuskPress::Auto => {
+                self.auto = !self.auto;
+                if !self.auto
+                    && let Some(item) = self.planner.let_go()
+                    && self.fill.as_ref() == Some(&item)
+                {
+                    out.extend(self.press(BuskPress::Fill(None)));
+                }
+            }
             BuskPress::PlanMode => {
                 self.plan_mode = !self.plan_mode;
                 self.plan.follow();

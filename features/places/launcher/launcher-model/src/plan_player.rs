@@ -30,15 +30,64 @@ pub struct Section {
     pub end_bar: f64,
 }
 
-/// Where the song is: its beat (from 0), its bar (from 1, fractional),
-/// the beats a bar now, its sections.
+/// Where the song is: its beat (a quarter, from 0), its bar (from 1,
+/// fractional), the quarters a bar now, its sections.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Clock {
     pub beat: f64,
     pub bar: f64,
     pub beats_per_bar: f64,
     pub sections: Vec<Section>,
+    /// Its meters, in order; none: `beats_per_bar` throughout.
+    pub meters: Vec<Meter>,
+    /// The song's tempo now, quarters a minute; 0: not known.
+    pub bpm: f64,
 }
+
+/// A meter, from the bar it begins on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Meter {
+    /// Its first beat (a quarter, from 0) and that beat's bar (from 1).
+    pub start: f64,
+    pub bar: f64,
+    /// Quarters in its bar, and in one of its beats.
+    pub long: f64,
+    pub beat: f64,
+}
+
+impl Clock {
+    /// The song beat `into` beats (the meter's own) into bar `bar`.
+    fn beat_of(&self, bar: f64, into: f64) -> f64 {
+        match self.meters.iter().rev().find(|m| m.bar <= bar + EDGE).or(self.meters.first()) {
+            Some(m) => (bar - m.bar).mul_add(m.long, m.start) + into * m.beat,
+            None => (bar - 1.0).mul_add(self.beats_per_bar.max(1.0), into),
+        }
+    }
+
+    /// The bar song beat `beat` is in, how far through it it is with it.
+    fn bar_of(&self, beat: f64) -> f64 {
+        match self.meters.iter().rev().find(|m| m.start <= beat + EDGE).or(self.meters.first()) {
+            Some(m) => m.bar + (beat - m.start) / m.long.max(0.25),
+            None => beat / self.beats_per_bar.max(1.0) + 1.0,
+        }
+    }
+
+    /// From just before the beat the clock is on: what falls on the place it
+    /// was put is played, what comes before it isn't.
+    fn landed(&self) -> f64 {
+        (self.beat - LANDED).max((self.beat + EDGE).floor() - EDGE)
+    }
+}
+
+/// Two places in beats that are one.
+const EDGE: f64 = 1e-6;
+
+/// How far past the place a playhead was put a tick may be, in beats.
+const LANDED: f64 = 0.25;
+
+/// The furthest a song plays on between two ticks, in beats: past it, the
+/// playhead was moved.
+const FURTHEST: f64 = 4.0;
 
 /// What the plan presses.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,6 +210,48 @@ impl PlanPlayer {
         self.section = None;
     }
 
+    /// What to press at `clock`, `busk` as it is now. Under a hold a person
+    /// laid the plan waits: only what it holds is let go, when it's due, and
+    /// the section playing when the hold ends is pressed then.
+    pub fn play(&mut self, clock: &Clock, busk: &crate::busk::Busk) -> Vec<PlanAct> {
+        let laid = |hold| self.releases.iter().any(|(_, act)| *act == PlanAct::Unhold(hold));
+        if busk.hold.is_none_or(laid) {
+            return self.tick(clock, busk.energy);
+        }
+        self.last_beat = Some(clock.beat);
+        self.due(clock)
+    }
+
+    /// Whether anything it pressed is still held.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        self.talking || !self.releases.is_empty()
+    }
+
+    /// The song stopped: what the plan holds, let go.
+    pub fn stopped(&mut self) -> Vec<PlanAct> {
+        self.releases.drain(..).map(|(_, act)| act).collect()
+    }
+
+    /// The plan is over (AUTO off, another song): what it holds let go, its
+    /// talking light with it.
+    pub fn let_go(&mut self) -> Vec<PlanAct> {
+        let mut out = self.stopped();
+        if std::mem::take(&mut self.talking) {
+            out.push(PlanAct::Talking(false));
+        }
+        self.section = None;
+        out
+    }
+
+    /// What it holds that's due to be let go.
+    fn due(&mut self, clock: &Clock) -> Vec<PlanAct> {
+        self.releases
+            .extract_if(.., |(at, _)| *at <= clock.beat)
+            .map(|(_, act)| act)
+            .collect()
+    }
+
     /// The plan section playing at `clock`, and its span in beats.
     fn section_at(&self, clock: &Clock) -> Option<(usize, f64, f64, bool)> {
         let plan = self.plan.as_ref()?;
@@ -175,13 +266,18 @@ impl PlanPlayer {
     /// `focus` now.
     pub fn tick(&mut self, clock: &Clock, energy: f32) -> Vec<PlanAct> {
         let mut out = Vec::new();
-        // Moved back (a seek, a loop): played again from here.
-        if self.last_beat.is_some_and(|last| clock.beat + 0.25 < last) {
+        // Moved back (a seek, a loop): played again from here. Moved on: what
+        // was skipped isn't pressed.
+        let back = self.last_beat.is_some_and(|last| clock.beat + 0.25 < last);
+        if back {
             self.fired.clear();
             self.section = None;
-            out.extend(self.releases.drain(..).map(|(_, act)| act));
+            out.extend(self.stopped());
         }
-        let from = self.last_beat.unwrap_or(clock.beat - 1e-6);
+        let from = match self.last_beat {
+            Some(last) if !back && clock.beat - last <= FURTHEST => last,
+            _ => clock.landed(),
+        };
         // A person's energy: theirs until the next section.
         if self.sent.is_some_and(|sent| (sent - energy).abs() > 0.01) {
             self.taken = true;
@@ -209,9 +305,7 @@ impl PlanPlayer {
             out.extend(self.timed(n, clock, from, start, end, absolute));
         }
         out.extend(self.cued(clock, from));
-        let due: Vec<(f64, PlanAct)> = self.releases.iter().filter(|(at, _)| *at <= clock.beat).cloned().collect();
-        self.releases.retain(|(at, _)| *at > clock.beat);
-        out.extend(due.into_iter().map(|(_, act)| act));
+        out.extend(self.due(clock));
         self.last_beat = Some(clock.beat);
         out
     }
@@ -387,8 +481,7 @@ fn span(section: &PlanSection, clock: &Clock) -> Option<(f64, f64)> {
             .map(|s| (s.start, s.end));
     }
     let [from, to] = section.bars?;
-    let bpb = clock.beats_per_bar.max(1.0);
-    Some(((f64::from(from) - 1.0) * bpb, f64::from(to) * bpb))
+    Some((clock.beat_of(f64::from(from), 0.0), clock.beat_of(f64::from(to) + 1.0, 0.0)))
 }
 
 /// The energy a section's plan says at the clock: a level, or a ramp's
@@ -426,28 +519,25 @@ fn bar_beat(at: &str) -> Option<(f64, f64)> {
 /// A timed press's beat: `bar.beat` from the section's start (absolute
 /// bars for a bars section), `-bar.beat` from its end, `end`.
 fn at_in(at: &str, clock: &Clock, start: f64, end: f64, absolute: bool) -> Option<f64> {
-    let bpb = clock.beats_per_bar.max(1.0);
     if at.trim() == "end" {
         return Some(end - 0.25);
     }
     if let Some(back) = at.trim().strip_prefix('-') {
         let (bar, into) = bar_beat(back)?;
-        return Some(end - bar * bpb + into);
+        return Some(clock.beat_of(clock.bar_of(end) - bar, into));
     }
     let (bar, into) = bar_beat(at)?;
     Some(if absolute {
-        (bar - 1.0) * bpb + into
+        clock.beat_of(bar, into)
     } else {
-        start + (bar - 1.0) * bpb + into
+        clock.beat_of(clock.bar_of(start) + bar - 1.0, into)
     })
 }
 
-/// An absolute `bar.beat` on the song as a beat, from the clock's bar and
-/// beat (the meter now).
+/// An absolute `bar.beat` on the song as a beat.
 fn song_beat(at: &str, clock: &Clock) -> Option<f64> {
     let (bar, into) = bar_beat(at)?;
-    let bpb = clock.beats_per_bar.max(1.0);
-    Some(clock.beat + (bar - clock.bar) * bpb + into)
+    Some(clock.beat_of(bar, into))
 }
 
 /// The beats a cue falls on between `from` and the clock: its `at` times,
@@ -477,7 +567,13 @@ fn cue_times(cue: &Cue, clock: &Clock, from: f64) -> Vec<f64> {
             {
                 follow.get("beat").and_then(serde_json::Value::as_f64).unwrap_or(1.0)
             } else if let Some(bars) = follow.get("bars").and_then(serde_json::Value::as_f64) {
-                bars * clock.beats_per_bar.max(1.0)
+                let bars = bars.max(0.25);
+                let first = ((clock.bar_of(from) - 1.0) / bars).floor();
+                return (0..)
+                    .map(|n| clock.beat_of((first + f64::from(n)).mul_add(bars, 1.0), 0.0))
+                    .take_while(|at| *at <= clock.beat)
+                    .filter(|at| *at > from && inside(*at))
+                    .collect();
             } else {
                 return Vec::new();
             };
@@ -517,7 +613,7 @@ pub fn as_presses(
     busk: &crate::busk::Busk,
     palette: &[crate::live_fx::Tagged],
     at: f64,
-    beats_per_bar: f64,
+    clock: &Clock,
 ) -> Vec<crate::busk::BuskPress> {
     use crate::busk::{BuskPress, Change};
     match act {
@@ -527,10 +623,9 @@ pub fn as_presses(
             changes.extend(focus.map(Change::Focus));
             vec![BuskPress::Land(changes)]
         }
-        PlanAct::Energy(energy) => vec![BuskPress::Change {
-            change: Change::Energy(*energy),
-            at,
-        }],
+        // Now, whatever GO MODE says of a person's: queued, the next tick
+        // would take the fader for a person's.
+        PlanAct::Energy(energy) => vec![BuskPress::Land(vec![Change::Energy(*energy)])],
         PlanAct::Preset { .. } => Vec::new(),
         PlanAct::Action { action, beats, .. } => {
             let Some(item) = crate::live_fx::next_fx(busk, kind_of(action), palette, at) else {
@@ -539,8 +634,11 @@ pub fn as_presses(
             match action.as_str() {
                 "fill" => vec![BuskPress::Fill(Some(item.item))],
                 "build" => {
-                    let bars = beats.map(|b| (f64::from(b) / beats_per_bar.max(1.0)) as f32).or(Some(1.0));
-                    vec![BuskPress::BuildLength(bars), BuskPress::Build { item: item.item, at }]
+                    // The busk counts its bars, of four, at the tempo tapped.
+                    let beats = beats.map_or(clock.beats_per_bar.max(1.0), f64::from);
+                    let song = if clock.bpm > 0.0 { clock.bpm } else { busk.bpm };
+                    let bars = (beats / 4.0 * busk.bpm / song) as f32;
+                    vec![BuskPress::BuildLength(Some(bars)), BuskPress::Build { item: item.item, at }]
                 }
                 "stop" => vec![BuskPress::Stop { item: Some(item), at }],
                 "stop-groove" => vec![BuskPress::Groove { down: true, at }],

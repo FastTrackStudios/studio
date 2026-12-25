@@ -316,7 +316,9 @@ fn library_look_on_desk(screen: &Screen, id: &str) -> Option<launcher_model::lib
 /// A library colour preset written into the `Live` scheme, played.
 fn library_preset(screen: &Screen, preset: &ignition_library::Preset) {
     let steps = ignition_desk::edits::library_preset(&screen.project.peek().show.palettes, preset);
-    screen.run_actions(steps.into_iter().map(actions::Action::Palette).collect());
+    if !steps.is_empty() {
+        screen.run_actions(steps.into_iter().map(actions::Action::Palette).collect());
+    }
 }
 
 /// Edits of the show that go together: one undo step.
@@ -977,6 +979,15 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                         }
                     }
                 }
+                let planned = busk.peek().auto && busk.peek().plan_mode;
+                if busk.peek().plan.holds() && !(planned && playing) {
+                    // The song stopped, or the plan is off: nothing it holds
+                    // (a black out, a fill) stays on without it.
+                    let mut plan = busk.peek().plan.clone();
+                    let acts = if planned { plan.stopped() } else { plan.let_go() };
+                    busk.write().plan = plan;
+                    plan_acts(&screen, busk, acts, &launcher_model::plan_player::Clock::default());
+                }
                 if !busk.peek().ticking() {
                     continue;
                 }
@@ -992,7 +1003,7 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                     drive(&screen, &ticked, drives);
                 }
                 // AUTO's Plan mode: the song's plan, on the transport.
-                if busk.peek().auto && busk.peek().plan_mode {
+                if planned {
                     if ticks.is_multiple_of(2) {
                         play_plan(&screen, busk);
                     }
@@ -1023,7 +1034,7 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
 /// meter, its sections (regions) in beats and bars. None when the
 /// transport isn't playing.
 fn plan_clock(screen: &Screen) -> Option<launcher_model::plan_player::Clock> {
-    use launcher_model::plan_player::{Clock, Section};
+    use launcher_model::plan_player::{Clock, Meter, Section};
     if !screen.transport.peek().playing {
         return None;
     }
@@ -1052,12 +1063,24 @@ fn plan_clock(screen: &Screen) -> Option<launcher_model::plan_player::Clock> {
             }
         })
         .collect();
-    let beats_per_bar = f64::from(tempo.signature_at(time::Seconds(seconds)).numerator.max(1));
+    let changes = tempo.points().iter().filter_map(|point| Some((point.at, point.signature?)));
+    let meters = std::iter::once((0.0, tempo.signature)).chain(changes).map(|(start, signature)| {
+        // A meter begins a bar.
+        let (start, bar) = at(start);
+        Meter {
+            start,
+            bar: bar.round(),
+            long: signature.bar_length(),
+            beat: signature.beat_length(),
+        }
+    });
     Some(Clock {
         beat,
         bar,
-        beats_per_bar,
+        beats_per_bar: tempo.signature_at(time::Seconds(seconds)).bar_length(),
         sections,
+        meters: meters.collect(),
+        bpm: tempo.tempo_at(time::Seconds(seconds)),
     })
 }
 
@@ -1070,19 +1093,21 @@ fn play_plan(screen: &Screen, mut busk: Signal<Busk>) {
         (project.show.desk.plan.clone(), project.show.desk.cues.clone())
     };
     if busk.peek().plan.source != (plan.clone(), cues.clone()) {
+        // The song before's: what its plan holds goes with it.
+        let acts = busk.write().plan.let_go();
         busk.write().plan = launcher_model::plan_player::PlanPlayer::new(&plan, &cues);
+        plan_acts(screen, busk, acts, &clock);
     }
     if !busk.peek().plan.plays() {
         return;
     }
-    let energy = busk.peek().energy;
     let mut plan = busk.peek().plan.clone();
-    let acts = plan.tick(&clock, energy);
+    let acts = plan.play(&clock, &busk.peek());
     if plan != busk.peek().plan {
         busk.write().plan = plan;
     }
     if !acts.is_empty() {
-        plan_acts(screen, busk, acts, clock.beats_per_bar);
+        plan_acts(screen, busk, acts, &clock);
     }
 }
 
@@ -1090,7 +1115,12 @@ fn play_plan(screen: &Screen, mut busk: Signal<Busk>) {
 /// them): a library look seeded onto the desk first, a preset written into
 /// the scheme, an action's FX from what the plan pins or the look's band,
 /// placed and sized by its target and strength when it has them.
-fn plan_acts(screen: &Screen, mut busk: Signal<Busk>, acts: Vec<launcher_model::plan_player::PlanAct>, beats_per_bar: f64) {
+fn plan_acts(
+    screen: &Screen,
+    mut busk: Signal<Busk>,
+    acts: Vec<launcher_model::plan_player::PlanAct>,
+    clock: &launcher_model::plan_player::Clock,
+) {
     use launcher_model::library_looks::{hit_groups, hit_roles, strength_at};
     use launcher_model::plan_player::{PlanAct, as_presses, kind_of};
     let at = launcher_view::now_ms();
@@ -1161,7 +1191,7 @@ fn plan_acts(screen: &Screen, mut busk: Signal<Busk>, acts: Vec<launcher_model::
             }
             _ => {}
         }
-        let presses = as_presses(&act, &busk.peek(), &palette, at, beats_per_bar);
+        let presses = as_presses(&act, &busk.peek(), &palette, at, clock);
         let mut drives = Vec::new();
         for press in presses {
             drives.extend(busk.write().press(press));

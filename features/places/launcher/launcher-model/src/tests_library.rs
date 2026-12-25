@@ -420,7 +420,7 @@ fn talking_is_a_toggle_over_the_stage_not_a_focus_or_an_energy_step() {
 
 mod plan {
     use crate::busk::{Focus, Hold};
-    use crate::plan_player::{Clock, PlanAct, PlanPlayer, Section};
+    use crate::plan_player::{Clock, Meter, PlanAct, PlanPlayer, Section};
     use ignition_library::Library;
 
     /// A song of the template plan's sections, 4/4: Intro 4 bars, Verse 1
@@ -449,6 +449,7 @@ mod plan {
             bar: beat / 4.0 + 1.0,
             beats_per_bar: 4.0,
             sections: sections(),
+            ..Clock::default()
         }
     }
 
@@ -610,6 +611,134 @@ mod plan {
         );
     }
 
+    /// Actions pressed at `beats`, one tick each.
+    fn pressed(player: &mut PlanPlayer, clocks: impl IntoIterator<Item = Clock>) -> Vec<(f64, String)> {
+        let mut out = Vec::new();
+        for clock in clocks {
+            for act in player.tick(&clock, 0.5) {
+                if let PlanAct::Action { id, .. } = act {
+                    out.push((clock.beat, id));
+                }
+            }
+        }
+        out
+    }
+
+    /// Cues on 2.1, 3.1 and 20.1.
+    const CUES: &str = r#"{"version": 1, "cues": [
+        {"id": "two", "what": "hit", "at": "2.1"},
+        {"id": "three", "what": "hit", "at": "3.1"},
+        {"id": "late", "what": "hit", "at": "20.1"}
+    ]}"#;
+
+    /// Moved on, only what falls where it lands is pressed; in a loop, the
+    /// hit on its first beat is on every pass.
+    #[test]
+    fn a_seek_presses_nothing_it_skips_and_a_loop_its_downbeat() {
+        let ticks = |beats: &[f64]| beats.iter().copied().map(clock).collect::<Vec<_>>();
+        let mut player = PlanPlayer::new("", CUES);
+        assert_eq!(pressed(&mut player, ticks(&[0.0, 0.1, 76.1, 76.2])), [(76.1, "late".to_owned())]);
+        let mut player = PlanPlayer::new("", CUES);
+        let passes = pressed(&mut player, ticks(&[4.1, 6.0, 7.9, 4.1, 6.0, 7.9, 4.05]));
+        assert_eq!(passes.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [4.1, 4.1, 4.05]);
+    }
+
+    /// In 6/8 (three quarters a bar), and past a bar of 2/4, a place is where
+    /// the song has it.
+    #[test]
+    fn a_plans_places_follow_the_songs_meters() {
+        let six = Meter {
+            start: 0.0,
+            bar: 1.0,
+            long: 3.0,
+            beat: 0.5,
+        };
+        let four = |start: f64, bar: f64| Meter {
+            start,
+            bar,
+            long: 4.0,
+            beat: 1.0,
+        };
+        let two = Meter {
+            start: 4.0,
+            bar: 2.0,
+            long: 2.0,
+            beat: 1.0,
+        };
+        for (meters, at) in [(vec![six], [3.0, 6.0]), (vec![four(0.0, 1.0), two, four(6.0, 3.0)], [4.0, 6.0])] {
+            let mut player = PlanPlayer::new("", CUES);
+            let clocks = (0..80).map(|n| Clock {
+                beat: f64::from(n) / 8.0,
+                beats_per_bar: 4.0,
+                meters: meters.clone(),
+                ..Clock::default()
+            });
+            let got: Vec<f64> = pressed(&mut player, clocks).into_iter().map(|(at, _)| at).collect();
+            assert_eq!(got, at);
+        }
+    }
+
+    /// A plan's black out ends with its song; a person's stays theirs through
+    /// the plan's sections.
+    #[test]
+    fn a_plans_black_out_goes_with_it_and_a_persons_stays() {
+        use crate::busk::{Busk, BuskPress};
+        use crate::plan_player::as_presses;
+        let dark = r#"{"version": 1, "cues": [{"id": "dark", "what": "blackout", "at": "2.1", "duration_beats": 8}]}"#;
+        let mut player = PlanPlayer::new(&template(), dark);
+        let mut busk = Busk::default();
+        busk.hold = None;
+        let press = |busk: &mut Busk, acts: Vec<PlanAct>| {
+            for act in acts {
+                for press in as_presses(&act, busk, &[], 0.0, &clock(0.0)) {
+                    let _ = busk.press(press);
+                }
+            }
+        };
+        for beat in [3.9, 4.0, 5.0] {
+            let acts = player.play(&clock(beat), &busk);
+            press(&mut busk, acts);
+        }
+        assert!(busk.hold == Some(Hold::BlackOut) && player.holds());
+        let acts = player.stopped();
+        press(&mut busk, acts);
+        assert_eq!(busk.hold, None, "the song stopped in it");
+
+        let _ = busk.press(BuskPress::Hold(Hold::BlackOut));
+        for beat in [15.0, 16.0, 17.0] {
+            let acts = player.play(&clock(beat), &busk);
+            press(&mut busk, acts);
+        }
+        assert_eq!(busk.hold, Some(Hold::BlackOut), "into the verse");
+        let _ = busk.press(BuskPress::Hold(Hold::BlackOut));
+        let acts = player.play(&clock(18.0), &busk);
+        assert!(
+            acts.iter().any(|act| matches!(act, PlanAct::Look { .. })),
+            "the verse's look: {acts:?}"
+        );
+    }
+
+    /// A build of eight beats at 160 with nothing tapped is three seconds.
+    #[test]
+    fn a_plans_build_is_as_long_as_the_song_plays_it() {
+        use crate::busk::{Busk, BuskPress};
+        let build = PlanAct::Action {
+            id: String::new(),
+            action: "build".into(),
+            fx: None,
+            beats: Some(8.0),
+            strength: None,
+            target: None,
+        };
+        let riser = [crate::live_fx::Tagged {
+            item: crate::live_fx::FxItem::Effect("riser".into()),
+            tags: vec!["build".into()],
+        }];
+        let fast = Clock { bpm: 160.0, ..clock(0.0) };
+        let presses = crate::plan_player::as_presses(&build, &Busk::default(), &riser, 0.0, &fast);
+        assert!(presses.contains(&BuskPress::BuildLength(Some(1.5))), "{presses:?}");
+    }
+
     /// The plan drives the busk with a person's presses: the look lands at
     /// its energy and focus (a drive to the desk), the build presses Build.
     #[test]
@@ -629,7 +758,7 @@ mod plan {
         while beat <= 61.0 {
             let energy = busk.energy;
             for act in player.tick(&clock(beat), energy) {
-                for press in as_presses(&act, &busk, &riser, beat * 500.0, 4.0) {
+                for press in as_presses(&act, &busk, &riser, beat * 500.0, &clock(beat)) {
                     drives.extend(busk.press(press));
                 }
             }

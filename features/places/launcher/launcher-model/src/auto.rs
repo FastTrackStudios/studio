@@ -75,6 +75,11 @@ pub struct Auto {
 }
 
 impl Auto {
+    /// Off: the fill it holds, to let go.
+    pub fn let_go(&mut self) -> Option<FxItem> {
+        self.filling.take()
+    }
+
     /// A next look other than the one playing and the last two, at an
     /// energy away from now (up from calm, down from wild).
     #[must_use]

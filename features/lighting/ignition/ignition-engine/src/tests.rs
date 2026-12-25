@@ -156,7 +156,7 @@ fn a_plan_of_library_looks_lights_the_rig() {
                 beat,
                 bar: beat / 4.0 + 1.0,
                 beats_per_bar: 4.0,
-                sections: Vec::new(),
+                ..Clock::default()
             },
             at,
         );
