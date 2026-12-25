@@ -173,7 +173,7 @@ fn add_dawproject_tracks(
 /// Parse a hex color string like "#FF8800" into a REAPER colour ([`reaper_color`]).
 fn parse_hex_color(hex: &str) -> Option<u32> {
     let hex = hex.strip_prefix('#')?;
-    if hex.len() != 6 {
+    if hex.len() != 6 || !hex.is_ascii() {
         return None;
     }
     let r = u32::from_str_radix(&hex[0..2], 16).ok()?;

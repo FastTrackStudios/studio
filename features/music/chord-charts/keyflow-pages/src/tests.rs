@@ -1200,6 +1200,25 @@ mod window {
     }
 
     #[test]
+    fn escape_closes_the_list_of_keys_and_only_that() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        let selected = window.in_runtime(|| state().page.peek().selected);
+        assert_ne!(selected, notation_view::gesture::Selected::Nothing);
+        at += 50.0;
+        window.key("?", at);
+        settled(&mut window, &mut at);
+        assert!(window.find("[data-help]").is_some(), "the list of keys is open");
+        at += 50.0;
+        window.key("Escape", at);
+        settled(&mut window, &mut at);
+        assert!(window.find("[data-help]").is_none(), "Escape closes it");
+        assert_eq!(window.in_runtime(|| state().page.peek().selected), selected, "and only that");
+    }
+
+    #[test]
     fn escape_in_the_text_gives_the_page_the_keyboard() {
         let mut window = window();
         let mut at = 0.0;
@@ -2456,7 +2475,7 @@ mod import {
         );
         let progress = window.middle("[data-phone=progress]").expect("its progress");
         pencil(&mut window, now);
-        let now = until(&mut window, "the palette", &|window| {
+        until(&mut window, "the palette", &|window| {
             drawn(window, palette) && !drawn(window, transport)
         });
         assert!(drawn(&window, "[data-phone=edit][data-lit=true]"), "the pencil is lit");

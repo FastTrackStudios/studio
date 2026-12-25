@@ -133,7 +133,7 @@ impl ChartLayoutEngine {
                 continue;
             }
 
-            let systems = temp_engine.group_measures_into_systems(chart_section.measures(), content_width, &[]);
+            let systems = temp_engine.group_measures_into_systems(chart_section.measures(), content_width, &[], &[]);
 
             for (system_idx, measure_indices) in systems.iter().enumerate() {
                 let include_time_sig = global_system_index == 0;
@@ -605,6 +605,29 @@ pub fn symbol_scale_for_sparse_bars(min_widths: &[f64], total_width: f64) -> f64
         return 1.0;
     }
     (room / dense).clamp(MIN_SYSTEM_SYMBOL_SCALE, 1.0)
+}
+
+/// How much smaller a line's symbols are drawn so its bars fit it, never
+/// below [`MIN_SYSTEM_SYMBOL_SCALE`]: at least what the line was broken for.
+/// `needed` is the room the bars take with their symbols at a scale.
+pub fn symbol_scale_to_fit(needed: impl Fn(f64) -> f64, total_width: f64) -> f64 {
+    if needed(1.0) <= total_width || total_width <= 0.0 {
+        return 1.0;
+    }
+    // Where notes set a bar's width, smaller symbols save nothing.
+    let (mut fits, mut over) = (MIN_SYSTEM_SYMBOL_SCALE, 1.0);
+    if needed(fits) >= needed(over) {
+        return 1.0;
+    }
+    for _ in 0..16 {
+        let middle = f64::midpoint(fits, over);
+        if needed(middle) <= total_width {
+            fits = middle;
+        } else {
+            over = middle;
+        }
+    }
+    fits
 }
 
 #[cfg(test)]

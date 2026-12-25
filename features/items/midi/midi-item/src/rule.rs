@@ -15,6 +15,10 @@ use super::{Body, CurveShape, Event, EventId, Lane, MidiItem, Notation, Note, No
 use crate::filter::Target;
 use crate::tools::{self, Axis, BadScale, Direction, Grid, Groove, QuantizeWhat, Scale, StrumShape, Toward};
 
+/// The most points one [`MidiItemAction::RampLane`] writes: a point a tick
+/// for a hundred quarter notes and more. A longer ramp takes a bigger step.
+pub const MOST_RAMP_POINTS: i64 = 100_000;
+
 /// A note to add, with the id its adder chose.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NewNote {
@@ -944,14 +948,17 @@ impl MidiItem {
                 first,
                 ..
             } => {
-                if *step <= 0 || end < start {
+                let every = usize::try_from(*step).ok().filter(|every| *every > 0).ok_or(Refused::BadAmount)?;
+                let length = end.checked_sub(*start).filter(|length| *length >= 0).ok_or(Refused::BadAmount)?;
+                if length / step > MOST_RAMP_POINTS {
                     return Err(Refused::BadAmount);
                 }
                 next.erase(*channel, *lane, *start, *end);
-                let span = (end - start).max(1) as f64;
-                for (n, at) in (*start..=*end).step_by(*step as usize).enumerate() {
-                    let value = from + round(f64::from(to - from) * (at - start) as f64 / span) as i32;
-                    next.lane_point(EventId(first.0 + n as u64), *channel, *lane, at, value, CurveShape::Linear)?;
+                let rise = f64::from(*to) - f64::from(*from);
+                for (n, at) in (*start..=*end).step_by(every).enumerate() {
+                    let value = i64::from(*from) + round(rise * (at - start) as f64 / length.max(1) as f64);
+                    let id = first.0.checked_add(n as u64).ok_or(Refused::BadAmount)?;
+                    next.lane_point(EventId(id), *channel, *lane, at, value as i32, CurveShape::Linear)?;
                 }
             }
             A::ScaleLane {

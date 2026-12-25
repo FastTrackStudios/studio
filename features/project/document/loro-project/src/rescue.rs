@@ -1095,7 +1095,7 @@ fn chains_with_lost(
                     chains.remove(here);
                 }
             }
-            // One in a layer theirs hasn't is in no chain now, but it's kept.
+            // One in a chain theirs hasn't is in no chain now, but it's kept.
             let theirs = lost.has(SIGNAL_CHAINS, &chain_key(*owner));
             let mut chain = whole_chain(then, homes, |block| match now.effects.block(block_number(block)?) {
                 Some(found) => Some(found.2.clone()),
@@ -1112,6 +1112,16 @@ fn chains_with_lost(
             let shared: Vec<String> = kept.lanes.iter().map(|layer| layer.name.clone()).collect();
             blocks_back_into(kept, then, homes, |layer| shared.contains(&layer.name));
             let own = |layer: &str| !shared.iter().any(|name| name == layer);
+            // What's on them is in the first layer while they aren't there.
+            let on_own: BTreeSet<&str> = ours
+                .lanes
+                .iter()
+                .filter(|layer| own(&layer.name))
+                .flat_map(|layer| layer.blocks.iter().map(|block| block.id.as_str()))
+                .collect();
+            for layer in &mut kept.lanes {
+                layer.blocks.retain(|block| !on_own.contains(block.id.as_str()));
+            }
             kept.lanes.extend(ours.lanes.into_iter().filter(|layer| own(&layer.name)));
             for knob in ours.macros {
                 match kept.macros.iter_mut().find(|theirs| theirs.name == knob.name) {

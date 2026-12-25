@@ -211,3 +211,169 @@ fn a_colon_or_a_comma_in_a_headings_note_is_the_notes_own() {
         assert!(chart.sections.iter().all(|section| section.source_span.is_some()), "{heading}");
     }
 }
+
+#[test]
+fn a_cue_is_kept_wherever_on_the_line_it_is() {
+    let cues = |body: &str| -> Vec<Vec<String>> {
+        let chart = chart(body);
+        let bars = chart.sections[0].measures();
+        bars.iter()
+            .map(|bar| bar.text_cues.iter().map(|cue| cue.text.clone()).collect())
+            .collect()
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(cues("VS 1\nC @drums:3 \"Fill it\""), [["Fill it"]]);
+    assert_eq!(cues("VS 2\nC | F @drums \"Fill\""), [none.as_slice(), &["Fill"]]);
+    assert_eq!(cues("VS 1\n@drums \"Fill\" @bass \"Out\" C"), [["Fill", "Out"]]);
+    assert_eq!(cues("VS 1\n@drums \"Fill\" @bass \"Out\"\nC"), [["Fill", "Out"]]);
+}
+
+#[test]
+fn a_mark_on_a_line_of_music_leaves_the_music() {
+    let one = |body: &str| bars(&chart(body)).remove(0).1;
+    for body in [
+        "dyn mf C F G",
+        "hairpin < 1..4 C F G",
+        "<Build> C F G",
+        "<Drum fill> C F G",
+        "C <Drum fill> F G",
+        "C F G dyn f",
+        "C F G <Build>",
+        "C F G hairpin < 1..4",
+        "C dyn f | F | G",
+        "C | <Build> F | G",
+        "C F G\ndyn f",
+        "@drums ^\"Fill\" C F \"Hold\" G",
+        "@drums C F \"Hold\" G",
+        "\\hairpin < 1..4 C F G",
+        "C F G\n\"Last time\"",
+    ] {
+        assert_eq!(one(&format!("VS 3\n{body}")), ["C", "F", "G"], "{body}");
+    }
+    assert_eq!(one("VS 4\nC \"Fill\" % dyn f % F"), ["C", "C", "C", "F"]);
+    assert_eq!(one("VS 3\n@keys 1 4 \"Hold\" 5"), ["1", "4", "5"]);
+    assert_eq!(one("VS 3\n@keys I IV \"Hold\" V"), ["I", "IV", "V"]);
+    let long = format!("VS 1\nC {}", "/ ".repeat(300));
+    let _ = chart(&long);
+}
+
+#[test]
+fn a_mark_is_on_the_bar_it_is_written_at() {
+    let marks = |body: &str| -> Vec<usize> {
+        let chart = chart(body);
+        let of = |bar: &crate::text::chart::types::Measure| {
+            bar.dynamics.len()
+                + bar.classical_dynamics.len()
+                + bar.hairpins.len()
+                + bar.pace.len()
+                + bar.staff_text.len()
+                + bar.text_cues.len()
+        };
+        chart.sections[0].measures().iter().map(of).collect()
+    };
+    assert_eq!(marks("VS 3\nC \"Fill\" % F"), [0, 1, 0]);
+    assert_eq!(marks("VS 3\nC dyn f % F"), [0, 1, 0]);
+    assert_eq!(marks("VS 3\nC <Build> r1 F"), [0, 1, 0]);
+    assert_eq!(marks("VS 2\nC // @drums \"Fill\" r2 F"), [1, 0]);
+    assert_eq!(marks("VS 2\nC F dyn f"), [0, 1]);
+    assert_eq!(marks("VS 2\nC F\ndyn f"), [0, 1]);
+    assert_eq!(marks("VS 2\nC <Build> <Hit> F"), [0, 2]);
+    assert_eq!(marks("VS 4\n@drums \"Out\" R1*3 C"), [1, 0, 0, 0]);
+    assert_eq!(marks("VS 2\nC @lead gtr \"solo\" F"), [0, 1]);
+    // Marks with a line to themselves, however many, are the next line's.
+    assert_eq!(marks("VS 2\ndyn mf \"Softly\"\nC F"), [2, 0]);
+    assert_eq!(marks("VS 2\ndyn p hairpin < 1..4\nC F"), [2, 0]);
+    assert_eq!(marks("VS 2\n<Build> <Hit>\nC F"), [2, 0]);
+    assert_eq!(marks("VS 2\n<2nd time only>\nC F"), [1, 0]);
+    assert_eq!(marks("VS 2\n<Keys: soft pad>\nC F"), [1, 0]);
+    // Before a barline, the bar after it's.
+    assert_eq!(marks("VS 2\ndyn mf | C | F"), [1, 0]);
+    assert_eq!(marks("VS 2\ndyn mf |: C | F :|"), [1, 0]);
+    assert_eq!(marks("VS 2\n\\dyn f C G"), [1, 0]);
+}
+
+#[test]
+fn a_default_length_leaves_the_repeats() {
+    let chart = chart("VS\n\\duration 4\nC D E F | G A B C x2");
+    assert_eq!(chart.sections[0].measures().len(), 4);
+    let chart = self::chart("VS 2\n\\duration 4\n|: C D E F | G A B C :|");
+    let bars = chart.sections[0].measures();
+    assert_eq!(bars.len(), 2);
+    assert_ne!(bars[0].start_repeat, chord_chart::chart::RepeatMark::None);
+    assert_ne!(bars[1].end_repeat, chord_chart::chart::RepeatMark::None);
+}
+
+#[test]
+fn bars_beside_a_block_are_all_read() {
+    let one = |body: &str| bars(&chart(body)).remove(0).1;
+    let block = "<< C ; m{ C:51 } >>";
+    assert_eq!(one(&format!("VS\n{block} | F G | A")), ["C", "F G", "A"], "as between any barlines");
+    assert_eq!(one(&format!("VS\nF | {block} | G // A //")), ["F", "C", "G A"]);
+    assert_eq!(one("VS\nF | << C G ; m{ C:51 | D:51 } >> | A"), ["F", "C", "G", "A"]);
+    assert_eq!(one(&format!("VS\n{block} x2")), ["C", "C"]);
+    assert_eq!(one(&format!("VS\n{block} | F x3")), ["C", "F", "C", "F", "C", "F"]);
+    let copies = chart("VS\nC | F x3");
+    let back: Vec<_> = copies.sections[0].measures().iter().map(|bar| bar.plays_back).collect();
+    assert_eq!(
+        back,
+        [None, None, Some(2), Some(2), Some(4), Some(4)],
+        "how far back the written bar is"
+    );
+    // A default length reads a line a cell at a time: marks take no cell's bars.
+    assert_eq!(
+        one("VS\n\\duration 4\n<< dyn mf | C D E F | G A B C ; m{ C:51 | D:51 } >>").len(),
+        2
+    );
+    assert_eq!(one("VS\n\\duration 4\nC D E F | \"Break\" dyn f | G A B C").len(), 3);
+    assert_eq!(one(&format!("VS\n{block} | \"Break\" dyn f | F")), ["C", "", "F"]);
+    assert_eq!(one(&format!("VS\n{block} | @drums \"Fill\"")), ["C"], "a cue is no bar");
+    assert_eq!(one("VS 4\n<< T3/4 C ; m{ C:51 } >> x^").len(), 4);
+    assert_eq!(
+        chart("VS\ndyn mf (keep it down for now)\nC").sections[0].measures()[0]
+            .classical_dynamics
+            .len(),
+        1
+    );
+    let sax = chart("VS\n@sax 2 \"Solo\" C F");
+    assert_eq!(
+        (bars(&sax).remove(0).1.len(), sax.sections[0].measures()[0].text_cues.len()),
+        (2, 1)
+    );
+    // Bars that aren't the line's cells have no text to edit them in.
+    let uneven = chart(&format!("VS\ndyn p | F G | {block}"));
+    assert_eq!(uneven.sections[0].measures().len(), 2);
+    assert!(uneven.sections[0].measures().iter().all(|bar| bar.source_span.is_none()));
+    // The block's marks lane is its own.
+    let marked = chart("VS\ndyn p | << C ; dyn f >> | F\nG");
+    let dynamics: Vec<usize> = marked.sections[0]
+        .measures()
+        .iter()
+        .map(|bar| bar.classical_dynamics.len())
+        .collect();
+    assert_eq!(dynamics, [2, 0, 0]);
+}
+
+/// Each of these once took the program down: with a letter of more than a
+/// byte, a line of barlines alone, or repeats past counting.
+#[test]
+fn hostile_charts_are_read_or_refused() {
+    for body in [
+        "VS\n\\duration 4\n|",
+        "VS\n\\duration 4\n||\nC D E F",
+        "VS\n\\duration 4\n| | x2",
+        "VS = Noël\nC | F",
+        "Noël 4\nC | F",
+        "Señor 2\nC | F",
+    ] {
+        let _ = parse_chart(body);
+    }
+    let closed = chart("VS\n|: C | F :|99999999");
+    assert_eq!(closed.sections[0].measures()[1].repeat_count, 256);
+    let many = format!("VS\n{}", "C x256\n".repeat(2000));
+    let why = parse_chart(&many).err().expect("half a million bars");
+    assert!(why.contains("10000 bars"), "{why}");
+    assert!(parse_chart("\\alias a << <a> >>\nVS\n<a>").is_err());
+    for sheet in ["é", "C^é", "[é", "title: é\n| C | G |"] {
+        let _ = crate::chordsheet::parse(sheet);
+    }
+}

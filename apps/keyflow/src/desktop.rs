@@ -344,6 +344,9 @@ fn window() -> Element {
         )
     });
     let sets = crate::sets::use_setlists(folders, refused);
+    // The account's, beside them once someone is signed in.
+    let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == keyflow_pages::actions::SpaceId::Setlists));
+    let account_sets = keyflow_web_assembly::account::use_account_sets(looked.into(), refused);
     #[cfg(feature = "phone")]
     let phone_sets = sets.clone();
     // The person's own marks, in a file beside each chart: read and written off the window's thread.
@@ -395,7 +398,7 @@ fn window() -> Element {
         div { style: "position:absolute; top:0; left:0; right:0; bottom:{covered}px; overflow:hidden;",
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| {
             state.set(Some(keyflow));
-            crate::signing::open(keyflow);
+            crate::signing::open(keyflow, account_sets.clone());
         } }
         }
         telemetry_view::SettingsSheet { telemetry }

@@ -802,6 +802,21 @@ fn lanes_are_drawn_ramped_scaled_and_erased() {
         MidiItemError::BadAmount
     );
     assert_eq!(
+        refused(MidiItemAction::RampLane {
+            id: ID,
+            channel: 0,
+            lane,
+            start: 0,
+            end: i64::MAX,
+            from: 0,
+            to: 1,
+            step: 1,
+            first: e(20)
+        }),
+        MidiItemError::BadAmount,
+        "more points than anyone draws"
+    );
+    assert_eq!(
         refused(MidiItemAction::DrawLane {
             id: ID,
             channel: 0,

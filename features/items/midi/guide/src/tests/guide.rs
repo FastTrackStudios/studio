@@ -5,7 +5,7 @@
 //! song gives the same items.
 #![allow(clippy::excessive_precision, reason = "The Plague's section starts as the old test wrote them")]
 
-use crate::{GuideNote, Options, Section, Song, Subdivision, click_notes, items, notes, segments};
+use crate::{GuideNote, MOST_CLICKS, Options, Section, Song, Subdivision, click_notes, items, notes, segments};
 use midi_conventions::{Cue, Role, click, count};
 use proptest::prelude::*;
 use tempo_map::{TempoMap, TempoPoint, TimeSignature};
@@ -178,6 +178,14 @@ fn six_eight_clicks_every_eighth_and_accents_the_bar() {
     assert_eq!(clicks.len(), 12);
     let accents: Vec<f64> = clicks.iter().filter(|n| n.pitch == click::ACCENT).map(|n| n.at).collect();
     assert_eq!(accents, [0.0, 1.5]);
+}
+
+#[test]
+fn a_song_that_ends_in_a_thousand_years_clicks_as_far_as_the_most() {
+    let end = 3e10;
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let clicks = click_notes(&segments(&tempo, 0.0, end), end, Subdivision::Auto);
+    assert_eq!(clicks.len(), MOST_CLICKS);
 }
 
 #[test]

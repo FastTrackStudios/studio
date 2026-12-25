@@ -66,6 +66,7 @@ pub mod freezes;
 pub mod gallery;
 #[cfg(feature = "showcase")]
 pub mod harness;
+mod held;
 pub mod hosted;
 pub mod hub;
 pub mod ignition_arrangement;

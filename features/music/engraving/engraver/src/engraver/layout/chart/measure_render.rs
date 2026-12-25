@@ -41,6 +41,7 @@ impl ChartLayoutEngine {
             id_base,
             is_boundary,
             harmony_style,
+            opening_room,
         } = params;
         // Check if this measure has melodies (from preprocessed data or raw measure)
         let has_melodies = melody_data.map_or_else(|| !measure.melodies.is_empty(), |data| data.has_content());
@@ -285,7 +286,13 @@ impl ChartLayoutEngine {
         // room past the symbols' own minimums goes first to evening the
         // beats out, rather than to whichever beat the springs favour.
         let equalized = super::symbol_spacing::equalize_equal_beats(&segments, &chord_min_widths);
-        let room = (measure_width - self.config.spatium * 3.0 - chord_min_widths.iter().sum::<f64>()).max(0.0);
+        let signs = opening_room
+            + if include_time_sig {
+                super::system_widths::meter_sign_width(time_signature, self.config.spatium)
+            } else {
+                0.0
+            };
+        let room = (measure_width - signs - self.config.spatium * 3.0 - chord_min_widths.iter().sum::<f64>()).max(0.0);
         let shortfall: f64 = equalized.iter().zip(&chord_min_widths).map(|(e, m)| e - m).sum();
         if shortfall > 0.0 {
             let share = (room / shortfall).min(1.0);
@@ -337,7 +344,8 @@ impl ChartLayoutEngine {
             .justify_to(width_spatiums)
             .no_barlines() // Barlines handled by chart_layout
             .beam_grouping(self.config.beam_grouping)
-            .segment_min_widths(chord_min_widths);
+            .segment_min_widths(chord_min_widths)
+            .opening_room(opening_room);
 
         // Set the rhythm using either entries (for explicit rhythms) or rhythm (for slash fills)
         let opens_on_rest = rhythm_entries
@@ -535,16 +543,25 @@ impl ChartLayoutEngine {
             let over: Vec<_> = std::iter::once(data.segments.as_slice())
                 .chain(voices[..k].iter().map(|(_, voice)| *voice))
                 .collect();
+            let others: Vec<Vec<_>> = over
+                .iter()
+                .copied()
+                .chain(voices[k + 1..].iter().map(|(_, voice)| *voice))
+                .map(<[_]>::to_vec)
+                .collect();
+            let voice = one_voice(data, segments, others);
+            let rhythm = rhythm_builder::build_rhythm(RhythmSource::MelodyData(&voice), config);
+            let signed = rhythm_builder::signed(&rhythm);
             let mut positions = positions.clone();
-            for (tick, by) in super::two_voices::aside(&over, segments, clef, data.key_signature) {
+            for (tick, by) in super::two_voices::aside(&over, segments, &signed, clef, data.key_signature) {
                 for (_, x) in positions.iter_mut().filter(|(at, _)| (at - tick).abs() <= 1) {
                     *x += by * ctx.spatium();
                 }
             }
             let mut built = self.voice_scene(
                 &positions,
-                data,
-                segments,
+                &voice,
+                rhythm,
                 StemDirection::Down,
                 config,
                 width_spatiums,
@@ -575,10 +592,12 @@ impl ChartLayoutEngine {
     ) {
         let positions = beat_positions(result);
         let cues: Vec<_> = data.cues.iter().map(super::grace::without).collect();
+        let voice = one_voice(data, &cues, Vec::new());
+        let rhythm = rhythm_builder::build_rhythm(RhythmSource::MelodyData(&voice), config);
         let mut built = self.voice_scene(
             &positions,
-            data,
-            &cues,
+            &voice,
+            rhythm,
             StemDirection::Up,
             config,
             width_spatiums,
@@ -595,8 +614,8 @@ impl ChartLayoutEngine {
     fn voice_scene(
         &self,
         positions: &[(i32, f64)],
-        data: &super::MeasureMelodyData,
-        segments: &[super::MelodyNoteSegment],
+        voice: &super::MeasureMelodyData,
+        rhythm: rhythm_builder::RhythmBuildResult,
         stems: StemDirection,
         config: &RhythmBuildConfig,
         width_spatiums: f64,
@@ -604,15 +623,6 @@ impl ChartLayoutEngine {
         ctx: &LayoutContext,
         clef: crate::chart::ChartClef,
     ) -> MeasureScene {
-        let voice = super::MeasureMelodyData {
-            segments: segments.to_vec(),
-            total_beats: segments.iter().map(|s| s.beats).sum(),
-            clef: data.clef,
-            key_signature: data.key_signature,
-            voices: Vec::new(),
-            cues: Vec::new(),
-        };
-        let rhythm = rhythm_builder::build_rhythm(RhythmSource::MelodyData(&voice), config);
         let crosses = rhythm
             .head_type_overrides
             .iter()
@@ -626,7 +636,7 @@ impl ChartLayoutEngine {
             .entries(rhythm.entries)
             .note_pitches(rhythm.note_pitches)
             .head_type_overrides(crosses)
-            .note_marks(marks_of(segments))
+            .note_marks(marks_of(&voice.segments))
             .stem_direction(stems)
             .rest_line(if stems == StemDirection::Down { -4 } else { 0 })
             .tick_x(positions.to_vec())
@@ -643,11 +653,27 @@ impl ChartLayoutEngine {
         }
         let mut built = builder.build(ctx);
         let above = Some(stems == StemDirection::Up);
-        self.add_melody_ties(&mut built, &voice, ctx, clef, self.config.draw_melody_barline_ties, above);
-        self.add_melody_slurs(&mut built, &voice, ctx, clef);
-        self.add_melody_articulations(&mut built, &voice, ctx, clef);
+        self.add_melody_ties(&mut built, voice, ctx, clef, self.config.draw_melody_barline_ties, above);
+        self.add_melody_slurs(&mut built, voice, ctx, clef);
+        self.add_melody_articulations(&mut built, voice, ctx, clef);
         super::grace::draw(&mut built, &rhythm.graces, ctx.spatium());
         built
+    }
+}
+
+/// `segments` as a bar of their own, sharing the staff with `others`.
+fn one_voice(
+    data: &super::MeasureMelodyData,
+    segments: &[super::MelodyNoteSegment],
+    others: Vec<Vec<super::MelodyNoteSegment>>,
+) -> super::MeasureMelodyData {
+    super::MeasureMelodyData {
+        segments: segments.to_vec(),
+        total_beats: segments.iter().map(|s| s.beats).sum(),
+        clef: data.clef,
+        key_signature: data.key_signature,
+        voices: others,
+        cues: Vec::new(),
     }
 }
 

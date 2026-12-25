@@ -61,6 +61,8 @@ pub struct Supply {
     pub keyboard: Option<crate::keyboard_in::MidiKeys>,
     /// The setlists ([`crate::setlists`]); none: the window has no page of them.
     pub sets: Option<crate::setlists::Setlists>,
+    /// An account's setlists, on the same page as `sets`, one or the other shown.
+    pub account_sets: Option<crate::setlists::AccountSets>,
 }
 
 /// A person's own choices, kept on their device (the app's).

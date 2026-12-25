@@ -275,9 +275,11 @@ pub(crate) fn NextRow() -> Element {
     }
 }
 
-/// The chart over the bar.
+/// The chart over the bar. `room`: how high the keys may stand while words
+/// are typed over a phone's keyboard, without the safe area; none is as high
+/// as they are.
 #[component]
-pub fn OverBar(children: Element) -> Element {
+pub fn OverBar(#[props(default)] room: Option<f64>, children: Element) -> Element {
     let keyflow: Keyflow = use_context();
     let pane = use_memo(move || keyflow.touch_pane());
     let typing = use_memo(move || {
@@ -301,7 +303,7 @@ pub fn OverBar(children: Element) -> Element {
                 if let Some(why) = refused() {
                     div { "data-phone-said": "", role: "status", style: "flex:none; padding:8px 16px; background:#1b1c20; border-top:1px solid rgba(255,255,255,0.12); color:#FD7273; font-size:13px; line-height:1.3;", "{why}" }
                 }
-                crate::typing_line::TypingLine { typing }
+                crate::typing_line::TypingLine { typing, room }
             } else if let Some(pane) = pane() {
                 TouchBar { pane }
             }

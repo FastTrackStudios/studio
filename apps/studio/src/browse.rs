@@ -251,7 +251,7 @@ impl StudioLibrary {
 
     /// `profile`'s playing patch, changed by `change`, written back as one
     /// edit of `track`'s rig.
-    fn edit_playing(&self, track: TrackId, mut profile: Profile, change: impl FnOnce(&mut signal::Chain) -> Result<(), String>) {
+    pub(crate) fn edit_playing(&self, track: TrackId, mut profile: Profile, change: impl FnOnce(&mut signal::Chain) -> Result<(), String>) {
         let playing = profile.playing.clone();
         let Some(patch) = profile
             .stacks
@@ -266,7 +266,9 @@ impl StudioLibrary {
             tracing::warn!(%why, "browser: the preset didn't load");
             return;
         }
-        match studio_engine::rig::profile_edit(&self.screen.project.peek(), track, &profile) {
+        // The project let go of before the edit runs, which writes it.
+        let edit = studio_engine::rig::profile_edit(&self.screen.project.peek(), track, &profile);
+        match edit {
             Some(edit) => self.screen.run_action(actions::Action::Effects(edit)),
             None => tracing::warn!("browser: the track holds no rig"),
         }
