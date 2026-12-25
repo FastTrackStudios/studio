@@ -198,6 +198,8 @@ pub struct Done {
     pub lost: u64,
     /// The most frames that waited for the writer at once.
     pub high_water: u64,
+    /// Why the recording ended early, if a file couldn't be written.
+    pub failed: Option<WriteFailed>,
 }
 
 impl From<RecorderError> for RecordingError {
@@ -422,9 +424,9 @@ impl Recorder {
         self.shared.failed.load(Ordering::Acquire)
     }
 
-    /// Stop: the takes placed, or why not. A failed write is an error and
-    /// leaves nothing to place (its files stay on disk, readable up to the
-    /// last flush).
+    /// Stop: the takes placed, or why not. A failed write ends the recording
+    /// early: what came until then is placed, and [`Done::failed`] says why
+    /// (its files are readable up to the last flush).
     pub fn stop(&self, context: StopContext<'_>) -> Result<Done, RecorderError> {
         let mut state = lock(&self.state);
         let State::Recording { epoch, audio, midi, .. } = std::mem::replace(&mut *state, State::Idle) else {
@@ -443,7 +445,7 @@ impl Recorder {
         self.writer
             .send(ToWriter::Finish { epoch, reply })
             .map_err(|_| RecorderError::WriterGone)?;
-        let written = written.recv().map_err(|_| RecorderError::WriterGone)??;
+        let written = written.recv().map_err(|_| RecorderError::WriterGone)?;
         Ok(self.place(written, audio, midi, context))
     }
 
@@ -587,6 +589,7 @@ impl Recorder {
             dropped: written.dropped,
             lost: self.shared.lost.swap(0, Ordering::Relaxed),
             high_water: self.shared.high_water.swap(0, Ordering::Relaxed),
+            failed: written.failed,
         }
     }
 }
