@@ -60,9 +60,9 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     run.step = "Enter on Cancel cancels";
     // Past the templates.
     for _ in 0..=Template::ALL.len() {
-        press(&mut run, "tab");
+        press(&mut run, "Tab");
     }
-    press(&mut run, "enter");
+    press(&mut run, "Enter");
     run.until("the window gone", SOON, |run| !run.has("[data-new-rig]"));
     assert_eq!(*rigs.borrow(), ["Worship Guitar"], "nothing made");
     assert_eq!(host.0.open_rigs().rigs().len(), 1);
