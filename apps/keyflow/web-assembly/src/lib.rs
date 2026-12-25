@@ -16,6 +16,8 @@ pub mod own;
 pub mod paper;
 pub mod place;
 pub mod playback;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod recordings;
 pub mod rooms;
 pub mod sets;
 #[cfg(not(target_arch = "wasm32"))]

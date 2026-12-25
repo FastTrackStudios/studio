@@ -1,14 +1,17 @@
 //! The song through Session's engine, offline: a session as Session plays it,
 //! and nothing written near it. Those that need the piano are skipped where it isn't installed.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
 use item::{Item, ItemAction, ItemId};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::{Heard, heard};
 use keyflow_pages::practise::{Plays, Practice};
+use keyflow_web_assembly::recordings::{Coming, Wanted};
 use mixer::MixerAction;
 use project::{Project as _, ProjectState};
 use studio_engine::{Config, Engine, Output};
@@ -16,7 +19,9 @@ use time::SampleRate;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport as _, TransportAction};
 
-use super::{Desk, EnginePlayer, GONE, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, lock, playing, seconds_at, tell_piano};
+use super::{
+    Desk, EnginePlayer, GONE, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, Theirs, lock, playing, seconds_at, tell_piano,
+};
 
 const RATE: u32 = 48_000;
 
@@ -217,6 +222,8 @@ fn how_the_piano_s_loading_goes_is_said() {
     let player = EnginePlayer {
         asks: std::sync::mpsc::channel().0,
         shared: shared.clone(),
+        theirs: None,
+        wanted: Rc::default(),
     };
     let pack = Path::new("piano.signalpack");
     let tell = tell_piano(pack, &shared);
@@ -228,6 +235,91 @@ fn how_the_piano_s_loading_goes_is_said() {
     assert_eq!(player.silent().as_deref(), Some("The piano didn't load: cut short"));
     tell(pack, Loading::Done);
     assert_eq!(player.silent(), None);
+}
+
+/// An account's song: its session is Drive's, and its recordings come after.
+#[test]
+fn an_account_s_song_is_heard_whole_once_its_recordings_have_come() {
+    let device = tempfile::tempdir().unwrap();
+    let drive = tempfile::tempdir().unwrap();
+    let song = drive.path().join("Tide");
+    std::fs::create_dir_all(&song).unwrap();
+    let file = session(&song);
+    let mut theirs = opened(&file);
+    theirs.from = "Studio/Songs/Tide/Tide.session".to_owned();
+
+    let sent = Rc::new(RefCell::new(None::<(PathBuf, Wanted)>));
+    let (asks, asked) = std::sync::mpsc::channel();
+    let shared = std::sync::Arc::new(Shared::default());
+    let player = EnginePlayer {
+        asks,
+        shared: shared.clone(),
+        theirs: Some(Theirs {
+            folder: device.path().to_owned(),
+            bring: Box::new({
+                let sent = sent.clone();
+                move |into, wanted| *sent.borrow_mut() = Some((into, wanted))
+            }),
+        }),
+        wanted: Rc::default(),
+    };
+    let mut desk = desk(Path::new("no.signalpack"));
+    player.follow(&heard(&theirs).expect("heard"));
+    let (into, wanted) = sent.borrow_mut().take().expect("they're sent for");
+    assert_eq!(into, device.path());
+    let named = ["Bass", "Click", "Keys"].map(|name| format!("Studio/Songs/Tide/Media/{name}.wav"));
+    assert_eq!(wanted.files, named);
+    let coming = |left| Coming {
+        left,
+        here: 1 << 20,
+        all: 5 << 20,
+        ..Coming::default()
+    };
+    (wanted.tell)(&coming(3), false);
+    assert_eq!(player.silent().as_deref(), Some("The recordings are coming: 1 of 5 MB"));
+
+    let answer = |desk: &mut Desk| {
+        for ask in asked.try_iter() {
+            desk.answer(ask, &shared);
+        }
+    };
+    answer(&mut desk);
+    desk.play(0.0);
+    assert!(loudest(&listen(&desk.engine, RATE, 1.0)) < 1e-6, "none is here yet");
+
+    // The song edited meanwhile asks for nothing twice.
+    player.follow(&heard(&theirs).expect("heard"));
+    assert!(sent.borrow().is_none());
+    assert!((wanted.still)());
+
+    let media = device.path().join("Studio/Songs/Tide/Media");
+    std::fs::create_dir_all(&media).unwrap();
+    for name in ["Bass", "Click", "Keys"] {
+        std::fs::copy(song.join(format!("Media/{name}.wav")), media.join(format!("{name}.wav"))).unwrap();
+        (wanted.tell)(&coming(0), true);
+    }
+    assert_eq!(player.silent(), None);
+    answer(&mut desk);
+    desk.told(TransportAction::Stop);
+    listen(&desk.engine, RATE, 0.1);
+    desk.play(1.0);
+    let theirs = listen(&desk.engine, RATE, 1.0);
+
+    let mut here = super::tests::desk(Path::new("no.signalpack"));
+    here.follow(heard(&opened(&file)).expect("heard"));
+    here.play(1.0);
+    let own = listen(&here.engine, RATE, 1.0);
+    let apart = own.iter().zip(&theirs).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(
+        loudest(&own) > 0.1 && apart < 1e-6,
+        "as from a folder here: {apart} apart, {} loud for {}",
+        loudest(&theirs),
+        loudest(&own)
+    );
+
+    // Another song is open: these aren't wanted.
+    player.follow(&Heard::nothing());
+    assert!(!(wanted.still)());
 }
 
 #[test]
