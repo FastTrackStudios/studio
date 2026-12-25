@@ -225,6 +225,7 @@ pub fn KeyflowWindow(
     let layout = keyflow.shown_layout();
     let space = keyflow.space();
     let phone = keyflow.phone();
+    let words_room = use_memo(move || keyflow.words_room());
     // Playing, as the foot's transport needs it: told when it starts and
     // stops, not at every tick of the playhead.
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
@@ -296,7 +297,7 @@ pub fn KeyflowWindow(
                         match space {
                             SpaceId::Home => rsx! { PhoneHome {} },
                             SpaceId::Setlists => rsx! { crate::setlists::SetlistsPage {} },
-                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
+                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { room: words_room(), ChartCentre {} } },
                         }
                     }
                 } else {
@@ -473,6 +474,10 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
 /// there is a pointer: on a phone a touch would leave it on.
 const CONTROLS: &str = "
 [data-keyflow-window] :is(button, input, select, textarea) { font-family: inherit; }
+@media (pointer: coarse) {
+    [data-home] [data-action^=chart] { min-height: 44px; padding: 0 14px !important; font-size: 14px !important; }
+    .kf-by-key { display: none; }
+}
 @media (hover: hover) {
 [data-palette]:hover, [data-tool]:hover, [data-title-button]:hover, [data-tab-new]:hover, [data-tab][data-tab-open=false]:hover { box-shadow: inset 0 0 0 99px rgba(255, 255, 255, 0.07); }
 [data-menu-row]:hover { background: #6D28D9; }
@@ -611,6 +616,7 @@ struct Around {
     help: bool,
     menu: bool,
     /// A field of its own has the keyboard while it's open.
+    entry: bool,
     field: bool,
 }
 
@@ -627,6 +633,7 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
         text: keyflow.shown_layout().right.showing() == Some(parts::TEXT),
         help: (keyflow.help)(),
         menu: (keyflow.menu)().is_some(),
+        entry: keyflow.text_entry(),
         field: (keyflow.naming)().is_some() || (keyflow.transposing)() || (keyflow.pasting)() || (keyflow.going_to)(),
     };
     let mut was = use_signal(|| around);
@@ -636,6 +643,10 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
             return;
         }
         let laid_out_anew = (before.arrangement, before.sideways) != (around.arrangement, around.sideways);
+        // The text's entry asks for it itself, and keeps it.
+        if around.entry {
+            return;
+        }
         // The text keeps it while its panel is there.
         if *keyflow.text_focused.peek() && around.text && !laid_out_anew {
             return;
@@ -691,6 +702,8 @@ fn ChartCentre() -> Element {
     let mut told = keyflow.page;
     // The chart as it was when the page was last pressed.
     let mut pressed = use_signal(|| None::<u64>);
+    // Where a press began, and whether the text was being typed then.
+    let mut down = use_hook(|| CopyValue::new(None));
     let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
     // Stopped, a phone's chart shows where Play starts again, as its progress does.
     let playhead = match (keyflow.playhead)() {
@@ -705,6 +718,12 @@ fn ChartCentre() -> Element {
         (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
     });
     // What a finger opened is typed in a field of its own ([`crate::typing_line`]).
+    let last_at = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
+    let written_at = use_memo(move || {
+        let at = keyflow.written_at(last_at.get());
+        last_at.set(at);
+        at
+    });
     let typed_below = {
         let page = keyflow.page.read();
         page.typing.is_some() && (keyflow.phone() || page.touched)
@@ -713,7 +732,20 @@ fn ChartCentre() -> Element {
         div {
             "data-slot-centre": "chart",
             style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
-            onpointerdown: move |_| pressed.set(Some(keyflow.chart.peek().revision)),
+            onpointerdown: move |event| {
+                pressed.set(Some(keyflow.chart.peek().revision));
+                down.set(Some((event.client_coordinates(), *keyflow.text_focused.peek())));
+            },
+            // Pressed, or scrolled while the text was typed: a phone's text
+            // has the keyboard again. A finger's press sends no click.
+            onpointerup: move |event| {
+                let Some((from, typed)) = down.take() else { return };
+                let pressed = (event.client_coordinates() - from).length() < 10.0;
+                if keyflow.text_entry() && (pressed || typed) {
+                    let mut presses = keyflow.text_pressed;
+                    *presses.write() += 1;
+                }
+            },
             EngravedPage {
                 width: keyflow.chart_room(),
                 text,
@@ -738,7 +770,7 @@ fn ChartCentre() -> Element {
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
                 // A field over the page has the keyboard; the page takes it back when that closes.
-                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below,
+                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below && !keyflow.text_entry(),
                 keyboard_asked: (keyflow.keys_asked)(),
                 hint,
                 annotations: keyflow.marking.read().marks.clone(),
@@ -750,7 +782,7 @@ fn ChartCentre() -> Element {
                 onopening: (!only && !chart.snippet).then(|| EventHandler::new(move |part| keyflow.set_up_at(part))),
                 untitled: (!chart.snippet && crate::naming::title_in(&chart.text).is_none()).then(|| crate::naming::UNNAMED.to_owned()),
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
-                aim: keyflow.touch_aim(),
+                aim: keyflow.touch_aim(written_at()),
                 opened: (keyflow.charts_opened)(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
@@ -923,7 +955,7 @@ fn Home() -> Element {
                 div {
                     div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Snippets" }
                     if snippets.is_empty() {
-                        div { style: "color:{DIM};", "None yet: select bars in a chart and press Ctrl+Shift+S to keep them" }
+                        div { style: "color:{DIM};", "None yet" span { class: "kf-by-key", ": select bars in a chart and press Ctrl+Shift+S to keep them" } }
                     }
                     for (n, entry) in snippets.into_iter().enumerate() {
                         LibraryRow { key: "{n}", entry }
@@ -960,7 +992,7 @@ fn LibraryRow(entry: Entry) -> Element {
 pub(crate) const NOTE_KEYS: [(&str, &str); 42] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Pitch first: a digit writes the note"),
-    ("Shift+M", "Duration mode: 1 – 7 are the key's notes"),
+    ("Shift+M", "By degree: 1 – 7 are the key's notes"),
     ("Shift+1 – 7", "There, the length: 64th to whole"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),

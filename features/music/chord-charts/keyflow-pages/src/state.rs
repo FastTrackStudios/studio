@@ -184,6 +184,9 @@ pub struct Keyflow {
     pub text_focused: Signal<bool>,
     /// Counts the charts opened in the window: each opens with its whole line in view.
     pub charts_opened: Signal<u64>,
+    /// Counts the presses on the chart while a phone's text is written: its
+    /// lines take the keyboard back, on the bar already theirs too.
+    pub(crate) text_pressed: Signal<u64>,
     /// Counts the times the page was asked to take the keyboard.
     pub(crate) keys_asked: Signal<u64>,
     /// The page of the chart's text as it last read: what every part
@@ -401,6 +404,7 @@ impl Keyflow {
             // Until the text is pressed: the page's keys work from the start.
             text_focused: Signal::new(false),
             charts_opened: Signal::new(0),
+            text_pressed: Signal::new(0),
             keys_asked: Signal::new(0),
             text_hover: Signal::new(None),
             library: Signal::new(library),
@@ -694,8 +698,11 @@ impl Keyflow {
                     self.step_marks(action == Action::Undo);
                     None
                 }
-                Action::Undo => self.history(project::HistoryAction::Undo),
-                Action::Redo => self.history(project::HistoryAction::Redo),
+                Action::Undo | Action::Redo => self.history(if action == Action::Undo {
+                    project::HistoryAction::Undo
+                } else {
+                    project::HistoryAction::Redo
+                }),
                 _ => None,
             },
         };
@@ -862,10 +869,14 @@ impl Keyflow {
     /// A section of `kind` after the selected one (the last with none
     /// selected), of the palette's bar count, and selected: Enter names it.
     fn add_section(self, kind: crate::actions::SectionKind) -> Result<(), String> {
+        self.add_section_of(kind, *self.section_bars.peek())
+    }
+
+    /// [`Self::add_section`], `bars` long.
+    pub(crate) fn add_section_of(self, kind: crate::actions::SectionKind, bars: u32) -> Result<(), String> {
         let after = self
             .selected_section()
             .unwrap_or_else(|| u32::try_from(self.last_page.peek().sections.len()).unwrap_or(0));
-        let bars = *self.section_bars.peek();
         let mut refused = None;
         self.change(|chart| {
             refused = chart
@@ -1167,15 +1178,9 @@ impl Keyflow {
             return self.stop();
         }
         let from = self
-            .selected_bars()
+            .selected_from()
             // The chart alone shows no selection: it plays from its progress bar's place.
             .filter(|_| !self.chart_only())
-            .and_then(|(bar, _)| {
-                self.last_page
-                    .peek()
-                    .bar(bar)
-                    .and_then(|bar| bar.plays.first().map(|(start, _)| *start))
-            })
             .unwrap_or(*self.resume.peek());
         self.play_from(from)
     }
@@ -1453,6 +1458,13 @@ impl Keyflow {
     }
 
     /// The selected bars, first to last.
+    /// When the bars selected first play, seconds.
+    pub(crate) fn selected_from(self) -> Option<f64> {
+        let (bar, _) = self.selected_bars()?;
+        let page = self.last_page.peek();
+        page.bar(bar)?.plays.first().map(|(start, _)| *start)
+    }
+
     fn selected_bars(self) -> Option<(u32, u32)> {
         use notation_view::gesture::Selected;
         match self.page.peek().selected {
@@ -1537,10 +1549,12 @@ impl Keyflow {
         bare.set(false);
         // Its first beat selected: a letter is its first chord, N its notes.
         self.select(notation_view::gesture::Selected::Beat { bar: 1, beat: 1 });
-        note.set(Some("New chart".to_owned()));
+        // A phone goes straight into it, and would say so once its keys are away.
+        note.set((!self.phone()).then(|| "New chart".to_owned()));
         // By thumb, its chords are written first.
         if self.phone() {
-            self.edit_by_touch(crate::touch_edit::Pane::Chords);
+            self.enter_kind(keyflow_lang::edit::Kind::Chords);
+            self.edit_by_touch();
         }
         Ok(())
     }
@@ -1957,7 +1971,8 @@ impl Keyflow {
             .peek()
             .sections
             .get(section.saturating_sub(1) as usize)
-            .map(|s| s.bars.iter().map(|b| b.number).collect())
+            // A pickup isn't one of its bars.
+            .map(|s| s.bars.iter().filter(|b| !b.pickup).map(|b| b.number).collect())
             .unwrap_or_default();
         let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else {
             return;

@@ -29,7 +29,7 @@ pub(crate) struct Bench {
 
 impl Bench {
     /// Rig `name`, as last made.
-    fn rig(&self, name: &str) -> Arc<FakeRig> {
+    pub(crate) fn rig(&self, name: &str) -> Arc<FakeRig> {
         let made = self.made.lock().expect("the rigs");
         made.iter()
             .rev()

@@ -178,13 +178,14 @@ kept, so it works again when the device comes back.
 ### Web (a browser tab)
 
 - The page dials the relay named by its `config.json` (`"devices":
-  "wss://…"`, deployed beside `drive`), or `?device=<url>` in development,
+  "wss://…"`, deployed beside `drive`), or `?device=<url>` in development (only the deploy's relay is sent the page's sign-in),
   **only when the tab's consent says so** (`localStorage` `fts.device.access`:
   `off` by default, `read`, `control`). Built: the setting is read. *Designed*:
   the toggle in Settings that writes it.
 - Signed in, it sends the Drive/fts-auth access token it already holds
   (`web-drive-access::sign_in::fresh_token`); the made-up library (no
-  Drive) sends `fts.device.token` from `localStorage` (tests, local relay).
+  Drive) sends `fts.device.token` from `localStorage` (tests, local relay):
+  only to a relay on this computer or the one `fts.device.relay` names.
 - Its id is per tab (`sessionStorage`), its name says the browser and app;
   two tabs are two devices.
 - **Lifecycle**: the link lives while the tab does. A hidden tab keeps its

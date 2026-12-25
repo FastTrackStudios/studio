@@ -17,7 +17,7 @@
 use std::cell::RefCell;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -107,13 +107,28 @@ fn use_held_tempo(mut held: Held) -> Held {
 /// a file in them changes: on a thread of its own ([`face_library::watch`]),
 /// this window's only told of it.
 pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
-    let library = use_hook(|| Arc::new(RwLock::new(library())));
+    let (library, reads) = use_hook(|| {
+        let library = Arc::new(RwLock::new(library()));
+        let reads = face_library::watch(&library, RELOAD);
+        (library, reads)
+    });
+    use_faces_of(library, reads)
+}
+
+/// [`use_faces_provider`], `library` read on a thread of its own: the window
+/// is up at once, its panels' faces once they're there.
+pub fn use_faces_loading(library: impl FnOnce() -> Library + Send + 'static) -> Faces {
+    let (library, reads) = use_hook(|| face_library::load(library, RELOAD));
+    use_faces_of(library, reads)
+}
+
+/// `library` for every panel below, drawn again as `reads` counts on.
+fn use_faces_of(library: Arc<RwLock<Library>>, reads: Arc<AtomicU64>) -> Faces {
     let mut generation = use_signal(|| 0_u64);
     let faces = use_context_provider(|| Faces {
         library: Arc::clone(&library),
         generation,
     });
-    let reads = use_hook(|| face_library::watch(&library, RELOAD));
     use_future(move || {
         let reads = Arc::clone(&reads);
         async move {
@@ -346,6 +361,9 @@ pub fn EffectPanel(
     #[props(default)]
     top: f64,
     on_change: EventHandler<Vec<Change>>,
+    /// The hand took hold of the face (before what it changes), and let go
+    /// of it (after).
+    on_hold: Option<EventHandler<bool>>,
 ) -> Element {
     let faces = use_context::<Faces>();
     let held = use_held_tempo(held);
@@ -440,9 +458,16 @@ pub fn EffectPanel(
             narrow.set(String::new());
             picking.set(Some(key));
         }
+        let hold = |now: bool| {
+            if let Some(on_hold) = on_hold.filter(|_| heard.held == Some(now)) {
+                on_hold.call(now);
+            }
+        };
+        hold(true);
         if !changes.is_empty() {
             on_change.call(changes);
         }
+        hold(false);
     });
     use_let_go(&playing, move |heard| on_heard.call(heard));
     let picker = picking.read().clone().and_then(|key| {
@@ -889,6 +914,8 @@ pub fn EffectView(
     face: Option<String>,
     #[props(default)] feeds: Vec<(String, Vec<f64>)>,
     on_change: EventHandler<Vec<Change>>,
+    /// As the panel's.
+    on_hold: Option<EventHandler<bool>>,
 ) -> Element {
     let faces = use_context::<Faces>();
     let held = use_held_tempo(held);
@@ -902,9 +929,16 @@ pub fn EffectView(
     let key = format!("{}@{generation}", package.face.id());
     let playing = use_hook(Playing::default);
     let on_heard = move |heard: Heard| {
+        let hold = |now: bool| {
+            if let Some(on_hold) = on_hold.filter(|_| heard.held == Some(now)) {
+                on_hold.call(now);
+            }
+        };
+        hold(true);
         if !heard.changes.is_empty() {
             on_change.call(heard.changes);
         }
+        hold(false);
     };
     use_let_go(&playing, on_heard);
     rsx! {

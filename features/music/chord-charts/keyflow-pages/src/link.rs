@@ -80,6 +80,19 @@ pub fn selected_at(places: &[Place], page: &ChartPage, at: usize) -> Selected {
     }
 }
 
+/// What byte `at` of the text belongs to, whatever is written there (words,
+/// a cue, a line left empty): the last bar or section begun before it, else
+/// the first there is.
+#[must_use]
+pub fn within(places: &[Place], at: usize) -> Option<Selected> {
+    let begun = places.iter().filter(|place| place.start <= at).max_by_key(|place| place.start);
+    let place = begun.or_else(|| places.iter().min_by_key(|place| place.start))?;
+    Some(match place.what {
+        Placed::Chord { bar, .. } | Placed::Bar { bar } => Selected::Bar(bar),
+        Placed::Section { section } => Selected::Section(section),
+    })
+}
+
 /// Where the bars and sections of one text are in another, someone else's
 /// edit of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,4 +182,22 @@ pub fn places(text: &str) -> Option<Rc<Vec<Place>>> {
         }
         last[0].1.clone()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_line_of_the_text_is_in_its_section() {
+        let text = "Song - Test\n#C 120bpm 4/4\n\nVS 4\nC F G C\n\nCH 4\nF G C F\n[lyrics]\n@1 Hold on\n\nVS 4\n\nBR 4\nAm F C G\n";
+        let places = places(text).expect("it reads");
+        let at = |words: &str| within(&places, text.find(words).expect("written") + 1);
+        assert_eq!(at("Song"), Some(Selected::Section(1)), "before any: the first");
+        assert_eq!(at("CH 4"), Some(Selected::Section(2)));
+        assert_eq!(at("F G C F"), Some(Selected::Bar(5)));
+        assert_eq!(at("Hold on"), Some(Selected::Bar(8)), "the chorus's words are in it");
+        assert_eq!(at("\nBR"), Some(Selected::Section(4)));
+        assert_eq!(within(&[], 3), None);
+    }
 }

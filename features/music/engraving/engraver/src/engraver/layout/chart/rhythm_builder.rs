@@ -874,7 +874,8 @@ fn extract_from_slash(
                 spillback.push_base,
                 spillback.push_level
             );
-            let target_beat = spillback.beat_position;
+            // Counted in the meter's units: a 6/8 bar has two beats here.
+            let target_beat = spillback.beat_position.min(num_beats.saturating_sub(1));
             if target_beat < num_beats && beats_with_pushes[target_beat].is_none() {
                 beats_with_pushes[target_beat] = Some(BeatPushInfo {
                     base: spillback.push_base,
@@ -970,7 +971,7 @@ fn extract_from_slash(
 
                 // Track spillback chord position
                 if let Some(spills) = spillbacks
-                    && let Some(spillback) = spills.iter().find(|s| s.beat_position == beat_idx)
+                    && let Some(spillback) = spills.iter().find(|s| s.beat_position.min(num_beats.saturating_sub(1)) == beat_idx)
                 {
                     result.spillback_positions.push((lands, spillback.chord_symbol.clone()));
                 }
@@ -992,7 +993,7 @@ fn extract_from_slash(
             if let Some(spills) = spillbacks
                 && let Some(spillback) = spills
                     .iter()
-                    .find(|s| s.beat_position == beat_idx && s.push_base == PushPullBase::Standard)
+                    .find(|s| s.beat_position.min(num_beats.saturating_sub(1)) == beat_idx && s.push_base == PushPullBase::Standard)
             {
                 result.spillback_positions.push((rhythm_index, spillback.chord_symbol.clone()));
             }

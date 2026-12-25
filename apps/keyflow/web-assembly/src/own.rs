@@ -41,9 +41,9 @@ impl How {
             How::Nothing if signed_in => {
                 "This browser keeps nothing of the charts made before signing in. Save a copy before you close this page."
             }
-            How::Lasts => "What you made here is kept in this browser only. Sign in to have it everywhere.",
-            How::ForNow => "What you made here is only in this browser, which may clear it. Save a copy, or sign in to keep it.",
-            How::Nothing => "This browser keeps nothing of what you make. Save a copy, or sign in, before you close this page.",
+            How::Lasts => "What you made here is kept in this browser only. Sign in, and you can move it to your account.",
+            How::ForNow => "What you made here is only in this browser, which may clear it. Save a copy.",
+            How::Nothing => "This browser keeps nothing of what you make. Save a copy before you sign in or close this page.",
         }
     }
 }
@@ -189,6 +189,10 @@ async fn files<S: Device + Clone + 'static>(
         if let Some(marked) = marked {
             files.push((format!("Charts/{}", file_name(&title, "marks.json")), marked));
         }
+    }
+    for (from, bytes) in here.unread().await {
+        let title = free(from.trim_end_matches(".kf"), &mut taken);
+        files.push((format!("Unread/{}", file_name(&title, "json")), bytes));
     }
     files.extend(crate::sets::copied(sets.clone(), open, &joined(crate::made_up(), charts)).await);
     files

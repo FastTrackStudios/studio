@@ -32,6 +32,8 @@ use crate::page::drawn_bars;
 /// [`ChartRefusal`]: the text doesn't read, a bar isn't there, or one has
 /// no text of its own and none can be written for it.
 pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, ChartRefusal> {
+    let inside = crate::bars::words_inside(text);
+    let text = inside.as_deref().unwrap_or(text);
     // A bar that plays another again (a `%`, a line's `x2`, a section that
     // is a name alone) is copied as what it plays.
     let mut written = crate::bars::set_apart(text, from.min(to), from.max(to)).unwrap_or_else(|_| text.to_owned());
@@ -77,7 +79,7 @@ pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, 
         if written.is_empty() || (bar == from && written.starts_with('%')) {
             return Err(cannot("it repeats the bar before it"));
         }
-        lines.push(written.to_owned());
+        lines.push(alone(written, measure.time_signature).unwrap_or_else(|| written.to_owned()));
     }
     let first = at(from)?;
     let kind = section_kind(text, &chart, first).unwrap_or_else(|| "VS".to_owned());
@@ -88,6 +90,46 @@ pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, 
         to - from + 1,
         lines.join("\n")
     ))
+}
+
+/// How the bar `written` is written where no barline ends it: `A B` on a
+/// line of barlined bars is one bar, on a line of its own two. None when it's
+/// one bar as it is, or can't be written so.
+pub(crate) fn alone(written: &str, (beats, unit): (u8, u8)) -> Option<String> {
+    let read = |text: &str| read_chart(&format!("Bar\n#C {beats}/{unit}\n\nVS\n{text}\n")).ok();
+    if drawn_bars(&*read(written)?).len() < 2 {
+        return None;
+    }
+    let ended = read(&format!("{written} |"))?;
+    let [bar] = drawn_bars(&ended)[..] else { return None };
+    if !bar.melodies.is_empty() {
+        return None;
+    }
+    let lead = crate::marks::leading(written).last().map_or("", |((_, end), _)| &written[..*end]);
+    let own = keyflow_lang::edit::ChordBar::from_measure(bar).to_text().ok()?;
+    let text = format!("{lead} {own}").trim().to_owned();
+    // The chords alone are written: what else was between them isn't lost.
+    let again = read(&text)?;
+    let changes = |chart: &chord_chart::Chart| (chart.tempo_changes.len(), chart.key_changes.len());
+    let [now] = drawn_bars(&again)[..] else { return None };
+    (keyflow_lang::edit::commit::music(now) == keyflow_lang::edit::commit::music(bar) && changes(&again) == changes(&ended)).then_some(text)
+}
+
+/// The bars `typed` between `|`, each written so that it's one bar on a line
+/// of its own too; none when they all are.
+pub(crate) fn each_alone(typed: &str, meter: (u8, u8)) -> Option<String> {
+    let cells: Vec<&str> = keyflow_lang::text::chart::parser::bar_cells(typed)
+        .into_iter()
+        .map(|(at, len)| &typed[at..at + len])
+        .collect();
+    let written: Vec<Option<String>> = cells.iter().map(|cell| alone(cell, meter)).collect();
+    written.iter().any(Option::is_some).then(|| {
+        let whole = written.into_iter().zip(cells);
+        whole
+            .map(|(own, cell)| own.unwrap_or_else(|| cell.to_owned()))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    })
 }
 
 /// What's written before the rest in a long rest's text: its marks.

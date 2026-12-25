@@ -74,7 +74,8 @@ impl ProjectState {
     }
 
     /// The mix as it stands, for snapshots and variants.
-    pub(crate) fn mix(&self) -> Mix<'_> {
+    #[must_use]
+    pub fn mix(&self) -> Mix<'_> {
         Mix {
             tracks: &self.tracks,
             mixer: &self.mixer,
@@ -412,6 +413,15 @@ impl ProjectState {
                 next.tempo = self.tempo.apply(action)?;
                 // Items that keep their beats move with them.
                 next.pin_items(Some(&self.tempo));
+                // So does what automates their tracks.
+                next.automation = self
+                    .automation
+                    .clone()
+                    .retimed(&self.tempo, &next.tempo, |envelope| self.keeps_beats(envelope));
+                next.automation_items = self.automation_items.retimed(&self.tempo, &next.tempo, |on| {
+                    let envelope = self.automation.get(on);
+                    envelope.is_some_and(|envelope| envelope.time == automation::EnvelopeTime::Seconds && self.keeps_beats(envelope))
+                });
                 next.editing = next.edits_moved(&self.items);
                 next.compings = next.comps_moved(self);
             }
@@ -646,6 +656,20 @@ impl ProjectState {
             | ProjectAction::History(_) => {}
         }
         Ok(next)
+    }
+
+    /// Whether what `envelope` automates keeps its beats when the tempo
+    /// changes, as the items of its track do.
+    fn keeps_beats(&self, envelope: &automation::Envelope) -> bool {
+        use parameters::Holder;
+        let timebase = match (envelope.target.holder, self.mode_owner(&envelope.target)) {
+            // Counted from the item's start, which moves by itself.
+            (Holder::Item(_) | Holder::Take { .. }, _) => return false,
+            (Holder::Slot(block), _) if matches!(self.effects.block(block), Some((effect_chains::Owner::Item(_), ..))) => return false,
+            (_, Some(automation::ModeOwner::Track(track))) => self.timebases.resolve(None, track),
+            _ => self.timebases.project,
+        };
+        automation::EnvelopeTime::following(timebase) == automation::EnvelopeTime::Beats
     }
 
     /// Pin the items to their places in beats as their timebases say. After

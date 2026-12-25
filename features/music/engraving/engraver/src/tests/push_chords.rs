@@ -202,3 +202,36 @@ fn a_sections_first_chord_pushed_leaves_its_own_bar_plain() {
         );
     }
 }
+
+#[test]
+fn a_chord_pushed_over_a_barline_of_six_eight_has_its_own_beat() {
+    let page = render("Song - Band\n#C 100bpm 6/8\n\nVS 2\nC /// Bbmaj7 /// | 'F#m7b5\n");
+    let places: Vec<f64> = symbols(&page.scene).iter().map(|symbol| symbol.1).collect();
+    assert!(places.windows(2).all(|pair| pair[1] - pair[0] > 20.0), "{places:?}");
+}
+
+#[test]
+fn a_chord_pushed_into_a_line_is_right_of_its_clef() {
+    let page = render("Song - Band\n#C 100bpm 4/4\n\nVS 8\nC | F | G | C\n'Ebmaj7#11 / 'F#m7b5 // | F | G | C\n");
+    let first = page.beat_positions.iter().find(|beat| beat.system == 1).expect("line two").x;
+    let symbols = symbols(&page.scene);
+    // The restated symbol is the line's: the push itself is at the end of the line before.
+    let restated = symbols
+        .iter()
+        .filter(|symbol| symbol.0.starts_with('E'))
+        .map(|symbol| symbol.1)
+        .fold(f64::MAX, f64::min);
+    assert!(restated > first - 12.0, "{restated} {first}: {symbols:?}");
+}
+
+#[test]
+fn a_number_is_named_again_in_a_new_key() {
+    let named = |bars: &str| -> Vec<String> {
+        let page = render(&format!("Song - Band\n#C 100bpm 4/4\n\nVS 4\n{bars}\n"));
+        symbols(&page.scene).into_iter().map(|symbol| symbol.0).collect()
+    };
+    assert_eq!(named("1 | #G 1 | 1 | 4"), ["1", "1", "4"]);
+    assert_eq!(named("4 | 1 // #G 1 // | 1 | 4"), ["4", "1", "1", "4"]);
+    assert_eq!(named("1 // #G 1 // | 1 | 4 | 5"), ["1", "1", "4", "5"]);
+    assert_eq!(named("C | #G C | C | F"), ["C", "F"], "a letter is the same chord in any key");
+}

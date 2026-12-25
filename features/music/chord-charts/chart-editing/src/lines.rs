@@ -260,6 +260,12 @@ pub fn add_section(text: &str, chart: &Chart, after: u32, name: &str, bars: u32)
             .last()
             .map_or((4, 4), |m| if m.time_signature.0 == 0 { (4, 4) } else { m.time_signature })
     };
+    // After it: not its last bar's, when that is that one bar's alone.
+    let goes_on = |s: usize| {
+        let bars = crate::bars::bars_of(chart, s);
+        bars.last()
+            .map_or_else(|| meter_of(s), |last| crate::bars::meter_at(text, chart, last, true))
+    };
     let (at, meter) = match after {
         0 => {
             let first = *drawn.first().ok_or(ChartRefusal::NoChart)?;
@@ -267,7 +273,7 @@ pub fn add_section(text: &str, chart: &Chart, after: u32, name: &str, bars: u32)
         }
         n => {
             let s = *drawn.get(n as usize - 1).ok_or(ChartRefusal::NoSuchSection { section: n })?;
-            (block(text, chart, s)?.1, meter_of(s))
+            (block(text, chart, s)?.1, goes_on(s))
         }
     };
     let new = section_text(name, &note, bars, meter)?;

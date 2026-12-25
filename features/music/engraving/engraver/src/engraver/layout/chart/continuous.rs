@@ -211,6 +211,9 @@ impl ChartLayoutEngine {
                 &plan.systems,
             );
 
+            let label = self.margin_label_height(chart_section, section_letters.get(&section_idx).copied(), &ctx);
+            let mut label_foot = 0.0f64;
+
             for (sys_idx, measure_indices) in systems.iter().enumerate() {
                 // Reset chord tracking at line breaks (new systems)
                 // so repeated chords are always visible at the start of each line
@@ -309,6 +312,9 @@ impl ChartLayoutEngine {
                     };
                 }
                 let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
+                if sys_idx == 0 && label > 0.0 {
+                    label_foot = staff_y + label - self.config.spatium;
+                }
 
                 let prefix = system_prefix(
                     chart,
@@ -561,6 +567,7 @@ impl ChartLayoutEngine {
                 total_height += system_height + spacing;
                 global_system_index += 1;
             }
+            total_height = total_height.max(label_foot);
 
             // A folded section drew no measures, so the bar numbers have to be
             // advanced by hand — the bars are played whether or not they are

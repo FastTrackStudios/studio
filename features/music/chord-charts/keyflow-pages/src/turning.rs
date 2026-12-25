@@ -1,6 +1,6 @@
 //! Keys that turn: one in the place of a few, saying what is on now. A
 //! press goes to the next, held it lists them all. Two there are: how music
-//! is written (Notes, Duration, Text) and what the degrees are called.
+//! is written (Write and Text; with a mouse, Notes too) and what the degrees are called.
 
 use app_frame::look::{INK, PILL, RIM};
 use dioxus::prelude::*;
@@ -19,20 +19,20 @@ pub enum Way {
     /// A length, then the note where it is on the staff.
     #[default]
     Notes,
-    /// A length, then the key's degree.
-    Duration,
+    /// A length, then the key's degree: chords, notes or rhythms.
+    Write,
     /// Keyflow's own text.
     Text,
 }
 
 impl Way {
-    pub const ALL: [Way; 3] = [Way::Notes, Way::Duration, Way::Text];
+    pub const ALL: [Way; 3] = [Way::Notes, Way::Write, Way::Text];
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Way::Notes => "Notes",
-            Way::Duration => "Duration",
+            Way::Write => "Write",
             Way::Text => "Text",
         }
     }
@@ -42,7 +42,7 @@ impl Way {
     pub fn id(self) -> &'static str {
         match self {
             Way::Notes => "by-note",
-            Way::Duration => "by-degree",
+            Way::Write => "by-degree",
             Way::Text => "by-text",
         }
     }
@@ -50,8 +50,7 @@ impl Way {
     #[must_use]
     pub fn pane(self) -> Pane {
         match self {
-            Way::Notes => Pane::Notes,
-            Way::Duration => Pane::Duration,
+            Way::Notes | Way::Write => Pane::Write,
             Way::Text => Pane::Text,
         }
     }
@@ -62,7 +61,7 @@ impl Way {
         match page.input.mode {
             Mode::Normal => None,
             Mode::Syntax => Some(Way::Text),
-            _ if page.input.by_degree.is_some() => Some(Way::Duration),
+            _ if page.input.by_degree.is_some() => Some(Way::Write),
             _ => Some(Way::Notes),
         }
     }
@@ -104,21 +103,35 @@ pub struct Open {
 }
 
 impl Keyflow {
+    /// The ways there are: by finger, the palette's one and text.
+    #[must_use]
+    pub fn ways(&self) -> &'static [Way] {
+        let by_finger = self.phone() || self.page.read().touched;
+        if by_finger { &[Way::Write, Way::Text] } else { &Way::ALL }
+    }
+
     /// How music is written now, else the way last used; and whether it is now.
     #[must_use]
     pub fn way(&self) -> (Way, bool) {
         let touch = (self.touch)();
-        let chosen = Way::ALL.into_iter().find(|way| touch.pane == Some(way.pane()));
+        let chosen = [Way::Write, Way::Text].into_iter().find(|way| touch.pane == Some(way.pane()));
         let on = Way::on(&self.page.read()).or(chosen);
-        (on.unwrap_or(touch.lengths.way), on.is_some())
+        let way = on.unwrap_or(touch.lengths.way);
+        let way = if self.ways().contains(&way) { way } else { Way::Write };
+        (way, on.is_some())
     }
 
     /// Written in `way` from here, where the cursor is.
     pub fn write_in(mut self, way: Way) {
         let sheet = *self.sheet.peek();
-        self.choose_pane(way.pane());
-        // From the palette's sheet: it stays.
-        self.sheet.set(sheet);
+        if way == Way::Notes {
+            self.choose_pane(Pane::Select);
+            self.touch_does(chart::ChartViewAction::NoteInputByName);
+        } else {
+            self.choose_pane(way.pane());
+        }
+        // From the palette's sheet: it stays, but over a text's entry.
+        self.sheet.set(sheet.filter(|_| !self.text_entry()));
         let lengths = self.touch.peek().lengths;
         self.keep_lengths(Lengths { way, ..lengths });
     }
@@ -126,7 +139,7 @@ impl Keyflow {
     /// The key pressed: the next way; from anything else, the one last used.
     pub fn turn_way(self) {
         let (way, on) = self.way();
-        self.write_in(if on { next(&Way::ALL, way) } else { way });
+        self.write_in(if on { next(self.ways(), way) } else { way });
     }
 
     pub(crate) fn name_degrees(self, names: Names) {
@@ -144,7 +157,7 @@ impl Keyflow {
 pub(crate) fn WayKey(wide: f64) -> Element {
     let keyflow: Keyflow = use_context();
     let (way, on) = keyflow.way();
-    let then = if on { next(&Way::ALL, way) } else { way };
+    let then = if on { next(keyflow.ways(), way) } else { way };
     rsx! {
         Key {
             mark: "way", says: way.name(), lit: on, plain: true, wide, next: then.name(),
@@ -188,7 +201,7 @@ const HELD: u64 = 380;
 pub(crate) fn WayButton(tall: f64) -> Element {
     let keyflow: Keyflow = use_context();
     let (way, on) = keyflow.way();
-    let then = if on { next(&Way::ALL, way) } else { way };
+    let then = if on { next(keyflow.ways(), way) } else { way };
     let (bg, ink) = if on { (ACCENT, "#ffffff") } else { ("transparent", INK) };
     let mut turn = use_signal(|| 0_u32);
     let mut listed = use_signal(|| false);
@@ -258,7 +271,11 @@ pub fn TurnList() -> Element {
     let names = (keyflow.touch)().lengths.names;
     // By mouse there is no Done beside it: the way out is in the list.
     let leaves = open.turns == Turns::Way && on && keyflow.touch_pane().is_none();
-    let rows = 3 + usize::from(leaves);
+    let rows = usize::from(leaves)
+        + match open.turns {
+            Turns::Way => keyflow.ways().len(),
+            Turns::Names => NAMES.len(),
+        };
     let (left, top) = placed(open, rows as f64 * ROW + 2.0, (keyflow.viewport)());
     let row = |mark: &'static str, says: String, lit: bool, pick: EventHandler<()>| {
         let ink = if lit { "#ffffff" } else { INK };
@@ -293,7 +310,7 @@ pub fn TurnList() -> Element {
             style: "position:absolute; left:{left}px; top:{top}px; z-index:49; width:{WIDTH}px; box-sizing:border-box; border:1px solid {RIM}; border-radius:10px; overflow:hidden; background:{PILL}; box-shadow:0 10px 28px rgba(0,0,0,0.45);",
             match open.turns {
                 Turns::Way => rsx! {
-                    for each in Way::ALL {
+                    for each in keyflow.ways().iter().copied() {
                         {row(each.name(), each.name().to_owned(), on && each == way, EventHandler::new(move |()| keyflow.write_in(each)))}
                     }
                     if leaves {
@@ -388,7 +405,7 @@ mod tests {
         let round = |from: Way| std::iter::successors(Some(from), |way| Some(next(&Way::ALL, *way))).take(4);
         assert_eq!(
             round(Way::Notes).collect::<Vec<_>>(),
-            [Way::Notes, Way::Duration, Way::Text, Way::Notes]
+            [Way::Notes, Way::Write, Way::Text, Way::Notes]
         );
         let said: Vec<_> = std::iter::successors(Some(Names::Numbers), |names| Some(next(&NAMES, *names)))
             .take(4)

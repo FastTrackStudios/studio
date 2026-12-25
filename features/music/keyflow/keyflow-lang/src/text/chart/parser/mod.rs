@@ -197,7 +197,23 @@ impl<'a> ChartParser<'a> {
         let bytes = input.as_bytes();
         let mut tokens: Vec<(usize, &str)> = Vec::new();
         let mut i = 0;
+        // The words of a lyric lane aren't chords, whatever they spell.
+        let mut sung = false;
         while i < bytes.len() {
+            if i == 0 || bytes[i - 1] == b'\n' {
+                let end = input[i..].find('\n').map_or(input.len(), |end| i + end);
+                let line = &input[i..end];
+                let line = line[..comment_start(line).unwrap_or(line.len())].trim();
+                if crate::text::sections::SectionType::parse_with_measure_count(sections::split_heading(line).0).is_some() {
+                    sung = false;
+                } else if let Some((track, ..)) = Self::parse_track_marker(line) {
+                    sung = track == crate::text::chart::TrackType::Lyrics;
+                }
+                if sung {
+                    i = end + 1;
+                    continue;
+                }
+            }
             if bytes[i].is_ascii_whitespace() || bytes[i] == b'|' {
                 i += 1;
                 continue;
@@ -891,6 +907,28 @@ fn blank_directives(body: &str) -> String {
     out
 }
 
+/// `text` from the first thing in it that isn't words in quotes.
+fn after_words(text: &str) -> &str {
+    let mut rest = text.trim();
+    while let Some(words) = rest
+        .strip_prefix("^\"")
+        .or_else(|| rest.strip_prefix("_\""))
+        .or_else(|| rest.strip_prefix('"'))
+    {
+        let Some(end) = words.find('"') else { break };
+        rest = words[end + 1..].trim_start();
+    }
+    rest
+}
+
+/// Whether what a line has before its `|:` is words alone (`"Segno" |: A`):
+/// they are the repeated bar's, and no bar of their own. (After a barline
+/// they are one: `| "Drums" |: A`.)
+#[must_use]
+pub fn words_alone(cell: &str) -> bool {
+    !cell.trim().is_empty() && after_words(cell).is_empty()
+}
+
 /// The bars written in a section's `body`, as (byte offset, length) of
 /// each bar's text, trimmed: the cells between barlines (`|`, `||`, `|:`,
 /// `:|`, `:|x2`) and line ends. A barline inside a melody block (`m{ }`)
@@ -955,7 +993,10 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
                 // A barline: `:`s and `|`s together, then a repeat count.
                 let is_bar = c == b'|' || bytes.get(i + 1) == Some(&b'|');
                 if is_bar {
-                    push(start, i, &mut cells);
+                    let opens_line = start == 0 || body[..start].ends_with('\n');
+                    if !(opens_line && body[i..].starts_with("|:") && words_alone(&body[start..i])) {
+                        push(start, i, &mut cells);
+                    }
                     while i < bytes.len() && matches!(bytes[i], b'|' | b':') {
                         i += 1;
                     }

@@ -7,7 +7,8 @@
 //! `params`). Every view of it is a **package**: a folder with a manifest
 //! ([`manifest::FILE`], `face.styx`) and a Frame document.
 //!
-//! - A **Pro** ([`PackageKind::Pro`]) has a control for every parameter.
+//! - A **Pro** ([`PackageKind::Pro`]) has a control for every parameter
+//!   the effect had when it was made; one it got since is marked.
 //! - A **face** ([`PackageKind::Face`]) shows one algorithm (an LA-2A) with
 //!   its own controls, each writing parameters through a value law.
 //!

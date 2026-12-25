@@ -425,6 +425,15 @@ pub trait Processor: Send {
         let _ = (at, index, value);
     }
 
+    /// Let go of every parameter [`automate`](Self::automate) moved: they
+    /// play as set by hand until it's told of them again. Called on the
+    /// real-time thread before the block's `automate`s, when the envelopes
+    /// playing are replaced (one drawn on, switched off, taken away): those
+    /// still there are told again in the same block. The default does
+    /// nothing: a hosted plug-in keeps the last value it was told, as in
+    /// any host. Real-time safe.
+    fn release_automation(&mut self) {}
+
     /// One block. Inputs are filled and outputs are empty.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>);
 

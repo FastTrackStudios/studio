@@ -241,6 +241,10 @@ impl Engine {
         mix.graph.collect();
         for effect in mix.effects.values() {
             (effect.collect)();
+            // Its envelopes back, and those with no room before sent.
+            if let Some(controller) = &effect.controller {
+                controller.collect();
+            }
         }
         mix.say_silent_plugins(&state);
         mix.report_light_safety();

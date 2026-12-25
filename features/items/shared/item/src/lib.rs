@@ -40,6 +40,10 @@
 
 extern crate alloc;
 
+mod shared_list;
+
+pub use self::shared_list::SharedList;
+
 use alloc::{
     boxed::Box,
     collections::{BTreeMap, BTreeSet},

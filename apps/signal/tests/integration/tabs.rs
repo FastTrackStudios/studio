@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use common::{Gate, Run, desktop_with, library};
 use signal_pages::{HostRef, Mode, RigNow};
+use signal_performance::Template;
 
 const SIZE: (u32, u32) = (1280, 832);
 const SOON: Duration = Duration::from_secs(10);
@@ -56,6 +57,18 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     run.tap("[data-tab-new]");
     run.until("the New rig window", SOON, |run| run.has("[data-new-rig]"));
     picture(&mut run, "new-rig");
+    run.step = "Enter on Cancel cancels";
+    // Past the templates.
+    for _ in 0..=Template::ALL.len() {
+        press(&mut run, "Tab");
+    }
+    press(&mut run, "Enter");
+    run.until("the window gone", SOON, |run| !run.has("[data-new-rig]"));
+    assert_eq!(*rigs.borrow(), ["Worship Guitar"], "nothing made");
+    assert_eq!(host.0.open_rigs().rigs().len(), 1);
+    run.step = "+ again: a bass";
+    run.tap("[data-tab-new]");
+    run.until("the New rig window", SOON, |run| run.has("[data-new-rig]"));
     run.tap("[data-template=Bass]");
     run.tap("[data-new-rig-create]");
     run.until("its tab, playing", SOON, |run| {

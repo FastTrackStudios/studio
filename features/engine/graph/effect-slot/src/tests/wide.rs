@@ -131,6 +131,7 @@ fn its_pins_say_what_it_reads_and_writes() {
     let pins = PinMap {
         inputs: vec![(2, 0), (3, 0)],
         outputs: vec![(0, 4), (1, 8)],
+        key: None,
     };
     let mut slot = WideSlot::new(keyed(0), 4, LANES, &pins, &FORMAT, 0);
     let heard = played(&mut slot, 1, 10);
@@ -212,4 +213,48 @@ fn a_main_of_four_reads_and_writes_all_four_channels() {
     for (got, want) in heard.iter().zip([0.2, 0.4, 0.9, 1.2]) {
         assert!((got - want).abs() < 1e-6, "{heard:?}");
     }
+}
+
+/// Given a key, its sidechain hears those channels, whatever the pins'
+/// default; pins already within the key stay as its DAW had them.
+#[test]
+fn its_sidechain_hears_the_channels_its_key_names() {
+    let heard = |inputs: Vec<(u32, u64)>, key| {
+        let pins = PinMap {
+            inputs,
+            outputs: Vec::new(),
+            key,
+        };
+        played(&mut WideSlot::new(keyed(0), 4, LANES, &pins, &FORMAT, 0), 1, 10)
+    };
+    let near = |got: [f32; 4], want: [f32; 4]| assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{got:?}");
+    near(heard(vec![(2, 0), (3, 0)], None), [0.1, 0.2, 0.3, 0.4]);
+    near(heard(vec![(2, 0), (3, 0)], Some((2, 2))), [3.1, 4.2, 0.3, 0.4]);
+    near(heard(Vec::new(), Some((3, 1))), [4.1, 4.2, 0.3, 0.4]);
+    near(heard(vec![(2, 8), (3, 4)], Some((2, 2))), [4.1, 3.2, 0.3, 0.4]);
+    near(heard(vec![(2, 4), (3, 0)], Some((2, 1))), [3.1, 0.2, 0.3, 0.4]);
+}
+
+/// Bypassed, every channel of the chain passes through, whichever its pins
+/// write, and whichever of its outputs; at half wet each is half and half.
+#[test]
+fn bypassed_every_channel_passes_through() {
+    let slot = |effect: Box<dyn Processor>, on: bool, wet: f64, pins: &PinMap| {
+        let (_controller, slot) = crate::EffectSlot::new(effect, SampleRate::constant(48_000), 2, on, wet);
+        played(
+            &mut WideSlot::new(Box::new(slot.over_a_wide_chain()), 4, LANES, pins, &FORMAT, 0),
+            2,
+            10,
+        )
+    };
+    let near = |got: [f32; 4], want: [f32; 4]| assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{got:?}");
+    let aside = PinMap {
+        inputs: vec![(2, 0), (3, 0)],
+        outputs: vec![(0, 4), (1, 8)],
+        key: None,
+    };
+    near(slot(keyed(0), true, 1.0, &aside), [0.1, 0.2, 0.1, 0.2]);
+    near(slot(keyed(0), false, 1.0, &aside), [0.1, 0.2, 0.3, 0.4]);
+    near(slot(keyed(0), true, 0.5, &aside), [0.1, 0.2, 0.2, 0.3]);
+    near(slot(Box::new(Quad), false, 1.0, &PinMap::default()), [0.1, 0.2, 0.3, 0.4]);
 }

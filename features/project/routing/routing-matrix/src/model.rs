@@ -116,6 +116,22 @@ pub fn action(edit: Edit) -> Option<Action> {
     }
 }
 
+/// A list's edit as the named actions it is: a send's own, or a send taken
+/// off with what it keyed let go of.
+#[must_use]
+pub fn actions(edit: Edit) -> Vec<Action> {
+    let named = |action| match action {
+        ProjectAction::Routing(action) => Some(action.into()),
+        ProjectAction::Effects(action) => Some(action.into()),
+        _ => None,
+    };
+    match edit {
+        Edit::Project(action) => named(action).into_iter().collect(),
+        Edit::Together(all) => all.into_iter().filter_map(named).collect(),
+        Edit::Timeline(_) | Edit::Preset(_) => Vec::new(),
+    }
+}
+
 /// What a press on a cell does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Press {

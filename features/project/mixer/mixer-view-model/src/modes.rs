@@ -4,6 +4,7 @@
 
 use automation::{AutomationAction, Mode, ModeOwner};
 use mixer::{MixerAction, PanMode, StripId};
+use parameters::Holder;
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
 
@@ -58,6 +59,15 @@ pub fn writes(mode: Mode) -> bool {
     matches!(mode, Mode::Touch | Mode::Latch | Mode::LatchPreview | Mode::Write)
 }
 
+/// Whether a hand on the control at `address` is written as it plays: a
+/// writing mode, its envelope armed. One with nothing on it yet, or none,
+/// is made ready by the hand.
+#[must_use]
+pub fn is_written(project: &ProjectState, address: &parameters::Address) -> bool {
+    let ready = |envelope: &automation::Envelope| envelope.armed || envelope.points.is_empty();
+    writes(project.mode_for(address)) && project.automation.on(address).is_none_or(ready)
+}
+
 /// The mode an owner's strip shows.
 #[must_use]
 pub fn mode_of(project: &ProjectState, id: StripId) -> Mode {
@@ -82,6 +92,46 @@ fn whose(id: StripId, picked: &[TrackId]) -> Vec<StripId> {
         StripId::Track(track) => chosen(track, picked).into_iter().map(StripId::Track).collect(),
         StripId::Master(_) => vec![id],
     }
+}
+
+/// `edit` with the envelopes a mode it sets is to write armed: the volume
+/// and pan of its strip and of the strip's sends. In such a mode a hand on
+/// the fader is meant to be kept.
+///
+/// Asked of the whole song: a mixer is drawn from one without envelopes.
+#[must_use]
+pub fn armed(project: &ProjectState, edit: Edit) -> Edit {
+    let Edit::Together(mut actions) = edit else { return edit };
+    let writing: Vec<ModeOwner> = actions
+        .iter()
+        .filter_map(|action| match action {
+            ProjectAction::Automation(AutomationAction::SetTrackMode { owner, mode }) if writes(*mode) => Some(*owner),
+            _ => None,
+        })
+        .collect();
+    let faders = |address: &parameters::Address| {
+        let is = |name: &str| address.parameter == name.into();
+        is(parameters::strip::VOLUME) || is(parameters::strip::PAN)
+    };
+    let owner = |address: &parameters::Address| match address.holder {
+        Holder::Track(track) => Some(ModeOwner::Track(TrackId(track))),
+        Holder::Master => Some(ModeOwner::Master),
+        Holder::Send(send) => project.routing.send(routing::SendId(send)).map(|send| ModeOwner::Track(send.from)),
+        _ => None,
+    };
+    let unarmed = project
+        .automation
+        .envelopes()
+        .iter()
+        .filter(|envelope| !envelope.armed && faders(&envelope.target));
+    let theirs = unarmed.filter(|envelope| owner(&envelope.target).is_some_and(|owner| writing.contains(&owner)));
+    actions.extend(theirs.map(|envelope| {
+        ProjectAction::from(AutomationAction::SetEnvelopeArmed {
+            id: envelope.id,
+            armed: true,
+        })
+    }));
+    Edit::Together(actions)
 }
 
 /// The list the automation button opens.
@@ -183,6 +233,53 @@ mod tests {
             "one not picked is changed alone"
         );
         assert_eq!(ticked(&automation_menu(&c_alone, c.into(), &[])), ["Write"]);
+    }
+
+    /// An envelope kept from being written (as REAPER saves one) is written
+    /// once its track is put in Touch, and not by being shown.
+    #[test]
+    fn a_mode_that_writes_arms_the_faders_envelopes() {
+        let a = TrackId(1);
+        let envelope = automation::Envelope {
+            points: vec![curve::Point::new(0.0, 1.0)],
+            ..automation::Envelope::new(automation::EnvelopeId(4), automation::Target::Volume(a))
+        };
+        let send = automation::Envelope {
+            target: automation::Target::SendVolume(routing::SendId(5)).into(),
+            id: automation::EnvelopeId(5),
+            ..envelope.clone()
+        };
+        let (volume, sent) = (envelope.target.clone(), send.target.clone());
+        let song = ProjectState::from_parts([Track::new(a, "A")], [])
+            .apply_all(&[
+                track::TrackAction::AddTrack {
+                    track: Track::new(TrackId(2), "Verb"),
+                }
+                .into(),
+                routing::RoutingAction::AddSend {
+                    send: routing::Send::to_track(routing::SendId(5), a, TrackId(2)),
+                }
+                .into(),
+                AutomationAction::AddEnvelope { envelope }.into(),
+                AutomationAction::AddEnvelope { envelope: send }.into(),
+            ])
+            .expect("two envelopes");
+        let set = |mode: &str| {
+            let picked = Edit::Together(pick(&automation_menu(&song, a.into(), &[]), mode));
+            let Edit::Together(actions) = armed(&song, picked) else {
+                panic!("one step")
+            };
+            song.apply_all(&actions).expect("set")
+        };
+        assert!(is_written(&set("Touch"), &volume) && is_written(&set("Touch"), &sent));
+        let read = set("Read");
+        assert!(!is_written(&read, &volume) && !read.automation.on(&volume).expect("there").armed);
+        let mode = AutomationAction::SetTrackMode {
+            owner: owner(a.into()),
+            mode: Mode::Touch,
+        };
+        let unarmed = song.apply(&mode.into()).expect("set");
+        assert!(!is_written(&unarmed, &volume), "by its mode alone, an unarmed one isn't");
     }
 
     #[test]

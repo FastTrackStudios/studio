@@ -18,7 +18,15 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
     let screen: Screen = use_context();
     let (project, transport, compared) = (screen.project, screen.transport, screen.compared);
     let playing = use_memo(move || transport.read().playing);
-    let history = use_signal(History::default);
+    let mut history = use_signal(History::default);
+    // Measured afresh, asked here or anywhere, another song's too.
+    let afresh = screen.measured_afresh;
+    use_effect(move || {
+        let _asked = afresh();
+        if !history.peek().is_empty() {
+            history.write().clear();
+        }
+    });
     let track = use_memo(move || compared.read().track);
     // The reference's items and tracks: measured again when they change.
     let reference = use_memo(move || {
@@ -31,7 +39,10 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
             .filter(|item| tracks.contains(&item.track))
             .cloned()
             .collect();
-        let gains: Vec<f64> = tracks.iter().map(|id| project.mixer.strip(*id).gain).collect();
+        let gains: Vec<(f64, f64)> = tracks
+            .iter()
+            .map(|id| (reference_compare::faders(&project, *id), project.mixer.strip(*id).trim))
+            .collect();
         (!items.is_empty()).then_some((items, gains))
     });
     // Measured once some of the mix has been heard: there's something to match.
