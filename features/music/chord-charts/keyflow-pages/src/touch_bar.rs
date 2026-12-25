@@ -19,9 +19,12 @@ use crate::supply::Saving;
 use crate::touch_edit::{Choices, Pane};
 use crate::turning::{TextLine, TurnSign, WayKey};
 
-/// A key's height, and the least its width is on a phone's side: Apple's
-/// touch target. All of it is the key: they stand edge to edge.
+/// A key's height: Apple's touch target. All of it is the key: they stand
+/// edge to edge.
 pub(crate) const SIDE: f64 = 44.0;
+/// The least a key's width is on a phone's side: with it every mode's keys and
+/// the modes are two rows on the narrowest phone made now, and grow to fill them.
+const NARROW: f64 = 38.0;
 /// The degrees' own row: what is pressed most.
 pub(crate) const DEGREE: f64 = 56.0;
 /// What the keys stand on, and the line between two.
@@ -155,7 +158,7 @@ pub(crate) fn Key(
         _ => 11,
     };
     let grows = if wide == 0.0 { 1.0 } else { wide };
-    let least = if sideways { SIDE * grows } else { 0.0 };
+    let least = if sideways { NARROW * grows } else { 0.0 };
     // Held: which press it is, and whether that one has gone on by itself
     // (its click is then not one more).
     let mut turn = use_signal(|| 0_u32);
@@ -360,8 +363,7 @@ fn placed(status: &str) -> (String, String) {
     (main, words.join(", "))
 }
 
-/// How wide what's told is on a phone's side, in keys: with it the chords'
-/// keys and the modes are two rows on the narrowest phone made now.
+/// How wide what's told is on a phone's side, in keys as wide as they are tall.
 pub(crate) const TOLD_SIDEWAYS: f64 = 2.4;
 
 /// Where the editing is, between the keys that move it.
@@ -425,6 +427,8 @@ fn TouchBar(pane: Pane) -> Element {
             }
         }
     });
+    // On a tablet the status line is under it, and clear of the home indicator itself.
+    let foot = if phone { "padding-bottom:env(safe-area-inset-bottom, 0px);" } else { "" };
     let sideways = keyflow.sideways();
     let by_hand = phone || keyflow.page.read().touched;
     let now = touch();
@@ -473,7 +477,7 @@ fn TouchBar(pane: Pane) -> Element {
             "data-touch-bar": "{pane.name()}",
             // A touch heard here has the keys' pressed look drawn at once.
             ontouchstart: move |_| {},
-            style: "position:relative; flex:none; z-index:3; background:{GROUND}; color:#EDEDEF; padding-bottom:env(safe-area-inset-bottom, 0px);",
+            style: "position:relative; flex:none; z-index:3; background:{GROUND}; color:#EDEDEF; {foot}",
             div { style: if sideways { "display:flex; flex-wrap:wrap;" } else { "width:100%;" },
                 if pane == Pane::Text {
                     TextLine {}
