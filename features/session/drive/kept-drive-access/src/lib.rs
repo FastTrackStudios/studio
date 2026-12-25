@@ -138,13 +138,15 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
                 self.away.set(false);
                 Ok(answer)
             }
-            Err(why @ (DriveError::Unreachable { .. } | DriveError::SignedOut)) if !self.device.left() => match self.device.get(key).await {
-                Some(bytes) => {
-                    self.away.set(true);
-                    Err(Instead::Kept(bytes))
+            Err(why @ (DriveError::Unreachable { .. } | DriveError::SignedOut)) if !self.device.left() => {
+                match self.device.get(key).await {
+                    Some(bytes) => {
+                        self.away.set(true);
+                        Err(Instead::Kept(bytes))
+                    }
+                    None => Err(Instead::Refused(why)),
                 }
-                None => Err(Instead::Refused(why)),
-            },
+            }
             Err(why) => Err(Instead::Refused(why)),
         }
     }

@@ -1129,8 +1129,14 @@ mod tests {
             token: "t".into(),
         };
         for drive in [WebDrive::new("/api", Some(link)), WebDrive::anonymous("/api")] {
-            assert!(matches!(pollster::block_on(drive.projects(&org)), Err(DriveError::Denied | DriveError::SignedOut)));
-            assert!(matches!(pollster::block_on(drive.remove_share(&org, "t")), Err(DriveError::Denied | DriveError::SignedOut)));
+            assert!(matches!(
+                pollster::block_on(drive.projects(&org)),
+                Err(DriveError::Denied | DriveError::SignedOut)
+            ));
+            assert!(matches!(
+                pollster::block_on(drive.remove_share(&org, "t")),
+                Err(DriveError::Denied | DriveError::SignedOut)
+            ));
         }
     }
 }

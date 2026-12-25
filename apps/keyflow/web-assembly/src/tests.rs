@@ -440,7 +440,11 @@ mod account {
             assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), chart.text.clone())]);
             drive.network(Network::Up);
             pollster::block_on(keeper.flush());
-            assert_eq!(text_of(&stored(&drive, HARBOR)), chart.text, "signed in again: written, by the same page");
+            assert_eq!(
+                text_of(&stored(&drive, HARBOR)),
+                chart.text,
+                "signed in again: written, by the same page"
+            );
         });
     }
 
@@ -456,7 +460,10 @@ mod account {
             drive.network(Network::Down);
             pollster::block_on(keeper.flush());
             let said = keyflow.saving.peek().clone();
-            assert!(matches!(&said, Saving::Failed(why) if why.contains("leave this page open")), "{said:?}");
+            assert!(
+                matches!(&said, Saving::Failed(why) if why.contains("leave this page open")),
+                "{said:?}"
+            );
         });
     }
 

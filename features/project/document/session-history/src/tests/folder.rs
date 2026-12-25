@@ -388,6 +388,27 @@ fn changes_that_cant_both_stand_leave_a_version_of_the_edits() {
     assert!(kept.iter().any(|version| version.text.contains("Mine")), "{kept:?}");
 }
 
+/// The same fader moved in both places.
+#[test]
+fn one_thing_changed_in_both_leaves_a_version_of_the_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let file = session.save().unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    session.execute_all(&[volume(2, 0.25)]).unwrap();
+    let mine = session.state();
+    drop(session);
+    fs::write(&file, text.replace("{id 2, name Bass}", "{id 2, name Bass, gain -6dB}")).unwrap();
+    let reopened = SessionHistory::new(1);
+    reopened.open(&folder).unwrap();
+    assert_eq!(reopened.state().mixer.strip(TrackId(2)).gain, 10f64.powf(-6.0 / 20.0));
+    drop(reopened);
+    let store = crate::store::Store::open(&folder.join(HISTORY)).unwrap();
+    let kept = store.checkpoints().unwrap();
+    assert!(kept.iter().any(|version| version.text == session_text::to_text(&mine)), "{kept:?}");
+}
+
 /// A computer that lost its power leaves a file just written empty.
 #[test]
 fn an_empty_text_beside_a_history_is_no_song_without_anything() {

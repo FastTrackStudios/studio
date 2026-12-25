@@ -10,6 +10,11 @@
 //! that can't be written (a full disk, the app closing) leaves the last one
 //! as it was; and the app waits for those under way before it ends
 //! ([`Saver::finish`]).
+//!
+//! A file changed by something else since it was read or written here (Session
+//! saving the song, a sync) isn't written over: a song's changes from here are
+//! made on the song that is there ([`merged`]), and what can't be put together
+//! for certain is kept in a copy beside it.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -18,15 +23,28 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use project::ProjectState;
+use session_text::light_show;
+
 /// A save's place among all the saves asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Ticket(u64);
 
-/// The files written, and the newest ticket each was written with.
+/// The last text written to a file.
+#[derive(Debug)]
+struct Written {
+    ticket: Ticket,
+    /// The chart's text here, and what was written for it (with someone
+    /// else's changes in it).
+    here: String,
+    file: String,
+}
+
+/// The files written, and what was written to each last.
 #[derive(Debug, Default)]
 pub struct Saver {
     next: AtomicU64,
-    written: Mutex<BTreeMap<PathBuf, Ticket>>,
+    written: Mutex<BTreeMap<PathBuf, Written>>,
     under_way: Mutex<usize>,
     ended: Condvar,
 }
@@ -70,25 +88,126 @@ impl Saver {
         *left == 0
     }
 
+    /// `path` opened here: `here` is the chart's text as it was read from
+    /// `file`, the file's. What was saved to it since says it better.
+    pub fn opened(&self, path: &Path, here: String, file: String) {
+        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        written.entry(path.to_path_buf()).or_insert(Written {
+            ticket: Ticket(0),
+            here,
+            file,
+        });
+    }
+
     /// The next save's place: taken as the edit is made.
     pub fn ticket(&self) -> Ticket {
         Ticket(self.next.fetch_add(1, Ordering::Relaxed))
     }
 
     /// Write `text` to `path`, unless a later ticket's was written there
-    /// already. Answers whether it was written.
+    /// already. Answers whether it was written. `read` is the text the chart
+    /// was first opened from.
     ///
     /// # Errors
     /// The file can't be written.
-    pub fn write(&self, ticket: Ticket, path: &Path, text: impl FnOnce() -> String) -> std::io::Result<bool> {
+    pub fn write(
+        &self,
+        ticket: Ticket,
+        path: &Path,
+        read: impl FnOnce() -> Option<String>,
+        text: impl FnOnce() -> String,
+    ) -> std::io::Result<bool> {
         let mut written = self.written.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if written.get(path).is_some_and(|last| *last > ticket) {
+        if written.get(path).is_some_and(|last| last.ticket > ticket) {
             return Ok(false);
         }
-        replace(path, &text())?;
-        written.insert(path.to_path_buf(), ticket);
+        let here = text();
+        let there = match std::fs::read(path) {
+            Ok(there) => Some(there),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
+            Err(why) => return Err(why),
+        };
+        let last = written.get(path);
+        let file = match there {
+            Some(there) if last.is_none_or(|last| last.file.as_bytes() != there) => {
+                let base = last.map(|last| last.here.clone()).or_else(read);
+                let song = path.extension().is_some_and(|ext| ext == "session");
+                let (file, certain) = match std::str::from_utf8(&there) {
+                    Ok(there) if song => merged(base.as_deref(), &here, there),
+                    Ok(there) => (here.clone(), base.as_deref() == Some(there) || here == there),
+                    Err(_) => (here.clone(), false),
+                };
+                if !certain {
+                    keep_beside(path, &there)?;
+                }
+                file
+            }
+            Some(there) if path.extension().is_some_and(|ext| ext == "session") => {
+                // Ours, as it was left: only the light show's name and the others' changes are in it alone.
+                let base = last.map(|last| last.here.clone());
+                merged(base.as_deref(), &here, &String::from_utf8_lossy(&there)).0
+            }
+            _ => here.clone(),
+        };
+        replace(path, &file)?;
+        written.insert(path.to_path_buf(), Written { ticket, here, file });
         Ok(true)
     }
+}
+
+/// The song's text to write: what was changed `here` since `base`, made on the
+/// song that is `there` now; and whether nothing of either is lost by it. The
+/// light show `there` names stays named, its lighting in its own file.
+fn merged(base: Option<&str>, here: &str, there: &str) -> (String, bool) {
+    let (show, there) = light_show::chosen(there);
+    let song = |text: &str| {
+        let song = session_text::from_text(text).ok()?;
+        Some(if show.is_some() { light_show::split(&song).0 } else { song })
+    };
+    let named = |song: &ProjectState| {
+        let text = session_text::to_text(song);
+        match &show {
+            Some(name) => light_show::choosing(&text, name),
+            None => text,
+        }
+    };
+    let Some(mine) = song(here) else {
+        return (here.to_owned(), false);
+    };
+    let both = || {
+        let (base, theirs) = (song(base?)?, session_text::from_text(&there).ok()?);
+        if theirs == base || theirs == mine {
+            return Some((mine.clone(), true));
+        }
+        let changes = |song: &ProjectState| session_text::import(&session_text::to_text(song), &base).ok();
+        let on_theirs = theirs.apply_all(&changes(&mine)?).ok()?;
+        // The other way round comes to the same: neither undid the other.
+        let certain = mine.apply_all(&changes(&theirs)?).is_ok_and(|on_mine| on_mine == on_theirs);
+        Some((on_theirs, certain))
+    };
+    match both() {
+        Some((song, certain)) => (named(&song), certain),
+        None => (named(&mine), false),
+    }
+}
+
+/// What was in `path`'s file, in a copy beside it with a name of its own.
+fn keep_beside(path: &Path, there: &[u8]) -> std::io::Result<()> {
+    let name = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    let (stem, ending) = (name(path.file_stem()), name(path.extension()));
+    for number in 1.. {
+        let copy = path.with_file_name(format!("{stem} (changed elsewhere {number}).{ending}"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&copy) {
+            Ok(mut file) => {
+                tracing::warn!(keyflow.path = %path.display(), keyflow.copy = %copy.display(), "keyflow: changed by something else; that version is kept beside it");
+                file.write_all(there)?;
+                return file.sync_all();
+            }
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(why) => return Err(why),
+        }
+    }
+    Ok(())
 }
 
 /// `path`'s text made `text`, whole or not at all: written beside it, then
@@ -130,8 +249,8 @@ mod tests {
         let path = folder.path().join("a.kf");
         let saver = Saver::new();
         let (first, second) = (saver.ticket(), saver.ticket());
-        assert!(saver.write(second, &path, || "second".to_owned()).expect("written"));
-        assert!(!saver.write(first, &path, || "first".to_owned()).expect("nothing to write"));
+        assert!(saver.write(second, &path, || None, || "second".to_owned()).expect("written"));
+        assert!(!saver.write(first, &path, || None, || "first".to_owned()).expect("nothing to write"));
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "second");
     }
 
@@ -141,9 +260,9 @@ mod tests {
         let (a, b) = (folder.path().join("a.kf"), folder.path().join("b.kf"));
         let saver = Saver::new();
         let (old_a, new_a, only_b) = (saver.ticket(), saver.ticket(), saver.ticket());
-        assert!(saver.write(new_a, &a, || "new".to_owned()).expect("written"));
-        assert!(saver.write(only_b, &b, || "b".to_owned()).expect("written"));
-        assert!(!saver.write(old_a, &a, || "old".to_owned()).expect("nothing to write"));
+        assert!(saver.write(new_a, &a, || None, || "new".to_owned()).expect("written"));
+        assert!(saver.write(only_b, &b, || None, || "b".to_owned()).expect("written"));
+        assert!(!saver.write(old_a, &a, || None, || "old".to_owned()).expect("nothing to write"));
         assert_eq!(std::fs::read_to_string(&a).expect("read"), "new");
     }
 
@@ -153,7 +272,7 @@ mod tests {
         let path = folder.path().join("a.kf");
         let saver = Saver::new();
         for text in ["one", "two", "opened again"] {
-            assert!(saver.write(saver.ticket(), &path, || text.to_owned()).expect("written"));
+            assert!(saver.write(saver.ticket(), &path, || None, || text.to_owned()).expect("written"));
         }
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "opened again");
     }
@@ -167,7 +286,7 @@ mod tests {
         about.set_readonly(true);
         std::fs::set_permissions(&path, about).expect("set");
         let saver = Saver::new();
-        assert!(saver.write(saver.ticket(), &path, || "new".to_owned()).is_err());
+        assert!(saver.write(saver.ticket(), &path, || None, || "new".to_owned()).is_err());
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "kept");
         assert_eq!(
             std::fs::read_dir(folder.path()).expect("listed").count(),
@@ -186,7 +305,7 @@ mod tests {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o664)).expect("set");
         std::os::unix::fs::symlink(&file, &link).expect("linked");
         let saver = Saver::new();
-        assert!(saver.write(saver.ticket(), &link, || "new".to_owned()).expect("written"));
+        assert!(saver.write(saver.ticket(), &link, || None, || "new".to_owned()).expect("written"));
         assert!(std::fs::symlink_metadata(&link).expect("there").is_symlink());
         assert_eq!(std::fs::read_to_string(&file).expect("read"), "new");
         assert_eq!(std::fs::metadata(&file).expect("there").permissions().mode() & 0o777, 0o664);
@@ -201,10 +320,10 @@ mod tests {
         std::fs::write(&plain, "").expect("written");
         let mode = |path: &std::path::Path| std::fs::metadata(path).expect("there").permissions().mode();
         let saver = Saver::new();
-        assert!(saver.write(saver.ticket(), &path, || "new".to_owned()).expect("written"));
+        assert!(saver.write(saver.ticket(), &path, || None, || "new".to_owned()).expect("written"));
         assert_eq!(mode(&path), mode(&plain), "open to whoever any new file is");
         std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o555)).expect("locked");
-        let wrote = saver.write(saver.ticket(), &path, || "again".to_owned());
+        let wrote = saver.write(saver.ticket(), &path, || None, || "again".to_owned());
         std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o755)).expect("unlocked");
         assert!(wrote.expect("written"));
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "again");
@@ -220,11 +339,92 @@ mod tests {
         std::thread::spawn(move || {
             let _begun = begun;
             wait.recv().expect("told to go");
-            SAVER.write(ticket, &to, || "last edit".to_owned()).expect("written");
+            SAVER.write(ticket, &to, || None, || "last edit".to_owned()).expect("written");
         });
         assert!(!SAVER.finish(Duration::from_millis(1)), "one is under way");
         go.send(()).expect("told");
         assert!(SAVER.finish(Duration::from_secs(20)));
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "last edit");
+    }
+
+    fn song(actions: &[project::ProjectAction]) -> project::ProjectState {
+        project::ProjectState::default().apply_all(actions).expect("a song")
+    }
+
+    fn track(id: u64, name: &str) -> project::ProjectAction {
+        track::TrackAction::AddTrack {
+            track: track::Track::new(track::TrackId(id), name),
+        }
+        .into()
+    }
+
+    fn chart(text: &str) -> project::ProjectAction {
+        project::ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text: text.into() })
+    }
+
+    /// Opened here, then saved by Session with a track more: the chart edited
+    /// here is saved into that song, twice.
+    #[test]
+    fn a_song_session_saved_since_keeps_what_it_saved() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("a.session");
+        let text = |song: &project::ProjectState| session_text::to_text(song);
+        let read = song(&[track(1, "Bass"), chart("one")]);
+        std::fs::write(&path, text(&song(&[track(1, "Bass"), chart("one"), track(2, "Keys")]))).expect("written");
+        let saver = Saver::new();
+        for chart_here in ["two", "three"] {
+            let here = song(&[track(1, "Bass"), chart(chart_here)]);
+            assert!(
+                saver
+                    .write(saver.ticket(), &path, || Some(text(&read)), || text(&here))
+                    .expect("written")
+            );
+            let saved = session_text::from_text(&std::fs::read_to_string(&path).expect("read")).expect("a song");
+            assert_eq!(saved, song(&[track(1, "Bass"), chart(chart_here), track(2, "Keys")]));
+        }
+        assert_eq!(
+            std::fs::read_dir(folder.path()).expect("listed").count(),
+            1,
+            "nothing to keep apart"
+        );
+    }
+
+    #[test]
+    fn a_chart_changed_in_both_places_is_kept_beside_it() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let text = |chart_text: &str| session_text::to_text(&song(&[chart(chart_text)]));
+        for (name, read, there, here) in [
+            ("a.kf", "one".to_owned(), "theirs".to_owned(), "mine".to_owned()),
+            ("b.session", text("one"), text("theirs"), text("mine")),
+            ("c.session", text("one"), "half a so".to_owned(), text("mine")),
+        ] {
+            let path = folder.path().join(name);
+            std::fs::write(&path, &there).expect("written");
+            let saver = Saver::new();
+            assert!(saver.write(saver.ticket(), &path, || Some(read), || here.clone()).expect("written"));
+            assert_eq!(std::fs::read_to_string(&path).expect("read"), here);
+            let copy = path.with_file_name(name.replace('.', " (changed elsewhere 1)."));
+            assert_eq!(std::fs::read_to_string(copy).expect("kept"), there);
+        }
+    }
+
+    /// A song playing a light show of its own file: the song stays its, and
+    /// the lighting read with it isn't written into the song.
+    #[test]
+    fn a_song_with_a_light_show_goes_on_naming_it() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("a.session");
+        let named = |song: &project::ProjectState| session_text::light_show::choosing(&session_text::to_text(song), "Club");
+        let read = song(&[track(1, "Bass"), chart("one")]);
+        let here = song(&[track(1, "Bass"), chart("two")]);
+        std::fs::write(&path, named(&read)).expect("written");
+        let saver = Saver::new();
+        let base = session_text::to_text(&read);
+        assert!(
+            saver
+                .write(saver.ticket(), &path, || Some(base), || session_text::to_text(&here))
+                .expect("written")
+        );
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), named(&here));
     }
 }

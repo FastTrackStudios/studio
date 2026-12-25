@@ -332,7 +332,9 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
             Err(DriveError::SignedOut) => Err(NotKept::Yet(Saving::Failed(
                 match kept {
                     true => "you're signed out. Kept on this device: reload the page and sign in to save it",
-                    false => "you're signed out, and there is no room on this device: sign in again in another tab, and leave this one open",
+                    false => {
+                        "you're signed out, and there is no room on this device: sign in again in another tab, and leave this one open"
+                    }
                 }
                 .to_owned(),
             ))),

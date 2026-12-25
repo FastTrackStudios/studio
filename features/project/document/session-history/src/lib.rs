@@ -1028,8 +1028,8 @@ impl Folder {
     /// save's. A `blank` history is made from it whole. `read` is the file's
     /// stamp from before it was read: changed since, it's taken in again.
     ///
-    /// Where the two can't both stand (the same new track's number given
-    /// twice), the text's stands, and the song as it was here is kept as a
+    /// Where the two can't both stand (one thing changed in both, the same
+    /// new track's number given twice), the text's stands, and the song as it was here is kept as a
     /// version of its own.
     fn take_in(&mut self, doc: &mut LoroProject, raw: &str, read: Option<Stamp>, blank: bool) -> Result<Option<usize>, SessionError> {
         let history = self.path.join(HISTORY);
@@ -1058,30 +1058,39 @@ impl Folder {
             Some(hash) => self.store.store().saved_text(hash).map_err(history_error(&history))?,
             None => None,
         };
-        let changes = match base.map(|base| session_text::from_text(&base)) {
-            Some(Ok(base)) => Some(session_text::import(&text, &base).map_err(unread)?),
-            Some(Err(_)) | None => None,
-        };
-        let actions = match changes.filter(|changes| now.apply_all(changes).is_ok()) {
-            Some(changes) => changes,
-            None => {
-                let here = session_text::to_text(&now);
-                if !blank && last.is_some_and(|last| last != hash_of(&here)) {
-                    let when = now_seconds();
-                    self.store
-                        .store()
-                        .put_checkpoint(&Checkpoint {
-                            name: format!("Not saved {when}"),
-                            at: 0,
-                            parent: None,
-                            text: here,
-                            when,
-                        })
-                        .map_err(history_error(&history))?;
-                }
-                session_text::import(&text, &now).map_err(unread)?
+        let mut both = None;
+        if let Some(Ok(base)) = base.map(|base| session_text::from_text(&base)) {
+            let theirs = session_text::import(&text, &base).map_err(unread)?;
+            if let Ok(merged) = now.apply_all(&theirs) {
+                // The other way round comes to the same: neither undid the other.
+                let certain = now == base || {
+                    let ours = session_text::import(&session_text::to_text(&now), &base).map_err(unread)?;
+                    let text = base.apply_all(&theirs);
+                    text.and_then(|text| text.apply_all(&ours)).is_ok_and(|other| other == merged)
+                };
+                both = Some((theirs, certain));
             }
+        }
+        let (actions, certain) = match both {
+            Some(both) => both,
+            None => (session_text::import(&text, &now).map_err(unread)?, false),
         };
+        if !certain && !blank {
+            let here = session_text::to_text(&now);
+            if last.is_some_and(|last| last != hash_of(&here)) {
+                let when = now_seconds();
+                self.store
+                    .store()
+                    .put_checkpoint(&Checkpoint {
+                        name: format!("Not saved {when}"),
+                        at: 0,
+                        parent: None,
+                        text: here,
+                        when,
+                    })
+                    .map_err(history_error(&history))?;
+            }
+        }
         if !actions.is_empty() {
             doc.execute_all(&actions)
                 .map_err(|why| SessionError::Refused { path: shown(&file), why })?;

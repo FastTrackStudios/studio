@@ -121,7 +121,9 @@ impl Folders {
 /// It can't be read, in words.
 pub fn read(entry: &Entry) -> Result<Entry, String> {
     let text = std::fs::read_to_string(&entry.from).map_err(|why| why.to_string())?;
-    let song = session_text::from_text(&text).map_err(|why| why.to_string())?;
+    let path = Path::new(&entry.from);
+    let song = crate::desktop::song(path, &text)?;
+    crate::desktop::SAVER.opened(path, session_text::to_text(&song), text);
     let chart = session_chart::open(&song)
         .map(|document| session_chart::text_of(&song, &document))
         .unwrap_or_default();

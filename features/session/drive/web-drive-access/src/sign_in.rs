@@ -459,8 +459,8 @@ mod page {
                 return Turn(None);
             };
             let options = js_sys::Object::new();
-            let signal = of(&js_sys::global(), "AbortSignal")
-                .and_then(|signals| call(&signals, "timeout")?.call1(&signals, &TURN_MS.into()).ok());
+            let signal =
+                of(&js_sys::global(), "AbortSignal").and_then(|signals| call(&signals, "timeout")?.call1(&signals, &TURN_MS.into()).ok());
             if let Some(signal) = signal {
                 let _ = js_sys::Reflect::set(&options, &"signal".into(), &signal);
             }
@@ -595,9 +595,17 @@ mod tests {
         };
         let (sent, now) = (tokens("old", "r1", 500.0), 1000.0);
         let refused = || Some((400, serde_json::json!({ "error": "invalid_grant" })));
-        let renewed = || Some((200, serde_json::json!({ "access_token": "new", "refresh_token": "r2", "expires_in": 60 })));
+        let renewed = || {
+            Some((
+                200,
+                serde_json::json!({ "access_token": "new", "refresh_token": "r2", "expires_in": 60 }),
+            ))
+        };
         let new = tokens("new", "r2", 61_000.0);
-        assert_eq!(after_refresh(&sent, Some(sent.clone()), renewed(), now), After::Renewed(new.clone()));
+        assert_eq!(
+            after_refresh(&sent, Some(sent.clone()), renewed(), now),
+            After::Renewed(new.clone())
+        );
         assert_eq!(after_refresh(&sent, Some(sent.clone()), refused(), now), After::Ended);
         assert_eq!(
             after_refresh(&sent, Some(new.clone()), refused(), now),
@@ -613,9 +621,21 @@ mod tests {
             After::AsKept(bob),
             "Ann's late answer doesn't take Bob's place"
         );
-        assert_eq!(after_refresh(&sent, None, renewed(), now), After::None, "signed out meanwhile stays so");
-        assert_eq!(after_refresh(&sent, Some(sent.clone()), None, now), After::None, "the issuer is down: tried again");
-        assert_eq!(after_refresh(&sent, Some(sent.clone()), None, 0.0), After::AsKept(sent.clone()), "still good");
+        assert_eq!(
+            after_refresh(&sent, None, renewed(), now),
+            After::None,
+            "signed out meanwhile stays so"
+        );
+        assert_eq!(
+            after_refresh(&sent, Some(sent.clone()), None, now),
+            After::None,
+            "the issuer is down: tried again"
+        );
+        assert_eq!(
+            after_refresh(&sent, Some(sent.clone()), None, 0.0),
+            After::AsKept(sent.clone()),
+            "still good"
+        );
     }
 
     #[test]

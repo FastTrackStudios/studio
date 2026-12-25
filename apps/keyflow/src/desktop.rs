@@ -98,7 +98,7 @@ type Launch = (Vec<Entry>, Option<Entry>, String, Option<PathBuf>);
 /// this binary's code as a shared object, where a thread-local can't be
 /// reached (`R_X86_64_TPOFF32`).
 // layout:allow(static) the files saved, for every chart open: written one at a time, never an older over a newer
-static SAVER: Saver = Saver::new();
+pub static SAVER: Saver = Saver::new();
 // layout:allow(static) the library and the chart to open, handed from `main` to the window, taken once
 static LAUNCH: std::sync::Mutex<Option<Launch>> = std::sync::Mutex::new(None);
 
@@ -161,11 +161,30 @@ fn library(asked: &[PathBuf]) -> (Vec<Entry>, Option<Entry>) {
     (library, open)
 }
 
+/// The song in `path`'s session, `text`, with the light show it names.
+pub fn song(path: &Path, text: &str) -> Result<project::ProjectState, String> {
+    let (show, whole) = session_text::light_show::whole(path, text).map_err(|why| why.to_string())?;
+    let folder = path.parent().unwrap_or(Path::new("."));
+    // Shared or saved without it, the song would lose its lighting.
+    if let Some(show) = show.filter(|show| !session_text::light_show::file(folder, show).exists()) {
+        return Err(format!("its light show {show} isn't there"));
+    }
+    session_text::from_text(&whole).map_err(|why| why.to_string())
+}
+
+/// The text `entry` was read from.
+fn read_text(entry: &Entry) -> String {
+    match &entry.song {
+        Some(song) => session_text::to_text(song),
+        None => entry.text.clone(),
+    }
+}
+
 fn entry(path: &Path) -> Option<Entry> {
     let stem = || path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     match std::fs::read_to_string(path) {
         // A session: its song, and the chart it has (none: not a chart).
-        Ok(text) if path.extension().is_some_and(|ext| ext == "session") => match session_text::from_text(&text) {
+        Ok(text) if path.extension().is_some_and(|ext| ext == "session") => match song(path, &text) {
             Ok(song) => {
                 let document = session_chart::open(&song)?;
                 let title = Some(document.header.title.trim().to_owned())
@@ -249,6 +268,7 @@ fn window() -> Element {
     use_hook(move || remote::serve(&control, commands.tx()));
     // Made once: the window keeps the handler it's given, so one made at
     // every render would be gone by the next edit.
+    let opened_from = use_hook(|| std::rc::Rc::new(library.clone()));
     let saved = use_callback(move |chart: OpenChart| {
         // A session's chart saves the song, its typed chart in it; a chart
         // alone, its text. Written off the window's thread: a whole
@@ -264,13 +284,15 @@ fn window() -> Element {
         }
         let (ticket, begun) = (SAVER.ticket(), SAVER.begin());
         let (tell, told) = futures_channel::oneshot::channel();
+        let read = opened_from.iter().find(|entry| entry.from == chart.from).cloned();
         std::thread::spawn(move || {
             let _begun = begun;
             let text = || match &chart.song {
                 Some(song) => session_text::to_text(song),
                 None => chart.text.clone(),
             };
-            let wrote = SAVER.write(ticket, Path::new(&chart.from), text);
+            let read = || read.map(|entry| read_text(&entry));
+            let wrote = SAVER.write(ticket, Path::new(&chart.from), read, text);
             match &wrote {
                 Ok(true) => tracing::info!(keyflow.path = %chart.from, keyflow.revision = chart.revision, "keyflow: saved"),
                 Ok(false) => {}
