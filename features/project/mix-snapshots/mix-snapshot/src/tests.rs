@@ -439,6 +439,50 @@ fn what_is_gone_is_named_not_made_again() {
     )));
 }
 
+/// A number is free once its effect is gone: the next one added has it.
+/// An EQ's settings went on whatever came after it.
+#[test]
+fn an_effect_with_a_used_number_again_is_not_given_the_old_ones_settings() {
+    let kept = Song::new().snapshot(None, None);
+    let on = |track: u64, kind: signal::BlockKind| {
+        let mut song = Song::new();
+        song.run(&[
+            fx(FxAction::RemoveEffect { id: BlockId(1) }),
+            Change::Effects(EffectsAction {
+                owner: Chain::Track(t(track)),
+                action: ChainAction::AddBlock {
+                    layer: signal::MAIN.into(),
+                    block: Block::new("1", kind),
+                    at: None,
+                },
+            }),
+        ]);
+        song
+    };
+    let eq = Song::new().effects.block(1).expect("the EQ").2.kind.clone();
+    // Another kind in its place, and an EQ somewhere else.
+    for (track, kind) in [(2, signal::BlockKind::Signal("delay".into())), (3, eq)] {
+        let mut song = on(track, kind);
+        let changed = song.clone();
+        assert_eq!(song.recall(&kept, None).missing, [Missing::Effect(BlockId(1))], "on track {track}");
+        assert_eq!(song, changed, "the one on track {track} is left as it is");
+    }
+}
+
+/// One saved before snapshots said what an effect was is still put back.
+#[test]
+fn an_old_snapshots_effect_is_whichever_has_its_number_on_its_chain() {
+    let mut song = Song::new();
+    let mut kept = song.snapshot(None, None);
+    for effect in kept.fx.values_mut() {
+        (effect.processor, effect.wet) = (None, None);
+    }
+    let before = song.clone();
+    song.run(&scramble());
+    assert!(song.recall(&kept, None).missing.is_empty());
+    assert_eq!(song.snapshot(None, None).fx, before.snapshot(None, None).fx);
+}
+
 // ── the snapshots and their actions ───────────────────────────────────
 
 fn take(snapshots: &MixSnapshots, song: &Song, id: u64, name: &str) -> MixSnapshots {
@@ -661,6 +705,88 @@ fn another_snapshot_compared_is_heard_over_the_mix_as_it_was() {
     press(2, &mut song);
     assert!(same(&song.snapshot(None, None), &before.snapshot(None, None)));
     assert_eq!(snapshots.comparing, None);
+}
+
+/// Two snapshots of different parts of the mix, one after the other: what
+/// the second changed and the first hadn't stayed changed.
+#[test]
+fn comparing_another_snapshot_still_ends_at_the_mix_as_it_was() {
+    let mut song = Song::new();
+    let snapshots = take(&MixSnapshots::default(), &song, 1, "Whole");
+    let part = TakeSnapshot {
+        id: s(2),
+        name: "The kick's level".into(),
+        scope: Some([t(2)].into()),
+        only: Some([Category::Volume].into()),
+        parent: None,
+    };
+    let (snapshots, _) = snapshots.apply(&part, song.mix()).expect("allowed");
+    song.run(&scramble());
+    let before = song.clone();
+    for (first, second) in [(2, 1), (1, 2)] {
+        let mut song = before.clone();
+        let mut snapshots = snapshots.clone();
+        for id in [first, second] {
+            let (next, recall) = snapshots.apply(&CompareSnapshot { id: s(id) }, song.mix()).expect("allowed");
+            song.run(&recall.changes);
+            snapshots = next;
+        }
+        let kept = snapshots.get(s(second)).expect("there");
+        let only: Vec<Category> = kept.only.iter().copied().collect();
+        let roots: Option<&[u64]> = if second == 2 { Some(&[2]) } else { None };
+        assert!(same(&song.snapshot(roots, Some(&only)), kept), "hearing {second}");
+        let (_, recall) = snapshots.apply(&CompareSnapshot { id: s(second) }, song.mix()).expect("allowed");
+        song.run(&recall.changes);
+        assert!(
+            same(&song.snapshot(None, None), &before.snapshot(None, None)),
+            "{first}, then {second}, then the mix as it was"
+        );
+    }
+}
+
+/// Ending a compare put everything back, what somebody else had changed
+/// while it was heard too.
+#[test]
+fn what_somebody_changes_while_comparing_stays_when_it_ends() {
+    let mut song = Song::new();
+    let snapshots = take(&MixSnapshots::default(), &song, 1, "Rough");
+    let snapshots = take(&snapshots, &song, 2, "The same");
+    song.run(&scramble());
+    let theirs = [
+        Change::Mixer(M::SetVolume {
+            id: t(4).into(),
+            gain: 0.3,
+        }),
+        Change::Routing(RoutingAction::SetSendLevel { id: SendId(1), gain: 0.6 }),
+        Change::Routing(RoutingAction::AddSend {
+            send: Send::to_track(SendId(12), t(4), t(5)),
+        }),
+        fx(FxAction::SetParameter {
+            id: BlockId(1),
+            index: 3,
+            value: 0.7,
+        }),
+    ];
+    // Ended by itself, and by way of another.
+    for heard in [[1].as_slice(), &[1, 2]] {
+        let mut song = song.clone();
+        let mut expected = song.clone();
+        let mut snapshots = snapshots.clone();
+        for id in heard {
+            let (next, recall) = snapshots.apply(&CompareSnapshot { id: s(*id) }, song.mix()).expect("allowed");
+            song.run(&recall.changes);
+            snapshots = next;
+            if *id == 1 {
+                song.run(&theirs);
+            }
+        }
+        let last = s(*heard.last().expect("one"));
+        let (_, recall) = snapshots.apply(&CompareSnapshot { id: last }, song.mix()).expect("allowed");
+        song.run(&recall.changes);
+        expected.run(&theirs);
+        let left = differences(&song.snapshot(None, None), &expected.snapshot(None, None), None);
+        assert!(left.is_empty(), "ended after {heard:?}: {left:?}");
+    }
 }
 
 #[test]

@@ -465,6 +465,7 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
                 let FxMix {
                     chain: on,
                     name,
+                    kind,
                     enabled,
                     params,
                     state,
@@ -476,7 +477,7 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
                 entry
                     .field("slot", slot.0.to_string())
                     .field("chain", chain(*on))
-                    .field("name", quoted(name))
+                    .field("name", quoted(&kept_effect_name(name, kind.as_deref())))
                     .field("on", flag(*enabled))
                     .field(
                         "params",
@@ -500,6 +501,18 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
         line.field("fx", format!("({})", effects.join(" ")));
     }
     line.done()
+}
+
+/// An effect's name in a snapshot with the processor it was after a tab
+/// (`EQ\tfts:eq`): a field of its own would be refused by an older build,
+/// which takes any name. A name with a tab and no processor ends in one, so
+/// what follows the last is always the processor.
+fn kept_effect_name(name: &str, kind: Option<&str>) -> String {
+    match kind {
+        Some(kind) => format!("{name}\t{kind}"),
+        None if name.contains('\t') => format!("{name}\t"),
+        None => name.to_owned(),
+    }
 }
 
 /// A block's value by key: a numbered parameter's key bare, a named one's quoted.

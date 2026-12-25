@@ -1404,6 +1404,47 @@ fn a_lane_auditioned_leaves_the_choice_in_the_text_and_stays_an_audition() {
     }
 }
 
+/// What a snapshot's effect was is written with it, in no field of its own:
+/// an older build refuses one it doesn't know. One from before that was kept
+/// has none, whatever its name.
+#[test]
+fn a_snapshots_effects_say_what_they_were() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    let take = SnapshotAction::TakeSnapshot {
+        id: SnapshotId(2),
+        name: "Whole".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    let song = song().apply(&take.into()).unwrap();
+    let mut old = song.snapshots.get(SnapshotId(2)).unwrap().clone();
+    assert!(!old.fx.is_empty() && old.fx.values().all(|effect| effect.kind.is_some()));
+    old.name = "Old".into();
+    for (effect, name) in old.fx.values_mut().zip(["EQ", "A\tB", "Tab\t"]) {
+        effect.kind = None;
+        effect.name = name.into();
+    }
+    old.fx.retain(|_, effect| effect.kind.is_none());
+    let keep = SnapshotAction::KeepSnapshot {
+        id: SnapshotId(3),
+        snapshot: old,
+        head: false,
+    };
+    let song = song.apply(&keep.into()).unwrap();
+    let text = to_text(&song);
+    assert_eq!(from_text(&text).unwrap().snapshots, song.snapshots, "{text}");
+    let effects: Vec<&str> = text.split("{slot ").skip(1).filter_map(|entry| entry.lines().next()).collect();
+    assert!(
+        !effects.is_empty() && !effects.iter().any(|entry| entry.contains(" kind ")),
+        "{effects:?}"
+    );
+    // One an older build wrote, its name with a tab in it.
+    let older = text.replace("\"A\\tB\\t\"", "\"A\\tB\"");
+    assert_ne!(older, text);
+    assert_eq!(from_text(&older).unwrap().snapshots, song.snapshots);
+}
+
 #[test]
 fn everything_the_project_holds_is_written_and_read_back() {
     let song = song();

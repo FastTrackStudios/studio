@@ -1029,7 +1029,7 @@ impl<'t> Reader<'t> {
                 let mut kept = self.fields(entry, "an effect ({slot 1, chain @track(1), name EQ, on true, params ()})")?;
                 let slot = BlockId(self.whole(self.required(&mut kept, "slot")?, "an effect's id")?);
                 let chain = self.chain(self.required(&mut kept, "chain")?)?;
-                let name = self.text(self.required(&mut kept, "name")?)?;
+                let (name, kind) = effect_name_and_kind(self.text(self.required(&mut kept, "name")?)?);
                 let enabled = self.flag(self.required(&mut kept, "on")?)?;
                 let params = self.keyed_params(self.required(&mut kept, "params")?)?;
                 let state = kept.take("state").map(|v| self.text(v)).transpose()?;
@@ -1042,6 +1042,7 @@ impl<'t> Reader<'t> {
                     FxMix {
                         chain,
                         name,
+                        kind,
                         enabled,
                         params,
                         state,
@@ -1596,6 +1597,17 @@ impl<'v> Fields<'v> {
         let entry = self.entries.iter_mut().find(|(field, _, _, used)| *field == name && !*used)?;
         entry.3 = true;
         Some(entry.2)
+    }
+}
+
+/// An effect's name in a snapshot, and the processor it was, written after the
+/// name's last tab. What follows a tab and isn't one (`format:id`) is the
+/// name's own, from a text that says no processor.
+fn effect_name_and_kind(text: String) -> (String, Option<String>) {
+    match text.rsplit_once('\t') {
+        Some((name, "")) => (name.to_owned(), None),
+        Some((name, kind)) if kind.contains(':') => (name.to_owned(), Some(kind.to_owned())),
+        _ => (text, None),
     }
 }
 
