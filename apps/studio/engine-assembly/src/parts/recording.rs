@@ -69,66 +69,8 @@ impl Engine {
         let json = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             A::StartRecording | A::ToggleRecording => {
-                let at = self.playhead();
-                let ports = self.midi_ports();
-                let armed: Vec<recorder::Armed> = state
-                    .mixer
-                    .strips()
-                    // Armed, and recording its input: monitor-only tracks
-                    // play through and write nothing.
-                    .filter(|(_, strip)| strip.records())
-                    .map(|(track, strip)| recorder::Armed {
-                        track,
-                        name: state.tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
-                        // An armed track with no input chosen records the
-                        // sound card's first input (REAPER's default for a
-                        // new track): arming is enough to record.
-                        input: strip.input.unwrap_or(mixer::Input::Audio { channel: 0 }),
-                        port: state.mixer.ports(track).input.clone(),
-                        midi_slot: match strip.input {
-                            Some(mixer::Input::Midi { device: Some(device), .. }) => {
-                                midi_slot(ports.as_deref(), device, state.mixer.ports(track).input.as_ref())
-                            }
-                            _ => None,
-                        },
-                    })
-                    .collect();
-                let signature = state.tempo.signature_at(time::Seconds(at));
-                let bar_beats = f64::from(signature.numerator) * 4.0 / f64::from(signature.denominator.max(1));
-                let beats = state.tempo.beats_at(time::Seconds(at));
-                let measure_seconds = state.tempo.seconds_at(time::Beats(beats.0 + bar_beats)).0 - at;
-                let (folder, song) = (self.media_folder_now(), self.session.folder());
-                let mut named: Vec<String> = audio_item::sources(state.items.all()).map(str::to_owned).collect();
-                named.extend(self.names_brought());
-                let start = self
-                    .recorder
-                    .start(recorder::StartContext {
-                        settings: &state.recording,
-                        armed,
-                        at,
-                        measure_seconds,
-                        folder: &folder,
-                        song: song.as_deref(),
-                        named: &named,
-                        compensation: self.compensation(state.recording.offset_frames),
-                    })
-                    .map_err(recording::RecordingError::from)?;
-                self.hear_while_recording(true, &state);
-                *self.recording_in.lock().unwrap_or_else(PoisonError::into_inner) = Some((song, self.session.which().0));
-                *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(by);
-                if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
-                    let _ = self.move_transport(TransportAction::SetLoopRange { start: from, end });
-                    let _ = self.move_transport(TransportAction::SetLooping { on: true });
-                }
-                use transport::Transport as _;
-                let playing = self.transport.sent().playing;
-                if !playing || start.play_from < at {
-                    let _ = self.move_transport(TransportAction::Seek { seconds: start.play_from });
-                }
-                if !playing {
-                    let _ = self.move_transport(TransportAction::Play);
-                }
-                Ok(json(serde_json::to_value(start.play_from)))
+                let mode = state.recording.mode;
+                Ok(json(serde_json::to_value(self.start_step(state, mode, by, false)?)))
             }
             A::StopRecording => {
                 // The song it was recorded in, when another is open by now
@@ -166,14 +108,208 @@ impl Engine {
                         why: failed.why.clone(),
                     });
                 }
-                Ok(json(serde_json::to_value(serde_json::json!({
-                    "takes": done.takes,
-                    "media": done.media,
-                    "dropped_frames": done.dropped,
-                    "lost": done.lost,
-                }))))
+                Ok(Some(answer_of(&done)))
             }
         }
+    }
+
+    /// Start recording from a window with its own copy of the project, in
+    /// `mode` whatever the project is set to: where playback goes, in
+    /// seconds. The window ends it with
+    /// [`finish_recording`](Self::finish_recording).
+    ///
+    /// # Errors
+    /// The recorder's refusal; an input the open device hasn't got.
+    pub fn start_recording(&self, mode: recording::RecordMode, by: session::Author) -> Result<f64, recording::RecordingError> {
+        if !self.recorder.state().recording() {
+            self.home_before_recording();
+        }
+        let _step = self.recording_step();
+        self.start_step(self.project.state(), mode, by, true)
+    }
+
+    /// Recording started, [`recording_step`](Self::recording_step) held.
+    fn start_step(
+        &self,
+        mut state: ProjectState,
+        mode: recording::RecordMode,
+        by: session::Author,
+        window: bool,
+    ) -> Result<f64, recording::RecordingError> {
+        state.recording.mode = mode;
+        let at = self.playhead();
+        let ports = self.midi_ports();
+        let armed: Vec<recorder::Armed> = state
+            .mixer
+            .strips()
+            // Armed, and recording its input: monitor-only tracks
+            // play through and write nothing.
+            .filter(|(_, strip)| strip.records())
+            .map(|(track, strip)| recorder::Armed {
+                track,
+                name: state.tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
+                // An armed track with no input chosen records the
+                // sound card's first input (REAPER's default for a
+                // new track): arming is enough to record.
+                input: strip.input.unwrap_or(mixer::Input::Audio { channel: 0 }),
+                port: state.mixer.ports(track).input.clone(),
+                midi_slot: match strip.input {
+                    Some(mixer::Input::Midi { device: Some(device), .. }) => {
+                        midi_slot(ports.as_deref(), device, state.mixer.ports(track).input.as_ref())
+                    }
+                    _ => None,
+                },
+            })
+            .collect();
+        inputs_there(&armed, self.input_names().len())?;
+        let signature = state.tempo.signature_at(time::Seconds(at));
+        let bar_beats = f64::from(signature.numerator) * 4.0 / f64::from(signature.denominator.max(1));
+        let beats = state.tempo.beats_at(time::Seconds(at));
+        let measure_seconds = state.tempo.seconds_at(time::Beats(beats.0 + bar_beats)).0 - at;
+        let (folder, song) = (self.media_folder_now(), self.session.folder());
+        let mut named: Vec<String> = audio_item::sources(state.items.all()).map(str::to_owned).collect();
+        named.extend(self.names_brought());
+        let start = self
+            .recorder
+            .start(recorder::StartContext {
+                settings: &state.recording,
+                armed,
+                at,
+                measure_seconds,
+                folder: &folder,
+                song: song.as_deref(),
+                named: &named,
+                compensation: self.compensation(state.recording.offset_frames),
+            })
+            .map_err(recording::RecordingError::from)?;
+        self.hear_while_recording(true, &state);
+        *self.recording_in.lock().unwrap_or_else(PoisonError::into_inner) = Some((song, self.session.which().0));
+        *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(RecordingBy { by, window, over_at: None });
+        if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
+            let _ = self.move_transport(TransportAction::SetLoopRange { start: from, end });
+            let _ = self.move_transport(TransportAction::SetLooping { on: true });
+        }
+        use transport::Transport as _;
+        let playing = self.transport.sent().playing;
+        if !playing || start.play_from < at {
+            let _ = self.move_transport(TransportAction::Seek { seconds: start.play_from });
+        }
+        if !playing {
+            let _ = self.move_transport(TransportAction::Play);
+        }
+        Ok(start.play_from)
+    }
+
+    /// Stop the recording for a window with its own copy of the project,
+    /// `project`: what its takes come to there, for the window to make as a
+    /// step of its own (an undo is the copy's that made the step). Till
+    /// they're seen in this copy they're kept here, and put in it when the
+    /// window can't ([`keep_handed`](Self::keep_handed)). What is another
+    /// song's by now is put in that one, and nothing is left to make.
+    ///
+    /// # Errors
+    /// Nothing recording; its files couldn't be read back.
+    pub fn finish_recording(&self, project: &ProjectState, by: session::Author) -> Result<WorkedOut, recording::RecordingError> {
+        let _step = self.recording_step();
+        if self.recorded_into_another() {
+            let answer = self.recorder_step(recording::RecorderAction::StopRecording, by)?;
+            return Ok(WorkedOut {
+                actions: Vec::new(),
+                answer: answer.unwrap_or_default(),
+            });
+        }
+        let folder = self.media_folder_now();
+        let compensation = self.compensation(project.recording.offset_frames);
+        let stopped = self.placing(project, (&folder, compensation), |context| self.recorder.stop(context));
+        let _ = self.move_transport(TransportAction::Stop);
+        self.hear_while_recording(false, &self.project.state());
+        self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
+        self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let done = stopped.map_err(recording::RecordingError::from)?;
+        if let Some(failed) = &done.failed {
+            self.tell(format!("Recording stopped: {failed}. What was recorded until then is in its song."));
+        }
+        let (actions, answer) = (takes_of(&done, project), answer_of(&done));
+        // The recording before this one is in by now, or undone.
+        if let Err(why) = self.keep_handed_step() {
+            tracing::error!(%why, "the takes before these couldn't be put in the song");
+        }
+        let now = std::time::Instant::now();
+        *self.handed.lock().unwrap_or_else(PoisonError::into_inner) = (!actions.is_empty()).then(|| Handed {
+            done,
+            by,
+            at: now,
+            looked: now,
+        });
+        Ok(WorkedOut { actions, answer })
+    }
+
+    /// The takes last handed to a window, in this copy: its log let go once
+    /// they are, and put in here when the window's haven't come (it refused
+    /// them, it closed, the song is being left).
+    ///
+    /// # Errors
+    /// The project's refusal.
+    pub fn keep_handed(&self) -> Result<(), recording::RecordingError> {
+        let _step = self.recording_step();
+        self.keep_handed_step()
+    }
+
+    /// [`keep_handed`](Self::keep_handed), [`recording_step`](Self::recording_step) held.
+    fn keep_handed_step(&self) -> Result<(), recording::RecordingError> {
+        let Some(Handed { done, by, .. }) = self.handed.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+            return Ok(());
+        };
+        let state = self.project.state();
+        if is_in(&done, &state) {
+            self.session.once_written(move || done.placed());
+            return Ok(());
+        }
+        self.put_in(&done, &state, None, by, "Record")
+    }
+
+    /// [`keep_handed`](Self::keep_handed), once the takes are seen here
+    /// (looked for often: an undo a moment later takes them out for good) or
+    /// the window has had its time.
+    fn look_for_handed(&self) {
+        // Another song taking this one's place sees to them itself.
+        let Ok(_step) = self.recording_step.try_lock() else { return };
+        let due = {
+            let mut handed = self.handed.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(handed) = handed.as_mut().filter(|handed| handed.looked.elapsed() >= LOOK_EVERY) else {
+                return;
+            };
+            handed.looked = std::time::Instant::now();
+            handed.at.elapsed() >= HANDED_FOR || is_in(&handed.done, &self.project.state())
+        };
+        if due && let Err(why) = self.keep_handed_step() {
+            tracing::error!(%why, "a recording's takes couldn't be put in the song");
+        }
+    }
+
+    /// Whether the recording `by`'s window started is over (a punch's
+    /// post-roll played out, its files can't be written): for the window to
+    /// end now, as a stop would.
+    pub fn recording_is_over(&self, by: session::Author) -> bool {
+        let started = *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner);
+        let recording::Recorder::Recording { recording } = self.recorder.state() else {
+            return false;
+        };
+        started.is_some_and(|started| started.window && started.by == by)
+            && !self.recorder.is_cut()
+            && !self.recorded_into_another()
+            && (self.recorder.failed() || recording.post_roll_done(self.playhead()))
+    }
+
+    /// Whether a recording that is over is left to the window that started
+    /// it for now: one that is closed or stuck has [`WINDOW_ENDS`].
+    fn left_to_window(&self) -> bool {
+        let at = self.playhead();
+        let mut started = self.recording_by.lock().unwrap_or_else(PoisonError::into_inner);
+        started.as_mut().filter(|started| started.window).is_some_and(|started| {
+            let over = *started.over_at.get_or_insert(at);
+            (at - over).abs() < WINDOW_ENDS
+        })
     }
 
     /// How much earlier a take goes than it was heard. What was heard while
@@ -268,26 +404,7 @@ impl Engine {
         by: session::Author,
         called: &str,
     ) -> Result<(), recording::RecordingError> {
-        let of_take = |action: &recorder::TakeAction| match action {
-            recorder::TakeAction::Lanes { track, action } => ProjectAction::Lanes(project::lanes::LaneAction {
-                owner: Owner::Track(*track),
-                action: action.clone(),
-            }),
-            recorder::TakeAction::Item(action) => ProjectAction::Item(action.clone()),
-        };
-        let taken: std::collections::BTreeSet<TrackId> = done.takes.iter().map(|take| take.track).collect();
-        let gone = done
-            .tracks
-            .iter()
-            .filter(|(track, _)| taken.contains(track) && into.tracks.get(*track).is_none());
-        let actions: Vec<ProjectAction> = gone
-            .map(|(track, name)| {
-                ProjectAction::Track(track::TrackAction::AddTrack {
-                    track: track::Track::new(*track, name.clone()),
-                })
-            })
-            .chain(done.actions.iter().map(of_take))
-            .collect();
+        let actions = takes_of(done, into);
         if !actions.is_empty() {
             let refused = |why: ProjectError| recording::RecordingError::Write {
                 path: done.media.join(", "),
@@ -356,6 +473,7 @@ impl Engine {
     /// song is open. Asked on every tick ([`link_tick`](Self::link_tick));
     /// nothing while it goes on.
     pub(crate) fn recording_over(&self) {
+        self.look_for_handed();
         let recording::Recorder::Recording { recording } = self.recorder.state() else {
             return;
         };
@@ -375,6 +493,10 @@ impl Engine {
         } else {
             return;
         };
+        // Ended by the window that started it, whose undo takes it back.
+        if !elsewhere && !self.recorder.is_cut() && self.left_to_window() {
+            return;
+        }
         let expected = recording.post_roll_done(self.playhead());
         match self.stop_if_recording() {
             None => return,
@@ -408,7 +530,7 @@ impl Engine {
             .recording_by
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .unwrap_or(session::Author::LOCAL);
+            .map_or(session::Author::LOCAL, |started| started.by);
         Some(self.recorder_step(recording::RecorderAction::StopRecording, by))
     }
 
@@ -427,11 +549,100 @@ impl Engine {
         if let Some(Err(why)) = self.stop_if_recording() {
             tracing::warn!(%why, "recording stopped as the song was left, not as it should");
         }
+        // Stopped just now by its window, whose step hasn't come yet.
+        if let Err(why) = self.keep_handed() {
+            tracing::error!(%why, "a recording's takes couldn't be put in the song being left");
+        }
     }
 
     /// Whether a recording is under way, and where.
     pub fn recorder_state(&self) -> recording::Recorder {
         self.recorder.state()
+    }
+}
+
+/// Who started the recording under way, and whether from a window with its
+/// own copy of the project, which is to end it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RecordingBy {
+    by: session::Author,
+    window: bool,
+    /// The playhead when it was first seen to be over.
+    over_at: Option<f64>,
+}
+
+/// Takes handed to a window to put in, not seen in this copy yet.
+pub(crate) struct Handed {
+    done: recorder::Done,
+    by: session::Author,
+    at: std::time::Instant,
+    /// When they were last looked for.
+    looked: std::time::Instant,
+}
+
+/// How long after its recording is over a window has to end it, in seconds
+/// played: one that is closed or stuck must not leave it running.
+const WINDOW_ENDS: f64 = 0.5;
+
+/// How long takes handed to a window have to come back in its step.
+const HANDED_FOR: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// How often they're looked for till then.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// What `done`'s takes come to in the project `into`. A track taken away
+/// while it recorded comes back for its take.
+fn takes_of(done: &recorder::Done, into: &ProjectState) -> Vec<ProjectAction> {
+    let of_take = |action: &recorder::TakeAction| match action {
+        recorder::TakeAction::Lanes { track, action } => ProjectAction::Lanes(project::lanes::LaneAction {
+            owner: Owner::Track(*track),
+            action: action.clone(),
+        }),
+        recorder::TakeAction::Item(action) => ProjectAction::Item(action.clone()),
+    };
+    let taken: std::collections::BTreeSet<TrackId> = done.takes.iter().map(|take| take.track).collect();
+    let gone = done
+        .tracks
+        .iter()
+        .filter(|(track, _)| taken.contains(track) && into.tracks.get(*track).is_none());
+    gone.map(|(track, name)| {
+        ProjectAction::Track(track::TrackAction::AddTrack {
+            track: track::Track::new(*track, name.clone()),
+        })
+    })
+    .chain(done.actions.iter().map(of_take))
+    .collect()
+}
+
+/// What a stop answers.
+fn answer_of(done: &recorder::Done) -> serde_json::Value {
+    serde_json::json!({
+        "takes": done.takes,
+        "media": done.media,
+        "dropped_frames": done.dropped,
+        "lost": done.lost,
+    })
+}
+
+/// Every armed track's input is one of the `there` the open device has; a
+/// device that doesn't name its inputs is taken at its word.
+fn inputs_there(armed: &[recorder::Armed], there: usize) -> Result<(), recording::RecordingError> {
+    let there = u32::try_from(there).unwrap_or(u32::MAX);
+    let last = |armed: &recorder::Armed| match armed.input {
+        mixer::Input::Audio { channel } => Some(channel + 1),
+        mixer::Input::Stereo { channel } => Some(channel + 2),
+        mixer::Input::Midi { .. } => None,
+    };
+    let missing = armed
+        .iter()
+        .find_map(|armed| last(armed).filter(|input| there > 0 && *input > there).map(|input| (armed, input)));
+    match missing {
+        Some((armed, input)) => Err(recording::RecordingError::NoSuchInput {
+            track: armed.name.clone(),
+            input,
+            there,
+        }),
+        None => Ok(()),
     }
 }
 
