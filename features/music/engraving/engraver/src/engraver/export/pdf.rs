@@ -911,8 +911,8 @@ impl PdfSerializer {
         // Adjust x position based on anchor (approximate)
         let x = match anchor {
             TextAnchor::Start => position.x,
-            TextAnchor::Middle => position.x - (text.len() as f64 * font_size * 0.3),
-            TextAnchor::End => position.x - (text.len() as f64 * font_size * 0.6),
+            TextAnchor::Middle => position.x - (text.chars().count() as f64 * font_size * 0.3),
+            TextAnchor::End => position.x - (text.chars().count() as f64 * font_size * 0.6),
         };
 
         ops.push(Op::SaveGraphicsState);
@@ -941,7 +941,7 @@ impl PdfSerializer {
 
             // WriteText handles character-to-glyph mapping internally
             ops.push(Op::WriteText {
-                items: vec![TextItem::Text(text.to_string())],
+                items: vec![TextItem::Text(crate::engraver::fonts::bundle::in_drawn_order(text).into_owned())],
                 font: font_id,
             });
         } else {
@@ -956,7 +956,7 @@ impl PdfSerializer {
                 font,
             });
             ops.push(Op::WriteTextBuiltinFont {
-                items: vec![TextItem::Text(text.to_string())],
+                items: vec![TextItem::Text(crate::engraver::fonts::bundle::in_drawn_order(text).into_owned())],
                 font,
             });
         }
@@ -1370,6 +1370,28 @@ mod tests {
         assert!(!bytes.is_empty());
         // PDF files should start with %PDF
         assert!(bytes.starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn hebrew_is_written_as_it_is_drawn() {
+        let serializer = PdfSerializer::new(PdfExportConfig::default());
+        let mut ops = Vec::new();
+        let (at, color) = (Point::new(10.0, 10.0), Color::BLACK);
+        let word = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+        serializer.render_text(
+            &mut ops,
+            word,
+            "",
+            10.0,
+            at,
+            color,
+            TextAnchor::Start,
+            FontWeight::Normal,
+            FontStyle::Normal,
+        );
+        let drawn: String = word.chars().rev().collect();
+        let shown = format!("{ops:?}");
+        assert!(shown.contains(&drawn) && !shown.contains(word), "{shown}");
     }
 
     #[test]
