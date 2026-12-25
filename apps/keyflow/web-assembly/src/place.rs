@@ -16,6 +16,39 @@ pub fn named(path: &str) -> Option<&'static str> {
 /// The fragment that asks for a new chart: the landing page's Open the editor.
 pub const NEW: &str = "#new";
 
+/// The fragment that names a share link: `#share=<org>/<token>`. A fragment,
+/// so the link is in no server's log and told to no other page.
+pub const SHARE: &str = "#share=";
+
+/// The address that opens `link`; `home`: the app's own.
+#[must_use]
+pub fn share_address(home: &str, link: &drive_access::ShareLink) -> String {
+    format!("{home}{SHARE}{}/{}", link.org.0, link.token)
+}
+
+/// The app's whole address.
+#[must_use]
+pub fn home() -> String {
+    #[cfg(target_arch = "wasm32")]
+    let origin = web_sys::window()
+        .and_then(|window| window.location().origin().ok())
+        .unwrap_or_default();
+    #[cfg(not(target_arch = "wasm32"))]
+    let origin = "https://keyflow.fasttrackstudio.app";
+    format!("{origin}{EDITOR}")
+}
+
+/// The fragment the page was opened at.
+#[must_use]
+pub fn fragment() -> String {
+    #[cfg(target_arch = "wasm32")]
+    return web_sys::window()
+        .and_then(|window| window.location().hash().ok())
+        .unwrap_or_default();
+    #[cfg(not(target_arch = "wasm32"))]
+    String::new()
+}
+
 /// Whether the page was opened to start a new chart. Asked once: the word is
 /// taken off the address, so a reload is a reload.
 #[cfg(target_arch = "wasm32")]

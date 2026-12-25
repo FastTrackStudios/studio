@@ -1303,10 +1303,9 @@ impl SessionHistory {
     /// `Pending` while the session is being changed (ask again): this never
     /// waits.
     pub fn has(&self, version: &Version) -> std::task::Poll<bool> {
-        self.shared
-            .inner
-            .try_lock()
-            .map_or(std::task::Poll::Pending, |inner| std::task::Poll::Ready(inner.doc.includes(&version.0)))
+        self.shared.inner.try_lock().map_or(std::task::Poll::Pending, |inner| {
+            std::task::Poll::Ready(inner.doc.includes(&version.0))
+        })
     }
 
     /// [`trouble`](Self::trouble) of this one song.

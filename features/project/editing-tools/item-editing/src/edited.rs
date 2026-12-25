@@ -9,10 +9,15 @@ use project::{InBeats, ProjectState};
 use tempo_map::TempoMap;
 use track::TrackId;
 
-use crate::{Left, Outcome, Report};
+use crate::copied::{Origin, copies};
+use crate::{CopiedFrom, Left, Outcome, Report};
 
 /// The shortest piece an edit leaves.
 pub const SHORTEST: f64 = 0.001;
+
+/// The groups the pieces after a cut are given: by the group they were in,
+/// and which cut.
+pub type Groups = BTreeMap<(u32, usize), u32>;
 
 pub struct Edited {
     pub items: Items,
@@ -25,6 +30,13 @@ pub struct Edited {
     tempo: TempoMap,
     next: u64,
     next_group: u32,
+    /// The project before the edit: what hangs on its items.
+    project: ProjectState,
+    /// The project copies are taken from, when it isn't that one, and
+    /// whether that's another song.
+    source: Option<(ProjectState, bool)>,
+    /// What each item made was made of.
+    origins: BTreeMap<ItemId, Origin>,
 }
 
 impl Edited {
@@ -40,6 +52,9 @@ impl Edited {
             carried: Vec::new(),
             landed: Vec::new(),
             report: Report::default(),
+            project: project.clone(),
+            source: None,
+            origins: BTreeMap::new(),
         }
     }
 
@@ -99,6 +114,57 @@ impl Edited {
         self.next_group - 1
     }
 
+    /// Take what hangs on the items copied from `source`.
+    pub(crate) fn copying_from(&mut self, source: CopiedFrom<'_>) {
+        self.source = Some((source.project.clone(), source.elsewhere));
+    }
+
+    /// Whether copies are taken from another song.
+    pub(crate) fn is_from_elsewhere(&self) -> bool {
+        self.source.as_ref().is_some_and(|(_, elsewhere)| *elsewhere)
+    }
+
+    /// The project copies are taken from.
+    pub(crate) fn source(&self) -> &ProjectState {
+        self.source.as_ref().map_or(&self.project, |(source, _)| source)
+    }
+
+    /// Say `made` was added as a copy of `of` from `starts` seconds into it,
+    /// so that it gets `of`'s envelopes, effects and choice of take.
+    pub fn copied(&mut self, made: ItemId, of: ItemId, starts: f64) {
+        // Held items have the ids they had: one just made may have the same.
+        let origin = if self.source.is_some() { itself(of) } else { self.origin(of) };
+        let starts = origin.starts + starts;
+        self.origins.insert(
+            made,
+            Origin {
+                starts,
+                added: true,
+                ..origin
+            },
+        );
+    }
+
+    /// Where `id` comes from: itself, when it was there before the edit.
+    fn origin(&self, id: ItemId) -> Origin {
+        self.origins.get(&id).copied().unwrap_or(itself(id))
+    }
+
+    /// Put `later`, cut off an item that was in group `was`, in a group with
+    /// what that `cut` cut off the group's others, so the two sides move
+    /// apart. One in no group stays in none.
+    ///
+    /// # Errors
+    /// What the item contract refuses.
+    pub fn regroup(&mut self, later: ItemId, was: Option<u32>, cut: usize, groups: &mut Groups) -> Result<(), ItemError> {
+        let Some(was) = was else { return Ok(()) };
+        let group = *groups.entry((was, cut)).or_insert_with(|| self.fresh_group());
+        self.make(ItemAction::SetItemGroup {
+            id: later,
+            group: Some(group),
+        })
+    }
+
     /// Cut an item at `at`, a fade there shortened to reach it: the later
     /// piece's id, or none where `at` isn't inside it.
     ///
@@ -117,6 +183,9 @@ impl Edited {
         let new_id = self.fresh();
         self.make(ItemAction::SplitItem { id, at, new_id })?;
         self.report.made.push(new_id);
+        let origin = self.origin(id);
+        let starts = origin.starts + (at - item.position);
+        self.origins.insert(new_id, Origin { starts, ..origin });
         Ok(Some(new_id))
     }
 
@@ -138,7 +207,30 @@ impl Edited {
                 fade_out: fade_out * scale,
             })?;
         }
-        self.make(ItemAction::TrimItem { id, start, end })
+        self.make(ItemAction::TrimItem { id, start, end })?;
+        if let Some(origin) = self.origins.get_mut(&id) {
+            origin.starts += start - item.position;
+        }
+        Ok(())
+    }
+
+    /// The part of an item between `start` and `end`: an end cut inside it
+    /// has none of the item's fade, as an end a split leaves.
+    ///
+    /// # Errors
+    /// What the item contract refuses.
+    pub fn crop(&mut self, id: ItemId, start: f64, end: f64) -> Result<Option<Item>, ItemError> {
+        let Some(item) = self.item(id) else { return Ok(None) };
+        if (start, end) != (item.position, item.end()) {
+            let kept = |whole: bool, fade: Fade| if whole { fade.seconds } else { 0.0 };
+            self.make(ItemAction::SetFades {
+                id,
+                fade_in: kept(start <= item.position, item.fade_in),
+                fade_out: kept(end >= item.end(), item.fade_out),
+            })?;
+            self.trim(id, start, end)?;
+        }
+        Ok(self.item(id))
     }
 
     /// Set one end's fade, kept clear of the other.
@@ -173,7 +265,8 @@ impl Edited {
     }
 
     /// Turn an item to `gain` (1 as recorded), its other fields kept; with
-    /// `found`, marked as a sound that was found and what it was before.
+    /// `found`, marked as a sound that was found and what it was before. One
+    /// marked already goes back to `gain` from here on.
     ///
     /// # Errors
     /// What the item contract refuses.
@@ -184,9 +277,30 @@ impl Edited {
         let mut data = item.data.clone();
         if let Some(found) = found {
             data.insert(String::from(crate::FOUND), KindValue::Text(String::from(found)));
-            data.insert(String::from(crate::FOUND_GAIN), KindValue::Number(gain_of(&item)));
+            // Turned down again, it still goes back to what it was at first.
+            data.entry(String::from(crate::FOUND_GAIN))
+                .or_insert_with(|| KindValue::Number(gain_of(&item)));
+        } else if let Some(was) = data.get_mut(crate::FOUND_GAIN) {
+            *was = KindValue::Number(in_range(gain));
         }
-        data.insert(String::from("gain"), KindValue::Number(gain.clamp(0.0, 1_000.0)));
+        data.insert(String::from("gain"), KindValue::Number(in_range(gain)));
+        self.make(ItemAction::SetItemData { id, data })
+    }
+
+    /// Turn an item up or down to `ratio` of its gain, and with it the gain
+    /// a found sound goes back to.
+    ///
+    /// # Errors
+    /// What the item contract refuses.
+    pub fn turn(&mut self, id: ItemId, ratio: f64) -> Result<(), ItemError> {
+        let Some(item) = self.item(id) else {
+            return Err(ItemError::NoSuchItem { id });
+        };
+        let mut data = item.data.clone();
+        if let Some(KindValue::Number(was)) = data.get_mut(crate::FOUND_GAIN) {
+            *was = in_range(*was * ratio);
+        }
+        data.insert(String::from("gain"), KindValue::Number(in_range(gain_of(&item) * ratio)));
         self.make(ItemAction::SetItemData { id, data })
     }
 
@@ -249,6 +363,23 @@ impl Edited {
             .iter()
             .filter(|action| matches!(action, ItemAction::RemoveItem { .. }))
             .count() as u32;
+        let kept: Vec<(Item, Origin)> = self
+            .origins
+            .iter()
+            .filter_map(|(id, origin)| Some((self.items.get(*id)?.clone(), *origin)))
+            .collect();
+        // The ids that are new once the items are cut: a split makes envelopes.
+        let actions: Vec<_> = self.actions.iter().cloned().map(project::ProjectAction::from).collect();
+        let after = self.project.apply_all(&actions).unwrap_or_else(|_| self.project.clone());
+        self.carried.extend(copies(&after, self.source(), &kept));
+        // An edit of time has said where a kit's hits are by now.
+        if !self
+            .carried
+            .iter()
+            .any(|action| matches!(action, project::ProjectAction::Editing(_)))
+        {
+            self.carried.extend(crate::hits_go_along(&self.project, &self.items));
+        }
         self.report.spots.sort_by(|a, b| a.start.total_cmp(&b.start));
         Outcome {
             items: self.actions,
@@ -258,11 +389,25 @@ impl Edited {
     }
 }
 
+/// An item that is of nothing but itself.
+fn itself(id: ItemId) -> Origin {
+    Origin {
+        from: id,
+        starts: 0.0,
+        added: false,
+    }
+}
+
 fn marked(action: &ItemAction) -> Option<ItemId> {
     match action {
         ItemAction::SetItemData { id, .. } => Some(*id),
         _ => None,
     }
+}
+
+/// `gain` as far as an item's goes.
+fn in_range(gain: f64) -> f64 {
+    gain.clamp(0.0, 1_000.0)
 }
 
 /// An item's own gain.

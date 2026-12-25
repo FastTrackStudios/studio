@@ -139,7 +139,8 @@ fn nearest(heard: Heard) -> Option<Found> {
 pub(super) fn chords(notes: &[Note], grid: &Grid, quarter: u64, bars: &mut [Bar]) -> usize {
     let mut notes = notes.to_vec();
     notes.sort_by_key(|note| note.from);
-    let longest = notes.iter().map(|note| note.to - note.from).max().unwrap_or(0);
+    let mut coming = notes.into_iter().peekable();
+    let mut sounding: Vec<Note> = Vec::new();
     let mut symbols = Symbols::default();
     let mut held: Option<Found> = None;
     let mut unclear = 0;
@@ -149,9 +150,11 @@ pub(super) fn chords(notes: &[Note], grid: &Grid, quarter: u64, bars: &mut [Bar]
             key = Some(own);
         }
         // The notes that can sound in this bar.
-        let first = notes.partition_point(|note| note.from + longest <= span.from);
-        let last = notes.partition_point(|note| note.from < span.to + quarter / 4);
-        let beats = heard(&notes[first..last], *span, quarter);
+        sounding.retain(|note| note.to + quarter / 4 > span.from);
+        while let Some(note) = coming.next_if(|note| note.from < span.to + quarter / 4) {
+            sounding.push(note);
+        }
+        let beats = heard(&sounding, *span, quarter);
         if beats.iter().all(|beat| beat.count() == 0) {
             held = None;
             continue;

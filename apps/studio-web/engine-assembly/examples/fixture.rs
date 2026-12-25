@@ -7,8 +7,6 @@
 //!
 //! `cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture`
 
-#[path = "../tests/session/mod.rs"]
-mod session;
 #[path = "../tests/session/tones.rs"]
 mod tones;
 
@@ -18,7 +16,8 @@ use transport::{Transport as _, TransportAction};
 fn main() {
     let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("a folder to write into"));
     std::fs::create_dir_all(&folder).unwrap();
-    let actions = session::make(&folder);
+    song_fixture::write_media(&folder);
+    let actions = song_fixture::session();
     let engine = studio_engine::start(studio_engine::Config {
         output: studio_engine::Output::Offline,
         ..Default::default()
@@ -29,7 +28,7 @@ fn main() {
     engine.project.execute_all(actions).unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
     let mut samples = Vec::new();
-    engine.render_into(session::FRAMES, &mut samples).unwrap();
+    engine.render_into(song_fixture::FRAMES, &mut samples).unwrap();
     let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
     std::fs::write(folder.join("reference.f32"), bytes).unwrap();
     std::fs::write(folder.join("project.json"), serde_json::to_vec(&engine.project.state()).unwrap()).unwrap();
@@ -39,7 +38,7 @@ fn main() {
         .fold(project::ProjectState::default(), |project, action| project.apply(action).unwrap());
     std::fs::write(folder.join("sampler.json"), serde_json::to_vec(&sampler).unwrap()).unwrap();
     tones::tones(&folder, "tones", 440.0);
-    println!("wrote {} ({} frames)", folder.display(), session::FRAMES);
+    println!("wrote {} ({} frames)", folder.display(), song_fixture::FRAMES);
 }
 
 /// One track, "Guitar", on input channel 2, armed, monitoring on.

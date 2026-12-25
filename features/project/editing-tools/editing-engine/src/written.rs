@@ -603,7 +603,7 @@ pub fn groove(song: &Song, group: &EditGroup, place: &Where, triplets: bool) -> 
 pub fn notes_in_step(song: &Song, group: &EditGroup, track: TrackId, span: Option<Span>) -> EditAnswer {
     let inside = |t: f64| span.is_none_or(|s| s.contains(t));
     let playing = song.playing(group);
-    let shown: Vec<(f64, u8, u8)> = event_dsp::notes::events_to_notes(&group.events, track, |c| group.note_of(c), |e| playing.plays(e))
+    let shown: Vec<(f64, u8, u8)> = event_dsp::notes::events_to_notes(&group.events, track, |c| group.note_of(c), |e| playing.heard(e))
         .into_iter()
         .map(|n| (n.at, n.pitch, n.velocity))
         .filter(|n| inside(n.0))
@@ -745,7 +745,7 @@ pub fn plan(
     settings: &editing::plan::Settings,
     base: Base,
 ) -> Result<(editing::PlanRequest, editing::plan::Plan), RequestError> {
-    let spans = song.spans(place)?;
+    let spans = crate::quantize::reached_by(song, place)?;
     let span = if spans.is_empty() {
         (f64::NEG_INFINITY, f64::INFINITY)
     } else {
@@ -861,10 +861,19 @@ fn beats(song: &Song, (first, last): (f64, f64)) -> Vec<quantize_dsp::fills::Bea
 #[must_use]
 pub fn find_zones(song: &Song, group: &EditGroup, span: Option<Span>) -> EditOutcome {
     let (from, to) = span.map_or((f64::NEG_INFINITY, f64::INFINITY), |s| (s.from, s.to));
+    // A hit pushed a little ahead of a beat is that beat's.
+    let ahead = |t: f64| {
+        let (tempo, meter) = (song.tempo.tempo_at(Seconds(t)).max(1.0), song.tempo.signature_at(Seconds(t)));
+        (t - 60.0 / tempo * meter.beat_length() / quantize_dsp::fills::SLOTS / 2.0).max(0.0)
+    };
+    let span = span.map(|s| Span {
+        from: (ahead(s.from) - 1e-6).max(0.0),
+        to: ahead(s.to) + 1e-6,
+    });
+    // Every one, `span` or none: the groove they leave is the song's.
     let hits: Vec<(quantize_dsp::fills::Bank, f64)> = group
         .events
         .iter()
-        .filter(|e| e.at >= from && e.at <= to)
         .map(|e| (quantize_dsp::fills::Bank::of(&group.preset, e.class.as_str()), e.at))
         .collect();
     let rules = if group.preset.name == "drums" {
@@ -882,8 +891,8 @@ pub fn find_zones(song: &Song, group: &EditGroup, span: Option<Span>) -> EditOut
         .filter(|f| f.from < to && f.to > from)
         .map(|f| Zone {
             id: id(),
-            start: f.from,
-            end: f.to,
+            start: ahead(f.from),
+            end: ahead(f.to),
             kind: ZoneKind::Fill,
             origin: ZoneOrigin::Auto,
             note: f.why.join(", "),
@@ -919,7 +928,7 @@ pub fn grid_from_notes(song: &Song, group: &EditGroup, span: Option<Span>) -> Re
     let on = |t: f64, division: u32| {
         let step = 4.0 / f64::from(division.max(1));
         let beats = song.tempo.beats_at(Seconds(t)).0;
-        let line = song.tempo.seconds_at(Beats((beats / step).round() * step)).0;
+        let line = song.tempo.seconds_at(Beats(crate::lines::line_in_bar(song, step, beats))).0;
         let spacing = step * 60.0 / song.tempo.tempo_at(Seconds(t)).max(1.0);
         quantize_dsp::written::on_a_line(t - line, spacing)
     };

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use drive_access::{Change, DocPath, DriveAccess, DriveError, OrgId, Subscription};
+use drive_access::{ByteRange, Change, DocPath, DriveAccess, DriveError, Entry, OrgId, Subscription};
 use project::{ProjectAction, ProjectState};
 
 use crate::save::{Saved, keep_copy, save_over, told};
@@ -32,6 +32,12 @@ pub struct Waiting {
 /// Does what someone else changed (the actions, and their whole song) on the
 /// page's copy, and answers with the copy after it; none: it can't be done.
 pub type Merges<'a> = dyn FnMut(Vec<ProjectAction>, &ProjectState) -> Option<ProjectState> + 'a;
+
+fn not_found(path: &DocPath) -> DriveError {
+    DriveError::NotFound {
+        path: path.as_str().to_owned(),
+    }
+}
 
 /// What reading a song again came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,20 +138,37 @@ impl<D: DriveAccess> Account<D> {
     /// [`DriveError::NotFound`]: its folder lists no such file. Drive
     /// refused or couldn't be reached.
     pub async fn media_url(&self, path: &DocPath) -> Result<String, DriveError> {
-        let (folder, _) = path.as_str().rsplit_once('/').ok_or_else(|| DriveError::NotFound {
-            path: path.as_str().to_owned(),
-        })?;
+        let hash = self.listed(path).await?.hash.ok_or_else(|| not_found(path))?;
+        Ok(self.drive.media_url(&self.org, &hash).await?.url)
+    }
+
+    /// The file at `path` as its folder lists it now: its size, and the hash
+    /// that says which version it is.
+    ///
+    /// # Errors
+    ///
+    /// As [`media_url`](Self::media_url)'s.
+    pub async fn listed(&self, path: &DocPath) -> Result<Entry, DriveError> {
+        let (folder, _) = path.as_str().rsplit_once('/').ok_or_else(|| not_found(path))?;
         let folder = DocPath::new(folder);
         let listing = self.drive.list(&self.org, folder.as_ref()).await?;
-        let hash = listing
-            .entries
-            .iter()
-            .find(|entry| !entry.dir && entry.path == *path)
-            .and_then(|entry| entry.hash.clone())
-            .ok_or_else(|| DriveError::NotFound {
-                path: path.as_str().to_owned(),
-            })?;
-        Ok(self.drive.media_url(&self.org, &hash).await?.url)
+        let mut files = listing.entries.into_iter().filter(|entry| !entry.dir);
+        files.find(|entry| entry.path == *path).ok_or_else(|| not_found(path))
+    }
+
+    /// How many answers so far weren't Drive's own ([`DriveAccess::stood_in`]).
+    #[must_use]
+    pub fn stood_in(&self) -> usize {
+        self.drive.stood_in()
+    }
+
+    /// Bytes of the file at `path`, as [`DriveAccess::range`] gives them.
+    ///
+    /// # Errors
+    ///
+    /// Drive refused or couldn't be reached.
+    pub async fn range(&self, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {
+        self.drive.range(&self.org, path, range).await
     }
 
     /// A new chart as a song ([`new_song`]), held as not on Drive yet.
