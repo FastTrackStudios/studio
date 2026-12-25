@@ -120,6 +120,10 @@ pub(crate) struct Mix {
     /// that lands it (`GraphController::commit_held`, `release_at`), so the
     /// graph, its players and the playhead change on one block.
     pub(crate) switching: bool,
+    /// The set rolls on into the song open now while the one before plays
+    /// out: the faders they share stay where that one has them until it
+    /// has ended ([`Mix::levels_land`]).
+    pub(crate) levels_wait: bool,
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
     pub(crate) lighting: LightingSource,
@@ -861,25 +865,9 @@ impl Mix {
         }
         self.follow_quiet(project);
         self.live.follow(project);
-        self.metronome.follow(&project.tempo);
-        // Reference mode is the references alone: no click.
-        self.metronome
-            .silence(self.following || self.hearing == setlist::Hearing::Reference);
-        let mut master = automate::master_settings(project);
-        master.silent |= self.following || (self.hearing.is_reference() && !self.monitor.on);
-        self.master.follow(master, automate::master_lanes(project));
         self.follow_inputs(project);
-        for (id, fader) in &mut self.faders {
-            fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
-        }
-        for (id, fader) in &mut self.pre_faders {
-            fader.follow(automate::PRE_FX, automate::pre_fx_lanes(project, *id));
-        }
-        for (id, trim) in &mut self.trims {
-            trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
-        }
-        for (id, send) in &mut self.sends {
-            send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
+        if !self.levels_wait {
+            self.follow_levels(project);
         }
         let effects_span = tracing::info_span!("mix.effects", effects = self.effects.len()).entered();
         for (id, node) in &mut self.effects {
@@ -1245,6 +1233,40 @@ impl Mix {
         // Committed with the next change (the switch's, at the latest):
         // parked, nothing runs them before.
         self.uncommitted = true;
+    }
+
+    /// The levels kept back while a song rolled in ([`Mix::levels_wait`])
+    /// are the open song's from here.
+    pub(crate) fn levels_land(&mut self, project: &ProjectState) {
+        self.levels_wait = false;
+        match self.as_heard(project) {
+            Some(heard) => self.follow_levels(&heard),
+            None => self.follow_levels(project),
+        }
+    }
+
+    /// The click, the master and every track's fader, trim and sends, as
+    /// `project` has them.
+    fn follow_levels(&mut self, project: &ProjectState) {
+        self.metronome.follow(&project.tempo);
+        // Reference mode is the references alone: no click.
+        self.metronome
+            .silence(self.following || self.hearing == setlist::Hearing::Reference);
+        let mut master = automate::master_settings(project);
+        master.silent |= self.following || (self.hearing.is_reference() && !self.monitor.on);
+        self.master.follow(master, automate::master_lanes(project));
+        for (id, fader) in &mut self.faders {
+            fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
+        }
+        for (id, fader) in &mut self.pre_faders {
+            fader.follow(automate::PRE_FX, automate::pre_fx_lanes(project, *id));
+        }
+        for (id, trim) in &mut self.trims {
+            trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
+        }
+        for (id, send) in &mut self.sends {
+            send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
+        }
     }
 
     /// Whether the song in `folder` has its players made ready, or is in

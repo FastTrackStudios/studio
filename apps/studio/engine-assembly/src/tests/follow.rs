@@ -1438,13 +1438,22 @@ fn a_switch_lands_whole(engine: &Engine, root: &std::path::Path) {
 
 /// A set that rolls on, played on the null output: sent past a loop near
 /// its end, song 1 still ends and song 2 comes in; Next pressed while song
-/// 1's last moment plays is song 2, not the one after it.
+/// 1's last moment plays is song 2, not the one after it. Song 1 is at its
+/// own level to its end, song 2's fader (at half) with song 2.
 #[test]
 fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     use setlist::{Details, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
     let engine = null_output();
     make_ramp_songs(&engine, root.path());
+    engine
+        .project
+        .execute_all(vec![project::ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+            id: track::TrackId(1),
+            volume: 0.5,
+        })])
+        .unwrap();
+    engine.save().unwrap();
     engine.open_setlists(library(root.path()));
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("show".into());
@@ -1468,6 +1477,9 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     engine.perform(PerformAction::SetLive { on: true }).unwrap();
     until_long("made ready", || engine.setlist_ready().unwrap().done);
     let first = current(&engine);
+    run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
+    let point = render::Point::post_fader(track::TrackId(1));
+    engine.live_taps.open(&point, 4.0).unwrap();
     run(&engine, "transport.play", json!({})).unwrap();
     run(&engine, "transport.set_loop_range", json!({"start": 1.0, "end": 2.0})).unwrap();
     run(&engine, "transport.set_looping", json!({"on": true})).unwrap();
@@ -1486,6 +1498,12 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
         engine.link_tick(engine.midi_now_us());
         engine.transport.now() > landing.at + 4_800
     });
+    let heard = engine.live_taps.heard(&point, 0.8).expect("the tap");
+    let between = |low: f32, high: f32| heard.samples.iter().step_by(2).filter(|s| (low..high).contains(*s)).count();
+    assert!(between(0.29, 0.36) > 2_000, "song 2 at half");
+    assert!(between(0.12, 0.2) > 10_000, "song 1's end at its own level");
+    // The faders move as song 1 ends, a hundredth of a second and a block.
+    assert!(between(0.04, 0.1) < 2_400, "song 1 at song 2's level: {}", between(0.04, 0.1));
     assert_eq!(current(&engine), second);
     run(&engine, "perform.next_song", json!({})).unwrap();
     assert_ne!(current(&engine), second, "pressed in song 2, it goes on");

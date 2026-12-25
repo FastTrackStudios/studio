@@ -470,6 +470,8 @@ pub struct Engine {
     /// The frame the next song lands on, the set having gone to it by
     /// itself ([`Engine::roll_on`]); `u64::MAX` while it's being opened.
     pub(crate) rolls_in_at: std::sync::atomic::AtomicU64,
+    /// Whether that song's levels wait for it ([`Engine::roll_on`]).
+    pub(crate) levels_wait: std::sync::atomic::AtomicBool,
     /// The output chosen last time, while it isn't there ([`Engine::keep_device`]).
     pub(crate) absent_output: Mutex<Option<audio_device::OutputChoice>>,
     /// When the sound card open went, while it's gone.
@@ -866,6 +868,7 @@ fn start_shared(
         open_song: None,
         swapped: std::collections::BTreeSet::new(),
         switching: false,
+        levels_wait: false,
         lit_from: None,
         effect_library: None,
         effects_changed: 0,
@@ -1060,6 +1063,7 @@ fn start_shared(
         play_started: Arc::new(Mutex::new(None)),
         roll_refused: Default::default(),
         rolls_in_at: Default::default(),
+        levels_wait: Default::default(),
         absent_output: Mutex::new(None),
         device_lost_at: Mutex::new(None),
         preroll: Arc::default(),

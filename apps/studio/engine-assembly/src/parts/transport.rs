@@ -323,6 +323,7 @@ impl Engine {
         if self.let_freeze_go_on_play() {
             tracing::info!(lighting.freeze = "let go", "the transport started: the stage's freeze let go");
         }
+        self.levels_land();
         self.roll_on();
         self.post_roll();
         let (heard, link) = {
@@ -595,6 +596,8 @@ impl Engine {
         // end is left alone.
         let songs = set.performer.performance().map_or(1, |performance| performance.playable.len());
         self.rolls_in_at.store(u64::MAX, Ordering::Release);
+        self.levels_wait.store(true, Ordering::Release);
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).levels_wait = true;
         let mut rolled = false;
         for _ in 0..songs.max(1) {
             *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);
@@ -612,6 +615,29 @@ impl Engine {
         let lands = self.transport.sent().locating.filter(|locate| rolled && locate.on_block);
         self.rolls_in_at.store(lands.map_or(0, |locate| locate.at), Ordering::Release);
         self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
+    }
+
+    /// The song rolled into is about to land (or won't: a stop, a jump):
+    /// its levels from here.
+    fn levels_land(&self) {
+        use std::sync::atomic::Ordering;
+        use transport::Transport as _;
+        if !self.levels_wait.load(Ordering::Acquire) {
+            return;
+        }
+        let state = self.transport.sent();
+        let lands = self.rolls_in_at.load(Ordering::Acquire);
+        // As near as the ticks and a block come.
+        let near = u64::from(self.config.rate.hz()) / 100 + u64::from(self.config.block_frames);
+        if state.playing
+            && state.locating.is_some_and(|locate| locate.on_block && locate.at == lands)
+            && self.transport.now() + near < lands
+        {
+            return;
+        }
+        self.levels_wait.store(false, Ordering::Release);
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.levels_land(&self.project.state());
     }
 
     /// Hear OSC on UDP `port` (all addresses of this machine), or nothing:
