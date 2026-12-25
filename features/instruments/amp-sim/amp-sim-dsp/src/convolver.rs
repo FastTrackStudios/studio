@@ -67,7 +67,7 @@ impl Convolver {
         }
 
         let display_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Cab IR").to_string();
-        let mut conv = Self::from_ir(at_rate(ir, f64::from(loaded.sample_rate), rate), display_name);
+        let mut conv = Self::kept(at_rate(ir, f64::from(loaded.sample_rate), rate), display_name);
         conv.ir_path = path.to_string_lossy().to_string();
         Ok(conv)
     }
@@ -85,15 +85,19 @@ impl Convolver {
         if ir.is_empty() {
             return Err(format!("IR {name} has no samples"));
         }
-        let mut conv = Self::from_ir(at_rate(ir, f64::from(loaded.sample_rate), rate), crate::assets::stem(name));
+        let mut conv = Self::kept(at_rate(ir, f64::from(loaded.sample_rate), rate), crate::assets::stem(name));
         conv.ir_path = name.to_string();
         Ok(conv)
     }
 
     /// Build a convolver from an in-memory IR (testing / synthesized cabs).
-    pub fn from_ir(ir: Vec<f32>, name: impl Into<String>) -> Self {
-        let mut ir = if ir.is_empty() { vec![1.0] } else { ir };
+    pub fn from_ir(mut ir: Vec<f32>, name: impl Into<String>) -> Self {
         ir.truncate(MAX_TAPS);
+        Self::kept(ir, name)
+    }
+
+    fn kept(ir: Vec<f32>, name: impl Into<String>) -> Self {
+        let mut ir = if ir.is_empty() { vec![1.0] } else { ir };
         let taps = trim_tail(&ir);
         ir.truncate(taps);
         ir.reverse();
@@ -145,12 +149,17 @@ impl Convolver {
     }
 }
 
+/// The taps kept at `rate` Hz: [`MAX_TAPS`] is as long at a higher rate.
+fn most_taps(rate: f64) -> usize {
+    dsp_core::f64_to_index(MAX_TAPS as f64 * (rate / 48_000.0).max(1.0))
+}
+
 /// `ir`, measured at `from` Hz, for a rig at `to`: no more of it than is kept.
 fn at_rate(mut ir: Vec<f32>, from: f64, to: f64) -> Vec<f32> {
-    if to > 0.0 {
-        ir.truncate(dsp_core::f64_to_index(MAX_TAPS as f64 * (from / to).max(1.0)));
-    }
-    dsp_core::resample::resample_response(ir, from, to)
+    ir.truncate(most_taps(from));
+    let mut ir = dsp_core::resample::resample_response(ir, from, to);
+    ir.truncate(most_taps(to));
+    ir
 }
 
 /// `a · b`, summed in 8 independent lanes so it vectorises.

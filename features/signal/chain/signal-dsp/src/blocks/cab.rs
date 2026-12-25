@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use crate::block::{BlockProcessor, Unavailable};
 use crate::param::{ParamSpec, Unit};
 
-/// The longest IR kept: 4096 taps, about 85 ms at 48 kHz.
+/// The longest IR kept: 4096 taps, about 85 ms at 48 kHz (as long at a higher rate).
 pub const MAX_TAPS: usize = 4096;
 
 pub(super) const PARAMS: &[ParamSpec] = &[ParamSpec::new("level", "Level", Unit::Db, -24.0, 24.0, 0.0)];
@@ -44,21 +44,25 @@ impl Cab {
             });
         }
         let recorded_at = f64::from(recorded_at);
-        if sample_rate > 0.0 {
-            // No more than is kept (a room's file can be long).
-            let kept = dsp_core::count_to_f64(MAX_TAPS) * (recorded_at / sample_rate).max(1.0);
-            ir.truncate(dsp_core::f64_to_index(kept));
-        }
-        Ok(Self::from_ir(dsp_core::resample::resample_response(ir, recorded_at, sample_rate)))
+        let kept = |rate: f64| dsp_core::f64_to_index(dsp_core::count_to_f64(MAX_TAPS) * (rate / 48_000.0).max(1.0));
+        // No more than is kept (a room's file can be long).
+        ir.truncate(kept(recorded_at));
+        let ir = dsp_core::resample::resample_response(ir, recorded_at, sample_rate);
+        Ok(Self::kept(ir, kept(sample_rate)))
     }
 
     /// From an IR in memory.
     #[must_use]
-    pub fn from_ir(mut ir: Vec<f32>) -> Self {
+    pub fn from_ir(ir: Vec<f32>) -> Self {
+        Self::kept(ir, MAX_TAPS)
+    }
+
+    /// From no more than `most` taps of `ir`.
+    fn kept(mut ir: Vec<f32>, most: usize) -> Self {
         if ir.is_empty() {
             ir.push(1.0);
         }
-        ir.truncate(MAX_TAPS);
+        ir.truncate(most);
         let taps = trim_tail(&ir);
         ir.truncate(taps);
         ir.reverse();

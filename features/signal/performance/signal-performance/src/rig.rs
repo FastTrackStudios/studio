@@ -186,8 +186,8 @@ pub trait LiveRig: Send + Sync {
     fn rate(&self) -> u32;
     /// Follow a song's tempo, or a tapped one: what turns in time (a
     /// tremolo, a wah) keeps to it. The synced delays' times are written
-    /// besides ([`set`](Self::set)). One that plays elsewhere follows the
-    /// transport there, and needn't heed this.
+    /// besides ([`set`](Self::set)). One on a track follows
+    /// the transport, and needn't heed this.
     fn follow_tempo(&self, bpm: f64) {
         let _ = bpm;
     }

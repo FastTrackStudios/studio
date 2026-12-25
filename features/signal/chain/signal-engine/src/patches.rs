@@ -63,6 +63,7 @@ const RETIRED: usize = 16;
 const PORTS: &[Port] = &[
     Port::input::<Audio>("in"),
     Port::input::<Midi>("midi"),
+    Port::input::<Timeline>("timeline"),
     Port::output::<Audio>("out"),
 ];
 
@@ -142,6 +143,8 @@ struct Patch {
     ring: Ringing,
     /// It is run: playing, or ringing on.
     running: bool,
+    /// The tempo while it was last playing.
+    tempo: Option<f64>,
     /// It hasn't run since it was last at rest: its blocks start as their
     /// bypasses are, with no fade.
     fresh: bool,
@@ -198,6 +201,8 @@ struct Through<'a> {
 struct Run<'a> {
     lengths: &'a Lengths,
     fresh: bool,
+    /// It was left, and rings on: a note played now is the next patch's.
+    left: bool,
 }
 
 /// `work` through every block of `stages` not bypassed (and what the
@@ -224,7 +229,8 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
             }
             stage.heard_to = block.start + u64::from(block.frames);
             let part = told.at..told.at + block.frames;
-            for event in told.midi.iter().filter(|event| part.contains(&event.offset)) {
+            let not_its = |event: &MidiEvent| run.left && event.bytes[0] & 0xf0 == 0x90 && event.bytes[2] > 0;
+            for event in told.midi.iter().filter(|event| part.contains(&event.offset) && !not_its(event)) {
                 heard.push(event.at(event.offset - told.at));
             }
         }
@@ -324,10 +330,11 @@ fn silence(buffer: &mut AudioBuffer, frames: usize) {
 impl Patch {
     /// `work` (the patch's input; its output after) through the patch.
     /// Real-time safe.
-    fn run(&mut self, block: &Block, told: Told<'_>, lengths: &Lengths, work: &mut AudioBuffer) {
+    fn run(&mut self, on: bool, block: &Block, told: Told<'_>, lengths: &Lengths, work: &mut AudioBuffer) {
         let run = Run {
             lengths,
             fresh: std::mem::take(&mut self.fresh),
+            left: !on,
         };
         if let [lane] = self.lanes.as_mut_slice() {
             run_stages(&mut lane.stages, block, told, run, work);
@@ -443,7 +450,12 @@ impl Patch {
                     .for_each(|sample| *sample *= equal_power(ring.next_in(on, lengths)));
             }
         }
-        self.run(block, told, lengths, work);
+        // One left rings on at the tempo it was played at.
+        if on {
+            self.tempo = told.tempo;
+        }
+        let told = Told { tempo: self.tempo, ..told };
+        self.run(on, block, told, lengths, work);
         let (mut loudest, mut ran_away) = (0.0f32, false);
         for (n, to) in out.channels_mut().enumerate() {
             let mut ring = self.ring;
@@ -616,7 +628,14 @@ impl PatchesControl {
     }
 
     /// The output's peak since the last read, linear.
+    ///
+    /// Read as often as a meter is drawn, so it also tends the blocks of the
+    /// patch playing: what they're done with is freed, and what they had no
+    /// room for is sent again.
     pub fn take_peak(&self) -> f32 {
+        if let Some(built) = self.tables().get(self.wanted.load(Relaxed)) {
+            (built.collect)();
+        }
         f32::from_bits(self.peak.swap(0, Relaxed))
     }
 
@@ -799,6 +818,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
     let mut collects = Vec::new();
     let place = |name: &str| chain.lanes.iter().position(|layer| layer.name == name);
     let mut lanes = Vec::with_capacity(chain.lanes.len());
+    let met = chain.lanes.len() > 1;
     for (at, layer) in chain.lanes.iter().enumerate() {
         let stages = build_stages(
             id,
@@ -824,14 +844,14 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
                         to: place(&send.to).filter(|to| *to != at)?,
                         gain: 10f32.powf(send.gain_db / 20.0),
                         pre: send.pre,
-                        wait: Wait::new(),
+                        wait: Wait::new(met),
                     })
                 })
                 .collect(),
             starts: 0,
             ends: 0,
-            instrument: Wait::new(),
-            summed: Wait::new(),
+            instrument: Wait::new(met),
+            summed: Wait::new(met),
             work: AudioBuffer::new(2, making.max_frames),
             fed: AudioBuffer::new(2, making.max_frames),
         });
@@ -854,6 +874,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
         out,
         ring: Ringing::new(false, &Lengths::at(f64::from(making.rate.hz()))),
         running: false,
+        tempo: None,
         fresh: true,
         stale,
     };
@@ -990,6 +1011,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         peak,
         blocks,
         tempo,
+        transport: 0.0,
         instrument: AudioBuffer::new(2, making.max_frames),
         work: AudioBuffer::new(2, making.max_frames),
         muted,
@@ -1019,6 +1041,8 @@ pub struct PatchesProcessor {
     peak: Arc<AtomicU32>,
     blocks: Arc<AtomicU64>,
     tempo: Arc<AtomicU64>,
+    /// The transport's tempo, where the rig is on a track: bpm, 0 while unheard.
+    transport: f64,
     /// The instrument into the patches, and a patch's sound.
     instrument: AudioBuffer,
     work: AudioBuffer,
@@ -1159,8 +1183,11 @@ impl Processor for PatchesProcessor {
             return;
         };
         let midi = inputs.get::<Midi>(1).map_or(&[][..], |events| events.as_slice());
+        if let Some(event) = inputs.get::<Timeline>(2).and_then(|events| events.iter().last()) {
+            self.transport = event.bpm;
+        }
         let followed = f64::from_bits(self.tempo.load(Relaxed));
-        let tempo = (followed > 0.0).then_some(followed);
+        let tempo = [followed, self.transport].into_iter().find(|bpm| *bpm > 0.0);
         let split = self
             .pending
             .map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));

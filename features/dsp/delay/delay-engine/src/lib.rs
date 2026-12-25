@@ -273,13 +273,16 @@ fn taps(values: &Values) -> (Placed, [Placed; PLACED_TAPS]) {
 /// time there). Within the contract's range; a synced one is halved or
 /// doubled into the machine's own.
 fn time_ms(style: DelayStyle, sync: bool, free_ms: f64, note: f64, tempo: Option<f64>) -> f64 {
-    let ms = SyncedTime {
+    let time = SyncedTime {
         mode: if sync { TimeMode::Synced } else { TimeMode::Free },
         free_ms,
         division: MusicalTime::from_param(note.round() as i32),
+    };
+    if sync {
+        style.note_in_range_ms(time.resolve_ms(tempo))
+    } else {
+        time.resolve_ms_clamped(tempo, MIN_TIME_MS, MAX_TIME_MS)
     }
-    .resolve_ms_clamped(tempo, MIN_TIME_MS, MAX_TIME_MS);
-    if sync { style.note_in_range_ms(ms) } else { ms }
 }
 
 /// Both sides' times, ms.
@@ -496,6 +499,8 @@ pub struct Delay {
     /// until the transport is heard).
     playing: Values,
     tempo: Option<f64>,
+    /// It has played a block: something may ring in it.
+    has_played: bool,
     /// Where the transport is, carried from block to block, and one
     /// block's runs of it.
     follow: Follow,
@@ -558,6 +563,7 @@ impl Delay {
             config,
             values,
             None,
+            false,
             Follow::default(),
             Vec::with_capacity(RUNS),
             vec![0.0; frames],
@@ -734,7 +740,7 @@ impl Processor for DelayProcessor {
                 (run.offset + run.frames) as usize
             };
             if self.tempo != Some(run.bpm) {
-                let first = self.tempo.is_none();
+                let first = self.tempo.is_none() && !self.has_played;
                 self.tempo = Some(run.bpm);
                 if first {
                     // The first tempo heard is where playing starts: begin at
@@ -759,6 +765,7 @@ impl Processor for DelayProcessor {
                 .process_heard(&mut self.left[at..frames], &mut self.right[at..frames], |wet| seen.wet(wet));
         }
         seen.end();
+        self.has_played = true;
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {

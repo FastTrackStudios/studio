@@ -4,9 +4,9 @@
 
 use audio::AudioBuffer;
 
-/// The longest a lane waits, frames (85 ms at 48 kHz): past any lookahead a
-/// rig could be played through.
-pub const LONGEST: usize = 4_096;
+/// The longest a lane waits, frames (a third of a second at 48 kHz): past
+/// what a rig could be played through, a linear-phase EQ at High included.
+pub const LONGEST: usize = 16_384;
 /// A wait that changes (a block switched off) crosses over in this many frames.
 const CROSS: u32 = 256;
 
@@ -26,9 +26,11 @@ pub struct Wait {
 }
 
 impl Wait {
-    pub fn new() -> Wait {
+    /// For a lane with others beside it (`met`); one alone waits for none.
+    pub fn new(met: bool) -> Wait {
+        let frames = if met { LONGEST } else { 0 };
         Wait {
-            held: [vec![0.0; LONGEST], vec![0.0; LONGEST]],
+            held: [vec![0.0; frames], vec![0.0; frames]],
             at: 0,
             filled: 0,
             wait: 0,
@@ -44,6 +46,9 @@ impl Wait {
 
     /// `from`, `wait` frames late, times `gain`, added into `into`.
     pub fn add(&mut self, wait: usize, from: &AudioBuffer, into: &mut AudioBuffer, gain: f32, frames: usize) {
+        if self.held[0].is_empty() {
+            return;
+        }
         let wait = wait.min(LONGEST - 1);
         if self.filled == 0 {
             (self.wait, self.cross) = (wait, 0);
