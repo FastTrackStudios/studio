@@ -372,7 +372,7 @@ impl Keyflow {
             && !mode.is_input()
             && self.page.peek().notes.is_none()
             && self.chord_at().is_none()
-            && let Some((bar, beat)) = crate::chord_pad::begins(&self.last_page.peek())
+            && let Some((bar, beat)) = crate::chord_pad::unfinished(&self.last_page.peek())
         {
             self.select(Selected::Beat { bar, beat });
         }

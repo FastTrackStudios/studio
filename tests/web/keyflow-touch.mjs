@@ -77,7 +77,7 @@ const run = async ([name, width, height]) => {
       check("a swipe that starts crooked scrolls all the same", !first && (await scroll())[1] < crooked[1], `${first} ${crooked} ${await scroll()}`);
       await touch("touchStart", [[width / 2, height * 0.4]]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2, height * (0.4 + i * 0.06)]]); await wait(12); } await touch("touchEnd", []); await wait(900);
     }
-    if (phone) { await shot("0-reading"); await on('[data-phone="edit"]'); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
+    if (phone) { await shot("0-reading"); await on('[data-phone="edit"]'); check("the pencil opens what is written with", await until(`document.querySelector('[data-touch-bar="Write"] [data-touch-key="kind-Chords"][data-lit="true"]')`)); await wait(200); await shot("0-write"); await key("pane-Select"); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
     check("the bar is at the foot", await until(`document.querySelector('[data-touch-bar="Select"]')`)); await wait(400); await shot("1-select");
     if (!phone && width < height) {
       const wide = async () => (await rect("[data-touch-bar]")).w > width * 0.95;

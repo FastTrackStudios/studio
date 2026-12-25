@@ -69,6 +69,16 @@ pub fn begins(page: &ChartPage) -> Option<(u32, u32)> {
     bars().find(empty).or_else(|| bars().next()).map(|bar| (bar.number, 1))
 }
 
+/// Where a chart half written is gone on with; none: chords go on after its
+/// first empty bar, or it has none, so it is read and edited where it is.
+#[must_use]
+pub fn unfinished(page: &ChartPage) -> Option<(u32, u32)> {
+    let chord = |bar: &&chart::PageBar| bar.slots.iter().any(|slot| matches!(slot.kind, chart::SlotKind::Chord { .. }));
+    let bars = page.sections.iter().flat_map(|section| &section.bars);
+    let last = bars.filter(chord).map(|bar| bar.number).last().unwrap_or(0);
+    begins(page).filter(|(bar, _)| *bar > last)
+}
+
 /// The key bar `at` is in: the last one written up to it.
 fn key_at(page: &ChartPage, at: u32) -> Option<theory::Key> {
     page.sections
@@ -264,6 +274,14 @@ mod tests {
     fn a_chart_is_gone_on_with_at_its_first_bar_without_a_chord() {
         assert_eq!(begins(&page(SONG)), Some((4, 1)));
         assert_eq!(begins(&page("S\n120bpm 4/4 #D\n\nVS 2\nD | C\n")), Some((1, 1)));
+    }
+
+    #[test]
+    fn a_chart_with_chords_after_an_empty_bar_stays_where_it_is_read() {
+        assert_eq!(unfinished(&page(SONG)), Some((4, 1)));
+        assert_eq!(unfinished(&page("S\n120bpm 4/4 #D\n\nVS 4\nr1 | r1 | r1 | r1\n")), Some((1, 1)));
+        assert_eq!(unfinished(&page("S\n120bpm 4/4 #D\n\nVS 4\nD | r1 | G | A\n")), None);
+        assert_eq!(unfinished(&page("S\n120bpm 4/4 #D\n\nVS 2\nD | C\n")), None);
     }
 
     #[test]
