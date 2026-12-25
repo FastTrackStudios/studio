@@ -463,3 +463,39 @@ fn reaper_shape_numbers_map_both_ways() {
 }
 
 mod old_transport_tempo_map;
+
+#[test]
+fn a_position_is_written_bar_beat_and_hundredths_rounded_down() {
+    use std::string::ToString;
+    let at = |bar, ticks, beat| BarPosition::in_bar(bar, ticks, beat).to_string();
+    assert_eq!(at(4, 96, 96), "4.2.00", "on the beat");
+    assert_eq!(at(4, 96 + 24, 96), "4.2.25", "its second 16th");
+    assert_eq!(at(4, 96 + 48, 96), "4.2.50");
+    assert_eq!(at(1, 32, 96), "1.1.33", "a triplet's second");
+    assert_eq!(at(1, 64, 96), "1.1.66", "and third");
+    assert_eq!(at(0, 0, 96), "0.1.00", "a pickup");
+    assert_eq!(at(3, 6 * 48, 48), "3.7.00", "7/8 counts seven eighths");
+    assert_eq!(at(3, 6 * 48 + 24, 48), "3.7.50");
+    for hundredths in 0..100 {
+        let position = BarPosition {
+            bar: 1,
+            beat: 1,
+            fraction: f64::from(hundredths) / 100.0,
+        };
+        assert_eq!(position.to_string(), std::format!("1.1.{hundredths:02}"));
+    }
+    let nearly = BarPosition {
+        bar: 1,
+        beat: 4,
+        fraction: 0.999_999_999,
+    };
+    assert_eq!(nearly.to_string(), "1.4.99", "never a hundred of them");
+}
+
+#[test]
+fn a_song_s_bars_are_written_each_in_its_own_meter() {
+    use std::string::ToString;
+    let seven = TempoMap::from_points(120.0, TimeSignature::new(7, 8), []);
+    assert_eq!(seven.bar_at_beats(Beats(3.5 + 3.25)).to_string(), "2.7.50");
+    assert_eq!(seven.bar_at_beats(Beats(7.0)).to_string(), "3.1.00");
+}

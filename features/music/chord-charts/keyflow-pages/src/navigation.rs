@@ -12,6 +12,7 @@
 
 use app_shell::ui::{Icon, icons};
 use chart::ChartPage;
+use tempo_map::BarPosition;
 
 use crate::actions::{Action, SpaceId};
 use crate::arrangement::Sheet;
@@ -247,7 +248,7 @@ pub fn clock(seconds: f64) -> String {
 
 /// The bar as it's called, the beat in the bar's own meter and how far
 /// through that beat, at `seconds`; past the end, the end.
-fn place(page: &ChartPage, seconds: f64) -> Option<(i64, i64, f64)> {
+fn place(page: &ChartPage, seconds: f64) -> Option<BarPosition> {
     // A beat's start comes out a hair under it as often as over.
     const HAIR: f64 = 1e-6;
     let mut plays: Vec<_> = page
@@ -261,21 +262,15 @@ fn place(page: &ChartPage, seconds: f64) -> Option<(i64, i64, f64)> {
     let (first, last) = (plays.first()?, plays.last()?);
     let (bar, start, end) = plays.iter().rfind(|(_, start, _)| *start <= seconds + HAIR).unwrap_or(first);
     let beats = f64::from(bar.meter.0.max(1));
-    let pickups = page.bars().filter(|other| other.pickup && other.number <= bar.number).count() as i64;
     let through = (seconds.min(last.2 - HAIR) - start) / (end - start) * beats + HAIR;
     // Before the first bar, whole bars back from it.
     let back = (through / beats).floor().min(0.0);
     let within = (through - back * beats).min(beats - HAIR);
-    Some((
-        i64::from(bar.number) - pickups + back as i64,
-        within.floor() as i64 + 1,
-        within.fract(),
-    ))
-}
-
-/// A bar, a beat and how far through it, as Session's clock writes them.
-fn measured((bar, beat, fraction): (i64, i64, f64)) -> String {
-    format!("{bar}.{beat}.{:02}", (fraction.clamp(0.0, 0.999) * 100.0).floor() as i64)
+    Some(BarPosition {
+        bar: page.counted(bar.number) + back as i32,
+        beat: within.floor() as i32 + 1,
+        fraction: within.fract(),
+    })
 }
 
 /// The playhead at `seconds` in `page`.
@@ -292,7 +287,7 @@ pub fn position(page: &ChartPage, seconds: f64) -> Position {
         .find(|(_, (start, end))| (*start..*end).contains(&seconds))
         .map(|(number, _)| number);
     Position {
-        place: place(page, seconds).map(measured).unwrap_or_default(),
+        place: place(page, seconds).map(|at| at.to_string()).unwrap_or_default(),
         bar,
         at: clock(seconds),
         of: clock(length),

@@ -262,8 +262,8 @@ fn a_chord_held_is_carried_to_the_beat_under_the_finger() {
 #[test]
 fn a_finger_is_told_no_keys() {
     assert_eq!(
-        without_keys("Notes · Eighth note · bar 4, beat 1 · A–G enter · Y: chords · Esc: done"),
-        "Notes · Eighth note · bar 4, beat 1"
+        without_keys("Notes · Eighth note · 4.1.00 · A–G enter · Y: chords · Esc: done"),
+        "Notes · Eighth note · 4.1.00"
     );
     assert_eq!(without_keys("Normal mode · Bars 2 to 3"), "Bars 2 to 3");
 }
