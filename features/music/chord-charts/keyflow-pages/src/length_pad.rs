@@ -182,7 +182,9 @@ impl Keyflow {
         // The length first: for rhythms it would be written.
         self.touch_does(V::NoteInputByDegree { enters: Enters::Notes });
         self.touch_does(length(lengths.length()));
-        self.touch_does(V::NoteInputByDegree { enters: enters(lengths.kind) });
+        self.touch_does(V::NoteInputByDegree {
+            enters: enters(lengths.kind),
+        });
     }
 
     /// In duration mode, from a selection its keys were changing too.
@@ -351,7 +353,10 @@ fn Tools(kind: Kind, high: f64) -> Element {
     };
     match (chord, now.rest) {
         (true, false) => {
-            let under = hand.as_deref().and_then(|symbol| symbol.split_once('/')).map(|(_, under)| crate::theory::shown(under));
+            let under = hand
+                .as_deref()
+                .and_then(|symbol| symbol.split_once('/'))
+                .map(|(_, under)| crate::theory::shown(under));
             rsx! {
                 Line {
                     Key { mark: "push", says: "Push", lit: keyflow.hand_pushed(), off: hand.is_none(), high, onpress: move |()| keyflow.push_chord() }
@@ -504,10 +509,6 @@ mod tests {
             }
         }
         assert_eq!(Lengths::named("nothing of ours"), Lengths::default());
-        assert_eq!(
-            Lengths::named("on Notes Numbers Quarter").way,
-            Way::Write,
-            "as it was kept before"
-        );
+        assert_eq!(Lengths::named("on Notes Numbers Quarter").way, Way::Write, "as it was kept before");
     }
 }

@@ -149,7 +149,10 @@ impl Keyflow {
         self.touch.write().choices = None;
         self.beside_input(|mut keyflow, bar| {
             let mut page = keyflow.last_page.peek().clone();
-            let its = page.sections.iter().find(|section| section.bars.iter().any(|each| each.number == bar));
+            let its = page
+                .sections
+                .iter()
+                .find(|section| section.bars.iter().any(|each| each.number == bar));
             let end = its.and_then(|section| section.bars.last()).map_or(0, |bar| bar.number);
             let bars = as_long(&page, bar).unwrap_or_else(|| *keyflow.section_bars.peek());
             if let Err(why) = keyflow.add_section_of(kind, bars) {
@@ -210,7 +213,9 @@ impl Keyflow {
 
     /// The key of the bass: the next degree is it; a bass there is taken off.
     pub(crate) fn press_bass(mut self) {
-        let over = self.hand().and_then(|symbol| symbol.split_once('/').map(|(over, _)| over.to_owned()));
+        let over = self
+            .hand()
+            .and_then(|symbol| symbol.split_once('/').map(|(over, _)| over.to_owned()));
         let choosing = self.touch.peek().bass;
         match over {
             Some(over) if !choosing => {

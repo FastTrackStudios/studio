@@ -694,13 +694,11 @@ impl Keyflow {
                     self.step_marks(action == Action::Undo);
                     None
                 }
-                Action::Undo | Action::Redo => {
-                    self.history(if action == Action::Undo {
-                        project::HistoryAction::Undo
-                    } else {
-                        project::HistoryAction::Redo
-                    })
-                }
+                Action::Undo | Action::Redo => self.history(if action == Action::Undo {
+                    project::HistoryAction::Undo
+                } else {
+                    project::HistoryAction::Redo
+                }),
                 _ => None,
             },
         };

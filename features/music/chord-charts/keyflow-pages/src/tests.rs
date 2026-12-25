@@ -717,7 +717,10 @@ mod window {
         done(&mut window, &|| keyflow.put_section(crate::actions::SectionKind::Chorus));
         let more = window.in_runtime(|| keyflow.last_page.peek().bars().count());
         assert!(more > bars);
-        assert!(window.in_runtime(|| keyflow.chord_at()).is_some_and(|(bar, _)| bar > 2), "in the new one");
+        assert!(
+            window.in_runtime(|| keyflow.chord_at()).is_some_and(|(bar, _)| bar > 2),
+            "in the new one"
+        );
     }
 
     #[test]
@@ -2430,7 +2433,8 @@ mod import {
             if phone {
                 let notes = |window: &mut Headless| {
                     window.in_runtime(|| {
-                        keyflow.touch_pane() == Some(crate::touch_edit::Pane::Write) && keyflow.page.peek().input.by_degree == Some(keyflow_lang::edit::Kind::Notes)
+                        keyflow.touch_pane() == Some(crate::touch_edit::Pane::Write)
+                            && keyflow.page.peek().input.by_degree == Some(keyflow_lang::edit::Kind::Notes)
                     })
                 };
                 window.in_runtime(|| keyflow.choose_kind(keyflow_lang::edit::Kind::Notes));
@@ -2841,18 +2845,7 @@ mod import {
         ["Notes", "Chords", "Rhythms"]
             .map(|kind| format!("kind-{kind}"))
             .into_iter()
-            .chain(
-                [
-                    "names",
-                    "way",
-                    "pane-Select",
-                    "pane-Words",
-                    "pane-Marks",
-                    "double",
-                    "halve",
-                ]
-                .map(str::to_owned),
-            )
+            .chain(["names", "way", "pane-Select", "pane-Words", "pane-Marks", "double", "halve"].map(str::to_owned))
             .chain(["Whole", "Half", "Quarter", "Eighth", "16th", "32nd"].map(|name| format!("length-{name}")))
             .chain((1..=7).map(|n| format!("degree-{n}")))
             .chain(["up", "down", "sharp", "flat", "octave"].map(str::to_owned))

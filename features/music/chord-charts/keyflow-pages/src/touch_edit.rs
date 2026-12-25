@@ -414,10 +414,7 @@ impl Keyflow {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }
         let Touch {
-            piano,
-            clears,
-            lengths,
-            ..
+            piano, clears, lengths, ..
         } = *self.touch.peek();
         self.touch.set(Touch {
             lengths,

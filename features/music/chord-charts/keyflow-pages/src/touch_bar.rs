@@ -520,7 +520,13 @@ pub(crate) fn Does(
 
 /// A key that opens its choices in the row's place.
 #[component]
-pub(crate) fn Opens(choices: Choices, #[props(into)] says: String, lit: bool, #[props(default)] wide: f64, #[props(default)] high: f64) -> Element {
+pub(crate) fn Opens(
+    choices: Choices,
+    #[props(into)] says: String,
+    lit: bool,
+    #[props(default)] wide: f64,
+    #[props(default)] high: f64,
+) -> Element {
     let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
     rsx! {
