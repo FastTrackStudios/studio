@@ -567,24 +567,6 @@ pub fn PhoneColumn(children: Element) -> Element {
                     area.set(size.height);
                 }
             },
-            // Off the web a resize isn't told: measured as it's laid out, and
-            // kept so. A sheet in no room at all has no height to be seen.
-            onmounted: move |event: MountedEvent| {
-                #[cfg(not(target_arch = "wasm32"))]
-                spawn(async move {
-                    loop {
-                        if let Ok(rect) = event.get_client_rect().await
-                            && (rect.size.height - area.peek().to_owned()).abs() >= 1.0
-                        {
-                            area.set(rect.size.height);
-                        }
-                        let wait = if *area.peek() > 0.0 { 250 } else { 50 };
-                        futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
-                    }
-                });
-                #[cfg(target_arch = "wasm32")]
-                let _ = event;
-            },
             if only {
                 SongProgress {}
             }
