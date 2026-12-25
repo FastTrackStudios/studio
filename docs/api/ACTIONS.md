@@ -1,4 +1,4 @@
-# Every action, version 1.13
+# Every action, version 1.14
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
