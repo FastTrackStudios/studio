@@ -329,7 +329,7 @@ fn live_input_played_along_with_the_timeline_plays_the_live_version_beside_it() 
             let e = match e {
                 LiveEvent::NoteOn { note, velocity } => LiveEvent::NoteOn { note: note + 12, velocity },
                 LiveEvent::NoteOff { note } => LiveEvent::NoteOff { note: note + 12 },
-                other @ LiveEvent::Cc { .. } => other,
+                other => other,
             };
             (at + behind, e)
         })
@@ -381,7 +381,7 @@ fn a_host_that_marks_live_events_gets_the_keys_live_and_the_track_once() {
             let e = match *e {
                 LiveEvent::NoteOn { note, velocity } => LiveEvent::NoteOn { note: note + 12, velocity },
                 LiveEvent::NoteOff { note } => LiveEvent::NoteOff { note: note + 12 },
-                other @ LiveEvent::Cc { .. } => other,
+                other => other,
             };
             (at + behind, e)
         })

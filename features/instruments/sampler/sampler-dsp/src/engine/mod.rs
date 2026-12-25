@@ -2651,6 +2651,10 @@ impl SampleEngine {
             {
                 self.set_active_line(li);
                 self.fire_legato(from_note, to_note, to_note_velocity, portamento, ioi_ms);
+                // Its key came up while it was on its way: it ends too.
+                if self.play_mode != PlayMode::Lookahead && !self.lines[li].order.contains(&to_note) {
+                    self.note_off_line(li, to_note);
+                }
             }
         }
     }

@@ -84,8 +84,8 @@ impl RigServer {
         }
     }
 
-    /// The values, bypasses and chains controllers set since the last call,
-    /// which the rig took: the profile it's made of has them too, or they're
+    /// The edits controllers asked to be kept ([`Command::Keep`]) since the
+    /// last call: the profile the rig is made of has them too, or they're
     /// gone when it's made again and unsaid to the next controller.
     pub fn take_edits(&mut self) -> Vec<Command> {
         std::mem::take(&mut self.edits)
@@ -120,14 +120,16 @@ impl RigServer {
 
     /// The controllers' commands since the last poll: each played on the
     /// rig served (answered when it asks), a newcomer told what's served;
-    /// Load and Unload handed back for the app to do. `now`: the profile as
-    /// it's edited by now, for the newcomer (none: as it was served).
-    pub fn poll(&mut self, now: impl Fn() -> Option<serde_json::Value>) -> Vec<Asked> {
+    /// Load and Unload handed back for the app to do. `now` keeps the edits
+    /// it's given and says the profile as it is then, for the newcomer
+    /// (none: as it was served).
+    pub fn poll(&mut self, mut now: impl FnMut(Vec<Command>) -> Option<serde_json::Value>) -> Vec<Asked> {
         let mut asked = Vec::new();
         for event in self.carrier.receive() {
             match event {
                 Event::Joined { peer } => {
-                    if let (Some((_, value)), Some(now)) = (&mut self.served, now()) {
+                    let edits = std::mem::take(&mut self.edits);
+                    if let (Some((_, value)), Some(now)) = (&mut self.served, now(edits)) {
                         *value = now;
                     }
                     let said = self.said();
@@ -159,30 +161,34 @@ impl RigServer {
             }
             // A controller's own business: it fetches nothing from here.
             Command::Wanted { .. } => return None,
+            Command::Keep { .. } => {
+                self.edits.extend(self.served.is_some().then_some(command));
+                return None;
+            }
             _ => {}
         }
         let (rig, _) = self.served.as_ref()?;
-        let edit = matches!(command, Command::Set { .. } | Command::Bypass { .. } | Command::Replace { .. }).then(|| command.clone());
-        let took = match command {
+        match command {
             Command::Play(id) => {
                 rig.play(&id);
-                false
             }
             Command::Set {
                 patch,
                 block,
                 parameter,
                 value,
-            } => rig.set(&patch, &block, &parameter, value),
-            Command::Bypass { patch, block, bypass } => rig.bypass(&patch, &block, bypass),
-            Command::Mute(muted) => {
-                rig.mute_input(muted);
-                false
+            } => {
+                rig.set(&patch, &block, &parameter, value);
             }
-            Command::Replace { id, chain } => rig.replace_patch(&id, &chain).is_ok(),
+            Command::Bypass { patch, block, bypass } => {
+                rig.bypass(&patch, &block, bypass);
+            }
+            Command::Mute(muted) => rig.mute_input(muted),
+            Command::Replace { id, chain } => {
+                let _ = rig.replace_patch(&id, &chain);
+            }
             Command::Panic { patches } => {
                 let _ = rig.panic(&patches);
-                false
             }
             Command::State => {
                 return Some(FromRig::State(RigState {
@@ -193,9 +199,8 @@ impl RigServer {
                 }));
             }
             Command::Heard => return Some(FromRig::Heard(rig.heard())),
-            Command::Load { .. } | Command::Unload | Command::Wanted { .. } => false,
-        };
-        self.edits.extend(edit.filter(|_| took));
+            Command::Load { .. } | Command::Unload | Command::Wanted { .. } | Command::Keep { .. } => {}
+        }
         None
     }
 }
@@ -332,14 +337,14 @@ mod tests {
         let network = FakeNetwork::new();
         let mut server = RigServer::new(Arc::new(network.join(RIG)));
         let mut dial = RigDial::new(Arc::new(network.join(PeerId(7))), Arc::new(builtin_parameters));
-        server.poll(|| None);
+        server.poll(|_| None);
         dial.poll();
         assert_eq!(*dial.state(), Dialled::NoRig { failed: None }, "the device says it plays nothing");
 
         let value = serde_json::to_value(patches()).unwrap();
         assert!(dial.load(value.clone()));
         assert_eq!(
-            server.poll(|| None),
+            server.poll(|_| None),
             vec![Asked::Load(value.clone())],
             "loading is the device's to do"
         );
@@ -350,7 +355,7 @@ mod tests {
 
         assert!(linked.play("b/b"));
         dial.poll();
-        server.poll(|| None);
+        server.poll(|_| None);
         assert_eq!(rig.playing(), "b/b", "the press played on the device");
 
         server.serve(None, Some("no interface".into()));
@@ -373,15 +378,22 @@ mod tests {
         let value = serde_json::to_value(patches()).unwrap();
         server.serve(Some((Arc::new(FakeRig::new(&patches())), value)), None);
         let mut dial = RigDial::new(Arc::new(network.join(PeerId(7))), Arc::new(builtin_parameters));
-        server.poll(|| None);
+        server.poll(|_| None);
         dial.poll();
         let (linked, _) = dial.linked().expect("a linked rig");
+        // Heard, a song's own say: nothing of the profile's.
         assert!(linked.bypass("a/a", "eq", true));
+        let was = patches().patches[0].1.clone();
+        let mut edited = was.clone();
+        for bypass in [true, false, true] {
+            edited.lanes[0].blocks[0].bypass = bypass;
+            linked.keep("a/a", &was, &edited);
+        }
         dial.poll();
-        server.poll(|| None);
+        server.poll(|_| None);
         let edits = server.take_edits();
         assert!(
-            matches!(&edits[..], [Command::Bypass { patch, block, bypass: true }] if patch == "a/a" && block == "eq"),
+            matches!(&edits[..], [Command::Keep { id, now, .. }] if id == "a/a" && *now == edited),
             "{edits:?}"
         );
         assert!(server.take_edits().is_empty(), "once");
@@ -390,7 +402,7 @@ mod tests {
         now.playing = "b/b".into();
         let now = serde_json::to_value(now).unwrap();
         let mut late = RigDial::new(Arc::new(network.join(PeerId(9))), Arc::new(builtin_parameters));
-        server.poll(|| Some(now.clone()));
+        server.poll(|_| Some(now.clone()));
         assert!(late.poll());
         assert_eq!(late.linked().expect("a linked rig").1, now);
     }
@@ -402,7 +414,7 @@ mod tests {
         let value = serde_json::to_value(patches()).unwrap();
         server.serve(Some((Arc::new(FakeRig::new(&patches())), value)), None);
         let mut dial = RigDial::new(Arc::new(network.join(PeerId(9))), Arc::new(builtin_parameters));
-        server.poll(|| None);
+        server.poll(|_| None);
         assert!(dial.poll());
         assert_eq!(*dial.state(), Dialled::Rig);
     }

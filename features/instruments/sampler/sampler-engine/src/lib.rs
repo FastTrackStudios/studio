@@ -53,7 +53,7 @@ const IN_FLIGHT: usize = 4;
 /// How many finished voices each instrument keeps between blocks: as many
 /// as its voice pool holds, so all of them may end in one block. A voice is
 /// about 10 KB.
-const KEPT: usize = 160;
+const KEPT: usize = 224;
 
 /// How many finished voices may be on their way back to be freed. Past it
 /// (the control side not collecting), a voice is freed where it ends, on

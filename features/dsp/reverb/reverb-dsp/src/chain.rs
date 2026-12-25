@@ -2021,7 +2021,7 @@ mod tests {
             c.process(&mut vec![0.0; 96_000], &mut vec![0.0; 96_000]);
             c.freeze = false;
             c.update_params();
-            c.predelay.read(9_000).abs()
+            (1..=9_600).map(|back| c.predelay.read(back).abs()).fold(0.0, f64::max)
         };
         assert!(after(false) < 1e-9);
         assert!(after(true) < 1e-9, "the hit is still waiting in the pre-delay");

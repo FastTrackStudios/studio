@@ -164,6 +164,14 @@ pub trait LiveRig: Send + Sync {
     ///
     /// No such patch, a block that can't be built, or [`RigError::Busy`].
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError>;
+
+    /// Patch `id`'s chain was edited from `was` to `now` on a screen whose
+    /// rig is another machine's: that machine keeps it. What is only heard
+    /// (a song's own value, a tempo tapped) isn't said here. A rig in this
+    /// process has its document for this.
+    fn keep(&self, id: &str, was: &Chain, now: &Chain) {
+        let _ = (id, was, now);
+    }
     /// Panic: everything sounding cut off, tails too, and `patches` (the one
     /// playing, and any whose tail may still be in it) built again with
     /// nothing in them. The rig is heard again as soon as they are.

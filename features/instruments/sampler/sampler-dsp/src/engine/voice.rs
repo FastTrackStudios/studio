@@ -1673,6 +1673,13 @@ impl Voice {
         self.state = VoiceState::Releasing { frames_remaining: steps };
     }
 
+    /// Out of the way in `frames`, from the level it's at now to silence,
+    /// whatever envelope shapes it.
+    fn leave(&mut self, frames: usize) {
+        self.kontakt_fade_out(frames);
+        self.ramp_gain(0.0, frames);
+    }
+
     /// Run the layer's group insert chain (see [`super::inserts`]).
     #[must_use]
     pub fn with_inserts(mut self, inserts: Option<super::inserts::InsertState>) -> Self {
@@ -3025,6 +3032,8 @@ impl VoicePool {
 
     pub fn set_max_voices(&mut self, max_voices: usize) {
         self.max_voices = max_voices.max(1);
+        let room = self.max_voices + FADING_VOICES;
+        self.voices.reserve(room.saturating_sub(self.voices.len()));
         self.enforce_limit();
     }
 
@@ -3071,10 +3080,7 @@ impl VoicePool {
     pub fn fade_strike(&mut self, strike: u32, fade_frames: usize) {
         for v in &mut self.voices {
             if v.strike == strike && matches!(v.state, VoiceState::Playing) {
-                v.ramp_gain(0.0, fade_frames);
-                v.state = VoiceState::Releasing {
-                    frames_remaining: fade_frames,
-                };
+                v.leave(fade_frames);
             }
         }
     }
@@ -3178,10 +3184,7 @@ impl VoicePool {
     pub fn retrigger_fade_note(&mut self, note: u8, fade_frames: usize) {
         for v in &mut self.voices {
             if v.note == note && v.kind != VoiceKind::Release && matches!(v.state, VoiceState::Playing) {
-                v.ramp_gain(0.0, fade_frames);
-                v.state = VoiceState::Releasing {
-                    frames_remaining: fade_frames,
-                };
+                v.leave(fade_frames);
             }
         }
     }
@@ -3569,10 +3572,7 @@ impl VoicePool {
     pub fn silence_choke_group(&mut self, group: u64, fade_frames: usize) {
         for v in &mut self.voices {
             if v.choke_group == Some(group) && v.state != VoiceState::Done {
-                v.ramp_gain(0.0, fade_frames);
-                v.state = VoiceState::Releasing {
-                    frames_remaining: fade_frames,
-                };
+                v.leave(fade_frames);
             }
         }
     }
@@ -3756,10 +3756,7 @@ impl VoicePool {
                 .filter(|v| v.note == incoming && v.state != VoiceState::Done && !keep.contains(&v.strike))
             {
                 if !fading(v) {
-                    v.ramp_gain(0.0, REPEAT_FADE);
-                    v.state = VoiceState::Releasing {
-                        frames_remaining: REPEAT_FADE,
-                    };
+                    v.leave(REPEAT_FADE);
                 }
             }
         }
@@ -3792,10 +3789,7 @@ impl VoicePool {
                 return stolen;
             };
             for v in self.voices.iter_mut().filter(|v| v.note == victim && v.state != VoiceState::Done) {
-                v.ramp_gain(0.0, STEAL_NOTE_FADE);
-                v.state = VoiceState::Releasing {
-                    frames_remaining: STEAL_NOTE_FADE,
-                };
+                v.leave(STEAL_NOTE_FADE);
             }
             self.stolen = self.stolen.saturating_add(1);
             NOTE_STEALS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -3823,19 +3817,13 @@ impl VoicePool {
                 VoiceState::Releasing { frames_remaining } => {
                     let old = frames_remaining < v.release_frames / 2;
                     if frames_remaining > SHED_FADE && (level >= 2 || old) {
-                        v.ramp_gain(0.0, SHED_FADE);
-                        v.state = VoiceState::Releasing {
-                            frames_remaining: SHED_FADE,
-                        };
+                        v.leave(SHED_FADE);
                         faded += 1;
                     }
                 }
                 _ if v.kind == VoiceKind::Release => {
                     if level >= 2 {
-                        v.ramp_gain(0.0, SHED_FADE);
-                        v.state = VoiceState::Releasing {
-                            frames_remaining: SHED_FADE,
-                        };
+                        v.leave(SHED_FADE);
                         faded += 1;
                     }
                 }
@@ -3860,10 +3848,7 @@ impl VoicePool {
                 for &i in &held {
                     let v = &mut self.voices[i];
                     if v.note == victim {
-                        v.ramp_gain(0.0, SHED_FADE);
-                        v.state = VoiceState::Releasing {
-                            frames_remaining: SHED_FADE,
-                        };
+                        v.leave(SHED_FADE);
                         cut += 1;
                     }
                 }
@@ -3998,10 +3983,7 @@ impl VoicePool {
         );
         // Faded, never cut: a ringing voice that stops dead clicks.
         if let Some(idx) = self.steal_index(incoming_note).or_else(|| quietest_stealable_voice(&self.voices)) {
-            self.voices[idx].ramp_gain(0.0, STEAL_FADE_FRAMES);
-            self.voices[idx].state = VoiceState::Releasing {
-                frames_remaining: STEAL_FADE_FRAMES,
-            };
+            self.voices[idx].leave(STEAL_FADE_FRAMES);
         }
         StealOutcome::StoleExisting
     }
@@ -4356,19 +4338,37 @@ mod tests {
         }
         pool.spawn(voice(1.0));
         assert_eq!(pool.active_count(), 5, "the one it took the place of still sounds");
-        let fading = |v: &Voice| {
-            matches!(
-                v.state,
-                VoiceState::Releasing {
-                    frames_remaining: STEAL_FADE_FRAMES
-                }
-            )
-        };
-        assert_eq!(pool.voices.iter().filter(|v| fading(v)).count(), 1);
+        assert_eq!(pool.staying(), 4);
         for _ in 0..500 {
             pool.spawn(voice(1.0));
         }
         assert_eq!(pool.voices.capacity(), room, "made once, never on the audio thread");
+    }
+
+    /// The level of the one that makes room goes down, it doesn't drop.
+    #[test]
+    fn a_stolen_voice_fades_from_where_it_is() {
+        for policy in [VoiceStealPolicy::ReleaseFirstQuietest, VoiceStealPolicy::Quietest] {
+            let mut pool = VoicePool::with_max_voices(1);
+            pool.set_steal_policy(policy);
+            let data = Arc::new(SampleData::from_f32(vec![1.0; 9_600], 1, 48_000, 9_600));
+            pool.spawn(Voice::new(data, 60, VoiceKind::SustainLo, 0, 1.0, 9_600));
+            let mut one = vec![0.0f32; 2];
+            pool.render(&mut one);
+            if policy == VoiceStealPolicy::ReleaseFirstQuietest {
+                pool.note_off(60);
+            }
+            pool.steal_one_for_note(None);
+            let mut before = one[0];
+            assert!(before > 0.0);
+            for _ in 0..STEAL_FADE_FRAMES {
+                let mut out = vec![0.0f32; 2];
+                pool.render(&mut out);
+                assert!((before - out[0]).abs() < one[0] * 0.05, "{before} to {}", out[0]);
+                before = out[0];
+            }
+            assert!(before.abs() < one[0] * 0.02, "gone: {before}");
+        }
     }
 
     #[test]

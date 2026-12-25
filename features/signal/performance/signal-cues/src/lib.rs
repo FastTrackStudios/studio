@@ -153,7 +153,9 @@ pub fn same_section(before: &[Cue], cue: usize, after: &[Cue]) -> usize {
     let last = after.len().saturating_sub(1);
     let Some(was) = before.get(cue) else { return cue.min(last) };
     let named = |each: &&Cue| each.section.eq_ignore_ascii_case(&was.section);
-    if after.get(cue).as_ref().is_some_and(named) && before.len() == after.len() {
+    // As many as there were, and this one is still here or was renamed.
+    let count = |cues: &[Cue]| cues.iter().filter(named).count();
+    if before.len() == after.len() && (after.get(cue).as_ref().is_some_and(named) || count(after) < count(before)) {
         return cue;
     }
     let nth = before[..cue].iter().filter(named).count();

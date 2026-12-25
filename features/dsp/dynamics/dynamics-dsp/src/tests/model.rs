@@ -178,6 +178,10 @@ fn prepared_updates_preserve_history_and_reject_topology_changes_without_allocat
         changed.mix = 0.0;
         let next = changed.prepare(spec).unwrap();
         dsp_core::golden::assert_no_alloc(|| updated.apply(&next).unwrap());
+        // The mix glides there.
+        for _ in 0..48_000 {
+            updated.process_frame([0.8, 0.2]);
+        }
         assert_eq!(updated.process_frame([0.8, 0.2]), [0.8, 0.2]);
     }
 }

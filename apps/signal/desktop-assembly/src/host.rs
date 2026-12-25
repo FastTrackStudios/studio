@@ -149,6 +149,9 @@ struct State {
     songs: Vec<(EntryId, String)>,
     /// Where the pedal has the set (none till a set is open).
     place: Option<Place>,
+    /// It's marked there, its patch not played: what was on was taken out,
+    /// or the set was only opened. The next step or tap plays it.
+    unplayed: bool,
     /// The section and patch there, in words.
     cue: Option<String>,
     gestures: Gestures,
@@ -329,6 +332,7 @@ impl Desktop {
                 heard: None,
                 songs: Vec::new(),
                 place: None,
+                unplayed: false,
                 cue: None,
                 gestures: Gestures::default(),
                 sheet,
@@ -389,7 +393,12 @@ impl Desktop {
     /// One section on or back.
     fn step_section(&self, state: &mut State, forward: bool) {
         let sections: Vec<usize> = state.songs.iter().map(|(_, title)| state.sheet.cues(title).len()).collect();
-        let at = signal_cues::step(&sections, state.place.unwrap_or_default(), forward);
+        let on = state.place.unwrap_or_default();
+        let at = if forward && state.unplayed {
+            on
+        } else {
+            signal_cues::step(&sections, on, forward)
+        };
         state.place = Some(at);
         self.cue(state);
     }
@@ -552,6 +561,7 @@ impl Desktop {
         let place = Place { song, cue: point.cue };
         if state.place != Some(place) {
             state.place = Some(place);
+            state.unplayed = false;
             self.mark(state);
         }
         match state.auto.at(entry.0, &at, seconds, playing, now_ms) {
@@ -583,6 +593,7 @@ impl Desktop {
     /// shown as the one on.
     fn cue(&self, state: &mut State) {
         let Some(at) = state.place else { return };
+        state.unplayed = false;
         let Some((entry, title)) = state.songs.get(at.song).cloned() else {
             return;
         };
@@ -869,34 +880,21 @@ fn on_heard(mut profile: Profile, heard: &str) -> Profile {
 
 /// What controllers changed of the rig kept in its working copy, as an edit
 /// made on this screen is.
-pub(crate) fn keep_edits(copy: &WorkingCopy, edits: Vec<signal_rig_link::Command>) {
-    use signal_rig_link::Command;
+fn keep_edits(copy: &WorkingCopy, edits: Vec<signal_rig_link::Command>) {
     let mut profile = copy.now();
     for edit in edits {
-        let (Command::Set { patch: id, .. } | Command::Bypass { patch: id, .. } | Command::Replace { id, .. }) = &edit else {
+        let signal_rig_link::Command::Keep { id, was, now } = edit else {
             continue;
         };
-        let patch = profile.stacks.iter_mut().find_map(|stack| {
-            let of = stack.id.0.clone();
-            stack
+        for stack in &mut profile.stacks {
+            let of = &stack.id.0;
+            let its = stack
                 .patches
                 .iter_mut()
-                .find(|patch| signal_performance::patch_id(&of, &patch.id.0) == *id)
-        });
-        let Some(patch) = patch else { continue };
-        let of = |chain: &mut signal::Chain, id: &str, change: &dyn Fn(&mut signal::Block)| {
-            let blocks = chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks);
-            blocks.filter(|block| block.id == id).for_each(change);
-        };
-        match edit {
-            Command::Set {
-                block, parameter, value, ..
-            } => of(&mut patch.chain, &block, &|block| {
-                block.params.insert(parameter.clone(), value);
-            }),
-            Command::Bypass { block, bypass, .. } => of(&mut patch.chain, &block, &|block| block.bypass = bypass),
-            Command::Replace { chain, .. } => patch.chain = chain,
-            _ => {}
+                .find(|patch| signal_performance::patch_id(of, &patch.id.0) == id);
+            if let Some(patch) = its {
+                patch.chain = signal_rig_link::merged(&patch.chain, &was, &now);
+            }
         }
     }
     if let Err(why) = signal_performance::ProfileDocument::edit(copy, &profile) {
@@ -1088,11 +1086,19 @@ impl SignalHost for Desktop {
                 // taken out leaves its place to the next, not played yet.
                 Some(at) => {
                     state.place = Some(still_at(at, on, &state.songs));
+                    state.unplayed |= !state.songs.iter().any(|(entry, _)| Some(*entry) == on);
                     self.mark(&mut state);
                 }
                 None => {
                     state.place = Some(Place::default());
-                    self.cue(&mut state);
+                    // A controller joins a device that may be in the middle
+                    // of a song: it doesn't switch it by opening a set.
+                    if matches!(state.links, Links::Controller { .. }) {
+                        state.unplayed = true;
+                        self.mark(&mut state);
+                    } else {
+                        self.cue(&mut state);
+                    }
                 }
             }
         }
@@ -1135,6 +1141,8 @@ impl SignalHost for Desktop {
                 let mut live = Live::held(linked, device.clone(), profile);
                 // The set's songs and sections are played from here too.
                 live.footswitch = Some(self.pedal.clone());
+                // What was stepped with no rig there doesn't all play now.
+                let _ = self.pedal.take_actions();
                 live
             });
             return Rc::new(held.unwrap_or_else(|| Live::unplugged(self.library_profile())));
@@ -1318,7 +1326,7 @@ impl SignalHost for Desktop {
         let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
             return;
         };
-        if state.place.is_some_and(|at| at.song == song) {
+        if state.place.is_some_and(|at| at.song == song) && !state.unplayed {
             return;
         }
         state.sheet = read_sheet(&self.home);
@@ -1656,6 +1664,7 @@ impl SignalHost for Desktop {
             if matches!(edit, CueEdit::SetPatch { section, .. } if section == at.cue) && patch(on(&state)) != patch(before) {
                 self.cue(&mut state);
             } else {
+                state.unplayed |= matches!(edit, CueEdit::Delete { section } if section == at.cue);
                 self.mark(&mut state);
             }
         }
@@ -1741,8 +1750,11 @@ impl SignalHost for Desktop {
             Links::Device { follow, server } => {
                 if let Some(served) = server {
                     let open = tabs.active();
-                    asked = served.server.poll(|| {
+                    asked = served.server.poll(|edits| {
                         let open = open?;
+                        if !edits.is_empty() {
+                            keep_edits(&open.copy, edits);
+                        }
                         serde_json::to_value(on_heard(open.copy.now(), &open.playing.as_ref()?.rig.playing())).ok()
                     });
                     let edits = served.server.take_edits();

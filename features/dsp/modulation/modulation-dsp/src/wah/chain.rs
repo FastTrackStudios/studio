@@ -307,7 +307,8 @@ mod tests {
             let mut most = 0.0_f64;
             let mut before = None;
             for block in 0..blocks {
-                w.mix = if block % 20 < 10 { 1.0 } else { 0.0 };
+                w.mix = if block % 40 < 20 { 1.0 } else { 0.0 };
+                w.base_position = f64::from(u8::from(block % 10 < 5)) * 0.2 + 0.2;
                 let mut l: Vec<f64> = (0..64).map(|n| 0.3 * (2.0 * PI * 60.0 * (at + n) as f64 / SR).sin()).collect();
                 at += 64;
                 let mut r = l.clone();

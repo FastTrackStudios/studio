@@ -18,9 +18,9 @@ use dsp_core::audio::{AudioConfig, Processor};
 pub const MAX_VOICES: usize = 8;
 /// Per-voice decorrelation delay ceiling (ms) — sized into the rings.
 const MAX_DELAY_MS: f64 = 80.0;
-/// How far a voice's delay moves in a sample while it's turned: a tape's
-/// slide, where a jump would click.
-const DELAY_SLEW: f64 = 0.1;
+/// How long a voice crosses from one delay to another, seconds: a jump
+/// clicks, and a slide would bend its pitch.
+const DELAY_CROSS: f64 = 0.01;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnisonConfig {
@@ -62,8 +62,14 @@ struct Voice {
     gain_l: f64,
     gain_r: f64,
     delay_samples: usize,
-    /// The delay it plays at, on its way to that.
-    delay: f64,
+    /// The delay it plays at, the one it crosses from, and how far across it
+    /// is (1: there).
+    delay: usize,
+    from: usize,
+    across: f64,
+    /// Samples it keeps quiet yet: what it still holds is from when it, or
+    /// its engine, last played.
+    stale: usize,
     level_l: Glide,
     level_r: Glide,
     /// It was one of the voices in the last block, or is fading from it.
@@ -71,6 +77,18 @@ struct Voice {
     /// Mono voice scratch.
     scratch: Vec<f64>,
     scratch_r: Vec<f64>,
+}
+
+impl Voice {
+    /// Quiet until all it holds is new, then up from nothing: clearing its
+    /// seconds of lines would take most of a block.
+    fn go_quiet(&mut self, rate: f64) {
+        self.stale = 2 * self.chain.latency() + self.delay_samples + (rate * 0.01) as usize;
+        self.level_l = Glide::new(rate);
+        self.level_r = Glide::new(rate);
+        self.level_l.next(0.0);
+        self.level_r.next(0.0);
+    }
 }
 
 pub struct UnisonEngine {
@@ -118,7 +136,10 @@ impl UnisonEngine {
                     gain_l: core::f64::consts::FRAC_1_SQRT_2,
                     gain_r: core::f64::consts::FRAC_1_SQRT_2,
                     delay_samples: 0,
-                    delay: 0.0,
+                    delay: 0,
+                    from: 0,
+                    across: 1.0,
+                    stale: 0,
                     level_l: Glide::new(self.sample_rate),
                     level_r: Glide::new(self.sample_rate),
                     sounds: false,
@@ -134,14 +155,12 @@ impl UnisonEngine {
     /// call whenever config changes.
     pub fn update_voicing(&mut self) {
         let n = self.config.voices.clamp(2, MAX_VOICES);
+        let (rate, fresh) = (self.sample_rate, self.fresh);
         for (k, v) in self.voices.iter_mut().enumerate().take(n) {
             // Symmetric spread positions in −1..1 (super-saw layout).
             let pos = if n == 1 { 0.0 } else { 2.0 * k as f64 / (n - 1) as f64 - 1.0 };
-            if v.chain.algorithm != self.config.algorithm {
-                v.chain.algorithm = self.config.algorithm;
-                // What this engine last heard is from when it last played.
-                v.chain.reset();
-            }
+            let another = v.chain.algorithm != self.config.algorithm;
+            v.chain.algorithm = self.config.algorithm;
             v.chain.semitones = pos * self.config.detune_cents / 100.0;
             // Constant-power pan at `pos·spread`.
             let pan = pos * self.config.spread.clamp(0.0, 1.0);
@@ -151,6 +170,9 @@ impl UnisonEngine {
             // Decorrelation: later voices wait longer.
             let d_ms = self.config.delay_ms.clamp(0.0, MAX_DELAY_MS) * later(k);
             v.delay_samples = ((d_ms / 1000.0) * self.sample_rate) as usize;
+            if another && !fresh {
+                v.go_quiet(rate);
+            }
         }
     }
 
@@ -167,22 +189,18 @@ impl UnisonEngine {
         let wet = self.config.wet_level.clamp(0.0, 1.0) / (n_voices as f64).sqrt();
 
         let fresh = core::mem::take(&mut self.fresh);
+        let cross = 1.0 / (DELAY_CROSS * self.sample_rate);
         for (k, v) in self.voices.iter_mut().enumerate() {
             let wanted = k < n_voices;
             if !(wanted || v.sounds) {
                 continue;
             }
             if !v.sounds {
-                v.delay = v.delay_samples as f64;
+                (v.delay, v.across) = (v.delay_samples, 1.0);
                 v.level_l = Glide::new(self.sample_rate);
                 v.level_r = Glide::new(self.sample_rate);
-                // Back after a while: from nothing, and nothing of what it
-                // last played.
                 if !fresh {
-                    v.chain.reset();
-                    v.ring.fill(0.0);
-                    v.level_l.next(0.0);
-                    v.level_r.next(0.0);
+                    v.go_quiet(self.sample_rate);
                 }
             }
             // Mono feed (center image into each voice's shifter).
@@ -200,18 +218,21 @@ impl UnisonEngine {
                 if !(wanted || v.sounds) {
                     continue;
                 }
-                let wet = if wanted { wet } else { 0.0 };
+                let wet = if wanted && v.stale == 0 { wet } else { 0.0 };
+                v.stale = v.stale.saturating_sub(1);
                 let (level_l, level_r) = (v.level_l.next(v.gain_l * wet), v.level_r.next(v.gain_r * wet));
                 let ring_len = v.ring.len();
                 v.ring[v.ring_pos] = v.scratch[i];
-                v.delay += (v.delay_samples as f64 - v.delay).clamp(-DELAY_SLEW, DELAY_SLEW);
-                let whole = (v.delay as usize).min(ring_len - 2);
-                let part = v.delay - whole as f64;
-                let at = |back: usize| v.ring[(v.ring_pos + ring_len - back) % ring_len];
-                let s = if part == 0.0 {
-                    at(whole)
+                if v.across < 1.0 {
+                    v.across = (v.across + cross).min(1.0);
+                } else if v.delay != v.delay_samples {
+                    (v.from, v.delay, v.across) = (v.delay, v.delay_samples, 0.0);
+                }
+                let at = |back: usize| v.ring[(v.ring_pos + ring_len - back.min(ring_len - 1)) % ring_len];
+                let s = if v.across < 1.0 {
+                    at(v.from) * (1.0 - v.across) + at(v.delay) * v.across
                 } else {
-                    at(whole) * (1.0 - part) + at(whole + 1) * part
+                    at(v.delay)
                 };
                 v.ring_pos = (v.ring_pos + 1) % ring_len;
                 out_l += s * level_l;
@@ -229,6 +250,7 @@ impl UnisonEngine {
             v.ring.fill(0.0);
             v.ring_pos = 0;
             v.sounds = false;
+            v.stale = 0;
         }
         self.dry = Glide::new(self.sample_rate);
         self.fresh = true;
@@ -320,6 +342,24 @@ mod tests {
         });
         let most = |heard: &[f64]| heard.windows(2).skip(9_600).fold(0.0_f64, |most, w| most.max((w[1] - w[0]).abs()));
         assert!(most(&moved) < most(&still) + 0.01, "{} against {}", most(&moved), most(&still));
+    }
+
+    /// Voices added, and another engine, while a note sustains: they come up
+    /// from nothing.
+    #[test]
+    fn what_joins_a_sustained_note_fades_in() {
+        for algorithm in [Algorithm::Psola, Algorithm::Wsola, Algorithm::Granular] {
+            let note = |at: usize| 0.5 * (at as f64 * 0.02).sin();
+            let mut u = UnisonEngine::new();
+            u.config.algorithm = algorithm;
+            u.prepare(SR, 480);
+            let heard = turned(&mut u, 100, note, |config, block| {
+                config.voices = if (30..60).contains(&block) { 2 } else { 4 };
+            });
+            let most = |heard: &[f64]| heard.windows(2).fold(0.0_f64, |most, w| most.max((w[1] - w[0]).abs()));
+            let (still, joining) = (most(&heard[20 * 480..30 * 480]), most(&heard[60 * 480..90 * 480]));
+            assert!(joining < still * 1.5 + 0.01, "{algorithm:?}: {joining} against {still}");
+        }
     }
 
     /// The last voice waits as long as it's asked to, at the longest delay.

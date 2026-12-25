@@ -652,8 +652,8 @@ impl SampleEngine {
             if !self.spawn_piano_release(note) {
                 // Zones a pack plays at a key-up (an SFZ's `trigger=release`),
                 // as hard as the key was struck.
-                self.trigger_zoned(note, self.note_strike_vel[usize::from(note & 127)], ZoneTrigger::Release, false);
                 if self.releases_enabled {
+                    self.trigger_zoned(note, self.note_strike_vel[usize::from(note & 127)], ZoneTrigger::Release, false);
                     self.spawn_release(note);
                 }
             }
@@ -3951,18 +3951,27 @@ impl SampleEngine {
                         self.lines.iter_mut().for_each(|line| line.order.retain(|each| each != note));
                     }
                     for (note, velocity) in notes {
-                        if self.legato_enabled
-                            && self.patch.is_zoned()
-                            && let Some(line) = self.lines.iter().position(|line| line.note == Some(note))
-                        {
-                            self.set_active_line(line);
-                            self.note_off_with_velocity_on_line(note, velocity);
-                            self.set_active_line(on);
+                        let mut ended = false;
+                        if self.legato_enabled && self.patch.is_zoned() {
+                            // Every line on it: two may play in unison.
+                            for line in 0..self.lines.len() {
+                                if self.lines[line].note == Some(note) {
+                                    self.set_active_line(line);
+                                    self.note_off_with_velocity_on_line(note, velocity);
+                                    self.set_active_line(on);
+                                    ended = true;
+                                }
+                            }
+                        }
+                        if ended {
                             continue;
                         }
                         self.held_notes.remove(&note);
                         if self.patch.is_zoned() {
-                            self.trigger_zoned(note, velocity, ZoneTrigger::Release, false);
+                            if self.releases_enabled {
+                                let struck = self.note_strike_vel[usize::from(note & 127)];
+                                self.trigger_zoned(note, struck, ZoneTrigger::Release, false);
+                            }
                             self.spawn_piano_release(note);
                             self.voices.note_off_with_release_frames(note, Some(release_frames));
                         } else {

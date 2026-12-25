@@ -1144,15 +1144,15 @@ impl Rig {
             let found = self.profile.peek().blocks().into_iter().find(|b| b.id == block);
             let Some(found) = found.map(|b| self.shown(&b)) else { return };
             let now = bypass.unwrap_or(!found.bypass);
+            if self.scene_keeps(|over| over.bypass.is_some(), block) {
+                return self.say("This scene has its own: change it in SCENE");
+            }
             if let Err(why) = on_edit.call(signal_cues::OverrideEdit::Bypass {
                 scope,
                 block: block.to_owned(),
                 bypass: Some(now),
             }) {
                 return self.say(format!("Not changed: {why}"));
-            }
-            if self.scene_keeps(|over| over.bypass.is_some(), block) {
-                return self.say("This scene has its own: change it in SCENE");
             }
             self.live.rig.bypass(&self.profile.peek().playing_id(), block, now);
             return;
@@ -1167,6 +1167,9 @@ impl Rig {
     pub fn set_parameter(&self, block: &str, key: &str, value: f64) {
         // The song on's, not the profile's: kept with the song, heard now.
         if let Some((scope, on_edit)) = self.override_scope() {
+            if self.scene_keeps(|over| over.params.contains_key(key), block) {
+                return self.say("This scene has its own: change it in SCENE");
+            }
             if let Err(why) = on_edit.call(signal_cues::OverrideEdit::Set {
                 scope,
                 block: block.to_owned(),
@@ -1174,9 +1177,6 @@ impl Rig {
                 value,
             }) {
                 return self.say(format!("Not changed: {why}"));
-            }
-            if self.scene_keeps(|over| over.params.contains_key(key), block) {
-                return self.say("This scene has its own: change it in SCENE");
             }
             self.live.rig.set(&self.profile.peek().playing_id(), block, key, value);
             return;
@@ -1681,14 +1681,25 @@ impl RigFiles for NoFiles {
 }
 
 /// The profile held here alone.
-struct Held(std::cell::RefCell<Profile>);
+struct Held {
+    profile: std::cell::RefCell<Profile>,
+    /// Who keeps it for good, when the rig is another machine's.
+    rig: Arc<dyn LiveRig>,
+}
 
 impl ProfileDocument for Held {
     fn profile(&self) -> Option<Profile> {
-        Some(self.0.borrow().clone())
+        Some(self.profile.borrow().clone())
     }
     fn edit(&self, profile: &Profile) -> Result<(), signal_performance::RigError> {
-        *self.0.borrow_mut() = profile.clone();
+        let was = self.profile.replace(profile.clone());
+        let chains = |profile: &Profile| profile.rig_patches().patches;
+        let before = chains(&was);
+        for (id, now) in chains(profile) {
+            if let Some((_, was)) = before.iter().find(|(each, was)| *each == id && *was != now) {
+                self.rig.keep(&id, was, &now);
+            }
+        }
         Ok(())
     }
 }
@@ -1707,8 +1718,11 @@ impl Live {
         let playing = Mutex::new(patches.first().cloned().unwrap_or_default());
         let rig: Arc<dyn LiveRig> = Arc::new(Unplugged { patches, playing });
         Live::new(
-            rig,
-            Rc::new(Held(std::cell::RefCell::new(profile.clone()))),
+            rig.clone(),
+            Rc::new(Held {
+                profile: std::cell::RefCell::new(profile.clone()),
+                rig,
+            }),
             Arc::new(NoFiles),
             None,
             "Not running".to_owned(),
@@ -1733,8 +1747,11 @@ impl Live {
     #[must_use]
     pub fn held(rig: Arc<dyn LiveRig>, device: String, profile: Profile) -> Live {
         Live::new(
-            rig,
-            Rc::new(Held(std::cell::RefCell::new(profile.clone()))),
+            rig.clone(),
+            Rc::new(Held {
+                profile: std::cell::RefCell::new(profile.clone()),
+                rig,
+            }),
             Arc::new(NoFiles),
             None,
             device,
@@ -2236,7 +2253,7 @@ mod tests {
         let other = other_patch(&guitar());
         assert_eq!(shown.playing, other, "on the screen");
         assert_eq!(
-            rig.playing(),
+            signal_performance::LiveRig::playing(&*rig),
             signal_performance::patch_id(&other.stack.0, &other.patch.0),
             "and heard"
         );
@@ -2265,13 +2282,13 @@ mod tests {
 
     /// A patch that isn't the one `profile` plays.
     fn other_patch(profile: &Profile) -> signal_performance::Playing {
-        let all = profile.stacks.iter().flat_map(|stack| {
+        let mut all = profile.stacks.iter().flat_map(|stack| {
             stack.patches.iter().map(|patch| signal_performance::Playing {
                 stack: stack.id.clone(),
                 patch: patch.id.clone(),
             })
         });
-        all.into_iter().find(|playing| *playing != profile.playing).expect("two patches")
+        all.find(|playing| *playing != profile.playing).expect("two patches")
     }
 
     /// A preset kept of a block the song has its own value of is what's

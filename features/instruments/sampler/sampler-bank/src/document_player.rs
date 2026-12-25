@@ -232,6 +232,8 @@ pub struct DocumentPlayer {
     /// Keys the live bank holds: let go of after the timeline stopped, the
     /// note-off is theirs.
     live_held: [bool; 128],
+    /// Where the pitch wheel was last put, 8192 at rest.
+    wheel: u16,
     /// The block's live events, worked out in place (never grows past its
     /// capacity on the audio thread).
     live_events: Vec<(u32, LiveEvent)>,
@@ -257,6 +259,9 @@ pub struct DocumentPlayer {
     live_scratch: Vec<f32>,
 }
 
+/// The pitch wheel let go of.
+const WHEEL_AT_REST: u16 = 8192;
+
 impl DocumentPlayer {
     /// A player for instrument `id` of `doc` (and `live`, the same patch
     /// on a bank of its own; `None`: live input is dropped while the
@@ -272,6 +277,7 @@ impl DocumentPlayer {
             adopted: None,
             live_keys: [false; 128],
             live_held: [false; 128],
+            wheel: WHEEL_AT_REST,
             live_events: Vec::with_capacity(LIVE_EVENTS),
             worker: None,
             spare: None,
@@ -509,6 +515,15 @@ impl DocumentPlayer {
             self.cue_loop(t);
         } else {
             self.loop_cue = None;
+        }
+        // The wheel is the player's: the timeline's bank plays as written
+        // while it plays, and where the wheel is once it's played live.
+        // Told each block, as the worker may have changed the bank.
+        self.doc.pitch_bend(&self.id, if want { WHEEL_AT_REST } else { self.wheel });
+        for (_, event) in if want { live } else { events } {
+            if let LiveEvent::Bend { raw } = *event {
+                self.wheel = raw;
+            }
         }
         let played = if want && self.deferring(t, frames) {
             out.fill(0.0);

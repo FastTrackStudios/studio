@@ -203,9 +203,9 @@ fn StackRow(
     let back_home = {
         let (rig, stack, own) = (rig.clone(), stack.clone(), own.clone());
         move || {
-            if let Some(own) = own.as_deref()
-                && let Some(patch) = patch_of(&rig.profile.peek(), &stack, own).and_then(|at| stack.patches.get(at))
-            {
+            // Looked up first: playing it writes the profile.
+            let at = own.as_deref().and_then(|own| patch_of(&rig.profile.peek(), &stack, own));
+            if let Some(patch) = at.and_then(|at| stack.patches.get(at)) {
                 rig.play_patch(&stack.id, &patch.id);
             }
         }

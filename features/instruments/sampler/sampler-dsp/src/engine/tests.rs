@@ -670,6 +670,29 @@ fn a_legato_line_ends_when_the_pedal_comes_up_after_its_keys() {
     assert_eq!(eng.lines[0].note, None, "and no note comes back with no key down");
 }
 
+/// Two keys played fast and let go of before the second is reached: the line
+/// reaches it and ends, with or without the pedal.
+#[test]
+fn a_note_let_go_of_before_its_reached_doesnt_stay() {
+    for pedal in [false, true] {
+        let mut eng = mono_legato_engine(&[60, 62]);
+        if pedal {
+            eng.cc(64, 127);
+        }
+        eng.note_on(60, 40);
+        render_ms(&mut eng, 50);
+        eng.note_on(62, 40);
+        assert!(matches!(eng.lines[0].state, LegatoState::Pending { .. }));
+        eng.note_off(60);
+        eng.note_off(62);
+        if pedal {
+            eng.cc(64, 0);
+        }
+        render_ms(&mut eng, 300);
+        assert_eq!(eng.lines[0].note, None, "pedal {pedal}: nothing is held");
+    }
+}
+
 /// Struck again under the pedal and held, a key is still held when the
 /// pedal comes up.
 #[test]
