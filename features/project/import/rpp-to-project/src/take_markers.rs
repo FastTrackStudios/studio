@@ -11,75 +11,65 @@ use crate::{Notes, Place, SourceType, What, carry, playing_take, section};
 struct Read {
     /// What most of it is rated.
     rating: Option<Rating>,
-    /// The others: the named ones, and the ratings of smaller parts of it.
+    /// The others: the named ones, a rating of a place or of a smaller part,
+    /// and those of parts the item doesn't play (a split leaves every
+    /// marker on both).
     left: Vec<rpp::TakeMarker>,
 }
 
 /// `markers` of a take whose item plays its source from `start` to `end`.
-/// A rating counts for as far as it reaches; one that doesn't say how far,
-/// to the next one. One of a part the item doesn't play is another item's:
-/// a split leaves every marker on both.
+/// A rating counts for as far as it reaches; one with no length marks a
+/// place, not the take.
 fn read(markers: &[rpp::TakeMarker], start: f64, end: f64) -> Read {
-    let next = |from: f64| {
+    // How much of what's played each marker rates.
+    let rated = |marker: &rpp::TakeMarker| {
+        let rating = Rating::from_marker_name(&marker.name)?;
+        let to = marker.position + marker.length?;
+        let seconds = to.min(end) - marker.position.max(start);
+        (seconds > 0.0).then_some((rating, seconds))
+    };
+    let covered = |rating: Rating| -> f64 {
         markers
             .iter()
-            .filter(|marker| marker.position > from && Rating::from_marker_name(&marker.name).is_some())
-            .map(|marker| marker.position)
-            .fold(end, f64::min)
-    };
-    // How much of what's played each marker rates; none for a named one.
-    let rated = markers.iter().map(|marker| {
-        let rating = Rating::from_marker_name(&marker.name)?;
-        let to = match marker.length {
-            Some(length) if length > 0.0 => marker.position + length,
-            // One before what's played isn't seen there.
-            _ if marker.position < start - 1e-6 => start,
-            _ => next(marker.position),
-        };
-        Some((rating, (to.min(end) - marker.position.max(start)).max(0.0)))
-    });
-    let rated: Vec<Option<(Rating, f64)>> = rated.collect();
-    let covered = |rating: Rating| -> f64 {
-        rated
-            .iter()
-            .flatten()
+            .filter_map(rated)
             .filter(|(other, _)| *other == rating)
             .map(|(_, seconds)| seconds)
             .sum()
     };
-    let rating = rated
+    let rating = markers
         .iter()
-        .flatten()
-        .map(|(rating, _)| *rating)
+        .filter_map(rated)
+        .map(|(rating, _)| rating)
         .find(|rating| covered(*rating) > (end - start) / 2.0);
     let left = markers
         .iter()
-        .zip(&rated)
-        .filter(|(_, rated)| rated.is_none_or(|(of, seconds)| seconds > 1e-3 && Some(of) != rating))
-        .map(|(marker, _)| marker.clone())
+        .filter(|marker| rating.is_none() || rated(marker).map(|(of, _)| of) != rating)
+        .cloned()
         .collect();
     Read { rating, left }
 }
 
 /// Every take of `from`, its rating and its markers put on the take of
-/// `item` it became: the lane of the item's own comping (`takes`), or the
-/// track's lane the item is on.
+/// `item` it became: a lane of the item's own comping (`takes`), or the
+/// track's lane the item is on. The playing one of several is the item
+/// itself, which holds neither.
 pub(crate) fn carry(from: &rpp::Item, item: &mut Item, takes: Option<&Comping>, place: &Place, notes: &mut Notes) {
     let playing = playing_take(from);
     for (n, take) in from.takes.iter().enumerate().filter(|(_, take)| !take.markers.is_empty()) {
         let plays = playing.is_some_and(|playing| std::ptr::eq(playing, take));
         let rate = take.playrate.as_ref().map_or(1.0, |playrate| playrate.rate);
         let read = read(&take.markers, take.slip_offset, take.slip_offset + from.length * rate);
-        let count = read.left.len();
-        if read.rating.is_none() && count == 0 {
-            continue;
-        }
-        let lane = match takes {
-            Some(takes) => takes.lanes().get(n).map(|lane| lane.id),
-            None => item.lane.filter(|_| plays),
+        let of = match takes {
+            Some(takes) => takes
+                .lanes()
+                .get(n)
+                .and_then(|lane| item.takes.iter().position(|take| take.lane == lane.id)),
+            None => item.lane.filter(|_| plays).map(|lane| {
+                item.takes.push(Take::new(lane, item.offset, item.data.clone()));
+                item.takes.len() - 1
+            }),
         };
-        let Some(lane) = lane else {
-            // No lane, so nowhere to keep a rating or a mark.
+        let Some(of) = of else {
             notes.add(
                 place,
                 What::TakeMarkers {
@@ -89,8 +79,14 @@ pub(crate) fn carry(from: &rpp::Item, item: &mut Item, takes: Option<&Comping>, 
             );
             continue;
         };
-        if count > 0 {
-            notes.add(place, What::TakeMarkers { count, kept: true });
+        if !read.left.is_empty() {
+            notes.add(
+                place,
+                What::TakeMarkers {
+                    count: read.left.len(),
+                    kept: true,
+                },
+            );
         }
         let at = in_content(take);
         let mut markers: Vec<TakeMarker> = (1..)
@@ -103,13 +99,6 @@ pub(crate) fn carry(from: &rpp::Item, item: &mut Item, takes: Option<&Comping>, 
             })
             .collect();
         markers.sort_by(|a, b| a.at.total_cmp(&b.at));
-        let of = match item.takes.binary_search_by_key(&lane, |take| take.lane) {
-            Ok(of) => of,
-            Err(of) => {
-                item.takes.insert(of, Take::new(lane, item.offset, item.data.clone()));
-                of
-            }
-        };
         (item.takes[of].rating, item.takes[of].markers) = (read.rating, markers);
     }
 }
@@ -173,27 +162,22 @@ mod tests {
     }
 
     #[test]
-    fn a_rating_with_no_length_reaches_the_next_and_one_off_the_item_is_not_its_own() {
-        let marks = [
-            marker(1.0, ":)))", None),
-            marker(2.0, ":(", None),
-            marker(3.0, ":(", None),
-            marker(5.0, ":)", None),
-        ];
+    fn a_rating_of_a_place_is_a_mark_and_one_of_another_part_is_kept() {
+        let place = marker(3.0, ":(", None);
         assert_eq!(
-            read(&marks, 2.0, 5.0),
-            Read {
-                rating: Some(Rating::Down),
-                left: vec![]
-            }
-        );
-        // A named marker stays with the take, wherever the item is cut.
-        let named = marker(9.0, "verse", None);
-        assert_eq!(
-            read(&[named.clone()], 2.0, 5.0),
+            read(std::slice::from_ref(&place), 2.0, 5.0),
             Read {
                 rating: None,
-                left: vec![named]
+                left: vec![place.clone()]
+            }
+        );
+        // A split leaves both halves with every marker.
+        let (this, other) = (marker(2.0, ":)", Some(3.0)), marker(5.0, ":)", Some(4.0)));
+        assert_eq!(
+            read(&[this, place.clone(), other.clone()], 2.0, 5.0),
+            Read {
+                rating: Some(Rating::Up(1)),
+                left: vec![place, other]
             }
         );
     }

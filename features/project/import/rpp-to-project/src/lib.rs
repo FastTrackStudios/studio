@@ -166,9 +166,10 @@ pub enum What {
     TakeEffects { names: Vec<String> },
     /// A take's own colour (`TAKECOLOR`): no take holds one (`items/item`).
     TakeColor,
-    /// Take markers, a rating of only part of a take among them: `kept` by
-    /// the take, which the timeline doesn't draw yet; or left out, the item
-    /// being on no lane (`items/item`).
+    /// Take markers, ratings of only a place or a part of a take among
+    /// them: `kept` where they are, by the take, which the timeline doesn't
+    /// draw yet; or left out, the item being on no lane or the take the
+    /// playing one of several (`items/item`).
     TakeMarkers { count: usize, kept: bool },
     /// A part of the file that couldn't be read, and why: left out.
     Unread { part: String },

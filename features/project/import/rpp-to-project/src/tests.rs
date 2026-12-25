@@ -1105,20 +1105,32 @@ fn an_offset_track_another_rate_and_an_unread_line_are_said() {
     assert_eq!(what[2..], [&What::PlayOffset { by: 0.02, samples: false }]);
 }
 
-/// REAPER's rating of a take is the take's here too; on an item in no
-/// lane there's no take to rate, and it's said.
+/// REAPER's rating of a take is the take's here too, on the lane its item
+/// is on; the playing take of several is the item itself, which has none
+/// (a copy of it would play on when the item is changed), and it's said.
 #[test]
 fn a_takes_rating_comes_with_it() {
+    let rated = one_item("      LANE 0\n      TKM 0 :) 0 2").replace(
+        "    NAME \"T\"\n",
+        "    NAME \"T\"\n    FREEMODE 2\n    LANESOLO 1 0 0 0 0 0 0 0\n    ITEMLANES 1\n",
+    );
+    let (state, notes) = opened(&rated);
+    let item = &state.items.all()[0];
+    assert!(notes.is_empty(), "{notes:?}");
+    let take = item.take(item.lane.expect("on a lane")).expect("its lane's take");
+    assert_eq!((take.rating, take.markers.len()), (Some(item::Rating::Up(1)), 0));
+
     let two = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      NAME one\n      TKM 0 :( 0 2\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n      TAKE SEL\n      NAME two\n      SOFFS 3\n      TKM 3 :))) 0 2\n      <SOURCE WAVE\n        FILE \"Media/b.wav\"\n      >\n    >\n  >\n>\n";
     let (state, notes) = opened(two);
     let item = &state.items.all()[0];
     assert_eq!(
         item.takes.iter().map(|take| (take.rating, take.offset)).collect::<Vec<_>>(),
-        [(Some(item::Rating::Down), 0.0), (Some(item::Rating::Up(3)), 3.0)]
+        [(Some(item::Rating::Down), 0.0)]
     );
-    assert!(whats(&notes).is_empty(), "{notes:?}");
+    let left = What::TakeMarkers { count: 1, kept: false };
+    assert_eq!(whats(&notes), [&left]);
     let (_, notes) = opened(&one_item("      TKM 0 :) 0 2"));
-    assert_eq!(whats(&notes), [&What::TakeMarkers { count: 1, kept: false }]);
+    assert_eq!(whats(&notes), [&left]);
 }
 
 /// REAPER keeps a flipped polarity as a volume below 0: heard, and said.

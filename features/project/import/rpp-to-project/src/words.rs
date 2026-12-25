@@ -60,8 +60,14 @@ impl fmt::Display for What {
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
             What::TakeEffects { names } => write!(f, "effects on a take ({}): it plays without them", names.join(", ")),
             What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
-            What::TakeMarkers { count, kept: true } => write!(f, "take markers ({count}): kept, but not drawn yet"),
-            What::TakeMarkers { count, kept: false } => write!(f, "take markers or ratings ({count}) on an item in no lane: left out"),
+            What::TakeMarkers { count, kept: true } => write!(
+                f,
+                "take markers ({count}): kept where they are, not how far they reach, and not drawn yet"
+            ),
+            What::TakeMarkers { count, kept: false } => write!(
+                f,
+                "take markers or ratings ({count}): left out, as the item is on no lane, or this take is the one playing of several"
+            ),
             What::ContainerWet { name, wet } => {
                 write!(
                     f,

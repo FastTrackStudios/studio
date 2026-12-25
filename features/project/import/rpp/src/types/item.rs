@@ -698,7 +698,7 @@ pub struct TakeMarker {
     pub name: String,
     /// REAPER's own colour number, 0 for none.
     pub color: i32,
-    /// How far it reaches, in seconds of the source, when it does.
+    /// How far it reaches, in seconds of the source; none for a place.
     pub length: Option<f64>,
 }
 
@@ -1055,13 +1055,20 @@ impl Item {
                     take.stretch_markers.push(sm);
                 }
             }
-            "TKM" if tokens.len() >= 2 => {
-                if let Some(take) = current_take {
+            // One that can't be read costs the item nothing.
+            "TKM" => {
+                if let Some(take) = current_take
+                    && let Some(position) = tokens.get(1).and_then(Token::as_number)
+                {
                     take.markers.push(TakeMarker {
-                        position: Self::parse_float(&tokens[1])?,
-                        name: tokens.get(2).map(Self::parse_string).transpose()?.unwrap_or_default(),
-                        color: tokens.get(3).map(Self::parse_int).transpose()?.unwrap_or_default(),
-                        length: tokens.get(4).map(Self::parse_float).transpose()?,
+                        position,
+                        name: match tokens.get(2) {
+                            Some(Token::String(name, _)) => name.clone(),
+                            Some(name) => name.to_string(),
+                            None => String::new(),
+                        },
+                        color: tokens.get(3).and_then(|color| Self::parse_int(color).ok()).unwrap_or_default(),
+                        length: tokens.get(4).and_then(Token::as_number).filter(|length| *length > 0.0),
                     });
                 }
             }
