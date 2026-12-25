@@ -29,6 +29,11 @@ use light_safety::{DMX_MAX_FLASH_HZ, SafetyRules};
 pub const SWING: f32 = 0.1;
 /// Light that's never under this isn't flashing (the same rule).
 const NEVER_DARK: f32 = 0.8;
+/// Under this below its most, a light hasn't begun to go down: a byte's
+/// rounding.
+const STILL: f32 = 0.006;
+/// Another light up by this as one goes on down is the same change of colour.
+const TOGETHER: f32 = 0.015;
 /// With no flash allowed at all, how fast light still comes up, full a second.
 const CREEP: f32 = 0.1;
 
@@ -115,6 +120,13 @@ struct Pulse {
     /// The most since it came up, or the least since it went down.
     turned: f32,
     up: bool,
+    /// The most since the lamp last flashed, or since a change of colour that
+    /// flash began went on.
+    high: f32,
+    /// The least since one of the lamp's lights began to go down.
+    base: f32,
+    /// Down by a [`SWING`] since the lamp last flashed.
+    sunk: bool,
 }
 
 impl Pulse {
@@ -123,17 +135,33 @@ impl Pulse {
         !self.up && self.turned < NEVER_DARK && light - self.turned >= SWING
     }
 
+    /// `light` now is a flash of its lamp's; `fallen`: one of its lights went
+    /// down since the last.
+    fn up_again(self, light: f32, fallen: bool) -> bool {
+        (self.flashes(light) && (fallen || self.sunk)) || (fallen && self.rises(light))
+    }
+
     fn falls(self, light: f32) -> bool {
         self.up && self.turned - light >= SWING
     }
 
+    /// Down by a swing since the lamp last flashed, on from before it or not.
+    fn sinks(self, light: f32) -> bool {
+        self.high - light >= SWING
+    }
+
+    /// Up by a swing since one of the lamp's lights began to go down, though
+    /// it hasn't been down itself.
+    fn rises(self, light: f32) -> bool {
+        self.base < NEVER_DARK && light - self.base >= SWING
+    }
+
     /// `slack`: how far under where it was isn't darker.
     fn goes_to(&mut self, light: f32, slack: f32) {
+        self.sunk |= self.sinks(light);
+        self.high = self.high.max(light);
         if self.flashes(light) || self.falls(light) {
-            *self = Pulse {
-                turned: light,
-                up: !self.up,
-            };
+            (self.turned, self.up) = (light, !self.up);
         } else if self.up {
             self.turned = self.turned.max(light);
         } else if light < self.turned - slack {
@@ -160,9 +188,18 @@ struct Shown {
 impl Shown {
     /// It would flash, its lights at `lights`.
     fn flashes(&self, lights: impl Iterator<Item = f32> + Clone) -> bool {
+        let fallen = self.falls(lights.clone());
+        self.pulses.iter().zip(lights).any(|(pulse, light)| pulse.up_again(light, fallen))
+    }
+
+    /// One of its lights went down since its last flash, `lights` with it. One
+    /// that goes on down as another comes up is still that flash's change of
+    /// colour; down by itself, it isn't.
+    fn falls(&self, lights: impl Iterator<Item = f32> + Clone) -> bool {
         let mut each = self.pulses.iter().zip(lights);
-        let fallen = self.fallen || each.clone().any(|(pulse, light)| pulse.falls(light));
-        fallen && each.any(|(pulse, light)| pulse.flashes(light))
+        let sinks = each.clone().any(|(pulse, light)| pulse.sinks(light));
+        let changes = || each.clone().any(|(pulse, light)| pulse.up && light - pulse.base >= TOGETHER);
+        self.fallen || (sinks && !changes()) || each.any(|(pulse, light)| pulse.falls(light))
     }
 }
 
@@ -217,7 +254,13 @@ impl Lamp {
 /// The rig's fixtures, and what each last did on the wire.
 #[derive(Debug, Clone, Default)]
 pub struct Wire {
+    /// The rig's, then those that left it in the last second, each dark: back
+    /// again, one has flashed as often.
     lamps: Vec<Lamp>,
+    /// How many are the rig's.
+    rig: usize,
+    /// When each of the others left, on the state's clock.
+    left: Vec<f64>,
     /// By lamp.
     shown: Vec<Shown>,
     state: SafetyState,
@@ -242,9 +285,19 @@ impl Wire {
     /// fixture there was before goes on from what it did.
     pub fn set(&mut self, lamps: &[Lamp], ceiling: f32) {
         self.rules.venue_ceiling_hz = ceiling;
-        if self.lamps == lamps {
+        if self.lamps[..self.rig] == *lamps {
             return;
         }
+        let now = self.state.now;
+        let rig = lamps.len();
+        let gone = self.lamps.iter().enumerate().filter_map(|(i, was)| {
+            let left = i.checked_sub(self.rig).map_or(now, |i| self.left[i]);
+            // One still there by a channel goes on as that one.
+            let there = |lamp: &Lamp| was.universe == lamp.universe && was.channels().any(|at| lamp.channels().any(|its| its == at));
+            (now - left < 1.0 && !lamps.iter().any(there)).then(|| (was.clone(), left))
+        });
+        let (gone, left): (Vec<Lamp>, Vec<f64>) = gone.unzip();
+        let lamps: &[Lamp] = &lamps.iter().cloned().chain(gone).collect::<Vec<_>>();
         let shutters = lamps
             .iter()
             .enumerate()
@@ -291,6 +344,7 @@ impl Wire {
         self.shown = lamps.iter().enumerate().map(shown).collect();
         self.state = state;
         self.lamps = lamps.to_vec();
+        (self.rig, self.left) = (rig, left);
     }
 
     /// The frame about to go out, `seconds` after the one before it: its
@@ -303,7 +357,13 @@ impl Wire {
                 .position(|n| *n == lamp.universe && *n != 0)
                 .filter(|slot| *slot < levels.len())
         };
-        let slots: Vec<Option<usize>> = self.lamps.iter().map(slot).collect();
+        // One that left the rig is dark, whatever has its channels.
+        let slots: Vec<Option<usize>> = self
+            .lamps
+            .iter()
+            .enumerate()
+            .map(|(i, lamp)| slot(lamp).filter(|_| i < self.rig))
+            .collect();
         let mut values = Alloc::Global.map();
         let mut colours = vec![None; self.lamps.len()];
         for ((i, lamp), slot) in self.lamps.iter().enumerate().zip(&slots) {
@@ -376,9 +436,24 @@ impl Wire {
             let goes_on = !flashed && shown.pulses.iter().zip(lights.clone()).any(|(pulse, light)| pulse.flashes(light));
             // Where it crept to, less a byte's rounding, isn't darker.
             let slack = if none { CREEP / 10.0 } else { 0.0 };
-            for (pulse, light) in shown.pulses.iter_mut().zip(lights) {
-                shown.fallen |= pulse.falls(light);
+            let sinks = shown.pulses.iter().zip(lights.clone()).any(|(pulse, light)| pulse.sinks(light));
+            shown.fallen = shown.falls(lights.clone());
+            let afresh = flashed || (sinks && !shown.fallen);
+            for (pulse, light) in shown.pulses.iter_mut().zip(lights.clone()) {
                 pulse.goes_to(light, slack);
+            }
+            let going_down = shown
+                .pulses
+                .iter()
+                .zip(lights.clone())
+                .any(|(pulse, light)| pulse.high - light > STILL);
+            for (pulse, light) in shown.pulses.iter_mut().zip(lights) {
+                if afresh {
+                    (pulse.high, pulse.base) = (light, light);
+                } else if !going_down || light < pulse.base - slack {
+                    pulse.base = light;
+                }
+                pulse.sunk &= !flashed;
             }
             if flashed {
                 shown.fallen = false;
@@ -431,12 +506,14 @@ impl Wire {
         };
         let lights: Vec<f32> = lamp.lights(levels).collect();
         let mut shares = vec![1.0f32; lights.len()];
+        let fallen = shown.falls(lights.iter().copied());
         for ((share, light), pulse) in shares.iter_mut().zip(lights).zip(&mut shown.pulses) {
-            if pulse.flashes(light) {
-                let mut to = pulse.turned;
+            if pulse.up_again(light, fallen) {
+                let from = if pulse.flashes(light) { &mut pulse.turned } else { &mut pulse.base };
+                let mut to = *from;
                 if frame.allowed == 0 {
-                    pulse.turned = CREEP.mul_add(seconds.clamp(0.0, 1.0), pulse.turned);
-                    to = SWING.mul_add(0.9, pulse.turned);
+                    *from = CREEP.mul_add(seconds.clamp(0.0, 1.0), *from);
+                    to = SWING.mul_add(0.9, *from);
                 }
                 *share = (to / light).max(least).min(1.0);
             }

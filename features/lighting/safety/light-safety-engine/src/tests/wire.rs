@@ -438,3 +438,66 @@ fn a_mode_changed_leaves_a_steady_light_lit() {
         assert!(k < 25 || levels[0][0] == 255, "frame {k}");
     }
 }
+
+/// Red dipped by a tenth and only then dark, or up in two steps, blue in
+/// between: as many flashes as any other colours swapped.
+#[test]
+fn colours_swapped_in_steps_are_held_to_the_ceiling() {
+    let steps: [&[([u8; 3], usize)]; 2] = [
+        &[
+            ([229, 0, 0], 1),
+            ([229, 255, 0], 1),
+            ([0, 255, 0], 2),
+            ([255, 255, 0], 8),
+            ([255, 0, 0], 3),
+        ],
+        &[([125, 30, 0], 4), ([30, 30, 0], 2), ([30, 125, 0], 4), ([0, 0, 0], 4)],
+    ];
+    for steps in steps {
+        let cycle: Vec<[u8; 3]> = steps
+            .iter()
+            .flat_map(|(frame, times)| std::iter::repeat_n(*frame, *times))
+            .collect();
+        let out = sent(par(), cycle.iter().copied().cycle().take(HZ * 4));
+        // Down by a tenth in any colour, then up by one in any: a flash.
+        let (mut high, mut low): ([f32; 3], Option<[f32; 3]>) = ([0.0; 3], Some([0.0; 3]));
+        let flashes: Vec<usize> = out
+            .iter()
+            .map(|frame| {
+                let light = frame.map(|byte| f32::from(byte) / 255.0);
+                if let Some(least) = &mut low {
+                    *least = std::array::from_fn(|i| least[i].min(light[i]));
+                    if (0..3).any(|i| light[i] - least[i] >= 0.102) {
+                        (high, low) = (light, None);
+                        return 1;
+                    }
+                } else {
+                    high = std::array::from_fn(|i| high[i].max(light[i]));
+                    if (0..3).any(|i| high[i] - light[i] >= 0.102) {
+                        low = Some(light);
+                    }
+                }
+                0
+            })
+            .collect();
+        let most = flashes.windows(HZ).map(|second| second.iter().sum::<usize>()).max().unwrap();
+        assert!((1..=3).contains(&most), "{most} in {steps:?}");
+    }
+}
+
+/// A fixture out of the rig and back in it, again and again, lit each time.
+#[test]
+fn a_fixture_back_in_the_rig_goes_on_from_the_last_second() {
+    let mut wire = Wire::default();
+    let mut lit = Vec::new();
+    for k in 0..HZ * 3 {
+        let there = k / 4 % 2 == 0;
+        let other = Lamp { universe: 2, ..head() };
+        wire.set(&if there { vec![other, head()] } else { vec![other] }, 3.0);
+        let mut levels = [[0; 512]];
+        levels[0][..3].copy_from_slice(&[if there { 255 } else { 0 }, 255, 255]);
+        wire.clamp(&[1], &mut levels, &[], FRAME);
+        lit.push(f32::from(levels[0][0]) / 255.0);
+    }
+    assert!(peak_hz(&lit, HZ) <= 3);
+}

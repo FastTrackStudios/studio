@@ -1434,7 +1434,6 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
             }
             groups.push(now);
         }
-        write("groups.json", &serde_json::Value::Array(groups))?;
         // The venue's roles and its safety follow a group to its new name.
         let renamed: Vec<(&str, &str)> = after
             .groups()
@@ -1448,11 +1447,18 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
                 Some((was.name.as_str(), group.name.as_str()))
             })
             .collect();
-        for file in ["profile.json", "safety.json"] {
+        // Both read before anything's written: one that doesn't read refuses
+        // the rename whole.
+        let mut following = Vec::new();
+        for file in ["profile.json", "safety.json"].into_iter().filter(|_| !renamed.is_empty()) {
             let mut value = read(file)?;
             if renamed.iter().filter(|(from, to)| rename_group(&mut value, from, to)).count() > 0 {
-                write(file, &value)?;
+                following.push((file, value));
             }
+        }
+        write("groups.json", &serde_json::Value::Array(groups))?;
+        for (file, value) in following {
+            write(file, &value)?;
         }
     }
     for point in after.focus_points().iter().filter(|p| !before.focus_points().contains(p)) {

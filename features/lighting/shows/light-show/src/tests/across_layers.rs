@@ -53,16 +53,17 @@ fn a_fade_changes_a_wheel_once() {
         ..Cue::default()
     };
     let show = Show::new(&[], &light_patch::selection::EMPTY_RIG);
-    let mut player = CuePlayer::new(vec![cue(0.0, 0.0), cue(0.5, 1.0)]);
+    let mut player = CuePlayer::new(vec![cue(0.0, 1.0), cue(0.5, 0.5)]);
     player.go(&show);
     player.tick(5.0);
+    player.pin();
     player.go(&show);
     for (tenths, gobo) in [(5_u8, 0.0), (15, 0.0), (25, 0.5), (35, 0.5), (45, 0.5)] {
         player.set_elapsed(f32::from(tenths) / 10.0);
         let out = player.output(&show);
         assert_eq!(out[&(1, wheel.clone())], gobo, "{tenths} tenths in");
         assert_eq!(out[&(1, Attribute::Strobe)], 1.0 - gobo, "{tenths} tenths in");
-        let dimmer = (f32::from(tenths) / 40.0).min(1.0);
+        let dimmer = 1.0 - 0.5 * (f32::from(tenths) / 40.0).min(1.0);
         assert!((out[&(1, Attribute::Dimmer)] - dimmer).abs() < 0.01, "the dimmer fades");
     }
 }

@@ -2756,13 +2756,15 @@ impl CuePlayer {
     }
 }
 
-/// How far a fade at `t` has `attr`: a wheel and a shutter change once,
-/// half way, not through every gobo and strobe range between the two.
+/// A wheel or a shutter: what's between two of its values is other gobos and
+/// strobe ranges.
+const fn steps(attr: &Attribute) -> bool {
+    matches!(attr, Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. })
+}
+
+/// How far a fade at `t` has `attr`: one that [`steps`] changes once, half way.
 fn stepped(attr: &Attribute, t: f32) -> f32 {
-    match attr {
-        Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. } => f32::from(u8::from(t >= 0.5)),
-        _ => t,
-    }
+    if steps(attr) { f32::from(u8::from(t >= 0.5)) } else { t }
 }
 
 /// Crossfades two resolved frames.
@@ -2789,7 +2791,10 @@ fn blend<'a>(
     let mut out = a.map_with_capacity(next.len().max(prev.len()));
     let rest = |key: &(ChanId, Attribute)| defaults.get(key).copied();
     for (key, target) in next {
-        let from = prev.get(key).copied().or_else(|| rest(key)).unwrap_or(0.0);
+        // A shutter nobody had, nor says where it rests: there from the start,
+        // not shut till half way.
+        let none = if steps(&key.1) { *target } else { 0.0 };
+        let from = prev.get(key).copied().or_else(|| rest(key)).unwrap_or(none);
         let t = stepped(&key.1, stage.progress_for(key, *target < from));
         out.insert(key.clone(), (target - from).mul_add(t, from));
     }
@@ -2798,7 +2803,7 @@ fn blend<'a>(
             let floor = rest(key);
             let t = stage.progress_for(key, true);
             if t < 1.0 {
-                let to = floor.unwrap_or(0.0);
+                let to = floor.unwrap_or(if steps(&key.1) { *leaving } else { 0.0 });
                 out.insert(key.clone(), leaving + (to - leaving) * stepped(&key.1, t));
             } else if let Some(floor) = floor {
                 out.insert(key.clone(), floor);
