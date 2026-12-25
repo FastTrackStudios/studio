@@ -906,7 +906,7 @@ impl Writer<'_, '_> {
         out.extend(
             bar.harmonies
                 .iter()
-                .filter(|(_, symbol)| symbol.text.is_none())
+                .filter(|(_, symbol)| symbol.text.is_none() && symbol.shown)
                 .map(|(place, _)| (*place, "^\"N.C.\"".to_owned())),
         );
         // A tempo inside the bar stands among its chords; the heading's own
