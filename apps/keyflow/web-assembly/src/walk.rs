@@ -789,7 +789,7 @@ fn Whole(chart: usize) -> Element {
     let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == SpaceId::Setlists));
     let reads = use_hook(|| super::sets::reads(drive.clone(), org.clone(), kept_drive_access::memory::Memory::default(), None));
     let today = use_hook(super::sets::today);
-    let sets = super::sets::use_setlists(Some(reads), looked.into(), today, refused);
+    let sets = super::sets::use_setlists(Some(reads), None, looked.into(), today, refused);
     let supply = use_hook(|| {
         let (says, played) = mpsc::channel();
         KEYBOARD.with(|keyboard| keyboard.replace(Some(says)));
@@ -816,7 +816,7 @@ fn Whole(chart: usize) -> Element {
             })
         };
         Supply {
-            sets,
+            sets: Some(sets),
             read: Some(Reader(Rc::new(read))),
             hand_out: Some(HandsOut(Rc::<Paper>::default())),
             keyboard: Some(MidiKeys(Rc::new(played))),
