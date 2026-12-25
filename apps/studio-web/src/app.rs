@@ -470,10 +470,13 @@ pub fn Studio(ready: Ready) -> Element {
     // Over the rig's own page: shown when its foot asks for the setlists,
     // away again at Home, which is the rig.
     let over = try_use_context::<OverRig>();
+    // Each press once: what `go` reads would run this again.
+    let mut answered = use_hook(|| CopyValue::new(0_usize));
     use_effect({
         let mut go = go.clone();
         move || {
-            if over.is_some_and(|over| (over.asked)() > 0) {
+            let asked = over.map_or(0, |over| (over.asked)());
+            if answered.replace(asked) != asked {
                 let app = at.peek().app;
                 go(Where::at(launcher_model::navigation::Place::Setlists).within(app));
             }
@@ -1004,12 +1007,14 @@ fn RigAndSets(opening: Opening) -> Element {
     let theme = crate::product::get().theme_css();
     rsx! {
         style { {theme} }
-        div { "data-studio-web": "", "data-signal-rig-first": "", style: "position:fixed; inset:0; z-index:0; background:var(--desk, #000); display:flex;",
+        // Not shown under the setlists, but there: its sound isn't the page's.
+        div { "data-studio-web": "", "data-signal-rig-first": "",
+            style: format!("position:fixed; inset:0; background:var(--desk, #000); display:{};", if shown() { "none" } else { "flex" }),
             style { {WEB_CSS} }
             crate::split::Split { chunk: crate::split::Chunk::Signal(props) }
         }
         if asked() > 0 {
-            div { "data-over-rig": "{shown}", style: if shown() { "position:fixed; inset:0; z-index:1;" } else { "display:none;" },
+            div { "data-over-rig": "{shown}", style: if shown() { "position:fixed; inset:0;" } else { "display:none;" },
                 Page { opening }
             }
         }
