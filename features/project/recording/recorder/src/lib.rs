@@ -32,7 +32,7 @@ mod log;
 pub mod writer;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -159,8 +159,17 @@ pub struct StartContext<'a> {
     /// it runs: found there, its takes are that song's. None for a song
     /// with no folder, which nothing could put them back in.
     pub song: Option<&'a Path>,
+    /// The media the song names, wherever it is: a take is never given the
+    /// name of one, though it isn't on this disk (somebody else's take not
+    /// here yet, or a disk that's away).
+    pub named: &'a [String],
     /// As known now, for a recording that never stops.
     pub compensation: Compensation,
+}
+
+/// The name of the file at `path`, whichever system's path it is.
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 /// What stopping needs to place the takes.
@@ -402,6 +411,7 @@ impl Recorder {
         let mut files = Vec::new();
         let mut audio = Vec::new();
         let mut taken: Vec<String> = Vec::new();
+        let named: BTreeSet<String> = context.named.iter().map(|file| file_name(file).to_lowercase()).collect();
         for armed in &recordable {
             // The channels it hears, left first: one, or a pair's two.
             let (first, count) = match armed.input {
@@ -411,7 +421,9 @@ impl Recorder {
             };
             let places: Vec<usize> = (first..first + count).map(|channel| place_of(&mut channels, channel)).collect();
             let name = recording::take_file_name(&armed.name, |name| {
-                taken.iter().any(|used| used == name) || self.files.exists(&context.folder.join(name))
+                taken.iter().any(|used| used == name)
+                    || named.contains(&name.to_lowercase())
+                    || self.files.exists(&context.folder.join(name))
             });
             let path = context.folder.join(&name);
             let created = self.files.create(&path).map_err(|why| RecorderError::Create {
