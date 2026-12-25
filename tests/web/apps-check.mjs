@@ -309,7 +309,7 @@ async function run() {
       const off = seen.map(([now, at]) => at - now - (seen[0][1] - seen[0][0]));
       rates[mode] = Math.max(...off.map(Math.abs));
       const back = Math.min(0, ...seen.slice(1).map(([, at], n) => at - seen[n][1]));
-      check(`${tag}${mode}: the lights keep the clock's time`, rates[mode] < 0.45, `at most ${rates[mode].toFixed(3)} s off over 6 s, ${(-back).toFixed(3)} s back at most`);
+      check(`${tag}${mode}: the lights keep the clock's time`, rates[mode] < 0.25 && back > -0.001, `at most ${rates[mode].toFixed(3)} s off over 6 s, ${(-back).toFixed(3)} s back at most`);
       if (mode) {
         check(`${tag}${mode}: silent, and no engine fetched`, (await fetched()).length === 0 && !(await js(`!!globalThis.ear`)));
         continue;

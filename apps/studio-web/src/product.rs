@@ -3,6 +3,7 @@
 
 use std::sync::OnceLock;
 
+use launcher_model::device_mode::Mode;
 use launcher_model::navigation::App;
 
 /// One app of the family on the web.

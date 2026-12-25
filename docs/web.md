@@ -583,8 +583,9 @@ click (`set_metronome`). `position()` is the engine's playhead for the
 song it holds, else the `ClockPlayer` it keeps for the song and the
 guide. With `?follow=` the engine follows that show link
 (`engine.follow(url)`). In an app that hears only references (Ignition,
-FastTrackStudio) the `ClockPlayer` leads: the engine's playhead counts once it
-is where the clock is, and it's brought there when it isn't (`leads`). The views' project edits go to the engine's copy
+FastTrackStudio) the `ClockPlayer` is the set throughout, and the reference is
+kept where it is (`web::bring`). A song with no reference is heard as its
+session says, as on a computer. The views' project edits go to the engine's copy
 too (`engine.act`). The page's root says `data-engine="open"` (or
 `failed: …`, `closed`).
 
