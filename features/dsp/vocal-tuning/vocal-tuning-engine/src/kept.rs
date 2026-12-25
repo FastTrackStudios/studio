@@ -14,6 +14,7 @@
 use std::{
     fs, io,
     path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::UNIX_EPOCH,
 };
 
@@ -95,8 +96,11 @@ impl Kept {
         if let Some(folder) = self.at.parent() {
             fs::create_dir_all(folder)?;
         }
-        // Of this process's own: two may be hearing the same recording.
-        let partial = self.at.with_extension(format!("{EXTENSION}.partial.{}", std::process::id()));
+        // Of this writing's own: two processes, or two threads (a song made
+        // ready as it's gone to), may be hearing the same recording.
+        static WRITING: AtomicU64 = AtomicU64::new(0);
+        let (process, writing) = (std::process::id(), WRITING.fetch_add(1, Ordering::Relaxed));
+        let partial = self.at.with_extension(format!("{EXTENSION}.partial.{process}.{writing}"));
         let written = fs::write(&partial, bytes).and_then(|()| fs::rename(&partial, &self.at));
         if written.is_err() {
             let _ = fs::remove_file(&partial);

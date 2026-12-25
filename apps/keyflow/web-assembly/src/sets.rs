@@ -360,10 +360,84 @@ pub fn use_setlists(
     today: Date,
     said: Callback<String>,
 ) -> Setlists {
+    let first = reads.clone();
+    let Whose { sets, .. } = use_whose(move || first, own, looked, today, said);
+    let sign_in = use_hook(|| sign_in.map(|offer| Callback::new(move |()| (offer.press)())));
+    Setlists {
+        sign_in,
+        act: sets.act.filter(|_| reads.is_some()),
+        // An account's charts are projects of the library already.
+        add_chart: sets.add_chart.filter(|_| reads.as_ref().is_some_and(|reads| reads.own_charts)),
+        ..sets
+    }
+}
+
+/// The setlists' pages over whoever's setlists there are now: they outlast a
+/// sign-in, so what draws them never holds what is gone.
+#[derive(Clone)]
+pub struct Whose {
+    pub sets: Setlists,
+    /// Who they are read from; none: nobody, and the pages are empty.
+    reads: Signal<Option<Reads>>,
+    /// They, once read.
+    held: Signal<Option<Rc<dyn Sets>>>,
+}
+
+impl Whose {
+    /// From now on they are what `reads` reads. The same as before: as they are.
+    pub fn read_from(&self, reads: Option<Reads>) {
+        let mut now = self.reads;
+        if *now.peek() != reads {
+            now.set(reads);
+            // Nothing more is written for the last ones; what waits is on the device.
+            let mut held = self.held;
+            held.set(None);
+        }
+    }
+
+    /// Something changed in them isn't on Drive.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        self.held.peek().as_ref().is_some_and(|sets| sets.waits())
+    }
+
+    /// What waits written now, if it can be: whether nothing does any more.
+    /// Not `within` that long: it still waits.
+    pub async fn sent(&self, within: u32) -> bool {
+        let Some(sets) = self.held.peek().clone().filter(|sets| sets.waits()) else {
+            return !self.waits();
+        };
+        let refused = Rc::new(std::cell::Cell::new(false));
+        sets.keep(Box::new({
+            let refused = refused.clone();
+            move |wrong| refused.set(wrong.is_some())
+        }));
+        let mut waited = 0;
+        while sets.waits() && !refused.get() && waited < within {
+            web_page::sleep(SENT_STEP_MS).await;
+            waited += SENT_STEP_MS;
+        }
+        !sets.waits()
+    }
+}
+
+/// How often it's looked whether what waited is written.
+const SENT_STEP_MS: u32 = 50;
+
+/// [`Whose`], read from `first` to begin with, once they're `looked` at.
+/// `own`: they are in this browser and nowhere else.
+pub fn use_whose(
+    first: impl FnOnce() -> Option<Reads>,
+    own: Option<Own>,
+    looked: ReadSignal<bool>,
+    today: Date,
+    said: Callback<String>,
+) -> Whose {
+    let reads = use_signal(first);
     let mut home = use_signal(Launcher::default);
     let mut shelf = use_signal(Shelf::default);
     let (mut at, mut order) = (use_signal(start), use_signal(|| None));
-    let (up, coming) = (use_signal(|| None), use_signal(|| None));
+    let (mut up, mut coming) = (use_signal(|| None), use_signal(|| None));
     let mut sets = use_signal(|| None::<Rc<dyn Sets>>);
     // Told, while the page is up, what other devices change.
     let mut heard = use_signal(Vec::<Subscription>::new);
@@ -478,46 +552,67 @@ pub fn use_setlists(
     // looked at or not, when a page closed too soon left something to write.
     let mut reading = use_signal(|| false);
     let mut left = use_signal(|| false);
-    use_future({
-        let reads = reads.clone();
-        move || {
-            let reads = reads.clone();
-            async move {
-                if let Some(reads) = reads {
-                    left.set((reads.left)().await);
-                }
-            }
+    // Whose are shown: another's, and nothing of the last ones stays.
+    let mut of = use_signal(|| reads.peek().clone());
+    let mut asked = use_signal(|| false);
+    use_effect(move || {
+        let now = reads();
+        if *of.peek() != now {
+            of.set(now.clone());
+            heard.write().clear();
+            sets.set(None);
+            home.set(Launcher::default());
+            shelf.set(Shelf::default());
+            at.set(start());
+            order.set(None);
+            up.set(None);
+            coming.set(None);
+            reading.set(false);
+            left.set(false);
+            away.set(false);
+        } else if asked.replace(true) {
+            return;
         }
-    });
-    use_effect({
-        let reads = reads.clone();
-        move || {
-            let Some(reads) = reads.clone().filter(|_| looked() || left()) else {
-                return;
-            };
-            if sets.peek().is_some() || reading.replace(true) {
-                return;
-            }
+        if let Some(now) = now {
             dioxus::prelude::spawn(async move {
-                match (reads.read)().await {
-                    Ok(read) => {
-                        // Ours is on top of what came: written too.
-                        heard.set(read.watch(Box::new(move || {
-                            refresh(());
-                            keep_waiting(());
-                            keep_up(());
-                        })));
-                        sets.set(Some(read));
-                        refresh(());
-                        // What a page closed too soon left.
-                        keep_waiting(());
-                        keep_up(());
-                    }
-                    Err(why) => said.call(why),
+                let something = (now.left)().await;
+                if of.peek().as_ref() == Some(&now) {
+                    left.set(something);
                 }
-                reading.set(false);
             });
         }
+    });
+    use_effect(move || {
+        let Some(from) = of().filter(|_| looked() || left()) else {
+            return;
+        };
+        if sets.peek().is_some() || reading.replace(true) {
+            return;
+        }
+        dioxus::prelude::spawn(async move {
+            let read = (from.read)().await;
+            // Someone else's by now.
+            if of.peek().as_ref() != Some(&from) {
+                return;
+            }
+            match read {
+                Ok(read) => {
+                    // Ours is on top of what came: written too.
+                    heard.set(read.watch(Box::new(move || {
+                        refresh(());
+                        keep_waiting(());
+                        keep_up(());
+                    })));
+                    sets.set(Some(read));
+                    refresh(());
+                    // What a page closed too soon left.
+                    keep_waiting(());
+                    keep_up(());
+                }
+                Err(why) => said.call(why),
+            }
+            reading.set(false);
+        });
     });
     let projects = use_hook(|| {
         Projects(Rc::new(move |open: &Open| match sets.peek().as_ref() {
@@ -525,9 +620,8 @@ pub fn use_setlists(
             None => Err("Your setlists aren't read yet".to_owned()),
         }))
     });
-    let sign_in = use_hook(|| sign_in.map(|offer| Callback::new(move |()| (offer.press)())));
-    Setlists {
-        sign_in,
+    let pages = Setlists {
+        sign_in: None,
         only_here: own.is_some().then_some(OnlyHere {
             for_now: for_now.into(),
             save_copy,
@@ -538,13 +632,17 @@ pub fn use_setlists(
         order,
         up,
         coming,
-        act: reads.is_some().then_some(act),
-        // An account's charts are projects of the library already.
-        add_chart: reads.as_ref().is_some_and(|reads| reads.own_charts).then_some(add_chart),
+        act: Some(act),
+        add_chart: Some(add_chart),
         show,
         projects,
         // A song of a set is on the account's Drive, as the library's are.
         read: None,
+    };
+    Whose {
+        sets: pages,
+        reads,
+        held: sets,
     }
 }
 
