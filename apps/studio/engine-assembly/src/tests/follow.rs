@@ -1517,7 +1517,7 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
             engine
                 .project
                 .execute(
-                    item::ItemAction::SetItemGain {
+                    audio_item::AudioItemAction::SetItemGain {
                         id: item::ItemId(1),
                         gain: 1.5,
                     }

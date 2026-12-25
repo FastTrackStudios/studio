@@ -577,7 +577,7 @@ fn tone_wav(path: &Path, at: impl Fn(u32) -> f32) {
 #[test]
 fn a_pad_held_as_the_set_goes_on_does_not_ring_through_the_next_song() {
     use effect_chains::{EffectsAction, Owner};
-    use project::ProjectAction;
+    use project::{Project as _, ProjectAction};
     use track::{Track, TrackAction, TrackId};
     let part = |at: i64, length: i64| {
         let mut part = midi_item::MidiItem::new();

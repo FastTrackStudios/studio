@@ -29,7 +29,7 @@ use std::sync::{
 
 use held_notes::{Held, Shared};
 use midi::{Midi, MidiEvent};
-use processor::{Events, Inputs, Outputs, Port, Processor};
+use processor::{Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 use transport::Timeline;
