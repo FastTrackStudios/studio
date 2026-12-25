@@ -133,6 +133,7 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         }
         drive_devices(engine.clone());
         let is_private = address.ip().is_loopback();
+        let named = options.addr.clone();
         let app = Router::new()
             .route("/action", post(action))
             .route("/batch", post(batch))
@@ -162,11 +163,14 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
                     .with_state(Arc::new(mcp_server(engine))),
             )
             .layer(axum::middleware::from_fn(
-                async move |request: axum::extract::Request, next: axum::middleware::Next| {
-                    if is_private && !is_from_here(request.headers()) {
-                        return (StatusCode::FORBIDDEN, "this engine answers programs on this computer only").into_response();
+                move |request: axum::extract::Request, next: axum::middleware::Next| {
+                    let is_let_in = !is_private || is_from_here(request.headers(), &named);
+                    async move {
+                        if is_let_in {
+                            return next.run(request).await;
+                        }
+                        (StatusCode::FORBIDDEN, "this engine answers programs on this computer only").into_response()
                     }
-                    next.run(request).await
                 },
             ));
         axum::serve(listener, app).await.map_err(|why| why.to_string())
@@ -176,8 +180,12 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
 /// Whether a request to an engine that listens on this computer alone was
 /// meant for it: asked for by this computer's own name, and by no page of
 /// another site (one can point its own name at 127.0.0.1 and ask as itself).
-fn is_from_here(headers: &axum::http::HeaderMap) -> bool {
+/// `named` is the address it was told to listen on: a name there is this computer's.
+fn is_from_here(headers: &axum::http::HeaderMap, named: &str) -> bool {
     let is_here = |authority: &str| {
+        if authority.eq_ignore_ascii_case(named) {
+            return true;
+        }
         let host = match authority.strip_prefix('[') {
             Some(rest) => rest.split(']').next(),
             None => authority.split(':').next(),
@@ -616,9 +624,9 @@ mod tests {
     fn a_page_of_another_site_is_not_from_here() {
         let asked = |what: &[(HeaderName, &str)]| {
             let headers = what.iter().map(|(name, value)| (name.clone(), value.parse().expect("a header")));
-            is_from_here(&headers.collect::<HeaderMap>())
+            is_from_here(&headers.collect::<HeaderMap>(), "studio-rack:7410")
         };
-        for host in ["127.0.0.1:7410", "localhost:7410", "[::1]:7410", "LOCALHOST"] {
+        for host in ["127.0.0.1:7410", "localhost:7410", "[::1]:7410", "LOCALHOST", "studio-rack:7410"] {
             assert!(asked(&[(header::HOST, host)]), "{host}");
         }
         assert!(asked(&[
