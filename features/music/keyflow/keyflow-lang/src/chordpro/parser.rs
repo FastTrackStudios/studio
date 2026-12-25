@@ -70,19 +70,28 @@ pub fn parse_with_options(input: &str, opts: &ParseOptions) -> Result<Document, 
         };
         let line_span = Span::new(original_start, original_end - original_start);
 
-        if let Some(parsed) = parse_one_line(line, line_span, opts) {
+        for (at, piece) in pieces(line) {
+            // The whole line keeps its own span, escapes and all.
+            let span = if piece.len() == line.len() {
+                line_span
+            } else {
+                Span::new(original_start + at, piece.len())
+            };
+            let Some(parsed) = parse_one_line(piece, span, opts) else {
+                continue;
+            };
             let heading =
                 matches!(&parsed, Line::Directive(directive) if matches!(directive.kind, DirectiveKind::StartOfEnvironment { .. }));
             doc.lines.push(parsed);
             // `Intro: [G] [D]`: the chords after a plain heading are its first line.
             if heading
-                && !line.trim_start().starts_with('{')
-                && let Some((_, after)) = line.split_once(':')
+                && !piece.trim_start().starts_with('{')
+                && let Some((_, after)) = piece.split_once(':')
                 && !after.trim().is_empty()
             {
                 doc.lines.push(Line::Lyric {
-                    chunks: parse_lyric_chunks(after, line_span),
-                    span: line_span,
+                    chunks: parse_lyric_chunks(after, span),
+                    span,
                 });
             }
         }
@@ -91,6 +100,39 @@ pub fn parse_with_options(input: &str, opts: &ParseOptions) -> Result<Document, 
     }
 
     Ok(doc)
+}
+
+/// A line's directives and what stands beside them, each with its place:
+/// `{soc}[G]Sing{eoc}` is three. Braces that are no directive are words.
+fn pieces(line: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    let mut look = 0;
+    while let Some(open) = line[look..].find('{').map(|at| look + at) {
+        let Some(close) = line[open..].find('}').map(|at| open + at + 1) else {
+            break;
+        };
+        let known = try_parse_directive(&line[open..close], Span::new(0, 0), 0)
+            .is_some_and(|found| !matches!(found.kind, DirectiveKind::Custom { .. }));
+        let opens_line = line[..open].trim().is_empty();
+        look = close;
+        if !(known || opens_line) {
+            continue;
+        }
+        if !line[from..open].trim().is_empty() {
+            out.push((from, &line[from..open]));
+        }
+        out.push((open, &line[open..close]));
+        from = close;
+    }
+    if from == 0 {
+        return vec![(0, line)];
+    }
+    if !line[from..].trim().is_empty() {
+        out.push((from, &line[from..]));
+    }
+    // Nothing beside it: the line as it is.
+    if out.len() == 1 { vec![(0, line)] } else { out }
 }
 
 fn parse_one_line(line: &str, line_span: Span, opts: &ParseOptions) -> Option<Line> {
@@ -261,28 +303,30 @@ fn classify_directive(name: &str, value: &str) -> DirectiveKind {
     // Environments. After canonicalization, all aliased forms (`soc`, `eoc`,
     // …) become `start_of_*` / `end_of_*`, so checking the canonical name is
     // sufficient.
-    if let Some(env) = n.strip_prefix("start_of_").and_then(Environment::from_name) {
+    if let Some(name) = n.strip_prefix("start_of_") {
+        // One of the writer's own is a section called that.
+        let env = Environment::from_name(name);
+        let own = env.is_none().then(|| name.replace('_', " "));
         return StartOfEnvironment {
-            env,
-            label: if value.is_empty() { None } else { Some(value.to_string()) },
+            env: env.unwrap_or(Environment::Section),
+            label: label_of(value).or(own),
         };
     }
-    if let Some(env) = n.strip_prefix("end_of_").and_then(Environment::from_name) {
+    if let Some(name) = n.strip_prefix("end_of_") {
+        let env = Environment::from_name(name).unwrap_or(Environment::Section);
         return EndOfEnvironment { env };
     }
 
     // Recall (special: `chorus` w/ no value, or `chorus: Label`).
     if n == "chorus" {
-        return ChorusRecall {
-            label: if value.is_empty() { None } else { Some(value.to_string()) },
-        };
+        return ChorusRecall { label: label_of(value) };
     }
 
     // Pagination.
     match n {
         "new_page" | "np" => return NewPage,
         "new_physical_page" | "npp" => return NewPhysicalPage,
-        "column_break" | "cb" => return ColumnBreak,
+        "column_break" | "colb" => return ColumnBreak,
         _ => {}
     }
     if n == "new_song" || n == "ns" {
@@ -378,12 +422,24 @@ fn classify_directive(name: &str, value: &str) -> DirectiveKind {
     }
 }
 
+/// `Verse 1`, or ChordPro 6's `label="Verse 1"`.
+fn label_of(value: &str) -> Option<String> {
+    let said = if value.contains("label=") {
+        let pairs = parse_kv_pairs(value);
+        pairs.into_iter().find(|(name, _)| name == "label").map(|(_, label)| label)?
+    } else {
+        value.to_owned()
+    };
+    Some(said).filter(|said| !said.is_empty())
+}
+
 fn canonicalize_directive(name: &str) -> String {
     match name {
         "t" => "title",
         "st" => "subtitle",
         "c" => "comment",
-        "cb" => "column_break",
+        "cb" => "comment_box",
+        "colb" => "column_break",
         "ci" => "comment_italic",
         "cf" => "chordfont",
         "cs" => "chordsize",

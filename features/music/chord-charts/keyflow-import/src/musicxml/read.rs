@@ -25,6 +25,30 @@ pub(super) struct Part {
     pub swing: Option<f64>,
 }
 
+impl Part {
+    /// The marks of `top` that are the whole score's, in the bars that have none.
+    pub(super) fn take_marks(&mut self, top: Part) {
+        let whole = |words: &Words| {
+            let first: Vec<&str> = words.text.split_whitespace().collect();
+            chord_chart::chart::RoadSign::read(&words.text).is_some()
+                || Feel::read(&words.text).is_some()
+                || chord_chart::chart::Pace::read(&first).is_some()
+        };
+        self.swing = self.swing.or(top.swing);
+        for (bar, over) in self.bars.iter_mut().zip(top.bars) {
+            bar.opens = bar.opens.take().or(over.opens);
+            if bar.tempos.is_empty() {
+                bar.tempos = over.tempos;
+            }
+            let signed = !bar.signs.is_empty() || bar.words.iter().any(&whole);
+            if !signed {
+                bar.signs = over.signs;
+                bar.words.extend(over.words.into_iter().filter(&whole));
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct Bar {
     /// Before bar 1, by its own saying.
@@ -358,22 +382,10 @@ impl Reader {
                     self.written_key = (fifths.clamp(-7, 7), matches!(mode, "minor" | "aeolian"));
                     self.key = Some(self.sounding_key().0);
                 }
-                "time" => {
-                    let beats = child
-                        .children()
-                        .filter(|node| node.has_tag_name("beats"))
-                        .filter_map(|node| node.text());
-                    // `3+2` is five.
-                    let over: Option<u8> = beats
-                        .flat_map(|text| text.split('+'))
-                        .map(|beats| beats.trim().parse::<u8>().ok())
-                        .try_fold(0u8, |sum, beats| sum.checked_add(beats?));
-                    let under = number_in::<u8>(child, "beat-type");
-                    match (over, under) {
-                        (Some(over @ 1..=32), Some(under @ (1 | 2 | 4 | 8 | 16 | 32))) => self.meter = (over, under),
-                        _ => self.lose("Meters Keyflow can't write"),
-                    }
-                }
+                "time" => match summed(child) {
+                    Some((over @ 1..=32, under @ (1 | 2 | 4 | 8 | 16 | 32))) => self.meter = (over, under),
+                    _ => self.lose("Meters Keyflow can't write"),
+                },
                 "clef" if child.attribute("number").is_none_or(|number| number == "1") => {
                     let clef = match (text_in(child, "sign"), number_in::<u8>(child, "line")) {
                         (Some("G"), _) => Some("treble"),
@@ -389,7 +401,9 @@ impl Reader {
                     if let Some(bars) = number_in::<usize>(child, "multiple-rest") {
                         bar.long_rest = bars;
                     }
-                    if let Some(repeat) = child.children().find(|node| node.has_tag_name("measure-repeat")) {
+                    // One over another staff says nothing of this one's bars.
+                    let own = child.attribute("number").is_none_or(|number| number == "1");
+                    if let Some(repeat) = child.children().find(|node| own && node.has_tag_name("measure-repeat")) {
                         let one = repeat.text().is_none_or(|bars| bars.trim().is_empty() || bars.trim() == "1");
                         let starts = repeat.attribute("type") == Some("start");
                         self.simile = starts && one;
@@ -442,10 +456,12 @@ impl Reader {
             return;
         }
         let length = self.duration(node);
+        let cue = has("cue");
+        let voice = format!("{}{}", if cue { CUE } else { "" }, text_in(node, "voice").unwrap_or("1"));
         let start = if has("chord") {
-            voices
-                .iter()
-                .rev()
+            // The note before it in its own voice, whatever another's are.
+            let own = voices.iter().filter(|(name, _)| *name == voice);
+            own.chain(voices.iter().rev())
                 .flat_map(|(_, notes)| notes.last())
                 .map(|note| note.start)
                 .find(|start| *start <= *at)
@@ -468,7 +484,6 @@ impl Reader {
             return;
         }
         // One that carries words is only where they're sung.
-        let cue = has("cue");
         if cue && bar.sung.len() > words_from {
             return;
         }
@@ -484,21 +499,10 @@ impl Reader {
                 .and_then(|node| pitch(node, self.sounding_key().1))
                 .map_or(Head::Slash, |pitch| Head::Pitches(vec![pitch]))
         };
-        let voice = format!("{}{}", if cue { CUE } else { "" }, text_in(node, "voice").unwrap_or("1"));
         let place = voices.iter().position(|(name, _)| *name == voice).unwrap_or_else(|| {
             voices.push((voice, Vec::new()));
             voices.len() - 1
         });
-        let notes = &mut voices[place].1;
-        if has("chord")
-            && let Some(last) = notes.last_mut()
-            && last.start == start
-        {
-            if let (Head::Pitches(all), Head::Pitches(one)) = (&mut last.head, head) {
-                all.extend(one);
-            }
-            return;
-        }
         let tied = |kind: &str| {
             node.children()
                 .any(|node| node.has_tag_name("tie") && node.attribute("type") == Some(kind))
@@ -521,6 +525,26 @@ impl Reader {
         };
         for notations in node.children().filter(|node| node.has_tag_name("notations")) {
             self.notations(notations, &mut note);
+        }
+        let notes = &mut voices[place].1;
+        if has("chord")
+            && let Some(last) = notes.last_mut()
+            && last.start == start
+        {
+            // A tie or a mark may stand on any note of the chord.
+            last.tied |= note.tied;
+            last.tied_from |= note.tied_from;
+            last.slur_starts |= note.slur_starts;
+            last.slur_stops |= note.slur_stops;
+            for mark in note.marks {
+                if !last.marks.contains(&mark) {
+                    last.marks.push(mark);
+                }
+            }
+            if let (Head::Pitches(all), Head::Pitches(one)) = (&mut last.head, note.head) {
+                all.extend(one);
+            }
+            return;
         }
         notes.push(note);
     }
@@ -621,7 +645,9 @@ impl Reader {
             .attribute("id")
             .and_then(|id| id.strip_prefix("cue-"))
             .and_then(|id| Some(id.split_once('-')?.1.rsplit_once('-')?.0.to_owned()));
-        let (mut counted, mut signed) = (None, false);
+        let mut counted = None;
+        let words_from = bar.words.len();
+        let mut glyphs = Vec::new();
         for kind in node
             .children()
             .filter(|node| node.has_tag_name("direction-type"))
@@ -632,7 +658,6 @@ impl Reader {
             match kind.tag_name().name() {
                 "rehearsal" if !text.is_empty() => bar.opens = Some(text),
                 "words" if !text.is_empty() => {
-                    signed |= chord_chart::chart::RoadSign::read(&text).is_some();
                     let boxed = kind.attribute("enclosure").is_some_and(|shape| shape != "none");
                     bar.words.push(Words {
                         at,
@@ -642,14 +667,8 @@ impl Reader {
                         cue: cue.clone(),
                     });
                 }
-                "segno" => {
-                    signed = true;
-                    bar.signs.push("Segno");
-                }
-                "coda" => {
-                    signed = true;
-                    bar.signs.push("Coda");
-                }
+                "segno" => glyphs.push("Segno"),
+                "coda" => glyphs.push("Coda"),
                 "metronome" => counted = quarters_of(kind),
                 "dynamics" => {
                     for level in kind.children().filter(Node::is_element) {
@@ -675,10 +694,24 @@ impl Reader {
         }
         if let Some(sound) = sound {
             self.swing(sound, at, bar);
-            // Words that aren't a sign's own, with a sign's sound.
-            if !signed {
-                bar.signs.extend(sign_of(sound));
+        }
+        // The words of it say which sign it is, on their own or with the
+        // sign after them (`To 𝄌`), then its sound, then the sign alone.
+        let is_sign = |text: &str| chord_chart::chart::RoadSign::read(text).is_some();
+        let words = bar.words.get_mut(words_from..).unwrap_or_default();
+        if words.iter().any(|words| is_sign(&words.text)) {
+            return;
+        }
+        if let (Some(last), Some(glyph)) = (words.last_mut(), glyphs.first()) {
+            let joined = format!("{} {glyph}", last.text);
+            if is_sign(&joined) {
+                last.text = joined;
+                return;
             }
+        }
+        match sound.and_then(sign_of) {
+            Some(sign) => bar.signs.push(sign),
+            None => bar.signs.extend(glyphs),
         }
     }
 
@@ -808,6 +841,29 @@ impl Reader {
             }
         }
     }
+}
+
+/// The meter of a `<time>`: `3+2` over 8 is five, and 3/4 with 2/8 is 8/8.
+fn summed(time: Node) -> Option<(u8, u8)> {
+    let mut sum: Option<(u32, u32)> = None;
+    let mut beats = 0;
+    for node in time.children().filter(Node::is_element) {
+        let text = node.text().unwrap_or_default();
+        if node.has_tag_name("beats") {
+            for part in text.split('+') {
+                beats += u32::from(part.trim().parse::<u8>().ok()?);
+            }
+        } else if node.has_tag_name("beat-type") {
+            let under = u32::from(text.trim().parse::<u8>().ok().filter(|under| under.is_power_of_two())?);
+            let here = std::mem::take(&mut beats);
+            sum = Some(sum.map_or((here, under), |(over, before)| {
+                let both = before.max(under);
+                (over * (both / before) + here * (both / under), both)
+            }));
+        }
+    }
+    let (over, under) = sum?;
+    Some((u8::try_from(over).ok()?, u8::try_from(under).ok()?))
 }
 
 /// `notes` with nothing between them unsaid and nothing twice.

@@ -955,7 +955,10 @@ impl Writer<'_, '_> {
         }
         let elements = self.elements(bar, at);
         let chords = self.rhythm(&elements, words, signed, bar);
-        let mut lanes: Vec<String> = if bar.voices.iter().flatten().any(|note| matches!(note.head, Head::Pitches(_))) {
+        // Hits with no chord to be the rhythm of (a drum part's) are a line of their own.
+        let struck = |note: &Note| note.head == Head::Slash && !note.stemless;
+        let unnamed = elements.iter().all(|element| element.name == "s") && bar.voices.iter().flatten().any(struck);
+        let mut lanes: Vec<String> = if unnamed || bar.voices.iter().flatten().any(|note| matches!(note.head, Head::Pitches(_))) {
             bar.voices
                 .iter()
                 .filter(|voice| voice.iter().any(|note| matches!(note.head, Head::Pitches(_) | Head::Slash)))

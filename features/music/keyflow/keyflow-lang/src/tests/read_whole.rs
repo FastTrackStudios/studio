@@ -211,3 +211,19 @@ fn a_colon_or_a_comma_in_a_headings_note_is_the_notes_own() {
         assert!(chart.sections.iter().all(|section| section.source_span.is_some()), "{heading}");
     }
 }
+
+#[test]
+fn a_cue_is_kept_wherever_on_the_line_it_is() {
+    let cues = |body: &str| -> Vec<Vec<String>> {
+        let chart = chart(body);
+        let bars = chart.sections[0].measures();
+        bars.iter()
+            .map(|bar| bar.text_cues.iter().map(|cue| cue.text.clone()).collect())
+            .collect()
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(cues("VS 1\nC @drums:3 \"Fill it\""), [["Fill it"]]);
+    assert_eq!(cues("VS 2\nC | F @drums \"Fill\""), [none.as_slice(), &["Fill"]]);
+    assert_eq!(cues("VS 1\n@drums \"Fill\" @bass \"Out\" C"), [["Fill", "Out"]]);
+    assert_eq!(cues("VS 1\n@drums \"Fill\" @bass \"Out\"\nC"), [["Fill", "Out"]]);
+}

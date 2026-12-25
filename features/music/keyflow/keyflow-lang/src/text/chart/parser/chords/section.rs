@@ -180,7 +180,9 @@ impl<'a> ChartParser<'a> {
 
             // Check if this is a text cue line
             // (one with chords after its words is read with them).
-            if trimmed.starts_with('@') && trimmed.splitn(3, '"').nth(2).is_none_or(|after| after.trim().is_empty()) {
+            if let Some(more) = only_cues(trimmed) {
+                pending_cues.extend(more);
+            } else if trimmed.starts_with('@') && trimmed.splitn(3, '"').nth(2).is_none_or(|after| after.trim().is_empty()) {
                 // Parse text cue - always keep it pending for the next chord line
                 match TextCue::parse(line) {
                     Ok(cue) => {
@@ -441,4 +443,18 @@ impl<'a> ChartParser<'a> {
     ) -> Result<Vec<Measure>, String> {
         self.parse_chord_line_inner(line, section_type, section_measure_count, line_byte_offset, None, None, None)
     }
+}
+
+/// The cues of a line that is several of them and nothing else:
+/// `@drums "Fill" @bass "Out"`.
+fn only_cues(line: &str) -> Option<Vec<TextCue>> {
+    let mut cues = Vec::new();
+    let mut rest = line;
+    while !rest.is_empty() {
+        let open = rest.strip_prefix('@')?.find('"')? + 1;
+        let close = open + 1 + rest[open + 1..].find('"')? + 1;
+        cues.push(TextCue::parse(&rest[..close]).ok()?);
+        rest = rest[close..].trim_start();
+    }
+    (cues.len() > 1).then_some(cues)
 }

@@ -372,3 +372,170 @@ fn a_flat_minor_is_minor() {
     let chart = keyflow_lang::text::chart::parse_chart(&text).unwrap();
     assert_eq!(chart.key_changes[0].to_key.short_name(), "Abm", "{text}");
 }
+
+#[test]
+fn a_block_nobody_ended_ends_where_the_next_begins() {
+    let done = imported("a.cho", b"[C]a\n{sot}\ne|--0--|\n\n{soc}\n[G]Sing\n{eoc}\n");
+    assert_eq!(chords_of(&done.text), ["C", "G"], "{}", done.text);
+    assert!(done.losses.iter().any(|loss| loss.contains("tab")), "{:?}", done.losses);
+}
+
+#[test]
+fn music_beside_a_directive_is_read() {
+    let text = text_of("a.cho", "{soc}[G]Sing [D]it{eoc}\n{c: softly} [C]Hello\n");
+    assert_eq!(chords_of(&text), ["G", "D", "C"], "{text}");
+    assert_eq!(bars_of(&text), [2, 1], "{text}");
+    let text = text_of("a.cho", "[G]Sing {x2} [D]it\n");
+    assert_eq!(chords_of(&text), ["G", "D"], "{text}");
+}
+
+#[test]
+fn a_section_of_the_writers_own_is_called_that() {
+    let sheet = "{start_of_prechorus}\n[F]x\n{end_of_prechorus}\n{start_of_abc}\nX:1\nCDEF|\n{end_of_abc}\n\
+                 {start_of_verse: label=\"Verse 1\"}\n[C]a\n{end_of_verse}\n{cb: Chorus}\n[G]b\n";
+    let done = imported("a.cho", sheet.as_bytes());
+    assert_eq!(chords_of(&done.text), ["F", "C", "G"], "{}", done.text);
+    assert!(done.text.contains("\nPRE") && done.text.contains("\nCH"), "{}", done.text);
+    assert!(!done.text.contains("label") && !done.text.contains("CDEF"), "{}", done.text);
+}
+
+#[test]
+fn chords_in_brackets_with_a_space_after_are_chords() {
+    let text = text_of("a.txt", "[Am] Hello [G] world\n");
+    assert_eq!(chords_of(&text), ["Am", "G"], "{text}");
+}
+
+#[test]
+fn a_minor_key_is_minor_however_it_is_written() {
+    for key in ["A Minor", "Am", "A min", "A minor", "Amin"] {
+        let text = text_of("a.txt", &format!("Key: {key}\n\n[Verse]\nAm  G\nla la\n"));
+        assert!(text.contains("#Am"), "{key}: {text}");
+        let text = text_of("a.cho", &format!("{{key: {key}}}\n[Am]la [G]la\n"));
+        assert!(text.contains("#Am"), "{key}: {text}");
+    }
+}
+
+#[test]
+fn a_chord_inside_a_word_joins_only_its_syllables() {
+    let text = text_of("a.cho", "[G]Hal-[C]le[D]lu [G]love[C], oh\n");
+    assert!(!text.contains("--") && !text.contains("love-") && text.contains("Hal-"), "{text}");
+    assert!(text.contains("le-"), "{text}");
+}
+
+/// A score of two parts, `top`'s bars over `low`'s.
+fn two_parts(top: &[&str], low: &[&str]) -> Vec<u8> {
+    let part = |id: &str, bars: &[&str]| {
+        let bars: String = bars
+            .iter()
+            .enumerate()
+            .map(|(n, bar)| format!("<measure number=\"{}\">{bar}</measure>", n + 1))
+            .collect();
+        format!("<part id=\"{id}\">{bars}</part>")
+    };
+    format!(
+        "<?xml version=\"1.0\"?><score-partwise><part-list><score-part id=\"P1\"><part-name>Flute</part-name></score-part>\
+         <score-part id=\"P2\"><part-name>Piano</part-name></score-part></part-list>{}{}</score-partwise>",
+        part("P1", top),
+        part("P2", low)
+    )
+    .into_bytes()
+}
+
+const FOUR: &str = "<attributes><divisions>4</divisions></attributes>";
+
+#[test]
+fn marks_over_the_top_part_are_the_whole_scores() {
+    let rest = quarter(16);
+    let first = format!(
+        "{FOUR}<direction><direction-type><rehearsal>Chorus</rehearsal></direction-type></direction>\
+         <direction><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>132</per-minute></metronome>\
+         </direction-type></direction>{rest}"
+    );
+    let last = format!("{rest}<direction><direction-type><words>D.S. al Coda</words></direction-type></direction>");
+    let low = [format!("{FOUR}{}{rest}", over('C')), format!("{}{rest}", over('G'))];
+    let done = imported("s.musicxml", &two_parts(&[&first, &last], &[&low[0], &low[1]]));
+    assert_eq!(chords_of(&done.text), ["C", "G"], "{}", done.text);
+    for kept in ["132bpm", "CH", "D.S. al Coda"] {
+        assert!(done.text.contains(kept), "{kept}: {}", done.text);
+    }
+}
+
+#[test]
+fn a_to_coda_drawn_with_the_sign_is_a_to_coda() {
+    let sign = |inside: &str, sound: &str| {
+        let direction = format!("<direction><direction-type>{inside}</direction-type>{sound}</direction>");
+        let done = from_bars(&[format!("{FOUR}{direction}{}{}", over('C'), quarter(16))]);
+        let chart = keyflow_lang::text::chart::parse_chart(&done.text).unwrap();
+        let bar = &chart.sections[0].measures()[0];
+        let texts = bar.staff_text.iter().map(|text| text.text.as_str());
+        texts.filter_map(chord_chart::chart::RoadSign::read).collect::<Vec<_>>()
+    };
+    use chord_chart::chart::RoadSign;
+    assert_eq!(sign("<coda/>", "<sound tocoda=\"coda\"/>"), [RoadSign::ToCoda]);
+    assert_eq!(sign("<words>To Coda</words><coda/>", ""), [RoadSign::ToCoda]);
+    assert_eq!(sign("<words>To</words><coda/>", ""), [RoadSign::ToCoda]);
+    assert_eq!(sign("<coda/>", "<sound coda=\"coda\"/>"), [RoadSign::Coda]);
+    assert_eq!(sign("<segno/>", ""), [RoadSign::Segno]);
+}
+
+fn pitched(step: char, voice: u8, more: &str, length: u32) -> String {
+    let (before, after) = if more == "<chord/>" { (more, "") } else { ("", more) };
+    format!(
+        "<note>{before}<pitch><step>{step}</step><octave>4</octave></pitch><duration>{length}</duration><voice>{voice}</voice>{after}</note>"
+    )
+}
+
+#[test]
+fn a_repeat_sign_on_the_left_hand_leaves_the_right_hand() {
+    let sign = "<attributes><measure-style number=\"2\"><measure-repeat type=\"start\">1</measure-repeat></measure-style></attributes>";
+    let done = from_bars(&[
+        format!("{FOUR}{}{}", over('C'), pitched('E', 1, "", 16)),
+        format!("{sign}{}", pitched('G', 1, "", 16)),
+    ]);
+    assert!(done.text.contains("G:4") && !done.text.contains('%'), "{}", done.text);
+}
+
+#[test]
+fn a_chord_goes_on_in_its_own_voice() {
+    let back = "<backup><duration>4</duration></backup>";
+    let done = from_bars(&[format!(
+        "{FOUR}{}{back}{}{}{}{}",
+        pitched('C', 1, "", 4),
+        pitched('E', 2, "", 4),
+        pitched('G', 1, "", 4),
+        pitched('B', 1, "<chord/>", 4),
+        quarter(8)
+    )]);
+    assert!(done.text.contains("<G:4 B:4>"), "{}", done.text);
+}
+
+#[test]
+fn a_tie_on_a_chords_second_note_holds() {
+    let tied = |step: char, kind: &str| {
+        format!(
+            "<note><chord/><pitch><step>{step}</step><octave>4</octave></pitch><duration>16</duration><tie type=\"{kind}\"/><voice>1</voice></note>"
+        )
+    };
+    let done = from_bars(&[
+        format!("{FOUR}{}{}", pitched('C', 1, "", 16), tied('G', "start")),
+        format!("{}{}", pitched('D', 1, "", 16), tied('G', "stop")),
+    ]);
+    assert!(done.text.contains('~'), "{}", done.text);
+}
+
+#[test]
+fn hits_with_no_chord_keep_their_rhythm() {
+    let hit = |length: u32| format!("<note><unpitched/><duration>{length}</duration><voice>1</voice></note>");
+    let done = from_bars(&[
+        format!("{FOUR}{}{}{}{}", hit(4), hit(2), hit(2), hit(8)),
+        format!("{}{}", over('C'), quarter(16)),
+    ]);
+    assert!(done.text.contains("m{ /4 /8 /8 /2 }"), "{}", done.text);
+}
+
+#[test]
+fn a_meter_of_two_units_is_their_sum() {
+    let time = "<attributes><divisions>4</divisions><time><beats>3</beats><beat-type>4</beat-type><beats>2</beats><beat-type>8</beat-type></time></attributes>";
+    let done = from_bars(&[format!("{time}{}{}", over('C'), quarter(16)), String::new()]);
+    assert!(done.text.contains("8/8") && !done.text.contains("5/4"), "{}", done.text);
+}

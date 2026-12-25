@@ -139,7 +139,8 @@ impl<'a> ChartParser<'a> {
             .into_iter()
             .map(|s| TextSpan::new(s.start + outer_offset, s.len))
             .collect();
-        let mut pending_cue: Option<TextCue> = None;
+        // Each with the bar it was read in: one with no chord after it is that bar's.
+        let mut pending_cues: Vec<(usize, TextCue)> = Vec::new();
         // How far into the line its cues have been read: two of one group
         // are two cues.
         let mut cues_read = 0;
@@ -491,18 +492,13 @@ impl<'a> ChartParser<'a> {
                     {
                         let cue_str = &cue_start[..quote_start + 1 + quote_end + 1];
                         if let Ok(cue) = TextCue::parse(cue_str) {
-                            pending_cue = Some(cue);
+                            pending_cues.push((st.measures.len(), cue));
                             // Its words are the cue's, not staff text too.
                             skip_next_token = tokens_str.get(token_idx + 1).is_some_and(|next| next.starts_with('"'));
                         }
                         cues_read += at_pos + cue_str.len();
                     }
                 }
-                continue;
-            }
-
-            // Skip tokens that are part of the cue text (between quotes)
-            if pending_cue.is_some() && (token_str.starts_with('"') || token_str.ends_with('"')) {
                 continue;
             }
 
@@ -808,10 +804,8 @@ impl<'a> ChartParser<'a> {
 
                     st.current_measure_beats += chord_beats;
 
-                    // Attach pending cue to this measure if present
-                    if let Some(cue) = pending_cue.take() {
-                        st.current_measure.text_cues.push(cue);
-                    }
+                    // Attach pending cues to this measure if present
+                    st.current_measure.text_cues.extend(pending_cues.drain(..).map(|(_, cue)| cue));
 
                     // Attach pending dynamic to this measure if present
                     if let Some(dynamic) = pending_dynamic.take() {
@@ -867,6 +861,14 @@ impl<'a> ChartParser<'a> {
             || !st.current_measure.melodies.is_empty()
         {
             st.measures.push(st.current_measure);
+        }
+
+        // `C @drums "Fill"`: a cue no chord comes after.
+        let bars = st.measures.len();
+        for (bar, cue) in pending_cues {
+            if let Some(measure) = st.measures.get_mut(bar.min(bars.saturating_sub(1))) {
+                measure.text_cues.push(cue);
+            }
         }
 
         // Each bar's text in the line, line-relative, when the line was read
