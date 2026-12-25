@@ -456,7 +456,10 @@ fn a_song_with_recordings_beside_it_stays() {
     let song = folder.path().join("Tide");
     std::fs::create_dir(&song).expect("made");
     std::fs::write(song.join("Tide.session"), "").expect("written");
-    assert_eq!(keyflow_web_assembly::account::goes(&song.join("Tide.session")), Ok(vec![song.clone()]));
+    assert_eq!(
+        keyflow_web_assembly::account::goes(&song.join("Tide.session")),
+        Ok(vec![song.clone()])
+    );
     std::fs::write(song.join("take.wav"), "").expect("written");
     assert!(keyflow_web_assembly::account::goes(&song.join("Tide.session")).is_err());
 }
