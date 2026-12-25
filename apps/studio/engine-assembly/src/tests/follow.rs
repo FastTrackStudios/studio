@@ -1436,6 +1436,61 @@ fn a_switch_lands_whole(engine: &Engine, root: &std::path::Path) {
     assert!(landed < 2.0, "song 2 comes in at its start, not song 1's place: its frame {landed}");
 }
 
+/// A set that rolls on, played on the null output: sent past a loop near
+/// its end, song 1 still ends and song 2 comes in; Next pressed while song
+/// 1's last moment plays is song 2, not the one after it.
+#[test]
+fn next_pressed_as_a_song_rolls_over_skips_nothing() {
+    use setlist::{Details, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().unwrap();
+    let engine = null_output();
+    make_ramp_songs(&engine, root.path());
+    engine.open_setlists(library(root.path()));
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("show".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Show".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for n in [1, 2, 1] {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(song::SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
+    }
+    engine.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    engine.perform(PerformAction::SetLive { on: true }).unwrap();
+    until_long("made ready", || engine.setlist_ready().unwrap().done);
+    let first = current(&engine);
+    run(&engine, "transport.play", json!({})).unwrap();
+    run(&engine, "transport.set_loop_range", json!({"start": 1.0, "end": 2.0})).unwrap();
+    run(&engine, "transport.set_looping", json!({"on": true})).unwrap();
+    // The end of song 1 is near before the jump out of the loop has landed.
+    run(&engine, "transport.seek", json!({"seconds": 9.4})).unwrap();
+    until_long("rolling on", || {
+        engine.link_tick(engine.midi_now_us());
+        current(&engine) != first
+    });
+    let second = current(&engine);
+    let landing = engine.transport.sent().locating.expect("song 2 on its way in");
+    assert!(landing.at > engine.transport.now(), "song 1 still plays out");
+    run(&engine, "perform.next_song", json!({})).unwrap();
+    assert_eq!(current(&engine), second, "the song coming in, not the one after it");
+    until_long("song 2 in", || {
+        engine.link_tick(engine.midi_now_us());
+        engine.transport.now() > landing.at + 4_800
+    });
+    assert_eq!(current(&engine), second);
+    run(&engine, "perform.next_song", json!({})).unwrap();
+    assert_ne!(current(&engine), second, "pressed in song 2, it goes on");
+}
+
 /// What an edit costs on Out Of The Black (its 275 lighting items), on the
 /// null output: a lighting item moved a hair and back, and a change to
 /// nothing lit (a strip's volume), each timed. On a copy of its session
