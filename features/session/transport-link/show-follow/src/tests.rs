@@ -62,9 +62,9 @@ fn a_press_of_next_says_the_song_it_was_pressed_in() {
     };
     assert_eq!(Ask::NextSong.pressed_in(Some(4), &songs), beside(4, true, 9));
     assert_eq!(Ask::PreviousSong.pressed_in(Some(2), &songs), beside(2, false, 9));
-    // Nothing beside it here, or not known: as it was.
-    assert_eq!(Ask::NextSong.pressed_in(Some(2), &songs), Ask::NextSong);
-    assert_eq!(Ask::PreviousSong.pressed_in(Some(4), &songs), Ask::PreviousSong);
+    // Nothing beside it here: the show's set may have been added to.
+    assert_eq!(Ask::NextSong.pressed_in(Some(2), &songs), beside(2, true, 2));
+    assert_eq!(Ask::PreviousSong.pressed_in(Some(4), &songs), beside(4, false, 4));
     assert_eq!(Ask::NextSong.pressed_in(None, &songs), Ask::NextSong);
     assert_eq!(
         Ask::NextSong.pressed_in(Some(7), &songs),

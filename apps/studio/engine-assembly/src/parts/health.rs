@@ -258,6 +258,8 @@ impl Engine {
         // Asked with the mix let go: a plug-in busy with itself takes seconds
         // to answer, and the set goes on meanwhile.
         let said = self.ask_plugins();
+        // Making one again can take seconds: not as the set is about to go on.
+        let ending = self.song_ends_within(10.0);
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.follow_hosted_latencies(&said);
         mix.claims.extend(said.iter().map(|(instance, said)| (*instance, said.claims)));
@@ -266,7 +268,7 @@ impl Engine {
         let state = self.project.state();
         // And the loop the transport plays round: in every timeline.
         let looped = mix.set_looping(looping_of(&self.transport.state()));
-        let crashed = mix.make_crashed_again(&said);
+        let crashed = !ending && mix.make_crashed_again(&said);
         if mix.read_claims(&state) || looped || crashed {
             mix.follow(&state);
         }

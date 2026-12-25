@@ -129,21 +129,16 @@ impl Ask {
             return self;
         };
         let after = self == Ask::NextSong;
-        let Some(at) = songs.iter().position(|song| *song == from) else {
-            // Not among this device's songs, nor which is beside it.
-            return Ask::GoToSong {
-                entry: from,
-                beside: Some(Beside { from, after }),
-            };
-        };
-        let beside = match after {
+        let at = songs.iter().position(|song| *song == from);
+        let beside = at.and_then(|at| match after {
             true => songs.get(at + 1),
             false => at.checked_sub(1).and_then(|before| songs.get(before)),
-        };
-        beside.map_or(self, |entry| Ask::GoToSong {
-            entry: *entry,
+        });
+        Ask::GoToSong {
+            // Which is beside it isn't known here: the show's own set says.
+            entry: beside.copied().unwrap_or(from),
             beside: Some(Beside { from, after }),
-        })
+        }
     }
 }
 

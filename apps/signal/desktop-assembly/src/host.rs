@@ -1287,9 +1287,15 @@ impl SignalHost for Desktop {
                     state.place = Some(Place::default());
                     // A controller joins a device that may be in the middle
                     // of a song: it doesn't switch it by opening a set.
+                    // Nor does the show's set, opened as it's followed: the
+                    // show says which song is on.
                     if matches!(state.links, Links::Controller { .. }) {
                         state.unplayed = true;
                         self.mark(&mut state);
+                    } else if state.led.as_ref().is_some_and(|(theirs, _)| *theirs == set.0) {
+                        state.unplayed = true;
+                        self.mark(&mut state);
+                        state.following = None;
                     } else {
                         self.cue(&mut state);
                     }

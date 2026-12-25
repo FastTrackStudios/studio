@@ -578,7 +578,8 @@ impl Engine {
             let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
                 return;
             };
-            let instances: Vec<InstanceId> = mix.effects.values_mut().filter_map(|node| node.instance.take()).collect();
+            let mut instances = std::mem::take(&mut mix.released);
+            instances.extend(mix.effects.values_mut().filter_map(|node| node.instance.take()));
             (host, instances)
         };
         for instance in instances {

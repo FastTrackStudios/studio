@@ -182,7 +182,8 @@ const AWAY: Duration = Duration::from_millis(250);
 
 /// How long a place that doesn't read is tried before it's silence: a drive
 /// just pulled still has its files listed, a bad spot on the disk stays bad.
-const BAD_SPOT: Duration = Duration::from_secs(5);
+/// Well within what's read ahead.
+const BAD_SPOT: Duration = Duration::from_millis(1_500);
 
 impl WavFrames {
     pub fn open(path: &Path) -> Result<WavFrames, hound::Error> {
@@ -256,7 +257,8 @@ impl Frames for WavFrames {
             return count;
         }
         let since = match self.failing {
-            Some((place, since)) if place == from => since,
+            // The rest of one spot isn't waited for again.
+            Some((place, since)) if from.abs_diff(place) <= u64::from(self.spec.sample_rate) => since,
             _ => Instant::now(),
         };
         self.failing = Some((from, since));

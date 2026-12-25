@@ -921,7 +921,7 @@ impl set_performance::Engine for SetStage {
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.loading
-            .session(folder, loading::Opening::SetlistSong, || self.session.open(folder))
+            .session(folder, loading::Opening::SetlistSong, || self.session.open_in_a_set(folder))
             .map_err(|why| {
                 // The song open stays, its recordings where they were.
                 self.song_transport.opens(false);

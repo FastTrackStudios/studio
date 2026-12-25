@@ -686,6 +686,13 @@ impl Engine {
         self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 
+    /// Whether the set goes on to its next song within `seconds`.
+    pub(crate) fn song_ends_within(&self, seconds: f64) -> bool {
+        use transport::Transport as _;
+        let end = self.set().and_then(|set| set.performer.rolls_on_at());
+        self.transport.sent().playing && end.is_some_and(|end| end - self.heading() < seconds)
+    }
+
     /// The song rolled into is about to land (or won't: a stop, a jump):
     /// its levels from here.
     fn levels_land(&self) {
