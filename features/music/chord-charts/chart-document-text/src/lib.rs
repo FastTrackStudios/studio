@@ -137,7 +137,7 @@ pub fn write(document: &ChartDocument, name_of: &dyn Fn(MarkId) -> Option<String
 /// barline on the line of the bar before.
 fn write_bars(bars: &[Bar], out: &mut String) {
     let mut after_bar = false;
-    for bar in bars {
+    for (at, bar) in bars.iter().enumerate() {
         for line in &bar.before {
             out.push_str(line);
             out.push('\n');
@@ -152,6 +152,11 @@ fn write_bars(bars: &[Bar], out: &mut String) {
             out.push(' ');
         }
         out.push_str(&line);
+        // `C F` alone would be two bars.
+        let alone = !(after_bar && joins(bar)) && bars.get(at + 1).is_none_or(|next| !joins(next));
+        if alone && shares_by_its_barlines(bar) {
+            out.push_str(" |");
+        }
         out.push('\n');
         after_bar = true;
     }
@@ -301,7 +306,13 @@ impl<'a> Bodies<'a> {
             .iter()
             .filter_map(|section| section.source_span.map(|span| span.start))
             .collect();
-        let header_end = starts.first().copied().unwrap_or(text.len());
+        // Bars under no heading: the header ends where the line of the first begins.
+        let unheaded = chart.sections.first().filter(|section| section.source_span.is_none());
+        let first_bar = unheaded.and_then(|section| section.measures().iter().find_map(|bar| Some(bar.source_span?.start)));
+        let first_line = first_bar.and_then(|at| Some(text.get(..at)?.rfind('\n').map_or(0, |end| end + 1)));
+        // On the first line it is a name (`A`).
+        let first_line = first_line.filter(|&at| at > 0);
+        let header_end = first_line.or(starts.first().copied()).unwrap_or(text.len());
         Bodies { text, starts, header_end }
     }
 
@@ -504,7 +515,12 @@ fn parse(text: &str) -> Result<(ChartDocument, Vec<String>), String> {
             written.insert(kind, here);
         }
         sections.push(section);
-        names.push(heading.name);
+        // A section nobody headed is headed when it's written.
+        names.push(if heading.name.is_empty() {
+            chart_section.section.section_type.abbreviation()
+        } else {
+            heading.name
+        });
     }
     let contents = link(&mut sections, links);
     Ok((
@@ -703,6 +719,20 @@ fn joins(bar: &Bar) -> bool {
     bar.before.is_empty() && matches!(bar.events.first(), Some(Event::Raw { text }) if is_barline(text) && text != "|:")
 }
 
+/// Whether `bar`'s chords say no lengths (`C F`), so only a barline makes
+/// them one bar.
+fn shares_by_its_barlines(bar: &Bar) -> bool {
+    let chords = bar.events.iter().filter(|event| matches!(event, Event::Chord(_))).count();
+    chords > 1
+        && bar.events.iter().all(|event| match event {
+            Event::Chord(chord) => chord.length.0.is_empty(),
+            Event::Rest { .. } => false,
+            Event::Raw { text } => {
+                !text.starts_with('/') && !text.contains('|') && !["<<", "m{", "("].iter().any(|opens| text.starts_with(opens))
+            }
+        })
+}
+
 fn trailing(text: &str, bar: &mut Bar) {
     bar.events.extend(tokens(text).into_iter().filter(|token| kept(token)).map(raw));
 }
@@ -720,7 +750,8 @@ fn raw(token: &str) -> Event {
 fn read_bar(text: &str) -> Bar {
     let mut bar = empty_bar();
     let mut cue: Option<&str> = None;
-    for token in tokens(text) {
+    // A line's `x2` is in its last bar's text, and the bars it makes are written.
+    for token in tokens(text).into_iter().filter(|token| kept(token)) {
         if bar.meter.is_none()
             && let Some(meter) = meter_of(token)
         {
@@ -1322,6 +1353,17 @@ fn heading(name: &str, section: &Section, count: usize) -> String {
 /// A bar as one line: its meter, then its events.
 fn bar_line(bar: &Bar) -> String {
     let mut words: Vec<String> = Vec::new();
+    // The barline it opens with is before its meter: after, it would close a bar of that meter.
+    let opens = bar
+        .events
+        .iter()
+        .take_while(|event| matches!(event, Event::Raw { text } if is_barline(text)))
+        .count();
+    let (opening, events) = bar.events.split_at(opens);
+    words.extend(opening.iter().filter_map(|event| match event {
+        Event::Raw { text } => Some(text.clone()),
+        _ => None,
+    }));
     if let Some(meter) = bar.meter {
         words.push(format!(
             "{}T{}/{}",
@@ -1330,7 +1372,7 @@ fn bar_line(bar: &Bar) -> String {
             meter.denominator
         ));
     }
-    for event in &bar.events {
+    for event in events {
         match event {
             Event::Chord(chord) => words.push(chord_text(chord)),
             Event::Rest { length } => words.push(format!("r{}", length.0.trim_start_matches('_'))),

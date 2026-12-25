@@ -565,3 +565,34 @@ fn bars_on_a_heading_and_under_it_are_all_kept() {
         assert_eq!(page(&once).sections[0].bars.len(), 4, "{once}");
     }
 }
+
+/// Every bar's meter, and its chords with their lengths.
+fn music(text: &str) -> Vec<((u8, u8), Vec<String>)> {
+    let chart = keyflow_lang::text::chart::parse_chart(text).unwrap_or_else(|why| panic!("{why}\n{text}"));
+    let bars = chart.sections.iter().flat_map(|section| section.measures());
+    bars.map(|bar| {
+        let chords = bar.chords.iter().map(|chord| format!("{} {:?}", chord.full_symbol, chord.duration));
+        (bar.time_signature, chords.collect())
+    })
+    .collect()
+}
+
+#[test]
+fn a_chart_written_has_the_bars_it_had() {
+    for (body, bars) in [
+        ("VS 4\nC | F x2", 4),
+        ("VS 1\n| C F |", 1),
+        ("VS 2\n| C F | G |", 2),
+        ("VS 3\nC | !T2/4 G | D", 3),
+        ("VS 3\nC\n!T2/4 G\nD", 3),
+        ("C | F\nG | A", 4),
+        ("<< C ; m{ C:51 } >> | F G | A", 4),
+        ("VS 2\n\"Softly\" C F |", 1),
+    ] {
+        let text = format!("Song - Band\n#C 120bpm 4/4\n\n{body}\n");
+        let once = written(&bound(&text));
+        assert_eq!(music(&text).len(), bars, "{text}");
+        assert_eq!(music(&once), music(&text), "{text}\nwritten as:\n{once}");
+        assert_eq!(written(&bound(&once)), once, "written again");
+    }
+}

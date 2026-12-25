@@ -644,3 +644,54 @@ fn what_a_chart_says_comes_back_as_said() {
         assert_eq!(heard(&chart), heard(&back), "{out}");
     }
 }
+
+#[test]
+fn melodies_one_after_another_run_on_and_a_tie_is_one_note() {
+    let four = [(0.0, 1.0, 60), (1.0, 1.0, 62), (2.0, 1.0, 64), (3.0, 1.0, 65)];
+    assert_eq!(tune("VS 1\nC_2 m{ C:44 D:44 } G_2 m{ E:44 F:44 }"), four);
+    // A tie written on its first note alone, on both, or on the second.
+    for tied in ["C:42~ C:42", "C:42~ ~C:42", "C:42 ~C:42"] {
+        assert_eq!(tune(&format!("VS 1\n<< C ; m{{ {tied} }} >>")), [(0.0, 4.0, 60)], "{tied}");
+    }
+    // Cue notes are another player's: not heard, and still cue notes after.
+    assert!(tune("VS 1\n<< r1 ; m{ cue E:51 } >>").is_empty());
+    let (_, back, text) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 1\n<< r1 ; m{ cue E:51 } >>\n");
+    assert!(back.sections[0].measures()[0].melodies[0].cue, "{text}");
+}
+
+#[test]
+fn marks_come_back_with_their_bars() {
+    for body in [
+        "VS 4\nC | dyn f D x2",
+        "VS 4\nC @drums \"Fill\" F x2",
+        "VS 2\n<Build>\nC\nF",
+        "VS 1\n\"say \\\"hi C\\\" now\" F",
+        "VS 6\n@drums \"In\"\nC | <Hit> F | G x2",
+    ] {
+        let (chart, back, text) = round_trip(&format!("Song - Band\n#C 90bpm 4/4\n\n{body}\n"));
+        assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
+        let marks = |chart: &Chart| -> Vec<(usize, usize, usize, usize)> {
+            let bars = chart.sections[0].measures().iter();
+            bars.map(|bar| {
+                (
+                    bar.chords.len(),
+                    bar.classical_dynamics.len(),
+                    bar.dynamics.len(),
+                    bar.staff_text.len(),
+                )
+            })
+            .collect()
+        };
+        assert_eq!(marks(&chart), marks(&back), "{text}");
+    }
+}
+
+#[test]
+fn a_chord_struck_alone_has_its_own_bass() {
+    // The key is said at the same tick as the first chord.
+    for body in ["VS 1\nC/E", "VS 1\n1/3"] {
+        let chart = parse(&format!("Song - Band\n#C 90bpm 4/4\n\n{body}\n"));
+        let midi = write(&chart, &played_bars(&chart));
+        assert_eq!(piano::chord_at(&midi, 0).first().map(|pitch| pitch % 12), Some(4), "{body}");
+    }
+}
