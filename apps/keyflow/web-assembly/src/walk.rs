@@ -1553,6 +1553,81 @@ fn typed_while_they_write(chart: usize) {
     typed.expect("a thread").join().expect("nothing lost");
 }
 
+/// The bars of a new chart after `mine` is typed at bar 3, their `text` of its
+/// four bars coming before the last key of it.
+#[track_caller]
+fn typed_at_bar_three(select: &'static [(&'static str, Held)], last: &'static str, bars: &'static str) -> Vec<String> {
+    let _alone = WALKING.lock().unwrap_or_else(PoisonError::into_inner);
+    let typed = std::thread::Builder::new()
+        .name("walk::bar".to_owned())
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let mut walker = Walker::new(4);
+            let keyflow = walker.keyflow;
+            let settle = |walker: &mut Walker| {
+                for _ in 0..10 {
+                    std::thread::sleep(Duration::from_millis(10));
+                    let now = walker.tick();
+                    walker.window.settle(now);
+                }
+            };
+            // Four bars that can be told apart.
+            walker.window.in_runtime(|| {
+                let had = keyflow.chart.peek().text.clone();
+                let text = had.replacen("r1\nr1\nr1\nr1", "C\nD\nE\nF", 1);
+                assert_ne!(had, text);
+                keyflow.change(|chart| chart.type_text(text));
+            });
+            settle(&mut walker);
+            walker.window.in_runtime(|| {
+                keyflow.page_takes_keys();
+                let _ = keyflow.keys().select(notation_view::gesture::Selected::Beat { bar: 3, beat: 1 });
+            });
+            settle(&mut walker);
+            for (key, held) in select {
+                walker.key(key, *held);
+            }
+            settle(&mut walker);
+            walker.pair(|pair| {
+                pair.hear_us();
+                let text = text_in(&pair.theirs, false);
+                let from = text.find("VS 4").expect("its section");
+                let text = format!("{}{bars}", &text[..from]);
+                pair.theirs
+                    .execute_all(&[project::ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text })])
+                    .expect("their edit");
+                pair.hear_them();
+            });
+            walker.window.in_runtime(|| keyflow.follow_arrived());
+            settle(&mut walker);
+            walker.key(last, 0);
+            settle(&mut walker);
+            let text = walker.window.in_runtime(|| keyflow.chart.peek().text.clone());
+            let from = text.find("VS").expect("its section");
+            text[from..].lines().skip(1).map(str::to_owned).collect()
+        });
+    typed.expect("a thread").join().expect("typed")
+}
+
+/// Someone else adds or takes out a bar before the one a chord is being
+/// typed on, or a note entered at: it goes where it was begun.
+#[test]
+fn what_is_typed_stays_at_its_bar_when_someone_else_moves_it() {
+    const CHORD: &[(&str, Held)] = &[("k", 1), ("G", 2), ("m", 0)];
+    assert_eq!(
+        typed_at_bar_three(CHORD, "Enter", "VS 5\nA\nC\nD\nE\nF\n"),
+        ["A", "C", "D", "Gm", "F"]
+    );
+    assert_eq!(typed_at_bar_three(CHORD, "Enter", "VS 3\nD\nE\nF\n"), ["D", "Gm", "F"]);
+    // The bar itself taken out: nobody else's is written over.
+    assert_eq!(typed_at_bar_three(CHORD, "Enter", "VS 3\nC\nD\nF\n"), ["C", "D", "F"]);
+    let entered = typed_at_bar_three(&[("n", 0)], "g", "VS 5\nA\nC\nD\nE\nF\n");
+    let at: Vec<usize> = (0..entered.len())
+        .filter(|&bar| entered[bar].contains("m{") || entered[bar].contains("g"))
+        .collect();
+    assert_eq!(at, [3], "{entered:?}");
+}
+
 /// The set, the sheet or the row pressed went with its page, the keyboard with it.
 #[test]
 fn the_setlists_keep_the_keyboard() {

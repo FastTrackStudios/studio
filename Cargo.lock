@@ -12299,6 +12299,7 @@ dependencies = [
  "launcher-model",
  "launcher-view",
  "library-bundle",
+ "notation-view",
  "pollster",
  "project",
  "project-document",

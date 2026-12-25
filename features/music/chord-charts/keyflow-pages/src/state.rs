@@ -2230,10 +2230,18 @@ impl Keyflow {
             let chart = self.chart.peek();
             (chart.revision, chart.untaken.is_some())
         };
+        let had = self.chart.peek().text.clone();
         self.follow(&live);
         self.remember_unread(&self.chart.peek(), unread);
         let changed = self.chart.peek().revision != before;
         if changed {
+            // What the page holds by a bar's number is at that bar still.
+            if let Some(moved) = crate::link::Moved::between(&had, &self.chart.peek().text) {
+                self.keys().renumber(&notation_view::Renumbered {
+                    bar: &|bar| moved.bar(bar),
+                    section: &|section| moved.section(section),
+                });
+            }
             self.read_page();
         }
         // The one who kept the file closed: what it hadn't written is ours to.

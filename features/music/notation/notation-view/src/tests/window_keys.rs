@@ -59,6 +59,7 @@ fn an_action_runs_on_the_chart_shown_and_is_refused_with_none() {
         &selecting,
         &typing,
         &(Rc::new(|_: i32, _: bool| {}) as Rc<dyn Fn(i32, bool)>),
+        &(Rc::new(|_: &crate::Renumbered<'_'>| {}) as crate::Renumber),
         true,
     );
     assert!(keys.is_editing());
