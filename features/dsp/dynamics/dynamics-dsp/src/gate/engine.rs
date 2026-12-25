@@ -221,6 +221,8 @@ pub struct DrumGate {
     floor: f64,
     hf_threshold: f64,
     output: f64,
+    /// The output gain, on its way there.
+    level: dsp_core::Glide,
     ramp_step: f64,
     hold_samples: usize,
     lookahead: usize,
@@ -252,6 +254,7 @@ impl DrumGate {
             floor: 0.0,
             hf_threshold: 0.0,
             output: 1.0,
+            level: dsp_core::Glide::new(sample_rate),
             ramp_step: 0.0,
             hold_samples: 0,
             lookahead: 0,
@@ -327,6 +330,7 @@ impl DrumGate {
         self.debleed_det.env = 0.0;
         self.ramp = 0.0;
         self.hold_left = 0;
+        self.level = dsp_core::Glide::new(self.sample_rate);
     }
 
     /// Main gate gain of the last processed frame (linear).
@@ -378,13 +382,14 @@ impl DrumGate {
             hf_peak = hf_peak.max((g * heard).abs());
         }
         let hf_env = self.debleed_det.tick(hf_peak);
+        let output = self.level.next(self.output);
         let g_hf = (hf_env / self.hf_threshold).min(1.0);
         for (i, s) in frame.iter_mut().take(n).enumerate() {
             // The split runs on the already-gated signal (gain before the
             // crossover), so the low-pass carries the pre-opening history.
             let v = g * *s;
             let lo = self.channels[Channel::new(i)].xover.tick(v);
-            *s = self.output * (lo + g_hf * (v - lo));
+            *s = output * (lo + g_hf * (v - lo));
         }
     }
 }

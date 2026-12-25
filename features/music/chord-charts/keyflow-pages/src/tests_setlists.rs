@@ -192,6 +192,7 @@ fn Root() -> Element {
             projects: Projects(Rc::new(project)),
             read: Some(crate::supply::Reader(Rc::new(slowly))),
             sign_in: None,
+            only_here: None,
         }),
         home_first: true,
         ..Supply::default()
@@ -305,6 +306,28 @@ fn a_song_of_a_set_opens_its_project_and_next_and_previous_go_through_the_set() 
         person.look();
         assert_eq!(person.open(), (vec!["Harbor".to_owned()], Some((1, 3))), "{name}");
     }
+}
+
+/// A chart put in a set is copied into a project there: two documents, which
+/// their tabs tell apart.
+#[test]
+fn a_chart_open_beside_its_copy_in_a_set_has_a_tab_told_from_the_set_s() {
+    let mut person = Person::at(LAPTOP);
+    person.does(|keyflow| keyflow.open(&loose("Tide", ".kf")));
+    person.look();
+    person.press("[data-tab=Setlists]");
+    person.press("[data-home-setlist=Evening]");
+    person.press("[data-home-song=Tide]");
+    let both = vec!["Tide".to_owned(), "Tide (Evening)".to_owned()];
+    assert_eq!(person.open().0, both);
+    // The chart itself shown again: the set's is still the set's.
+    let own = person.does(|keyflow| keyflow.open_tabs()[0].id);
+    person.does(|keyflow| keyflow.show_tab(own));
+    person.look();
+    assert_eq!(person.open().0, both);
+    person.does(|keyflow| keyflow.close_tab(own));
+    person.look();
+    assert_eq!(person.open().0, ["Tide"], "alone, it's only called by its title");
 }
 
 /// The window's own time gone by: the playhead is read at the screen's pace.
@@ -612,6 +635,7 @@ fn SignedOut() -> Element {
         projects: use_hook(|| Projects(Rc::new(|_| Err("none".to_owned())))),
         read: None,
         sign_in: Some(use_callback(|()| SIGNED_IN.set(SIGNED_IN.get() + 1))),
+        only_here: None,
     };
     let supply = use_hook(|| Supply {
         sets: Some(sets),

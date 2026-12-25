@@ -10,6 +10,7 @@
 //!       -> Tremolo (amplitude mod) -> Analog Style -> Width -> Mix -> Output
 //! ```
 
+use dsp_core::Glide;
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::modulation::curves::CurveType;
 use dsp_core::modulation::modulator::Modulator;
@@ -21,41 +22,11 @@ use crate::trem::dynamics::TremDynamics;
 use crate::trem::tremolo::{AnalogProcessor, TremMode, Tremolo};
 
 // ---------------------------------------------------------------------------
-// Groove helpers
-// ---------------------------------------------------------------------------
-
-/// Apply groove (swing/shuffle) warp to a modulation phase.
-///
-/// `groove` in -1..1:
-/// - 0 = even (50/50 split)
-/// - +1 = swing (first beat gets 2/3 duration, triplet feel)
-/// - -1 = shuffle (first beat gets 1/3 duration)
-///
-/// The phase is assumed to be in [0, 1) representing one full modulation cycle.
-#[inline]
-fn groove_warp(phase: f64, groove: f64) -> f64 {
-    if groove.abs() < 1e-10 {
-        return phase;
-    }
-
-    // Split point: where beat 2 starts.
-    // At groove=0: split=0.5 (even)
-    // At groove=+1 (swing): split=2/3 (first beat longer)
-    // At groove=-1 (shuffle): split=1/3 (first beat shorter)
-    let split = groove.mul_add(1.0 / 6.0, 0.5); // maps -1..1 to 1/3..2/3
-
-    if phase < split {
-        // First half: remap [0, split) -> [0, 0.5)
-        phase * 0.5 / split
-    } else {
-        // Second half: remap [split, 1.0) -> [0.5, 1.0)
-        0.5 + (phase - split) * 0.5 / (1.0 - split)
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Accent helpers
 // ---------------------------------------------------------------------------
+
+/// How long the accent takes from nothing to full.
+const ACCENT_SECONDS: f64 = 0.01;
 
 /// Compute the accent scaling factor for the current beat position.
 ///
@@ -110,6 +81,9 @@ pub struct TremChain {
     /// Accent. -1..1.
     /// Positive = emphasize downbeat, negative = de-emphasize downbeat.
     pub accent: f64,
+    /// The accent's scale as it plays: the next beat's comes over
+    /// [`ACCENT_SECONDS`], not in one sample. `None`: nothing played yet.
+    accent_now: Option<f64>,
     /// Dynamics envelope follower.
     pub dynamics: TremDynamics,
     /// Analog-style saturation (left channel).
@@ -118,6 +92,8 @@ pub struct TremChain {
     pub analog_r: AnalogProcessor,
 
     transport: TransportInfo,
+    /// The mix and the depth, on their way to where they're set.
+    glides: Glides,
     sample_rate: f64,
 }
 
@@ -167,10 +143,12 @@ impl TremChain {
             groove: 0.0,
             feel: 0.0,
             accent: 0.0,
+            accent_now: None,
             dynamics: TremDynamics::new(),
             analog_l: AnalogProcessor::new(),
             analog_r: AnalogProcessor::new(),
             transport: TransportInfo::default(),
+            glides: Glides::new(48000.0),
             sample_rate: 48000.0,
         }
     }
@@ -218,10 +196,30 @@ impl Default for TremChain {
     }
 }
 
+/// Its values that glide.
+struct Glides {
+    mix: Glide,
+    depth_l: Glide,
+    depth_r: Glide,
+}
+
+impl Glides {
+    fn new(rate: f64) -> Glides {
+        let glide = Glide::new(rate);
+        Glides {
+            mix: glide,
+            depth_l: glide,
+            depth_r: glide,
+        }
+    }
+}
+
 impl Processor for TremChain {
     fn reset(&mut self) {
+        self.glides = Glides::new(self.sample_rate);
         self.tremolo_l.reset();
         self.tremolo_r.reset();
+        self.accent_now = None;
         self.modulator.reset();
         self.dynamics.reset();
         self.analog_l.reset();
@@ -230,6 +228,7 @@ impl Processor for TremChain {
 
     fn update(&mut self, config: AudioConfig) {
         self.sample_rate = config.sample_rate;
+        self.glides = Glides::new(config.sample_rate);
         self.tremolo_l.update(config.sample_rate);
         self.tremolo_r.update(config.sample_rate);
         self.modulator.update(config.sample_rate);
@@ -243,6 +242,7 @@ impl Processor for TremChain {
         let len = left.len().min(right.len());
         let bps = self.transport.beats_per_sample(self.sample_rate);
         let feel_offset = self.feel_offset_beats();
+        self.modulator.groove = self.groove;
 
         for i in 0..len {
             // Advance transport position
@@ -259,8 +259,9 @@ impl Processor for TremChain {
             // Apply dynamics depth offset to tremolo depth (temporarily)
             let base_depth_l = self.tremolo_l.depth;
             let base_depth_r = self.tremolo_r.depth;
-            self.tremolo_l.depth = (base_depth_l + depth_offset).clamp(0.0, 1.0);
-            self.tremolo_r.depth = (base_depth_r + depth_offset).clamp(0.0, 1.0);
+            let (depth_l, depth_r) = (self.glides.depth_l.next(base_depth_l), self.glides.depth_r.next(base_depth_r));
+            self.tremolo_l.depth = (depth_l + depth_offset).clamp(0.0, 1.0);
+            self.tremolo_r.depth = (depth_r + depth_offset).clamp(0.0, 1.0);
 
             // 2. Get modulation values from modulator
             // The modulator handles phase internally via the trigger engine.
@@ -276,57 +277,19 @@ impl Processor for TremChain {
                 mod_l
             };
 
-            // 3. Apply groove warp to modulation values
-            // Groove warps the time within the modulation cycle.
-            // Since the modulator already computed based on phase, we apply groove
-            // as a remapping of the modulation output position in the cycle.
-            // We do this by warping the mod value through the groove function.
-            let mod_l = if self.groove.abs() > 1e-10 {
-                // Get the raw phase from the cycle and warp it
-                // Since we can't easily get the raw phase, we approximate:
-                // the mod value IS the pattern output. For groove to work properly,
-                // we'd need access to the phase. Instead, we use the transport-based
-                // phase estimation and re-evaluate.
-                let sync_qn = 1.0; // Default 1/4 note cycle
-                let raw_phase = (pos / sync_qn).fract();
-                let warped = groove_warp(raw_phase, self.groove);
-                // Evaluate the pattern at the warped phase
-                let pattern = self.modulator.patterns.active();
-                let raw_y = pattern.get_y(warped);
-                // Apply the modulator's range/invert settings manually
-                let inverted = if self.modulator.invert { 1.0 - raw_y } else { raw_y };
-                (self.modulator.max - self.modulator.min)
-                    .mul_add(inverted, self.modulator.min)
-                    .clamp(0.0, 1.0)
-            } else {
-                mod_l
-            };
-
-            let mod_r = if self.groove.abs() > 1e-10 && self.stereo_phase.abs() > 0.01 {
-                let sync_qn = 1.0;
-                let raw_phase = ((pos + feel_offset) / sync_qn + self.stereo_phase / 360.0).fract();
-                let raw_phase = if raw_phase < 0.0 { raw_phase + 1.0 } else { raw_phase };
-                let warped = groove_warp(raw_phase, self.groove);
-                let pattern = self.modulator.patterns.active();
-                let raw_y = pattern.get_y(warped);
-                let inverted = if self.modulator.invert { 1.0 - raw_y } else { raw_y };
-                (self.modulator.max - self.modulator.min)
-                    .mul_add(inverted, self.modulator.min)
-                    .clamp(0.0, 1.0)
-            } else {
-                mod_r
-            };
-
-            // 4. Apply accent scaling based on beat position in bar
+            // 3. Apply accent scaling based on beat position in bar
             let beat_in_bar = pos.rem_euclid(4.0); // Assume 4/4 time
-            let accent_l = accent_scale(beat_in_bar, self.accent);
+            let to = accent_scale(beat_in_bar, self.accent);
+            let step = 1.0 / (ACCENT_SECONDS * self.sample_rate);
+            let accent_l = self.accent_now.map_or(to, |now| to.clamp(now - step, now + step));
+            self.accent_now = Some(accent_l);
             let accent_r = accent_l; // Same accent on both channels
 
             // Scale the modulation depth by accent (push mod toward or away from center)
             let mod_l = (mod_l - 0.5).mul_add(accent_l, 0.5);
             let mod_r = (mod_r - 0.5).mul_add(accent_r, 0.5);
 
-            // 5. Apply tremolo amplitude modulation
+            // 4. Apply tremolo amplitude modulation
             let dry_l = left[i];
             let dry_r = right[i];
 
@@ -338,8 +301,9 @@ impl Processor for TremChain {
             let wet_r = self.analog_r.tick(wet_r, 1);
 
             // 7. Mix dry/wet
-            left[i] = dry_l.mul_add(1.0 - self.mix, wet_l * self.mix);
-            right[i] = dry_r.mul_add(1.0 - self.mix, wet_r * self.mix);
+            let mix = self.glides.mix.next(self.mix);
+            left[i] = dry_l.mul_add(1.0 - mix, wet_l * mix);
+            right[i] = dry_r.mul_add(1.0 - mix, wet_r * mix);
 
             // Restore base depth (dynamics modulation is per-sample)
             self.tremolo_l.depth = base_depth_l;
@@ -351,6 +315,44 @@ impl Processor for TremChain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dsp_core::modulation::modulator::groove_warp;
+
+    /// Swung, it still turns as often as its rate says.
+    #[test]
+    fn a_groove_keeps_the_rate() {
+        let dips = |groove: f64| {
+            let mut c = TremChain::new();
+            c.set_depth(1.0);
+            c.modulator.trigger.mode = TriggerMode::Free;
+            c.modulator.trigger.division = dsp_core::modulation::tempo::SyncDivision::FreeHz;
+            c.modulator.trigger.rate_hz = 6.0;
+            c.groove = groove;
+            c.update(config());
+            c.set_transport(playing_transport());
+            let (mut l, mut r) = (vec![1.0; 48_000], vec![1.0; 48_000]);
+            c.process(&mut l, &mut r);
+            l.windows(2).filter(|w| w[0] >= 0.5 && w[1] < 0.5).count()
+        };
+        let even = dips(0.0);
+        assert!((5..=7).contains(&even), "{even} dips in a second at 6 Hz");
+        assert_eq!(dips(0.4), even);
+        assert_eq!(dips(-0.4), even);
+    }
+
+    #[test]
+    fn a_harmonic_tremolos_crossover_moves_as_it_plays() {
+        let play = |hz: f64| {
+            let mut t = Tremolo::new();
+            (t.mode, t.depth) = (TremMode::Harmonic, 1.0);
+            t.update(SR);
+            t.crossover_freq = hz;
+            let tone = |n: usize| (n as f64 * 600.0 * std::f64::consts::TAU / SR).sin();
+            (0..9_600).map(|n| t.tick(tone(n), 1.0, 0).abs()).skip(4_800).fold(0.0, f64::max)
+        };
+        // Only the low band sounds: 600 Hz is in it, or it isn't.
+        let (low, high) = (play(4_000.0), play(100.0));
+        assert!(low > 0.9 && high < 0.2, "{low} and {high}");
+    }
 
     const SR: f64 = 48000.0;
 
@@ -367,6 +369,25 @@ mod tests {
             tempo_bpm: 120.0,
             playing: true,
         }
+    }
+
+    #[test]
+    fn an_accented_beat_doesnt_click() {
+        let mut c = TremChain::new();
+        c.update(config());
+        c.accent = -1.0;
+        c.tremolo_l.depth = 1.0;
+        c.tremolo_r.depth = 1.0;
+        c.modulator.min = 1.0;
+        c.modulator.max = 1.0;
+        c.set_transport(playing_transport());
+        // Two beats and a bit at 120: the accent changes at the second.
+        let (mut l, mut r) = (vec![0.5; 60_000], vec![0.5; 60_000]);
+        c.process(&mut l, &mut r);
+        let (low, high) = l.iter().fold((f64::MAX, f64::MIN), |(low, high), s| (low.min(*s), high.max(*s)));
+        assert!(high - low > 0.1, "the accent is heard");
+        let step = l.windows(2).map(|two| (two[1] - two[0]).abs()).fold(0.0, f64::max);
+        assert!(step < 0.01, "{step} in one sample");
     }
 
     // --- Original tests (preserved) ---

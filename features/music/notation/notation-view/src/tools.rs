@@ -207,12 +207,10 @@ impl ChartTool {
                 let now = match context.dragging {
                     Some(Drag::Notes { by, .. }) => context.dragged(by),
                     Some(Drag::Carry { to, copy, .. }) => {
-                        let beats = context.page.bar(to.bar as u32 + 1).map_or(96, chart::PageBar::beat_ticks);
                         let does = if copy { "Copy" } else { "Move" };
                         Some(format!(
-                            "{does} to {}, beat {}",
-                            context.page.called(to.bar as u32 + 1).to_lowercase(),
-                            to.tick / beats + 1
+                            "{does} to {}",
+                            gesture::position_at(&context.page, to.bar as u32 + 1, to.tick)
                         ))
                     }
                     _ => context.described(),

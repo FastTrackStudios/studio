@@ -7673,6 +7673,7 @@ dependencies = [
  "atomic_float",
  "dsp-core",
  "ebur128",
+ "libm",
  "parking_lot",
  "realfft",
 ]
@@ -12215,6 +12216,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spelling",
+ "tempo-map",
  "thiserror 2.0.21",
  "tracing",
  "zip 2.6.1",
@@ -12364,6 +12366,7 @@ dependencies = [
  "web-page",
  "web-sys",
  "web-time",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -16090,7 +16093,9 @@ dependencies = [
 name = "old-signal-import"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "delay",
+ "eq",
  "facet",
  "facet-styx",
  "modulation",
@@ -17204,6 +17209,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "midi",
  "parameters",
  "pitch-correction",
@@ -21247,6 +21253,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -22742,6 +22749,7 @@ dependencies = [
  "telemetry",
  "telemetry-view",
  "tempfile",
+ "tempo-map",
  "theme",
  "thiserror 2.0.21",
  "time 26.12.3",
@@ -25462,6 +25470,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",

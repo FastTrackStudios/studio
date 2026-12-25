@@ -22,7 +22,7 @@ use signal_pages::open_rigs::{OpenRigs, TabId};
 use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
 use signal_pages::{Link, Mode, RigCard, RigNow, SetsKept, SignalHost, SongSection, Tick};
 use signal_performance::{FootController, Profile, ProfileDocument as _, RigFiles};
-use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
+use signal_rig_link::{Asked, Dialled, LinkedRig, RigDial, RigServer};
 
 use crate::agents::{Agents, Ask};
 use crate::card::MakeRig;
@@ -40,6 +40,8 @@ mod library;
 mod live;
 mod open;
 mod overrides;
+#[cfg(test)]
+mod song_tests;
 mod working_copy;
 
 /// The cue sheet's file in Signal's home: each song's sections and the
@@ -104,6 +106,9 @@ enum Links {
         dial: RigDial,
         link: lan_carrier::Link,
         device: String,
+        /// The screen made for the rig linked: another page and back finds it
+        /// as it was left.
+        live: Option<(Arc<LinkedRig>, Rc<Live>)>,
     },
 }
 
@@ -133,6 +138,13 @@ struct Served {
     server: RigServer,
 }
 
+/// Where the followed show said it is.
+struct Heard {
+    entry: EntryId,
+    section: Option<String>,
+    seconds: f64,
+}
+
 struct State {
     /// The rigs open, and those made.
     tabs: Tabs,
@@ -145,13 +157,18 @@ struct State {
     /// The songs of the set open: each entry's session folder.
     folders: Vec<(EntryId, Option<String>)>,
     following: Option<(EntryId, bool)>,
-    /// The song and section the followed show last said (a change plays
-    /// the section's patch).
-    heard: Option<(EntryId, Option<String>)>,
+    /// What the followed show last said (a change plays the section's
+    /// patch).
+    heard: Option<Heard>,
+    /// A show is followed, and says where it is.
+    followed: bool,
     /// The set's songs, in order: each entry's title.
     songs: Vec<(EntryId, String)>,
     /// Where the pedal has the set (none till a set is open).
     place: Option<Place>,
+    /// It's marked there, its patch not played: what was on was taken out,
+    /// or the set was only opened. The next step or tap plays it.
+    unplayed: bool,
     /// The section and patch there, in words.
     cue: Option<String>,
     gestures: Gestures,
@@ -172,6 +189,11 @@ struct State {
     /// The song whose own rig was opened last: once a song, so the player
     /// can go to another tab while it's on.
     brought: Option<String>,
+    /// The tab the player was on when a song's own rig was opened, and that
+    /// rig's: a song with none goes back.
+    sent: Option<(TabId, TabId)>,
+    /// A song brought another rig: the place's patch is played on it.
+    to_cue: bool,
 }
 
 /// A tempo and where it came from.
@@ -277,6 +299,7 @@ impl Desktop {
                     dial,
                     link,
                     device: device.clone(),
+                    live: None,
                 }
             }
         };
@@ -332,8 +355,10 @@ impl Desktop {
                 folders: Vec::new(),
                 following: None,
                 heard: None,
+                followed: false,
                 songs: Vec::new(),
                 place: None,
+                unplayed: false,
                 cue: None,
                 gestures: Gestures::default(),
                 sheet,
@@ -344,6 +369,8 @@ impl Desktop {
                 set: None,
                 tempo: None,
                 brought: None,
+                sent: None,
+                to_cue: false,
             }),
             pedal: Arc::new(pedal),
             agents,
@@ -371,21 +398,28 @@ impl Desktop {
     }
 
     fn foot(&self, state: &mut State) {
-        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let mut done: Vec<Gesture> = self
-            .pedal
-            .take_edges()
-            .into_iter()
-            .filter_map(|edge| state.gestures.feed(edge, now))
-            .collect();
-        done.extend(state.gestures.due(now));
-        for gesture in done {
+        let since = |at: Instant| u64::try_from(at.saturating_duration_since(self.started).as_millis()).unwrap_or(u64::MAX);
+        let now = Instant::now();
+        let mut done: Vec<(Gesture, Instant)> = Vec::new();
+        for (at, edge) in self.pedal.take_edges() {
+            // A hold due before this edge is done before it.
+            done.extend(state.gestures.due(since(at)).into_iter().map(|gesture| (gesture, at)));
+            done.extend(state.gestures.feed(edge, since(at)).map(|gesture| (gesture, at)));
+        }
+        done.extend(state.gestures.due(since(now)).into_iter().map(|gesture| (gesture, now)));
+        if !done.is_empty()
+            && let Links::Device { server: Some(served), .. } = &mut state.links
+        {
+            // A phone left on its tuner doesn't keep the player silent.
+            served.server.heard_again();
+        }
+        for (gesture, at) in done {
             tracing::info!(?gesture, "signal: the pedal");
             match gesture {
                 Gesture::Tap(STEP_SWITCH) if state.place.is_some() => self.step_section(state, true),
                 Gesture::Hold(STEP_SWITCH) if state.place.is_some() => self.step_section(state, false),
-                Gesture::Tap(switch) => self.pedal.press(switch, false),
-                Gesture::Hold(switch) => self.pedal.press(switch, true),
+                Gesture::Tap(switch) => self.pedal.press(switch, false, at),
+                Gesture::Hold(switch) => self.pedal.press(switch, true, at),
             }
         }
     }
@@ -393,7 +427,12 @@ impl Desktop {
     /// One section on or back.
     fn step_section(&self, state: &mut State, forward: bool) {
         let sections: Vec<usize> = state.songs.iter().map(|(_, title)| state.sheet.cues(title).len()).collect();
-        let at = signal_cues::step(&sections, state.place.unwrap_or_default(), forward);
+        let on = state.place.unwrap_or_default();
+        let at = if forward && state.unplayed {
+            on
+        } else {
+            signal_cues::step(&sections, on, forward)
+        };
         state.place = Some(at);
         // Stopped, Play is from where the set is.
         if let Some(song) = &self.song
@@ -452,11 +491,28 @@ impl Desktop {
             }),
         };
         state.tempo = tempo;
-        let Some(tempo) = &state.tempo else { return };
+        let song = Self::song_on(state);
+        let overrides = song.as_ref().and_then(|title| state.sheet.overrides.get(title)).cloned();
+        let tempo = &state.tempo;
         for open in state.tabs.heard_mut() {
+            // A tapped tempo is this song's: it stands until another is on.
+            if open.tempo_song != song {
+                open.tempo_song.clone_from(&song);
+                if let Some((_, live)) = open.live.as_ref().filter(|(_, live)| live.is_tapped()) {
+                    live.forget_tap();
+                    open.tempo_applied = None;
+                }
+            }
+            let tapped = open.live.as_ref().and_then(|(_, live)| live.tapped_bpm());
+            let Some((bpm, source)) = tapped
+                .map(|bpm| (bpm, "tapped"))
+                .or_else(|| tempo.as_ref().map(|tempo| (tempo.bpm, tempo.source.as_str())))
+            else {
+                continue;
+            };
             let Some(playing) = &open.playing else { continue };
             let id = playing.rig.playing();
-            let key = (id.clone(), (tempo.bpm * 10.0).round() as i64);
+            let key = (id.clone(), (bpm * 10.0).round() as i64);
             if open.tempo_applied.as_ref() == Some(&key) {
                 continue;
             }
@@ -466,15 +522,21 @@ impl Desktop {
                     .iter()
                     .flat_map(|stack| stack.patches.iter().map(move |patch| (stack, patch)));
                 let (_, patch) = patches.find(|(stack, patch)| signal_performance::patch_id(&stack.id.0, &patch.id.0) == id)?;
-                Some(signal_cues::synced_times(&patch.chain, tempo.bpm))
+                // The notes the song has its own of are the song's.
+                let mut chain = patch.chain.clone();
+                if let Some(overrides) = overrides.as_ref().filter(|_| open.laid.is_for(song.as_deref())) {
+                    overrides.apply(&id, &mut chain);
+                }
+                Some(signal_cues::synced_times(&chain, bpm))
             }) else {
                 continue;
             };
+            playing.rig.follow_tempo(bpm);
             for each in &times {
                 playing.rig.set(&id, &each.block, each.parameter, each.ms);
             }
             if !times.is_empty() {
-                tracing::info!(patch = %id, bpm = tempo.bpm, source = %tempo.source, delays = times.len(), "signal: synced delays at the song's tempo");
+                tracing::debug!(patch = %id, bpm, source, delays = times.len(), "signal: synced delays at the song's tempo");
             }
             open.tempo_applied = Some(key);
         }
@@ -505,6 +567,29 @@ impl Desktop {
         base
     }
 
+    /// Where the show is, `seconds` into song `entry`: where the song's
+    /// session reads, its own sections place it; else the `section` it says.
+    fn spot(state: &mut State, entry: EntryId, seconds: f64, section: Option<String>) -> Option<Spot> {
+        match Self::base(state, entry) {
+            Some(base) if !base.sections.is_empty() => Some(spot_at(&base, seconds)),
+            _ => section.map(|section| Spot { section, nth: 1, bar: 0 }),
+        }
+    }
+
+    /// The followed show went on to song `entry`: the set's place goes with
+    /// it, though no cue may play there yet (or ever: a song with none), so
+    /// its own values, its rig and the pedal's next step are that song's.
+    fn come_to(&self, state: &mut State, entry: EntryId) {
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
+            return;
+        };
+        if state.place.is_none_or(|at| at.song != song) {
+            state.place = Some(Place { song, cue: 0 });
+            state.unplayed = !state.sheet.cues(&state.songs[song].1).is_empty();
+            self.mark(state);
+        }
+    }
+
     /// The followed show at `seconds` into song `entry` (`section`: the
     /// section it says, for a song whose session doesn't read): the set's
     /// place moved to the section's cue, and the change point there
@@ -518,22 +603,16 @@ impl Desktop {
         };
         let title = state.songs[song].1.clone();
         let cues = state.sheet.cues(&title).to_vec();
-        // Where the song's session reads, its own sections place the show;
-        // else the section the show says; else (a song come with none
-        // said) its first cue.
-        let spot = match Self::base(state, entry) {
-            Some(base) if !base.sections.is_empty() => spot_at(&base, seconds),
-            _ => match section {
-                Some(section) => Spot { section, nth: 1, bar: 0 },
-                None => match cues.first() {
-                    Some(first) => Spot {
-                        section: first.section.clone(),
-                        nth: 1,
-                        bar: 0,
-                    },
-                    None => return,
-                },
-            },
+        // A song come with no section said is at its first cue.
+        let first = || {
+            cues.first().map(|first| Spot {
+                section: first.section.clone(),
+                nth: 1,
+                bar: 0,
+            })
+        };
+        let Some(spot) = Self::spot(state, entry, seconds, section).or_else(first) else {
+            return;
         };
         let Some(point) = signal_cues::change_point(&cues, &spot) else {
             return;
@@ -551,15 +630,20 @@ impl Desktop {
             patch: id,
             ..point.clone()
         };
+        let change = state.auto.at(entry.0, &at, seconds, playing, now_ms);
+        // The place goes with the show from one change to the next: between
+        // them it's where the pedal put it, or a step is undone at once and
+        // the next one goes to the same section again.
         let place = Place { song, cue: point.cue };
-        if state.place != Some(place) {
+        if change != Change::Nothing && state.place != Some(place) {
             state.place = Some(place);
+            state.unplayed = false;
             self.mark(state);
         }
-        match state.auto.at(entry.0, &at, seconds, playing, now_ms) {
+        match change {
             Change::Fire(_) => {
                 tracing::info!(song = %title, section = %spot.section, nth = spot.nth, bar = spot.bar, patch = %point.patch, "signal: a patch change");
-                self.pedal.act(action);
+                self.pedal.program(action);
             }
             Change::Held => {
                 tracing::info!(song = %title, section = %spot.section, held = ?state.auto.held(), "signal: a patch change held by hand")
@@ -585,6 +669,7 @@ impl Desktop {
     /// shown as the one on.
     fn cue(&self, state: &mut State) {
         let Some(at) = state.place else { return };
+        state.unplayed = false;
         let Some((entry, title)) = state.songs.get(at.song).cloned() else {
             return;
         };
@@ -627,6 +712,13 @@ impl Desktop {
     /// The profile the player is on: the open tab's as it's edited, else
     /// the one Load plays.
     fn profile_on(&self, state: &State) -> Profile {
+        // A controller's is the device's.
+        if let Links::Controller { dial, .. } = &state.links
+            && let Some((_, value)) = dial.linked()
+            && let Ok(profile) = serde_json::from_value::<Profile>(value)
+        {
+            return profile;
+        }
         state.tabs.active().map_or_else(|| self.library_profile(), |open| open.copy.now())
     }
 
@@ -659,7 +751,7 @@ impl Desktop {
         // What Load plays, and the next start opens: a rig of the library's.
         if let Some(open) = state.tabs.active().filter(|open| open.copy.is_librarys()) {
             *self.profile.borrow_mut() = open.name();
-            if let Some(playing) = &open.playing {
+            if open.playing.is_some() {
                 if remembered_rig(&self.home).as_deref() != Some(open.name().as_str()) {
                     library::opened(&self.home, &open.name());
                 }
@@ -832,6 +924,60 @@ fn gateway(relay_port: u16, port: u16) -> Option<web_carrier::Gateway> {
     }
 }
 
+/// Where place `at` is in `songs`, the set's edited while song `on` was on:
+/// that song wherever it is now, else what took its place, at its start.
+pub(crate) fn still_at(at: Place, on: Option<EntryId>, songs: &[(EntryId, String)]) -> Place {
+    match songs.iter().position(|(entry, _)| Some(*entry) == on) {
+        Some(song) => Place { song, ..at },
+        None => Place {
+            song: at.song.min(songs.len().saturating_sub(1)),
+            cue: 0,
+        },
+    }
+}
+
+/// `profile` playing the patch the rig calls `heard`.
+fn on_heard(mut profile: Profile, heard: &str) -> Profile {
+    let found = profile.stacks.iter().find_map(|stack| {
+        let patch = stack
+            .patches
+            .iter()
+            .find(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == heard)?;
+        Some(signal_performance::Playing {
+            stack: stack.id.clone(),
+            patch: patch.id.clone(),
+        })
+    });
+    if let Some(playing) = found {
+        profile.playing = playing;
+    }
+    profile
+}
+
+/// What controllers changed of the rig kept in its working copy, as an edit
+/// made on this screen is.
+fn keep_edits(copy: &WorkingCopy, edits: Vec<signal_rig_link::Command>) {
+    let mut profile = copy.now();
+    for edit in edits {
+        let signal_rig_link::Command::Keep { id, was, now } = edit else {
+            continue;
+        };
+        for stack in &mut profile.stacks {
+            let of = &stack.id.0;
+            let its = stack
+                .patches
+                .iter_mut()
+                .find(|patch| signal_performance::patch_id(of, &patch.id.0) == id);
+            if let Some(patch) = its {
+                patch.chain = signal_rig_link::merged(&patch.chain, &was, &now);
+            }
+        }
+    }
+    if let Err(why) = signal_performance::ProfileDocument::edit(copy, &profile) {
+        tracing::warn!(%why, "signal: a controller's edit wasn't kept");
+    }
+}
+
 /// What the device serves, told to its controllers.
 fn tell_controllers(state: &mut State) {
     let Links::Device { server: Some(served), .. } = &mut state.links else {
@@ -840,7 +986,7 @@ fn tell_controllers(state: &mut State) {
     let rig = state.tabs.active().and_then(|open| {
         Some((
             open.playing.as_ref()?.rig.clone(),
-            serde_json::to_value(open.copy.now()).unwrap_or_default(),
+            serde_json::to_value(on_heard(open.copy.now(), &open.playing.as_ref()?.rig.playing())).unwrap_or_default(),
         ))
     });
     let failed = state.tabs.active().and_then(|open| open.failed.clone()).or(state.failed.clone());
@@ -890,32 +1036,61 @@ fn remember_rig(home: &Path, name: &str) {
 /// The cue sheet in Signal's home `home` (an empty one when there's none
 /// or it doesn't read: the pedal still steps song to song).
 fn read_sheet(home: &Path) -> CueSheet {
+    sheet_to_edit(home).unwrap_or_else(|why| {
+        tracing::warn!(%why, "signal: the cue sheet doesn't read");
+        CueSheet::default()
+    })
+}
+
+/// The cue sheet in `home` to be changed and saved again: one that is there
+/// and doesn't read is refused, not taken for an empty one, which would be
+/// saved over every song's cues.
+fn sheet_to_edit(home: &Path) -> Result<CueSheet, String> {
     let path = home.join(CUE_SHEET);
+    let unread = |why: String| format!("the cue sheet {} doesn't read, so it isn't changed: {why}", path.display());
     match std::fs::read_to_string(&path) {
-        Ok(text) => CueSheet::parse(&text).unwrap_or_else(|why| {
-            tracing::warn!(path = %path.display(), %why, "signal: the cue sheet doesn't read");
-            CueSheet::default()
-        }),
-        Err(_) => CueSheet::default(),
+        Ok(text) => CueSheet::parse(&text).map_err(|why| unread(why.to_string())),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(CueSheet::default()),
+        Err(why) => Err(unread(why.to_string())),
     }
 }
 
 /// How many backups of the cue sheet are kept.
 const SHEET_BACKUPS: usize = 10;
 
+/// The seconds between two backups: a knob dragged saves the sheet over and
+/// over, and would leave ten backups of the same drag.
+const SHEET_BACKUP_EVERY: u64 = 300;
+
 /// `sheet` saved as the cue sheet in Signal's home `home`: the one it
 /// replaces kept as `cues.json.bak-<unix-secs>` (the last
 /// [`SHEET_BACKUPS`] of them), written through a temporary file so a crash
-/// never leaves half a sheet. The one way the sheet is written.
+/// never leaves half a sheet.
 fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
+    save_sheet_backed_up(home, sheet, 0)
+}
+
+/// [`save_sheet`] of a knob on the move: a backup only when the last is
+/// [`SHEET_BACKUP_EVERY`] old.
+fn save_sheet_turning(home: &Path, sheet: &CueSheet) -> Result<(), String> {
+    save_sheet_backed_up(home, sheet, SHEET_BACKUP_EVERY)
+}
+
+/// The one way the sheet is written; the one it replaces is backed up when
+/// the last backup is `apart` seconds old.
+fn save_sheet_backed_up(home: &Path, sheet: &CueSheet, apart: u64) -> Result<(), String> {
     let path = home.join(CUE_SHEET);
     std::fs::create_dir_all(home).map_err(|why| format!("Signal's home: {why}"))?;
     if path.exists() {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
-        std::fs::copy(&path, home.join(format!("{CUE_SHEET}.bak-{secs}"))).map_err(|why| format!("the cue sheet's backup: {why}"))?;
-        prune_backups(home);
+        let last = backups(home).last().map_or(0, |(at, _)| *at);
+        // A clock put back makes one too.
+        if secs.abs_diff(last) >= apart {
+            std::fs::copy(&path, home.join(format!("{CUE_SHEET}.bak-{secs}"))).map_err(|why| format!("the cue sheet's backup: {why}"))?;
+            prune_backups(home);
+        }
     }
     let text = serde_json::to_string_pretty(sheet).map_err(|why| why.to_string())?;
     let temporary = home.join(format!("{CUE_SHEET}.tmp"));
@@ -925,11 +1100,12 @@ fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
     Ok(())
 }
 
-/// The cue sheet's backups in `home` past the last [`SHEET_BACKUPS`],
-/// oldest first, removed.
-fn prune_backups(home: &Path) {
+/// The cue sheet's backups in `home`, oldest first, each with its time.
+fn backups(home: &Path) -> Vec<(u64, PathBuf)> {
     let prefix = format!("{CUE_SHEET}.bak-");
-    let Ok(entries) = std::fs::read_dir(home) else { return };
+    let Ok(entries) = std::fs::read_dir(home) else {
+        return Vec::new();
+    };
     let mut backups: Vec<(u64, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
@@ -939,6 +1115,13 @@ fn prune_backups(home: &Path) {
         })
         .collect();
     backups.sort();
+    backups
+}
+
+/// The cue sheet's backups in `home` past the last [`SHEET_BACKUPS`],
+/// oldest first, removed.
+fn prune_backups(home: &Path) {
+    let backups = backups(home);
     let extra = backups.len().saturating_sub(SHEET_BACKUPS);
     for (_, path) in backups.into_iter().take(extra) {
         if let Err(why) = std::fs::remove_file(&path) {
@@ -1055,11 +1238,39 @@ impl SignalHost for Desktop {
         order.rigs = rigs;
         let mut state = self.state.borrow_mut();
         state.folders = folders;
+        state.bases.clear();
+        // The set open already, edited while it's played.
+        let edited = state.set.as_ref() == Some(set) && !state.songs.is_empty();
         state.set = Some(set.clone());
+        if !edited {
+            // Another set's entries have the same numbers.
+            state.heard = None;
+            state.auto.another_set();
+        }
         if state.songs != titles {
+            let was = state.place.filter(|_| edited);
+            let on = was.and_then(|at| state.songs.get(at.song)).map(|(entry, _)| *entry);
             state.songs = titles;
-            state.place = Some(Place::default());
-            self.cue(&mut state);
+            match was {
+                // The song on is where it is now, playing what it plays; one
+                // taken out leaves its place to the next, not played yet.
+                Some(at) => {
+                    state.place = Some(still_at(at, on, &state.songs));
+                    state.unplayed |= !state.songs.iter().any(|(entry, _)| Some(*entry) == on);
+                    self.mark(&mut state);
+                }
+                None => {
+                    state.place = Some(Place::default());
+                    // A controller joins a device that may be in the middle
+                    // of a song: it doesn't switch it by opening a set.
+                    if matches!(state.links, Links::Controller { .. }) {
+                        state.unplayed = true;
+                        self.mark(&mut state);
+                    } else {
+                        self.cue(&mut state);
+                    }
+                }
+            }
         }
         Some(order)
     }
@@ -1094,12 +1305,25 @@ impl SignalHost for Desktop {
 
     fn live(&self) -> Rc<Live> {
         let mut state = self.state.borrow_mut();
-        if let Links::Controller { dial, device, .. } = &state.links {
+        if let Links::Controller { dial, device, live, .. } = &mut state.links {
             let held = dial.linked().map(|(linked, value)| {
+                if let Some((rig, live)) = live
+                    && Arc::ptr_eq(rig, &linked)
+                {
+                    return live.clone();
+                }
                 let profile = serde_json::from_value::<Profile>(value).unwrap_or_else(|_| self.library_profile());
-                Live::held(linked, device.clone(), profile)
+                let mut made = Live::held(linked.clone(), device.clone(), profile);
+                // The set's songs and sections are played from here too.
+                made.footswitch = Some(self.pedal.clone());
+                // What was stepped with no rig there doesn't all play now.
+                let _ = self.pedal.take_actions();
+                let _ = self.pedal.take_programmed();
+                let made = Rc::new(made);
+                *live = Some((linked, made.clone()));
+                made
             });
-            return Rc::new(held.unwrap_or_else(|| Live::unplugged(self.library_profile())));
+            return held.unwrap_or_else(|| Rc::new(Live::unplugged(self.library_profile())));
         }
         let footswitch: Arc<dyn FootController> = self.pedal.clone();
         let Some(open) = state.tabs.active_mut() else {
@@ -1141,13 +1365,19 @@ impl SignalHost for Desktop {
             None => Live::unplugged_with(profile, open.copy.clone(), files),
         };
         live.footswitch = Some(footswitch);
+        // Made again (a patch added, a rig renamed), it plays what it played.
+        let again = open.live.as_ref().is_some_and(|(on_rig, _)| *on_rig) && made.is_some();
         if let Some((_, before)) = &open.live {
             live = live.after(before);
         }
         let live = Rc::new(live);
         open.live = Some((made.is_some(), live.clone()));
         open.stale = false;
-        self.cue(&mut state);
+        if again {
+            self.mark(&mut state);
+        } else {
+            self.cue(&mut state);
+        }
         live
     }
 
@@ -1274,7 +1504,7 @@ impl SignalHost for Desktop {
         let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
             return;
         };
-        if state.place.is_some_and(|at| at.song == song) {
+        if state.place.is_some_and(|at| at.song == song) && !state.unplayed {
             return;
         }
         state.sheet = read_sheet(&self.home);
@@ -1471,7 +1701,7 @@ impl SignalHost for Desktop {
             })
             .collect();
         // The sheet as it is on disk now, this song's cues replaced.
-        let next = crate::song::with_cues(&read_sheet(&self.home), &title, cues);
+        let next = crate::song::with_cues(&sheet_to_edit(&self.home)?, &title, cues);
         let backed = crate::song::write_sheet(&self.home.join(CUE_SHEET), &next, !state.backed_up)?;
         if let Some(backed) = backed {
             tracing::info!(backup = %backed.display(), "signal: the cue sheet backed up before its first edit");
@@ -1483,7 +1713,7 @@ impl SignalHost for Desktop {
             && state.songs.get(at.song).is_some_and(|(each, _)| *each == entry)
         {
             let cues = next.cues(&title).to_vec();
-            let cue = at.cue.min(cues.len().saturating_sub(1));
+            let cue = signal_cues::same_section(&before, at.cue, &cues);
             state.place = Some(signal_cues::Place { cue, ..at });
             state.cue = cues.get(cue).map(|each| cue_words(each, cue, cues.len()));
         }
@@ -1561,18 +1791,23 @@ impl SignalHost for Desktop {
 
     fn program(&self, patch: &str) -> Result<(), String> {
         let (entry, edit) = {
-            let state = self.state.borrow();
-            let Some((entry, Some(section))) = state.heard.clone() else {
+            let state = &mut *self.state.borrow_mut();
+            let heard = state
+                .heard
+                .as_ref()
+                .map(|heard| (heard.entry, heard.seconds, heard.section.clone()));
+            let spot = heard.and_then(|(entry, seconds, section)| Some((entry, Self::spot(state, entry, seconds, section)?)));
+            let Some((entry, spot)) = spot else {
                 return Err("program mode needs the show followed, in a section".to_owned());
             };
             let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
                 return Err("the song followed isn't in the set open".to_owned());
             };
-            let after = state.place.filter(|at| at.song == song).map(|at| at.cue);
-            (
-                entry,
-                signal_cues::programmed(state.sheet.cues(&state.songs[song].1), &section, patch, after),
-            )
+            // The second Tag's own cue: the first's doesn't play there.
+            let cues = state.sheet.cues(&state.songs[song].1);
+            let section = signal_cues::section_key(&spot.section, spot.nth);
+            let after = state.place.filter(|at| at.song == song && !state.unplayed).map(|at| at.cue);
+            (entry, signal_cues::programmed(cues, &section, patch, after))
         };
         let cue = match &edit {
             CueEdit::SetPatch { section, .. } => *section,
@@ -1591,7 +1826,7 @@ impl SignalHost for Desktop {
             return Err("that song isn't in the set open".to_owned());
         };
         let title = state.songs[song].1.clone();
-        let mut sheet = read_sheet(&self.home);
+        let mut sheet = sheet_to_edit(&self.home)?;
         signal_cues::apply(&mut sheet, &title, &edit).map_err(|why| why.to_string())?;
         save_sheet(&self.home, &sheet)?;
         let on = |state: &State| {
@@ -1605,13 +1840,19 @@ impl SignalHost for Desktop {
         if let Some(at) = state.place
             && at.song == song
         {
+            // The section on is where the edit left it; only its own patch
+            // changed is played.
             let count = state.sheet.cues(&title).len();
             state.place = Some(Place {
                 song,
-                cue: at.cue.min(count.saturating_sub(1)),
+                cue: edit.leaves(at.cue).min(count.saturating_sub(1)),
             });
-            if on(&state) != before {
+            let patch = |cue: Option<signal_cues::Cue>| cue.map(|cue| cue.patch);
+            if matches!(edit, CueEdit::SetPatch { section, .. } if section == at.cue) && patch(on(&state)) != patch(before) {
                 self.cue(&mut state);
+            } else {
+                state.unplayed |= matches!(edit, CueEdit::Delete { section } if section == at.cue);
+                self.mark(&mut state);
             }
         }
         Ok(())
@@ -1692,11 +1933,25 @@ impl SignalHost for Desktop {
         let mut wanted = None;
         let mut source = None;
         let (mut changed, mut answered) = (false, false);
-        match &mut state.links {
+        let State { links, tabs, .. } = &mut *state;
+        match links {
             Links::None => {}
             Links::Device { follow, server } => {
                 if let Some(served) = server {
-                    asked = served.server.poll();
+                    let open = tabs.active();
+                    asked = served.server.poll(|edits| {
+                        let open = open?;
+                        if !edits.is_empty() {
+                            keep_edits(&open.copy, edits);
+                        }
+                        serde_json::to_value(on_heard(open.copy.now(), &open.playing.as_ref()?.rig.playing())).ok()
+                    });
+                    let edits = served.server.take_edits();
+                    if !edits.is_empty()
+                        && let Some(open) = open
+                    {
+                        keep_edits(&open.copy, edits);
+                    }
                 }
                 if let Some(follow) = follow {
                     follow.show.poll(now);
@@ -1786,11 +2041,21 @@ impl SignalHost for Desktop {
         state.following = following;
         // After the song's rig: the change point's patch plays on the rig
         // it's for.
+        state.followed = said.is_some();
         let said_entry = said.as_ref().map(|(entry, _)| *entry);
         if let Some((entry, section)) = said {
-            state.heard = Some((entry, section.clone()));
+            let seconds = seconds.unwrap_or(0.0);
+            let come = state.heard.as_ref().is_none_or(|heard| heard.entry != entry);
+            state.heard = Some(Heard {
+                entry,
+                section: section.clone(),
+                seconds,
+            });
+            if come {
+                self.come_to(&mut state, entry);
+            }
             let playing = followed.is_some_and(|(_, playing)| playing);
-            self.follow_auto(&mut state, entry, seconds.unwrap_or(0.0), playing, section, now);
+            self.follow_auto(&mut state, entry, seconds, playing, section, now);
         }
         self.keep_tempo(&mut state, said_entry, seconds, rate);
         if matches!(link, Link::Up { .. }) {

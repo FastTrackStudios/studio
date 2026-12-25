@@ -322,14 +322,14 @@ pub fn describe(score: &Score, picks: &[Pick]) -> Option<String> {
         _ if notes.len() == 1 => format!("Note {}", notes[0].name()),
         _ => format!("Chord {}", notes.iter().map(|p| p.name()).collect::<Vec<_>>().join(" ")),
     };
-    let beat = f64::from(first.tick) / f64::from(Value::Quarter.ticks()) + 1.0;
-    let beat = format!("{beat:.2}");
-    let beat = beat.trim_end_matches('0').trim_end_matches('.');
     Some(format!(
-        "{what} · {} · voice {} · bar {}, beat {beat}",
+        "{what} · {} · voice {} · {}",
         event.duration.name().to_lowercase(),
         first.voice + 1,
-        first.bar + 1
+        score.written_at(Pos {
+            bar: first.bar,
+            tick: first.tick
+        })
     ))
 }
 

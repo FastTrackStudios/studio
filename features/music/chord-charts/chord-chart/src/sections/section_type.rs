@@ -400,9 +400,9 @@ impl SectionType {
         }
 
         // Check if input is close enough to target (simple edit distance check)
-        // For very short strings, just check if first few chars match
-        // (`get`: the third byte of `noël` is inside its `ë`.)
-        input.get(..3).is_some_and(|opening| target.get(..3) == Some(opening))
+        // For very short strings, just check if first few chars match. (The
+        // input is anyone's: its third byte may be inside a letter, "Brücke".)
+        target.get(..3).is_some_and(|start| input.starts_with(start))
     }
 
     /// Parse a section marker from input (for chart parsing)
@@ -847,6 +847,15 @@ fn extract_preset_modifier(input: &str) -> (Option<String>, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_in_any_language_is_read_or_refused() {
+        for name in ["Brücke", "Noël", "Prélude", "Préchorus", "é", "サビ", "Ünü"] {
+            assert!(SectionType::parse(name).is_err(), "{name}");
+        }
+        assert_eq!(SectionType::parse("Chœur").ok(), None);
+        assert_eq!(SectionType::parse("Brigde").ok(), Some(SectionType::Bridge));
+    }
 
     #[test]
     fn test_section_type_names() {

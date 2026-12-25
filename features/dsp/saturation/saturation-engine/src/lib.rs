@@ -9,7 +9,7 @@
 mod live;
 mod multiband;
 use audio::Audio;
-use dsp_core::playable;
+use dsp_core::{Glide, playable};
 pub use live::{Reader, Readings, SPECTRUM_BINS};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -157,6 +157,8 @@ pub struct Stage {
     pub mix: f32,
     /// Output gain, linear.
     pub output: f32,
+    /// The mix and the output on their way there.
+    glides: [Glide; 2],
 }
 
 impl Stage {
@@ -176,6 +178,7 @@ impl Stage {
             crushing: false,
             mix: 1.0,
             output: 1.0,
+            glides: [Glide::new(f64::from(hz)); 2],
         }
     }
 
@@ -188,12 +191,13 @@ impl Stage {
 
     /// One block, in place. Real-time safe.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let output = self.output;
+        let [mixes, outputs] = &mut self.glides;
         if self.engine != Engine::Preamp {
             // A measured model is a whole stereo algorithm with its own mix
             // law (handed over in `sync`); the emphasis pair still wraps
             // what it distorts, and Output stays ours.
             for (left, right) in left.iter_mut().zip(right.iter_mut()) {
+                let output = outputs.next(f64::from(self.output)) as f32;
                 let el = self.emphasis[0].pre(*left);
                 let er = self.emphasis[1].pre(*right);
                 let (wl, wr) = match self.engine {
@@ -205,8 +209,9 @@ impl Stage {
             }
             return;
         }
-        let mix = self.mix;
         for (left, right) in left.iter_mut().zip(right.iter_mut()) {
+            let mix = mixes.next(f64::from(self.mix)) as f32;
+            let output = outputs.next(f64::from(self.output)) as f32;
             for (channel, sample) in [left, right].into_iter().enumerate() {
                 let dry = *sample;
                 // Emphasis in, the stage, the quantiser, de-emphasis out,

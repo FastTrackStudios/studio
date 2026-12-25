@@ -45,6 +45,7 @@
 pub mod clock;
 mod driver;
 pub mod fake;
+mod held;
 pub mod ids;
 pub mod lead;
 pub mod live;

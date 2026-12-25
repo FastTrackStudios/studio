@@ -76,7 +76,7 @@ pub enum ChartViewAction {
     SelectWholeChord,
     /// Every note of the chart's melodies of the pitch selected; for a rest,
     /// every rest as long.
-    SelectSimilar,
+    SelectSimilarNotes,
     /// The notes like the one pressed first, in the bars selected.
     SelectSimilarInRange,
     /// The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End).

@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// The mode message that puts the controllers back.
+const RESET_ALL_CONTROLLERS: u8 = 121;
+
 impl SampleEngine {
     /// Process a MIDI note-on event.
     /// Note-on with a per-trigger articulation override (percussion routing).
@@ -252,6 +255,7 @@ impl SampleEngine {
             None => self.alloc_free_line(),
         };
         self.set_active_line(li);
+        self.deferred_note_off_velocities.remove(&note);
         self.held_notes.insert(note, velocity);
         self.note_on_frame.insert(note, self.frames_rendered);
         self.strike[usize::from(note & 127)] = (velocity, self.piano_trim_db);
@@ -310,7 +314,10 @@ impl SampleEngine {
         // Stealing a sounding line: clear its bookkeeping so the new note
         // owns it (the old note's voices release via the global fallback).
         let l = &mut self.lines[li];
-        l.note = None;
+        if let Some(note) = l.note.take() {
+            // No line owns it now: its key-up looks for it on every one.
+            self.stolen[usize::from(note & 127)] = true;
+        }
         l.order.clear();
         l.state = LegatoState::Idle;
         li
@@ -358,6 +365,9 @@ impl SampleEngine {
         // ambience (pedal/mechanical noise). Also remember this note's strike
         // velocity so its release tail can match it.
         self.keys_down[usize::from(note & 127)] = true;
+        // Struck again under the pedal, its key is down again: the pedal
+        // coming up doesn't let go of it.
+        self.deferred_note_off_velocities.remove(&note);
         self.recent_velocity = (((self.recent_velocity as u16 * 3 + velocity as u16) / 4) as u8).max(1);
         self.note_strike_vel[note as usize] = velocity;
 
@@ -586,6 +596,23 @@ impl SampleEngine {
         }
         if self.patch.is_zoned() {
             let cur_line = self.cur_line as u8;
+            if std::mem::take(&mut self.stolen[usize::from(note & 127)]) {
+                // Its line was taken by a later note (a chord of more keys
+                // than lines): what it left there ends with the key, on
+                // whichever line it is. Struck again since, the line it has
+                // now ends as any other.
+                let ms = self.patch.spec.performance.sustain_noteoff_ms;
+                let release = ms_to_frames(ms, self.sample_rate).max(release_frames);
+                let owner = self.line_owning(note);
+                for line in (0..self.lines.len()).filter(|line| Some(*line) != owner) {
+                    self.voices.note_off_line(line as u8, note, Some(release));
+                }
+                if owner.is_none() {
+                    self.release_sample_notes[usize::from(note & 127)].clear();
+                    self.divisi_note_off(note);
+                    return;
+                }
+            }
             if self.script_legato_note_off(note) {
                 self.line_mut().order.retain(|&n| n != note);
                 return;
@@ -645,8 +672,13 @@ impl SampleEngine {
             let marcato_phrase = self.marcato_transition().zip(self.line_mut().marcato_ioi.take());
             // Recorded release tail (CSS Vsusrel/NVrel) — default OFF
             // (`$4p5kj=0`, spec §6). Only fires when "Releases" is enabled.
-            if !self.spawn_piano_release(note) && self.releases_enabled {
-                self.spawn_release(note);
+            if !self.spawn_piano_release(note) {
+                // Zones a pack plays at a key-up (an SFZ's `trigger=release`),
+                // as hard as the key was struck.
+                if self.releases_enabled {
+                    self.trigger_zoned(note, self.note_strike_vel[usize::from(note & 127)], ZoneTrigger::Release, false);
+                    self.spawn_release(note);
+                }
             }
             // Held-sustain note-off (spec §6): immediate note_off + overlapping
             // fade (~`$tukcw=200` ms). This line's voices only, so a unison
@@ -922,6 +954,7 @@ impl SampleEngine {
         }
         self.script_leg = Default::default();
         self.live_last_onset = None;
+        self.stolen = [false; 128];
     }
 
     pub fn panic(&mut self) {
@@ -1028,6 +1061,9 @@ impl SampleEngine {
     }
 
     pub(crate) fn trigger_cc_zones(&mut self, controller: u8, old_value: u8, value: u8) {
+        if self.told {
+            return;
+        }
         let mut pairs = std::mem::take(&mut self.zoned_pairs);
         pairs.clear();
         for (i, z) in self.patch.spec.zones.iter().enumerate() {
@@ -1050,6 +1086,9 @@ impl SampleEngine {
     }
 
     pub(crate) fn trigger_event_zones(&mut self, trigger: ZoneTrigger, velocity: u8) {
+        if self.told {
+            return;
+        }
         let mut pairs = std::mem::take(&mut self.zoned_pairs);
         pairs.clear();
         for (i, z) in self.patch.spec.zones.iter().enumerate() {
@@ -2508,7 +2547,12 @@ impl SampleEngine {
     fn piano_zones(&self, articulation: &str, note: u8, velocity: u8) -> Vec<(String, Vec<usize>)> {
         let layer_velocity = velocity;
         let mut picks: Vec<(String, Vec<usize>)> = Vec::new();
-        for (i, z) in self.patch.spec.zones.iter().enumerate() {
+        // Only the zones covering the key: a sampled piano has thousands, and
+        // a pedal let go of asks for every note it held in one block.
+        let key = usize::from(note);
+        let covering = self.zone_keys.get(key).into_iter().chain(self.release_keys.get(key));
+        for &i in covering.flat_map(|zones| zones.iter()) {
+            let (i, z) = (i as usize, &self.patch.spec.zones[i as usize]);
             if z.articulation.eq_ignore_ascii_case(articulation)
                 && (z.key_min..=z.key_max).contains(&note)
                 && (z.vel_min..=z.vel_max).contains(&layer_velocity)
@@ -3539,10 +3583,10 @@ impl SampleEngine {
         if groups.is_empty() {
             if record_empty_miss {
                 self.sample_misses.set(self.sample_misses.get().saturating_add(1));
-                self.record_sample_miss(format!(
-                    "zone note={} velocity={velocity}",
-                    event_note.map_or_else(|| "event".to_string(), |note| note.to_string())
-                ));
+                match event_note {
+                    Some(note) => self.record_sample_miss(format_args!("zone note={note} velocity={velocity}")),
+                    None => self.record_sample_miss(format_args!("zone note=event velocity={velocity}")),
+                }
                 tracing::debug!(note = ?event_note, velocity, trigger = ?trigger, "zone miss");
             }
             return;
@@ -3566,6 +3610,11 @@ impl SampleEngine {
             self.forced_rr,
             &mut self.rr_slots_scratch,
         );
+        // Never grown here, on the audio thread: full, it starts over (the
+        // next take of a key may be the one it had last).
+        if self.zone_rr_last_slots.len() == RR_SLOTS_KEPT && last_slot.is_none() {
+            self.zone_rr_last_slots.clear();
+        }
         self.zone_rr_last_slots.insert(rr_key, selected_rr_slot);
 
         let mut choked_groups = std::mem::take(&mut self.zone_choked_scratch);
@@ -3745,8 +3794,32 @@ impl SampleEngine {
         }
     }
 
+    /// Controller `controller` is at `value` already, put there before this
+    /// engine heard it: as [`cc`](Self::cc), and nothing sounds of its move
+    /// (a pedal's noise).
+    pub fn told_cc(&mut self, controller: u8, value: u8) {
+        self.told = true;
+        self.cc(controller, value);
+        self.told = false;
+    }
+
+    /// Reset All Controllers, as MIDI's recommended practice has it for what
+    /// is played here: the pedal up, expression open (where it was moved), the
+    /// wheel centred. The modulation wheel stays: it's the dynamics.
+    fn reset_controllers(&mut self) {
+        self.cc(64, 0);
+        if self.cc_sent[11] {
+            self.cc(11, 127);
+        }
+        self.pitch_bend(8192);
+    }
+
     /// Process a MIDI CC event.
     pub fn cc(&mut self, controller: u8, value: u8) {
+        if controller == RESET_ALL_CONTROLLERS {
+            self.reset_controllers();
+            return;
+        }
         self.cc_line(0, controller, value);
         // A fixed controller ignores MIDI on every line, not just line 0
         // (`dynamics.fixed_ccs`; CSB holds CC2 at 126): broadcasting it put a
@@ -3903,7 +3976,10 @@ impl SampleEngine {
                     // when the pack ships no pedal-noise samples.
                     self.trigger_pedal_noise(true);
                 } else if was_held && !self.cc64_held {
-                    if let Some(orig) = self.no_pedal_articulation.take() {
+                    // One picked by a keyswitch under the pedal stays.
+                    if let Some(orig) = self.no_pedal_articulation.take()
+                        && self.find_pedal_pair(&orig) == Some(self.articulation)
+                    {
                         self.articulation = orig;
                     }
                     if self.patch.is_zoned() {
@@ -3930,10 +4006,34 @@ impl SampleEngine {
                         "pedal up release"
                     );
                     self.deferred_note_off_velocities.clear();
+                    // A legato line doesn't fall back to a note whose key is
+                    // up; the one it's on ends as at a key-up.
+                    let on = self.cur_line;
+                    for (note, _) in &notes {
+                        self.lines.iter_mut().for_each(|line| line.order.retain(|each| each != note));
+                    }
                     for (note, velocity) in notes {
+                        let mut ended = false;
+                        if self.legato_enabled && self.patch.is_zoned() {
+                            // Every line on it: two may play in unison.
+                            for line in 0..self.lines.len() {
+                                if self.lines[line].note == Some(note) {
+                                    self.set_active_line(line);
+                                    self.note_off_with_velocity_on_line(note, velocity);
+                                    self.set_active_line(on);
+                                    ended = true;
+                                }
+                            }
+                        }
+                        if ended {
+                            continue;
+                        }
                         self.held_notes.remove(&note);
                         if self.patch.is_zoned() {
-                            self.trigger_zoned(note, velocity, ZoneTrigger::Release, false);
+                            if self.releases_enabled {
+                                let struck = self.note_strike_vel[usize::from(note & 127)];
+                                self.trigger_zoned(note, struck, ZoneTrigger::Release, false);
+                            }
                             self.spawn_piano_release(note);
                             self.voices.note_off_with_release_frames(note, Some(release_frames));
                         } else {
@@ -3943,7 +4043,13 @@ impl SampleEngine {
                 }
             }
             // CSS "Volume" — master output level (separate from CC1 dynamics).
-            11 => self.cc11_volume = value as f32 / 127.0,
+            11 => {
+                self.cc11_volume = value as f32 / 127.0;
+                // Nothing sounds that it could step.
+                if self.voices.active_count() == 0 {
+                    self.cc11_heard = self.cc11_volume;
+                }
+            }
             // CSS "Portamento Volume" — level of the portamento glide.
             5 => self.cc5_porta_volume = value as f32 / 127.0,
             // All Sound Off (immediate) / All Notes Off (release held) — standard

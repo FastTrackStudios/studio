@@ -116,6 +116,12 @@ pub fn install(factory: &Path, home: &Path) -> Result<Installed, String> {
                 done.kept += 1;
                 continue;
             }
+            // Deleted or renamed by the user: it stays so. A capture isn't
+            // one they'd miss from a list, but from a sound: put back.
+            None if record.contains_key(&rel) && !rel.starts_with("captures/") => {
+                done.kept += 1;
+                continue;
+            }
             _ => {}
         }
         if let Some(dir) = to.parent() {
@@ -237,6 +243,13 @@ mod tests {
             std::fs::read_to_string(h.join("presets/blocks/delay/Mine.json")).unwrap(),
             r#"{"params": {"mix": 0.9}}"#
         );
+        // One the user deletes stays deleted; a capture a preset needs comes
+        // back.
+        std::fs::remove_file(h.join("presets/blocks/delay/Slap.json")).unwrap();
+        std::fs::remove_file(h.join("captures/Amp/a.nam")).unwrap();
+        assert_eq!(install(f, h).unwrap().written, 1);
+        assert!(!h.join("presets/blocks/delay/Slap.json").exists());
+        assert!(h.join("captures/Amp/a.nam").exists());
     }
 
     #[test]

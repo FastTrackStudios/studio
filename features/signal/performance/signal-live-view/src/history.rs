@@ -20,6 +20,12 @@ pub enum Step {
     Profile(Profile),
     /// A preset file, as it was.
     File(FileStep),
+    /// What song `title` overrides in `scope`, as it was.
+    Song {
+        title: String,
+        scope: signal_cues::Scope,
+        blocks: signal_cues::Blocks,
+    },
 }
 
 /// Where a preset lives: a block kind's presets, or a module's.
@@ -119,16 +125,16 @@ impl History {
         self.forward.clear();
     }
 
-    /// Knob `knob` turned at `now`, from the profile `was`: a step of its
+    /// Knob `knob` turned at `now`, from what `was` puts back: a step of its
     /// own, or more of the last one while the same knob is on the move.
     /// Whether it was a new step.
-    pub fn turned(&mut self, knob: &str, now: Instant, was: impl FnOnce() -> Profile) -> bool {
+    pub fn turned(&mut self, knob: &str, now: Instant, was: impl FnOnce() -> Step) -> bool {
         let goes_on = self
             .turning
             .as_ref()
             .is_some_and(|(last, at)| last == knob && now.duration_since(*at) < TURN);
         if !goes_on {
-            self.did(Step::Profile(was()));
+            self.did(was());
         }
         self.turning = Some((knob.to_owned(), now));
         !goes_on
@@ -202,18 +208,18 @@ mod tests {
         let mut h = History::default();
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        assert!(h.turned("mix", at(0), || a.clone()));
-        assert!(!h.turned("mix", at(900), || renamed(&a, "midway")), "still turning");
+        assert!(h.turned("mix", at(0), || Step::Profile(a.clone())));
+        assert!(!h.turned("mix", at(900), || Step::Profile(renamed(&a, "midway"))), "still turning");
         assert!(
-            !h.turned("mix", at(1800), || renamed(&a, "midway")),
+            !h.turned("mix", at(1800), || Step::Profile(renamed(&a, "midway"))),
             "a second from its last move, not its first"
         );
-        assert!(h.turned("time", at(1900), || renamed(&a, "B")), "another knob");
-        assert!(h.turned("time", at(5000), || renamed(&a, "C")), "picked up again");
+        assert!(h.turned("time", at(1900), || Step::Profile(renamed(&a, "B"))), "another knob");
+        assert!(h.turned("time", at(5000), || Step::Profile(renamed(&a, "C"))), "picked up again");
         assert_eq!(h.take_undo(), Some(Step::Profile(renamed(&a, "C"))));
         assert_eq!(h.take_undo(), Some(Step::Profile(renamed(&a, "B"))));
         h.undone(Step::Profile(renamed(&a, "C")));
-        assert!(h.turned("mix", at(5100), || a.clone()), "after an undo, a new step");
+        assert!(h.turned("mix", at(5100), || Step::Profile(a.clone())), "after an undo, a new step");
         assert!(!h.can_redo());
     }
 

@@ -777,11 +777,18 @@ impl ChartPage {
     /// `Pickup`.
     #[must_use]
     pub fn called(&self, number: u32) -> String {
-        let pickups = self.bars().filter(|bar| bar.pickup && bar.number < number).count();
         if self.bar(number).is_some_and(|bar| bar.pickup) {
             return "Pickup".into();
         }
-        alloc::format!("Bar {}", number.saturating_sub(u32::try_from(pickups).unwrap_or(0)))
+        alloc::format!("Bar {}", self.counted(number))
+    }
+
+    /// The number bar `number` has in a position (`4.2.25`): pickups aren't
+    /// counted, so the one a chart opens with is 0.
+    #[must_use]
+    pub fn counted(&self, number: u32) -> i32 {
+        let pickups = self.bars().filter(|bar| bar.pickup && bar.number <= number).count();
+        i32::try_from(number).unwrap_or(i32::MAX) - i32::try_from(pickups).unwrap_or(0)
     }
 
     /// What bars `from` to `to` are called: `Bars 3–5`, `between` them.

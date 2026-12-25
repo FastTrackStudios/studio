@@ -292,6 +292,15 @@ struct Upto {
 /// Something to do once a change is written.
 type Then = Box<dyn FnOnce() + Send>;
 
+/// This app's.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Whether version `one` (`26.12.3`) is a later one than `other`.
+fn newer(one: &str, other: &str) -> bool {
+    let numbers = |version: &str| -> Vec<u64> { version.split(['.', '-', '+']).map_while(|part| part.parse().ok()).collect() };
+    numbers(one) > numbers(other)
+}
+
 /// How a folder was opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opened {
@@ -960,6 +969,16 @@ impl SessionHistory {
         if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
             return Err(SessionError::ShowName { name: name.to_owned() });
         }
+        // The show it played keeps what was changed in it. One whose file
+        // isn't here (not synced yet) isn't made anew without its lighting.
+        let is_here = self
+            .inner()
+            .folder
+            .as_ref()
+            .is_none_or(|folder| folder.show_file().is_none_or(|show| show.exists()));
+        if is_here {
+            self.save()?;
+        }
         let count = {
             let mut inner = self.inner();
             {
@@ -1570,6 +1589,7 @@ impl Folder {
     fn note_finished(&self, text: &str) -> Result<(), SessionError> {
         self.note_save(text)?;
         let history = self.path.join(HISTORY);
+        self.store.store().set_saved_by(VERSION).map_err(history_error(&history))?;
         self.store.store().write_finished().map_err(history_error(&history))
     }
 

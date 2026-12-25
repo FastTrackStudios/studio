@@ -202,11 +202,11 @@ fn a_length_that_does_not_fit_is_tied_over_the_barline() {
 }
 
 #[test]
-fn the_last_bar_full_says_its_end() {
+fn the_last_bar_full_says_where_the_next_one_begins() {
     let mut page = Page::new("C", 1, Kind::Notes);
     page.play(&[Op::Duration(Whole), degree(1)]);
     let line = page.state().status(&page.score());
-    assert!(line.contains("bar 1, end"), "{line}");
+    assert!(line.contains("2.1.00"), "{line}");
     assert!(line.contains("1–7 enter"), "{line}");
     page.play(&[Op::ByDegree(Kind::Rhythms)]);
     let line = page.state().status(&page.score());
@@ -372,4 +372,20 @@ fn a_sixteenth_is_the_shortest_that_halves_to_a_32nd() {
     let mut page = Page::new("C", 1, Kind::Notes);
     page.play(&[Op::Duration(Sixteenth), degree(1), Op::Halve]);
     assert!(page.melody(0).starts_with("C3:1 "), "{}", page.melody(0));
+}
+
+#[test]
+fn a_position_counts_no_pickup_and_goes_by_the_bars_own_meter() {
+    let at = |text: &str, bar, tick| {
+        let chart = crate::text::chart::parse_chart(text).expect("reads");
+        Score::from_chart(&chart).written_at(Pos { bar, tick })
+    };
+    let (sixteenth, eighth) = (TICKS_PER_WHOLE / 16, TICKS_PER_WHOLE / 8);
+    let pickup = "S\n120bpm 4/4\n\nVS 2\n!T1/4 pickup G_4\nC\nF\n";
+    assert_eq!(at(pickup, 0, 0), "0.1.00");
+    assert_eq!(at(pickup, 1, 0), "1.1.00");
+    assert_eq!(at(pickup, 2, 4 * sixteenth + sixteenth), "2.2.25");
+    let seven = "S\n120bpm 7/8\n\nVS 2\nC\nF\n";
+    assert_eq!(at(seven, 1, 6 * eighth), "2.7.00");
+    assert_eq!(at(seven, 1, 6 * eighth + sixteenth), "2.7.50");
 }

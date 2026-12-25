@@ -157,11 +157,13 @@ pub struct Shown {
 }
 
 impl Keyflow {
-    /// The open charts, as the strip shows them.
+    /// The open charts, as the strip shows them. A chart put in a set is
+    /// copied there: with both open, the set's says which set it is in.
     #[must_use]
     pub fn open_tabs(&self) -> Vec<Shown> {
         let tabs = self.tabs.read();
-        tabs.all
+        let mut shown: Vec<Shown> = tabs
+            .all
             .iter()
             .map(|tab| {
                 let title = match &tab.parked {
@@ -174,7 +176,23 @@ impl Keyflow {
                     current: tabs.shown == Some(tab.id),
                 }
             })
-            .collect()
+            .collect();
+        if let Some((of_set, set)) = self.tab_of_set()
+            && let Some(at) = shown.iter().position(|tab| tab.id == of_set)
+            && shown.iter().filter(|tab| tab.title == shown[at].title).count() > 1
+        {
+            shown[at].title = format!("{} ({set})", shown[at].title);
+        }
+        shown
+    }
+
+    /// The tab of the set's song open here, and the set's name.
+    fn tab_of_set(&self) -> Option<(TabId, String)> {
+        let sets = self.setlists()?;
+        let up = sets.up.read();
+        let up = up.as_ref()?;
+        let name = crate::setlists::in_set(&sets.shelf.read(), &up.playing)?.name;
+        Some((self.tab_at(&up.from)?, name))
     }
 
     /// The tab whose chart is kept at `from`.

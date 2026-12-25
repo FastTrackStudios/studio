@@ -1,6 +1,6 @@
 //! Opening a profile never loses one he tuned.
 
-use crate::{is_stale_starter, load_profile, open_profile, save_profile};
+use crate::{load_profile, open_profile, save_profile};
 use signal_performance::Profile;
 
 fn starter() -> Profile {
@@ -46,13 +46,16 @@ fn an_unreadable_profile_is_kept_aside_not_overwritten() {
     assert_eq!(beside(dir.path(), ".bad-"), 1);
 }
 
+/// Signal's own rig with a stack taken out is the player's edit, not an old
+/// starter: it opens as it was saved.
 #[test]
-fn an_older_starter_is_stale_and_todays_is_not() {
-    let starter = starter();
-    assert!(!is_stale_starter(&starter, &starter));
-    let mut older = starter.clone();
-    older.stacks.pop();
-    assert!(is_stale_starter(&older, &starter));
-    older.name = "Another".into();
-    assert!(!is_stale_starter(&older, &starter));
+fn the_starter_rig_edited_opens_as_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Worship Bass.json");
+    let mut edited = starter();
+    let last = edited.stacks.last().expect("a stack").id.clone();
+    edited.edit(signal_performance::ProfileEdit::DeleteStack { stack: last }).unwrap();
+    save_profile(&path, &edited).unwrap();
+    assert_eq!(open_profile(&path, starter()), edited);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing kept aside");
 }

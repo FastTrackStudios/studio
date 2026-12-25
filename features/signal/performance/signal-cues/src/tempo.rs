@@ -30,15 +30,20 @@ pub fn note_label(division: f64) -> &'static str {
     MusicalTime::from_param(division.round() as i32).label()
 }
 
-/// Note value `division` (a delay's `div_l`) at `bpm`, ms.
+/// Note value `division` (a delay's `div_l`) at `bpm`, ms: halved while it's
+/// longer than a delay holds, so it's still a note of the song.
 #[must_use]
 pub fn note_ms(division: f64, bpm: f64) -> f64 {
-    SyncedTime {
+    let mut ms = SyncedTime {
         mode: TimeMode::Synced,
         free_ms: 0.0,
         division: MusicalTime::from_param(division.round() as i32),
     }
-    .resolve_ms_clamped(Some(bpm), MIN_MS, MAX_MS)
+    .resolve_ms(Some(bpm));
+    while ms > MAX_MS {
+        ms /= 2.0;
+    }
+    ms.max(MIN_MS)
 }
 
 /// Every synced delay of `chain` (sync on), its times at `bpm`: the left
@@ -83,5 +88,6 @@ mod tests {
         assert_eq!(note_label(6.0), "1/4");
         assert!((note_ms(10.0, 107.0) - 0.75 * 60.0 / 107.0 * 1e3).abs() < 1e-9);
         assert!((note_ms(9.0, 160.0) - 187.5).abs() < 1e-9);
+        assert!((note_ms(0.0, 50.0) - 2_400.0).abs() < 1e-9, "a whole note is too long: its half");
     }
 }

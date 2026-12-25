@@ -1656,7 +1656,7 @@ mod tests {
             ..InputState::default()
         };
         input.apply(&mut score, Op::MoveTo(crate::edit::Pos { bar: 2, tick: 0 }));
-        assert!(input.status(&score).contains("bar 3, beat 1"));
+        assert!(input.status(&score).contains("3.1.00"));
         input.apply(&mut score, Op::Duration(Value::Whole));
         let out = input.apply(&mut score, Op::Letter('A'));
         assert_eq!(out.changed, [2]);

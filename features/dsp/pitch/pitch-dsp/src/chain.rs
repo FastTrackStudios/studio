@@ -400,7 +400,14 @@ impl Processor for PitchChain {
     fn process(&mut self, left: &mut [f64], right: &mut [f64]) {
         self.sync_params();
 
+        // The shifters are mono: a stereo keyboard's two sides, not its left.
+        for (left, right) in left.iter_mut().zip(right.iter()) {
+            *left = 0.5 * (*left + *right);
+        }
+
         match self.algorithm {
+            // It shifts by octaves alone: none, near none.
+            Algorithm::PolyOctave if self.semitones.abs() < 0.5 => {}
             Algorithm::FreqDivider => {
                 for s in left.iter_mut() {
                     *s = self.divider.tick(*s);
@@ -511,6 +518,25 @@ mod tests {
     use std::f64::consts::PI;
 
     const SR: f64 = 48000.0;
+
+    #[test]
+    fn a_sound_on_the_right_alone_is_shifted_too() {
+        let mut chain = PitchChain::new();
+        chain.update(config());
+        chain.semitones = 0.0;
+        let tone: Vec<f64> = (0..512).map(|n| (2.0 * PI * 220.0 * f64::from(n) / SR).sin()).collect();
+        for algorithm in [Algorithm::PolyOctave, Algorithm::FreqDivider] {
+            chain.algorithm = algorithm;
+            let (mut left, mut right) = (vec![0.0; 512], tone.clone());
+            chain.process(&mut left, &mut right);
+            assert!(left.iter().any(|s| s.abs() > 0.1), "{algorithm:?}");
+        }
+        // No octaves, no shift.
+        chain.algorithm = Algorithm::PolyOctave;
+        let (mut left, mut right) = (tone.clone(), tone.clone());
+        chain.process(&mut left, &mut right);
+        assert_eq!(left, tone);
+    }
 
     fn config() -> AudioConfig {
         AudioConfig {
