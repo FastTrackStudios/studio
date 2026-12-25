@@ -1407,10 +1407,7 @@ fn building(comp: &Comp) -> Vec<CompingAction> {
         id: comp.id,
         name: comp.name.clone(),
     }];
-    actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea {
-        comp: comp.id,
-        area: *area,
-    }));
+    actions.extend(comp.laying());
     actions
 }
 
@@ -1495,8 +1492,8 @@ fn comp_edits(comping: &Comping, now: &Comp, to: &Comp) -> Vec<CompingAction> {
         }
     } else {
         step(CompingAction::ClearComp { id }, &mut sim);
-        for area in &to.areas {
-            step(CompingAction::AddCompArea { comp: id, area: *area }, &mut sim);
+        for action in to.laying() {
+            step(action, &mut sim);
         }
     }
     edits

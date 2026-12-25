@@ -935,8 +935,7 @@ pub fn ArrangementView(
                 return None;
             }
             let areas = comping
-                .active_comp()
-                .or_else(|| comping.comps().first())
+                .comp_to_edit()
                 .map(|comp| {
                     comp.areas
                         .iter()
@@ -3095,8 +3094,7 @@ pub fn lanes_for(
                 return None;
             }
             let areas = comping
-                .active_comp()
-                .or_else(|| comping.comps().first())
+                .comp_to_edit()
                 .map(|comp| {
                     comp.areas
                         .iter()
