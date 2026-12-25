@@ -2750,6 +2750,17 @@ mod import {
             assert_eq!(keyflow.written_at(at), at, "it stays");
             write_text(keyflow, text, chorus);
         });
+        // A bar pressed on the chart: the caret after it, nothing selected for the next letter to replace.
+        done(&mut window, &|| {
+            let mut focused = keyflow.text_focused;
+            focused.set(false);
+            keyflow.select(notation_view::gesture::Selected::Bar(2));
+        });
+        let range = window.in_runtime(|| keyflow.editor.peek().selection.primary());
+        assert_eq!(
+            (range.from(), range.to()),
+            (text.find(" G C").expect("bar 2's end"), text.find(" G C").expect("bar 2's end"))
+        );
         done(&mut window, &|| keyflow.touch_done());
         assert!(!drawn(&window, "[data-text-entry]") && drawn(&window, "[data-phone=transport-row]"));
         assert!(

@@ -15285,6 +15285,7 @@ dependencies = [
  "fontique 0.12.0",
  "frame",
  "futures-timer",
+ "js-sys",
  "keyflow-lang",
  "kurbo 0.13.1",
  "peniko 0.6.1",
