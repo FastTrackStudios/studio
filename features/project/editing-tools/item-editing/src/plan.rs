@@ -16,7 +16,7 @@ use track::TrackId;
 
 use crate::edited::{Groups, SHORTEST, gain_of};
 use crate::{ArrangeError, ArrangeRequest, Edited, FOUND, FOUND_GAIN, On, Outcome, from_db, reached};
-use crate::{Landed, carried, comped, go_along, kits};
+use crate::{Landed, carried, comped, go_along, kits, rides::Rides};
 
 type Done = Result<(), ArrangeError>;
 
@@ -796,8 +796,10 @@ fn fade(
 const LINES_UP: f64 = 0.000_5;
 
 /// Whether `b` goes on where `a` stopped, or would across the gap between:
-/// the same recording played the same way, at the same place in it.
-fn goes_on(song: InBeats<'_>, a: &Item, b: &Item) -> bool {
+/// the same recording played the same way, at the same place in it, under
+/// the same `rides`. One muted and one not don't: joined, both would be
+/// what the first is.
+fn goes_on(song: InBeats<'_>, rides: &Rides<'_>, a: &Item, b: &Item) -> bool {
     let plain = |item: &Item| {
         let mut data = item.data.clone();
         for field in ["gain", FOUND, FOUND_GAIN] {
@@ -806,7 +808,9 @@ fn goes_on(song: InBeats<'_>, a: &Item, b: &Item) -> bool {
         data
     };
     a.kind == b.kind
+        && a.muted == b.muted
         && a.rate == b.rate
+        && a.preserve_pitch == b.preserve_pitch
         && a.reversed == b.reversed
         && !a.reversed
         && !a.loop_source
@@ -821,16 +825,19 @@ fn goes_on(song: InBeats<'_>, a: &Item, b: &Item) -> bool {
             .part(a, b.position, b.end())
             .is_some_and(|there| (there.offset - b.offset).abs() < LINES_UP)
         && plain(a) == plain(b)
+        && rides.go_on(a, b)
 }
 
 /// Neighbours among `ids` that go on from each other made one, over gaps
 /// up to `across`: how many went. On the mics of a kit all of them there or
 /// none: one joined alone wouldn't be cut with the others any more.
 fn join(project: &ProjectState, to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Result<u32, ArrangeError> {
+    let rides = Rides::of(project);
     let rows = to.rows(ids);
     let kit = |item: &Item| project.editing.group_of(item.track).map(|kit| kit.id);
-    let is_one =
-        |to: &Edited, a: &Item, b: &Item| b.position - a.end() <= across && goes_on(to.in_beats(), a, b) && gain_of(a) == gain_of(b);
+    let is_one = |to: &Edited, a: &Item, b: &Item| {
+        b.position - a.end() <= across && goes_on(to.in_beats(), &rides, a, b) && gain_of(a) == gain_of(b)
+    };
     let mut apart: BTreeMap<EditGroupId, Vec<f64>> = BTreeMap::new();
     for pair in rows.iter().flat_map(|row| row.windows(2)) {
         if let (Some(kit), false) = (kit(&pair[1]), is_one(to, &pair[0], &pair[1])) {
