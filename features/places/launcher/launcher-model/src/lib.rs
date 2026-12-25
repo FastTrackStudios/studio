@@ -1405,6 +1405,10 @@ pub enum Press {
     Recent(usize),
     /// The setlist card at this place in the list.
     Setlist(usize),
+    /// The setlist card at `set`, opened on its song `song` (its place
+    /// among the set's songs) in one press: the set isn't opened on its
+    /// first song on the way.
+    SetlistAt { set: usize, song: usize },
     /// The show at this place in [`Launcher::shows`].
     Show(usize),
     /// The session at this place in Sessions' list.
@@ -1557,6 +1561,10 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             .setlists
             .get(n)
             .map_or(Does::Nothing, |card| Does::Go(at.push(Opened::Setlist(card.id.clone())))),
+        Press::SetlistAt { set, song } => home.setlists.get(set).map_or(Does::Nothing, |card| {
+            let at = at.push(Opened::Setlist(card.id.clone())).open_view();
+            Does::Go(Where { song, ..at })
+        }),
         Press::Show(n) => home
             .shows
             .get(n)

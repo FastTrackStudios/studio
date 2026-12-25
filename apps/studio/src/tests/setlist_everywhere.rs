@@ -187,9 +187,9 @@ fn made_in(product: Product, at: &str, to_new: impl FnOnce(&mut Person), to_page
 }
 
 /// Made in another app, opened in `product`: `to_page` brings its page up.
-/// A song of it pressed, then played (`play`: looking at a song never
-/// replaces the project open), is the project the engine has.
-fn opened_in(product: Product, at: &str, to_page: impl FnOnce(&mut Person), play: Option<&str>) {
+/// A song of it pressed is the project the engine has, in place of the one
+/// that stood open.
+fn opened_in(product: Product, at: &str, to_page: impl FnOnce(&mut Person)) {
     let root = tempfile::tempdir().expect("a folder");
     let folders = library(root.path());
     std::fs::write(folders.setlists.join(everywhere::FILE), everywhere::TEXT).expect("written");
@@ -197,9 +197,6 @@ fn opened_in(product: Product, at: &str, to_page: impl FnOnce(&mut Person), play
     to_page(&mut person);
     let (_, second) = everywhere::SONGS[1];
     person.press_song(second);
-    if let Some(play) = play {
-        person.press(play);
-    }
     let (set, entry) = (setlist::SetlistId(everywhere::ID.into()), setlist::EntryId(2));
     person.until("its song, open", |person| {
         person
@@ -240,7 +237,7 @@ fn a_setlist_made_in_session_is_the_file_every_app_writes() {
 
 #[test]
 fn a_setlist_another_app_made_opens_in_session_on_its_song() {
-    opened_in(Product::Session, SETLISTS, page_of_it, Some("[data-title-button=play]"));
+    opened_in(Product::Session, SETLISTS, page_of_it);
 }
 
 #[test]
@@ -254,5 +251,5 @@ fn a_setlist_made_in_ignition_is_the_file_every_app_writes() {
 
 #[test]
 fn a_setlist_another_app_made_opens_in_ignition_on_its_song() {
-    opened_in(Product::Ignition, "setlist=sunday-morning", look_at_it, None);
+    opened_in(Product::Ignition, "setlist=sunday-morning", look_at_it);
 }

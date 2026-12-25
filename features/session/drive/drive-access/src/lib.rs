@@ -335,6 +335,10 @@ pub trait DriveAccess {
     /// A file, whole.
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError>;
 
+    /// The hash a file that is `bytes` is listed with: what was read is of
+    /// that version, whatever a listing asked for earlier or later says.
+    fn hash_of(&self, bytes: &[u8]) -> String;
+
     /// Bytes of a file: clipped at its end, empty past it.
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError>;
 

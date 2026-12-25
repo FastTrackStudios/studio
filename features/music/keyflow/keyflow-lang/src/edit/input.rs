@@ -1136,7 +1136,8 @@ impl InputState {
     /// the last such note earlier in the bar, in any voice (an accidental
     /// holds to the barline), else the key signature's. One tied from the
     /// note before shows no accidental, so it gives none.
-    fn carried(&self, score: &Score, at: Pos, letter: char, octave: i8) -> i8 {
+    #[must_use]
+    pub fn carried(&self, score: &Score, at: Pos, letter: char, octave: i8) -> i8 {
         // At the end of the chart, the note is the next bar's.
         if score.bars.get(at.bar).is_none_or(|bar| at.tick >= bar.length) {
             return score.key_alter(at.bar, letter);

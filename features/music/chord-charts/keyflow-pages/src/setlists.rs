@@ -6,17 +6,20 @@
 
 use std::rc::Rc;
 
+use app_frame::look::{INK, RIM};
 use dioxus::prelude::*;
 use launcher_model::editing::{self, Open, Playing, Shelf};
 use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::{Does, Launcher, RunningOrder};
-use launcher_view::editing::{Change, Editing};
+use launcher_view::editing::{Change, Chart, Charts, Editing};
 use launcher_view::{I, Icon, LauncherPage};
 use setlist::SetlistId;
 
 use crate::actions::{Action, SpaceId};
+use crate::notes::OpeningSong;
 use crate::parts::ACCENT_TEXT;
 use crate::state::{Entry, Keyflow};
+use crate::supply::Opening;
 use crate::tabs::TabId;
 
 /// The project a song of a set opens, as an entry to open (read then, or
@@ -41,6 +44,15 @@ pub struct Up {
     pub from: String,
 }
 
+/// A set's song on its way: it's up once its chart is open.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Coming {
+    from: String,
+    playing: Option<Playing>,
+    /// The set's song before it, closed then.
+    leaves: Option<TabId>,
+}
+
 /// The setlists as the app has them: it reads and keeps them, the pages
 /// show them.
 #[derive(Clone, PartialEq)]
@@ -54,10 +66,13 @@ pub struct Setlists {
     pub order: Signal<Option<RunningOrder>>,
     /// The song open here from a set.
     pub up: Signal<Option<Up>>,
-    /// A tab to close once the set's next song is up in its place.
-    pub leaving: Signal<Option<(TabId, String)>>,
+    /// The song being opened: read first, it comes later than it's asked for.
+    pub coming: Signal<Option<Coming>>,
     /// Changes the setlists, and keeps them; none: they're only looked at.
     pub act: Option<Callback<Change>>,
+    /// Makes a project from a copy of a chart that's no song yet, and puts
+    /// it in the set; none: charts here are songs already.
+    pub add_chart: Option<Callback<(SetlistId, Entry)>>,
     /// Reads this set's running order into `order`.
     pub show: Callback<SetlistId>,
     pub projects: Projects,
@@ -84,6 +99,8 @@ pub struct InSet {
     pub songs: usize,
     pub before: bool,
     pub after: bool,
+    /// The key the set plays it in, when it says one.
+    pub key: Option<String>,
 }
 
 /// `playing` in `shelf`; none when it was taken out since.
@@ -99,6 +116,7 @@ pub fn in_set(shelf: &Shelf, playing: &Playing) -> Option<InSet> {
         songs: songs.len(),
         before: editing::step(shelf, playing, -1).is_some(),
         after: editing::step(shelf, playing, 1).is_some(),
+        key: editing::open_entry(shelf, playing).and_then(|open| Some(editing::key_name(open.key?))),
     })
 }
 
@@ -119,21 +137,35 @@ impl Keyflow {
         in_set(&sets.shelf.read(), &up.playing)
     }
 
-    /// The set's song `by` places on opened; what it couldn't do, said.
+    /// The set's song `by` places on opened, from the one on its way when one
+    /// is; one that isn't here is gone past. What it couldn't do, said.
     pub(crate) fn step_song(self, by: isize) -> Option<String> {
-        let Some((sets, up)) = self.setlists().and_then(|sets| Some((sets.clone(), sets.up.peek().clone()?))) else {
-            return Some("No setlist is open".to_owned());
+        let nothing = || Some("No setlist is open".to_owned());
+        let Some(sets) = self.setlists() else { return nothing() };
+        let coming = sets.coming.peek().as_ref().and_then(|coming| coming.playing.clone());
+        let Some(mut at) = coming.or_else(|| Some(sets.up.peek().as_ref()?.playing.clone())) else {
+            return nothing();
         };
-        let next = editing::step(&sets.shelf.peek(), &up.playing, by);
-        match next {
-            Some(open) => self.open_project(&sets, &open).err(),
-            None if by > 0 => Some("That's the last song".to_owned()),
-            None => Some("That's the first song".to_owned()),
+        let mut missing = None;
+        loop {
+            let next = editing::step(&sets.shelf.peek(), &at, by);
+            let Some(open) = next else {
+                let end = if by > 0 { "That's the last song" } else { "That's the first song" };
+                return missing.or_else(|| Some(end.to_owned()));
+            };
+            match (self.open_project(&sets, &open), open.playing) {
+                (Ok(()), _) => return missing,
+                (Err(why), Some(playing)) => {
+                    missing.get_or_insert(why);
+                    at = playing;
+                }
+                (Err(why), None) => return Some(why),
+            }
         }
     }
 
     /// A set's song opened: its project, on its chart. The set's song shown
-    /// before it gives up its tab.
+    /// before it gives up its tab, once this one is up.
     ///
     /// # Errors
     ///
@@ -141,35 +173,48 @@ impl Keyflow {
     pub fn open_project(self, sets: &Setlists, open: &Open) -> Result<(), String> {
         let entry = (sets.projects.0)(open)?;
         let shown = self.shown_tab();
-        let left = sets
+        let leaves = sets
             .up
             .peek()
             .as_ref()
             .filter(|up| up.from != entry.from && up.from == self.chart.peek().from)
-            .and(shown)
-            .map(|tab| (tab, entry.from.clone()));
-        let (mut leaving, mut up) = (sets.leaving, sets.up);
-        leaving.set(left);
-        up.set(open.playing.clone().map(|playing| Up {
-            playing,
+            .and(shown);
+        let mut coming = sets.coming;
+        coming.set(Some(Coming {
             from: entry.from.clone(),
+            playing: open.playing.clone(),
+            leaves,
         }));
         self.open(&entry);
+        self.arrived(sets);
         Ok(())
+    }
+
+    /// The song on its way is the set's song now, if its chart is open.
+    fn arrived(self, sets: &Setlists) {
+        let (mut coming, mut up) = (sets.coming, sets.up);
+        let here = coming.peek().as_ref().is_some_and(|coming| coming.from == self.chart.peek().from);
+        let Some(now) = here.then(|| coming.take()).flatten() else { return };
+        up.set(now.playing.map(|playing| Up { playing, from: now.from }));
+        if let Some(tab) = now.leaves {
+            self.close_tab(tab);
+        }
+    }
+
+    /// The song on its way couldn't be read: the set stays where it is.
+    pub(crate) fn not_coming(self) {
+        if let Some(mut coming) = self.setlists().map(|sets| sets.coming) {
+            coming.set(None);
+        }
     }
 }
 
-/// The song a set went on from closed once the next is up: read first, it
-/// comes later than it was asked for.
-pub(crate) fn use_leaving(keyflow: Keyflow) {
+/// A set's song up once its chart is.
+pub(crate) fn use_arriving(keyflow: Keyflow) {
     use_effect(move || {
-        let from = keyflow.chart.read().from.clone();
-        let Some(sets) = keyflow.setlists() else { return };
-        let up = sets.leaving.peek().as_ref().filter(|(_, next)| *next == from).map(|(tab, _)| *tab);
-        if let Some(tab) = up {
-            let mut leaving = sets.leaving;
-            leaving.set(None);
-            keyflow.close_tab(tab);
+        let _opened = keyflow.chart.read().from.clone();
+        if let Some(sets) = keyflow.setlists() {
+            keyflow.arrived(&sets);
         }
     });
 }
@@ -180,6 +225,20 @@ pub fn SetlistsPage() -> Element {
     let keyflow: Keyflow = use_context();
     let Some(sets) = keyflow.setlists() else { return rsx! {} };
     rsx! { Pages { sets } }
+}
+
+/// The charts of `keyflow`'s that are files of their own (`.kf`).
+fn loose_charts(keyflow: Keyflow) -> Memo<Vec<Chart>> {
+    Memo::new(move || {
+        let library = keyflow.library.read();
+        let loose = library.iter().filter(|entry| !entry.snippet && entry.from.ends_with(".kf"));
+        loose
+            .map(|entry| Chart {
+                key: entry.from.clone(),
+                title: entry.title.clone(),
+            })
+            .collect()
+    })
 }
 
 #[component]
@@ -193,6 +252,18 @@ fn Pages(sets: Setlists) -> Element {
             provide_context(Editing {
                 shelf: sets.shelf.into(),
                 act,
+            });
+        }
+        if let Some(add) = sets.add_chart {
+            let listed = loose_charts(keyflow);
+            provide_context(Charts {
+                listed: listed.into(),
+                add: Callback::new(move |(set, chart): (SetlistId, Chart)| {
+                    let entry = keyflow.library.peek().iter().find(|entry| entry.from == chart.key).cloned();
+                    if let Some(entry) = entry {
+                        add.call((set, entry));
+                    }
+                }),
             });
         }
     });
@@ -232,6 +303,39 @@ fn Pages(sets: Setlists) -> Element {
                 on_does: does,
                 foot: false,
                 places: false,
+            }
+            Refused {}
+        }
+    }
+}
+
+/// What a press here refused, or the song being opened: the chart's status
+/// line isn't under these pages.
+#[component]
+fn Refused() -> Element {
+    let keyflow: Keyflow = use_context();
+    let said = keyflow.said.read().clone();
+    let opening = keyflow.opening.read().said();
+    if said.is_none() && opening.is_none() {
+        return rsx! {};
+    }
+    let (mut close_said, mut close_opening) = (keyflow.said, keyflow.opening);
+    rsx! {
+        div { "data-setlists-said": "", style: "position:absolute; left:0; right:0; bottom:12px; z-index:5; display:flex; justify-content:center; padding:0 12px; pointer-events:none;",
+            if let Some(said) = said {
+                div {
+                    role: "status",
+                    style: "pointer-events:auto; max-width:560px; min-height:44px; box-sizing:border-box; display:flex; align-items:center; padding:10px 16px; border-radius:10px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:14px; line-height:1.35; cursor:pointer;",
+                    onclick: move |_| {
+                        close_said.set(None);
+                        if matches!(*close_opening.peek(), Opening::Failed { .. }) {
+                            close_opening.set(Opening::Idle);
+                        }
+                    },
+                    "{said}"
+                }
+            } else {
+                div { style: "pointer-events:auto; max-width:560px; flex:1 1 auto; font-size:14px;", OpeningSong {} }
             }
         }
     }
@@ -300,6 +404,9 @@ pub fn SetStrip(#[props(default)] touch: bool) -> Element {
                 onclick: to_the_set,
                 span { style: "min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:600;", "{here.name}" }
                 span { style: "opacity:0.65; font-variant-numeric:tabular-nums;", "{here.place} / {here.songs}" }
+                if let Some(key) = &here.key {
+                    span { "data-set-plays-in": "{key}", style: "flex:none; font-weight:600;", "Set: {key}" }
+                }
             }
             {step(Action::NextSong, I::ChevRight, here.after)}
         }

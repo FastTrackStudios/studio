@@ -357,6 +357,10 @@ pub fn EngravedPage(
     /// scrolled within).
     #[props(default)]
     whole_pages: bool,
+    /// With `paged`: the same column with no page's end in it (a phone's
+    /// chart while it is edited).
+    #[props(default)]
+    unbroken: bool,
     /// A tap on the chart is told here instead of selecting what's under it;
     /// a tap near the left or the right edge turns the page.
     #[props(default)]
@@ -496,11 +500,18 @@ pub fn EngravedPage(
     // The view's own size, as laid out (a stand fits its page to it).
     let mut pane = use_signal(|| None::<(f64, f64)>);
     let (room, margin) = match (width, paged) {
+        (Some(width), Some(height)) if unbroken => (engraving::Room::strip(f64::from(width), height.round()), engraving::COLUMN_MARGIN),
         (Some(width), Some(height)) => (engraving::Room::paged(f64::from(width), height.round()), engraving::COLUMN_MARGIN),
         (Some(width), None) => engraving::Room::for_view(f64::from(width)),
         (None, _) => (engraving::Room::FULL, engraving::VIEW_MARGIN),
     };
-    let column = !stand && !snippet && !bleed && matches!(room, engraving::Room::Reflow { .. } | engraving::Room::Paged { .. });
+    let column = !stand
+        && !snippet
+        && !bleed
+        && matches!(
+            room,
+            engraving::Room::Reflow { .. } | engraving::Room::Paged { .. } | engraving::Room::Strip { .. }
+        );
     let fit = match (stand, pane()) {
         (true, Some((width, height))) => Some(Fit::Stand {
             width,
