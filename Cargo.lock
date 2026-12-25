@@ -24714,6 +24714,7 @@ dependencies = [
  "patch-change",
  "project",
  "recording",
+ "routing",
  "rustc-hash 2.1.3",
  "score-items",
  "serde_json",

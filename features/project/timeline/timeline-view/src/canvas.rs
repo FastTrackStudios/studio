@@ -741,7 +741,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .color("lane.tint", tint)
         .color("track.color", look.track(own))
         .flag("track.has_color", own.is_some());
-    let points = view.envelope.points.clone();
+    let points = view.envelope.curve.clone();
     let key = key_of((values.key(), format!("{points:?}")));
     let follow: Follow = Arc::new(
         move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>, camera: &arrangement_canvas::Camera| {
@@ -775,8 +775,8 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
     // Its head in the panel, as the panel drew it (`tcp.envelope`).
     let head_values = Values::new()
         .text("lane.name", &view.envelope.name)
-        .flag("envelope.armed", true)
-        .flag("envelope.bypassed", false)
+        .flag("envelope.armed", view.armed)
+        .flag("envelope.bypassed", view.bypassed)
         .flag("envelope.fx_param", view.envelope.name.contains('/'))
         .num("envelope.value", 0.7)
         .text("envelope.readout", &view.readout)

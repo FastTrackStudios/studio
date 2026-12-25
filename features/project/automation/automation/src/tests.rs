@@ -1933,3 +1933,24 @@ fn a_span_is_taken_of_a_curve_whose_points_have_no_ids() {
     let taken: Vec<(f64, f64)> = taken.iter().map(|point| (point.at, point.value)).collect();
     assert_eq!(taken, [(0.0, 0.25), (2.0, 0.75)]);
 }
+
+#[test]
+fn a_fader_scaled_envelope_is_read_and_pinned_as_it_plays() {
+    let taper = |gain: f64| curve::Scaling::Fader.to_curve(gain);
+    let mut volume = automation().get(e(1)).unwrap().clone();
+    volume.scaling = curve::Scaling::Fader;
+    // From 1 at 0 s to 0.5 at 4 s: half way along the fader, not the gain.
+    let half = curve::Scaling::Fader.gain((taper(1.0) + taper(0.5)) / 2.0);
+    assert!(close(volume.value_at(2.0), half));
+    assert!((half - 0.75).abs() > 0.001, "another curve than the gain's");
+    assert_eq!(
+        (volume.value_at(0.0), volume.value_at(4.0)),
+        (Some(1.0), Some(0.5)),
+        "its points as they are"
+    );
+    let pinned = edits::pin_edges(&volume, Span { from: 1.0, to: 3.0 });
+    assert_eq!(pinned.points.len(), 4);
+    for at in [0.5, 1.0, 1.7, 3.0, 3.6] {
+        assert!(close(pinned.value_at(at), volume.value_at(at).unwrap()), "moved at {at}");
+    }
+}

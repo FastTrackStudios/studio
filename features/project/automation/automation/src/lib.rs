@@ -447,6 +447,30 @@ impl ParameterRange {
     }
 }
 
+/// What `points` give at `at` when they're joined on `scaling`, as the engine
+/// plays them: [`curve::value_at`], a fader-scaled one's joins along the
+/// fader's taper.
+pub(crate) fn value_on(points: &[Point], scaling: curve::Scaling, at: f64) -> Option<f64> {
+    let after = points.partition_point(|point| point.at <= at);
+    match (after.checked_sub(1).map(|n| &points[n]), points.get(after)) {
+        (Some(from), Some(to)) => value_between(scaling, from, to, at),
+        _ => value_at(points, at),
+    }
+}
+
+/// The value at `at` on the way from `from` to `to`, joined on `scaling` with
+/// `from`'s shape.
+pub fn value_between(scaling: curve::Scaling, from: &Point, to: &Point, at: f64) -> Option<f64> {
+    if at == from.at {
+        return Some(from.value);
+    }
+    let on = |point: &Point| Point {
+        value: scaling.to_curve(point.value),
+        ..*point
+    };
+    value_at(&[on(from), on(to)], at).map(|value| scaling.gain(value))
+}
+
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
@@ -481,7 +505,7 @@ impl Envelope {
     /// A bypassed envelope still has a value here: whether it plays is the
     /// engine's.
     pub fn value_at(&self, at: f64) -> Option<f64> {
-        value_at(&self.points, at)
+        value_on(&self.points, self.scaling, at)
     }
 
     /// Its points with their times in seconds, as the engine plays them.

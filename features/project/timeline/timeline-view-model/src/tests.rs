@@ -815,3 +815,92 @@ fn an_automation_item_is_drawn_on_its_envelopes_lane() {
     assert_eq!(item.points.last().map(|p| p.0), Some(4.0));
     assert!(item.points.len() >= 4, "two loops of the ramp: {:?}", item.points);
 }
+
+/// The line of one lane, drawn: `(seconds, height)`.
+fn drawn(project: &ProjectState) -> Vec<(f32, f32)> {
+    let lanes = crate::envelope_lanes(project, None);
+    lanes.values().next().expect("a lane")[0].envelope.curve.clone()
+}
+
+/// How high `line` is at `at`: its straight pieces.
+fn height_at(line: &[(f32, f32)], at: f32) -> f32 {
+    let next = line.iter().position(|piece| piece.0 > at).expect("a piece after it");
+    let ((from, low), (to, high)) = (line[next - 1], line[next]);
+    low + (high - low) * (at - from) / (to - from)
+}
+
+/// Between two points the line shows what's heard: from 0 dB to silence the
+/// gain is half way down at half time, which is −6 dB, high on the taper.
+#[test]
+fn a_volume_lane_is_drawn_as_it_is_heard_between_its_points() {
+    let line = drawn(&project());
+    let heard = mixer_view_model::fader::position(0.5) as f32;
+    assert!((height_at(&line, 2.0) - heard).abs() < 0.03, "{line:?}");
+    let straight = mixer_view_model::fader::position(1.0) as f32 / 2.0;
+    assert!(heard > straight + 0.05, "not the straight line's middle");
+}
+
+/// A step is drawn as one: level to the next point, then there.
+#[test]
+fn a_stepped_lane_is_drawn_in_steps() {
+    let pan = Envelope {
+        points: vec![
+            Point {
+                shape: curve::Shape::Square,
+                ..Point::new(1.0, -1.0)
+            },
+            Point::new(3.0, 1.0),
+        ],
+        visible: true,
+        ..Envelope::new(EnvelopeId(1), Target::Pan(BASS))
+    };
+    let song = ProjectState::from_parts([Track::new(BASS, "Bass")], [])
+        .apply(&AutomationAction::AddEnvelope { envelope: pan }.into())
+        .expect("a pan");
+    assert_eq!(drawn(&song), [(1.0, 0.0), (3.0, 0.0), (3.0, 1.0)]);
+}
+
+/// A send's envelope lies under the track it leaves, named by where it
+/// goes; a bypassed one says so.
+#[test]
+fn a_sends_envelope_has_a_lane_under_its_track() {
+    use routing::{Channels, Destination, RoutingAction, Send, SendId};
+    let to = Destination::Track {
+        track: DRUMS,
+        channels: Channels::STEREO,
+    };
+    let song = ProjectState::from_parts([Track::new(DRUMS, "Verb"), Track::new(BASS, "Bass")], [])
+        .apply_all(&[
+            RoutingAction::AddSend {
+                send: Send::new(SendId(5), BASS, to),
+            }
+            .into(),
+            AutomationAction::AddEnvelope {
+                envelope: Envelope {
+                    points: vec![Point::new(0.0, 1.0)],
+                    visible: true,
+                    bypassed: true,
+                    ..Envelope::new(EnvelopeId(1), Target::SendVolume(SendId(5)))
+                },
+            }
+            .into(),
+        ])
+        .expect("a send with a ride");
+    let lanes = crate::envelope_lanes(&song, None);
+    let lane = &lanes["2"][0];
+    assert_eq!(lane.envelope.name, "Verb / Volume");
+    assert!(lane.bypassed && !lane.armed);
+}
+
+/// Every gain is on the fader's taper, the trim too: +3 dB there and back.
+#[test]
+fn a_trim_lane_reaches_over_unity() {
+    let trim = parameters::Address {
+        holder: parameters::Holder::Track(BASS.0),
+        parameter: parameters::ParameterId::Name(parameters::strip::TRIM_VOLUME.into()),
+    };
+    let up = 10_f64.powf(3.0 / 20.0);
+    let height = crate::lane_value(&trim, up);
+    assert!(height < 1.0 && height > crate::lane_value(&trim, 1.0));
+    assert!((crate::value_at_lane(&trim, height) - up).abs() < 1e-3);
+}
