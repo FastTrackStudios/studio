@@ -157,13 +157,26 @@ impl Desktop {
         // held up the window and with it the pedal, and more than a few at
         // once were refused.
         if laid.profile == playing_name {
-            Laid::tell(
-                &*playing.rig,
-                &as_the_song(&profile, &laid.overrides),
-                &as_the_song(&profile, &overrides),
-            );
-            let on = playing.rig.playing();
-            redo.retain(|id| *id == on);
+            let rig = &*playing.rig;
+            let rest = |block: &signal::Block, key: &str| follow::rest_of(rig, block, key);
+            let (was, now) = (as_the_song(&profile, &laid.overrides), as_the_song(&profile, &overrides));
+            let mut tells = follow::changes(&was, &now, &rest);
+            // And one whose delay goes on the tempo or off it: the times on
+            // the rig are the last tempo's, which no profile has.
+            let built: BTreeSet<String> = tells
+                .iter()
+                .filter_map(|tell| match tell {
+                    follow::Tell::Set { patch, parameter, .. } if parameter == "time_sync" => Some(patch.clone()),
+                    follow::Tell::Build { patch, .. } => Some(patch.clone()),
+                    _ => None,
+                })
+                .chain([rig.playing()])
+                .collect();
+            tells.retain(|tell| !built.contains(tell.patch()));
+            redo.retain(|id| built.contains(id));
+            if let Err(why) = follow::tell(rig, tells) {
+                tracing::warn!(%why, "signal: the song's overrides not laid");
+            }
         }
         for (id, chain) in chains(&profile, &redo, &overrides) {
             if let Err(why) = playing.rig.replace_patch(&id, &chain) {

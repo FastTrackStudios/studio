@@ -194,8 +194,9 @@ fn nothing_after_a_part_is_heard() {
         silent = if sounds { 0 } else { silent + 1 };
         !song.now().expect("on").playing && silent > 2_000
     });
+    // A block may be part filled, so more of them than the half second is.
     let half_a_second = RATE / 2 / 128;
-    assert!(sounding < half_a_second + 40, "{sounding} blocks, not {half_a_second}");
+    assert!(sounding < 2 * half_a_second, "{sounding} blocks, not {half_a_second}");
 }
 
 #[test]

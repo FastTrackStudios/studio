@@ -28,7 +28,7 @@ use std::sync::{
 };
 
 use midi::{Midi, MidiEvent};
-use processor::{Inputs, Outputs, Port, Processor};
+use processor::{Event as _, Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 use transport::Timeline;

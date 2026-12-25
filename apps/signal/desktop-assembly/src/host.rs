@@ -1250,7 +1250,9 @@ impl SignalHost for Desktop {
         if !edited {
             // Another set's entries have the same numbers: its song would
             // be taken for one of this set's.
-            if let Some(song) = &self.song {
+            if let Some(song) = &self.song
+                && song.now().is_some()
+            {
                 song.forget();
             }
             state.heard = None;
@@ -2006,6 +2008,7 @@ impl SignalHost for Desktop {
                 Asked::Unload => self.stop(&mut state),
             }
         }
+        let mut left = None;
         match (&state.links, &self.song) {
             // A show is followed: its sound is its own.
             (Links::Device { follow: Some(_), .. } | Links::Controller { .. }, Some(song)) => song.forget(),
@@ -2018,6 +2021,7 @@ impl SignalHost for Desktop {
                     .is_some_and(|on| !on.playing && set_on.is_some_and(|entry| entry != on.entry))
                 {
                     song.forget();
+                    left = set_on;
                 }
                 let on = song.now();
                 transport = Some(on.is_some_and(|on| on.playing));
@@ -2032,6 +2036,10 @@ impl SignalHost for Desktop {
                 });
             }
             (_, None) => {}
+        }
+        if left.is_some() {
+            // The window follows the set again, as when it's cued.
+            state.following = left.map(|entry| (entry, true));
         }
         let seconds = wanted.as_ref().map(|wanted| wanted.seconds).or(stopped.map(|on| on.seconds));
         let rate = wanted.as_ref().map_or(1.0, |wanted| wanted.rate);

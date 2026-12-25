@@ -102,6 +102,15 @@ struct Told<'a> {
     tempo: Option<f64>,
 }
 
+/// Says a turn is over, though what was built in it panicked.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Release);
+    }
+}
+
 /// The keys down, a bit a pitch, by channel, and where the channel's pedal
 /// and wheels were left, where they've been touched.
 #[derive(Clone, Copy, Default)]
@@ -428,6 +437,14 @@ impl Patch {
         };
         if let [lane] = self.lanes.as_mut_slice() {
             run_stages(&mut lane.stages, block, told, run, work);
+            // The patch's level.
+            let gain = if lane.mute { 0.0 } else { lane.gain };
+            if gain != 1.0 {
+                let frames = block.frames as usize;
+                work.channels_mut()
+                    .flat_map(|channel| &mut channel[..frames])
+                    .for_each(|sample| *sample *= gain);
+            }
             return;
         }
         let frames = block.frames as usize;
@@ -815,6 +832,7 @@ impl PatchesControl {
         if self.freshening.swap(true, Acquire) {
             return;
         }
+        let _done = Done(&self.freshening);
         self.collect_returns();
         let stale: Vec<(String, Chain)> = self
             .tables()
@@ -833,7 +851,6 @@ impl PatchesControl {
             }
         }
         *self.freshened.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        self.freshening.store(false, Release);
     }
 
     fn rebuild(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {

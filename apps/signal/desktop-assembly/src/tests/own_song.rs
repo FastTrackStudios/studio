@@ -157,7 +157,7 @@ fn another_set_opened_lets_the_song_go() {
     let sunday = desktop.opens_on().expect("the set");
     desktop.order(&sunday).expect("its songs");
     assert_eq!(kept.asked(), ["play Paper Boats.session from 0"], "the same set again is no other");
-    desktop.order(&setlist::SetlistId("Monday".to_owned())).expect("its songs");
+    desktop.order(&setlist::SetlistId("monday".to_owned())).expect("its songs");
     assert_eq!(kept.asked(), ["forget"]);
 }
 
