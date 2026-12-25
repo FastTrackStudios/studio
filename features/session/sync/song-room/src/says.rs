@@ -29,6 +29,22 @@ pub struct Says {
     pub took: Vec<u64>,
 }
 
+impl Says {
+    /// What of it is taken from someone let in by a link: which history their
+    /// copy is and what it has.
+    pub fn of_a_guest(self) -> Says {
+        Says {
+            was: Vec::new(),
+            begun: f64::INFINITY,
+            known: Vec::new(),
+            edits: false,
+            keeps: false,
+            took: Vec::new(),
+            ..self
+        }
+    }
+}
+
 /// One message in a room.
 pub enum Word<'a> {
     /// The host's.
