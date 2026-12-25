@@ -13,6 +13,7 @@ use drive_access::{DocPath, DriveAccess, DriveError, OrgId, Subscription};
 use kept_drive_access::Device;
 use keyflow_pages::setlists::{Projects, Setlists, start};
 use keyflow_pages::state::Entry;
+use keyflow_pages::supply::Offer;
 use launcher_model::editing::{self, Open, Shelf};
 use launcher_model::navigation::Opened;
 use launcher_model::{Launcher, RunningOrder};
@@ -221,8 +222,16 @@ pub fn today() -> Date {
 const AGAIN_AFTER_MS: u32 = 5_000;
 
 /// The setlists' pages over what `reads` reads, once they're `looked` at.
-/// `today`, as they say it; `said` tells what couldn't be done.
-pub fn use_setlists(reads: Option<Reads>, looked: ReadSignal<bool>, today: Date, said: Callback<String>) -> Option<Setlists> {
+/// `today`, as they say it; `said` tells what couldn't be done. With nothing
+/// to read they are there all the same, with none in them; `sign_in` is the
+/// way to some.
+pub fn use_setlists(
+    reads: Option<Reads>,
+    sign_in: Option<Offer>,
+    looked: ReadSignal<bool>,
+    today: Date,
+    said: Callback<String>,
+) -> Setlists {
     let mut home = use_signal(Launcher::default);
     let mut shelf = use_signal(Shelf::default);
     let (mut at, mut order) = (use_signal(start), use_signal(|| None));
@@ -336,21 +345,23 @@ pub fn use_setlists(reads: Option<Reads>, looked: ReadSignal<bool>, today: Date,
             None => Err("Your setlists aren't read yet".to_owned()),
         }))
     });
-    reads.map(|_| Setlists {
+    let sign_in = use_hook(|| sign_in.map(|offer| Callback::new(move |()| (offer.press)())));
+    Setlists {
+        sign_in,
         home,
         shelf,
         at,
         order,
         up,
         coming,
-        act: Some(act),
+        act: reads.is_some().then_some(act),
         // The account's charts are projects of the library already.
         add_chart: None,
         show,
         projects,
         // A song of a set is on the account's Drive, as the library's are.
         read: None,
-    })
+    }
 }
 
 #[cfg(test)]

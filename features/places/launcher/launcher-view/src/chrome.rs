@@ -8,7 +8,7 @@ use launcher_model::navigation::{App, More, Opened, Place, Round, Tab, TabSet, W
 use launcher_model::{Launcher, Press};
 use setlist::SetlistId;
 
-use crate::editing::{Sheet, use_editing, use_sheets};
+use crate::editing::{AskSignIn, Sheet, use_editing, use_sheets, use_sign_in};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pieces::Bar;
@@ -707,13 +707,18 @@ pub fn SetsSheet(
     };
     let sheets = use_sheets();
     let edits = use_editing().is_some();
+    let signed_out = use_sign_in();
     rsx! {
         div { class: "scrim ln-scrim", onclick: move |_| on_close.call(()) }
         div { class: "bsheet ln-sheet ln-sets", "data-home-sets-sheet": "",
             div { class: "grab" }
             div { class: "bhead", b { "Load a setlist" } }
             if choices.is_empty() {
-                p { class: "ln-sets-none", "No setlists here yet." }
+                if let Some(sign_in) = signed_out {
+                    AskSignIn { sign_in }
+                } else {
+                    p { class: "ln-sets-none", "No setlists here yet." }
+                }
             }
             for choice in choices {
                 div { key: "{choice.n}", class: "ln-setrow",
