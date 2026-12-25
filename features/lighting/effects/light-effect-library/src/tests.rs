@@ -408,7 +408,8 @@ mod phaser;
 /// without them has it on the grid.
 #[test]
 fn a_drum_effect_waits_for_a_song_s_drums_and_plays_the_grid_without() {
-    let mut library = Library::shipped();
+    let mut library = unhurried();
+    library.load_all(shipped::FILES.iter().map(|(file, text)| (*file, *text)));
     let can = [Attribute::Dimmer];
     let fixtures = fixtures(&["Wash"], &can);
     let silent = [Hit {
@@ -442,7 +443,8 @@ fn a_drum_effect_waits_for_a_song_s_drums_and_plays_the_grid_without() {
 /// landed on for as long as it rings.
 #[test]
 fn a_spread_hit_keeps_its_column() {
-    let mut library = Library::shipped();
+    let mut library = unhurried();
+    library.load_all(shipped::FILES.iter().map(|(file, text)| (*file, *text)));
     let can = [Attribute::Dimmer];
     let mut row = fixtures(&["Wash"], &can);
     // The first stands on the floor, and takes every hit.

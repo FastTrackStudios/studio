@@ -106,7 +106,8 @@ fn hammered(on_stop: OnStop, presses: &[u64], seed: u64, ceiling: f32, seconds: 
     let mut show = [255u8, 255, 255];
     let mut out = Vec::new();
     for k in 0..seconds * HZ {
-        if dice.roll(3) != 0 {
+        // Blind before anything went out parks nothing.
+        if dice.roll(3) != 0 && k > 0 {
             let press = presses[usize::try_from(dice.roll(presses.len() as u64)).unwrap()];
             match press {
                 0 => playing = !playing,

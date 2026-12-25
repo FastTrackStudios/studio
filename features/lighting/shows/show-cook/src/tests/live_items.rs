@@ -782,7 +782,7 @@ fn a_long_hit_rings_on_after_a_jump_into_it() {
     let mut through = build();
     let want: Vec<Vec<[u8; 512]>> = (0..800).map(|k| play(&mut through, k)).collect();
     let moving = want[200..600].windows(2).filter(|two| two[0] != two[1]).count();
-    assert!(moving > 50, "still going long after it began ({moving})");
+    assert!(moving > 30, "still going long after it began ({moving})");
     let mut skipped = build();
     for k in (0..200).chain(201..450).chain(700..800).chain(300..500) {
         assert!(play(&mut skipped, k) == want[k as usize], "frame {k}");

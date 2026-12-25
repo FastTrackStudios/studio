@@ -221,10 +221,10 @@ mod tests {
 
     #[test]
     fn what_only_the_3d_stage_is_sent_stays_here() {
-        let sacn = |ip: [u8; 4]| {
+        let sacn = |ips: &[[u8; 4]]| {
             dmx_out::OutputKind::Sacn(dmx_out::Sacn {
                 multicast: false,
-                unicast: vec![dmx_out::Destination { ip, port: 5568 }],
+                unicast: ips.iter().map(|ip| dmx_out::Destination { ip: *ip, port: 5568 }).collect(),
                 ..dmx_out::Sacn::default()
             })
         };
@@ -240,8 +240,8 @@ mod tests {
                 .apply(&dmx_out::OutputAction::AddOutput { output })
                 .unwrap()
         };
-        assert!(stays_here(&out(vec![sacn([127, 0, 0, 1])])));
-        assert!(!stays_here(&out(vec![sacn([127, 0, 0, 1]), sacn([10, 0, 0, 7])])));
+        assert!(stays_here(&out(vec![sacn(&[[127, 0, 0, 1]])])));
+        assert!(!stays_here(&out(vec![sacn(&[[127, 0, 0, 1], [10, 0, 0, 7]])])));
         let usb = dmx_out::Usb::new(dmx_out::UsbDevice::Serial("A10K".into()));
         assert!(!stays_here(&out(vec![dmx_out::OutputKind::Usb(usb)])));
     }

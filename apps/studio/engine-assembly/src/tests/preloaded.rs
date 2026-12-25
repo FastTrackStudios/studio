@@ -265,6 +265,8 @@ fn only_the_current_songs_show_sends_dmx() {
 
     performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
     render(&engine, u64::from(RATE));
+    // What the control loop does within 5 ms: the song has landed.
+    engine.keep_holds(0);
     assert!(
         universe(&engine).iter().all(|v| *v == 0),
         "the unlit song: nothing lit, {:?}",
