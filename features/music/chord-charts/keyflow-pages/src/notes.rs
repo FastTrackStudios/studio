@@ -122,8 +122,9 @@ pub fn phone_line(saving: &Saving) -> &'static str {
         Saving::Idle => "",
         Saving::Saving => "Saving…",
         Saving::Saved | Saving::Merged => "Saved",
-        Saving::Here | Saving::Waiting(_) => "Kept on this device",
-        Saving::HereForNow => "Kept on this device for now",
+        // Short: the keys leave it half the width of a phone, after "Next: bar 12".
+        Saving::Here | Saving::Waiting(_) => "Kept here",
+        Saving::HereForNow => "Kept for now",
         Saving::KeptAs(_) => "Kept as a copy",
         Saving::Failed(_) => "Not saved",
     }
@@ -183,8 +184,9 @@ mod tests {
         assert_eq!(phone_line(&Saving::Idle), "");
         assert_eq!(phone_line(&Saving::Saving), "Saving…");
         assert_eq!(phone_line(&Saving::Saved), "Saved");
-        assert_eq!(phone_line(&Saving::Here), "Kept on this device");
-        assert_eq!(phone_line(&Saving::Waiting("No connection".into())), "Kept on this device");
+        assert_eq!(phone_line(&Saving::Here), "Kept here");
+        assert_eq!(phone_line(&Saving::HereForNow), "Kept for now");
+        assert_eq!(phone_line(&Saving::Waiting("No connection".into())), "Kept here");
         assert_eq!(phone_line(&Saving::Failed("no network".into())), "Not saved");
         assert_eq!(phone_line(&Saving::KeptAs("Tide 2".into())), "Kept as a copy");
     }
