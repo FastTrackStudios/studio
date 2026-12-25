@@ -65,6 +65,7 @@ pub use building::{list_building_actions, strip_actions};
 pub use in_beats::InBeats;
 pub use outline::{ItemsBetween, MOST_ITEMS, TrackLine};
 pub use parts::Parts;
+pub use rides::ItemsOwn;
 
 use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};
 use comping::{CompHoldAction, CompHoldError, CompHolds};

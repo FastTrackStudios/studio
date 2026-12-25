@@ -157,9 +157,17 @@ impl ProjectState {
     fn apply_item_mut(&mut self, action: &ItemAction) -> Result<(), ProjectError> {
         // A placing is the moves and fades it is (`Items::placing`), each
         // checked as its own.
-        if let ItemAction::PlaceItem { .. } = action {
+        if let ItemAction::PlaceItem { id, position, copy, .. } = action {
+            // A copy has the takes and the rides of what it was copied from.
+            let own = copy.zip(self.items.get(*id)).map(|(copy, item)| {
+                let own = self.own_of(item).moved(self.in_beats(), item, *position);
+                (copy, own)
+            });
             for placed in self.landing(action)? {
                 self.apply_item_mut(&placed)?;
+            }
+            if let Some((copy, own)) = own {
+                self.give(copy, own)?;
             }
             return Ok(());
         }

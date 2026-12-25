@@ -5,14 +5,19 @@
 //! (0–24 s, lane 0).
 
 use automation::{Automation, Envelope, EnvelopeId, Target};
+use comping::{Area, CompId, CompingAction, Lane, LaneId};
 use curve::Point;
+use editing::{
+    ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction, Event, EventId, GroupTrack, PlanStep, Preset, Span, Where, Zone, ZoneId,
+    ZoneKind, ZoneOrigin,
+};
 use item::{Item, ItemId};
 use marker::{MarkId, Marker, Marks, Region};
-use project::{ProjectAction, ProjectState};
+use project::{ProjectAction, ProjectState, lanes::LaneAction};
 use tempo_map::{TempoMap, TempoPoint, TimeSignature};
 use time::Seconds;
 use timebase::Timebase;
-use track::{Track, TrackId};
+use track::{Track, TrackAction, TrackId};
 
 use super::*;
 
@@ -790,4 +795,212 @@ fn an_insert_of_no_bars_or_under_a_taken_id_is_refused() {
         plan(&song, &insert(1), &mut fresh(VERSE.0)),
         Err(StructureError::IdTaken { id: VERSE })
     );
+}
+
+// ── what plays goes along ───────────────────────────────────────────────
+
+/// A track with two lanes: a singer's takes, or a drum's recording and its
+/// slices.
+const LANED: TrackId = TrackId(2);
+const FIRST: LaneId = LaneId(1);
+const SECOND: LaneId = LaneId(2);
+const COMP: CompId = CompId(1);
+const KIT: EditGroupId = EditGroupId(1);
+
+/// The song with a track more, and on its lanes something from each start
+/// to each end.
+fn with_lanes(items: &[(LaneId, f64, f64)]) -> ProjectState {
+    let lanes = [(FIRST, "First"), (SECOND, "Second")].map(|(id, name)| {
+        ProjectAction::from(LaneAction {
+            owner: Owner::Track(LANED),
+            action: CompingAction::AddLane {
+                lane: Lane::new(id, name),
+                at: None,
+            },
+        })
+    });
+    let items = (20..).zip(items).map(|(id, (lane, start, end))| {
+        let item = Item {
+            lane: Some(*lane),
+            ..Item::new(ItemId(id), LANED, "audio", *start, end - start)
+        };
+        ProjectAction::from(ItemAction::AddItem { item })
+    });
+    let track = Track::new(LANED, "Laned");
+    let mut actions = vec![ProjectAction::from(TrackAction::AddTrack { track })];
+    actions.extend(lanes);
+    actions.extend(items);
+    song().apply_all(&actions).expect("the lanes are there")
+}
+
+/// [`with_lanes`], the first lane heard but for the second from 10 to 12.
+fn comped(items: &[(LaneId, f64, f64)]) -> ProjectState {
+    let mut actions = vec![CompingAction::CreateComp {
+        id: COMP,
+        name: "Comp".into(),
+    }];
+    for area in [
+        Area::new(0.0, 10.0, FIRST),
+        Area::new(10.0, 12.0, SECOND),
+        Area::new(12.0, 24.0, FIRST),
+    ] {
+        actions.push(CompingAction::AddCompArea { comp: COMP, area });
+    }
+    let owner = Owner::Track(LANED);
+    let actions: Vec<ProjectAction> = actions.into_iter().map(|action| LaneAction { owner, action }.into()).collect();
+    with_lanes(items).apply_all(&actions).expect("the comp is there")
+}
+
+/// Which lane is heard from where to where.
+fn heard(project: &ProjectState) -> Vec<(f64, f64, LaneId)> {
+    let comping = project.comping(Owner::Track(LANED));
+    let comp = comping.comp(COMP).expect("the comp is there");
+    comp.areas.iter().map(|area| (area.start, area.end, area.lane)).collect()
+}
+
+/// A take a section, and a punch in Chorus.
+const TAKES: [(LaneId, f64, f64); 4] = [(FIRST, 0.0, 8.0), (FIRST, 8.0, 16.0), (FIRST, 16.0, 24.0), (SECOND, 10.0, 12.0)];
+
+/// Two bars, 4 s, put in before Chorus.
+fn pre() -> StructureEdit {
+    StructureEdit::Insert {
+        before: Some(CHORUS),
+        name: "Pre".into(),
+        bars: 2,
+    }
+}
+
+#[test]
+fn a_comp_goes_along_with_the_takes_an_inserted_section_moves() {
+    let (after, _) = edited(&comped(&TAKES), pre());
+    assert_eq!(
+        heard(&after),
+        [(0.0, 8.0, FIRST), (12.0, 14.0, FIRST), (14.0, 16.0, SECOND), (16.0, 28.0, FIRST)]
+    );
+}
+
+#[test]
+fn a_comp_goes_along_with_the_takes_of_a_moved_section() {
+    let (after, _) = edited(&comped(&TAKES), bridge_first());
+    assert_eq!(heard(&after), [(0.0, 18.0, FIRST), (18.0, 20.0, SECOND), (20.0, 24.0, FIRST)]);
+}
+
+#[test]
+fn a_take_that_crosses_the_insert_point_stays_and_is_heard_where_it_is() {
+    let (after, _) = edited(&comped(&[(FIRST, 0.0, 24.0), (SECOND, 10.0, 12.0)]), pre());
+    assert_eq!(heard(&after), [(0.0, 14.0, FIRST), (14.0, 16.0, SECOND), (16.0, 24.0, FIRST)]);
+}
+
+/// A drum recorded a section at a time.
+const RECORDED: [(LaneId, f64, f64); 3] = [(FIRST, 0.0, 8.0), (FIRST, 8.0, 16.0), (FIRST, 16.0, 24.0)];
+/// Its slices on the lane beside.
+const SLICES: [(LaneId, f64, f64); 3] = [(SECOND, 1.0, 7.0), (SECOND, 9.0, 15.0), (SECOND, 17.0, 23.0)];
+
+/// The drum's edit group, a hit in each section: where each was recorded,
+/// and where it's played.
+fn kit() -> EditGroup {
+    let mut group = EditGroup::new(KIT, "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack {
+        lanes: Some(EditLanes {
+            source: FIRST,
+            edit: SECOND,
+        }),
+        ..GroupTrack::new(LANED, [ClassLabel::new("Kick")])
+    }];
+    group.events = [("one", 1.25, 1.0), ("two", 9.25, 9.0), ("three", 17.25, 17.0)]
+        .map(|(id, at, placed)| Event {
+            placed: Some(placed),
+            ..Event::new(EventId::new(id), ClassLabel::new("Kick"), at)
+        })
+        .to_vec();
+    group
+}
+
+fn with_kit(items: &[(LaneId, f64, f64)], group: EditGroup) -> ProjectState {
+    let song = with_lanes(items);
+    song.apply(&EditingAction::AddEditGroup { group }.into()).expect("the kit is there")
+}
+
+fn kit_in(project: &ProjectState) -> &EditGroup {
+    project.editing.group(KIT).expect("the kit is there")
+}
+
+/// Where each hit was recorded and where it's played, by name.
+fn hits_in(project: &ProjectState) -> [(f64, f64); 3] {
+    ["one", "two", "three"].map(|id| {
+        let event = kit_in(project).event(&EventId::new(id)).expect("the hit is there");
+        (event.at, event.placed.expect("it was placed"))
+    })
+}
+
+fn bridge_first() -> StructureEdit {
+    StructureEdit::Move {
+        region: BRIDGE,
+        before: Some(CHORUS),
+    }
+}
+
+#[test]
+fn a_kits_hits_go_along_with_its_recording_and_its_slices() {
+    let song = with_kit(&[RECORDED, SLICES].concat(), kit());
+    let (inserted, _) = edited(&song, pre());
+    assert_eq!(hits_in(&inserted), [(1.25, 1.0), (13.25, 13.0), (21.25, 21.0)]);
+    let (moved, _) = edited(&song, bridge_first());
+    assert_eq!(hits_in(&moved), [(1.25, 1.0), (17.25, 17.0), (9.25, 9.0)]);
+}
+
+#[test]
+fn hits_found_but_not_cut_yet_go_along_with_their_recording() {
+    let mut unprepared = kit();
+    unprepared.tracks[0].lanes = None;
+    for group in [kit(), unprepared] {
+        let (moved, _) = edited(&with_kit(&RECORDED, group), bridge_first());
+        assert_eq!(hits_in(&moved), [(1.25, 1.0), (17.25, 17.0), (9.25, 9.0)]);
+    }
+}
+
+#[test]
+fn a_kits_fills_and_quantized_stretches_go_along_whole_or_in_parts() {
+    let mut group = kit();
+    let stretches = [(0.0, 8.0), (8.0, 24.0), (14.0, 18.0), (15.0, 16.0)];
+    group.zones = (1..)
+        .zip(stretches)
+        .map(|(id, (start, end))| Zone {
+            id: ZoneId(id),
+            start,
+            end,
+            kind: ZoneKind::Fill,
+            origin: ZoneOrigin::Approved,
+            note: String::new(),
+            grid: None,
+        })
+        .collect();
+    group.plan = vec![PlanStep {
+        place: Where {
+            spans: vec![Span { from: 8.0, to: 16.0 }],
+            sections: Vec::new(),
+        },
+        ..PlanStep::default()
+    }];
+    let song = with_kit(&[RECORDED, SLICES].concat(), group);
+    let zones = |project: &ProjectState| {
+        let mut zones: Vec<_> = kit_in(project).zones.iter().map(|zone| (zone.start, zone.end, zone.id.0)).collect();
+        zones.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        zones
+    };
+    let (moved, _) = edited(&song, bridge_first());
+    // The one over the end of Chorus and the start of Bridge is two now.
+    assert_eq!(
+        zones(&moved),
+        [(0.0, 8.0, 1), (8.0, 10.0, 3), (8.0, 24.0, 2), (22.0, 24.0, 5), (23.0, 24.0, 4)]
+    );
+    assert_eq!(kit_in(&moved).plan[0].place.spans, [Span { from: 16.0, to: 24.0 }]);
+    // Bars put in under one are in it.
+    let tag = StructureEdit::Insert {
+        before: Some(BRIDGE),
+        name: "Tag".into(),
+        bars: 1,
+    };
+    let (inserted, _) = edited(&song, tag);
+    assert_eq!(zones(&inserted), [(0.0, 8.0, 1), (8.0, 26.0, 2), (14.0, 20.0, 3), (15.0, 16.0, 4)]);
 }

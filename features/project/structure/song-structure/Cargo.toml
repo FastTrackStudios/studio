@@ -12,6 +12,9 @@ kind = "library"
 [dependencies]
 # The song, and the one batch of its actions a structure edit is.
 project.workspace = true
+# Comps and edited kits go along with the items moved, as they do when a
+# hand moves them.
+item-editing.workspace = true
 # Its sections (regions), markers, items, tempo map and automation.
 marker.workspace = true
 item.workspace = true
@@ -24,4 +27,7 @@ time.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# The lanes, comps and edit groups of the songs tested.
+comping.workspace = true
+editing.workspace = true
 track.workspace = true

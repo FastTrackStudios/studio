@@ -2944,6 +2944,26 @@ mod rides {
     }
 
     #[test]
+    fn a_copy_has_the_rides_and_the_lanes_of_what_it_was_copied_from() {
+        let before = ridden();
+        let copy = ItemAction::PlaceItem {
+            id: ItemId(10),
+            track: TrackId(1),
+            position: 12.0,
+            copy: Some(ItemId(11)),
+        };
+        let after = before.apply(&copy.into()).unwrap();
+        for t in [2.0, 3.0, 4.4, 7.5, 10.0] {
+            for (is, was) in heard(&after, 11, t + 10.0).into_iter().zip(heard(&before, 10, t)) {
+                assert!((is - was).abs() < 1e-9, "at {t}: {is}, was {was}");
+            }
+        }
+        let lanes = |project: &ProjectState, id: u64| project.comping(lanes::Owner::Item(ItemId(id)));
+        assert_eq!(lanes(&after, 11), lanes(&before, 10));
+        alike(&after, 10, &before, &[2.0, 5.5, 10.0]);
+    }
+
+    #[test]
     fn a_trim_leaves_the_rides_where_they_were_and_pulled_back_out_they_are_all_there() {
         let before = ridden();
         let trim = |state: &ProjectState, start: f64, end: f64| {
@@ -3166,6 +3186,18 @@ fn a_comp_of_an_items_own_takes_stays_on_its_notes() {
     let cut = project.apply(&split.into()).unwrap();
     let (start, end) = heard(&cut, 20);
     assert!(same(start, 7.0) && same(end, 8.0), "{start} to {end}");
+    // Copied to where a beat is longer, it plays what it would moved there.
+    let to = |copy| {
+        let placed = ItemAction::PlaceItem {
+            id: ItemId(10),
+            track: TrackId(2),
+            position: 5.5,
+            copy,
+        };
+        project.apply(&placed.into()).unwrap()
+    };
+    let (copied, moved) = (heard(&to(Some(ItemId(20))), 20), heard(&to(None), 10));
+    assert!(same(copied.0, moved.0) && same(copied.1, moved.1), "{copied:?}, moved {moved:?}");
 }
 
 #[test]

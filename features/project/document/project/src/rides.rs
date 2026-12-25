@@ -1,28 +1,71 @@
 //! An item's rides stay with its sound. Its envelopes (its own volume, pan,
 //! mute and pitch, and its takes' volumes) count from its start, so a cut
 //! that moves its start moves them, and a second item cut from it gets its
-//! own.
+//! own. So does a copy, with the lanes and comps of its takes
+//! ([`ItemsOwn`]).
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use automation::{AutomationItem, AutomationItemAction, Envelope, EnvelopeId, EnvelopeTime, Target};
-use comping::LaneId;
+use automation::{AutomationAction, AutomationItem, AutomationItemAction, Envelope, EnvelopeId, EnvelopeTime, Target};
+use comping::{Comping, CompingAction, LaneId};
 use item::{Item, ItemId};
 use parameters::{Address, Holder};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use time::Beats;
 
-use crate::{ProjectError, ProjectState};
+use crate::{
+    InBeats, ProjectAction, ProjectError, ProjectState,
+    lanes::{self, Owner},
+};
 
-/// `address` on item `to` instead of `from`, if it is one of `from`'s.
-fn moved(address: &Address, from: ItemId, to: ItemId) -> Option<Address> {
-    let holder = match address.holder {
-        Holder::Item(item) if item == from.0 => Holder::Item(to.0),
-        Holder::Take { item, lane } if item == from.0 => Holder::Take { item: to.0, lane },
+/// What decides which of an item's takes plays and how loud, that the item
+/// itself doesn't hold: what a copy of it is given, as a split's second half
+/// is. Not all there is outside it: effects of its own stay with it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsOwn {
+    /// Its takes' lanes and comps, in seconds of its content.
+    #[serde(default, skip_serializing_if = "Comping::is_empty")]
+    pub comping: Comping,
+    /// Its envelopes, in seconds from its start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rides: Vec<Envelope>,
+}
+
+impl ItemsOwn {
+    /// The same for `item` put at `position`, where a beat may be longer:
+    /// its takes' areas stay on what they played.
+    #[must_use]
+    pub fn moved(mut self, song: InBeats<'_>, item: &Item, position: f64) -> ItemsOwn {
+        let scale = song.scale(item, position);
+        if scale != 1.0 {
+            self.comping = self.comping.retimed(|_, at| at * scale);
+        }
+        self
+    }
+}
+
+/// The item whose parameter `address` is, or one of whose takes' it is.
+fn item_of(address: &Address) -> Option<ItemId> {
+    match address.holder {
+        Holder::Item(item) | Holder::Take { item, .. } => Some(ItemId(item)),
+        _ => None,
+    }
+}
+
+/// `ride`, an item's, as item `to`'s; none if it isn't an item's.
+fn given(ride: &Envelope, to: ItemId) -> Option<Envelope> {
+    let holder = match ride.target.holder {
+        Holder::Item(_) => Holder::Item(to.0),
+        Holder::Take { lane, .. } => Holder::Take { item: to.0, lane },
         _ => return None,
     };
-    Some(Address {
-        holder,
-        parameter: address.parameter.clone(),
+    Some(Envelope {
+        target: Address {
+            holder,
+            parameter: ride.target.parameter.clone(),
+        },
+        ..ride.clone()
     })
 }
 
@@ -32,7 +75,76 @@ impl ProjectState {
         self.automation
             .envelopes()
             .iter()
-            .filter(move |envelope| moved(&envelope.target, id, id).is_some())
+            .filter(move |envelope| item_of(&envelope.target) == Some(id))
+    }
+
+    /// The envelopes of `id` from `starts` seconds after its start, as they
+    /// play.
+    fn rides_from(&self, id: ItemId, starts: f64) -> Vec<Envelope> {
+        self.rides(id)
+            .map(|envelope| {
+                let mut ride = self.as_played(envelope);
+                for point in &mut ride.points {
+                    point.at -= starts;
+                }
+                ride
+            })
+            .collect()
+    }
+
+    /// `rides` as `to`'s, under the ids after the last envelope's (they are
+    /// in the order of their ids).
+    fn rides_of<'a>(&self, rides: impl IntoIterator<Item = (&'a Envelope, ItemId)>) -> Vec<Envelope> {
+        let next = self.automation.envelopes().last().map_or(0, |envelope| envelope.id.0) + 1;
+        let rides = rides.into_iter().filter_map(|(ride, to)| given(ride, to));
+        (next..)
+            .zip(rides)
+            .map(|(id, ride)| Envelope {
+                id: EnvelopeId(id),
+                ..ride
+            })
+            .collect()
+    }
+
+    /// What `part` has of its own: an item that is here or, by the same id,
+    /// a stretch cut from it, which has what is under it, as a split's
+    /// second half does.
+    #[must_use]
+    pub fn own_of(&self, part: &Item) -> ItemsOwn {
+        let Some(whole) = self.items.get(part.id) else {
+            return ItemsOwn::default();
+        };
+        let by = self.in_beats().recounted_by(whole, part);
+        let comping = self.comping(Owner::Item(whole.id));
+        ItemsOwn {
+            comping: if by == 0.0 { comping } else { comping.retimed(|_, at| at + by) },
+            rides: self.rides_from(whole.id, part.position - whole.position),
+        }
+    }
+
+    /// The actions that give items just added what each has of its own.
+    #[must_use]
+    pub fn giving(&self, items: &[(ItemId, &ItemsOwn)]) -> Vec<ProjectAction> {
+        let takes = items.iter().flat_map(|(id, own)| {
+            let made = lanes::building_actions(Owner::Item(*id), &own.comping).into_iter();
+            // An audition is nobody's edit.
+            made.filter(|made| !matches!(made.action, CompingAction::AuditionLane { .. }))
+                .map(ProjectAction::from)
+        });
+        let rides = items.iter().flat_map(|(id, own)| own.rides.iter().map(move |ride| (ride, *id)));
+        let rides = self.rides_of(rides).into_iter();
+        takes
+            .chain(rides.map(|envelope| AutomationAction::AddEnvelope { envelope }.into()))
+            .collect()
+    }
+
+    /// [`ProjectState::giving`] one item, on this project.
+    pub(crate) fn give(&mut self, to: ItemId, own: ItemsOwn) -> Result<(), ProjectError> {
+        for envelope in self.rides_of(own.rides.iter().map(|ride| (ride, to))) {
+            self.automation.add(envelope)?;
+        }
+        self.compings.set(Owner::Item(to), own.comping);
+        Ok(())
     }
 
     /// The rides of `piece`, cut from `item` (playing its take `take`, of
@@ -136,22 +248,8 @@ impl ProjectState {
     /// `to`, cut from `from`, `starts` seconds after its start, playing on:
     /// it gets the rides of `from` from there.
     pub(crate) fn rides_go_on(&mut self, from: ItemId, to: ItemId, starts: f64) -> Result<(), ProjectError> {
-        let copies: Vec<Envelope> = self
-            .rides(from)
-            .filter_map(|envelope| {
-                Some(Envelope {
-                    target: moved(&envelope.target, from, to)?,
-                    ..self.as_played(envelope)
-                })
-            })
-            .collect();
-        // In the order of their ids.
-        let next = self.automation.envelopes().last().map_or(0, |envelope| envelope.id.0) + 1;
-        for (id, mut envelope) in (next..).zip(copies) {
-            envelope.id = EnvelopeId(id);
-            for point in &mut envelope.points {
-                point.at -= starts;
-            }
+        let rides = self.rides_from(from, starts);
+        for envelope in self.rides_of(rides.iter().map(|ride| (ride, to))) {
             self.automation.add(envelope)?;
         }
         Ok(())

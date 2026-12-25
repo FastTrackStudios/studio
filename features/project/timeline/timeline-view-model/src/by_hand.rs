@@ -2,8 +2,8 @@
 //! the cursor, copied, crossfaded, joined, closed up. What an edit comes to
 //! is the item-editing contract's; here is what it's done to and with.
 
-use item::{Fade, Item};
-use item_editing::{ArrangeError, ArrangeRequest, On};
+use item::Fade;
+use item_editing::{ArrangeError, ArrangeRequest, On, Piece};
 use key_bindings::{Command, Step};
 use project::ProjectState;
 use timeline::{Pick, TimelineAction};
@@ -76,7 +76,7 @@ fn selected(project: &ProjectState, timeline: &timeline::Timeline) -> On {
 
 /// What copying now holds: the pieces, cut to the razor or the time selection.
 #[must_use]
-pub fn held(now: &Now<'_>) -> Vec<Item> {
+pub fn held(now: &Now<'_>) -> Vec<Piece> {
     item_editing::pieces(now.project, &on(now)).unwrap_or_default()
 }
 
@@ -152,8 +152,8 @@ fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
 /// Where a paste goes: the selected track when what's held came from one
 /// track (else each to its own).
 fn onto(now: &Now<'_>) -> Option<TrackId> {
-    let from = now.held.first()?.track;
-    let one = now.held.iter().all(|item| item.track == from);
+    let from = now.held.first()?.item.track;
+    let one = now.held.iter().all(|piece| piece.item.track == from);
     now.timeline.presence.tracks.first().copied().filter(|_| one)
 }
 
@@ -293,7 +293,7 @@ fn tracks_heard(now: &Now<'_>) -> Vec<TrackId> {
 #[cfg(test)]
 mod tests {
     use audio_item::AudioItem;
-    use item::ItemId;
+    use item::{Item, ItemId};
     use project::ProjectAction;
     use timeline::Timeline;
     use track::{Track, TrackAction};
@@ -320,7 +320,7 @@ mod tests {
         ProjectState::default().apply_all(&tracks).unwrap().apply_all(&items).unwrap()
     }
 
-    fn press(project: &mut ProjectState, timeline: &mut Timeline, held: &[Item], command: Command) {
+    fn press(project: &mut ProjectState, timeline: &mut Timeline, held: &[Piece], command: Command) {
         let now = Now {
             project,
             timeline,
@@ -380,6 +380,33 @@ mod tests {
         amp.sort_by(f64::total_cmp);
         assert_eq!(amp, [2.0, 10.0, 11.0]);
         assert_eq!((timeline.presence.items.len(), timeline.presence.edit_cursor), (2, 12.0));
+    }
+
+    #[test]
+    fn what_is_cut_and_pasted_keeps_its_volume_ride() {
+        use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+        let ride = Envelope {
+            points: vec![curve::Point::new(0.0, 0.0), curve::Point::new(4.0, 1.0)],
+            ..Envelope::new(EnvelopeId(1), Target::ItemVolume(ItemId(1)))
+        };
+        let mut project = song().apply(&AutomationAction::AddEnvelope { envelope: ride }.into()).unwrap();
+        let mut timeline = selecting(&[1], 10.0);
+        let copied = held(&Now {
+            project: &project,
+            timeline: &timeline,
+            held: &[],
+            playing: false,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+        });
+        press(&mut project, &mut timeline, &[], Command::CutItems);
+        assert!(project.automation.envelopes().is_empty(), "gone with the item");
+        press(&mut project, &mut timeline, &copied, Command::PasteItems);
+        let pasted = project.items.on(AMP).next().unwrap();
+        let ride = project.automation.on(&Target::ItemVolume(pasted.id).address()).unwrap();
+        assert_eq!((pasted.position, curve::value_at(&ride.points, 1.0)), (10.0, Some(0.25)));
     }
 
     #[test]
