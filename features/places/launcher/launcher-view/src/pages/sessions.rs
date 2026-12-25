@@ -104,7 +104,7 @@ pub fn SessionsView(
             div { class: "body",
                 div { class: "{layout}",
                     div { class: "ss-tools",
-                        label { class: "ss-search",
+                        label { class: "ss-search", onclick: move |event| event.stop_propagation(),
                             Icon { name: I::Search, size: 17, w: 2.0 }
                             input {
                                 placeholder: "Search titles, artists, sets",

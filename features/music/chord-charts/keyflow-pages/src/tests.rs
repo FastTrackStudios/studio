@@ -2865,7 +2865,7 @@ fn a_snippets_file_is_its_name_in_words_numbered_when_taken() {
 }
 
 mod live {
-    use crate::live::rebase;
+    use crate::live::{carried, rebase};
 
     #[test]
     fn my_typing_is_made_again_after_their_edit_earlier_in_the_text() {
@@ -2907,6 +2907,31 @@ mod live {
     #[test]
     fn characters_beyond_ascii_split_on_their_boundaries() {
         assert_eq!(rebase("F♯ G", "F♯ G A", "F♯m G"), "F♯m G A");
+    }
+
+    #[test]
+    fn a_chart_transposed_by_someone_else_keeps_my_line_and_every_other_of_theirs() {
+        let base = "#G\nVS 4\nG\nC\nD\nEm\n";
+        let theirs = "#A\nVS 4\nA\nD\nE\nF#m\n";
+        let mine = "#G\nVS 4\nG\nC G\nD\nEm\nC\n";
+        assert_eq!(rebase(base, mine, theirs), "#A\nVS 4\nA\nD G\nE\nF#m\nC\n");
+    }
+
+    #[test]
+    fn a_line_each_at_one_place_are_both_there_and_one_taken_out_stays_out() {
+        assert_eq!(rebase("A\nB\n", "A\nmine\nB\n", "A\ntheirs\nB\n"), "A\ntheirs\nmine\nB\n");
+        assert_eq!(rebase("A\nB\nC\nD\n", "A\nC\nD\n", "A\nB\nC\n"), "A\nC\n");
+        assert_eq!(rebase("A\nB\n", "", "A\nB\nC\n"), "C\n");
+    }
+
+    #[test]
+    fn the_caret_stays_by_its_letter_whatever_changed_around_it() {
+        let (had, now) = ("G\nC\nD\n", "Gsus\nC\nDm7\n");
+        assert_eq!(carried(3, had, now), 6, "after the C, one line longer before it");
+        assert_eq!(carried(0, had, now), 0);
+        assert_eq!(carried(had.len(), had, now), now.len());
+        assert_eq!(carried(3, had, ""), 0);
+        assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
     }
 }
 

@@ -5,7 +5,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use item::{Item, ItemAction, ItemId, MAX_RATE, MIN_RATE};
-use project::{ProjectAction, ProjectState};
+use item_editing::{Landed, go_along, landing_lane, plays};
+use project::{ProjectAction, ProjectState, lanes::Owner};
 use timeline::{Gesture, Reshape, Timeline};
 use track::TrackId;
 
@@ -134,7 +135,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
                 moved(project, &with(item), to, copy || bindings.copies(held))
             }
         }
-        Grab::Trim { item, edge, .. } => trimmed(&with(item), edge, at.seconds),
+        Grab::Trim { item, edge, .. } => trimmed(project, &with(item), edge, at.seconds),
         Grab::Stretch { item, edge, .. } => stretched(&with(item), edge, at.seconds),
         Grab::Fade { item, edge } => faded(&with(item), edge, at.seconds),
         Grab::FadeCurve { item, edge, from, curve } => {
@@ -170,7 +171,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
                 gained(project, &with(item), |db| gain::moved(db, by))
             }
         }
-        Grab::Roll { join, from } => rolled(&joins::pairs(project, timeline, &join), &join, at.seconds - from),
+        Grab::Roll { join, from } => rolled(project, &joins::pairs(project, timeline, &join), &join, at.seconds - from),
         Grab::Range { .. }
         | Grab::Swipe { .. }
         | Grab::Seam { .. }
@@ -216,7 +217,7 @@ fn least(items: &[&Item], of: impl Fn(&Item) -> f64) -> f64 {
 /// `items` moved (or copied) as the first goes to `to`: the others as far
 /// from it in time and in tracks as they were, all kept on the timeline and
 /// among the tracks.
-fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), copy: bool) -> Vec<Landing> {
+pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), copy: bool) -> Vec<Landing> {
     let Some(first) = items.first() else { return Vec::new() };
     let how = if copy { Reshape::Copy } else { Reshape::Move };
     if items.len() == 1 && first.lane.is_none() && !(copy && first.group.is_some()) {
@@ -254,13 +255,13 @@ fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), co
     let landed: Vec<Item> = items
         .iter()
         .map(|item| {
-            let mut landed = (*item).clone();
-            landed.position = (item.position + by).max(0.0);
+            let mut landed = project.in_beats().moved(item, (item.position + by).max(0.0));
             landed.track = row_of
                 .get(&item.track)
                 .and_then(|row| order.get(usize::try_from(row + down).ok()?))
                 .copied()
                 .unwrap_or(item.track);
+            landed.lane = lane_onto(project, item, landed.track, landed.position);
             if copy {
                 landed.id = ItemId(next);
                 next += 1;
@@ -279,28 +280,47 @@ fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), co
         .iter()
         .zip(&landed)
         .map(|(item, landed)| {
-            let action = if copy {
-                ItemAction::AddItem { item: landed.clone() }
+            let id = landed.id;
+            let place = ItemAction::MoveItem {
+                id,
+                track: landed.track,
+                position: landed.position,
+            };
+            let on_lane = |lane| ItemAction::SetItemLane { id, lane };
+            let actions = if copy {
+                vec![ItemAction::AddItem { item: landed.clone() }]
+            } else if (landed.track, landed.lane) == (item.track, item.lane) {
+                vec![place]
             } else {
-                ItemAction::MoveItem {
-                    id: landed.id,
-                    track: landed.track,
-                    position: landed.position,
-                }
+                // Let go of its lane where it is, then moved: the other
+                // track may not have it.
+                vec![on_lane(None), place, on_lane(landed.lane)]
             };
             Landing {
                 track: landed.track,
                 start: landed.position,
                 end: landed.end(),
-                ..Landing::staying(item, how, [action])
+                ..Landing::staying(item, how, actions)
             }
         })
         .collect();
     let faded = crossfades(project, &landed);
+    let went = if copy { Landed::copied } else { Landed::moved };
+    let landed: Vec<Landed> = items.iter().zip(&landed).map(|(was, now)| went(was, now)).collect();
     if let Some(last) = landings.last_mut() {
         last.actions.extend(faded.into_iter().map(ProjectAction::from));
+        last.actions.extend(go_along(project, &landed));
     }
     landings
+}
+
+/// The lane `item` is on when it is put on `track` at `at`. One that isn't
+/// heard stays on the lane of its number where the track has it (a kit's
+/// recordings beside their slices).
+fn lane_onto(project: &ProjectState, item: &Item, track: TrackId, at: f64) -> Option<comping::LaneId> {
+    let theirs = project.comping(Owner::Track(track));
+    let own = item.lane.filter(|lane| !plays(project, item) && theirs.lane(*lane).is_some());
+    own.or_else(|| landing_lane(project, item, track, at))
 }
 
 /// The fades that crossfade `landed` with the items staying where they are,
@@ -351,19 +371,19 @@ fn crossfades(project: &ProjectState, landed: &[Item]) -> Vec<ItemAction> {
 
 /// `items`' edges moved by as much as takes the first's to `to`, as far as
 /// all of them can go: none past its other edge, or before its content.
-fn trimmed(items: &[&Item], edge: ItemEdge, to: f64) -> Vec<Landing> {
+fn trimmed(project: &ProjectState, items: &[&Item], edge: ItemEdge, to: f64) -> Vec<Landing> {
     let Some(first) = items.first() else { return Vec::new() };
     let asked = to - if edge == ItemEdge::Start { first.position } else { first.end() };
     let by = match edge {
         ItemEdge::Start => within(
             asked,
-            -least(items, |item| item.position.min(item.room().0)),
+            -least(items, |item| item.position.min(project.in_beats().room(item).0)),
             least(items, |item| item.length - SHORTEST),
         ),
         ItemEdge::End => within(
             asked,
             most(items, |item| SHORTEST - item.length),
-            least(items, |item| item.room().1),
+            least(items, |item| project.in_beats().room(item).1),
         ),
     };
     if by == 0.0 {
@@ -514,15 +534,15 @@ pub fn unity(project: &ProjectState, timeline: &Timeline, item: ItemId) -> Vec<E
 /// `pairs` of items with their join dragged `by`: its middle moves both
 /// edges, the overlap as it was; an edge of a crossfade moves alone, and
 /// both fades last as long as the overlap then does.
-fn rolled(pairs: &[(&Item, &Item)], join: &Join, by: f64) -> Vec<Landing> {
+fn rolled(project: &ProjectState, pairs: &[(&Item, &Item)], join: &Join, by: f64) -> Vec<Landing> {
     let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
     for (before, after) in pairs {
         let overlap = (before.end() - after.position).max(0.0);
-        let earliest = -after.position.min(after.room().0);
+        let earliest = -after.position.min(project.in_beats().room(after).0);
         let (from, to) = match join.part {
             Part::Middle => (
                 earliest.max((before.fade_in.seconds + before.fade_out.seconds).max(SHORTEST) - before.length),
-                (after.length - (after.fade_in.seconds + after.fade_out.seconds).max(SHORTEST)).min(before.room().1),
+                (after.length - (after.fade_in.seconds + after.fade_out.seconds).max(SHORTEST)).min(project.in_beats().room(before).1),
             ),
             Part::Start => (
                 earliest.max(overlap - before.length + before.fade_in.seconds),
@@ -530,7 +550,7 @@ fn rolled(pairs: &[(&Item, &Item)], join: &Join, by: f64) -> Vec<Landing> {
             ),
             Part::End => (
                 (-overlap).max(SHORTEST - before.length + before.fade_in.seconds),
-                (after.length - after.fade_out.seconds - overlap).min(before.room().1),
+                (after.length - after.fade_out.seconds - overlap).min(project.in_beats().room(before).1),
             ),
         };
         (low, high) = (low.max(from), high.min(to));
