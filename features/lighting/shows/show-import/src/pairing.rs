@@ -1202,17 +1202,26 @@ pub type RigFiles = Vec<(&'static str, Option<String>)>;
 /// take it for one the venue never had, and delete it).
 pub fn snapshot(venue: &str) -> Result<(PathBuf, RigFiles), PairError> {
     let dir = find(venue)?;
-    let files = RIG_FILES
-        .iter()
+    let files = texts(&dir, RIG_FILES)?;
+    Ok((dir, files))
+}
+
+/// The files `names` of the venue in `dir`, each one's text (`None`: it has
+/// none).
+///
+/// # Errors
+/// One is there and doesn't read.
+pub fn texts(dir: &Path, names: impl IntoIterator<Item = &'static str>) -> Result<RigFiles, PairError> {
+    names
+        .into_iter()
         .map(|name| match lighting_data::read_if_there(&dir.join(name)) {
-            Ok(text) => Ok((*name, text)),
+            Ok(text) => Ok((name, text)),
             Err(why) => Err(PairError::Unreadable {
-                venue: venue.to_string(),
+                venue: dir.display().to_string(),
                 why: format!("{name}: {why}"),
             }),
         })
-        .collect::<Result<_, _>>()?;
-    Ok((dir, files))
+        .collect()
 }
 
 /// A [`snapshot`]'s files written back (one it had none of, taken out).

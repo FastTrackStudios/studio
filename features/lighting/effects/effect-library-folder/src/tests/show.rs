@@ -154,7 +154,7 @@ fn values_at(library: &Library, last_good: &crate::show::LastGood, clip: &PerFra
 fn an_effect_plays_on_with_the_module_it_had_when_a_new_one_is_broken() {
     let mut library = roomy();
     library.set_module("level", "return { of = function() return 0.25 end }");
-    let effect = "local level = require(\"level\")\nreturn {\n\tabout = \"a module's level\",\n\tframe = function(ctx, fixture, params) return { Dimmer = level.of() } end,\n}\n";
+    let effect = "local level = use(\"level\")\nreturn {\n\tabout = \"a module's level\",\n\tframe = function(ctx, fixture, params) return { Dimmer = level.of() } end,\n}\n";
     assert_eq!(library.load("levelled", effect), Loaded::Ok);
     let clip = PerFrameClip {
         effect: "levelled".into(),

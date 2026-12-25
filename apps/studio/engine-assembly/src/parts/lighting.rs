@@ -1186,7 +1186,8 @@ impl Engine {
     /// stage, and the fixtures under test, held where they're patched now.
     fn rig_changed(&self, state: &project::ProjectState) {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(state);
-        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        // Kept while they're held again: one let go of meanwhile stays so.
+        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner);
         if !tests.fixtures.is_empty() {
             self.hold_output(&tests);
         }
@@ -1221,11 +1222,10 @@ impl Engine {
                     return None;
                 };
                 let back = (dir.clone(), files.clone());
-                let now = back
-                    .1
-                    .iter()
-                    .map(|(name, _)| (*name, std::fs::read_to_string(back.0.join(name)).ok()))
-                    .collect();
+                let now = match pairing::texts(&back.0, back.1.iter().map(|(name, _)| *name)) {
+                    Ok(now) => now,
+                    Err(why) => return Some(Err(unreadable(why))),
+                };
                 if let Err(why) = pairing::restore(&back.0, &back.1) {
                     return Some(Err(unreadable(why)));
                 }
@@ -1244,9 +1244,11 @@ impl Engine {
                     let after = venue.patch.apply(&venue.fixtures, edit).map_err(Refusal::Patch)?;
                     let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
                     pairing::write_patch(&link, &venue.patch, &after).map_err(unreadable)?;
-                    steps.redo.clear();
                     let files = changed_files(&dir, files);
-                    steps.push(Step::Venue { dir, files });
+                    if !files.is_empty() {
+                        steps.redo.clear();
+                        steps.push(Step::Venue { dir, files });
+                    }
                     Ok(Some(serde_json::json!({ "venue": link })))
                 })();
                 drop(guard);
@@ -1271,9 +1273,11 @@ impl Engine {
                     venue.fixtures.apply(edit).map_err(Refusal::Fixture)?;
                     let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
                     pairing::write_type(&link, replacing, fixture_type).map_err(unreadable)?;
-                    steps.redo.clear();
                     let files = changed_files(&dir, files);
-                    steps.push(Step::Venue { dir, files });
+                    if !files.is_empty() {
+                        steps.redo.clear();
+                        steps.push(Step::Venue { dir, files });
+                    }
                     Ok(Some(serde_json::json!({ "venue": link })))
                 })();
                 drop(guard);

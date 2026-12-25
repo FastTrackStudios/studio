@@ -136,6 +136,9 @@ pub struct DeskHost {
     controllers: BTreeSet<PeerId>,
     /// What each has its finger on: let go of for it when it's gone.
     down: BTreeMap<PeerId, Vec<Finger>>,
+    /// What each has its finger on that another took since: letting go of it
+    /// lets go of nothing.
+    taken: BTreeMap<PeerId, Vec<Finger>>,
     /// Controllers that came since the busk / desk was last sent whole.
     new_busk: BTreeSet<PeerId>,
     new_desk: BTreeSet<PeerId>,
@@ -154,6 +157,7 @@ impl DeskHost {
             new_desk: controllers.clone(),
             controllers,
             down: BTreeMap::new(),
+            taken: BTreeMap::new(),
             carrier,
             busk: None,
             busk_at: f64::NEG_INFINITY,
@@ -176,6 +180,7 @@ impl DeskHost {
 
     /// `peer`'s fingers lifted.
     fn lift(&mut self, peer: PeerId, now: f64) -> Vec<Heard> {
+        self.taken.remove(&peer);
         let fingers = self.down.remove(&peer).unwrap_or_default();
         let up = |finger: Finger| Heard::Press {
             from: peer,
@@ -210,20 +215,35 @@ impl DeskHost {
                 Event::Received { from, bytes } => match serde_json::from_slice::<ToDesk>(&bytes) {
                     Ok(ToDesk::Press(press)) => {
                         if let Some((finger, down)) = Finger::of(&press) {
-                            // Let go by one it was taken from: the other holds it still.
-                            let held = |peer: &PeerId| self.down.get(peer).is_some_and(|fingers| fingers.contains(&finger));
-                            if !down && !held(&from) && self.down.keys().any(held) {
+                            // Let go by one it was taken from: the other holds
+                            // it still. (One that never held it ends it: a
+                            // latched build tapped on another phone.)
+                            let taken = self.taken.entry(from).or_default();
+                            let was_taken = taken.contains(&finger);
+                            taken.retain(|each| *each != finger);
+                            if !down && was_taken {
                                 continue;
                             }
                             // The busk has one of each: the newest press has it.
-                            for fingers in self.down.values_mut() {
+                            for (peer, fingers) in &mut self.down {
+                                let held = fingers.contains(&finger);
                                 fingers.retain(|each| *each != finger);
+                                if held && down && *peer != from {
+                                    self.taken.entry(*peer).or_default().push(finger);
+                                }
+                            }
+                            if !down {
+                                // Ended for everyone: a new press takes it from nobody.
+                                for fingers in self.taken.values_mut() {
+                                    fingers.retain(|each| *each != finger);
+                                }
                             }
                             if down {
                                 self.down.entry(from).or_default().push(finger);
                             }
                         } else if matches!(press, BuskPress::LetGo | BuskPress::BackToSong) {
                             self.down.clear();
+                            self.taken.clear();
                         }
                         heard.push(Heard::Press { from, press });
                     }

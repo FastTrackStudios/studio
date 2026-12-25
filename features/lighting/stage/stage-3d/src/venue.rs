@@ -84,6 +84,10 @@ pub struct FixtureRecord {
     // r[impl files.venue.multipatch] - the extra addresses of a multipatched fixture
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirrors: Vec<patch::DmxAddress>,
+    /// The mode it's in, where the venue says; else its model and the room
+    /// it has on the wire do.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
     /// The operator's own word for this fixture — "SL truss 3", "the one
     /// behind the drum riser". Distinct from `name`, which is the
     /// venue's. Has been in these files since they were written; the
@@ -704,9 +708,9 @@ impl PatchTable {
                 let address = f.dmx_address()?;
                 let gap = gaps.get(index).copied().flatten();
                 let mut found = if f.wired_as.is_empty() {
-                    crate::fixture_library::profile_for(manufacturer, model, gap)?
+                    crate::fixture_library::profile_for(manufacturer, model, &f.mode, gap)?
                 } else {
-                    crate::fixture_library::profile_for("", &f.wired_as, gap)?
+                    crate::fixture_library::profile_for("", &f.wired_as, &f.mode, gap)?
                 };
                 let wide = f.cell.filter(|cell| *cell > 0).map(|_| wide_colour(&found.profile.map));
                 let cell = f.cell.map(|cell| (cell, keep_cell(&mut found.profile.map, cell)));

@@ -275,4 +275,9 @@ fn letting_go_of_a_hit_another_took_leaves_it_held() {
     second.press(BuskPress::Hit { item: None, at: 4.0 }, 4.0).unwrap();
     apply(&mut host, &mut busk, 4.0);
     assert!(busk.hit.is_none());
+    // Latched on the first, tapped off on the second, which never held it.
+    first.press(hit("white"), 5.0).unwrap();
+    second.press(BuskPress::Hit { item: None, at: 6.0 }, 6.0).unwrap();
+    apply(&mut host, &mut busk, 6.0);
+    assert!(busk.hit.is_none());
 }
