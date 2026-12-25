@@ -483,6 +483,38 @@ fn an_rgb_intent_is_read_in_the_fixtures_declared_space() {
     assert_ne!(wide, srgb);
 }
 
+/// What a fixture has room for: up to the next address, a mirror's too, or
+/// the universe's end.
+#[test]
+fn a_gap_ends_at_a_mirror_and_at_the_universes_end() {
+    let mut first = record(1, 1, 1, "Uking", "Par");
+    first.mirrors = vec![DmxAddress {
+        universe: 1,
+        start_channel: 101,
+    }];
+    let rig = [
+        first,
+        record(2, 1, 93, "Uking", "Par"),
+        record(3, 1, 108, "Uking", "Par"),
+        record(4, 2, 509, "Uking", "Par"),
+        VenueFixture::default(),
+    ];
+    let gaps = crate::table::address_gaps(&rig);
+    assert_eq!(gaps, [Some(7), Some(8), Some(405), Some(4), None]);
+}
+
+/// A record that names its fixture's mode plays in it, whatever room it has.
+#[test]
+fn a_record_that_names_its_mode_plays_in_it() {
+    let library = library();
+    let widths = |mode: &str| {
+        let mut one = record(1, 1, 1, "Rockville", "ROCKSTRIP 252");
+        one.mode = mode.into();
+        PatchTable::from_venue(&[one], &library).by_chan(1).unwrap().map.footprint
+    };
+    assert_eq!((widths("7ch"), widths("3ch"), widths("")), (7, 3, 28));
+}
+
 /// r[verify files.venue.multipatch] - every mirror gets the bytes the primary gets
 #[test]
 fn a_multipatched_fixture_writes_every_address() {

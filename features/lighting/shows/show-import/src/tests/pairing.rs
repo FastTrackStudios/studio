@@ -915,6 +915,47 @@ fn moving_a_fixture_leaves_its_neighbours_mode() {
     assert_eq!(modes(&read.patch), modes(&before.patch));
 }
 
+/// Par 1 taken off the wire at Riverside: it keeps its places in the venue's
+/// groups through edits to them, and is in them when it's patched again.
+#[test]
+fn a_fixture_off_the_wire_keeps_its_places_in_the_groups() {
+    use patch::PatchAction;
+    let dir = copy_of("riverside", "off-the-wire");
+    let venue = dir.to_str().unwrap();
+    let edit = |action: PatchAction| {
+        let before = pairing::read(venue, "").unwrap();
+        let (patch, _) = before.patch.buildable();
+        let after = patch.apply(&before.fixtures, &action).unwrap();
+        pairing::write_patch(venue, &patch, &after).unwrap();
+    };
+    let group = |name: &str| -> Vec<u32> {
+        let text = std::fs::read_to_string(dir.join("groups.json")).unwrap();
+        let groups: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+        let record = groups.iter().find(|g| g["label"] == name).unwrap_or_else(|| panic!("no {name}"));
+        let mut chans = show_cook::stage::chans_of(record["channels"].as_array().unwrap());
+        chans.sort_unstable();
+        chans
+    };
+    edit(PatchAction::SetAddresses {
+        chan: 1,
+        addresses: Vec::new(),
+        force: true,
+    });
+    edit(PatchAction::SetFixtureGroup {
+        name: "Pole 1".into(),
+        chans: vec![2, 3],
+    });
+    edit(PatchAction::RenameFixtureGroup {
+        name: "Par Row 1".into(),
+        to: "Row 1".into(),
+    });
+    let (one, row, all) = (group("Pole 1"), group("Row 1"), group("Back Wall Pars"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(one, [1, 2, 3], "4 taken out by hand");
+    assert_eq!(row, [1, 5, 9, 13]);
+    assert_eq!(all, (1..=16).collect::<Vec<u32>>(), "one nobody edited");
+}
+
 /// A venue's file saved with a mistake in it while it plays: the rig stays as
 /// it last read, and says why. A `safety.json` the same: the fixtures it
 /// protected still are, the strobes at the lowest ceiling.

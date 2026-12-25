@@ -1353,20 +1353,48 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
     }
     if before.groups() != after.groups() {
         let old = read("groups.json")?;
-        let groups: Vec<serde_json::Value> = after
-            .groups()
-            .iter()
-            .map(|group| {
-                let mut record = old
+        let old: &[serde_json::Value] = old.as_array().map_or(&[], Vec::as_slice);
+        // A fixture off the wire isn't in the rig, nor a group of nothing
+        // else: they stay as recorded, for when it's back.
+        let records = read("fixtures.json")?;
+        let off_the_wire = |chan: &ChanId| {
+            before.get(*chan).is_none()
+                && after.get(*chan).is_none()
+                && records
                     .as_array()
-                    .and_then(|list| list.iter().find(|r| r["label"] == group.name.as_str()))
-                    .cloned()
-                    .unwrap_or_else(|| serde_json::json!({}));
-                record["label"] = serde_json::json!(group.name);
-                record["channels"] = serde_json::json!(group.chans.iter().map(ToString::to_string).collect::<Vec<_>>());
-                record
-            })
-            .collect();
+                    .is_some_and(|list| list.iter().any(|r| r["chan"].as_u64() == Some(u64::from(*chan))))
+        };
+        let recorded = |record: &serde_json::Value| show_cook::stage::chans_of(record["channels"].as_array().map_or(&[], Vec::as_slice));
+        let known = |name: &str, patch: &Patch| patch.groups().iter().any(|group| group.name == name);
+        let mut groups: Vec<serde_json::Value> = Vec::new();
+        for group in after.groups() {
+            let was = before.groups().iter().find(|was| was.name == group.name).or_else(|| {
+                // Renamed: the one with its fixtures that isn't there any more.
+                before
+                    .groups()
+                    .iter()
+                    .find(|was| was.chans == group.chans && !known(&was.name, after))
+            });
+            let record = was.and_then(|was| old.iter().find(|r| r["label"] == was.name.as_str()));
+            let mut now = record.cloned().unwrap_or_else(|| serde_json::json!({}));
+            now["label"] = serde_json::json!(group.name);
+            if record.is_none() || was.is_none_or(|was| was.chans != group.chans) {
+                let off = record
+                    .map(recorded)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|chan| off_the_wire(chan) && !group.chans.contains(chan));
+                let chans: Vec<String> = group.chans.iter().copied().chain(off).map(|chan| chan.to_string()).collect();
+                now["channels"] = serde_json::json!(chans);
+            }
+            groups.push(now);
+        }
+        for record in old {
+            let label = record["label"].as_str().unwrap_or_default();
+            if !known(label, before) && !known(label, after) && recorded(record).iter().any(off_the_wire) {
+                groups.push(record.clone());
+            }
+        }
         write("groups.json", &serde_json::Value::Array(groups))?;
     }
     for point in after.focus_points().iter().filter(|p| !before.focus_points().contains(p)) {

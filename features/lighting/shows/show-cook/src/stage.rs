@@ -90,7 +90,9 @@ struct GroupRecord {
     channels: Vec<serde_json::Value>,
 }
 
-fn chans_of(entries: &[serde_json::Value]) -> Vec<ChanId> {
+/// The channels a `groups.json` record's entries name.
+#[must_use]
+pub fn chans_of(entries: &[serde_json::Value]) -> Vec<ChanId> {
     let mut chans = Vec::new();
     for entry in entries {
         match entry {
