@@ -681,6 +681,10 @@ fn copy_lighting(source: &ProjectState, open: &Path, set: &setlist::Resolved) ->
     serde_json::json!({ "from": open, "songs": songs })
 }
 
+/// The longest a song's lights wait for it to land, seconds: past the 0.75
+/// a rolling set goes to the next song ahead, and its load.
+const LIGHTS_WAIT_SECONDS: u64 = 4;
+
 /// The engine as playing a setlist needs it: handles on its own parts.
 pub(crate) struct SetStage {
     pub(crate) session: SessionHistory,
@@ -717,6 +721,14 @@ pub(crate) struct SetStage {
 
 impl set_performance::Engine for SetStage {
     fn load(&self, folder: &Path) -> Result<(), String> {
+        use transport::Transport as _;
+        // Its lights wait for the song, which `locate` lands; never longer
+        // than this, whatever comes of it.
+        if self.transport.sent().playing {
+            self.lighting
+                .source
+                .land_at(self.transport.now() + u64::from(self.rate) * LIGHTS_WAIT_SECONDS);
+        }
         self.media.set_folder(folder.to_string_lossy().into_owned());
         // Its lights built ahead, offered to the build its coming in makes.
         if let Some(cooked) = self.lighting.take(folder) {
@@ -729,6 +741,7 @@ impl set_performance::Engine for SetStage {
             .session(folder, loading::Opening::SetlistSong, || self.session.open(folder))
             .map_err(|why| {
                 // The song open stays, its recordings where they were.
+                self.lighting.source.land_at(0);
                 self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = None;
                 if let Some(open) = &outgoing {
                     self.media.set_folder(open.to_string_lossy().into_owned());
@@ -781,6 +794,7 @@ impl set_performance::Engine for SetStage {
                 .map_err(|why| why.to_string())?;
             let at = if mix.graph.is_holding() { from } else { 0 };
             mix.graph.release_at(at);
+            self.lighting.source.land_at(from);
             return Ok(());
         }
         // A song came in while playing: the playhead lands on the block its
@@ -795,11 +809,13 @@ impl set_performance::Engine for SetStage {
                 .execute(TransportAction::LocateOnBlock { seconds, from })
                 .map_err(|why| why.to_string())?;
             mix.graph.release_at(from);
+            self.lighting.source.land_at(from);
             return Ok(());
         }
         // Stopped (or nothing held): there now, the graph from the next block.
         let seconds = outside.unwrap_or(seconds);
         mix.graph.release_at(0);
+        self.lighting.source.land_at(0);
         drop(mix);
         // A hand-over starts the next song on its sample: no declick (its
         // old place is the song before).

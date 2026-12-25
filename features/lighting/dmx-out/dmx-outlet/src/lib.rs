@@ -58,6 +58,12 @@
 //! ([`Source::lights`]), so the wire, the stage's sACN and every read of
 //! the lights agree, the transport playing or stopped. Nothing of it is on
 //! the audio thread or the lighting tick.
+//!
+//! **The strobe ceiling** ([`Source::set_ceiling`]) is held last, on what goes
+//! out ([`Target::kept`]): the show's frames are under it already, and nothing
+//! above (a stop and a hand over it, a panic, the master, a frozen stage,
+//! blind), pressed however fast, makes a strobe of them. A fixture under test
+//! is left out.
 
 pub mod heads;
 
@@ -393,7 +399,15 @@ pub struct Target(
     Arc<RwLock<Option<DmxOutRef>>>,
     Arc<RwLock<Blinding>>,
     Arc<std::sync::Mutex<heads::Turning>>,
+    Arc<std::sync::Mutex<Limit>>,
 );
+
+/// The strobe ceiling on what goes out, and when it last did.
+#[derive(Debug, Default)]
+struct Limit {
+    wire: light_safety_engine::wire::Wire,
+    last: f64,
+}
 
 /// How long the wire takes back from a blind's parked frame to the live
 /// one, seconds.
@@ -464,13 +478,29 @@ impl Target {
     }
 
     /// [`wire`](Self::wire) for `live` of `source`, its moving heads kept
-    /// ([`heads`]): what goes out.
+    /// ([`heads`]), no channel that steps swept, and under the strobe ceiling:
+    /// what goes out.
     #[must_use]
     pub fn kept(&self, source: &Source, live: Option<Lights>, at: f64) -> Option<Lights> {
         let through = source.panicked() || live.as_ref().is_some_and(|live| source.blacked_out(live));
         let parked = !through && self.blinded().is_some();
         let mut lights = self.wire(live, at, through)?;
         let held = source.1.read().unwrap_or_else(PoisonError::into_inner);
+        // Before the heads: one crossing a keep-out may be dark by its shutter.
+        if !held.steps.is_empty()
+            && !parked
+            && let Some(live) = &live
+        {
+            for (universe, channel) in &held.steps {
+                let at = usize::from(*channel);
+                if let (Some(slot), Some(byte)) = (
+                    lights.numbers.iter().position(|n| n == universe && *n != 0),
+                    live.universe(*universe).and_then(|levels| levels.get(at)),
+                ) {
+                    lights.levels[slot][at] = *byte;
+                }
+            }
+        }
         if !held.heads.is_empty() {
             self.2.lock().unwrap_or_else(PoisonError::into_inner).keep(
                 &held.heads,
@@ -480,6 +510,13 @@ impl Target {
                 at,
             );
         }
+        let mut limit = self.3.lock().unwrap_or_else(PoisonError::into_inner);
+        let Limit { wire, last } = &mut *limit;
+        #[expect(clippy::cast_possible_truncation, reason = "seconds between two frames")]
+        let seconds = (at - *last).clamp(0.0, 1.0) as f32;
+        *last = last.max(at);
+        wire.set(&held.lamps, held.ceiling);
+        wire.clamp(&lights.numbers, &mut lights.levels, &held.tested, seconds);
         Some(lights)
     }
 
@@ -504,6 +541,9 @@ pub struct Source(Arc<RwLock<Outlet>>, Arc<RwLock<Held>>);
 #[derive(Default)]
 struct Outlet {
     current: Option<DmxOutletController>,
+    /// What the last one had out when it went (a song with no lights came
+    /// in), while there's none: the rig still has it, and is to go dark.
+    left: Option<Box<Lights>>,
     on_stop: OnStop,
     steady: Steady,
     hands: Hands,
@@ -520,7 +560,7 @@ impl Outlet {
 /// What's held over the show (a fixture under test), and what the safety
 /// rules let through of it: panic lets none of it through, and with
 /// strobes off its strobe channels are held closed.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Held {
     /// (universe, channel from 0, byte).
     bytes: Vec<(u16, u16, u8)>,
@@ -531,11 +571,38 @@ struct Held {
     /// What a panic leaves the rig's lights at, over the show's frame.
     dark: Vec<(u16, u16, u8)>,
     no_strobes: bool,
-    /// The grand master: these channels (intensities) scaled by the level,
+    /// The grand master, and the channels it scales (the rig's intensities),
     /// under what's held.
-    master: Option<(f32, Vec<(u16, u16)>)>,
+    master: f32,
+    intensities: Vec<(u16, u16)>,
     /// The rig's moving heads.
     heads: Vec<heads::Head>,
+    /// The rig's channels that step (shutters, wheels).
+    steps: Vec<(u16, u16)>,
+    /// What of `bytes` is a fixture under test.
+    tested: Vec<(u16, u16)>,
+    /// The rig's fixtures, and the flashes a second each may make.
+    lamps: Vec<light_safety_engine::wire::Lamp>,
+    ceiling: f32,
+}
+
+impl Default for Held {
+    fn default() -> Held {
+        Held {
+            bytes: Vec::new(),
+            strobes: Vec::new(),
+            panic: false,
+            dark: Vec::new(),
+            no_strobes: false,
+            master: 1.0,
+            intensities: Vec::new(),
+            heads: Vec::new(),
+            steps: Vec::new(),
+            tested: Vec::new(),
+            lamps: Vec::new(),
+            ceiling: light_safety::DEFAULT_MAX_HZ,
+        }
+    }
 }
 
 impl Lights {
@@ -580,6 +647,11 @@ impl Source {
             outlet.set_on_stop(source.on_stop);
             outlet.set_steady(source.steady);
         }
+        source.left = match (&source.current, &outlet) {
+            (Some(was), None) => Some(Box::new(was.lights())),
+            (None, None) => source.left.take(),
+            (_, Some(_)) => None,
+        };
         source.current = outlet;
         source.tell_hands();
     }
@@ -622,24 +694,29 @@ impl Source {
     }
 
     /// The universes the current outlet last published, with the held
-    /// bytes over them (only those, when no outlet plays).
+    /// bytes over them. With no outlet, the last one's with the rig's lights
+    /// dark ([`Source::set_dark`]; every channel at 0 when nobody said which
+    /// they are).
     #[must_use]
     pub fn lights(&self) -> Option<Lights> {
-        let published = self
-            .0
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .current
-            .as_ref()
-            .map(DmxOutletController::lights);
+        let source = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let (playing, left) = (source.current.as_ref().map(DmxOutletController::lights), source.left.clone());
+        drop(source);
         let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
-        let published = match (&held.master, published) {
-            (Some((level, channels)), Some(mut lights)) => {
-                lights.scale(channels, *level);
-                Some(lights)
+        let published = playing.or_else(|| {
+            let mut left = *left?;
+            if held.dark.is_empty() {
+                left.levels = [[0; CHANNELS]; MAX_UNIVERSES];
             }
-            (_, published) => published,
-        };
+            left.hold(&held.dark.iter().copied().filter(|(n, ..)| left.numbers.contains(n)).collect::<Vec<_>>());
+            Some(left)
+        });
+        let published = published.map(|mut lights| {
+            if held.master < 1.0 {
+                lights.scale(&held.intensities, held.master);
+            }
+            lights
+        });
         if held.panic {
             let mut lights = published?;
             // Not a universe the show doesn't send: it would be all zeroes.
@@ -667,6 +744,28 @@ impl Source {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
         now.bytes = held;
         now.strobes = strobes;
+        now.tested.clear();
+    }
+
+    /// [`hold`](Self::hold), of which the channels `tested` (universe, channel
+    /// from 0) are fixtures under test: above the strobe ceiling.
+    pub fn hold_tested(&self, held: Vec<(u16, u16, u8)>, strobes: Vec<(u16, u16, u8)>, tested: Vec<(u16, u16)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        (now.bytes, now.strobes, now.tested) = (held, strobes, tested);
+    }
+
+    /// The rig's fixtures and the flashes a second each may make, whatever
+    /// makes them, from the next frame offered; and its channels that step (a
+    /// shutter, a wheel), never swept on the way back from blind.
+    pub fn set_ceiling(&self, lamps: Vec<light_safety_engine::wire::Lamp>, ceiling: f32, steps: Vec<(u16, u16)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        (now.lamps, now.ceiling, now.steps) = (lamps, ceiling, steps);
+    }
+
+    /// The channels the grand master scales, from the next frame: the rig
+    /// changed under it.
+    pub fn set_intensities(&self, channels: Vec<(u16, u16)>) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).intensities = channels;
     }
 
     /// From the next frame, `channels` (universe, channel from 0: the
@@ -675,7 +774,8 @@ impl Source {
     /// nothing.
     pub fn set_master(&self, level: f32, channels: Vec<(u16, u16)>) {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
-        now.master = (level < 1.0).then_some((level.clamp(0.0, 1.0), channels));
+        now.master = level.clamp(0.0, 1.0);
+        now.intensities = channels;
     }
 
     /// The rig's moving heads, from the next frame offered ([`heads`]).

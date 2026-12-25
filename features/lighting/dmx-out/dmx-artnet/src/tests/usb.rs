@@ -214,6 +214,9 @@ fn nothing_is_written_before_the_first_frame_or_while_held() {
     assert!(world.frames().is_empty(), "held at the desk");
     assert!(shared.status().connected, "the port stays open while held");
     shared.pause(false);
+    run_until(&mut link, &world, 1.05);
+    assert!(world.frames().is_empty(), "not the light from before it was held");
+    shared.offer(&[2; CHANNELS]);
     run_until(&mut link, &world, 1.1);
     assert!(!world.frames().is_empty());
 }

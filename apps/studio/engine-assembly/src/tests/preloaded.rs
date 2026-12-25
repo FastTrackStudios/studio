@@ -228,6 +228,7 @@ fn lights_alone(folder: &Path, frames: u64) -> Vec<u8> {
 /// alone; the unlit song's, none lit; song 2's as alone, from its start.
 #[test]
 fn only_the_current_songs_show_sends_dmx() {
+    use dmx_out::DmxOut as _;
     let root = tempfile::tempdir().unwrap();
     let folders = Folders {
         songs: root.path().join("Songs"),
@@ -244,10 +245,21 @@ fn only_the_current_songs_show_sends_dmx() {
         make_song(&engine, &folders.songs, 3, None, Some(unlit)),
     ];
     let performer = open_setlist(&engine, folders, 3);
+    let out: dmx_out::DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
+    out.execute(dmx_out::OutputAction::AddOutput {
+        output: dmx_out::Output::new(
+            1,
+            dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Path("/dev/fake".into()))),
+        ),
+    })
+    .unwrap();
+    engine.set_dmx_out(Some(out.clone()));
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
     let three = u64::from(RATE) * 3;
     render(&engine, three);
     let lit = universe(&engine);
+    engine.send_lights(3.0);
+    assert_eq!(out.last_sent(1).map(|sent| sent.to_vec()), Some(lit.clone()));
     assert!(lit.iter().any(|v| *v > 0), "song 1 lit 3 s in");
     assert_eq!(lit, lights_alone(&songs[0], three), "song 1's lights, as alone");
 
@@ -258,6 +270,9 @@ fn only_the_current_songs_show_sends_dmx() {
         "the unlit song: nothing lit, {:?}",
         universe(&engine)
     );
+    // A node keeps the last frame it was sent: the dark has to be sent.
+    engine.send_lights(5.0);
+    assert_eq!(out.last_sent(1), Some([0; 512]), "song 1's light isn't left on");
 
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
     render(&engine, three);

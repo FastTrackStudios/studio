@@ -25,6 +25,8 @@ pub struct Contribution {
     /// Where in its content it is, in beats of content (after offset,
     /// speed and loop).
     pub at: f64,
+    /// How long its clip has played, in the song's beats.
+    pub played: f64,
     /// Where a looping effect starts in its cycle, 0 to 1.
     pub phase: f64,
     /// 0 to 1: intensity × fade in × fade out (× the item's and every
@@ -86,6 +88,7 @@ pub struct ContributionRef<'a> {
     /// Who it plays on: the innermost lane's target that's set.
     pub target: Option<&'a Target>,
     pub at: f64,
+    pub played: f64,
     pub phase: f64,
     pub level: f64,
     /// The fades alone ([`Contribution::fade`]).
@@ -105,6 +108,7 @@ impl ContributionRef<'_> {
             content: self.content.clone(),
             target: self.target.cloned(),
             at: self.at,
+            played: self.played,
             phase: self.phase,
             level: self.level,
             fade: self.fade,
@@ -180,6 +184,7 @@ impl LightingItem {
             f(ContributionRef {
                 level: c.level * level,
                 fade: c.fade * level,
+                played: c.played / item.rate.max(f64::MIN_POSITIVE),
                 ..c
             })
         });
@@ -250,6 +255,7 @@ impl LightingItem {
                                 fade,
                                 target,
                                 visited,
+                                pace: outer.pace * clip.speed.max(f64::MIN_POSITIVE),
                             };
                             inner.walk(at, nested, &context, f);
                         });
@@ -260,6 +266,7 @@ impl LightingItem {
                         content,
                         target,
                         at: at.unwrap_or(0.0),
+                        played: beat.map_or(0.0, |beat| (beat - clip.start) / outer.pace),
                         phase: clip.phase,
                         level,
                         fade,
@@ -408,6 +415,8 @@ struct Context<'t> {
     fade: f64,
     target: Option<&'t Target>,
     visited: [ItemId; MAX_PATH],
+    /// Its beats a beat of the item walked.
+    pace: f64,
 }
 
 impl Context<'_> {
@@ -419,6 +428,7 @@ impl Context<'_> {
             fade: 1.0,
             target: None,
             visited: [ItemId(0); MAX_PATH],
+            pace: 1.0,
         }
     }
 }

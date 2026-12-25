@@ -680,3 +680,47 @@ fn the_same_items_later_on_the_timeline_give_the_same_frames_from_their_start() 
     }
     assert!(changing > 1_000, "the items move ({changing} of {FRAMES})");
 }
+
+/// The song goes from 120 to 100 at bar 9, then slows from 100 to 50: a
+/// one-bar chase is on every downbeat and never runs backwards, and the time
+/// a clip has played only grows.
+#[test]
+fn a_chase_stays_on_the_beat_through_tempo_changes() {
+    use tempo_map::{TempoMap, TempoPoint, TimeSignature};
+    let tempo = TempoMap::from_points(
+        120.0,
+        TimeSignature::COMMON,
+        [TempoPoint::new(16.0, 100.0), TempoPoint::new(40.0, 50.0)],
+    );
+    let one_bar = light_show::Timing {
+        speed: light_show::Speed::Master("Song".into()),
+        measure: 4.0,
+        ..light_show::Timing::default()
+    };
+    let start = 2.0;
+    let cycles = |at: f64| {
+        let at = time::Seconds(at);
+        one_bar.cycles(crate::items::song_clock(&tempo, start, at), &crate::items::speeds_at(&tempo, at))
+    };
+    let first = tempo.beats_at(time::Seconds(start)).0;
+    for bar in 1..24_u8 {
+        let downbeat = tempo.seconds_at(time::Beats(first + f64::from(bar) * 4.0)).0;
+        assert!((cycles(downbeat) - f32::from(bar)).abs() < 1e-3, "bar {bar}: {}", cycles(downbeat));
+    }
+    let (mut turned, mut played) = (0.0, 0.0);
+    for frame in 80..2_400_u32 {
+        let at = f64::from(frame) / 40.0;
+        assert!(cycles(at) >= turned - 1e-4, "back at {at}");
+        turned = cycles(at);
+        // A clip that began on beat 28, 14 s in.
+        let beats = tempo.beats_at(time::Seconds(at)).0 - 28.0;
+        if beats >= 0.0 {
+            let on = crate::items::elapsed(&tempo, time::Seconds(at), beats, beats);
+            assert!((on - (at - 14.0)).abs() < 1e-6 && on >= played, "{on} s at {at}");
+            played = on;
+        }
+    }
+    // Twice as fast, begun after the change to 100: 2 beats of the song, 4 of its own.
+    let at = tempo.seconds_at(time::Beats(36.0));
+    assert!((crate::items::elapsed(&tempo, at, 4.0, 2.0) - 2.4).abs() < 1e-6);
+}

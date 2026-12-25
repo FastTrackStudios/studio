@@ -623,14 +623,42 @@ impl Engine {
     /// [`live_now`](Self::live_now) from `reads`.
     fn live_from(&self, lighting: &lighting_item_player::LightingSource, reads: &PressRead) -> playback::Live {
         let live = lighting.live();
-        if reads.starts.is_empty() && live.columns.values().all(|s| s.live.is_empty()) {
+        if reads.starts.is_empty()
+            && live
+                .columns
+                .values()
+                .all(|s| s.live.is_empty() && s.flashed.is_none() && s.released.is_empty())
+        {
             return live;
         }
         let now = desk_items::expire_from(&live, &reads.starts, &reads.tempo, self.playhead());
         if now != live {
-            lighting.set_live(now.clone());
+            lighting.keep_live(&live, now.clone());
         }
         now
+    }
+
+    /// What's held on the desk kept to the playhead, from the control loop
+    /// ([`link_tick`](Self::link_tick)): a jump back, a loop or another song
+    /// doesn't drop what a hand holds, nor fire again a hit let go
+    /// (`desk_items::expire_from`). At `now_us`, the loop's clock: what's
+    /// over is looked for a few times a second.
+    pub(crate) fn keep_holds(&self, now_us: u64) {
+        use transport::Transport as _;
+        let Ok(mix) = self.mix.try_lock() else { return };
+        let lighting = mix.lighting.clone();
+        drop(mix);
+        lighting.landed(self.transport.now());
+        let (live, now) = (lighting.live(), self.playhead());
+        let ahead = |at: Option<f64>| at.is_some_and(|at| at > now);
+        let looks = now_us % 50_000 < 5_000;
+        if live
+            .columns
+            .values()
+            .any(|state| ahead(state.since) || ahead(state.flashed) || (looks && (state.since.is_some() || !state.released.is_empty())))
+        {
+            self.live_from(&lighting, &self.press_reads(&lighting));
+        }
     }
 
     /// What a press reads of the project: the batch's, while one is held
@@ -861,7 +889,7 @@ fn frozen_at(bytes: &[Frozen], level: f32) -> Vec<(u16, u16, u8)> {
 
 /// Every intensity channel of the rig (universe, channel from 0): a
 /// dimmer, or a colour emitter of a fixture with none.
-fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
+pub(crate) fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
     let mut out = Vec::new();
     for patched in rig.patch.fixtures() {
         let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else {
@@ -883,6 +911,24 @@ fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
                         .map(|a| (a.universe, a.start_channel.saturating_sub(1).saturating_add(*offset))),
                 );
             }
+        }
+    }
+    out
+}
+
+/// The rig's channels that step (universe, channel from 0): a shutter's or a
+/// wheel's byte between two of theirs is another one altogether.
+pub(crate) fn step_channels(stage: &show_cook::Stage) -> Vec<(u16, u16)> {
+    use fixture::Attribute as A;
+    let steps = |attr: &A| matches!(attr, A::Strobe | A::ColorWheel { .. } | A::GoboWheel { .. });
+    let mut out = Vec::new();
+    for (_, patched) in stage.table.iter() {
+        for (offset, _) in patched.map.channels.iter().filter(|(_, attr)| steps(attr)) {
+            out.extend(
+                patched
+                    .addresses()
+                    .map(|a| (a.universe, a.start_channel.saturating_sub(1).saturating_add(*offset))),
+            );
         }
     }
     out
@@ -1073,8 +1119,9 @@ impl Engine {
             .as_ref()
             .map(|(bytes, level)| frozen_at(bytes, *level))
             .unwrap_or_default();
+        let under_test = tested.iter().map(|(universe, channel, _)| (*universe, *channel)).collect();
         held.extend(tested);
-        self.lights.hold(held, strobes);
+        self.lights.hold_tested(held, strobes, under_test);
     }
 }
 

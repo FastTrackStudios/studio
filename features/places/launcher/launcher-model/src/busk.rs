@@ -694,6 +694,9 @@ pub enum BuskPress {
     /// no talking light, AUTO off, nothing waiting) and the song's own
     /// lighting plays, all of it, at once.
     BackToSong,
+    /// Everything held or running let go: hits, fills, builds, stops, and an
+    /// ending on its way called off.
+    LetGo,
 }
 
 /// What the busk asks of the desk, in order.
@@ -869,6 +872,7 @@ impl Busk {
                     self.talking = false;
                     out.push(Drive::Talking(false));
                 }
+                out.extend(self.let_go());
                 self.look = None;
                 self.hold = None;
                 self.auto = false;
@@ -878,6 +882,7 @@ impl Busk {
                 out.push(Drive::Release);
                 out.push(Drive::SongCues(SongCues::All));
             }
+            BuskPress::LetGo => out.extend(self.let_go()),
             BuskPress::Master(master, value) => {
                 match master {
                     Master::Intensity => self.masters.intensity = value.clamp(0.0, 1.0),
@@ -1231,6 +1236,24 @@ impl Busk {
     #[must_use]
     pub fn freezing(&self) -> bool {
         self.stop.is_some() || self.groove.is_some()
+    }
+
+    /// Everything of the moment let go, and nothing left to happen on time: an
+    /// ending called off would black the stage out seconds after.
+    fn let_go(&mut self) -> Vec<Drive> {
+        let mut out = self.transport_started();
+        out.extend(self.hit.take().map(|item| hit(&item, false)));
+        out.extend(self.fill.take().map(|item| Drive::Fill { item, down: false }));
+        out.extend(self.build.take().map(|build| Drive::BuildEnd { item: build.item }));
+        let swell = self.ending.take().and_then(|ending| ending.swell);
+        out.extend(swell.map(|item| Drive::BuildEnd { item }));
+        self.ending_tail = None;
+        for (_, drive) in std::mem::take(&mut self.due) {
+            if matches!(drive, Drive::Hit { down: false, .. }) && !out.contains(&drive) {
+                out.push(drive);
+            }
+        }
+        out
     }
 
     /// STOP let go: its effect's end and the settle called off, the stage

@@ -1502,3 +1502,26 @@ fn below_the_first_step_the_look_fades_to_dark() {
         .unwrap();
     assert_eq!(live.columns[&ColumnId(9)].params.level, 0.0);
 }
+
+/// Everything let go is the library's hits too: a strobe held on a pad ends
+/// with BACK TO SONG and with a blackout that releases all.
+#[test]
+fn everything_let_go_ends_a_hit_that_is_held() {
+    let hand = Owner::Hand { by: "JT".into() };
+    let down = PlaybackAction::FlashEffect {
+        column: HITS,
+        effect: "strobe".into(),
+        down: true,
+    };
+    let blackout = PlaybackAction::SelectEntry {
+        column: LOOKS,
+        entry: EntryId(2),
+    };
+    for press in [PlaybackAction::ReleaseAll, blackout] {
+        let held = Live::default().apply(&desk(), &down, &hand, 1.0).unwrap();
+        assert_eq!(held.columns[&HITS].effects.len(), 1);
+        let after = held.apply(&desk(), &press, &hand, 2.0).unwrap();
+        assert!(after.columns[&HITS].effects.is_empty(), "{press:?}");
+        assert_eq!(after.columns[&HITS].released.len(), 1, "let go as a finger does: {press:?}");
+    }
+}

@@ -993,6 +993,12 @@ impl Mix {
             let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
             self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
             self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
+            self.lights.set_ceiling(
+                show_cook::live_items::lamps(&stage, &rig.safety),
+                rig.safety.strobe.max_hz.min(rig.safety.venue_ceiling_hz),
+                super::lighting::step_channels(&stage),
+            );
+            self.lights.set_intensities(super::lighting::intensity_channels(&rig));
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.

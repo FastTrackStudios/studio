@@ -712,6 +712,7 @@ impl CuePlayer {
     fn recipe_time(&self, id: usize) -> f32 {
         match self.active.get(id) {
             Some(active) if active.recipe.timing.once => self.clock - active.since,
+            Some(active) if active.recipe.timing.speed.master() == Some("Song") => self.song_clock.unwrap_or(self.clock),
             _ => self.clock,
         }
     }
@@ -945,6 +946,9 @@ pub struct CuePlayer {
     // r[impl effects.sync.shared-clock]
     // r[impl cues.seek-keeps-the-clock]
     clock: f32,
+    /// [`clock`](Self::clock) as the song counts it
+    /// ([`set_song_clock`](Self::set_song_clock)).
+    song_clock: Option<f32>,
     /// Real seconds, advanced by `tick` only. Follows run on this,
     /// because a follow is "N beats after the operator pressed GO" and
     /// has nothing to do with where a transport is.
@@ -987,6 +991,7 @@ impl CuePlayer {
             active: Vec::new(),
             stack: Vec::new(),
             clock: 0.0,
+            song_clock: None,
             wall: 0.0,
             last_take_wall: None,
             bpm: 120.0,
@@ -1196,6 +1201,7 @@ impl CuePlayer {
         }
         let mut scratch = Self::sharing(Arc::clone(&self.cues));
         scratch.clock = self.clock;
+        scratch.song_clock = self.song_clock;
         scratch.wall = self.wall;
         if index > 0 {
             scratch.jump_to_end_of(index.saturating_sub(1), show);
@@ -1938,6 +1944,17 @@ impl CuePlayer {
     // r[impl cues.seek-keeps-the-clock] - the transport drives the clock, not the seek
     pub const fn set_clock(&mut self, secs: f32) {
         self.clock = secs;
+        self.song_clock = None;
+    }
+
+    /// The clock for what loops on the song's own speed master: the song's
+    /// beats since the clock's zero, as seconds at its tempo now. The same
+    /// as the clock while the tempo keeps; after a tempo change it's what
+    /// keeps a one-bar chase on the bar. After [`set_clock`](Self::set_clock),
+    /// which ends it.
+    // r[impl effects.sync.follows-the-song]
+    pub const fn set_song_clock(&mut self, secs: f32) {
+        self.song_clock = Some(secs);
     }
 
     /// Drops fades that have finished. Once a stage is fully arrived,

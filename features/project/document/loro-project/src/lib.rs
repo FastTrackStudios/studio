@@ -993,7 +993,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             text: read_chart_text(doc),
             document: read_chart_document(doc),
         },
-        safety: song_value(doc, SAFETY).unwrap_or_default(),
+        safety: read_safety(doc),
         levelers: {
             let levelers: serde_json::Map<String, serde_json::Value> =
                 read_records::<serde_json::Value>(doc, LEVELERS).into_iter().collect();
@@ -1145,6 +1145,39 @@ fn write_palettes(doc: &LoroDoc, before: &palette::Palettes, after: &palette::Pa
 /// unreadable.
 fn song_value<T: DeserializeOwned>(doc: &LoroDoc, name: &str) -> Option<T> {
     doc.get_map(SONG).get(name).and_then(|value| read_record(&value.into_value().ok()?))
+}
+
+/// The show's safety rules. A rule (one of a list of them) this version can't
+/// read, that a newer app wrote, loses only itself; a strobe ceiling it can't
+/// read is the lowest anyone asks: never none.
+fn read_safety(doc: &LoroDoc) -> light_safety::SafetyRules {
+    if doc.get_map(SONG).get(SAFETY).is_none() {
+        return light_safety::SafetyRules::default();
+    }
+    if let Some(rules) = song_value(doc, SAFETY) {
+        return rules;
+    }
+    let written = song_value::<serde_json::Map<String, serde_json::Value>>(doc, SAFETY);
+    let mut ceiling_unread = written.is_none();
+    let mut kept = serde_json::Map::new();
+    let reads = |rule: &str, value: &serde_json::Value| {
+        serde_json::from_value::<light_safety::SafetyRules>(serde_json::json!({ rule: value })).is_ok()
+    };
+    for (rule, value) in written.unwrap_or_default() {
+        if reads(&rule, &value) {
+            kept.insert(rule, value);
+        } else if let serde_json::Value::Array(entries) = value {
+            let entries = entries.into_iter().filter(|entry| reads(&rule, &serde_json::json!([entry]))).collect();
+            kept.insert(rule, serde_json::Value::Array(entries));
+        } else {
+            ceiling_unread |= rule == "strobe" || rule == "venue_ceiling_hz";
+        }
+    }
+    let mut rules: light_safety::SafetyRules = serde_json::from_value(serde_json::Value::Object(kept)).unwrap_or_default();
+    if ceiling_unread {
+        rules.venue_ceiling_hz = rules.venue_ceiling_hz.min(light_safety::BROADCAST_MAX_HZ);
+    }
+    rules
 }
 
 /// Each track's regions and markers, a record each keyed `track/id`.

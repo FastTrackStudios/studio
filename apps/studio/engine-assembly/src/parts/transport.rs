@@ -287,6 +287,7 @@ impl Engine {
         if self.let_freeze_go_on_play() {
             tracing::info!(lighting.freeze = "let go", "the transport started: the stage's freeze let go");
         }
+        self.keep_holds(now_us);
         self.roll_on();
         self.post_roll();
         let (heard, link) = {

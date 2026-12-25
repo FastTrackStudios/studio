@@ -410,6 +410,7 @@ enum Source {
 struct Found {
     clip: Source,
     at: f64,
+    played: f64,
     level: f64,
     /// Its fades alone: how far it has crossfaded from what's under it.
     fade: f64,
@@ -938,6 +939,7 @@ impl ItemLights {
         // The show's own time (#1160); the hand take, played over it, on it too.
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let clock = (at.0 - *start) as f32;
+        let song_clock = crate::items::song_clock(tempo, *start, at);
         let position = bars_at(tempo, at);
         // The hits: what rings, added over everything below.
         if !again {
@@ -985,6 +987,7 @@ impl ItemLights {
                     Found {
                         clip,
                         at: c.at,
+                        played: c.played,
                         level: c.level,
                         fade: c.fade,
                         blend: c.blend,
@@ -1004,6 +1007,7 @@ impl ItemLights {
                     Found {
                         clip: Source::Overlay(clip),
                         at: c.at,
+                        played: c.played,
                         level: c.level,
                         fade: c.fade,
                         blend: c.blend,
@@ -1021,7 +1025,6 @@ impl ItemLights {
             };
             (f.priority, modulates)
         });
-        let seconds_per_beat = 60.0 / bpm.max(1.0);
         let mut out: Map<'_, (ChanId, Attribute), f32> = alloc.map();
         let mut intents = alloc.map();
         let mut dimmed: Map<'_, ChanId, u8> = alloc.map();
@@ -1046,7 +1049,7 @@ impl ItemLights {
                     relative = prepared.relative;
                     modulates = prepared.modulates;
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-                    let elapsed = (found.at * seconds_per_beat) as f32;
+                    let elapsed = crate::items::elapsed(tempo, show_at, found.at, found.played) as f32;
                     if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), per_frame.as_mut()) {
                         let Playing {
                             player, values, scratch, ..
@@ -1075,7 +1078,7 @@ impl ItemLights {
                     modulates = prepared.modulates;
                     from_overlay = true;
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-                    let elapsed = (found.at * seconds_per_beat) as f32;
+                    let elapsed = crate::items::elapsed(tempo, at, found.at, found.played) as f32;
                     if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), overlay.per_frame.as_mut().or(per_frame.as_mut()))
                     {
                         let Playing {
@@ -1105,6 +1108,7 @@ impl ItemLights {
                 },
             };
             player.set_clock(clock);
+            player.set_song_clock(song_clock);
             // An effect plays over what the layers below show: its steps'
             // deltas move their level and colour (#1149: a desk FX column's
             // chase held the wall bars at their level, or dark without one).
@@ -1225,6 +1229,7 @@ impl ItemLights {
             hand.elapsed += wall_dt.max(0.0);
             hand.player.set_elapsed(hand.elapsed);
             hand.player.set_clock(clock);
+            hand.player.set_song_clock(song_clock);
             let (values, own) = hand.player.output_in(&show, &none, &floor);
             for (key, value) in values {
                 if key.1 == Attribute::Dimmer {
@@ -1395,24 +1400,115 @@ pub fn dark(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<(u16, u16, 
 /// `patched`'s shutter as the strobe ceiling slows it, `open` where it rests;
 /// `None` with no strobe channel.
 fn shutter(patched: &dmx_encode::Patched, open: Option<f32>) -> Option<light_safety_engine::strobe::Shutter> {
-    use light_safety_engine::strobe::{Shutter, Speed};
+    use light_safety_engine::strobe::Shutter;
     let map = &patched.map;
     map.offset_of(&Attribute::Strobe)?;
     let sent = |byte: u8| dmx_encode::attribute_value_of_byte(map, &Attribute::Strobe, byte);
-    let speed = |range: &fixture::StrobeRange| {
-        let guessed = || Speed::guessed(sent(range.from), sent(range.to), range.falling);
-        let Some((from, to)) = range.hz else { return guessed() };
-        let span = f32::from(range.to.saturating_sub(range.from)).max(1.0);
-        let hz = |byte: u8| (to - from).mul_add(f32::from(byte.saturating_sub(range.from)) / span, from);
-        let steps: Vec<(f32, f32)> = (range.from..=range.to).map(|byte| (sent(byte), hz(byte))).collect();
-        Speed::known(&steps).unwrap_or_else(guessed)
-    };
     let dims = |(_, attr): &(u16, Attribute)| matches!(attr, Attribute::Dimmer | Attribute::ColorAdd { .. });
     Some(Shutter {
         open: open.unwrap_or(0.0).clamp(0.0, 1.0),
-        speeds: patched.profile.strobes.iter().map(speed).collect(),
+        speeds: patched.profile.strobes.iter().map(|range| speed(range, sent)).collect(),
         dims: map.channels.iter().any(dims),
     })
+}
+
+/// How fast a shutter strobes over `range`, each byte's value by `sent`.
+fn speed(range: &fixture::StrobeRange, sent: impl Fn(u8) -> f32) -> light_safety_engine::strobe::Speed {
+    use light_safety_engine::strobe::Speed;
+    let guessed = || Speed::guessed(sent(range.from), sent(range.to), range.falling);
+    let Some((from, to)) = range.hz else { return guessed() };
+    let span = f32::from(range.to.saturating_sub(range.from)).max(1.0);
+    let hz = |byte: u8| (to - from).mul_add(f32::from(byte.saturating_sub(range.from)) / span, from);
+    let steps: Vec<(f32, f32)> = (range.from..=range.to).map(|byte| (sent(byte), hz(byte))).collect();
+    Speed::known(&steps).unwrap_or_else(guessed)
+}
+
+/// The rig's fixtures as the strobe ceiling reads them off the wire, each at
+/// each of its addresses. One patched lamp by lamp is there as a whole (its
+/// lamps in turn flash it) and lamp by lamp (one lit steadily doesn't hide
+/// another's flashing).
+#[must_use]
+pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safety_engine::wire::Lamp> {
+    use light_safety_engine::strobe::{Shutter, Speed};
+    use light_safety_engine::wire::{Lamp, Level, Strobe};
+    let mut least: std::collections::BTreeMap<ChanId, f32> = std::collections::BTreeMap::new();
+    for protected in rules.protected.iter().filter(|protected| protected.min_level > 0.0) {
+        for chan in light_patch::selection::resolve_with(&protected.target, &stage.groups, &stage.rig, &stage.roles) {
+            least.entry(chan).or_insert(protected.min_level);
+        }
+    }
+    let mut whole: std::collections::BTreeMap<(u16, u16), Lamp> = std::collections::BTreeMap::new();
+    let mut lamps = Vec::new();
+    for (chan, patched) in stage.table.iter() {
+        let map = &patched.map;
+        let byte = |attr: &Attribute, value: f32| dmx_encode::encode_attribute_byte(map, attr, value);
+        for address in patched.addresses() {
+            let at = |offset: u16| address.start_channel.saturating_sub(1).saturating_add(offset);
+            let mut lamp = Lamp {
+                universe: address.universe,
+                dimmers: Vec::new(),
+                emitters: Vec::new(),
+                strobe: None,
+                least: least.get(&chan).copied().unwrap_or(0.0),
+            };
+            for (offset, attr) in &map.channels {
+                let light = match attr {
+                    Attribute::Dimmer => &mut lamp.dimmers,
+                    Attribute::ColorAdd { .. } if patched.cell.as_ref().is_none_or(|(_, mine)| mine.contains(attr)) => &mut lamp.emitters,
+                    _ => continue,
+                };
+                light.push(Level {
+                    channel: at(*offset),
+                    dark: byte(attr, 0.0),
+                    full: byte(attr, 1.0),
+                });
+            }
+            let strobes = map.channels.iter().filter(|(_, attr)| *attr == Attribute::Strobe);
+            let channels: Vec<u16> = strobes.map(|(offset, _)| at(*offset)).collect();
+            if !channels.is_empty() {
+                let sent = |byte: u8| f32::from(byte) / 255.0;
+                let open = stage.defaults.get(&(chan, Attribute::Strobe)).copied().unwrap_or(0.0);
+                lamp.strobe = Some(Strobe {
+                    channels,
+                    closed: byte(&Attribute::Strobe, 0.0),
+                    shutter: Shutter {
+                        open: sent(byte(&Attribute::Strobe, open)),
+                        speeds: patched.profile.strobes.iter().map(|range| speed(range, sent)).collect::<Vec<Speed>>(),
+                        dims: !lamp.dimmers.is_empty() || !lamp.emitters.is_empty(),
+                    },
+                });
+            }
+            if patched.cell.is_none() {
+                lamps.push(lamp);
+                continue;
+            }
+            match whole.entry((address.universe, address.start_channel)) {
+                std::collections::btree_map::Entry::Vacant(first) => {
+                    first.insert(lamp.clone());
+                }
+                std::collections::btree_map::Entry::Occupied(mut all) => {
+                    let all = all.get_mut();
+                    for (all, its) in [(&mut all.dimmers, &lamp.dimmers), (&mut all.emitters, &lamp.emitters)] {
+                        for level in its {
+                            if !all.contains(level) {
+                                all.push(*level);
+                            }
+                        }
+                    }
+                    all.least = all.least.max(lamp.least);
+                    if let Some(strobe) = &mut all.strobe {
+                        strobe.shutter.dims = !all.dimmers.is_empty() || !all.emitters.is_empty();
+                    }
+                }
+            }
+            // Its light alone: the shutter is the whole fixture's.
+            lamps.push(Lamp { strobe: None, ..lamp });
+        }
+    }
+    lamps.extend(whole.into_values());
+    // One with no light and no shutter has nothing to hold.
+    lamps.retain(|lamp| !(lamp.dimmers.is_empty() && lamp.emitters.is_empty() && lamp.strobe.is_none()));
+    lamps
 }
 
 /// What takes `patched`'s light away: its dimmer or emitters, else its
@@ -1505,6 +1601,12 @@ impl crate::tick::Evaluate for ItemLights {
     fn take_hand(&mut self, hand: &mut DeskOverlay) {
         std::mem::swap(&mut self.state.overlay, hand);
     }
+    fn holds_still(&self) -> bool {
+        self.state.overlay.show == ShowAs::Held
+    }
+    fn keep_hand(&mut self, older: &mut Self) {
+        std::mem::swap(&mut self.state.overlay, &mut older.state.overlay);
+    }
     fn silent(&self) -> bool {
         self.state.silent
     }
@@ -1520,6 +1622,10 @@ impl State {
         self.triggers.locate(before);
         if self.overlay.has_triggers {
             self.overlay.triggers.locate(before);
+            // One held down since before that is down still.
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let clock = (seconds_of(from, self.rate, self.hz).0 - self.start) as f32;
+            self.overlay.triggers.hold_from_before(clock);
         }
         for j in from..k {
             let at = seconds_of(j, self.rate, self.hz);
@@ -1613,14 +1719,14 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
 /// The cues a palettes clip is played as: the clips it follows on its lane,
 /// oldest first (each that tracks reaching back to the one before), then
 /// its own, each a cue that blocks unless its clip tracks, fading over its
-/// clip's fade in at `bpm`.
+/// clip's fade in, `fade_secs` of it.
 fn chain<'c>(
     read: &'c LightingItem,
     clip: &'c lighting_item::Clip,
     on: &patch::Selection,
     show: &Show<'_>,
     stage: &Stage,
-    bpm: f64,
+    fade_secs: &dyn Fn(&lighting_item::Clip) -> f64,
 ) -> (Vec<Cue>, Vec<&'c lighting_item::Clip>) {
     let mut clips = vec![clip];
     let mut at = clip;
@@ -1638,7 +1744,7 @@ fn chain<'c>(
         .filter_map(|c| {
             let palettes = stage.set_of(&c.content)?;
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            let fade_secs = (c.fade_in * 60.0 / bpm.max(1.0)) as f32;
+            let fade_secs = fade_secs(c) as f32;
             let cue = Cue {
                 block: !c.tracks,
                 fade_secs,
@@ -1694,8 +1800,11 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
             {
                 let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
                 let on = c.target.map_or_else(everyone, palette::Target::selection);
-                let bpm = tempo.tempo_at(tempo.seconds_at(time::Beats(origin + clip.start)));
-                let (cues, from) = chain(read, clip, &on, &show, stage, bpm);
+                let fade_secs = |clip: &lighting_item::Clip| {
+                    let from = origin + clip.start;
+                    tempo.seconds_at(time::Beats(from + clip.fade_in)).0 - tempo.seconds_at(time::Beats(from)).0
+                };
+                let (cues, from) = chain(read, clip, &on, &show, stage, &fade_secs);
                 let mut player = CuePlayer::new(cues.clone());
                 for before in &from {
                     player.set_clock(taken_at(before));

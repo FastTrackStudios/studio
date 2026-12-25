@@ -265,18 +265,30 @@ pub fn use_host(screen: crate::screen::Screen, busk: Signal<launcher_model::busk
             let _serving = Serving(window);
             let mut host: Option<(Arc<studio_assembly::LightsLink>, ignition_link::DeskHost)> = None;
             let mut desk_sent = f64::NEG_INFINITY;
+            // A host that goes takes nobody's release with it.
+            let lift = |host: &mut Option<(Arc<studio_assembly::LightsLink>, ignition_link::DeskHost)>| {
+                let Some((_, mut gone)) = host.take() else { return };
+                let mut busk = busk;
+                for heard in gone.lift_all(launcher_view::now_ms()) {
+                    if let ignition_link::Heard::Press { press, .. } = heard {
+                        let drives = busk.write().press(press);
+                        ask(&screen, busk, None, LightAsk::Drives(drives));
+                    }
+                }
+            };
             loop {
                 // Asked again each turn: turned off, it's gone at once.
                 let served = claim(window);
                 let shown = match served {
                     None => {
-                        host = None;
+                        lift(&mut host);
                         futures_timer::Delay::new(std::time::Duration::from_millis(250)).await;
                         idle_chip()
                     }
                     Some(link) => {
                         futures_timer::Delay::new(std::time::Duration::from_millis(20)).await;
                         if host.as_ref().is_none_or(|(had, _)| !Arc::ptr_eq(had, &link)) {
+                            lift(&mut host);
                             host = Some((link.clone(), ignition_link::DeskHost::new(link.carrier.clone())));
                             desk_sent = f64::NEG_INFINITY;
                         }

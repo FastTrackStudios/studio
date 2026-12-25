@@ -298,6 +298,9 @@ struct Shared {
     manual_on: Option<TrackId>,
     /// The timeline changed while held by hand: built whole at the resync.
     held_stale: bool,
+    /// The engine sample the song coming in lands on
+    /// ([`LightingSource::land_at`]), until it has.
+    landing: u64,
 }
 
 /// How `live` has the show seen under the desk: hidden under a hold over
@@ -410,6 +413,17 @@ impl LightingSource {
     pub fn set_safety(&self, rules: &light_safety::SafetyRules) {
         let mut shared = self.lock();
         if shared.safety != *rules {
+            // A show held by hand is made again under what it may do now: only
+            // the outlet holds a panic and a stop.
+            let evaluated = |rules: &light_safety::SafetyRules| light_safety::SafetyRules {
+                on_stop: light_safety::OnStop::default(),
+                on_stop_keeps_heads: false,
+                panic: false,
+                ..rules.clone()
+            };
+            if evaluated(&shared.safety) != evaluated(rules) {
+                shared.manual_on = None;
+            }
             shared.safety = rules.clone();
             shared.stage_changed = true;
             shared.whole = true;
@@ -468,9 +482,23 @@ impl LightingSource {
     /// cut, or rebuilds when timeline presses must be cut/restored (when the
     /// builds are held, once the hold ends).
     pub fn set_live(&self, live: playback::Live) {
+        self.set_live_from(None, live);
+    }
+
+    /// [`set_live`](Self::set_live), unless something was pressed since `was`
+    /// was read: that press isn't undone.
+    pub fn keep_live(&self, was: &playback::Live, live: playback::Live) {
+        self.set_live_from(Some(was), live);
+    }
+
+    fn set_live_from(&self, was: Option<&playback::Live>, live: playback::Live) {
         let mut shared = self.lock();
-        if shared.live == live {
+        if shared.live == live || was.is_some_and(|was| shared.live != *was) {
             return;
+        }
+        if live.manual && shared.landing != 0 {
+            // The song coming in doesn't, held by hand: built when it's seen.
+            shared.held_stale = true;
         }
         shared.live = live;
         if shared.held > 0 {
@@ -680,6 +708,30 @@ impl LightingSource {
         let lights = lights.with_overlay(overlay).with_safety(safety).with_wire(self.wire.clone());
         let played = lights.played();
         Cooked { made_from, lights, played }
+    }
+
+    /// What's built from now on plays from engine sample `frame` (0: at
+    /// once): the next song's lights come in with the song
+    /// (`show_cook::tick::Control::land_at`).
+    pub fn land_at(&self, frame: u64) {
+        let players: Vec<Arc<Core>> = {
+            let mut shared = self.lock();
+            shared.landing = frame;
+            shared.players.iter().filter_map(Weak::upgrade).collect()
+        };
+        for player in players {
+            player.controller.lock().unwrap_or_else(PoisonError::into_inner).control.land_at(frame);
+        }
+    }
+
+    /// The engine's clock is at `now`: a song that has landed waits no more.
+    /// On a track the new song doesn't light nothing runs to tell it so, and
+    /// what it remembers of the heads is the next track's to go on from.
+    pub fn landed(&self, now: u64) {
+        let landing = self.lock().landing;
+        if landing != 0 && now >= landing {
+            self.land_at(0);
+        }
     }
 
     /// The next build takes `cooked` (made for the song coming in) instead

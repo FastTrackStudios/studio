@@ -291,14 +291,29 @@ pub fn expire(live: &Live, items: &[item::Item], tempo: &TempoMap, now: f64) -> 
 
 /// [`expire`], from the items' [`press_starts`] already worked out (a
 /// batch of presses works them out once).
+///
+/// The playhead gone back behind a press still held (a loop, a jump, the next
+/// song) doesn't put it off till that second comes round: it's held from
+/// `now`. A hit let go is over once it's rung out, and doesn't fire again as
+/// its second passes.
 #[must_use]
 pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMap, now: f64) -> Live {
-    let ended: Vec<ColumnId> = holds(live, starts, tempo)
-        .into_iter()
-        .filter(|(_, hold)| hold.until <= now)
-        .map(|(column, _)| column)
-        .collect();
+    let held = holds(live, starts, tempo);
+    let ended: Vec<ColumnId> = held.iter().filter(|(_, hold)| hold.until <= now).map(|(column, _)| *column).collect();
     let mut next = live.clone();
+    let beats = tempo.beats_at(Seconds(now)).0;
+    for (column, state) in &mut next.columns {
+        if held.contains_key(column) && state.since.is_some_and(|since| since > now) {
+            // Come in already: it doesn't fade in again.
+            state.since = Some((now - f64::from(state.params.fade)).max(0.0));
+        }
+        if state.flashed.is_some_and(|down| down > now) {
+            state.flashed = Some(now);
+        }
+        state
+            .released
+            .retain(|(_, at)| *at <= now && beats - tempo.beats_at(Seconds(*at)).0 < RELEASED_BEATS);
+    }
     for column in ended {
         if let Some(state) = next.columns.get_mut(&column) {
             state.live.clear();

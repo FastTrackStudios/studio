@@ -514,3 +514,14 @@ fn frames_taken_back_are_not_counted() {
         assert!((now - (k + 3) as f64 / 48.0).abs() < 0.01, "{now} s after frame {k}");
     }
 }
+
+/// A shutter opened from closed, at full: what it did wasn't counted.
+#[test]
+fn a_shutter_shut_and_opened_flashes_and_a_dimmer_past_full_is_full() {
+    let (sent, _) = strobed(unknown(1.0, true), 3.0, 4, |k| (1.0, if k % 4 < 2 { 1.0 } else { 0.0 }));
+    let light: Vec<f32> = sent.iter().map(|(level, shutter)| level * shutter).collect();
+    assert_eq!(peak_hz(&light, HZ), 3, "twelve a second asked for");
+
+    let out = lights((0..HZ * 4).map(|k| (3.0, if k % 4 < 2 { 1.0 } else { 0.2 })));
+    assert_eq!(peak_hz(&out, HZ), 3, "layers that add up past full");
+}

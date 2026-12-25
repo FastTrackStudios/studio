@@ -4,6 +4,7 @@ mod movement;
 mod no_alloc;
 mod ootb;
 mod rules;
+mod wire;
 
 use fixture::{Attribute, ChanId};
 use light_arena::{Alloc, Map};

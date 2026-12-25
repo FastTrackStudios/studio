@@ -18,10 +18,7 @@ const LIT: f32 = 0.75;
 /// `show`: a show is loaded to go back to; `look`: what's lit without one.
 #[must_use]
 pub fn panic(busk: &Busk, show: bool, look: Option<String>) -> Vec<BuskPress> {
-    let mut out = vec![BuskPress::ClearPending];
-    if busk.build.is_some() {
-        out.push(BuskPress::BuildEnd);
-    }
+    let mut out = vec![BuskPress::ClearPending, BuskPress::LetGo];
     out.extend([
         BuskPress::Fill(None),
         BuskPress::Master(Master::Intensity, 1.0),

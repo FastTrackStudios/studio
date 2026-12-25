@@ -1341,3 +1341,35 @@ fn a_library_look_is_taken_up_as_a_press_would() {
     busk.auto = true;
     assert!(busk.ticking());
 }
+
+/// The ending tapped, then the mind changed: no black out and no walk-in come
+/// after, and nothing held stays on.
+#[test]
+fn back_to_the_song_calls_off_the_ending_and_lets_go_of_what_is_held() {
+    for press in [BuskPress::BackToSong, BuskPress::LetGo] {
+        let mut busk = playing("Verse");
+        let last = tagged("Big white", &["final"]);
+        busk.press(BuskPress::EndingDown {
+            swell: Some(FxItem::Entry("Swell".into())),
+            final_hit: None,
+            at: 0.0,
+        });
+        busk.press(BuskPress::EndingUp {
+            final_hit: Some(last.clone()),
+            at: 100.0,
+        });
+        busk.press(BuskPress::Groove { down: true, at: 200.0 });
+        let held = tagged("Blinder", &["hit"]);
+        busk.press(BuskPress::Hit {
+            item: Some(held.clone()),
+            at: 300.0,
+        });
+        let drives = busk.press(press);
+        assert!(drives.contains(&Drive::Freeze(None)));
+        for item in [last.item, held.item] {
+            assert!(drives.contains(&Drive::Hit { item, down: false }), "{drives:?}");
+        }
+        assert_eq!(busk.tick(60_000.0), vec![], "nothing left to come");
+        assert!(!busk.ending_on() && !busk.freezing());
+    }
+}

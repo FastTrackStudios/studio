@@ -824,6 +824,27 @@ fn an_old_safety_file_out_of_range_still_plays() {
     assert_eq!(notes.iter().filter(|note| note.starts_with("safety.json")).count(), 4, "{notes:#?}");
 }
 
+/// A `safety.json` nobody can read (here a folder; on a venue's drive, no
+/// permission) isn't a venue without a ceiling.
+#[test]
+fn a_safety_file_that_cant_be_opened_holds_the_strictest_ceiling() {
+    let dir = std::env::temp_dir().join(format!("room138-shut-safety-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("safety.json")).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file() && e.file_name() != "safety.json")
+    {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let (paired, _) = migrated(&song().0, dir.to_str().unwrap());
+    let rig = pairing::rig(&paired);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(rig.safety.venue_ceiling_hz, light_safety::BROADCAST_MAX_HZ);
+    assert!(rig.error.is_some_and(|why| why.to_string().contains("safety.json")));
+}
+
 /// Movement limits that don't read: each said, the good one and the venue's
 /// other protections kept.
 #[test]

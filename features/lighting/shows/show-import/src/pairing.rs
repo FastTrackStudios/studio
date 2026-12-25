@@ -340,7 +340,15 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
             notes.extend(read.error.iter().map(|why| format!("safety.json: {why}")));
             (read.safety, read.error)
         }
-        Err(_) => (VenueSafety::default(), None),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => (VenueSafety::default(), None),
+        // It has rules and nobody can say which: held to the lowest anyone asks.
+        Err(why) => (
+            VenueSafety {
+                venue_ceiling_hz: Some(light_safety::BROADCAST_MAX_HZ),
+                ..VenueSafety::default()
+            },
+            Some(format!("safety.json: {why}")),
+        ),
     };
     let role_fallbacks = role_fallbacks(&text);
     Ok(Venue {
@@ -472,7 +480,16 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     let Some(link) = link(project) else { return own(None) };
     let venue = match read(link, &project.show.profile) {
         Ok(venue) => venue,
-        Err(why) => return own(Some(why)),
+        // Its ceiling isn't known: held to the lowest anyone asks.
+        Err(why) => {
+            return Rig {
+                safety: Cow::Owned(light_safety::SafetyRules {
+                    venue_ceiling_hz: project.safety.venue_ceiling_hz.min(light_safety::BROADCAST_MAX_HZ),
+                    ..project.safety.clone()
+                }),
+                ..own(Some(why))
+            };
+        }
     };
     let mut show = project.show.clone();
     for palette in &venue.palettes {

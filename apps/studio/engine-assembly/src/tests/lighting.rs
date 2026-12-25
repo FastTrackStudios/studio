@@ -2617,3 +2617,97 @@ fn blind_parks_the_output_while_the_engine_s_frame_goes_on() {
     }
     assert_eq!(out.last_sent(1), Some([0; 512]), "live again: the engine's frame on the output");
 }
+
+/// Every way a hand, a phone, a key or a show has of making the lights flash,
+/// hammered as fast as the engine takes it, in a room that allows three
+/// flashes a second: the bytes that leave never flash faster. Each path is
+/// tried without the limit too, so one that stops flashing anything is seen.
+#[test]
+fn no_path_flashes_past_the_rooms_ceiling() {
+    use dmx_out::{DmxOut, DmxOutRef, Output, OutputAction, OutputKind, Usb, UsbDevice};
+    type Json = serde_json::Value;
+    let held = |on: bool, name: &str| serde_json::json!({ "action": name, "on": on });
+    let flash = |on: bool| serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": on });
+    let freeze = |on: bool| serde_json::json!({ "action": "playback.freeze", "level": if on { None } else { Some(0.0) } });
+    let master =
+        |on: bool| serde_json::json!({ "action": "playback.set_masters", "intensity": if on { 1.0 } else { 0.0 }, "fx_size": 1.0, "fx_speed": 1.0 });
+    let panic = |on: bool| serde_json::json!({ "action": if on { "light_safety.clear_panic" } else { "light_safety.panic" } });
+    let paths: Vec<(&str, Box<dyn Fn(bool) -> Vec<Json>>)> = vec![
+        ("a hold over the show", Box::new(move |on| vec![held(!on, "playback.hold_over_show")])),
+        ("panic", Box::new(move |on| vec![panic(on)])),
+        ("the grand master", Box::new(move |on| vec![master(on)])),
+        ("a hit out of a black out", Box::new(move |on| vec![flash(on), held(!on, "playback.hold_over_show")])),
+        ("a stop of the stage", Box::new(move |on| vec![freeze(on)])),
+        ("a stop with the master", Box::new(move |on| vec![freeze(on), master(on)])),
+    ];
+    let strongest = |ceiling: Option<f32>, path: &dyn Fn(bool) -> Vec<Json>| -> usize {
+        let engine = desk_engine();
+        if let Some(hz) = ceiling {
+            press(&engine, serde_json::json!({ "action": "light_safety.set_venue_ceiling", "hz": hz }));
+        }
+        let out: DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
+        out.execute(OutputAction::AddOutput {
+            output: Output::new(1, OutputKind::Usb(Usb::new(UsbDevice::Path("/dev/fake".into())))),
+        })
+        .unwrap();
+        engine.set_dmx_out(Some(out.clone()));
+        render_for(&engine, 2.0);
+        let (mut rendered, mut was, mut flashes) = (Vec::new(), true, Vec::<f64>::new());
+        for step in 0..120_u32 {
+            for json in path(step % 6 >= 3) {
+                press(&engine, json);
+            }
+            engine.render_into(u64::from(RATE.hz() / HZ), &mut rendered).unwrap();
+            let at = 10.0 + f64::from(step) / f64::from(HZ);
+            engine.send_lights(at);
+            let level = out.last_sent(1).map_or(0, |bytes| bytes[0]);
+            if level >= 128 && !was {
+                flashes.push(at);
+            }
+            was = level >= 128 || (was && level >= 64);
+        }
+        // The most in any one second.
+        flashes
+            .iter()
+            .map(|from| flashes.iter().filter(|at| (*from..from + 0.99).contains(at)).count())
+            .max()
+            .unwrap_or(0)
+    };
+    for (name, path) in &paths {
+        let free = strongest(None, path);
+        assert!(free > 3, "{name}: flashes without a limit, or this proves nothing: {free} a second");
+        let limited = strongest(Some(3.0), path);
+        assert!(limited <= 3, "{name}: {limited} flashes in a second");
+    }
+}
+
+/// A look held by hand while the song jumps back to its start is still on.
+#[test]
+fn a_hold_outlasts_a_jump_back() {
+    let engine = desk_engine();
+    par_one(&engine, 5.0);
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    assert!(par_one(&engine, 0.1)[3] > 200, "the desk's Blue");
+    engine
+        .execute(crate::EngineAction::Transport(TransportAction::Seek { seconds: 2.0 }))
+        .unwrap();
+    par_one(&engine, 0.05);
+    engine.keep_holds(0);
+    let after = par_one(&engine, 0.2);
+    assert!(after[3] > 200 && after[1] < 30, "still Blue: {after:?}");
+}
+
+/// Someone in the front row is hurting: a limit set while the lights are run
+/// by hand counts at once, not at the resync.
+#[test]
+fn a_limit_set_while_by_hand_counts_at_once() {
+    let engine = two_seconds_in();
+    press(&engine, serde_json::json!({ "action": "playback.set_manual", "on": true }));
+    render_for(&engine, 0.2);
+    assert!(universe_one(&engine)[0] > 200, "Left lit");
+    let rule = serde_json::json!({ "target": { "Group": "Left" }, "max_level": 0.2, "min_level": 0.0, "survives_blackout": false });
+    press(&engine, serde_json::json!({ "action": "light_safety.set_protected", "protected": [rule] }));
+    render_for(&engine, 0.2);
+    let level = universe_one(&engine)[0];
+    assert!((30..=60).contains(&level), "held to a fifth: {level}");
+}

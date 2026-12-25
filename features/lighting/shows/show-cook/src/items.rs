@@ -207,7 +207,7 @@ fn content(
     show: &Show<'_>,
     stage: &Stage,
     elapsed: f32,
-    clock: f32,
+    (clock, song_clock): (f32, f32),
     below: Option<&HashMap<(ChanId, Attribute), f32>>,
 ) -> Option<Output> {
     let beams = &stage.beams;
@@ -282,6 +282,7 @@ fn content(
     player.go(show);
     player.tick(elapsed);
     player.set_clock(clock);
+    player.set_song_clock(song_clock);
     let mut values = match below {
         Some(below) => player.output_with_defaults(show, below),
         None => player.output(show),
@@ -318,13 +319,13 @@ pub fn values_of(
         if modulates(&contribution.content, show) {
             let mut below = defaults.clone();
             below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
-            let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, Some(&below)) else {
+            let Some((values, own)) = content(contribution, lists, show, stage, elapsed, (clock, clock), Some(&below)) else {
                 continue;
             };
             out.modulate(values, own, contribution, &below);
             continue;
         }
-        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, None) else {
+        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, (clock, clock), None) else {
             continue;
         };
         out.add(values, own, contribution, relative(contribution, show), defaults);
@@ -560,11 +561,10 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
         tempo: Some(&song),
         ..show
     };
-    let seconds_per_beat = 60.0 / bpm.max(1.0);
     // On the show's own time.
     let start = show_start(items.iter().map(|(item, _)| *item));
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-    let clock = (at.0 - start) as f32;
+    let clock = ((at.0 - start) as f32, song_clock(tempo, start, at));
     // Within a priority, an effect after what it plays over.
     contributions.sort_by_key(|(_, c)| (c.priority, modulates(&c.content, &show)));
     let mut out = Layers::default();
@@ -585,7 +585,7 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
             stack_output(cook, &fold.item, &stack, start, k, at)
         } else {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-            let elapsed = (contribution.at * seconds_per_beat) as f32;
+            let elapsed = elapsed(tempo, at, contribution.at, contribution.played) as f32;
             if modulates(&contribution.content, &show) {
                 let mut below = stage.defaults.clone();
                 below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
@@ -614,11 +614,20 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
     universes
 }
 
-/// The time a contribution's content has been playing at `at`, for a
-/// clip at `clip_beats` content beats in, through the tempo there.
+/// How far into its content, in seconds, what's `beats` in is at `at`, its
+/// clip having played `played` beats of the song: at the pace those went by,
+/// so a tempo change in the middle doesn't move it.
 #[must_use]
-pub fn elapsed(tempo: &TempoMap, at: Seconds, beats: f64) -> f64 {
-    beats * 60.0 / tempo.tempo_at(at).max(1.0)
+pub fn elapsed(tempo: &TempoMap, at: Seconds, beats: f64, played: f64) -> f64 {
+    /// Too short a while to tell a pace from.
+    const JUST_BEGUN: f64 = 1e-6;
+    let from = tempo.beats_at(at).0 - played;
+    let beat_seconds = if played > JUST_BEGUN && from >= 0.0 {
+        (at.0 - tempo.seconds_at(time::Beats(from)).0) / played
+    } else {
+        60.0 / tempo.tempo_at(at).max(1.0)
+    };
+    beats * beat_seconds
 }
 
 /// An item's cue stack (`LightingItem::takes`) as the cue list it plays:
@@ -654,6 +663,15 @@ pub fn speeds_at(tempo: &TempoMap, at: Seconds) -> SpeedMasters {
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     speeds.insert("Song".to_string(), tempo.tempo_at(at) as f32);
     speeds
+}
+
+/// The show's clock at `at` as the song counts it: its beats since `start`,
+/// as seconds at the tempo now (`CuePlayer::set_song_clock`).
+pub(crate) fn song_clock(tempo: &TempoMap, start: f64, at: Seconds) -> f32 {
+    let beats = tempo.beats_at(at).0 - tempo.beats_at(Seconds(start)).0;
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let secs = (beats * 60.0 / tempo.tempo_at(at).max(1.0)) as f32;
+    secs
 }
 
 /// Every item's stacking clips (palettes sets and looks played as
@@ -778,7 +796,10 @@ pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &Tempo
         out.cues.push(Cue {
             fade_secs: fade,
             resolved: Some(lighting_item::convert::bars_of(beats(take.start), tempo)),
-            ..take_cue(read, take, &show, stage)
+            ..take_cue(read, take, &show, stage, &|beats_in| {
+                let to = tempo.seconds_at(time::Beats(beats(take.start + beats_in))).0;
+                (to - start) * tempo.tempo_at(Seconds(start)).max(1.0) / 60.0
+            })
         });
         out.starts.push(start);
         out.fades.push(fade);
@@ -798,8 +819,10 @@ pub fn stack_frames(item: &Item, last: f64, rate: SampleRate, hz: u32) -> std::o
 /// every clip's effects over them in the take's order (as an old cue was
 /// written: its steps, then its effects), each on its clip's target (the
 /// clip's, else its lane's; every fixture when neither names one).
+/// `fade`: a fade in of the take's, in beats at the tempo it starts at (the
+/// tempo may change in it).
 #[must_use]
-pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>, stage: &Stage) -> Cue {
+pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>, stage: &Stage, fade: &dyn Fn(f64) -> f64) -> Cue {
     let mut cue = Cue {
         block: !take.tracks,
         ..Cue::default()
@@ -828,6 +851,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                 },
                 clip,
                 take,
+                fade,
             )),
             ClipContent::Preset { kind: PresetKind::Set, .. } => {
                 let Some(palettes) = stage.set_of(&clip.content) else { continue };
@@ -836,7 +860,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                     ..palettes.clone()
                 };
                 let part = palettes_cue(&still, on(clip), clip.phase, show, stage);
-                cue.recipes.extend(own_fade(part, clip, take));
+                cue.recipes.extend(own_fade(part, clip, take, fade));
             }
             _ => {}
         }
@@ -848,7 +872,7 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                 ..lighting_item::Palettes::default()
             };
             cue.recipes
-                .extend(own_fade(palettes_cue(&moving, on(clip), clip.phase, show, stage), clip, take));
+                .extend(own_fade(palettes_cue(&moving, on(clip), clip.phase, show, stage), clip, take, fade));
         }
     }
     cue
@@ -860,10 +884,10 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
 /// each clip's part arrives at its own, so a fade on one lane fades only
 /// what that lane plays (#1149: DTLA's towers fading in faded the wall
 /// bars and movers pressed at the same moment, a second of black).
-fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take) -> Vec<RecipeRef> {
+fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take, fade: &dyn Fn(f64) -> f64) -> Vec<RecipeRef> {
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     let fade = if (clip.start - take.start).abs() < 1e-9 {
-        clip.fade_in as f32
+        fade(clip.fade_in) as f32
     } else {
         0.0
     };
@@ -954,5 +978,6 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
     }
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     player.set_clock((at.0 - start) as f32);
+    player.set_song_clock(song_clock(tempo, start, at));
     Some((player.output(&show), player.output_intents(&show)))
 }

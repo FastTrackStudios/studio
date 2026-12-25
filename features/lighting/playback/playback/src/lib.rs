@@ -1031,6 +1031,7 @@ impl Live {
                 }
                 if chosen.releases_all {
                     next.release_all(desk);
+                    next.release_hits(desk, since);
                 }
                 let state = next.columns.entry(*id).or_default();
                 match column.exclusive {
@@ -1115,6 +1116,7 @@ impl Live {
             // Everything let go, a hold over the show too (back to the song).
             PlaybackAction::ReleaseAll => {
                 next.release_all(desk);
+                next.release_hits(desk, since);
                 next.over_show = false;
             }
             PlaybackAction::HoldOverShow { on } => next.over_show = *on,
@@ -1192,6 +1194,19 @@ impl Live {
     /// timeline.
     fn release_all(&mut self, desk: &Desk) {
         self.release_all_but(desk, &[]);
+    }
+
+    /// Every library hit held on a column that isn't protected, let go at
+    /// `at`.
+    fn release_hits(&mut self, desk: &Desk, at: Option<f64>) {
+        for column in desk.columns.iter().filter(|c| !c.protected) {
+            let Some(state) = self.columns.get_mut(&column.id) else { continue };
+            for effect in core::mem::take(&mut state.effects) {
+                state.released.retain(|(e, _)| *e != effect);
+                state.released.extend(at.map(|at| (effect, at)));
+            }
+            state.flashed = None;
+        }
     }
 
     /// Every column but the protected and `keep` released.

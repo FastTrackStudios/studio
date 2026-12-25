@@ -163,6 +163,24 @@ impl TriggerBus {
         self.located = true;
     }
 
+    /// After a [`locate`](Self::locate): the held triggers of the last moment
+    /// before it that no trigger since has let go of, ringing from `clock`.
+    pub fn hold_from_before(&mut self, clock: f32) {
+        let Some(here) = self.last else { return };
+        let past = |trigger: &Trigger| trigger.bars().filter(|at| *at < here);
+        let Some(latest) = self.triggers.iter().filter_map(past).next_back() else {
+            return;
+        };
+        for (index, trigger) in self.triggers.iter().enumerate() {
+            if trigger.hold && past(trigger) == Some(latest) && self.live.len() < MAX_LIVE {
+                self.live.push(Live {
+                    trigger: index,
+                    started: clock,
+                });
+            }
+        }
+    }
+
     /// Advances the playhead, firing whatever it passes.
     ///
     /// Nothing fires unless the position actually moves forward, so a

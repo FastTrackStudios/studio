@@ -213,3 +213,27 @@ fn a_busk_travels_in_a_few_kilobytes() {
     let back: ToController = serde_json::from_slice(&bytes).expect("reads back");
     assert_eq!(back, ToController::Busk(Box::default()));
 }
+
+/// Its Wi-Fi gone with STOP GROOVE and a hit held: neither stays on.
+#[test]
+fn a_controller_gone_lets_go_of_what_it_held() {
+    let network = FakeNetwork::new();
+    let (mut host, mut phone) = pair(&network);
+    let mut busk = Busk::default();
+    let white = Tagged {
+        item: FxItem::Effect("white".into()),
+        ..Tagged::default()
+    };
+    apply(&mut host, &mut busk, 0.0);
+    phone.poll(1.0);
+    phone.press(BuskPress::Fill(Some(white.item.clone())), 2.0).unwrap();
+    phone.press(BuskPress::Fill(None), 2.0).unwrap();
+    phone.press(BuskPress::Hit { item: Some(white), at: 2.0 }, 2.0).unwrap();
+    phone.press(BuskPress::Groove { down: true, at: 2.0 }, 2.0).unwrap();
+    apply(&mut host, &mut busk, 3.0);
+    assert!(busk.hit.is_some() && busk.groove.is_some());
+    drop(phone);
+    let heard = apply(&mut host, &mut busk, 4.0);
+    assert_eq!(heard.len(), 2, "not the fill it let go of itself: {heard:?}");
+    assert!(busk.hit.is_none() && busk.groove.is_none());
+}

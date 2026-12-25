@@ -513,3 +513,41 @@ fn song_cues_say_whether_the_songs_next_press_takes_back_what_the_busk_holds() {
     let handed_back = kept.apply(&desk(), &PlaybackAction::ReleaseAll, &by, 6.0).unwrap();
     assert!(holds(&handed_back, &starts, &tempo()).is_empty(), "handed back: the song's at once");
 }
+
+/// The song goes round, jumps back or another opens: what a hand still holds
+/// is held there too, not from that second on.
+#[test]
+fn what_is_held_stays_held_when_the_playhead_goes_back() {
+    let live = hand_at(30.0, &[select(LEVEL, 1)]);
+    let back = expire_from(&live, &BTreeMap::new(), &tempo(), 2.0);
+    let held = holds(&back, &BTreeMap::new(), &tempo())[&LEVEL];
+    assert!(held.since <= 2.0 && held.until == f64::INFINITY, "{held:?}");
+    let later = expire_from(&back, &BTreeMap::new(), &tempo(), 40.0);
+    assert_eq!(later, back, "and goes on");
+}
+
+/// On a column the song plays too: gone back, it's held from there to the
+/// song's next press, not from the second it was pressed at.
+#[test]
+fn a_hold_the_song_takes_back_starts_again_where_the_playhead_goes_back_to() {
+    let starts: BTreeMap<ColumnId, Vec<f64>> = [(COLOUR, vec![22.0, 36.0])].into_iter().collect();
+    let live = hand_at(30.0, &[select(COLOUR, 2)]);
+    let back = expire_from(&live, &starts, &tempo(), 20.0);
+    let held = holds(&back, &starts, &tempo())[&COLOUR];
+    assert!(held.since <= 20.0 && (held.until - 22.0).abs() < 1e-9, "{held:?}");
+    let after = expire_from(&back, &starts, &tempo(), 22.5);
+    assert!(!after.columns.contains_key(&COLOUR), "the song has it again");
+}
+
+/// A hit let go rings out where it was let go, and never again: not when the
+/// playhead passes that second once more.
+#[test]
+fn a_hit_let_go_does_not_fire_again_after_a_jump_back() {
+    let mut live = Live::default();
+    live.columns.entry(LEVEL).or_default().released = vec![("strobe".into(), 30.0)];
+    let at = |now: f64| {
+        let after = expire_from(&live, &BTreeMap::new(), &tempo(), now);
+        after.columns.get(&LEVEL).map_or(0, |state| state.released.len())
+    };
+    assert_eq!((at(30.5), at(33.0), at(10.0)), (1, 0, 0), "ringing, rung out, gone back");
+}
