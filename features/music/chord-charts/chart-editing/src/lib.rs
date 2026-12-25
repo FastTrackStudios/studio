@@ -313,6 +313,10 @@ fn write_again(old: Option<&Item>, item: Item, out: &mut Vec<ProjectAction>) {
             position: item.position,
         }));
     }
+    // One whose start was cut plays from its data's start again.
+    if old.offset.abs() > 1e-9 {
+        out.push(ProjectAction::Item(ItemAction::SetItemOffset { id: old.id, offset: 0.0 }));
+    }
     if resized {
         out.push(ProjectAction::Item(ItemAction::TrimItem {
             id: old.id,

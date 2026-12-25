@@ -700,3 +700,25 @@ fn a_bar_before_the_first_is_put_in_and_written_on() {
     assert_eq!((item.position, item.offset), (0.0, 0.0));
     assert_eq!(chord_ids(&open(&after).expect("typed")).len(), 1);
 }
+
+/// The chart's item cut at its start is written whole again by an edit: its
+/// chords play where the chart has them.
+#[test]
+fn an_edit_after_the_charts_item_was_cut_lays_it_from_the_start() {
+    let song = song();
+    let item = chart_editing::chart_item(&song).expect("the chart's item");
+    let cut = ProjectAction::Item(item::ItemAction::TrimItem {
+        id: item.id,
+        start: 2.0,
+        end: item.end(),
+    });
+    let cut = song.apply_all(&[cut]).expect("cut");
+    let chord = ChartAction::SetChord {
+        bar: 1,
+        beat: 1,
+        chord: "Am".into(),
+    };
+    let after = cut.apply_all(&edit(&cut, &chord).expect("an edit")).expect("runs");
+    let laid = chart_editing::chart_item(&after).expect("the chart's item");
+    assert_eq!((laid.position, laid.offset, laid.length), (0.0, 0.0, item.length));
+}
