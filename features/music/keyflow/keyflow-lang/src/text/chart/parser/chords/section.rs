@@ -20,6 +20,7 @@ impl<'a> ChartParser<'a> {
         section_type: &SectionType,
         section_measure_count: Option<usize>,
     ) -> Result<Vec<Measure>, String> {
+        self.loose_marks = None;
         let mut measures: Vec<Measure> = Vec::new();
         let mut pending_cues: Vec<TextCue> = Vec::new();
         let mut pending_dynamics: Vec<DynamicMarking> = Vec::new();
@@ -290,14 +291,18 @@ impl<'a> ChartParser<'a> {
             }
         }
 
-        // Marks no line of music came after are the last bar's.
-        if let Some(last) = measures.last_mut() {
-            last.text_cues.append(&mut pending_cues);
-            last.dynamics.append(&mut pending_dynamics);
-            last.staff_text.append(&mut pending_staff_text);
-            last.classical_dynamics.append(&mut pending_classical_dynamics);
-            last.hairpins.append(&mut pending_hairpins);
-            last.pace.append(&mut pending_pace);
+        // Marks no line of music came after are the last bar's; with no bar
+        // at all (`"Drums only"`), the first of those the heading counts.
+        let mut marks = Self::fresh_measure(self.time_signature.unwrap_or(TimeSignature::common_time()));
+        marks.text_cues = pending_cues;
+        marks.dynamics = pending_dynamics;
+        marks.staff_text = pending_staff_text;
+        marks.classical_dynamics = pending_classical_dynamics;
+        marks.hairpins = pending_hairpins;
+        marks.pace = pending_pace;
+        match measures.last_mut() {
+            Some(last) => Self::move_marks(&mut marks, last),
+            None => self.loose_marks = Some(marks),
         }
 
         self.melody_octave_memory = section_melody_octave;
@@ -356,15 +361,7 @@ impl<'a> ChartParser<'a> {
         // (A cue may be written before the block: `"Stop groove" << … >>`.)
         // (Or how often it is played after it: `<< … >> x2`.)
         let trimmed = Self::extract_repeat_syntax(line).0.trim();
-        let mut block = trimmed;
-        while let Some(rest) = block
-            .strip_prefix("^\"")
-            .or_else(|| block.strip_prefix("_\""))
-            .or_else(|| block.strip_prefix('"'))
-        {
-            let Some(end) = rest.find('"') else { break };
-            block = rest[end + 1..].trim_start();
-        }
+        let block = crate::text::chart::parser::after_words(trimmed);
         if let [only, copies @ ..] = &mut *measures
             && only.source_span.is_none()
             && copies.iter().all(|copy| copy.plays_back.is_some())

@@ -51,7 +51,7 @@ const PASTE: Icon = Icon(&[
 const ERASE: Icon = Icon(&["M20 5H9l-7 7 7 7h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z", "m16 9-5 6", "m11 9 5 6"]);
 pub(crate) const UP: Icon = Icon(&["m5 12 7-7 7 7", "M12 19V5"]);
 pub(crate) const DOWN: Icon = Icon(&["m19 12-7 7-7-7", "M12 5v14"]);
-const MORE: Icon = Icon(&[
+pub(crate) const MORE: Icon = Icon(&[
     "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
     "M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
     "M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
@@ -304,6 +304,8 @@ pub fn OverBar(#[props(default)] room: Option<f64>, children: Element) -> Elemen
                     div { "data-phone-said": "", role: "status", style: "flex:none; padding:8px 16px; background:#1b1c20; border-top:1px solid rgba(255,255,255,0.12); color:#FD7273; font-size:13px; line-height:1.3;", "{why}" }
                 }
                 crate::typing_line::TypingLine { typing, room }
+            } else if keyflow.text_entry() {
+                crate::text_mode::TextEntry {}
             } else if let Some(pane) = pane() {
                 TouchBar { pane }
             }
@@ -442,6 +444,11 @@ fn TouchBar(pane: Pane) -> Element {
     let in_frame = phone && !sideways;
     let step = move |by: i32| {
         move |()| {
+            // By how far the next chord goes, stopping on one off that.
+            if pane == Pane::Chords {
+                keyflow.step_chord(by);
+                return;
+            }
             touch.write().bass = false;
             keyflow.touch_does(V::StepChart { by });
         }
@@ -492,7 +499,7 @@ fn TouchBar(pane: Pane) -> Element {
                     Key { mark: "back", says: "Back", lit: false, plain: true, repeats: true, icon: BACK, onpress: step(-1) }
                     Told { pane }
                     Key { mark: "on", says: "On", lit: false, plain: true, repeats: true, icon: ON, onpress: step(1) }
-                    Key { mark: "erase", says: "Delete", lit: false, plain: true, repeats: true, icon: ERASE, onpress: move |()| {
+                    Key { mark: "erase", says: "Delete", lit: false, plain: true, repeats: pane == Pane::Notes, icon: ERASE, onpress: move |()| {
                         match pane {
                             Pane::Chords => keyflow.take_chord(),
                             Pane::Marks => keyflow.take_mark(),

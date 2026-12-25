@@ -16,7 +16,7 @@ use crate::{bar_marks, edit_text, header_of, page_of};
 
 /// A bar as anyone sees or hears it.
 #[derive(Debug, Clone, PartialEq)]
-struct Seen {
+pub(super) struct Seen {
     section: usize,
     meter: String,
     key: String,
@@ -31,6 +31,17 @@ struct Seen {
     again: Option<usize>,
 }
 
+impl Seen {
+    /// What is played in it, wherever it is written.
+    pub(super) fn played(&self) -> String {
+        format!("{} {} {} {}", self.meter, self.chords, self.music, self.force)
+    }
+
+    pub(super) fn plays_as(&self, other: &Seen) -> bool {
+        self.played() == other.played()
+    }
+}
+
 fn page(text: &str) -> Result<ChartPage, String> {
     let tempo = chart_apply::layout(text).map_err(|why| why.to_string())?.tempo;
     page_of(text, &tempo, "Song")
@@ -40,7 +51,7 @@ fn chords(bar: &PageBar) -> String {
     format!("{:?}", bar.slots.iter().map(|s| (s.at, &s.kind)).collect::<Vec<_>>())
 }
 
-fn seen(text: &str) -> Result<Vec<Seen>, String> {
+pub(super) fn seen(text: &str) -> Result<Vec<Seen>, String> {
     let page = page(text)?;
     let chart = read_chart(text)?;
     let measures = drawn_bars(&chart);
@@ -83,6 +94,12 @@ fn seen(text: &str) -> Result<Vec<Seen>, String> {
                 },
                 simile: false,
                 simile_run: None,
+                // The swing it plays in is in its `force`; it may be written on it now.
+                staff_text: {
+                    let mut words = measure.staff_text.clone();
+                    words.retain(|words| chord_chart::chart::Feel::of(words).is_none());
+                    words
+                },
                 ..measure.clone()
             }),
             force: format!("{:?}", force[n]),
@@ -269,7 +286,7 @@ fn faults(before: &str, action: &ChartAction, after: &str) -> Vec<(String, Strin
         let beside =
             structure && !(kept.contains(&(a + 1, b + 1)) && (a == 0 && b == 0 || a > 0 && b > 0 && kept.contains(&(a - 1, b - 1))));
         // A chord pushed over the barline takes its time from the bar before.
-        let gives = free.contains(&(a + 1));
+        let gives = free.contains(&(a + 1)) || played.contains(&(a + 1));
         let (mut had, mut has) = (was[a].clone(), now[b].clone());
         if beside {
             for bar in [&mut had, &mut has] {
@@ -279,6 +296,13 @@ fn faults(before: &str, action: &ChartAction, after: &str) -> Vec<(String, Strin
                     .split_once('\n')
                     .map_or("", |(_, music)| music)
                     .replace(['~', '(', ')'], "");
+                // What a push leaves before it, first in its section.
+                bar.music = bar
+                    .music
+                    .lines()
+                    .filter(|line| !line.starts_with("chord s "))
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 // A pushed chord that came or went after it gave its time to it, or took it.
                 if !kept.contains(&(a + 1, b + 1)) {
                     let lasts = |line: &str| line.split(" MusicalPosition").next().unwrap_or_default().to_owned();

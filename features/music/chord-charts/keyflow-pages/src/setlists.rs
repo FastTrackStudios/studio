@@ -377,6 +377,10 @@ pub fn SetlistsPage() -> Element {
     let choose = both.filter(|_| wide || *sets.at.read() == start());
     rsx! {
         div { style: "position:absolute; inset:0; display:flex; flex-direction:column;",
+            div { class: "kf-sets-said", style: "flex:none; background:{LOOK.desk};",
+                style { ".kf-sets-said > [data-made-here] {{ margin:12px 16px 0; }}" }
+                crate::made_here::MadeHereNote { later: true }
+            }
             if let Some(account) = choose {
                 Whose { account }
             }

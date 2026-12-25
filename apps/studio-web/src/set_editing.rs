@@ -10,18 +10,39 @@ use setlist::{SetlistId, SetlistStore as _};
 use crate::library::{self, Library, Saved};
 use drive_access::DriveError;
 
+/// How what [`wrong`] says of a save that failed begins.
+const NOT_SAVED: &str = "Not saved to Drive";
+const NO_CONNECTION: &str = "No connection";
+const SIGNED_OUT: &str = "Your sign-in ran out";
+
+/// Whether `said` is of a save that failed: untrue once one gets through.
+pub fn says_unsaved(said: &str) -> bool {
+    [NOT_SAVED, NO_CONNECTION, SIGNED_OUT].iter().any(|start| said.starts_with(start))
+}
+
 /// What to say of a save that didn't go through as asked; none when it did.
 /// `kept`: what waits is on this device ([`Library::is_kept`]).
 pub fn wrong(saved: Result<Saved, DriveError>, kept: bool) -> Option<String> {
     match saved {
         Ok(saved) if saved.lost > 0 => Some("Changed elsewhere first, and part of what you changed is no longer in the set.".to_owned()),
+        Ok(saved) if !saved.copies.is_empty() => {
+            let copies: Vec<&str> = saved.copies.iter().map(|copy| copy.as_str()).collect();
+            Some(format!(
+                "Changed elsewhere in the same place: yours is saved, and theirs is kept as {}.",
+                copies.join(", ")
+            ))
+        }
         Ok(saved) if saved.conflicts.is_empty() => None,
         Ok(_) => Some("Changed elsewhere first: read again from Drive. Make the edit again.".to_owned()),
-        Err(DriveError::Unreachable { .. }) if kept => Some("No connection: what you changed is saved once it is back.".to_owned()),
-        Err(DriveError::Unreachable { .. }) => {
-            Some("No connection: leave this page open until it is back, or what you changed is lost.".to_owned())
-        }
-        Err(why) => Some(format!("Not saved to Drive: {why}")),
+        Err(DriveError::Unreachable { .. }) if kept => Some(format!("{NO_CONNECTION}: what you changed is saved once it is back.")),
+        Err(DriveError::Unreachable { .. }) => Some(format!(
+            "{NO_CONNECTION}: leave this page open until it is back, or what you changed is lost."
+        )),
+        Err(DriveError::SignedOut) if kept => Some(format!("{SIGNED_OUT}: sign in again and what you changed is saved.")),
+        Err(DriveError::SignedOut) => Some(format!(
+            "{SIGNED_OUT}: leave this page open and sign in again in another tab, and what you changed is saved."
+        )),
+        Err(why) => Some(format!("{NOT_SAVED}: {why}")),
     }
 }
 

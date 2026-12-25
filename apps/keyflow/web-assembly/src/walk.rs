@@ -789,7 +789,7 @@ fn Whole(chart: usize) -> Element {
     let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == SpaceId::Setlists));
     let reads = use_hook(|| {
         let device = kept_drive_access::memory::Memory::default();
-        super::sets::reads(drive.clone(), org.clone(), device.clone(), None, super::here::Here::new(device))
+        super::sets::reads(drive.clone(), org.clone(), device.clone(), None)
     });
     let today = use_hook(super::sets::today);
     let sets = super::sets::use_setlists(Some(reads), None, None, looked.into(), today, refused);

@@ -19,6 +19,41 @@ use crate::Chart;
 use crate::chart::types::{ChartSection, RhythmElement};
 use crate::engraver::layout::context::LayoutContext;
 
+/// How many rows the marks over a line's chords stack in, at most.
+pub(super) fn rows_above_staff(chart: &Chart, section_idx: usize, measure_indices: &[usize]) -> usize {
+    let above = |placement: &Placement| matches!(placement, Placement::Above);
+    let section = &chart.sections[section_idx];
+    let bars: Vec<&Measure> = chart.sections[..=section_idx]
+        .iter()
+        .flat_map(|section| section.measures())
+        .collect();
+    let before = bars.len() - section.measures().len();
+    let rows = |&idx: &usize| {
+        let Some(bar) = section.measures().get(idx) else { return 0 };
+        let here = before + idx;
+        let paces = bars[..=here]
+            .iter()
+            .enumerate()
+            .flat_map(|(at, bar)| bar.pace.iter().map(move |pace| (at, pace)))
+            .filter(|(at, pace)| match pace {
+                Pace::Gradual(gradual) => at + usize::from(gradual.end_measure_offset) >= here,
+                Pace::ATempo { .. } => *at == here,
+            });
+        // Words on different beats stand side by side.
+        let mut on_beat = HashMap::new();
+        for text in bar.staff_text.iter().filter(|text| above(&text.placement)) {
+            *on_beat.entry(text.beat).or_insert(0usize) += 1;
+        }
+        let words = on_beat.into_values().max().unwrap_or(0);
+        paces.count()
+            + words
+            + bar.classical_dynamics.iter().filter(|dynamic| above(&dynamic.placement)).count()
+            + usize::from(super::annotations::tempo_change_at(chart, section, idx).is_some())
+            + usize::from(super::annotations::volta_at(section.measures(), idx, true).is_some())
+    };
+    measure_indices.iter().map(rows).max().unwrap_or(0)
+}
+
 /// How tall a system's row is.
 pub(super) struct SystemRow {
     /// The section label's capsule height (the staff height when unfolded).

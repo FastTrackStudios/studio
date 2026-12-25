@@ -11,7 +11,7 @@ use super::timeline::{
     count_in_measure_count,
 };
 use super::vertical_spacing::{
-    SystemInk, SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, rows_below_staff, words_over_line,
+    SystemInk, SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, rows_above_staff, rows_below_staff, words_over_line,
 };
 use super::{
     BeatPosition, ChartLayoutEngine, ChartLayoutResult, MeasureLayoutParams, chord_layout, chord_renderer, constants,
@@ -36,6 +36,19 @@ use tracing::debug;
 impl ChartLayoutEngine {
     /// Layout chart in paginated mode with page breaks.
     pub(super) fn layout_paginated(&self, chart: &Chart, page_width: f64, page_height: f64) -> ChartLayoutResult {
+        let laid = self.lay_pages(chart, page_width, page_height, None);
+        // A last page of one line gets the line before it for company.
+        let turn_at = match laid.pages.as_slice() {
+            [.., before, last] if last.systems.len() == 1 && before.systems.len() > 2 => before.systems.last().map(|line| line.index),
+            _ => None,
+        };
+        let Some(turn_at) = turn_at else { return laid };
+        let turned = self.lay_pages(chart, page_width, page_height, Some(turn_at));
+        if turned.pages.len() == laid.pages.len() { turned } else { laid }
+    }
+
+    /// The pages, one of them begun at the line `turn_at`.
+    fn lay_pages(&self, chart: &Chart, page_width: f64, page_height: f64, turn_at: Option<usize>) -> ChartLayoutResult {
         let ctx_owned = LayoutContextOwned::new_minimal(self.styled_for_config());
         let ctx = ctx_owned.as_context();
         let (text_metrics, harmony_style) = self.measured_fonts();
@@ -184,7 +197,9 @@ impl ChartLayoutEngine {
                 let system_top_reserve = if section_folded {
                     self.config.spatium * 1.0
                 } else {
-                    self.config.spatium * 2.0
+                    // The gap over a line holds two rows of marks; each more takes its own.
+                    let more_rows = rows_above_staff(chart, section_idx, measure_indices).saturating_sub(2);
+                    self.config.spatium * (2.0 + 3.0 * more_rows as f64)
                 };
                 let system_measures: Vec<Measure> = measure_indices
                     .iter()
@@ -207,7 +222,8 @@ impl ChartLayoutEngine {
 
                 // Check for page overflow (don't include spacing - last system doesn't need it),
                 // or a bar told to start a page (`\pageBreak`).
-                let starts_page = system_measures.first().is_some_and(|bar| bar.starts == Some(LayoutBreak::Page));
+                let starts_page = turn_at == Some(global_system_index)
+                    || system_measures.first().is_some_and(|bar| bar.starts == Some(LayoutBreak::Page));
                 // The page's foot is under every row a bar's cues stack in.
                 let cue_rows = rows_below_staff(&system_measures, content_width, self.config.spatium);
                 let to_the_foot = system_height + self.config.spatium * 3.0 * cue_rows.saturating_sub(1) as f64;
