@@ -1259,7 +1259,10 @@ impl Envelope {
         let pps = scene.pixels_per_second.max(f64::EPSILON);
         let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), false);
         let seconds = held.from.0 + (at.x - held.at.x) / pps;
-        let lane = (held.from.1 - (at.y - held.at.y) / (held.height - 4.0).max(1.0)).clamp(0.0, 1.0);
+        // As far up as the hand went, from where it took hold: a press a
+        // little off a point moves it nowhere.
+        let up = -(at.y - held.at.y) / (held.height - 4.0).max(1.0);
+        let mut lane = (held.from.1 + up).clamp(0.0, 1.0);
         let edit = match held.holds {
             Holding::Point(id) => {
                 let point = scene.project.automation.get(held.id).and_then(|envelope| {
@@ -1267,13 +1270,15 @@ impl Envelope {
                     Some((index, envelope.points.get(index)?))
                 });
                 point.and_then(|(index, point)| {
-                    // Up and down alone, it stays at its own time.
-                    let to = if (at.x - held.at.x).abs() < 1.0 {
-                        point.at
-                    } else {
-                        snapping.place(point.at, point.at + seconds - held.from.0)
-                    };
-                    crate::envelope::move_point(&scene.project, held.id, index, to, lane)
+                    let envelope = scene.project.automation.get(held.id)?;
+                    let own = crate::lane_value(&envelope.target, point.value);
+                    // Up and down alone, it stays at its own time; across
+                    // alone, at its own value.
+                    let own_time = crate::envelope::seconds_of(&scene.project, envelope, point.at);
+                    let to = ((at.x - held.at.x).abs() >= 1.0).then(|| snapping.place(own_time, own_time + seconds - held.from.0));
+                    lane = (own + up).clamp(0.0, 1.0);
+                    let value = ((at.y - held.at.y).abs() >= 1.0).then_some(lane);
+                    crate::envelope::move_point(&scene.project, held.id, index, to, value)
                 })
             }
             Holding::New => {
@@ -1341,11 +1346,15 @@ impl Tool for Envelope {
                     None if crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
                     None => return Out::Nothing,
                 };
+                // One made on the curve is made where the curve is.
+                let on_the_curve = matches!(holds, Holding::New)
+                    .then(|| crate::envelope::curve_lane(&scene.project, id, seconds))
+                    .flatten();
                 self.holding = Some(Pressed {
                     id,
                     holds,
                     at: *at,
-                    from: (seconds, value),
+                    from: (seconds, on_the_curve.unwrap_or(value)),
                     height: lane.h,
                 });
                 Out::Nothing

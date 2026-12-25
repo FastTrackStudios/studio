@@ -209,9 +209,12 @@ impl Ride {
         let mut ride = Envelope {
             points: straightened(&points[first..last], span),
             target: target.into(),
+            // Its points are on their curve already.
+            scaling: Scaling::Amplitude,
             ..self.envelope.clone()
         };
         ride.points = take_span(&ride, span);
+        ride.scaling = self.envelope.scaling;
         let (low, high) = automation::range(&ride.target);
         for point in &mut ride.points {
             point.at /= new.rate;
