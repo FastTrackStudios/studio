@@ -722,6 +722,7 @@ fn ChartCentre() -> Element {
                 playhead,
                 paged: keyflow.page_height(),
                 whole_pages: only,
+                unbroken: keyflow.touch_pane().is_some(),
                 // The window's status bar says it all: a strip over the page
                 // only to name the part the chart is shown for.
                 quiet: only || (keyflow.phone() && keyflow.touch_pane().is_some()) || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),

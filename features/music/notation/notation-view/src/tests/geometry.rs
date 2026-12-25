@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::engraving::{Room, engrave};
+use crate::engraving::{Engraved, Room, engrave};
 use chart::{ChartPage, SlotKind};
 use tempo_map::{TempoMap, TimeSignature};
 use tool::Point;
@@ -312,6 +312,26 @@ fn a_phone_s_pages_fit_the_screen_and_hold_every_bar_whole() {
         }
     }
     assert!(engrave(&fixtures()[0].1, 1, Room::paged(width, height)).unwrap().pages.len() > 1);
+}
+
+/// Edited, a phone's column is one sheet, as large as its pages were: no
+/// page's end between two lines, and paper down to the view's end.
+#[test]
+fn a_column_being_edited_has_no_page_s_end_in_it() {
+    let (width, height) = (390.0, 690.0);
+    for (name, text) in fixtures() {
+        let paged = engrave(&text, 1, Room::paged(width, height)).unwrap();
+        let strip = engrave(&text, 1, Room::strip(width, height)).unwrap();
+        assert_eq!(strip.pages.len(), 1, "{name}");
+        let sizes = |engraved: &Engraved| -> Vec<(f64, f64)> {
+            let bars = engraved.geometry.of_kind("bar");
+            bars.map(|bar| (bar.rect.w.round(), bar.rect.h.round())).collect()
+        };
+        assert_eq!(sizes(&strip), sizes(&paged), "{name}: every bar the size it was");
+        let last = |engraved: &Engraved| engraved.geometry.of_kind("bar").map(|bar| bar.rect.y).fold(0.0, f64::max);
+        assert!(last(&strip) <= last(&paged) + 0.5, "{name}: no line further down");
+        assert!(strip.pages[0].height > height - 12.0, "{name}: paper to the view's end");
+    }
 }
 
 #[test]

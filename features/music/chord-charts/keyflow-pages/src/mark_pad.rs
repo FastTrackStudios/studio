@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use crate::actions::{Action, Mark};
 use crate::palette::{Face, sections};
 use crate::state::Keyflow;
-use crate::touch_bar::{Key, SIDE};
+use crate::touch_bar::{Key, SIDE, TOLD_SIDEWAYS};
 
 /// Keys in a row, and rows in a page.
 const ACROSS: usize = 7;
@@ -119,6 +119,33 @@ fn said(action: Action) -> Option<&'static str> {
     })
 }
 
+/// The mark that erasing takes off what's selected: the first there is of
+/// the ones that go when pressed again, as the pad has them.
+fn to_take(page: &notation_view::PageState, marks: &[chart::BarMark]) -> Option<Action> {
+    let on_the_pad = pages().into_iter().flatten();
+    on_the_pad
+        .chain(Mark::all().into_iter().map(Action::Mark))
+        .find(|action| crate::palette::lit(*action, page, marks))
+}
+
+impl Keyflow {
+    /// A mark erased: the one selected, else one of those on what's
+    /// selected. Never the music under it.
+    pub(crate) fn take_mark(self) {
+        let page = self.page.peek().clone();
+        if page.marked.is_some() {
+            self.touch_does(chart::ChartViewAction::ChartDelete);
+            return;
+        }
+        let marks = crate::palette::marks_selected(&self.chart.peek().text, &page);
+        let mut said = self.said;
+        match to_take(&page, &marks) {
+            Some(mark) => self.run(mark),
+            None => said.set(Some("No mark here".to_owned())),
+        }
+    }
+}
+
 /// The marks, in the keys' place.
 #[component]
 pub(crate) fn MarkPad() -> Element {
@@ -145,16 +172,23 @@ pub(crate) fn MarkPad() -> Element {
         }
     };
     let sideways = keyflow.sideways();
-    // On its side, two rows as long as they need to be.
-    let across = if sideways { (ACROSS * DOWN).div_ceil(2) } else { ACROSS };
-    let tall = SIDE * if sideways { 2.0 } else { DOWN as f64 };
+    // On its side, one row beside what's told, scrolled along: as tall as the
+    // other modes' keys, and the modes under it.
+    let (across, down) = if sideways { (ACROSS * DOWN, 1) } else { (ACROSS, DOWN) };
+    let tall = SIDE * down as f64;
+    let (flex, page_wide, snaps) = if sideways {
+        let moves = SIDE * (5.0 + TOLD_SIDEWAYS) + 1.0;
+        (format!("1 1 calc(100% - {moves}px)"), format!("{}px", SIDE * across as f64), "none")
+    } else {
+        ("1 1 100%".to_owned(), format!("calc(100% - {PEEKS}px)"), "x mandatory")
+    };
     rsx! {
         div {
             "data-touch-marks": "",
             class: "kf-marks",
-            style: "flex:1 1 100%; width:100%; height:{tall}px; display:flex; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; touch-action:pan-x; scrollbar-width:none; overscroll-behavior-x:contain;",
+            style: "flex:{flex}; min-width:0; box-sizing:border-box; height:{tall}px; display:flex; overflow-x:auto; overflow-y:hidden; scroll-snap-type:{snaps}; touch-action:pan-x; scrollbar-width:none; overscroll-behavior-x:contain;",
             for (n, keys) in pages().into_iter().enumerate() {
-                div { key: "{n}", style: "flex:0 0 calc(100% - {PEEKS}px); height:{tall}px; scroll-snap-align:start; display:grid; grid-template-columns:repeat({across}, minmax(0, 1fr)); grid-auto-rows:{SIDE}px;",
+                div { key: "{n}", style: "flex:0 0 {page_wide}; height:{tall}px; scroll-snap-align:start; display:grid; grid-template-columns:repeat({across}, minmax(0, 1fr)); grid-auto-rows:{SIDE}px;",
                     for action in keys {
                         {key(action)}
                     }

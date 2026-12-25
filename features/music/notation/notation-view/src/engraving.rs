@@ -93,6 +93,9 @@ pub enum Room {
     /// The same column in pages: `width` by `height` points of the room, as
     /// [`Room::Reflow`]'s width is, broken between lines.
     Paged { width: f64, height: f64 },
+    /// [`Room::Paged`]'s column, as large, in one sheet: no page's end
+    /// between two lines while they're edited.
+    Strip { width: f64, height: f64 },
     /// A snippet (a few bars, a figure, a lick): engraved content-sized,
     /// no page and no title, `width` points wide, its height its music's.
     Snippet { width: f64 },
@@ -121,6 +124,14 @@ impl Room {
         Room::Paged {
             width: ((width - 2.0 * COLUMN_MARGIN) / SCALE).max(LayoutMode::MIN_DIMENSION_PT),
             height: ((height - COLUMN_MARGIN - COLUMN_GAP - NEXT_PAGE_SHOWS) / SCALE).max(SHORTEST_PAGE),
+        }
+    }
+
+    /// [`Room::paged`]'s column with no page's end in it.
+    pub fn strip(width: f64, height: f64) -> Room {
+        match Room::paged(width, height) {
+            Room::Paged { width, height } => Room::Strip { width, height },
+            other => other,
         }
     }
 
@@ -424,7 +435,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
             )
         }
         // Placed below, fitted to the room's width.
-        Room::Reflow { width } | Room::Paged { width, .. } => (column(engine, &chart, room, width), 0.0),
+        Room::Reflow { width } | Room::Paged { width, .. } | Room::Strip { width, .. } => (column(engine, &chart, room, width), 0.0),
         Room::Snippet { width } => {
             let mode = LayoutMode::snippet(width.max(LayoutMode::MIN_DIMENSION_PT));
             let config = ChartLayoutConfig::snippet().with_page_offsets(true);
@@ -439,7 +450,9 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
     // are for a screen, and a bar too dense for the width shrinks the
     // column rather than running off it).
     let scale = match room {
-        Room::Reflow { width } | Room::Paged { width, .. } => sheets.first().map_or(SCALE, |sheet| SCALE * width / sheet.width.max(width)),
+        Room::Reflow { width } | Room::Paged { width, .. } | Room::Strip { width, .. } => {
+            sheets.first().map_or(SCALE, |sheet| SCALE * width / sheet.width.max(width))
+        }
         Room::Page { .. } | Room::Snippet { .. } => scale,
     };
     // Music glyphs as outlines: the window has no music fonts.
@@ -637,7 +650,9 @@ fn column_page(room: Room, laid: f64) -> Option<f64> {
 /// What a paged column's view holds past a page (the gap and the start of
 /// the next), of the page's height.
 fn past_the_page(room: Room) -> f64 {
-    let Room::Paged { height, .. } = room else { return 0.0 };
+    let (Room::Paged { height, .. } | Room::Strip { height, .. }) = room else {
+        return 0.0;
+    };
     (COLUMN_GAP + NEXT_PAGE_SHOWS) / SCALE / height
 }
 
@@ -645,7 +660,7 @@ fn past_the_page(room: Room) -> f64 {
 /// `least`.
 fn laid_width(room: Room, width: f64, least: f64) -> f64 {
     let least = width.max(least);
-    if let Room::Paged { height, .. } = room {
+    if let Room::Paged { height, .. } | Room::Strip { height, .. } = room {
         least.max(width * PAGE_HOLDS / height)
     } else {
         least
@@ -725,11 +740,16 @@ fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
                 })
                 .collect();
         }
+        // A strip shorter than the view goes down to the view's end.
+        let least = match room {
+            Room::Strip { width, height } => height * layout.total_width / width * (1.0 + past_the_page(room)),
+            _ => LayoutMode::MIN_DIMENSION_PT,
+        };
         return vec![Sheet {
             x_offset: 0.0,
             y_offset: 0.0,
             width,
-            height: height.max(LayoutMode::MIN_DIMENSION_PT),
+            height: height.max(least),
         }];
     }
     layout

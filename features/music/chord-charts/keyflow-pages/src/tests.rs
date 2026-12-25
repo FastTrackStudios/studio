@@ -631,6 +631,29 @@ mod window {
     }
 
     #[test]
+    fn erasing_among_the_marks_takes_marks_and_never_the_music() {
+        use crate::actions::{Action, Mark};
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        let plain = text(&mut window);
+        window.in_runtime(|| {
+            keyflow.select(Selected::Beat { bar: 2, beat: 1 });
+            keyflow.run(Action::Mark(Mark::Dynamic(4)));
+            keyflow.run(Action::Mark(Mark::RepeatStart));
+        });
+        window.settle(100.0);
+        assert_ne!(text(&mut window), plain);
+        // Once a mark, then on and on, as the key held does.
+        for press in 1..=5 {
+            window.in_runtime(|| keyflow.take_mark());
+            window.settle(100.0 + f64::from(press) * 50.0);
+        }
+        assert_eq!(text(&mut window), plain, "both marks off, the chord and its bar there");
+    }
+
+    #[test]
     fn a_pickup_is_added_changed_and_taken_out_from_the_page() {
         use crate::actions::Action;
         let mut window = window();
