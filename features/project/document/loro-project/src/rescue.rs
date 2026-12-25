@@ -375,6 +375,9 @@ impl LoroProject {
         if keys.any_empty() {
             *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = None;
             self.raw();
+            if let Some((_, read)) = self.seen.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+                keep_comparing(Some(&now), read);
+            }
         }
     }
 

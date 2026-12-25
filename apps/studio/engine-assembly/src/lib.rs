@@ -67,7 +67,7 @@ pub use parts::playing::NotPlayed;
 pub use parts::project::{WorkedOut, unless_compared, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
-pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, window_host};
+pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, window_host};
 pub use parts::setlists::Readiness;
 pub(crate) use parts::setlists::Setlists;
 pub use parts::songs::FoundSong;

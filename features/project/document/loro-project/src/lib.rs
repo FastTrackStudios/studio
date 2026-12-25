@@ -385,7 +385,8 @@ impl LoroProject {
                 }
                 // The raw items kept for a whole read are now behind: read again then.
                 *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                let project = ProjectState::from_parts_with_items(read_parts(&self.doc, Vec::new()), items);
+                let mut project = ProjectState::from_parts_with_items(read_parts(&self.doc, Vec::new()), items);
+                keep_comparing(Some(was), &mut project);
                 *seen = Some((now, project.clone()));
                 return project;
             }
@@ -401,6 +402,7 @@ impl LoroProject {
         {
             project.items = was.items.clone();
         }
+        keep_comparing(seen.as_ref().map(|(_, was)| was), &mut project);
         *seen = Some((now, project.clone()));
         project
     }
@@ -443,7 +445,7 @@ impl LoroProject {
     /// `project`, [read](Self::raw) by another copy at `at` (its [`at`](Self::at)), taken as
     /// this copy's read when this copy is at the same state: a read made on
     /// another thread saves this one making it. Whether it was taken.
-    pub fn adopt(&self, at: &[u8], project: ProjectState) -> bool {
+    pub fn adopt(&self, at: &[u8], mut project: ProjectState) -> bool {
         let now = self.doc.state_frontiers();
         if loro::Frontiers::decode(at).ok().as_ref() != Some(&now) {
             return false;
@@ -453,7 +455,9 @@ impl LoroProject {
         self.roots_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ItemsChanged::none();
         *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        *self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((now, project));
+        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keep_comparing(seen.as_ref().map(|(_, was)| was), &mut project);
+        *seen = Some((now, project));
         true
     }
 
@@ -512,6 +516,10 @@ impl LoroProject {
                 });
                 if !done {
                     return Err(nothing_to(*history));
+                }
+                // It may have been the compare, or what it was on.
+                if let Some((_, was)) = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+                    was.snapshots.comparing = None;
                 }
             }
             _ => {
@@ -574,6 +582,12 @@ impl LoroProject {
                 .partial_end_vv
                 .iter()
                 .all(|(peer, end)| theirs(*peer) || here.get(peer).is_some_and(|known| known >= end))
+    }
+
+    /// Whether this copy has just what a copy at `version` has. Asked of
+    /// the version read and not its bytes, which are in no order.
+    pub fn is_at(&self, version: &[u8]) -> bool {
+        VersionVector::decode(version).is_ok_and(|at| self.doc.oplog_vv() == at)
     }
 
     /// All that was ever done here, as text that is the same wherever the
@@ -706,6 +720,23 @@ impl LoroProject {
         Some(settled(&project).unwrap_or(project))
     }
 
+    /// How many steps there are to undo.
+    pub fn undo_count(&self) -> usize {
+        self.undo.undo_count()
+    }
+
+    /// How many steps there are to do again.
+    pub fn redo_count(&self) -> usize {
+        self.undo.redo_count()
+    }
+
+    /// The action that ends the compare of mix snapshots in progress here,
+    /// when there's one.
+    pub fn ending_compare(&self) -> Option<ProjectAction> {
+        let (id, _) = self.raw().snapshots.comparing?;
+        Some(ProjectAction::Snapshot(mix_snapshot::SnapshotAction::CompareSnapshot { id }))
+    }
+
     /// From now until [`end_group`](Self::end_group), this copy's steps undo
     /// and redo as one (a named step).
     pub fn begin_group(&mut self) {
@@ -718,6 +749,17 @@ impl LoroProject {
     pub fn end_group(&mut self) {
         self.undo.group_end();
         self.grouping = false;
+    }
+}
+
+/// `read` with the compare of mix snapshots `was` had in progress: the mix
+/// as it was before it is this copy's alone and in no document, so reading
+/// again what somebody else changed meanwhile would lose it.
+fn keep_comparing(was: Option<&ProjectState>, read: &mut ProjectState) {
+    if let Some((id, before)) = was.and_then(|was| was.snapshots.comparing.as_ref())
+        && read.snapshots.get(*id).is_some()
+    {
+        read.snapshots.comparing = Some((*id, before.clone()));
     }
 }
 

@@ -360,6 +360,28 @@ pub(crate) fn keep_aside(files: impl IntoIterator<Item = PathBuf>) -> Result<(),
     Ok(())
 }
 
+/// `text` in a file of its own beside `file`, named after it with `what`
+/// added (`<name>.<what>`, numbered from the second).
+pub(crate) fn write_beside(file: &Path, what: &str, text: &str) -> std::io::Result<PathBuf> {
+    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    for n in 1.. {
+        let beside = match n {
+            1 => file.with_file_name(format!("{name}.{what}")),
+            n => file.with_file_name(format!("{name}.{what}-{n}")),
+        };
+        match fs::File::create_new(&beside) {
+            Ok(mut to) => {
+                to.write_all(text.as_bytes())?;
+                to.sync_all()?;
+                return Ok(beside);
+            }
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(why) => return Err(why),
+        }
+    }
+    unreachable!("some number is free")
+}
+
 /// `text` written over `file`, last seen as `seen` (none: not there):
 /// beside it, on the disk, then moved over it, so neither a crash nor the
 /// power going leaves half a file or an empty one. How it's stamped then, or
