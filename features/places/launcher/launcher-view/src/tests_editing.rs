@@ -6,7 +6,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use headless_window::Headless;
 use launcher_model::editing::{self, NewSet, Shelf};
-use launcher_model::navigation::{Opened, Place, Where};
+use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::{Does, Launcher, RunningOrder};
 use setlist::{Date, EntryId, Event, Kind, Recurrence, Setlist, SetlistAction, SetlistId, SetlistStore as _, Transition};
 use setlist_fake::MemoryStore;
@@ -120,6 +120,7 @@ struct Here {
     opened: Option<SetlistId>,
     keeps: bool,
     width: f64,
+    app: App,
 }
 
 #[component]
@@ -134,6 +135,7 @@ fn Root() -> Element {
             Some(id) => place.push(Opened::Setlist(id)),
             None => place,
         }
+        .within(here.app)
     });
     let mut shown = use_signal(|| here.opened.as_ref().and_then(|id| order(&store, id)));
     let mut go = {
@@ -194,12 +196,17 @@ impl Person {
     }
 
     fn who(size: (u32, u32), opened: Option<SetlistId>, keeps: bool) -> Person {
-        let store = Rc::new(store());
+        Person::using(App::Studio, store(), size, opened, keeps)
+    }
+
+    fn using(app: App, store: MemoryStore, size: (u32, u32), opened: Option<SetlistId>, keeps: bool) -> Person {
+        let store = Rc::new(store);
         let here = Here {
             store: store.clone(),
             opened,
             keeps,
             width: f64::from(size.0),
+            app,
         };
         let window = Headless::new(VirtualDom::new(Root).with_root_context(here), size, 0.0);
         let mut person = Person { window, store, at: 0.0 };
@@ -220,6 +227,27 @@ impl Person {
         self.at += 40.0;
         self.window.up(spot, self.at);
         self.settle();
+    }
+
+    /// The row of the song `title` on the page over the show, on its words.
+    fn press_song(&mut self, title: &str) {
+        let tree = self.window.tree();
+        let called = |(name, value): &(String, String)| name == "data-home-song" && value == title;
+        let row = tree.elements.iter().rfind(|element| element.attrs.iter().any(called)).expect("its row");
+        let (x, y, _, height) = row.shown;
+        let spot = (x + 110.0, y + height / 2.0);
+        self.window.down(spot, self.at);
+        self.at += 40.0;
+        self.window.up(spot, self.at);
+        self.settle();
+    }
+
+    /// A picture to look at, when `SETLIST_PICTURES` says where.
+    fn shot(&mut self, name: &str) {
+        if let Some(folder) = std::env::var_os("SETLIST_PICTURES") {
+            let to = std::path::PathBuf::from(folder).join(format!("{name}.png"));
+            headless_window::write_png(&to, &self.window.pixels()).expect("written");
+        }
     }
 
     fn typed(&mut self, words: &str) {
@@ -403,6 +431,36 @@ fn a_set_is_renamed_dated_and_copied_and_the_copy_is_up() {
         ("Slow Tide", "Harbor Lights"),
         "the copy is what's up"
     );
+}
+
+/// Ignition is its view alone: its sets sheet is the way to a set's page,
+/// and the show stays as it is until a song is pressed.
+#[test]
+fn ignition_changes_another_set_over_the_show_and_opens_a_song_of_it() {
+    for (size, name) in [(PHONE, "phone"), (LAPTOP, "laptop")] {
+        let store = store();
+        let new = NewSet {
+            name: "Morning".into(),
+            from: Some(evening()),
+            ..NewSet::default()
+        };
+        let (morning, actions) = editing::make(&store.setlists(), &new).expect("a name");
+        actions.into_iter().for_each(|action| store.execute(action).expect("made"));
+        let mut person = Person::using(App::Ignition, store, size, Some(evening()), true);
+        let songs = |person: &Person| person.store.setlists().get(&morning).expect("the set").songs().count();
+        person.press("[data-home-press=sets]");
+        person.shot(&format!("ignition-sets-{name}"));
+        person.press("[data-home-set-look=morning]");
+        assert!(person.has("[data-home-set-over=morning] [data-set-edit=\"1\"]"), "{size:?}");
+        person.shot(&format!("ignition-set-{name}"));
+        person.press("[data-home-set-over] [data-set-edit=\"1\"]");
+        person.press("[data-set-press=take-out]");
+        assert_eq!((songs(&person), person.titles().len()), (2, 4), "{size:?}: that set alone");
+        assert!(person.has("[data-home-set-open=Evening]"), "{size:?}: the show as it was");
+        person.press_song("Slow Tide");
+        assert!(!person.has("[data-home-set-over]"));
+        assert!(person.has("[data-home-set-open=Morning]"), "{size:?}: its set, on the song");
+    }
 }
 
 #[test]

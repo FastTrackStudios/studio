@@ -1,0 +1,57 @@
+//! A set's page over an app that is its view alone (Ignition): the page
+//! every app has, with the show under it left as it is until a song of it
+//! is pressed.
+
+use dioxus::prelude::*;
+use launcher_model::editing;
+use launcher_model::{Launcher, Press, RunningOrder};
+use setlist::SetlistId;
+
+use super::set::SetView;
+use crate::editing::use_editing;
+
+/// Set `id`, as the running order open has it when it's that one, else as
+/// the setlists say.
+#[component]
+pub fn SetOver(
+    id: SetlistId,
+    home: Signal<Launcher>,
+    order: Signal<Option<RunningOrder>>,
+    phone: bool,
+    on_press: EventHandler<Press>,
+    on_close: EventHandler<()>,
+) -> Element {
+    let Some(editing) = use_editing() else { return VNode::empty() };
+    let open = order.read().clone().filter(|open| open.id == id);
+    let is_open = open.is_some();
+    let shown = open.or_else(|| editing::order(&editing.shelf.read(), &id, &home.read().songs_folder));
+    let place = home.read().setlists.iter().position(|card| card.id == id);
+    let press = move |press: Press| match press {
+        Press::Song(_) => {
+            // Its set first, when another is open.
+            if let Some(n) = place.filter(|_| !is_open) {
+                on_press.call(Press::Setlist(n));
+            }
+            on_press.call(press);
+            on_close.call(());
+        }
+        Press::OpenSet => {
+            if let Some(n) = place.filter(|_| !is_open) {
+                on_press.call(Press::Setlist(n));
+            }
+            on_close.call(());
+        }
+        Press::Tab(_) if !is_open => {}
+        Press::Back => on_close.call(()),
+        _ => {
+            on_press.call(press);
+            on_close.call(());
+        }
+    };
+    rsx! {
+        div { class: "scrim ln-scrim", "data-home-set-over-out": "", onclick: move |_| on_close.call(()) }
+        div { class: "ln-setover", "data-home-set-over": "{id.0}", "data-form": if phone { "phone" } else { "desktop" },
+            SetView { order: shown, today: home.read().today, phone, listens: false, lighting: false, on_press: press }
+        }
+    }
+}
