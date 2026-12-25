@@ -2601,7 +2601,7 @@ mod import {
         until(&mut window, "a chart", &|window| {
             window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
         });
-        window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Duration));
+        window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Write));
         until(&mut window, "the mode", &|window| {
             window.in_runtime(|| keyflow.page.peek().input.by_degree.is_some()) && drawn(window, "[data-touch-key=degree-1]")
         });
@@ -2685,15 +2685,15 @@ mod import {
         done(&mut window, &|| keyflow.touch_does(chart::ChartViewAction::StepChartBar { by: 1 }));
         let ((way, on), place) = now(&mut window);
         assert_eq!((way, on, place.bar), (Way::Notes, true, 1));
-        for next in [Way::Duration, Way::Text, Way::Notes, Way::Duration] {
+        for next in [Way::Write, Way::Text, Way::Notes, Way::Write] {
             done(&mut window, &|| keyflow.turn_way());
             assert_eq!(now(&mut window), ((next, true), place), "the cursor stays");
         }
         // From another mode: the way last used.
         done(&mut window, &|| keyflow.choose_pane(crate::touch_edit::Pane::Chords));
-        assert_eq!(now(&mut window).0, (Way::Duration, false));
+        assert_eq!(now(&mut window).0, (Way::Write, false));
         done(&mut window, &|| keyflow.turn_way());
-        assert_eq!(now(&mut window).0, (Way::Duration, true));
+        assert_eq!(now(&mut window).0, (Way::Write, true));
         // Text typed is written as the key turns, or stays with why.
         done(&mut window, &|| keyflow.turn_way());
         window.in_runtime(|| {
@@ -2790,7 +2790,7 @@ mod import {
     fn duration_mode_s_keys_stand_edge_to_edge_a_finger_wide_the_degrees_tallest() {
         for size in [(375, 667), (393, 852), (844, 390)] {
             let (mut window, keyflow, at) = a_new_chart(size);
-            window.in_runtime(|| keyflow.write_in(crate::turning::Way::Duration));
+            window.in_runtime(|| keyflow.write_in(crate::turning::Way::Write));
             window.settle_until_quiet(at + 50.0, std::time::Duration::from_millis(100), std::time::Duration::from_secs(10));
             let keys = keys_drawn(&mut window, size);
             for (mark, (_, _, wide, high)) in &keys {

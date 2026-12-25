@@ -1,24 +1,28 @@
-//! Duration mode's keys: the note lengths on one row, the key's seven
-//! degrees on the other, and between a press and the next the note in hand,
-//! which the last row changes. What they do is keyflow-lang's
-//! (`edit::degrees`); here is how they stand, and what is remembered of them.
+//! The palette's keys to write with: what is entered (chords, notes or
+//! rhythms), the note lengths on one row, the key's seven degrees on the
+//! other, and the tools under them, which change what is in hand between a
+//! press and the next. What they do is keyflow-lang's (`edit::degrees`);
+//! here is how they stand, and what is remembered of them.
 
 use app_shell::ui::Icon;
 use chart::{ChartViewAction as V, Enters};
 use dioxus::prelude::*;
 use keyflow_lang::edit::{Kind, Names, Value, chords};
-use notation_view::keys::{Held, PASTED, SELECT_ALL};
+use notation_view::keys::Held;
 
 use crate::actions::{Action, NOTE_VALUES, value_name};
 use crate::chord_pad::{MORE, QUALITIES};
 use crate::parts::Glyph;
 use crate::state::Keyflow;
-use crate::touch_bar::{BACK, DEGREE, DOWN, Does, Key, Line, NextRow, SIDE, UP};
-use crate::touch_edit::{Pane, is_on, quality};
+use crate::touch_bar::{BACK, ChoiceRow, DEGREE, DOWN, Does, Key, Line, NextRow, Opens, SIDE, UP};
+use crate::touch_edit::{Choices, Pane, is_on};
 use crate::turning::Way;
 
 /// What duration mode is remembered as.
 pub(crate) const LENGTHS: &str = "duration-mode";
+
+/// What is entered, as the keys stand.
+pub const KINDS: [Kind; 3] = [Kind::Chords, Kind::Notes, Kind::Rhythms];
 
 const NEXT: Icon = Icon(&["m7 9 5 5 5-5"]);
 
@@ -29,7 +33,10 @@ pub struct Lengths {
     pub on: bool,
     pub kind: Kind,
     pub names: Names,
+    /// The length notes and rhythms are entered with.
     pub value: Value,
+    /// And chords: a bar each at first.
+    pub chord: Value,
     /// How music was last written: this mode or another.
     pub way: Way,
 }
@@ -38,25 +45,43 @@ impl Default for Lengths {
     fn default() -> Self {
         Self {
             on: false,
-            kind: Kind::default(),
+            kind: Kind::Chords,
             names: Names::default(),
             value: Value::Quarter,
+            chord: Value::Whole,
             way: Way::default(),
         }
     }
 }
 
+/// Before the chords' length, as it's remembered.
+const CHORDS: &str = "chords-";
+
 impl Lengths {
+    /// The length entered with now.
+    #[must_use]
+    pub fn length(self) -> Value {
+        if self.kind == Kind::Chords { self.chord } else { self.value }
+    }
+
+    fn with_length(self, value: Value) -> Self {
+        match self.kind {
+            Kind::Chords => Self { chord: value, ..self },
+            Kind::Notes | Kind::Rhythms => Self { value, ..self },
+        }
+    }
+
     /// It as it's remembered.
     #[must_use]
     pub fn id(self) -> String {
         let on = if self.on { "on" } else { "off" };
         format!(
-            "{on} {} {} {} {}",
+            "{on} {} {} {} {} {CHORDS}{}",
             self.kind.name(),
             self.names.name(),
             value_name(self.value).0,
-            self.way.id()
+            self.way.id(),
+            value_name(self.chord).0
         )
     }
 
@@ -73,11 +98,15 @@ impl Lengths {
                 .into_iter()
                 .find(|value| has(value_name(*value).0))
                 .unwrap_or(first.value),
+            chord: NOTE_VALUES
+                .into_iter()
+                .find(|value| has(&format!("{CHORDS}{}", value_name(*value).0)))
+                .unwrap_or(first.chord),
             // Kept before there was a word for it: this mode, when it was on.
             way: Way::ALL
                 .into_iter()
                 .find(|way| has(way.id()))
-                .unwrap_or(if has("on") { Way::Duration } else { first.way }),
+                .unwrap_or(if has("on") { Way::Write } else { first.way }),
         }
     }
 }
@@ -117,10 +146,15 @@ impl Keyflow {
         self.keep_lengths(Lengths { on, ..lengths });
     }
 
-    /// Into editing by finger: in duration mode if that was the last, else in `pane`.
-    pub fn edit_by_touch(self, pane: Pane) {
-        let last = self.touch.peek().lengths.on;
-        self.choose_pane(if last { Pane::Duration } else { pane });
+    /// Into editing by finger: writing what was written last.
+    pub fn edit_by_touch(self) {
+        self.choose_pane(Pane::Write);
+    }
+
+    /// `kind` is what is entered from here on.
+    pub(crate) fn enter_kind(self, kind: Kind) {
+        let lengths = self.touch.peek().lengths;
+        self.keep_lengths(Lengths { kind, ..lengths });
     }
 
     /// Into duration mode as it was last. Notes selected stay so: its keys
@@ -136,11 +170,11 @@ impl Keyflow {
     }
 
     fn enter_lengths(self) {
-        let Lengths { kind, value, .. } = self.touch.peek().lengths;
+        let lengths = self.touch.peek().lengths;
         // The length first: for rhythms it would be written.
         self.touch_does(V::NoteInputByDegree { enters: Enters::Notes });
-        self.touch_does(length(value));
-        self.touch_does(V::NoteInputByDegree { enters: enters(kind) });
+        self.touch_does(length(lengths.length()));
+        self.touch_does(V::NoteInputByDegree { enters: enters(lengths.kind) });
     }
 
     /// In duration mode, from a selection its keys were changing too.
@@ -151,16 +185,20 @@ impl Keyflow {
     }
 
     fn choose_kind(mut self, kind: Kind) {
-        let lengths = self.touch.peek().lengths;
-        self.keep_lengths(Lengths { kind, ..lengths });
-        self.touch.with_mut(|touch| (touch.octave, touch.qualities) = (false, None));
-        self.in_lengths();
-        self.touch_does(V::NoteInputByDegree { enters: enters(kind) });
+        if self.page.peek().input.by_degree == Some(kind) {
+            return;
+        }
+        self.enter_kind(kind);
+        self.touch.with_mut(|touch| {
+            (touch.octave, touch.bass, touch.under, touch.rest) = (false, false, false, false);
+            (touch.qualities, touch.choices) = (None, None);
+        });
+        self.enter_lengths();
     }
 
     fn press_length(self, value: Value) {
         let lengths = self.touch.peek().lengths;
-        self.keep_lengths(Lengths { value, ..lengths });
+        self.keep_lengths(lengths.with_length(value));
         self.touch_does(length(value));
     }
 
@@ -170,7 +208,7 @@ impl Keyflow {
             self.remember_lengths(false);
             self.touch_does(V::LeaveChartInput);
         } else {
-            self.choose_pane(Pane::Duration);
+            self.choose_pane(Pane::Write);
         }
     }
 
@@ -195,9 +233,12 @@ impl Keyflow {
     }
 
     fn press_degree(mut self, degree: u8, octave: i8) {
+        if self.bass_on(degree) {
+            return;
+        }
         self.in_lengths();
         self.touch_does(V::EnterDegree { degree, octave });
-        self.touch.write().octave = false;
+        self.touch.with_mut(|touch| (touch.octave, touch.under) = (false, false));
     }
 
     /// An arrow: a step of the scale, or the octave asked for.
@@ -211,6 +252,9 @@ impl Keyflow {
 
     /// A half step: in note input what the sign's key is there.
     fn press_sign(self, up: bool) {
+        if self.sign_bass(up) {
+            return;
+        }
         let entering = self.page.peek().input.mode.is_input();
         self.touch_does(if entering {
             V::SetAccidental {
@@ -219,20 +263,6 @@ impl Keyflow {
         } else {
             V::StepPitch { up }
         });
-    }
-
-    /// The chord in hand with `pressed` put on its quality, or taken off.
-    fn press_quality(self, pressed: &str) {
-        let Some(symbol) = self.page.peek().hand.clone() else { return };
-        let had = chords::parts(&symbol).map(|(_, _, had, _)| had.to_owned()).unwrap_or_default();
-        let Some(chord) = chords::with_quality(&symbol, &quality(&had, pressed)) else {
-            return;
-        };
-        self.touch_does(V::TypeChord);
-        let typed = format!("{PASTED}{chord}");
-        for name in [SELECT_ALL, &typed, "Enter"] {
-            let _ = self.keys().type_key(name, Held::default());
-        }
     }
 }
 
@@ -245,7 +275,7 @@ fn Switches() -> Element {
     let kind = keyflow.page.read().input.by_degree.unwrap_or(lengths.kind);
     rsx! {
         Line {
-            for each in Kind::ALL {
+            for each in KINDS {
                 Key { key: "{each.name()}", mark: "kind-{each.name()}", says: each.name(), lit: each == kind, plain: true, wide: 1.2, onpress: move |()| keyflow.choose_kind(each) }
             }
             crate::turning::NamesKey { wide: 1.2 }
@@ -280,23 +310,96 @@ fn QualityRow(page: usize) -> Element {
     }
 }
 
+/// What changes the note or chord in hand, and what goes between two. The
+/// key at the bar's end has the rest of them.
 #[component]
-pub fn LengthPad() -> Element {
+fn Tools(kind: Kind, high: f64) -> Element {
     let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
     let now = touch();
+    let (rhythms, chord) = (kind == Kind::Rhythms, kind == Kind::Chords);
+    let (up, down) = if now.octave { ("8va", "8vb") } else { ("Up", "Down") };
+    let arrow = |icon: Icon| (!now.octave).then_some(icon);
+    let (voice, tuplet, hand) = {
+        let page = keyflow.page.read();
+        let ratio = page.input.duration.tuplet.map(|ratio| ratio.numerator);
+        (page.input.voice, ratio, page.hand.clone())
+    };
+    if let Some(choices) = now.choices {
+        return rsx! { ChoiceRow { choices } };
+    }
+    let arrows = rsx! {
+        Key { mark: "up", says: up, lit: false, high, off: rhythms, repeats: !now.octave, icon: arrow(UP), onpress: move |()| keyflow.press_arrow(true) }
+        Key { mark: "down", says: down, lit: false, high, off: rhythms, repeats: !now.octave, icon: arrow(DOWN), onpress: move |()| keyflow.press_arrow(false) }
+    };
+    let signs = rsx! {
+        Key { mark: "sharp", says: "♯", lit: false, high, off: rhythms, onpress: move |()| keyflow.press_sign(true) }
+        Key { mark: "flat", says: "♭", lit: false, high, off: rhythms, onpress: move |()| keyflow.press_sign(false) }
+    };
+    let ties = rsx! {
+        Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot, high }
+        Does { action: Action::Tie, says: "Tie", glyph: Glyph::Tie, high }
+    };
+    match (chord, now.rest) {
+        (true, false) => {
+            let under = hand.as_deref().and_then(|symbol| symbol.split_once('/')).map(|(_, under)| crate::theory::shown(under));
+            rsx! {
+                Line {
+                    Key { mark: "push", says: "Push", lit: keyflow.hand_pushed(), off: hand.is_none(), high, onpress: move |()| keyflow.push_chord() }
+                    Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest, high }
+                    {signs}
+                    Key { mark: "bass", says: under.as_ref().map_or_else(|| "/".to_owned(), |under| format!("/{under}")), lit: now.bass || under.is_some(), off: hand.is_none(), high, onpress: move |()| keyflow.press_bass() }
+                    Key { mark: "qualities", says: "Type", lit: now.qualities.is_some(), high, onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
+                    Opens { choices: Choices::Section, says: "Section", lit: false, high }
+                    Opens { choices: Choices::Bar, says: "Bar", lit: false, high }
+                }
+            }
+        }
+        (true, true) => rsx! {
+            Line { {arrows} {ties} }
+        },
+        (false, false) => rsx! {
+            Line {
+                {arrows}
+                {signs}
+                Key { mark: "octave", says: "Oct", lit: now.octave, high, off: rhythms, onpress: move |()| touch.with_mut(|touch| touch.octave = !touch.octave) }
+                Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest, high }
+                {ties}
+            }
+        },
+        (false, true) => rsx! {
+            Line {
+                Does { action: Action::Accidental(0), says: "♮", high }
+                Opens { choices: Choices::Tuplets, says: tuplet.map_or_else(|| "3:2".to_owned(), |notes| format!("{notes}:")), lit: tuplet.is_some(), high }
+                Does { action: Action::Slur, says: "Slur", glyph: Glyph::Slur, high }
+                Opens { choices: Choices::Articulations, says: "> •", lit: false, high }
+                Opens { choices: Choices::Ornaments, says: "(×)", lit: false, high }
+                Key { mark: "voice", says: "V{voice + 1}", lit: voice > 0, high, onpress: move |()| keyflow.touch_does(V::SetVoice { voice: (voice + 1) % 4 + 1 }) }
+                Opens { choices: Choices::Section, says: "Section", lit: false, high }
+                Opens { choices: Choices::Bar, says: "Bar", lit: false, high }
+            }
+        },
+    }
+}
+
+#[component]
+pub fn LengthPad() -> Element {
+    let keyflow: Keyflow = use_context();
+    let now = (keyflow.touch)();
     let page = keyflow.page.read();
     let kind = page.input.by_degree.unwrap_or(now.lengths.kind);
     let (rhythms, chord) = (kind == Kind::Rhythms, kind == Kind::Chords);
     let scale = page.scale;
     drop(page);
-    let (up, down) = if now.octave { ("8va", "8vb") } else { ("Up", "Down") };
-    let arrow = |icon: Icon| (!now.octave).then_some(icon);
+    // The bass is a note.
+    let says = if now.bass { Kind::Notes } else { kind };
     let sideways = keyflow.sideways();
     // Rhythms have no degrees: the lengths have their room.
     let tall = if rhythms && !sideways { SIDE + DEGREE } else { SIDE };
     // On a phone's side what shapes them is on the degrees' row.
     let high = if sideways { DEGREE } else { SIDE };
+    // An upright phone's piano is in the place of the degrees and what is entered.
+    let piano = kind == Kind::Notes && now.piano && keyflow.phone() && !sideways;
     let choices = rsx! {
         if let Some(qualities) = now.qualities.filter(|_| chord) {
             QualityRow { page: qualities }
@@ -307,7 +410,7 @@ pub fn LengthPad() -> Element {
     rsx! {
         // A phone on its side: the lengths beside the line that tells the
         // place, the degrees and what shapes them, then the switches.
-        if !sideways {
+        if !sideways && !piano {
             {choices.clone()}
         }
         div { style: if sideways { "display:contents;" } else { "display:flex; width:100%; height:{tall}px;" },
@@ -323,13 +426,15 @@ pub fn LengthPad() -> Element {
             Key { mark: "halve", says: "÷2", lit: false, high: tall, onpress: move |()| keyflow.touch_does(V::HalveDuration) }
         }
         NextRow {}
-        if !rhythms {
+        if piano {
+            crate::piano::Piano { rows: (SIDE + DEGREE) / SIDE }
+        } else if !rhythms {
             div { style: if sideways { "display:contents;" } else { "display:flex; width:100%; height:{DEGREE}px;" },
                 for degree in 1..=7_u8 {
                     Key {
                         key: "{degree}",
                         mark: "degree-{degree}",
-                        says: scale.says(degree, kind, now.lengths.names),
+                        says: scale.says(degree, says, now.lengths.names),
                         lit: false,
                         strong: true,
                         high: DEGREE,
@@ -340,20 +445,7 @@ pub fn LengthPad() -> Element {
                 }
             }
         }
-        Line {
-            Key { mark: "up", says: up, lit: false, high, off: rhythms, repeats: !now.octave, icon: arrow(UP), onpress: move |()| keyflow.press_arrow(true) }
-            Key { mark: "down", says: down, lit: false, high, off: rhythms, repeats: !now.octave, icon: arrow(DOWN), onpress: move |()| keyflow.press_arrow(false) }
-            Key { mark: "sharp", says: "♯", lit: false, high, off: rhythms, onpress: move |()| keyflow.press_sign(true) }
-            Key { mark: "flat", says: "♭", lit: false, high, off: rhythms, onpress: move |()| keyflow.press_sign(false) }
-            if chord {
-                Key { mark: "qualities", says: "Type", lit: now.qualities.is_some(), high, onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
-            } else {
-                Key { mark: "octave", says: "Oct", lit: now.octave, high, off: rhythms, onpress: move |()| touch.with_mut(|touch| touch.octave = !touch.octave) }
-            }
-            Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest, high }
-            Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot, high }
-            Does { action: Action::Tie, says: "Tie", glyph: Glyph::Tie, high }
-        }
+        Tools { kind, high }
         NextRow {}
         if sideways {
             {choices}
@@ -386,7 +478,7 @@ mod tests {
         assert_eq!(Lengths::named("nothing of ours"), Lengths::default());
         assert_eq!(
             Lengths::named("on Notes Numbers Quarter").way,
-            Way::Duration,
+            Way::Write,
             "as it was kept before"
         );
     }

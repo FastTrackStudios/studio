@@ -385,7 +385,7 @@ impl Held {
                     carried: None,
                 });
             }
-            return context.shadow(geometry, at).map(|_| Held::Placing { from: at });
+            return context.rested(geometry, at).map(|_| Held::Placing { from: at });
         }
         let at = aimed(geometry, at, reach);
         if let Some((pick, _)) = picks::at(geometry, &model.score, at)
@@ -516,8 +516,8 @@ impl Held {
     pub fn shadow(&self, context: &Context, geometry: &Geometry, by: Point, zoom: f64) -> Option<Shadow> {
         match self {
             Held::Placing { from } => {
-                let space = context.shadow(geometry, *from)?.space;
-                context.shadow(
+                let space = context.rested(geometry, *from)?.space;
+                context.rested(
                     geometry,
                     Point {
                         x: from.x + by.x / zoom,
