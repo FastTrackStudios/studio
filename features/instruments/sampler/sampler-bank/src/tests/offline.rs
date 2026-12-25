@@ -216,3 +216,19 @@ fn an_offline_render_of_a_cold_patch_plays_every_note() {
         "live, cold: the first notes drop while they warm"
     );
 }
+
+/// A gain turned under a sounding note glides: no step at the block's edge,
+/// and there within a few milliseconds.
+#[test]
+fn a_gain_turned_glides() {
+    let sound = [1.0_f32; 1024];
+    let mut out = [0.0_f32; 1024];
+    crate::bank::mix_gliding(&mut out, &sound, (1.0, 0.5), (0.0, 0.5));
+    let mut last = 1.0;
+    for frame in out.as_chunks::<2>().0 {
+        assert!((last - frame[0]).abs() < 0.005, "{last} to {}", frame[0]);
+        assert!((frame[1] - 0.5).abs() < 1e-6);
+        last = frame[0];
+    }
+    assert!(last.abs() < 1e-6, "there: {last}");
+}

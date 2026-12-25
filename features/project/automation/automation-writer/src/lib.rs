@@ -51,7 +51,7 @@ struct Inner {
     playing: bool,
     touches: BTreeMap<Touch, Address>,
     /// The touches of sources with no touch sense: each one's touch and the
-    /// time of its last value.
+    /// time of its last value, on the clock that always runs.
     untouched: BTreeMap<Address, (Touch, f64)>,
     open: BTreeMap<Address, Open>,
     next_touch: u64,
@@ -110,6 +110,26 @@ impl AutomationWriter {
                 inner.step(&address, Event::ModeChanged, at);
             }
         }
+    }
+
+    /// The song is left, the playhead at `at`: every hand is let go of and
+    /// every pass ends there, as at a stop. What was written is in
+    /// [`take`](Self::take); a touch begun before is nobody's from here.
+    pub fn close(&self, at: f64) {
+        let mut inner = self.lock();
+        let addresses: Vec<Address> = inner.open.keys().cloned().collect();
+        for address in addresses {
+            inner.step(&address, Event::Stop, at);
+            // A preview, or a hand that isn't writing, is still held.
+            if inner.open.remove(&address).is_some() {
+                inner.out.push(Written::Engine {
+                    address,
+                    effect: Effect::Release,
+                });
+            }
+        }
+        inner.touches.clear();
+        inner.untouched.clear();
     }
 
     /// The override in force, if there is one.
@@ -389,7 +409,7 @@ impl Writer for AutomationWriter {
         }
     }
 
-    fn untouched(&self, address: Address, value: f64, at: f64) -> Result<(), Refused> {
+    fn untouched(&self, address: Address, value: f64, at: f64, heard: f64) -> Result<(), Refused> {
         let mut inner = self.lock();
         let open = inner.untouched.get(&address).map(|(touch, _)| *touch);
         let touch = match open {
@@ -405,24 +425,24 @@ impl Writer for AutomationWriter {
                 touch
             }
         };
-        inner.untouched.insert(address.clone(), (touch, at));
+        inner.untouched.insert(address.clone(), (touch, heard));
         inner.step(&address, Event::Value(value), at);
         Ok(())
     }
 
-    fn expire(&self, at: f64) {
+    fn expire(&self, at: f64, now: f64) {
         let mut inner = self.lock();
         let timeout = inner.settings.untouched_seconds;
-        let quiet: Vec<(Address, Touch, f64)> = inner
+        let quiet: Vec<(Address, Touch)> = inner
             .untouched
             .iter()
-            .filter(|(_, (_, last))| at - last >= timeout)
-            .map(|(address, (touch, last))| (address.clone(), *touch, *last))
+            .filter(|(_, (_, heard))| now - heard >= timeout)
+            .map(|(address, (touch, _))| (address.clone(), *touch))
             .collect();
-        for (address, touch, last) in quiet {
+        for (address, touch) in quiet {
             inner.untouched.remove(&address);
             inner.touches.remove(&touch);
-            inner.step(&address, Event::End, last + timeout);
+            inner.step(&address, Event::End, at);
         }
     }
 

@@ -17,13 +17,14 @@ use keyflow_pages::supply::Offer;
 use launcher_model::editing::{self, Open, Shelf};
 use launcher_model::navigation::Opened;
 use launcher_model::{Launcher, RunningOrder};
-use launcher_view::editing::Change;
+use launcher_view::editing::{Change, OnlyHere};
 use setlist::{Date, SetlistAction, SetlistId, SetlistStore as _};
 use setlist_drive::{Library, Saved, doc_path};
 use setlist_files::FolderStore;
-use text_files::{InMemory as _, MemoryFiles};
+use text_files::{Files as _, InMemory as _, MemoryFiles};
 
 use crate::here::{Here, joined};
+use crate::own::{How, OpenSets, Own};
 
 /// The setlists over `D`, in memory.
 type Over<D> = Library<D, FolderStore<MemoryFiles>>;
@@ -59,6 +60,8 @@ pub trait Sets {
     ///
     /// The song has no project, or Drive has none for it.
     fn project(&self, open: &Open) -> Result<Entry, String>;
+    /// What's only on this device.
+    fn waiting(&self) -> Option<setlist_drive::Waiting>;
 }
 
 /// The setlists being read.
@@ -119,20 +122,20 @@ where
 }
 
 /// Nobody's setlists, kept on `device` alone until somebody signs in;
-/// `drive` isn't asked for anything.
-pub fn reads_here<D, S>(drive: D, device: S) -> Reads
+/// `drive` isn't asked for anything. They're `open`'s once they're read.
+pub fn reads_here<D, S>(drive: D, device: S, open: OpenSets) -> Reads
 where
     D: DriveAccess + Clone + 'static,
     S: Device + Clone + 'static,
 {
     let read = move || -> Reading {
-        let (drive, device) = (drive.clone(), device.clone());
+        let (drive, device, open) = (drive.clone(), device.clone(), open.clone());
         Box::pin(async move {
-            let setlist_drive::Folders { songs, setlists } = setlist_drive::folders();
-            let store = FolderStore::over(setlist_files::Folders { songs, setlists }, MemoryFiles::new([]));
-            let empty: Over<D> = setlist_drive::empty(drive, OrgId("nobody".to_owned()), spawn, store);
+            let empty = nobodys(drive);
             setlist_drive::on_device::stay(&empty, device).await;
-            Ok(Rc::new(empty) as Rc<dyn Sets>)
+            let sets = Rc::new(empty) as Rc<dyn Sets>;
+            *open.borrow_mut() = Some(sets.clone());
+            Ok(sets)
         })
     };
     Reads {
@@ -140,6 +143,26 @@ where
         left: Rc::new(|| Box::pin(async { false })),
         own_charts: true,
     }
+}
+
+/// Setlists of no account's, none yet.
+fn nobodys<D: DriveAccess + Clone + 'static>(drive: D) -> Over<D> {
+    let setlist_drive::Folders { songs, setlists } = setlist_drive::folders();
+    let store = FolderStore::over(setlist_files::Folders { songs, setlists }, MemoryFiles::new([]));
+    setlist_drive::empty(drive, OrgId("nobody".to_owned()), spawn, store)
+}
+
+/// The setlists made on `device` with nobody signed in (`open`: the page's
+/// own), as the files an account would have of them. `charts`: what they play.
+pub async fn copied<S: Device>(device: S, open: Option<setlist_drive::Waiting>, charts: &[Entry]) -> Vec<(String, Vec<u8>)> {
+    // No Drive is asked: only the store is used.
+    let into = nobodys(web_drive_access::WebDrive::new("", None));
+    setlist_drive::on_device::copy(&into, open, &device, &|key| project_of(charts, key)).await;
+    let files = into.store.in_memory();
+    let listed = files.listed().into_iter().filter(|(_, here)| *here);
+    listed
+        .filter_map(|(path, _)| Some((doc_path(&path)?.as_str().to_owned(), files.read(&path).ok()?.into_bytes())))
+        .collect()
 }
 
 /// The text of a project made from a copy of the chart `key`: an empty one
@@ -177,7 +200,10 @@ fn wrong(saved: Result<Saved, DriveError>, kept: bool) -> Option<Wrong> {
             "Changed elsewhere first, and part of what you changed is no longer in the set".to_owned(),
             false,
         ),
-        Ok(_) if !kept => ("This browser keeps nothing: sign in to keep your setlists".to_owned(), false),
+        Ok(_) if !kept => (
+            "This browser keeps nothing: save a copy, or sign in, before you close this page".to_owned(),
+            false,
+        ),
         Ok(saved) if saved.conflicts.is_empty() => return None,
         Ok(_) => (
             "Changed elsewhere first: the set is as it was left there. Make the edit again.".to_owned(),
@@ -243,6 +269,10 @@ impl<D: DriveAccess + Clone + 'static> Sets for Over<D> {
         Sets::change(self, vec![editing::add_song(set, &placed.song)])
     }
 
+    fn waiting(&self) -> Option<setlist_drive::Waiting> {
+        Some(Library::waiting(self))
+    }
+
     fn project(&self, open: &Open) -> Result<Entry, String> {
         if let Some(from) = self.chart_of(&open.song) {
             // This device's own: the window has it, as it is now; gone from
@@ -302,10 +332,11 @@ const AGAIN_AFTER_MS: u32 = 5_000;
 /// The setlists' pages over what `reads` reads, once they're `looked` at.
 /// `today`, as they say it; `said` tells what couldn't be done. With nothing
 /// to read they are there all the same, with none in them; `sign_in` is the
-/// way to some.
+/// way to some. `own`: they are in this browser and nowhere else.
 pub fn use_setlists(
     reads: Option<Reads>,
     sign_in: Option<Offer>,
+    own: Option<Own>,
     looked: ReadSignal<bool>,
     today: Date,
     said: Callback<String>,
@@ -329,6 +360,28 @@ pub fn use_setlists(
         };
         order.set(shown.and_then(|id| sets.order(&id)));
     });
+    // Whether the browser may clear them, once there are some and it has said.
+    let mut for_now = use_signal(|| false);
+    let ask = use_callback({
+        let own = own.clone();
+        move |()| {
+            let Some(own) = own.clone().filter(|_| sets.peek().as_ref().is_some_and(|sets| sets.waits())) else {
+                return;
+            };
+            dioxus::prelude::spawn(async move { for_now.set(own.how().await != How::Lasts) });
+        }
+    });
+    let save_copy = use_callback({
+        let own = own.clone();
+        move |()| {
+            let Some(own) = own.clone() else { return };
+            dioxus::prelude::spawn(async move {
+                if let Some(why) = own.save(&crate::paper::Browser, &crate::own::copy_name()).await {
+                    said.call(why);
+                }
+            });
+        }
+    });
     // How often it was saved: a change saves, and one Drive wasn't there for is saved again.
     let mut tries = use_signal(|| 0_u32);
     let (mut away, mut due) = (use_signal(|| false), use_signal(|| false));
@@ -337,6 +390,7 @@ pub fn use_setlists(
         let again = wrong.as_ref().is_some_and(|wrong| wrong.again);
         let was = away.replace(again);
         refresh(());
+        ask(());
         let Some(wrong) = wrong else { return };
         if !(again && was) {
             said.call(wrong.why);
@@ -434,6 +488,10 @@ pub fn use_setlists(
     let sign_in = use_hook(|| sign_in.map(|offer| Callback::new(move |()| (offer.press)())));
     Setlists {
         sign_in,
+        only_here: own.is_some().then_some(OnlyHere {
+            for_now: for_now.into(),
+            save_copy,
+        }),
         home,
         shelf,
         at,
@@ -762,6 +820,73 @@ mod tests {
         sets.project(&open_entry(&shelf, &playing).unwrap()).unwrap()
     }
 
+    /// A browser that takes a file and keeps it.
+    #[derive(Default)]
+    struct Taken(std::cell::RefCell<Vec<u8>>);
+
+    impl keyflow_pages::handout::HandOut for Taken {
+        fn print(&self, _: &str, _: Vec<String>, _: &str) -> keyflow_pages::handout::Handing {
+            unreachable!("a copy is a file")
+        }
+        fn save(&self, name: &str, _: &str, bytes: &[u8], _: &str) -> keyflow_pages::handout::Handing {
+            assert_eq!(name, "Copy.zip");
+            *self.0.borrow_mut() = bytes.to_vec();
+            Box::pin(std::future::ready(keyflow_pages::handout::Handed::Over))
+        }
+    }
+
+    /// All of a person's work comes out as files that read again, from a
+    /// browser that keeps it and from one that takes nothing.
+    #[test]
+    fn a_copy_has_every_chart_and_set_made_here_whether_or_not_the_browser_took_them() {
+        use std::io::Read as _;
+        for refuses in [false, true] {
+            let (device, open) = (Memory::default(), OpenSets::default());
+            device.full.set(refuses);
+            let here = Here::new(device.clone());
+            let own = Own::new(
+                here.clone(),
+                device.clone(),
+                open.clone(),
+                device.clone(),
+                Rc::new(|| Box::pin(std::future::ready(false))),
+                false,
+            );
+            let taken = Taken::default();
+            assert!(pollster::block_on(own.save(&taken, "Copy.zip")).is_some(), "nothing yet");
+            // Two charts of one name, and a set that plays the first.
+            for from in ["Harbor.kf", "Harbor 2.kf"] {
+                let mine = keyflow_pages::chart::OpenChart {
+                    from: from.to_owned(),
+                    ..keyflow_pages::chart::OpenChart::new("Harbor", chart("Harbor").text)
+                };
+                here.had(&mine);
+                assert_eq!(pollster::block_on(here.put(&mine)), !refuses);
+            }
+            let page = sets(&reads_here(FakeDrive::new(), device.clone(), open));
+            tuesday_of(&*page, "Harbor");
+            assert_eq!(pollster::block_on(own.save(&taken, "Copy.zip")), None);
+
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(taken.0.take())).unwrap();
+            let mut files = std::collections::BTreeMap::new();
+            for n in 0..zip.len() {
+                let mut file = zip.by_index(n).unwrap();
+                let mut text = String::new();
+                file.read_to_string(&mut text).unwrap();
+                files.insert(file.name().to_owned(), text);
+            }
+            assert_eq!(files["Charts/Harbor.kf"], chart("Harbor").text);
+            assert_eq!(files["Charts/Harbor 2.kf"], chart("Harbor").text);
+            assert!(files["Studio/Setlists/Tuesday.setlist"].contains("Harbor"), "{files:?}");
+            assert!(
+                files["Studio/Songs/Harbor/Harbor.session"].contains("Am"),
+                "its chart is the song's: {files:?}"
+            );
+            // Nothing was moved.
+            assert_eq!(named(&*page), [("Tuesday".to_owned(), 1)]);
+        }
+    }
+
     #[test]
     fn a_set_made_signed_out_stays_on_the_device_and_moves_once_to_the_account_that_signs_in() {
         let (drive, device) = (drive(), Memory::default());
@@ -780,7 +905,7 @@ mod tests {
         assert_eq!(save(&there), None);
 
         let nobody = FakeDrive::new();
-        let here = || sets(&reads_here(nobody.clone(), device.clone()));
+        let here = || sets(&reads_here(nobody.clone(), device.clone(), OpenSets::default()));
         let page = here();
         assert!(named(&*page).is_empty());
         // A chart of this device's, called as a song of the account's is.
@@ -842,7 +967,7 @@ mod tests {
         let there = read(&drive);
         there.change(show("theirs")).unwrap();
         assert_eq!(save(&there), None);
-        let page = sets(&reads_here(FakeDrive::new(), device.clone()));
+        let page = sets(&reads_here(FakeDrive::new(), device.clone(), OpenSets::default()));
         page.change(vec![show("made here")]).unwrap();
         drop(page);
         let account = sets(&reads(
@@ -984,9 +1109,9 @@ mod tests {
             label: "Sign in".to_owned(),
             press: Rc::new(|| ASKED.set(ASKED.get() + 1)),
         };
-        let reads = use_hook(|| reads_here(FakeDrive::new(), DEVICE.with(Memory::clone)));
+        let reads = use_hook(|| reads_here(FakeDrive::new(), DEVICE.with(Memory::clone), OpenSets::default()));
         let said = use_callback(|why: String| panic!("{why}"));
-        let sets = use_setlists(Some(reads), Some(sign_in), looked.into(), use_hook(today), said);
+        let sets = use_setlists(Some(reads), Some(sign_in), None, looked.into(), use_hook(today), said);
         let supply = use_hook(|| Supply {
             sets: Some(sets),
             home_first: true,

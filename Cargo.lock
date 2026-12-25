@@ -12218,6 +12218,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spelling",
+ "tempo-map",
  "thiserror 2.0.21",
  "tracing",
  "zip 2.6.1",
@@ -12367,6 +12368,7 @@ dependencies = [
  "web-page",
  "web-sys",
  "web-time",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -22751,6 +22753,7 @@ dependencies = [
  "telemetry",
  "telemetry-view",
  "tempfile",
+ "tempo-map",
  "theme",
  "thiserror 2.0.21",
  "time 26.12.3",

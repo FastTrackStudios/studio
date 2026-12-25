@@ -130,6 +130,8 @@ pub fn browser_word(agent: &str) -> Option<&'static str> {
 #[derive(Clone)]
 struct Started {
     linked: Arc<LinkedRig>,
+    /// The screen made for it: another page and back finds it as it was left.
+    screen: Rc<std::cell::OnceCell<Rc<Live>>>,
     /// Where it plays, as the top bar says it: this browser, or the machine.
     place: String,
     /// The profile it plays, when it isn't the page's (a machine's own, in live mode).
@@ -513,14 +515,19 @@ fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>) -> Element {
 fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHere, whole: bool) -> Element {
     use_context_provider(|| here.clone());
     let live = use_hook(|| {
-        LiveRef(Rc::new(match &started {
-            Some(now) => Live::held(
-                now.linked.clone(),
-                now.place.clone(),
-                now.profile.clone().unwrap_or_else(|| profile.clone()),
-            ),
-            None => Live::unplugged(profile.clone()),
-        }))
+        LiveRef(match &started {
+            Some(now) => now
+                .screen
+                .get_or_init(|| {
+                    Rc::new(Live::held(
+                        now.linked.clone(),
+                        now.place.clone(),
+                        now.profile.clone().unwrap_or_else(|| profile.clone()),
+                    ))
+                })
+                .clone(),
+            None => Rc::new(Live::unplugged(profile.clone())),
+        })
     });
     let sets = try_use_context::<ToSets>();
     if whole {
@@ -659,6 +666,7 @@ async fn start(profile: &Profile, library: Option<&Library>, engine: Option<crat
     ));
     let started = Started {
         linked,
+        screen: Rc::default(),
         place: "This browser".to_owned(),
         profile: None,
         rig: Some(rig),
@@ -800,6 +808,7 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
                 let linked = link.link.dial.borrow().linked();
                 started.set(linked.map(|(linked, value)| Started {
                     linked,
+                    screen: Rc::default(),
                     place: link.place.clone(),
                     profile: serde_json::from_value(value).ok(),
                     rig: None,

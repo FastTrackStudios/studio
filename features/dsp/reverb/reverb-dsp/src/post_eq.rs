@@ -4,7 +4,7 @@
 //! in the mix.
 
 use dsp_core::audio::biquad::{Biquad, FilterType};
-use dsp_core::num;
+use dsp_core::{Glide, num};
 
 /// Number of Post EQ bands (`fx.reverb.post-eq`).
 pub const POST_EQ_BANDS: usize = reverb::POST_EQ_BANDS;
@@ -213,6 +213,9 @@ pub struct PostEq {
     /// Linear wet gain undoing the curve's pink-weighted mean gain
     /// (`fx.gain-comp.eq` on the wet path).
     compensation: f64,
+    /// That gain on its way there, while a band is turned.
+    level: Glide,
+    rate: f64,
 }
 
 impl Default for PostEq {
@@ -233,6 +236,8 @@ impl PostEq {
             }),
             any: false,
             compensation: 1.0,
+            level: Glide::new(0.0),
+            rate: 0.0,
         }
     }
 
@@ -246,18 +251,28 @@ impl PostEq {
 
     /// Take `bands` and design them, changed or not (another sample rate).
     pub fn design(&mut self, bands: &[PostEqBand; POST_EQ_BANDS], sample_rate: f64) {
-        self.applied = *bands;
+        let had = core::mem::replace(&mut self.applied, *bands);
+        let same_rate = self.rate == sample_rate;
+        if !same_rate {
+            self.rate = sample_rate;
+            self.level = Glide::new(sample_rate);
+        }
         self.any = false;
-        for (band, running) in bands.iter().zip(&mut self.bands) {
-            running.used = 0;
+        for ((band, had), running) in bands.iter().zip(&had).zip(&mut self.bands) {
+            let used = core::mem::take(&mut running.used);
             if !band.is_active() {
                 continue;
             }
             self.any = true;
-            running.placement = band.placement;
             running.used = band.design(&mut running.sections, sample_rate);
-            for section in &mut running.sections {
-                section.reset();
+            // One that is only turned goes on from where it is: emptied, it
+            // would click at every move of a knob, its neighbours' too.
+            let turned = same_rate && used == running.used && (had.shape, had.placement) == (band.shape, band.placement);
+            running.placement = band.placement;
+            if !turned {
+                for section in &mut running.sections {
+                    section.reset();
+                }
             }
         }
         // Undo the curve's pink-weighted mean gain (equal power per octave →
@@ -288,12 +303,15 @@ impl PostEq {
         for section in self.bands.iter_mut().flat_map(|band| &mut band.sections) {
             section.reset();
         }
+        self.level = Glide::new(self.rate);
     }
 
     /// One sample of the reverb.
     #[inline]
     pub fn tick(&mut self, left: f64, right: f64) -> (f64, f64) {
-        if self.any { self.shape(left, right) } else { (left, right) }
+        let (left, right) = if self.any { self.shape(left, right) } else { (left, right) };
+        let level = self.level.next(self.compensation);
+        (left * level, right * level)
     }
 
     fn shape(&mut self, mut left: f64, mut right: f64) -> (f64, f64) {
@@ -317,6 +335,6 @@ impl PostEq {
                 }
             }
         }
-        (left * self.compensation, right * self.compensation)
+        (left, right)
     }
 }

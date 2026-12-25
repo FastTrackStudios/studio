@@ -497,6 +497,7 @@ impl Engine {
             }
             *seen = opens;
         }
+        self.forget_rides();
         // Still recording the song before: its takes put in that one.
         self.recording_over();
         self.song_opened();

@@ -88,16 +88,19 @@ impl WorkingCopy {
     /// and not saved.
     pub fn of_song(home: &Path, profile: Profile) -> Self {
         let kept = home.join(OPEN).join(SONGS).join(format!("{:016x}.json", mark(&profile)));
-        let now = read_kept(&kept, home).map_or_else(|| profile.clone(), |was| was.profile);
+        // Its captures where they are on this machine: the song was saved on
+        // another, maybe.
+        let here = placed(profile.clone(), home, Places::resolve);
+        let now = read_kept(&kept, home).map_or_else(|| here.clone(), |was| was.profile);
         Self {
             home: home.to_owned(),
             file: RefCell::default(),
-            song: Some(profile.clone()),
+            song: Some(profile),
             kept: RefCell::new(kept),
             joined: Cell::default(),
-            unsaved: Cell::new(!same_rig(&now, &profile)),
+            unsaved: Cell::new(!same_rig(&now, &here)),
             now: RefCell::new(now),
-            saved: RefCell::new(profile),
+            saved: RefCell::new(here),
             edited: Cell::default(),
             changed: Cell::default(),
         }
@@ -488,6 +491,23 @@ mod tests {
         std::fs::remove_file(home.path().join(OPEN)).expect("out of the way");
         drop(copy);
         assert_eq!(WorkingCopy::open(home.path(), "Worship Guitar").now().tempo_bpm, 61.0);
+    }
+
+    /// A song saved on another machine: its captures are found here, and that
+    /// is no change of the player's.
+    #[test]
+    fn a_songs_captures_are_looked_for_on_this_machine() {
+        let home = home();
+        let mut song = library(home.path());
+        let mut cab = signal::Block::signal("cab", "cab");
+        cab.asset = Some(signal::AssetRef::path("captures/ir.wav"));
+        song.stacks[0].patches[0].chain.lanes[0].blocks.push(cab);
+        let copy = WorkingCopy::of_song(home.path(), song.clone());
+        assert!(!copy.has_changes());
+        assert!(copy.opened_on(&song));
+        let blocks = &copy.now().stacks[0].patches[0].chain.lanes[0].blocks;
+        let here = home.path().join("captures/ir.wav");
+        assert_eq!(blocks.last().unwrap().asset, Some(signal::AssetRef::path(here.to_str().unwrap())));
     }
 
     #[test]

@@ -3013,3 +3013,13 @@ fn a_tempo_edit_leaves_lighting_on_its_beats() {
     assert!(same(now.rate, 1.0), "as fast as the song: {}", now.rate);
     assert!(same(now.offset, 4.0), "four beats in, as before: {}", now.offset);
 }
+
+/// The chart as written in the chart editor, without a text: it isn't left
+/// out where a project is built from another.
+#[test]
+fn a_chart_written_in_the_editor_is_built_and_cleared() {
+    let mut project = ProjectState::default();
+    project.chart.document = Some(Default::default());
+    assert_eq!(ProjectState::default().apply_all(&project.building_actions()), Ok(project.clone()));
+    assert_eq!(project.apply_all(&project.clearing_actions()), Ok(ProjectState::default()));
+}

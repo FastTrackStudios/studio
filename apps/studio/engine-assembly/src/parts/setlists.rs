@@ -171,6 +171,7 @@ impl Engine {
             project: self.project.clone(),
             transport: self.transport.clone(),
             recorder: self.recorder.clone(),
+            writing: self.writing.clone(),
             media: self.media.clone(),
             streamed: self.streamed.clone(),
             ready: ready.clone(),
@@ -752,6 +753,8 @@ pub(crate) struct SetStage {
     pub(crate) project: ProjectRef,
     pub(crate) transport: TransportRef,
     pub(crate) recorder: Arc<recorder::Recorder>,
+    /// The rides still going as a song is left.
+    pub(crate) writing: Arc<crate::parts::writing::Writing>,
     pub(crate) media: MediaStoreRef,
     /// The media store itself, to make songs ready in.
     pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
@@ -803,6 +806,12 @@ impl set_performance::Engine for SetStage {
         // takes where they belong).
         self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
+        {
+            use transport::Transport as _;
+            let state = self.transport.sent();
+            let at = state.rate.seconds(state.position_at(self.transport.now())).0;
+            self.writing.end_rides(&self.project, &self.mix, at);
+        }
         // Its players made ready swapped in by the follow its opening makes.
         {
             let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);

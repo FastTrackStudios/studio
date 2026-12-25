@@ -182,7 +182,7 @@ fn a_reaper_projects_files_are_counted_however_they_were_found() {
     let root = tempfile::tempdir().unwrap();
     let album = root.path().canonicalize().unwrap();
     wav(&album.join("other song/Media/A.wav"), 48_000);
-    wav(&album.join("other song/recorded/later/B.wav"), 48_000);
+    wav(&album.join("moved/other song/Media/B.wav"), 48_000);
     let song = album.join("song/song.rpp");
     std::fs::create_dir_all(song.parent().unwrap()).unwrap();
     let item = |n: usize, file: &str| {

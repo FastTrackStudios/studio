@@ -778,6 +778,8 @@ impl Desktop {
         };
         let mut changed = changed;
         settle(&mut changed);
+        // A preset laid in it names its captures from Signal's home.
+        signal_performance_store::Places::with_home(self.home.clone()).map_profile(&mut changed, signal_performance_store::Places::resolve);
         // One that wouldn't open again isn't saved.
         changed.validate().map_err(|why| bad(why.to_string()))?;
         let open = self.state.borrow().tabs.named(&name).map(|open| (open.id, open.copy.clone()));

@@ -373,8 +373,10 @@
 .ln-noset { flex: 1 1 0px; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 12px; color: var(--ink-2); font-size: 17px; }
 .ln-noset > b { font-weight: 500; }
 .ln-empty.slim { flex-direction: row; justify-content: space-between; gap: 14px; padding: 10px 10px 10px 18px; text-align: left; }
-.ln-empty.slim p { min-width: 0; }
+.ln-empty.slim { flex-wrap: wrap; }
+.ln-empty.slim p { flex: 1 1 220px; min-width: 0; }
 .ln-empty .ln-signin { flex: none; height: 44px; padding: 0 24px; border-radius: 22px; border: 0; background: var(--accent); color: var(--accent-ink, #fff); font-size: 15px; font-weight: 600; cursor: pointer; }
+.ln-empty .ln-signin.quiet { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
 .ln-noset-load { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px; border-radius: 8px; border: 0; background: #2b2d31; color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
 /* A short window (a phone held sideways): on one line. */
 @media (max-height: 559px) {

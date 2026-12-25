@@ -407,7 +407,7 @@ pub struct Engine {
     /// How it renders: what its plug-in host is made for.
     rendering: effect_making::Rendering,
     /// Automation written by hand: the writer, and what faders hold.
-    writing: parts::writing::Writing,
+    writing: Arc<parts::writing::Writing>,
     /// Every strip's levels, as readers read them.
     meters: Meters,
     device: Mutex<Device>,
@@ -1085,7 +1085,7 @@ fn start_shared(
         audio_priority,
         guard,
         mix,
-        writing: parts::writing::Writing::default(),
+        writing: Arc::default(),
         meters,
         device: warmed(device),
         setlists: warmed(None),
