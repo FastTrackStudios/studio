@@ -1159,6 +1159,73 @@ fn a_hit_in_a_group_rings_as_it_did() {
     assert!(frames_of(&stage, &grouped, 0..200) == frames_of(&stage, &[whole], 0..200));
 }
 
+/// A group looped plays its hit each time round, as the same hits laid one
+/// after another, from the middle of it too.
+#[test]
+fn a_hit_in_a_looped_group_rings_each_time_round() {
+    let stage = Arc::new(norco());
+    let hits = |starts: &[f64]| {
+        let one = a_hit().clips[&ClipId(1)].clone();
+        LightingItem {
+            clips: starts
+                .iter()
+                .zip(1..)
+                .map(|(start, n)| {
+                    let id = ClipId(n);
+                    (
+                        id,
+                        Clip {
+                            id,
+                            start: *start,
+                            length: 1.0,
+                            ..one.clone()
+                        },
+                    )
+                })
+                .collect(),
+            ..a_hit()
+        }
+    };
+    let group = Item {
+        muted: true,
+        ..hits(&[0.5]).item(ItemId(2), TrackId(1), 0.0, 6.0)
+    };
+    for (offset, laid) in [(0.0, [1.5, 3.5, 5.5, 7.5]), (1.0, [2.5, 4.5, 6.5, 8.5])] {
+        let mut outer = LightingItem {
+            lanes: vec![Lane::new(LaneId(1), "Groups")],
+            clips: BTreeMap::new(),
+        };
+        let looped = Clip {
+            looped: true,
+            loop_beats: Some(2.0),
+            offset,
+            ..clip(1, 1, 1.0, 8.0, ClipContent::Item { item: ItemId(2) })
+        };
+        outer.clips.insert(ClipId(1), looped);
+        let grouped = [outer.item(ItemId(1), TrackId(1), 0.0, 6.0), group.clone()];
+        let whole = hits(&laid).item(ItemId(1), TrackId(1), 0.0, 6.0);
+        assert!(
+            frames_of(&stage, &grouped, 0..200) == frames_of(&stage, &[whole], 0..200),
+            "from {offset}"
+        );
+    }
+}
+
+/// A hit is as long as its clip says, in bars.
+#[test]
+fn a_hit_is_as_long_as_its_clip_says() {
+    let stage = Arc::new(norco());
+    let still = frames_of(&stage, &[], 0..200);
+    let rings = |bars: Option<f64>| {
+        let mut read = a_hit();
+        read.clips.get_mut(&ClipId(1)).unwrap().content = effect("white out", bars);
+        let frames = frames_of(&stage, &[read.item(ItemId(1), TrackId(1), 0.0, 6.0)], 0..200);
+        frames.iter().zip(&still).filter(|(frame, still)| frame != still).count()
+    };
+    let (short, long) = (rings(Some(0.5)), rings(Some(1.5)));
+    assert!(short > 0 && long > short * 2, "{short} frames, {long} at three times the bars");
+}
+
 /// A relay pack's lamp channel is its light: switched on and off it's a strobe,
 /// held to the ceiling as any. A lamp channel beside a dimmer isn't light.
 #[test]

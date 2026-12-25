@@ -25,11 +25,14 @@ impl Engine {
             Action::Hand(hand) => {
                 // One at a time: two GOs are two.
                 let _one = self.going.lock().unwrap_or_else(PoisonError::into_inner);
-                let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 // The show open is the next song's already, the lights the last
                 // one's: a GO meant for them would light the next song's cue.
-                use transport::Transport as _;
-                lighting.landed(self.transport.now());
+                let lighting = {
+                    use transport::Transport as _;
+                    let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+                    mix.lighting.landed(self.transport.now());
+                    mix.lighting.clone()
+                };
                 if lighting.landing() != 0 && *hand != show::HandAction::Release {
                     return Err(show::HandError::SongComing.into());
                 }
@@ -723,11 +726,14 @@ impl Engine {
         lighting.landed(now);
         // Under the mix's lock: no song comes in between the two.
         let mut landed = lighting.landing() == 0;
-        // A venue edited: what goes out is the old one's till a frame is made
-        // on the new. A second at most, a show nothing plays has none.
+        // A venue edited: what goes out is the old one's till a frame made on
+        // the new is, a few blocks after its build is taken. A second at most:
+        // a show nothing plays has none.
         if landed && mix.repatched {
-            let since = *mix.repatched_at.get_or_insert(now);
-            landed = !lighting.waiting() || now > since + u64::from(self.rate);
+            let (seen, waited) = mix.repatched_at.unwrap_or((now, now));
+            let waited = if lighting.waiting() { now } else { waited };
+            mix.repatched_at = Some((seen, waited));
+            landed = now > waited + u64::from(self.rate) / 20 || now > seen + u64::from(self.rate);
         }
         if landed {
             mix.repatched_at = None;

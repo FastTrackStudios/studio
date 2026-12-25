@@ -703,6 +703,8 @@ struct Held {
     /// Those of the song playing that the one on its way hasn't, under its
     /// ceiling too, till that one lands ([`Source::arriving`]).
     arriving: bool,
+    /// It's this song's own rig that changes ([`Source::repatching`]).
+    repatching: bool,
     leaving: Vec<light_safety_engine::wire::Lamp>,
     leaving_ceiling: f32,
 }
@@ -729,6 +731,7 @@ impl Default for Held {
             lamps: Vec::new(),
             ceiling: light_safety::DEFAULT_MAX_HZ,
             arriving: false,
+            repatching: false,
             leaving: Vec::new(),
             leaving_ceiling: f32::INFINITY,
         }
@@ -817,6 +820,15 @@ impl Source {
         self.1.write().unwrap_or_else(PoisonError::into_inner).arriving = true;
     }
 
+    /// The song playing is patched another way: as [`arriving`](Self::arriving),
+    /// and the grand master scales where its lights were and where they'll be
+    /// till a frame of the new rig has [`landed`](Self::landed). Nobody knows
+    /// to the frame when that is, and a rig dimmed doesn't flash.
+    pub fn repatching(&self) {
+        let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        (held.arriving, held.repatching) = (true, true);
+    }
+
     /// The song coming in has landed: an outlet [`leave`](Self::leave) named
     /// is gone, and what the show still has out on a universe its rig hasn't
     /// is the last song's.
@@ -830,7 +842,7 @@ impl Source {
         };
         if !settled {
             let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
-            (held.landed, held.arriving) = (true, false);
+            (held.landed, held.arriving, held.repatching) = (true, false, false);
             (held.leaving, held.leaving_ceiling) = (Vec::new(), f32::INFINITY);
             if let Some(next) = held.next_intensities.take() {
                 held.intensities = next;
@@ -1089,6 +1101,14 @@ impl Source {
     pub fn set_intensities(&self, channels: Vec<(u16, u16)>) {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
         if now.arriving {
+            if now.repatching {
+                let new: Vec<_> = channels
+                    .iter()
+                    .filter(|channel| !now.intensities.contains(channel))
+                    .copied()
+                    .collect();
+                now.intensities.extend(new);
+            }
             now.next_intensities = Some(channels);
         } else {
             now.intensities = channels;

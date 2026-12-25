@@ -239,3 +239,28 @@ fn the_grand_master_stays_on_the_song_playing_till_the_next_lands() {
     source.landed();
     assert_eq!(scaled(&source), [200, 50], "the next one");
 }
+
+/// A rig patched another way mid-song, dimmed: nobody knows to the frame when
+/// its first frame goes out, so both places are dimmed till it has.
+#[test]
+fn a_repatched_rig_stays_dimmed_in_both_places_till_it_lands() {
+    let source = Source::default();
+    source.set_intensities(vec![(1, 0)]);
+    source.set_level(0.5);
+    let scaled = |source: &Source| {
+        let mut lights = Lights::default();
+        lights.hold(&[(1, 0, 200), (1, 1, 200)]);
+        let held = source.1.read().unwrap();
+        lights.scale(&held.intensities, held.master);
+        let levels = lights.universe(1).unwrap();
+        [levels[0], levels[1]]
+    };
+    source.repatching();
+    source.set_intensities(vec![(1, 1)]);
+    assert_eq!(scaled(&source), [100, 100], "either may be going out");
+    source.landed();
+    assert_eq!(scaled(&source), [200, 100], "the new rig");
+    source.arriving();
+    source.set_intensities(vec![(1, 0)]);
+    assert_eq!(scaled(&source), [200, 100], "a song coming in waits for it");
+}

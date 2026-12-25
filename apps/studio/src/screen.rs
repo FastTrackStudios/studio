@@ -3562,6 +3562,8 @@ impl Screen {
 
     #[tracing::instrument(skip_all, name = "ui.follow_transport")]
     fn follow_transport(&self) {
+        // Asked first: it lands between the two, and the playhead is its own.
+        let coming = self.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().song_coming());
         let (state, now) = {
             let studio = self.platform.studio.borrow();
             let transport = studio.transport();
@@ -3596,7 +3598,8 @@ impl Screen {
             loop_range: state
                 .loop_range
                 .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
-            song_coming: self.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().song_coming()),
+            // Or its first block isn't played yet.
+            song_coming: coming || state.locating.is_some_and(|locating| locating.on_block),
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.

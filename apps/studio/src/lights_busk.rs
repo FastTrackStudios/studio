@@ -536,7 +536,9 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     let (drives, later) = played_out(drives, std::time::Instant::now());
     for (release, wait, key, press) in later {
         let (screen, busk, shape) = (screen.clone(), busk.clone(), shape.cloned());
-        spawn(async move {
+        // The window's, not the page's it was tapped on: that one closed, its
+        // hit would stay on.
+        dioxus::core::spawn_forever(async move {
             futures_timer::Delay::new(wait).await;
             // Pressed again since: that press's own release lets it go.
             if DOWN.with_borrow(|downs| downs.get(&key).map(|(_, n)| *n)) == Some(press) {
@@ -615,7 +617,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                     // playback a moment after (refused "there's no look"
                     // meanwhile): tried again until it's there.
                     let (screen, busk, taken) = (screen.clone(), busk.clone(), TAKEN.get());
-                    spawn(async move {
+                    dioxus::core::spawn_forever(async move {
                         for _ in 0..20 {
                             futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
                             // Another look, a hold or a release since: theirs.
@@ -697,10 +699,8 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 let desk = desk();
                 run_fx(screen, desk.item_presses(&item, false));
                 // As strong as it was let go at, its columns would play every
-                // hit after it that faint. An effect falls away at that.
-                if matches!(item, FxItem::Entry(_)) {
-                    desk.strength_presses(&item, 1.0).into_iter().for_each(|one| press(screen, one));
-                }
+                // hit after it that faint.
+                desk.strength_presses(&item, 1.0).into_iter().for_each(|one| press(screen, one));
             }
             Drive::Freeze(level) => {
                 let _ = screen.run_playback(PlaybackAction::Freeze { level });

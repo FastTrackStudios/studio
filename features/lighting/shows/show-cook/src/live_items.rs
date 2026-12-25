@@ -2038,8 +2038,12 @@ struct Hit<'c> {
     strength: f64,
 }
 
-/// `read`'s effect clips, and those of the items nested in it (once through
-/// each), lane by lane.
+/// How often a looped clip's content is gone through for its hits: one of a
+/// hair's length isn't gone through for ever.
+const MOST_PASSES: u16 = 4096;
+
+/// `read`'s effect clips, and those of the items nested in it (each time
+/// through, where its clip loops), lane by lane.
 fn hits_in<'c>(
     read: &'c LightingItem,
     items: &'c [(Item, LightingItem)],
@@ -2074,16 +2078,33 @@ fn hits_in<'c>(
                         continue;
                     };
                     let speed = clip.speed.max(f64::MIN_POSITIVE);
+                    let rate = within.rate * speed;
+                    let (from, to) = (within.from.max(beat), within.to.min(within.origin + clip.end() / within.rate));
+                    let origin = beat - clip.offset / rate;
+                    // As the clip is walked (`LightingItem::visit`).
+                    let period = clip.loop_beats.unwrap_or_else(|| nested.length());
+                    let around = (clip.looped && period > 0.0).then_some(period / rate);
+                    // The first time through that reaches what's heard.
+                    let first = around.map_or(0.0, |long| ((from - origin) / long).floor());
                     inside.push(*item);
-                    let of_it = Within {
-                        origin: beat - clip.offset / speed / within.rate,
-                        rate: within.rate * speed,
-                        from: within.from.max(beat),
-                        to: within.to.min(within.origin + clip.end() / within.rate),
-                        target,
-                        strength: within.strength * clip.intensity,
-                    };
-                    hits_in(nested, items, &of_it, inside, f);
+                    for pass in (0..MOST_PASSES).map(|n| first + f64::from(n)) {
+                        let starts = around.map_or(origin, |long| pass.mul_add(long, origin));
+                        if starts >= to {
+                            break;
+                        }
+                        let of_it = Within {
+                            origin: starts,
+                            rate,
+                            from: if around.is_some() { from.max(starts) } else { from },
+                            to: around.map_or(to, |long| to.min(starts + long)),
+                            target,
+                            strength: within.strength * clip.intensity,
+                        };
+                        hits_in(nested, items, &of_it, inside, f);
+                        if around.is_none() {
+                            break;
+                        }
+                    }
                     inside.pop();
                 }
                 _ => {}
@@ -2097,6 +2118,11 @@ fn hits_in<'c>(
 /// shape isn't in the library is left out.
 fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &song_map::TempoMap) -> TriggerBus {
     let mut triggers = Vec::new();
+    let speeds = default_speeds();
+    let show = Show {
+        tempo: Some(song),
+        ..stage.show(&speeds)
+    };
     for (item, read) in items.iter().filter(|(item, _)| !item.muted) {
         let within = Within {
             origin: lighting_item::beats_from(tempo, lighting_item::content_start(item)),
@@ -2113,7 +2139,13 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
             // A hit held down on the desk: snapped to its peak and held
             // there until the next trigger fires (its own let-go's).
             let hold = params.get("hold").is_some_and(|held| *held > 0.5);
-            let Some(shape) = stage.profile.effects.get(effect).filter(|shape| shape.timing.once) else {
+            if stage.profile.effects.get(effect).is_none_or(|shape| !shape.timing.once) {
+                return;
+            }
+            // As long, as deep and with the tricks its clip says.
+            let played = crate::matricks::EffectPlay::of(&hit.clip.content, 0.0)
+                .map(|effect| effect.recipe(Some(hit.target.selection()), &show, &stage.trick_presets));
+            let Some(recipe) = played.and_then(|recipe| recipe.resolve(&show).into_iter().next()) else {
                 return;
             };
             // To a millionth of a beat: hits on the same beat in two
@@ -2126,8 +2158,6 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
                 return;
             }
             let bars = bars_at(tempo, at);
-            let mut recipe = shape.clone();
-            recipe.target = hit.target.selection();
             triggers.push(light_show::Trigger {
                 at: song_map::Position::Absolute(bars),
                 resolved: None,
@@ -2141,11 +2171,7 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
     }
     let mut bus = TriggerBus::new(triggers);
     bus.time(|bars| crate::list::seconds_of_bars(tempo, bars).0);
-    let speeds = default_speeds();
-    bus.prepare(&Show {
-        tempo: Some(song),
-        ..stage.show(&speeds)
-    });
+    bus.prepare(&show);
     bus
 }
 

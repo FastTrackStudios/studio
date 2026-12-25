@@ -342,6 +342,24 @@ fn a_tapped_hit_plays_out() {
     assert!(!flashed(&ignition), "let go");
 }
 
+/// A build of a library effect let go at a third leaves its columns at full:
+/// the next hit isn't that faint.
+#[test]
+fn a_build_let_go_leaves_the_next_hit_at_full() {
+    let mut ignition = room();
+    let _ = frames(&mut ignition, 1, 4);
+    let item = FxItem::Effect("flash".to_owned());
+    let build = |strength| Drive::Build {
+        item: item.clone(),
+        strength,
+    };
+    ignition.ask(LightAsk::Drives(vec![build(0.0), build(0.3)]));
+    let levels = |ignition: &Ignition| ignition.live().columns.values().map(|c| c.params.level).fold(1.0, f32::min);
+    assert!((levels(&ignition) - 0.3).abs() < 0.01, "built to a third");
+    ignition.ask(LightAsk::Drives(vec![Drive::BuildEnd { item: item.clone() }]));
+    assert!((levels(&ignition) - 1.0).abs() < 0.01, "let go: {}", levels(&ignition));
+}
+
 /// A cue taken while the song is stopped shows the stage there, and holds it.
 #[test]
 fn a_stopped_song_moved_shows_the_show_there() {

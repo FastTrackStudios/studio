@@ -825,6 +825,12 @@ impl LightingSource {
         }
     }
 
+    /// The rig is patched another way: a show held by hand is made again where
+    /// its lights are now.
+    pub fn repatched(&self) {
+        self.lock().manual_on = None;
+    }
+
     /// Whether what was built last isn't playing yet, on a track in the graph.
     #[must_use]
     pub fn waiting(&self) -> bool {
