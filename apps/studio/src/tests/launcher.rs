@@ -382,7 +382,7 @@ fn loaded(hub: &Hub, playing: bool) -> launcher_model::loaded::Loaded {
 
 fn browse(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, entry: setlist::EntryId, now_ms: f64) -> Result<(), String> {
     let loaded = loaded(hub, playing);
-    home::browse_song(hub, &loaded, setlist, entry, now_ms)?;
+    home::come_to_song(hub, launcher_model::loaded::browse(&loaded, setlist, entry), setlist, now_ms)?;
     opened(hub)
 }
 

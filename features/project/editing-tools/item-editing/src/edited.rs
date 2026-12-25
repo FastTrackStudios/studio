@@ -5,7 +5,8 @@
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemError, ItemId, Items, KindValue};
-use project::ProjectState;
+use project::{InBeats, ProjectState};
+use tempo_map::TempoMap;
 use track::TrackId;
 
 use crate::{Left, Outcome, Report};
@@ -18,7 +19,10 @@ pub struct Edited {
     pub actions: Vec<ItemAction>,
     /// What goes with them ([`crate::carried`]).
     pub carried: Vec<project::ProjectAction>,
+    /// The items that went somewhere, for the comps that play them.
+    pub landed: Vec<crate::Landed>,
     pub report: Report,
+    tempo: TempoMap,
     next: u64,
     next_group: u32,
 }
@@ -31,8 +35,10 @@ impl Edited {
             next: all.iter().map(|item| item.id.0).max().unwrap_or(0) + 1,
             next_group: all.iter().filter_map(|item| item.group).max().unwrap_or(0) + 1,
             items: project.items.clone(),
+            tempo: project.tempo.clone(),
             actions: Vec::new(),
             carried: Vec::new(),
+            landed: Vec::new(),
             report: Report::default(),
         }
     }
@@ -42,8 +48,29 @@ impl Edited {
     /// # Errors
     /// What the item contract refuses.
     pub fn make(&mut self, action: ItemAction) -> Result<(), ItemError> {
-        self.items.apply_in_place(&action)?;
+        InBeats(&self.tempo).apply(&mut self.items, &action)?;
         self.actions.push(action);
+        Ok(())
+    }
+
+    /// The rule its items counted in beats go by.
+    #[must_use]
+    pub fn in_beats(&self) -> InBeats<'_> {
+        InBeats(&self.tempo)
+    }
+
+    /// Move `item` along its track.
+    ///
+    /// # Errors
+    /// What the item contract refuses.
+    pub fn shift(&mut self, item: &Item, position: f64) -> Result<(), ItemError> {
+        self.make(ItemAction::MoveItem {
+            id: item.id,
+            track: item.track,
+            position,
+        })?;
+        let now = Item { position, ..item.clone() };
+        self.landed.push(crate::Landed::moved(item, &now));
         Ok(())
     }
 
@@ -172,9 +199,9 @@ impl Edited {
         let (Some(a), Some(b)) = (self.item(earlier), self.item(later)) else {
             return Ok(());
         };
-        let back = (seconds / 2.0).min(room_before(&b) + b.position - at).max(0.0);
+        let back = (seconds / 2.0).min(self.in_beats().room(&b).0 + b.position - at).max(0.0);
         let (start, end) = ((at - back).max(0.0), at - back + seconds);
-        let (start, end) = (start.max(a.position), end.min(b.end()));
+        let (start, end) = (start.max(a.position), end.min(b.end()).min(a.end() + self.in_beats().room(&a).1));
         if end - start < SHORTEST {
             return Ok(());
         }
@@ -236,12 +263,6 @@ fn marked(action: &ItemAction) -> Option<ItemId> {
         ItemAction::SetItemData { id, .. } => Some(*id),
         _ => None,
     }
-}
-
-/// How much recording there is before an item's start, on the timeline.
-#[must_use]
-pub fn room_before(item: &Item) -> f64 {
-    item.takes.iter().map(|take| take.offset).fold(item.offset, f64::min) / item.rate
 }
 
 /// An item's own gain.

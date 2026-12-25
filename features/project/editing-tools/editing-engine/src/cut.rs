@@ -557,6 +557,35 @@ pub fn forwards(song: &Song, group: &EditGroup) -> Result<(), RequestError> {
         .try_for_each(|(track, lanes)| crate::judge::forwards(track.track, &song.on_lane(track.track, Some(lanes.source))))
 }
 
+/// How long before a hit an end of a stretch may be and still mean to be at
+/// it, and how much of a hit before the stretch stays out of it, seconds.
+const AT_A_HIT: f64 = 0.015;
+const HEAD: f64 = 0.010;
+
+/// `span` with each end between two hits, wherever the hits play and were
+/// recorded: a stretch asked for from a bar line has the hit on it whole,
+/// though it was recorded before the line, and none of the one it ends at.
+#[must_use]
+pub fn between_hits(song: &Song, group: &EditGroup, span: Span) -> Span {
+    let playing = song.playing(group);
+    let hits: Vec<(f64, f64)> = group
+        .events
+        .iter()
+        .filter_map(|event| Some((event.at, playing.plays(event)?)))
+        .collect();
+    let lead = group.settings.lead_ms / 1000.0;
+    let seam = |at: f64| {
+        let (later, earlier): (Vec<_>, Vec<_>) = hits.iter().partition(|(_, plays)| *plays >= at - AT_A_HIT);
+        let before = earlier.iter().map(|(a, b)| a.max(*b) + HEAD).fold(at, f64::max);
+        later.iter().map(|(a, b)| a.min(*b) - lead).fold(before, f64::min).max(0.0)
+    };
+    let from = seam(span.from);
+    Span {
+        from,
+        to: seam(span.to).max(from),
+    }
+}
+
 /// `span` taken out of some tracks' edit lanes (all the group's when
 /// none): cut at both ends, the ends faded over 2 ms.
 #[must_use]
@@ -599,13 +628,37 @@ pub fn remove_span(song: &Song, group: &EditGroup, span: Span, only: &[track::Tr
     out
 }
 
+/// How a kit is cut now, by one of its tracks (every track is cut alike).
+struct AsCut {
+    slices: Vec<item::Item>,
+    /// What they are cut from.
+    whole: Vec<item::Item>,
+    /// What each mic keeps in phase with where it is drawn out.
+    guide: Vec<item::Item>,
+}
+
+impl AsCut {
+    fn of(song: &Song, group: &EditGroup) -> Option<AsCut> {
+        let tracks = cut_tracks(group);
+        let on = |track: &GroupTrack, lane| song.on_lane(track.track, Some(lane));
+        // Any mic with something on its lanes says it for all.
+        let (slices, whole) = tracks
+            .iter()
+            .map(|(track, lanes)| (on(track, lanes.edit), on(track, lanes.source)))
+            .find(|(slices, whole)| !slices.is_empty() && !whole.is_empty())?;
+        let guide = guide(&tracks).map_or_else(|| whole.clone(), |(track, lanes)| on(track, lanes.source));
+        Some(AsCut { slices, whole, guide })
+    }
+}
+
 /// Every track of the group given a source lane (the comp that plays,
 /// or a new lane holding what it has) and an edit lane holding a copy of
-/// it, playing; with `reset`, a group already set up has its source
+/// it, playing (cut as the others are, where they are cut already); with `reset`, a group already set up has its source
 /// copied onto its edit lane again (old `DRUMS_EDIT_LANES`).
 #[must_use]
 pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) -> EditOutcome {
     let mut out = EditOutcome::default();
+    let cut_already = AsCut::of(song, group);
     for track in &group.tracks {
         let copy_onto = |lane: LaneId, from: &[item::Item], ids: &mut Ids| -> Vec<ItemAction> {
             from.iter()
@@ -694,7 +747,18 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
             held.sort_by(|a, b| a.position.total_cmp(&b.position));
         }
         let edit = fresh("Edit", &mut out);
-        out.items.extend(copy_onto(edit, &held, ids));
+        // A mic that joins a kit already cut is cut as the kit is.
+        match cut_already.as_ref().filter(|_| !reset) {
+            Some(kit) => out.items.extend(slicing_dsp::items::alike(
+                &kit.slices,
+                &kit.whole,
+                &held,
+                edit,
+                &kit.guide,
+                &mut || ids.take(),
+            )),
+            None => out.items.extend(copy_onto(edit, &held, ids)),
+        }
         out.comping.push((track.track, CompingAction::PlayLane { lane: edit }));
         out.editing.push(EditingAction::SetTrackLanes {
             id: group.id,

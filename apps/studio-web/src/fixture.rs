@@ -96,6 +96,14 @@ fn tracks() -> Vec<project::ProjectAction> {
         .collect()
 }
 
+/// A Drive with nothing on it, and its org: what the page has with nobody
+/// signed in.
+pub fn nothing() -> (FakeDrive, OrgId) {
+    let (drive, org) = (FakeDrive::new(), OrgId("nobody".to_owned()));
+    drive.add_org(org.clone());
+    (drive, org)
+}
+
 /// Drive holding the made-up library; `today` (days since 1970) dates the
 /// set five days on.
 ///

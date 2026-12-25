@@ -140,6 +140,7 @@ impl Bench {
                 lanes += 1;
                 LaneId(lanes)
             },
+            next_comp: &mut || comping::CompId(1),
             ticks: &|seconds| (seconds * 2.0 * 960.0).round() as i64,
             midi_slot: &|device, _| Some(u16::from(device)),
         })
@@ -397,6 +398,7 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
                 lanes += 1;
                 LaneId(lanes + 500)
             },
+            next_comp: &mut || comping::CompId(1),
             ticks: &|_| 0,
             midi_slot: &|_, _| None,
         })
@@ -408,6 +410,116 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
             action: CompingAction::AddLane { .. },
             ..
         }
+    )));
+}
+
+/// The snare had two more takes than the kick: the pass over both of them
+/// is on a lane of the same name, which is what comps a kit together.
+#[test]
+fn a_pass_is_called_the_same_on_every_mic_however_many_takes_each_had() {
+    let mut bench = Bench::new();
+    let snare = Armed {
+        track: TrackId(2),
+        name: "Snare".into(),
+        ..vocal(1)
+    };
+    bench.start(&RecordingSettings::default(), vec![vocal(0), snare], 0.0).unwrap();
+    bench.play(0, 2);
+    let takes = |track: TrackId| 1..=if track == TrackId(1) { 1 } else { 3 };
+    let had = |track: TrackId| {
+        let lanes = takes(track).map(|n: u64| comping::Lane::new(LaneId(n), n.to_string()));
+        Comping::from_parts(lanes, None, [], None)
+    };
+    let (mut items, mut lanes) = (100, 500);
+    let done = bench
+        .recorder
+        .stop(StopContext {
+            compensation: Compensation::default(),
+            policy: LanePolicy::LowestFree,
+            lanes: &had,
+            items: &|track| {
+                let on = |n: u64| Item {
+                    lane: Some(LaneId(n)),
+                    ..Item::new(ItemId(track.0 * 10 + n), track, audio_item::KIND, 0.0, 10.0)
+                };
+                takes(track).map(on).collect()
+            },
+            next_item: &mut || {
+                items += 1;
+                ItemId(items)
+            },
+            next_lane: &mut || {
+                lanes += 1;
+                LaneId(lanes)
+            },
+            next_comp: &mut || comping::CompId(1),
+            ticks: &|_| 0,
+            midi_slot: &|_, _| None,
+        })
+        .unwrap();
+    let named: Vec<(TrackId, &str)> = done
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            TakeAction::Lanes {
+                track,
+                action: CompingAction::AddLane { lane, .. },
+            } => Some((*track, lane.name.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(named, [(TrackId(1), "4"), (TrackId(2), "4")]);
+}
+
+/// An imported recording on no lane, 10 s of it, and a punch in its middle.
+#[test]
+fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
+    let mut bench = Bench::new();
+    bench.start(&RecordingSettings::default(), vec![vocal(0)], seconds(48_000)).unwrap();
+    bench.play(48_000, 40);
+    let imported = Item::new(ItemId(1), TrackId(1), audio_item::KIND, 0.0, 10.0);
+    let (mut items, mut lanes) = (100, 500);
+    let done = bench
+        .recorder
+        .stop(StopContext {
+            compensation: Compensation {
+                input_frames: 480,
+                ..Compensation::default()
+            },
+            policy: LanePolicy::LowestFree,
+            lanes: &|_| Comping::default(),
+            items: &|_| vec![imported.clone()],
+            next_item: &mut || {
+                items += 1;
+                ItemId(items)
+            },
+            next_lane: &mut || {
+                lanes += 1;
+                LaneId(lanes)
+            },
+            next_comp: &mut || comping::CompId(1),
+            ticks: &|_| 0,
+            midi_slot: &|_, _| None,
+        })
+        .unwrap();
+    let after = done.actions.iter().fold(Comping::default(), |lanes, action| match action {
+        TakeAction::Lanes { action, .. } => lanes.apply(action).expect("every action is taken"),
+        TakeAction::Item(_) => lanes,
+    });
+    let heard: Vec<LaneId> = after.segments().iter().map(|part| part.lane).collect();
+    assert_eq!(heard, [LaneId(501), LaneId(502), LaneId(501)]);
+    // The file ends 480 frames (the round trip) before the item: what was
+    // there is back by then.
+    let end = seconds(48_000 + 40 * i64::from(BLOCK) - 480);
+    let back = after.segments()[2];
+    assert!(back.start + back.fade_in / 2.0 <= end, "{back:?}, the recording ends at {end}");
+    assert_eq!(items_of(&done), [Some(LaneId(502))]);
+    assert!(done.actions.iter().any(|action| matches!(
+        action,
+        TakeAction::Item(ItemAction::SetItemLane {
+            id: ItemId(1),
+            lane: Some(LaneId(501))
+        })
     )));
 }
 

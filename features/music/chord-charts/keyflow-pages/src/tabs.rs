@@ -10,8 +10,8 @@ use project::Project as _;
 
 use crate::actions::SpaceId;
 use crate::chart::OpenChart;
-use crate::live::Live;
-use crate::state::{Entry, Keyflow};
+use crate::live::{Live, Start};
+use crate::state::{Entry, Keyflow, Opener};
 use crate::supply::Opening;
 
 /// What the chart on screen is remembered as, for this window.
@@ -63,6 +63,8 @@ pub struct TabId(u64);
 pub(crate) struct Parked {
     chart: OpenChart,
     live: Option<Live>,
+    /// Why it has no document, when it should.
+    without: Option<String>,
     /// The document's changes `chart` has been read at.
     seen: u64,
     last_page: chart::ChartPage,
@@ -74,14 +76,15 @@ pub(crate) struct Parked {
 }
 
 impl Parked {
-    /// `entry` just opened, `live` its document.
-    fn of(entry: &Entry, live: Option<Live>) -> Parked {
+    /// `entry` just opened, `live` its document, or why it has none.
+    fn of(entry: &Entry, (live, without): (Option<Live>, Option<String>)) -> Parked {
         // Counted first: a change arriving meanwhile is read again.
         let seen = live.as_ref().map_or(0, Live::changed);
         let chart = entry.opened_on(live.as_ref());
         Parked {
             seen,
             live,
+            without,
             last_page: chart.page().unwrap_or_default(),
             selected: Selected::Nothing,
             resume: 0.0,
@@ -101,7 +104,7 @@ impl Parked {
             snippet: false,
             unread: false,
         };
-        Parked::of(&nothing, None)
+        Parked::of(&nothing, (None, None))
     }
 }
 
@@ -194,6 +197,11 @@ impl Keyflow {
     /// A song listed but not read is read first, with Home saying so, and
     /// opened when it has come.
     pub fn open(self, entry: &Entry) {
+        self.open_as(entry, Start::Kept);
+    }
+
+    /// `entry` opened, a new chart or one kept already.
+    pub(crate) fn open_as(self, entry: &Entry, start: Start) {
         if matches!(*self.opening.peek(), Opening::Reading { .. }) {
             let mut wanted = self.wanted;
             wanted.set(Some(entry.clone()));
@@ -205,7 +213,7 @@ impl Keyflow {
             return self.read_to_open(entry.clone());
         }
         self.park();
-        let live = self.opener.peek().clone().and_then(|opener| (opener.0)(entry));
+        let live = Opener::open(self.opener.peek().as_ref(), entry, start);
         let mut tabs = self.tabs;
         tabs.write().add();
         self.take_up(Parked::of(entry, live));
@@ -329,6 +337,7 @@ impl Keyflow {
         let parked = Parked {
             chart: self.chart.peek().clone(),
             live: self.live.peek().clone(),
+            without: self.without.peek().clone(),
             seen: *self.seen.peek(),
             last_page: self.last_page.peek().clone(),
             selected: self.page.peek().selected,
@@ -349,6 +358,7 @@ impl Keyflow {
         let Parked {
             chart,
             live,
+            without,
             seen,
             last_page,
             selected,
@@ -358,8 +368,11 @@ impl Keyflow {
         } = parked;
         self.seen.set(seen);
         self.live.set(live);
+        self.without.set(without);
         self.others.set(Vec::new());
         self.chart.set(chart);
+        self.touch.write().placed = false;
+        *self.charts_opened.write() += 1;
         self.typed.set(None);
         self.editor.set(editor);
         self.agreed.set(agreed);
@@ -416,6 +429,12 @@ impl Keyflow {
         let practised = practices.write().remove(from);
         if let Some(now) = practised {
             practices.write().insert(to.to_owned(), now);
+        }
+        // Its document goes along, with its history.
+        if let Some(live) = self.live_of(from)
+            && !live.keep_at(to)
+        {
+            tracing::warn!(keyflow.path = to, "keyflow: another document is open where the chart moved to");
         }
         let Some(id) = self.tab_at(from) else { return };
         let (mut tabs, mut chart) = (self.tabs, self.chart);

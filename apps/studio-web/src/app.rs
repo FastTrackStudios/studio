@@ -36,6 +36,8 @@ pub struct Ready {
     pub shared: Option<Rc<crate::demo::Shared>>,
     /// Opened from a share link: the person it is for (None: everyone's).
     pub link_for: Option<Option<people::PersonKey>>,
+    /// Nobody is signed in: the issuer to sign in with, and the way back.
+    pub sign_in: Option<(SignIn, String)>,
 }
 
 impl PartialEq for Ready {
@@ -43,6 +45,10 @@ impl PartialEq for Ready {
         self.library == other.library && self.start == other.start && Rc::ptr_eq(&self.players, &other.players)
     }
 }
+
+/// How a save that failed starts, until one goes through.
+#[cfg(feature = "session-pages")]
+const UNSAVED: &str = "Not saved to Drive";
 
 /// What a browser lays out unlike Blitz: Chart's engraved page scrolls
 /// itself (`flex: 1 1 0`, `height: 100%`), which Chrome sizes to nothing
@@ -113,7 +119,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         (true, None) => return Err("There is no demo on this site.".into()),
         (false, _) => None,
     };
-    let (drive, mut note) = match &config {
+    let (mut drive, mut note) = match &config {
         Some(config) => {
             // The issuer coming back: the code traded, the page goes back where it began.
             if studio_web_assembly::sign_in::is_callback(&config.callback) {
@@ -132,6 +138,10 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
             Some("The made-up library: no Drive is configured here.".to_owned()),
         ),
     };
+    // Whose changes are kept on this device: nobody's in the demo, by a
+    // link, or on the made-up library.
+    let mut account = None;
+    let mut sign_in = None;
     let (org, shared) = match (&sandbox, &link) {
         (Some(sandbox), _) => (OrgId(sandbox.space.clone()), None),
         (None, Some(link)) => {
@@ -139,21 +149,32 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
             (shared.org.clone(), Some(shared))
         }
         (None, None) => {
-            let session = drive.session().await?;
+            let mut session = drive.session().await?;
             if !session.signed_in {
-                return Err(match (session.sign_in, &config) {
-                    (Some(issuer), Some(config)) => Refused::SignIn {
+                let (Some(issuer), Some(config)) = (session.sign_in.take(), &config) else {
+                    return Err("Drive here has no sign-in: open a share link".into());
+                };
+                // The hub is its people's sets: nothing of it without them.
+                if crate::product::get().app == launcher_model::navigation::App::FastTrackStudio {
+                    return Err(Refused::SignIn {
                         issuer,
                         callback: config.callback.clone(),
-                    },
-                    _ => "Drive here has no sign-in: open a share link".into(),
-                });
+                    });
+                }
+                // The app all the same, every place where it is signed in,
+                // over a library with nothing in it.
+                sign_in = Some((issuer, config.callback.clone()));
+                let (empty, org) = fixture::nothing();
+                drive = AnyDrive::Fake(empty);
+                session.default = Some(org.clone());
+                session.orgs = vec![org];
             }
-            let org = match &opening.org {
+            let asked = opening.org.as_ref().filter(|_| sign_in.is_none());
+            let org = match asked {
                 Some(wanted) => session.orgs.iter().find(|org| org.0 == *wanted).cloned(),
                 None => session.default.clone().or_else(|| session.orgs.first().cloned()),
             };
-            let why = match (&opening.org, session.orgs.is_empty()) {
+            let why = match (asked, session.orgs.is_empty()) {
                 // A new account: Drive's organizations come with the sign-in.
                 (_, true) => {
                     "you're signed in, but not in an organization yet. Ask its owner to add you, or open a share link you were sent"
@@ -161,10 +182,17 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
                 (Some(_), false) => "you're not in the organization this address names. Open the app without ?org= for your own",
                 (None, false) => "no organization to open",
             };
+            account = (config.is_some() && sign_in.is_none()).then_some(session.who);
             (org.ok_or(why)?, None)
         }
     };
     let library = library::open(drive, org, progress).await?;
+    #[cfg(target_arch = "wasm32")]
+    if let Some(who) = &account {
+        library::keep_here(&library, who.as_deref()).await;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _: Option<Option<String>> = account;
     let setlist = match (&shared, &opening.setlist) {
         (Some(shared), _) => Some(library::shared_setlist(&library.store, shared).ok_or("the link's setlist isn't there")?),
         (None, Some(name)) => library::setlist_named(&library.store, name),
@@ -221,7 +249,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         make,
     );
     // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
-    let writes = shared.is_none();
+    let writes = shared.is_none() && sign_in.is_none();
     // A split app lands on a set (docs/apps.md; Ignition on its live page): the one asked
     // for, else the next one Home lists.
     let setlist = match (setlist, product.app.view(), opening.place) {
@@ -240,7 +268,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         .device
         .clone()
         .or_else(|| config.as_ref().and_then(|config| config.devices.clone()))
-        .filter(|_| sandbox.is_none());
+        .filter(|_| sandbox.is_none() && sign_in.is_none());
     let shared = sandbox
         .as_ref()
         .map(|sandbox| crate::demo::Shared::join(players.clone(), &library.drive, sandbox));
@@ -255,6 +283,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         sandbox,
         shared,
         link_for,
+        sign_in,
     })
 }
 
@@ -296,8 +325,15 @@ pub fn Studio(ready: Ready) -> Element {
         relay,
         sandbox,
         shared,
+        sign_in,
         ..
     } = ready;
+    use_hook(|| {
+        if let Some((issuer, callback)) = sign_in {
+            let press = move |()| studio_web_assembly::sign_in::begin(&issuer, &callback, &browser::home());
+            provide_context(launcher_view::editing::SignIn(Callback::new(press)));
+        }
+    });
     #[cfg(not(target_arch = "wasm32"))]
     let _ = relay; // Only a browser links.
     // In the demo the transport is shared with everyone in the sandbox.
@@ -509,8 +545,12 @@ pub fn Studio(ready: Ready) -> Element {
                             ));
                             refresh();
                         }
-                        (Ok(_), _, _inside) => {}
-                        (Err(why), mut said, _inside) => said.set(Some(format!("Not saved to Drive: {why}"))),
+                        (Ok(_), mut said, _inside) => {
+                            if said.peek().as_ref().is_some_and(|said| said.starts_with(UNSAVED)) {
+                                said.set(None);
+                            }
+                        }
+                        (Err(why), mut said, _inside) => said.set(Some(format!("{UNSAVED}: {why}"))),
                     }
                 });
             })

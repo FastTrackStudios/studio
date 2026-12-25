@@ -77,6 +77,8 @@ pub struct Touch {
     pub pace: Pace,
     /// The chord just written, while it's the one being shaped.
     pub wrote: Option<Wrote>,
+    /// Something was placed with this pane: the page is near from then on.
+    pub placed: bool,
     /// The mode's other keys, in the place of its first ones.
     pub rest: bool,
     /// Duration mode as it was last: kept from one chart to the next.
@@ -302,31 +304,35 @@ impl Keyflow {
         (self.touch)().shown(self.phone(), &self.page.read())
     }
 
-    /// How the page is held for what the bar is for: near enough for a line
-    /// of the staff to be hit with notes, for a beat with chords or words; a
-    /// selection is made on the page as it's read.
+    /// How the page is held for what the bar is for: the whole line across the
+    /// view as a chart opens, and once something is placed near enough for a
+    /// line of the staff to be hit with notes, for a beat with chords or words;
+    /// a selection is made on the page as it's read.
     #[must_use]
-    pub fn touch_aim(&self) -> Option<Aim> {
-        let pane = self.touch_pane()?;
-        if self.page.read().typing.is_some() {
-            return Some(Aim {
-                space: 8.0,
-                handles: false,
-            });
-        }
+    pub fn touch_aim(&self) -> Aim {
+        let (pane, typing) = (self.touch_pane(), self.page.read().typing.is_some());
         let notes = self.page.read().input.by_degree == Some(keyflow_lang::edit::Kind::Notes);
-        match pane {
-            // Chords and rhythms are written by the keys, on the whole line.
-            Pane::Duration if !notes => None,
-            Pane::Notes => Some(Aim {
-                space: 11.0,
-                handles: false,
-            }),
-            Pane::Chords | Pane::Marks | Pane::Duration => Some(Aim {
-                space: 8.0,
-                handles: false,
-            }),
-            Pane::Select => None,
+        let space = match pane {
+            None => None,
+            Some(_) if typing => Some(8.0),
+            // Its chords and rhythms are written by the keys, on the whole line.
+            Some(Pane::Duration) => notes.then_some(8.0),
+            Some(Pane::Notes) => Some(11.0),
+            Some(Pane::Chords | Pane::Marks) => Some(8.0),
+            Some(Pane::Select) => None,
+        };
+        Aim {
+            space: space.filter(|_| (self.touch)().placed),
+            handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
+        }
+    }
+
+    /// The chart was changed in the window: by the bar's keys or on the page
+    /// under them, that's something placed.
+    pub(crate) fn touch_placed(mut self) {
+        let placing = matches!(self.touch_pane(), Some(Pane::Notes | Pane::Chords | Pane::Marks | Pane::Duration)) || self.page.peek().typing.is_some();
+        if placing && !self.touch.peek().placed {
+            self.touch.write().placed = true;
         }
     }
 
@@ -353,6 +359,7 @@ impl Keyflow {
                 extends: false,
                 rest: false,
                 wrote: None,
+                placed: false,
                 ..*touch
             }
         });

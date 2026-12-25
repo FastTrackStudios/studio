@@ -618,15 +618,65 @@ impl Item {
         }
     }
 
+    /// Whether it plays its content backwards, from its end: only a recording
+    /// does. Players of notes and pictures read them forwards whatever it says.
+    pub fn backwards(&self) -> bool {
+        self.reversed && self.kind == "audio"
+    }
+
     /// Where timeline time `at` is in the item's content, in seconds: the
-    /// clock its comping counts in.
+    /// clock its comping counts in. One that plays backwards has its content's
+    /// start, `offset`, at its end.
     pub fn content_time(&self, at: f64) -> f64 {
-        self.offset + (at - self.position) * self.rate
+        let into = if self.backwards() { self.end() - at } else { at - self.position };
+        self.offset + into * self.rate
     }
 
     /// Where content time `at` is on the timeline.
     pub fn timeline_time(&self, at: f64) -> f64 {
-        self.position + (at - self.offset) / self.rate
+        let into = (at - self.offset) / self.rate;
+        if self.backwards() {
+            self.end() - into
+        } else {
+            self.position + into
+        }
+    }
+
+    /// Where content from `start` to `end` is on the timeline, earliest first.
+    pub fn timeline_span(&self, start: f64, end: f64) -> (f64, f64) {
+        let (a, b) = (self.timeline_time(start), self.timeline_time(end));
+        if a <= b { (a, b) } else { (b, a) }
+    }
+
+    /// How far each edge can be pulled out before its content runs out, in
+    /// seconds of the timeline: before its start and after its end. Only the
+    /// content's start is known here, so one of the two has no limit.
+    pub fn room(&self) -> (f64, f64) {
+        let first = self.takes.iter().map(|take| take.offset).fold(self.offset, f64::min);
+        let room = first / self.rate;
+        if self.backwards() {
+            (f64::INFINITY, room)
+        } else {
+            (room, f64::INFINITY)
+        }
+    }
+
+    /// Its edges put at `start` and `end`, what it plays between them staying
+    /// where it was in the song: its content, every take's, its stretch
+    /// markers and where it snaps. The rule every cut goes by; its fades are
+    /// the caller's.
+    pub fn cut_to(&mut self, start: f64, end: f64) {
+        let by = if self.backwards() {
+            self.end() - end
+        } else {
+            start - self.position
+        } * self.rate;
+        self.shift_content(by);
+        for marker in &mut self.stretch_markers {
+            marker.position -= by;
+        }
+        self.snap_offset = (self.snap_offset - (start - self.position)).clamp(0.0, (end - start).max(0.0));
+        (self.position, self.length) = (start, end - start);
     }
 
     /// The take on `lane`, if it has content of its own.
@@ -658,6 +708,19 @@ impl Item {
         self.offset += by;
         for take in &mut self.takes {
             take.offset += by;
+        }
+    }
+
+    /// It starts where the tempo is `now`, not `was`: content counted in the
+    /// project's beats still starts at the same beat of it, every take's too.
+    /// (Its offset is kept in seconds of the tempo where it starts.)
+    pub fn on_the_same_beat(&mut self, was: f64, now: f64) {
+        if self.ruler != Ruler::Project || was == now {
+            return;
+        }
+        self.offset *= was / now;
+        for take in &mut self.takes {
+            take.offset *= was / now;
         }
     }
 
@@ -715,15 +778,6 @@ impl Item {
         self.fade_out.seconds = placed.fade_out;
         self.beats = placed.beats;
         self.snap_offset = self.snap_offset.min(self.length);
-    }
-
-    /// Its stretch markers after its start moves `by` seconds later on the
-    /// timeline (a trim or a split): each stays at its place in the song.
-    fn shift_markers(&mut self, by: f64) {
-        let by = by * self.rate;
-        for marker in &mut self.stretch_markers {
-            marker.position -= by;
-        }
     }
 }
 
@@ -1067,7 +1121,7 @@ impl Items {
                 if start.partial_cmp(end) != Some(core::cmp::Ordering::Less) {
                     return Err(ItemError::NotOnTheTimeline { id: *id });
                 }
-                item.shift_content((start - item.position) * item.rate);
+                item.cut_to(*start, *end);
                 if item.offset < -1e-9 || item.takes.iter().any(|take| take.offset < -1e-9) {
                     return Err(ItemError::BeforeItsContent { id: *id });
                 }
@@ -1075,9 +1129,6 @@ impl Items {
                 for take in &mut item.takes {
                     take.offset = take.offset.max(0.0);
                 }
-                item.shift_markers(start - item.position);
-                item.snap_offset = (item.snap_offset - (start - item.position)).clamp(0.0, (end - start).max(0.0));
-                (item.position, item.length) = (*start, end - start);
                 check(item)?;
             }
             ItemAction::SplitItem { id, at, new_id } => {
@@ -1093,15 +1144,11 @@ impl Items {
                 }
                 let mut second = item.clone();
                 second.id = *new_id;
-                second.position = *at;
-                second.length = item.end() - at;
-                second.shift_content((at - item.position) * item.rate);
+                second.cut_to(*at, item.end());
                 second.fade_in = Fade::NONE;
                 second.snap_offset = 0.0;
-                second.shift_markers(at - item.position);
-                item.length = at - item.position;
+                item.cut_to(item.position, *at);
                 item.fade_out = Fade::NONE;
-                item.snap_offset = item.snap_offset.min(item.length);
                 let list = Arc::make_mut(&mut next.list);
                 let at = list.partition_point(|item| item.id < second.id);
                 list.insert(at, second);

@@ -38,7 +38,7 @@ use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
 use song_chart::SongChartAction;
 use song_key::SongKeyAction;
 use tempo_map::{TempoAction, TempoMap};
-use timebase::TimebaseAction;
+use timebase::{Ruler, TimebaseAction};
 use track::{Track, TrackAction, TrackId};
 use vocal_leveling::LevelerAction;
 
@@ -1515,24 +1515,62 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
     if now.locked {
         edits.push(ItemAction::SetItemLock { id, locked: false });
     }
-    let mut length = now.length;
+    // The item as each of these leaves it: a cut moves more than its edges.
+    let mut cut = now.clone();
     if now.rate != to.rate {
         edits.push(ItemAction::SetRate { id, rate: to.rate });
-        length *= now.rate / to.rate;
+        cut.length *= now.rate / to.rate;
+        cut.rate = to.rate;
     }
-    let placed = now.track == to.track && now.position == to.position && length == to.length;
-    if placed && now.offset != to.offset {
+    let placed = now.track == to.track && now.position == to.position && cut.length == to.length;
+    let in_beats = now.ruler == Ruler::Project && !now.backwards();
+    if in_beats {
+        // Counted in beats: a move or a cut sets where it starts in its
+        // content by the tempo there, so that is said last.
+        if (now.track, now.position) != (to.track, to.position) {
+            edits.push(ItemAction::MoveItem {
+                id,
+                track: to.track,
+                position: to.position,
+            });
+            cut.position = to.position;
+        }
+        if cut.length != to.length {
+            let (start, end) = (to.position, to.position + to.length);
+            edits.push(ItemAction::TrimItem { id, start, end });
+            cut.cut_to(start, end);
+        }
+        if now.offset != to.offset || (!placed && to.offset != 0.0) {
+            edits.push(ItemAction::SetItemOffset { id, offset: to.offset });
+        }
+    } else if placed && now.offset != to.offset {
         // Only where its content starts: slipped under it.
         edits.push(ItemAction::SetItemOffset { id, offset: to.offset });
-    } else if now.offset != to.offset || length != to.length {
-        let start = now.position + (to.offset - now.offset) / to.rate;
-        edits.push(ItemAction::TrimItem {
-            id,
-            start,
-            end: start + to.length,
-        });
+    } else if now.offset != to.offset || cut.length != to.length {
+        // The edge its content starts at moves by as much as the content does.
+        let by = (to.offset - now.offset) / to.rate;
+        let start = if cut.backwards() {
+            cut.end() - by - to.length
+        } else {
+            now.position + by
+        };
+        // Pulled out before the song's start: moved out of the way first.
+        let start = if start < 0.0 {
+            cut.position -= start;
+            edits.push(ItemAction::MoveItem {
+                id,
+                track: now.track,
+                position: cut.position,
+            });
+            0.0
+        } else {
+            start
+        };
+        let end = start + to.length;
+        edits.push(ItemAction::TrimItem { id, start, end });
+        cut.cut_to(start, end);
     }
-    if !placed {
+    if (now.track != to.track && !in_beats) || cut.position != to.position {
         edits.push(ItemAction::MoveItem {
             id,
             track: to.track,
@@ -1571,7 +1609,7 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
     if now.ruler != to.ruler {
         edits.push(ItemAction::SetItemRuler { id, ruler: to.ruler });
     }
-    if now.snap_offset != to.snap_offset {
+    if cut.snap_offset != to.snap_offset {
         edits.push(ItemAction::SetSnapOffset {
             id,
             seconds: to.snap_offset,

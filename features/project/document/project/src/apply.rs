@@ -4,6 +4,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::in_beats::{InBeats, Recounted};
 
 impl ProjectState {
     /// Drop what depends on something that's gone: sends and strips of
@@ -126,9 +127,13 @@ impl ProjectState {
     /// when that track has no such lane (dropped on a track, it plays).
     fn landing(&self, action: &ItemAction) -> Result<Vec<ItemAction>, ProjectError> {
         let mut placed = self.items.placing(action)?;
-        let ItemAction::PlaceItem { id, track, copy, .. } = action else {
+        let ItemAction::PlaceItem { id, track, copy, position } = action else {
             return Ok(placed);
         };
+        if let (Some(original), Some(ItemAction::AddItem { item })) = (self.items.get(*id), placed.first_mut()) {
+            let moved = self.in_beats().moved(original, *position);
+            (item.offset, item.takes) = (moved.offset, moved.takes);
+        }
         let lost = self
             .items
             .get(*id)
@@ -218,17 +223,37 @@ impl ProjectState {
             | ItemAction::SetItemLane { .. } => true,
             _ => false,
         };
-        self.items.apply_in_place(action)?;
+        let started = match action {
+            ItemAction::SplitItem { id, .. } | ItemAction::TrimItem { id, .. } => self.items.get(*id).map(|item| item.position),
+            _ => None,
+        };
+        let recounted = InBeats(&self.tempo).recounting(&mut self.items, action)?;
         match action {
             ItemAction::AddItem { item } => self.check_item_lanes(item.id)?,
             ItemAction::MoveItem { id, .. } | ItemAction::SetItemLane { id, .. } => self.check_item_lanes(*id)?,
             // The second part has the same takes.
-            ItemAction::SplitItem { new_id, .. } => {
+            ItemAction::SplitItem { id, at, new_id } => {
                 if let Some(takes) = split_takes {
                     self.compings.set(Owner::Item(*new_id), takes);
                 }
+                if let Some(started) = started {
+                    self.rides_go_on(*id, *new_id, at - started)?;
+                }
+            }
+            ItemAction::TrimItem { id, start, .. } => {
+                if let Some(started) = started {
+                    self.rides_stay(*id, start - started)?;
+                }
             }
             _ => {}
+        }
+        // Its takes' areas count seconds of the same content.
+        for Recounted { id, scale, by } in recounted {
+            let owner = Owner::Item(id);
+            if let Some(takes) = self.compings.get(owner).filter(|_| (scale, by) != (1.0, 0.0)) {
+                let takes = takes.retimed(|_, at| at * scale + by);
+                self.compings.set(owner, takes);
+            }
         }
         // An item edit leaves the tracks as they were.
         if !all_still_there {
@@ -240,6 +265,12 @@ impl ProjectState {
             self.items.update_one(id, |item| pinned(item, None, timebases, tempo));
         }
         Ok(())
+    }
+
+    /// The rule items counted in beats go by here.
+    #[must_use]
+    pub fn in_beats(&self) -> InBeats<'_> {
+        InBeats(&self.tempo)
     }
 
     /// Several items taken out, what hung on them let go of once.
@@ -263,13 +294,22 @@ impl ProjectState {
             ProjectAction::Item(item) => {
                 let saved: Vec<(item::ItemId, Option<Item>)> =
                     item_ids(item).into_iter().map(|id| (id, self.items.get(id).cloned())).collect();
+                // A placing refused at its fades has moved it already.
+                let takes = matches!(item, ItemAction::PlaceItem { .. }).then(|| self.compings.clone());
                 let refused = self.apply_item_mut(item);
                 if refused.is_err() {
+                    if let Some(takes) = takes {
+                        self.compings = takes;
+                    }
                     for (id, was) in saved {
                         self.items.restore(id, was);
                     }
                 }
                 refused
+            }
+            // One for every slice of a kit that is ridden: each in place.
+            ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) if self.has_target(&envelope.target) => {
+                Ok(self.automation.add(envelope.clone())?)
             }
             _ => {
                 *self = self.apply(action)?;
@@ -364,6 +404,8 @@ impl ProjectState {
                 next.tempo = self.tempo.apply(action)?;
                 // Items that keep their beats move with them.
                 next.pin_items(Some(&self.tempo));
+                next.editing = next.edits_moved(&self.items);
+                next.compings = next.comps_moved(self);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -605,6 +647,8 @@ impl ProjectState {
     /// the stored ones when they're within a hair. A time item has none.
     pub(crate) fn pin_items(&mut self, was: Option<&TempoMap>) {
         let (timebases, tempo) = (&self.timebases, &self.tempo);
+        // The same map has nothing to tell of the tempo an offset was kept at.
+        let was = was.map(|was| (was, was != tempo));
         // Only an item whose place changes is copied: an edit to one item
         // (or to none) leaves the rest shared with the project before it.
         self.items.update(|item| pinned(item, was, timebases, tempo));
@@ -623,8 +667,11 @@ impl ProjectState {
         actions
             .chunk_by(|a, b| removes(a).is_some() && removes(b).is_some())
             .try_fold(self.clone(), |project, run| match run {
-                [ProjectAction::Item(item)] => project.apply_item(item),
-                [action] => project.apply(action),
+                [action] => {
+                    let mut project = project;
+                    project.apply_mut(action)?;
+                    Ok(project)
+                }
                 _ => project.remove_items(run.iter().filter_map(removes)),
             })
     }
@@ -632,20 +679,27 @@ impl ProjectState {
 
 /// `item` with its place brought in step ([`ProjectState::pin_items`]), or
 /// none when it already is.
-fn pinned(item: &Item, was: Option<&TempoMap>, timebases: &Timebases, tempo: &TempoMap) -> Option<Item> {
+fn pinned(item: &Item, was: Option<(&TempoMap, bool)>, timebases: &Timebases, tempo: &TempoMap) -> Option<Item> {
     const SAME: f64 = 1e-9;
     let close = |a: f64, b: f64| (a - b).abs() <= SAME;
     let placed = item.placed(timebases.resolve(item.timebase, item.track));
-    if let Some(was) = was {
+    if let Some((was, changed)) = was {
         let pinned = Placed {
             beats: placed.beats.or_else(|| placed.pin(was)),
             ..placed
         };
         let retimed = pinned.retime(tempo);
-        let moved = retimed != placed || item.snap_offset > retimed.length;
+        let into = item.offset != 0.0 || item.takes.iter().any(|take| take.offset != 0.0);
+        let (before, now) = if changed && into && item.ruler == timebase::Ruler::Project {
+            (InBeats(was).bpm_at(item.position), InBeats(tempo).bpm_at(retimed.position))
+        } else {
+            (1.0, 1.0)
+        };
+        let moved = retimed != placed || item.snap_offset > retimed.length || before != now;
         return moved.then(|| {
             let mut item = item.clone();
             item.set_placed(&retimed);
+            item.on_the_same_beat(before, now);
             item
         });
     }

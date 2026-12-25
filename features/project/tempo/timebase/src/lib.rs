@@ -274,6 +274,33 @@ impl Placed {
         }
     }
 
+    /// The part of it from `start` to `end`, playing there what the whole
+    /// does: its offset and rate are worked out again where it starts, as
+    /// both are counted from there.
+    #[must_use]
+    pub fn part(&self, tempo: &TempoMap, start: f64, end: f64) -> Placed {
+        let mut part = Placed {
+            position: start,
+            length: end - start,
+            ..*self
+        };
+        part.beats = self.beats.and_then(|_| part.pin(tempo));
+        if let (Some((_, per_beat)), Some(beats)) = (self.stretch(), part.beats)
+            && part.length > 0.0
+            && self.ruler != Ruler::Project
+        {
+            part.rate = per_beat * beats.length / part.length;
+        }
+        part.offset = match self.ruler {
+            Ruler::Project => {
+                let beats = self.content_beats_at(tempo, Seconds(start)).map_or(0.0, |beats| beats.0);
+                beats * 60.0 / tempo.tempo_at(Seconds(start))
+            }
+            Ruler::Time | Ruler::Own { .. } => self.content_seconds_at(tempo, Seconds(start)),
+        };
+        part
+    }
+
     /// The content's offset in its own quarter notes, for content in
     /// project beats: the offset's seconds at the tempo where the item
     /// starts. (Exact while the tempo doesn't change at the item's start;

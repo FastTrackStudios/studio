@@ -898,6 +898,7 @@ fn Status() -> Element {
             if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.keeper.with()) {
                 span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
             }
+            crate::notes::DocumentNote {}
             crate::notes::SaveMark {}
             // Always written: a colour left out would stay as it was.
             span { style: "color:{error_ink};", "{errors}" }

@@ -154,6 +154,12 @@ impl Keeping {
         self.keeper.busy()
     }
 
+    /// `was` with the setlists as they are now, what the files say left.
+    pub fn relisted(&self, was: launcher_model::Launcher) -> launcher_model::Launcher {
+        let person = self.screen.platform.home.as_ref().and_then(|places| places.person.clone());
+        launcher_model::editing::relisted(was, &self.shelf.peek(), person.as_deref())
+    }
+
     /// Whether something was written since last asked.
     pub fn wrote(&self) -> bool {
         self.wrote.take()
