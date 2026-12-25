@@ -23,7 +23,7 @@ use headless_window::{Headless, Modifiers};
 use keyflow_pages::actions::Action;
 use keyflow_pages::playback::{Heard, Playback, Player};
 use keyflow_pages::state::{Entry, Keyflow, Opener};
-use keyflow_pages::supply::{Placer, Supply};
+use keyflow_pages::supply::{MarksKept, Memory, Placer, Remembers, Supply};
 use keyflow_pages::window::KeyflowWindow;
 
 /// A step that takes longer has hung, as far as a person can tell.
@@ -413,7 +413,20 @@ impl Playback for Silent {
     fn mix(&self, _piano: f32) {}
 }
 
-/// The made-up charts, each as a song's too, one empty and one of odd meters and marks.
+/// What's chosen, as a device remembers it.
+#[derive(Default)]
+struct Chosen(std::cell::RefCell<std::collections::BTreeMap<String, String>>);
+
+impl Remembers for Chosen {
+    fn get(&self, what: &str) -> Option<String> {
+        self.0.borrow().get(what).cloned()
+    }
+    fn set(&self, what: &str, value: &str) {
+        self.0.borrow_mut().insert(what.to_owned(), value.to_owned());
+    }
+}
+
+/// The made-up charts, then one empty, one new, one of odd meters and marks, and a song's.
 fn library() -> Vec<Entry> {
     let mut library = super::made_up();
     let bare = |title: &str, text: &str| Entry {
@@ -427,6 +440,19 @@ fn library() -> Vec<Entry> {
     library.push(bare("Empty", ""));
     library.push(bare("New", &format!("New\n{}", keyflow_pages::state::new_chart_text())));
     library.push(bare("Odd", ODD));
+    // A song's: its chart is in tracks, regions and markers, written back at every edit.
+    let first = library[0].text.clone();
+    let song = keyflow_drive::new_song("Kept", |_| first.clone(), |_| false)
+        .expect("a song")
+        .held
+        .state;
+    let text = session_chart::open(&song)
+        .map(|document| session_chart::text_of(&song, &document))
+        .expect("its chart");
+    library.push(Entry {
+        song: Some(Box::new(song)),
+        ..bare("Kept", &text)
+    });
     library
 }
 
@@ -450,6 +476,8 @@ fn Root(chart: usize) -> Element {
                 unread: false,
             })
         }))),
+        marks: Some(MarksKept(Rc::new(|_: &str, marks| Box::pin(async move { Ok(marks) })))),
+        memory: Some(Memory(Rc::<Chosen>::default())),
         ..Supply::default()
     });
     let opener = use_hook(|| Opener(Rc::new(super::live::live)));
@@ -598,6 +626,13 @@ impl Walker {
                 let keyflow = self.keyflow;
                 let (width, height) = (f64::from(*width), f64::from(*height));
                 self.window.in_runtime(|| keyflow.measured(width, height));
+                // A few frames, sooner than anyone presses: for the first, what's
+                // under a point is still found by the size before.
+                for _ in 0..5 {
+                    std::thread::sleep(Duration::from_millis(16));
+                    let now = self.tick();
+                    self.window.settle(now);
+                }
             }
             Step::Wheel { at, lines, held } => {
                 let Some(at) = self.spot("beat", *at) else { return };
@@ -878,6 +913,9 @@ fn the_window_keeps_the_keyboard() {
         0,
         "size 390 844\npress =space.home 0 0 1\npress =chart.paste 0 0 1\ntype C\ndo chart.copy\ntype D\nkey 0 Escape",
     );
+    // Words written on the page with the pen, left and kept.
+    replay(0, "do view.annotate\npress =words 0 0 1\npress beat 5 0 1\ntype mf\nkey 0 Escape");
+    replay(0, "do view.annotate\npress =words 0 0 1\npress beat 5 0 1\ntype mf\nkey 0 Enter");
     // One sheet opened over another, and pressed away.
     replay(0, "do chart.new\ndo chart.transpose-to\npress =note.32nd 0 0 1");
     replay(0, "do chart.transpose-to\ndo chart.copy\nkey 0 Escape");

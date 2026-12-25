@@ -232,6 +232,8 @@ pub fn InkLayer(
     size: (f64, f64),
     pen: Option<Pen>,
     onmark: EventHandler<(Vec<(f64, f64)>, Option<String>)>,
+    /// The words' field left by a key: the page takes the keyboard back.
+    onleft: EventHandler<()>,
     onact: EventHandler<AnnotationAction>,
 ) -> Element {
     let mut drawn = use_signal(Vec::<(f64, f64)>::new);
@@ -386,8 +388,12 @@ pub fn InkLayer(
                         "Escape" => {
                             words.set(String::new());
                             typing.set(None);
+                            onleft.call(());
                         }
-                        "Enter" => put(),
+                        "Enter" => {
+                            put();
+                            onleft.call(());
+                        }
                         _ => {}
                     }
                 },
