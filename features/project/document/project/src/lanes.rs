@@ -441,7 +441,13 @@ impl ProjectState {
         };
         takes = takes.apply(&CompingAction::PlayLane { lane: chosen })?;
         let mut left = on_track;
-        for lane in &lanes {
+        // A lane something else of the track is on stays.
+        let used = |lane: LaneId| {
+            self.items
+                .on(first.track)
+                .any(|item| item.lane == Some(lane) && !ids.contains(&item.id))
+        };
+        for lane in lanes.iter().filter(|lane| !used(**lane)) {
             left = left.apply(&CompingAction::RemoveLane { id: *lane })?;
         }
         let imploded = Item {

@@ -5,8 +5,9 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use automation::{AutomationItem, AutomationItemAction, Envelope, EnvelopeId, EnvelopeTime};
-use item::ItemId;
+use automation::{AutomationItem, AutomationItemAction, Envelope, EnvelopeId, EnvelopeTime, Target};
+use comping::LaneId;
+use item::{Item, ItemId};
 use parameters::{Address, Holder};
 use time::Beats;
 
@@ -32,6 +33,47 @@ impl ProjectState {
             .envelopes()
             .iter()
             .filter(move |envelope| moved(&envelope.target, id, id).is_some())
+    }
+
+    /// The rides of `piece`, cut from `item` (playing its take `take`, of
+    /// several): the item's where they were, and the take's volume as the
+    /// piece's own where the item has none that plays. Their ids are the
+    /// item's, for who adds them to give new ones.
+    #[must_use]
+    pub fn rides_of_piece(&self, item: &Item, take: Option<LaneId>, piece: &Item) -> Vec<Envelope> {
+        let own = |target: Target| match target {
+            Target::ItemVolume(_) => Some(Target::ItemVolume(piece.id)),
+            Target::ItemPan(_) => Some(Target::ItemPan(piece.id)),
+            Target::ItemMute(_) => Some(Target::ItemMute(piece.id)),
+            Target::ItemPitch(_) => Some(Target::ItemPitch(piece.id)),
+            _ => None,
+        };
+        let on: Vec<(Target, &Envelope)> = self
+            .rides(item.id)
+            .filter_map(|ride| Some((Target::from_address(&ride.target)?, ride)))
+            .collect();
+        let ridden = |of: Target| on.iter().find(|(target, ride)| *target == of && !ride.bypassed);
+        let taken = match (ridden(Target::ItemVolume(item.id)), take) {
+            (None, Some(lane)) => ridden(Target::TakeVolume { item: item.id, lane }),
+            _ => None,
+        };
+        let kept = on
+            .iter()
+            .filter(|(target, _)| taken.is_none() || !matches!(target, Target::ItemVolume(_)))
+            .filter_map(|(target, ride)| Some((own(*target)?, *ride)))
+            .chain(taken.map(|(_, ride)| (Target::ItemVolume(piece.id), *ride)));
+        let later = piece.position - item.position;
+        kept.map(|(target, ride)| {
+            let mut ride = Envelope {
+                target: target.address(),
+                ..self.as_played(ride)
+            };
+            for point in &mut ride.points {
+                point.at -= later;
+            }
+            ride
+        })
+        .collect()
     }
 
     /// `envelope` as it plays, in seconds, with its automation items in it.

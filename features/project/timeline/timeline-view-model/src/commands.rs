@@ -367,6 +367,7 @@ fn rate_takes(project: &ProjectState, timeline: &timeline::Timeline, stars: u8) 
 /// it is.
 fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectAction> {
     let mut item_id = fresh_ids(project.items.all().iter().map(|item| item.id.0));
+    let mut envelope_id = fresh_ids(project.automation.envelopes().iter().map(|envelope| envelope.id.0));
     let mut out = Vec::new();
     for track in tracks {
         let owner = Owner::Track(*track);
@@ -375,15 +376,35 @@ fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectActio
             continue;
         }
         let lane = comping::LaneId(fresh_ids(comping.lanes().iter().map(|lane| lane.id.0))());
-        let audio = project.items.on(*track).filter(|item| item.kind == audio_item::KIND);
-        let items = audio_item::comp::flatten(
-            audio,
-            &comping,
-            |item| project.compings.get(Owner::Item(item)),
-            lane,
-            || item::ItemId(item_id()),
-        );
-        if items.is_empty() {
+        let on_lanes = project
+            .items
+            .on(*track)
+            .filter(|item| item.kind == audio_item::KIND && item.lane.is_some());
+        let mut laid: Vec<ProjectAction> = Vec::new();
+        for item in on_lanes {
+            // Each take it plays by itself, for the ride on that take.
+            let played = match project.compings.get(Owner::Item(item.id)) {
+                Some(takes) => audio_item::comp::pieces_by_take(item, takes)
+                    .into_iter()
+                    .map(|(take, piece)| (Some(take), piece))
+                    .collect(),
+                None => vec![(None, item.clone())],
+            };
+            for (take, played) in &played {
+                for piece in audio_item::comp::flatten([played], &comping, |_| None, lane, || item::ItemId(item_id())) {
+                    let rides = project.rides_of_piece(item, *take, &piece);
+                    laid.push(ItemAction::AddItem { item: piece }.into());
+                    laid.extend(rides.into_iter().map(|ride| {
+                        let envelope = automation::Envelope {
+                            id: automation::EnvelopeId(envelope_id()),
+                            ..ride
+                        };
+                        ProjectAction::from(automation::AutomationAction::AddEnvelope { envelope })
+                    }));
+                }
+            }
+        }
+        if laid.is_empty() {
             continue;
         }
         let named = |name: &String| comping.lanes().iter().any(|lane| lane.name.trim().eq_ignore_ascii_case(name));
@@ -398,7 +419,7 @@ fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectActio
             }
             .into(),
         );
-        out.extend(items.into_iter().map(|item| ItemAction::AddItem { item }.into()));
+        out.extend(laid);
         out.push(
             LaneAction {
                 owner,
@@ -1070,6 +1091,14 @@ mod tests {
             }),
             take(101, 1, "a.wav"),
             take(102, 2, "b.wav"),
+            // Down from full to nothing over the second take's 8 s.
+            automation::AutomationAction::AddEnvelope {
+                envelope: automation::Envelope {
+                    points: vec![curve::Point::new(0.0, 1.0), curve::Point::new(8.0, 0.0)],
+                    ..automation::Envelope::new(automation::EnvelopeId(70), automation::Target::ItemVolume(ItemId(102)))
+                },
+            }
+            .into(),
             on(CompingAction::CreateComp {
                 id: CompId(1),
                 name: "Comp".into(),
@@ -1096,6 +1125,13 @@ mod tests {
             .map(|item| (item.position, item.end()))
             .collect();
         assert_eq!(plain, [(1.0, 4.1), (3.9, 6.0)], "each half the crossfade past the join");
+        let second = after
+            .items
+            .on(KEYS)
+            .find(|item| item.lane == Some(LaneId(4)) && item.position == 3.9);
+        let ride = automation::Target::ItemVolume(second.expect("the second take's piece").id).address();
+        let ride = after.automation.on(&ride).expect("ridden as the take was");
+        assert!((ride.value_at(1.1).expect("a value") - 0.5).abs() < 1e-9, "at 5 s, half way down");
         assert_eq!(lanes.comp(CompId(1)), comped.comping(Owner::Track(KEYS)).comp(CompId(1)));
         // A lane plays now, no comp: nothing to flatten.
         assert!(asked(Command::FlattenComp, &after, &tracks).is_empty());

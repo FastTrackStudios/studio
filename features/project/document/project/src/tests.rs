@@ -885,6 +885,38 @@ mod lane_rules {
         assert_eq!(back, exploded);
     }
 
+    /// Imploded, only the lanes nothing else is on go.
+    #[test]
+    fn imploding_leaves_the_lanes_other_items_are_on() {
+        let exploded = with_takes()
+            .apply(
+                &TakesAction::ExplodeTakes {
+                    item: ItemId(10),
+                    new_ids: vec![ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
+            .unwrap();
+        let later = Item {
+            id: ItemId(20),
+            position: 60.0,
+            takes: Vec::new(),
+            ..exploded.items.get(ItemId(11)).unwrap().clone()
+        };
+        let imploded = exploded
+            .apply_all(&[
+                ItemAction::AddItem { item: later }.into(),
+                TakesAction::ImplodeTakes {
+                    items: vec![ItemId(10), ItemId(11), ItemId(12)],
+                }
+                .into(),
+            ])
+            .unwrap();
+        let left = imploded.comping(TRACK);
+        assert_eq!(left.lanes().iter().map(|lane| lane.id).collect::<Vec<_>>(), [l(6)]);
+        assert_eq!(left.active(), Some(Choice::Lane(l(6))), "and it goes on playing");
+    }
+
     /// Across lanes, a comp of an item that plays backwards is heard as it was.
     #[test]
     fn exploding_a_backwards_item_keeps_each_part_of_its_comp_where_it_is_heard() {
