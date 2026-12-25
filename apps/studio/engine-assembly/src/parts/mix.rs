@@ -99,6 +99,8 @@ pub(crate) struct Mix {
     /// The song open, its players kept ready when it's left.
     pub(crate) open_song: Option<std::path::PathBuf>,
     /// What the lighting stage was last made of (patch, fixtures, show).
+    /// The stage of a song rolled into, made while the one before plays out.
+    pub(crate) lit_next: Option<LitNext>,
     pub(crate) lit_from: Option<(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)>,
     /// The effect library the stage lays under the show's own effects
     /// ([`Engine::open_effect_library`]), and how many times it has
@@ -255,6 +257,13 @@ pub(crate) struct EffectNode {
 fn hosted_state(state: Option<&str>) -> Option<Vec<u8>> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.decode(state?).ok()
+}
+
+/// A stage made ahead, with what it was made of and the effect library's count.
+pub(crate) struct LitNext {
+    from: (patch::Patch, fixture::FixtureLibrary, show::ShowDocument),
+    at: u64,
+    stage: show_cook::Stage,
 }
 
 /// What a node taken out of the graph leaves on the control side.
@@ -987,23 +996,42 @@ impl Mix {
             timebases: &project.timebases,
             envelopes: &envelopes,
         };
-        if made.is_none() && self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
+        if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
             // The stage made again only when what it's made of changed: set,
             // the whole show is built again (an edit to anything else, a
             // strip's volume, built it every time: 0.8 s on a light show).
             // On the paired venue's rig (features/lighting/WIRING.md): a
             // venue edited is a stage made again too.
             let rig = show_import::pairing::rig(project);
-            let same = self.lit_at == self.effects_changed
-                && self
-                    .lit_from
-                    .as_ref()
-                    .is_some_and(|(patch, fixtures, show)| *patch == *rig.patch && *fixtures == *rig.fixtures && *show == *rig.show);
-            if !same {
+            let of_this = |(patch, fixtures, show): &(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)| {
+                *patch == *rig.patch && *fixtures == *rig.fixtures && *show == *rig.show
+            };
+            let same = self.lit_at == self.effects_changed && self.lit_from.as_ref().is_some_and(&of_this);
+            let ahead = self
+                .lit_next
+                .take()
+                .filter(|next| next.at == self.effects_changed && of_this(&next.from));
+            let made_here = (!same && ahead.is_none()).then(|| {
                 let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
                 if let Some(library) = &self.effect_library {
                     library.0.with(|playing| lay_library(&mut stage, playing, library.0.last_good()));
                 }
+                stage
+            });
+            if made.is_some() {
+                // The one before is still lit: made now, taken as it ends.
+                self.lit_next = ahead.or_else(|| {
+                    made_here.map(|stage| LitNext {
+                        from: (
+                            rig.patch.clone().into_owned(),
+                            rig.fixtures.clone().into_owned(),
+                            rig.show.clone().into_owned(),
+                        ),
+                        at: self.effects_changed,
+                        stage,
+                    })
+                });
+            } else if let Some(mut stage) = ahead.map(|next| next.stage).or(made_here).filter(|_| !same) {
                 stage.music = self.music(project, stage.per_frame.is_some());
                 self.lit_at = self.effects_changed;
                 self.lighting.set(stage, &rig.show.lists);
@@ -1018,23 +1046,26 @@ impl Mix {
                 let music = self.music(project, self.lighting.get().stage.per_frame.is_some());
                 self.lighting.set_music(music);
             }
-            self.lighting.set_safety(&rig.safety);
-            // What an on-stop leaves where it is: nothing, unless the rules
-            // ask it to keep heads or limit where they point.
-            self.lights.set_steady(super::lighting::steady_channels(&rig));
-            let stage = self.lighting.get().stage.clone();
-            let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
-            self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
-            self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
-            self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
+            if made.is_none() {
+                self.lighting.set_safety(&rig.safety);
+                // What an on-stop leaves where it is: nothing, unless the rules
+                // ask it to keep heads or limit where they point.
+                self.lights.set_steady(super::lighting::steady_channels(&rig));
+                let stage = self.lighting.get().stage.clone();
+                let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
+                self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
+                self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
+                self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
+            }
         }
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();
         let mut checked = std::mem::take(&mut self.checked);
-        let swapped = match made {
-            Some(_) => self.swapped.clone(),
-            None => std::mem::take(&mut self.swapped),
-        };
+        let swapped = std::mem::take(&mut self.swapped);
+        if made.is_some() {
+            // The lights follow only as the song lands.
+            self.swapped = swapped.iter().copied().filter(|(_, kind)| *kind == lighting_item::KIND).collect();
+        }
         self.read_claims(project);
         let following_span = tracing::info_span!("mix.followed").entered();
         let following: Vec<_> = self

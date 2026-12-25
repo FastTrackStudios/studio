@@ -141,6 +141,14 @@ fn keep_sound(engine: &Engine, sound: &mut sound_taken::Sound, wanted: audio_ses
         engine.stop_silenced();
     }
     let done = match card {
+        // An instrument played live has no Play to press: heard again as
+        // soon as the phone lets it.
+        sound_taken::Card::Leave
+            if wanted == audio_session::Use::Recording && sound.asks(std::time::Instant::now()) && session.activate(wanted).is_ok() =>
+        {
+            sound.given();
+            engine.wake_output()
+        }
         sound_taken::Card::Leave => return,
         sound_taken::Card::Rest => engine.rest_output(),
         sound_taken::Card::Open => {

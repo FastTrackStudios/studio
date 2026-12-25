@@ -306,4 +306,13 @@ fn a_held_commit_is_taken_on_the_first_block_from_its_frame() {
     graph.release_sooner(9_000);
     processor.process(&block(256)).unwrap();
     assert_eq!(second.load(Ordering::Relaxed), 1);
+    // One released for later, another after it for sooner: both sooner.
+    let (first, second) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    for (taken, frame) in [(&first, 48_000), (&second, 320)] {
+        graph.add(Counting(taken.clone())).unwrap();
+        graph.commit_held().unwrap();
+        graph.release_at(frame);
+    }
+    processor.process(&block(320)).unwrap();
+    assert_eq!((first.load(Ordering::Relaxed), second.load(Ordering::Relaxed)), (1, 1));
 }

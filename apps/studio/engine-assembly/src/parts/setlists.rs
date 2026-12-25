@@ -323,7 +323,15 @@ impl Engine {
         self.rolls_at(&self.transport.sent(), self.transport.now())
     }
 
-    pub(crate) fn rolls_at(&self, state: &transport::TransportState, now: u64) -> bool {
+    /// Whether the next song is open and about to land.
+    pub(crate) fn comes_in(&self, state: &transport::TransportState) -> bool {
+        use transport::Transport as _;
+        state.locating.is_some()
+            && self.rolls_at(state, self.transport.now())
+            && self.rolls_in_at.load(std::sync::atomic::Ordering::Acquire) != u64::MAX
+    }
+
+    fn rolls_at(&self, state: &transport::TransportState, now: u64) -> bool {
         let lands = self.rolls_in_at.load(std::sync::atomic::Ordering::Acquire);
         let coming = state.locating.is_some_and(|locate| locate.on_block && locate.at == lands);
         state.playing && (lands == u64::MAX || coming && now < lands)

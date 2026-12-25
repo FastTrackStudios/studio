@@ -628,6 +628,8 @@ impl GraphController {
     /// `frame` (0: the next block). Nothing when none is held.
     pub fn release_at(&mut self, frame: u64) {
         if let Some(gate) = self.held_gate.take() {
+            // One released before for later is in its way.
+            self.release_sooner(frame);
             gate.store(frame.min(HELD - 1), Ordering::Release);
             self.released_gate = Some(gate);
         }

@@ -867,12 +867,13 @@ impl Engine {
         let rolling = moves && preroll.cancel();
         // The next song coming in, this one's last moment playing: a move is
         // made in that one (it's the song open), which comes in with it.
-        let lands = (moves && self.rolls_at(&before, self.transport.now())).then(|| {
-            let from = self.transport.now() + 2 * u64::from(self.config.block_frames);
-            self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.release_sooner(from);
-            from
-        });
-        if lands.is_some() && matches!(action, transport::TransportAction::CancelSeek) {
+        let coming = moves && self.comes_in(&before);
+        let comes = |from: u64| {
+            if coming {
+                self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.release_sooner(from);
+            }
+        };
+        if coming && matches!(action, transport::TransportAction::CancelSeek) {
             return Ok(());
         }
         // During a pre-roll the transport is as good as playing.
@@ -894,6 +895,7 @@ impl Engine {
             // place while the transport waits, as from a stop.
             if before.playing {
                 self.transport.execute(transport::TransportAction::Stop)?;
+                comes(0);
             }
             self.transport.execute(transport::TransportAction::SeekNow { seconds })?;
             *started = next;
@@ -919,12 +921,19 @@ impl Engine {
             }
             return Ok(());
         }
-        self.transport.execute(match (action, lands) {
-            (transport::TransportAction::Seek { seconds } | transport::TransportAction::SeekNow { seconds }, Some(from)) => {
+        let action = match action {
+            transport::TransportAction::Seek { seconds } | transport::TransportAction::SeekNow { seconds } if coming => {
+                let from = self.transport.now() + 2 * u64::from(self.config.block_frames);
                 transport::TransportAction::LocateOnBlock { seconds, from }
             }
-            (action, _) => action,
-        })?;
+            action => action,
+        };
+        self.transport.execute(action)?;
+        match action {
+            transport::TransportAction::Stop => comes(0),
+            transport::TransportAction::LocateOnBlock { from, .. } => comes(from),
+            _ => {}
+        }
         *started = next;
         // A loop set or cleared reaches every timeline now, not on the
         // next report: a plug-in that plays its timeline ahead must know
@@ -938,7 +947,12 @@ impl Engine {
                 mix.follow(&self.project.state());
             }
         }
-        if stopping && let Some(back) = transport::after_stop(stop, *started) {
+        // Stopped as the next one comes in: at that one's start, never as far
+        // into it as the one before was.
+        let start = started
+            .filter(|_| coming)
+            .map(|seconds| transport::TransportAction::SeekNow { seconds });
+        if stopping && let Some(back) = transport::after_stop(stop, *started).or(start) {
             self.transport.execute(back)?;
         }
         Ok(())

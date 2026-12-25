@@ -35,6 +35,18 @@ impl Sound {
         self.taken.is_some()
     }
 
+    /// Whether it's time to ask for it back, nobody having said it's free
+    /// (iOS doesn't promise to): every few seconds.
+    pub fn asks(&self, now: Instant) -> bool {
+        self.taken
+            .is_some_and(|(at, stopped)| stopped && (now - at).as_secs().is_multiple_of(5))
+    }
+
+    /// It was given.
+    pub fn given(&mut self) {
+        (self.taken, self.still) = (None, None);
+    }
+
     /// What `news` asks for at `now`, the transport `playing` or not and the
     /// card at `frames`: whether what plays is stopped, and the card's part.
     /// The song goes on after a moment (a call declined); after longer it
@@ -53,7 +65,7 @@ impl Sound {
                 (!stopped && (long || !resume), Card::Open)
             }
             (_, Some((_, true))) if playing => {
-                (self.taken, self.still) = (None, None);
+                self.given();
                 (false, Card::Open)
             }
             (_, Some((at, stopped))) => {
@@ -108,7 +120,9 @@ mod tests {
 
         // Never given back in words: Play takes it back.
         sound.look(Some(News::Taken), true, 40, at(100));
+        assert!(!sound.asks(at(105)));
         assert_eq!(sound.look(None, true, 40, at(106)), (true, Card::Leave));
+        assert!(sound.asks(at(110)) && !sound.asks(at(111)));
         assert_eq!(sound.look(None, true, 40, at(120)), (false, Card::Open));
         assert!(!sound.is_taken());
     }

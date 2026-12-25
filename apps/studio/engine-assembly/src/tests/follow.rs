@@ -1513,6 +1513,17 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
             assert_eq!(engine.rolled().map(|rolled| (rolled.from.0, rolled.to.0)), Some((first, second)));
             run(&engine, "perform.next_song", json!({})).unwrap();
             let after = current(&engine);
+            // The song coming in edited (as its key is, from the setlist).
+            engine
+                .project
+                .execute(
+                    item::ItemAction::SetItemGain {
+                        id: item::ItemId(1),
+                        gain: 1.5,
+                    }
+                    .into(),
+                )
+                .unwrap();
             (engine.transport.now() < landing.at).then(|| {
                 assert_eq!(after, second, "the song coming in, not the one after it");
                 (second, landing)
@@ -1525,7 +1536,7 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     });
     let heard = engine.live_taps.heard(&point, 0.8).expect("the tap");
     let between = |low: f32, high: f32| heard.samples.iter().step_by(2).filter(|s| (low..high).contains(*s)).count();
-    assert!(between(0.29, 0.36) > 2_000, "song 2 at half");
+    assert!(between(0.44, 0.5) > 2_000, "song 2 at half, its item as edited before it landed");
     assert!(between(0.12, 0.2) > 10_000, "song 1's end at its own level");
     // The faders move as song 1 ends, a hundredth of a second and a block.
     assert!(between(0.04, 0.1) < 2_400, "song 1 at song 2's level: {}", between(0.04, 0.1));

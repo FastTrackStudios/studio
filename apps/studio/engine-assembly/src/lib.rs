@@ -893,6 +893,7 @@ fn start_shared(
         levels_wait: false,
         leaving: Vec::new(),
         lit_from: None,
+        lit_next: None,
         effect_library: None,
         effects_changed: 0,
         cooked_ahead: None,
