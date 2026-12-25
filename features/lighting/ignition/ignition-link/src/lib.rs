@@ -135,6 +135,21 @@ impl Finger {
         }
     }
 
+    /// What `busk` has up for it: its effect, if it has one. `None`: nothing,
+    /// it ended by itself (a build at full, a stop the song's start let go).
+    fn plays(self, busk: &Busk) -> Option<Option<launcher_model::live_fx::FxItem>> {
+        match self {
+            Finger::Hit => busk.hit.clone().map(Some),
+            Finger::Fill => busk.fill.clone().map(Some),
+            Finger::Stop => busk.stop.clone().map(Some),
+            Finger::Build => busk.build.as_ref().map(|build| Some(build.item.clone())),
+            Finger::Groove => busk.groove.map(|_| None),
+            Finger::Ending => busk.ending.as_ref().map(|_| None),
+            // The desk's, not the busk's: held till it's let go.
+            Finger::Pad { .. } => Some(None),
+        }
+    }
+
     fn up(self, at: f64) -> BuskPress {
         match self {
             Finger::Hit => BuskPress::Hit { item: None, at },
@@ -148,7 +163,7 @@ impl Finger {
             Finger::Groove => BuskPress::Groove { down: false, at },
             Finger::Build => BuskPress::BuildEnd,
             // Not the end of the song: nobody asked for its black out.
-            Finger::Ending => BuskPress::LetGo,
+            Finger::Ending => BuskPress::EndingOff,
         }
     }
 }
@@ -162,6 +177,8 @@ pub struct DeskHost {
     /// What each has its finger on that another took since: letting go of it
     /// lets go of nothing.
     taken: BTreeMap<PeerId, Vec<Finger>>,
+    /// What each finger down put up, once the busk has it.
+    playing: Vec<(Finger, Option<launcher_model::live_fx::FxItem>)>,
     /// Controllers that came since the busk / desk was last sent whole.
     new_busk: BTreeSet<PeerId>,
     new_desk: BTreeSet<PeerId>,
@@ -181,6 +198,7 @@ impl DeskHost {
             controllers,
             down: BTreeMap::new(),
             taken: BTreeMap::new(),
+            playing: Vec::new(),
             carrier,
             busk: None,
             busk_at: f64::NEG_INFINITY,
@@ -199,6 +217,31 @@ impl DeskHost {
     #[must_use]
     pub fn wants_desk(&self) -> bool {
         !self.new_desk.is_empty()
+    }
+
+    /// What's down against what `busk` has up: a finger on what ended by itself
+    /// holds nothing, and one on what the person at the desk put something else
+    /// in place of has been taken from.
+    fn still_down(&mut self, busk: &Busk) {
+        for (peer, fingers) in &mut self.down {
+            fingers.retain(|finger| {
+                let Some(now) = finger.plays(busk) else { return false };
+                match self.playing.iter().find(|(had, _)| had == finger) {
+                    Some((_, was)) if *was != now => {
+                        self.taken.entry(*peer).or_default().push(*finger);
+                        false
+                    }
+                    Some(_) => true,
+                    None => {
+                        self.playing.push((*finger, now));
+                        true
+                    }
+                }
+            });
+        }
+        let down = &self.down;
+        self.playing
+            .retain(|(finger, _)| down.values().any(|fingers| fingers.contains(finger)));
     }
 
     /// `peer`'s fingers lifted.
@@ -250,6 +293,7 @@ impl DeskHost {
                             if !down && was_taken {
                                 continue;
                             }
+                            self.playing.retain(|(had, _)| *had != finger);
                             // The busk has one of each: the newest press has it.
                             for (peer, fingers) in &mut self.down {
                                 let held = fingers.contains(&finger);
@@ -289,6 +333,7 @@ impl DeskHost {
     /// Send `busk` if it changed (no sooner than [`MIN_GAP_MS`] after the
     /// last), every [`HEARTBEAT_MS`] anyway, and to a controller that came.
     pub fn publish_busk(&mut self, busk: &Busk, now: f64) {
+        self.still_down(busk);
         if self.controllers.is_empty() {
             return;
         }

@@ -711,6 +711,8 @@ pub enum BuskPress {
     /// Everything held or running let go: hits, fills, builds, stops, and an
     /// ending on its way called off.
     LetGo,
+    /// The ending held called off, the look back up: whoever held it is gone.
+    EndingOff,
 }
 
 /// What the busk asks of the desk, in order.
@@ -925,6 +927,12 @@ impl Busk {
                 out.push(Drive::SongCues(SongCues::All));
             }
             BuskPress::LetGo => out.extend(self.let_go()),
+            BuskPress::EndingOff => {
+                out.extend(self.look_after_ending());
+                let swell = self.ending.take().and_then(|ending| ending.swell);
+                out.extend(swell.map(|item| Drive::BuildEnd { item }));
+                self.ending_tail = None;
+            }
             BuskPress::Master(master, value) => {
                 match master {
                     Master::Intensity => self.masters.intensity = value.clamp(0.0, 1.0),

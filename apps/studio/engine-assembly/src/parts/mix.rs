@@ -100,6 +100,9 @@ pub(crate) struct Mix {
     pub(crate) open_song: Option<std::path::PathBuf>,
     /// What the lighting stage was last made of (patch, fixtures, show).
     pub(crate) lit_from: Option<(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)>,
+    /// The rig was patched another way since the control loop looked: a
+    /// freeze's bytes are of the addresses before.
+    pub(crate) repatched: bool,
     /// The effect library the stage lays under the show's own effects
     /// ([`Engine::open_effect_library`]), and how many times it has
     /// changed: the stage is made again when that isn't what it was made at.
@@ -983,6 +986,13 @@ impl Mix {
                 }
                 stage.music = self.music(project, stage.per_frame.is_some());
                 self.lit_at = self.effects_changed;
+                let moved = |(patch, fixtures, _): &(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)| {
+                    *patch != *rig.patch || *fixtures != *rig.fixtures
+                };
+                if self.lit_from.as_ref().is_some_and(moved) {
+                    self.repatched = true;
+                    self.lights.repatched();
+                }
                 self.lighting.set(stage, &rig.show.lists);
                 self.lit_from = Some((
                     rig.patch.clone().into_owned(),

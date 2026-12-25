@@ -23,8 +23,8 @@ impl Engine {
             // The cue list by hand: the cue the show's rule takes, played
             // over every lighting item from the next frame.
             Action::Hand(hand) => {
-                // One press at a time, a cue's as a desk's: two GOs are two.
-                let _one = self.pressing.lock().unwrap_or_else(PoisonError::into_inner);
+                // One at a time: two GOs are two.
+                let _one = self.going.lock().unwrap_or_else(PoisonError::into_inner);
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
                 lighting.take_hand(next);
@@ -703,7 +703,7 @@ impl Engine {
     /// over is looked for a few times a second.
     pub(crate) fn keep_holds(&self, now_us: u64) {
         use transport::Transport as _;
-        let Ok(mix) = self.mix.try_lock() else { return };
+        let Ok(mut mix) = self.mix.try_lock() else { return };
         let lighting = mix.lighting.clone();
         lighting.landed(self.transport.now());
         // Under the mix's lock: no song comes in between the two.
@@ -711,9 +711,14 @@ impl Engine {
         if landed {
             mix.lights.landed();
         }
+        let repatched = landed && std::mem::take(&mut mix.repatched);
         drop(mix);
-        if landed && self.freeze_lands.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        if landed && self.freeze_lands.swap(false, std::sync::atomic::Ordering::Relaxed) || repatched {
             self.let_freeze_go();
+        }
+        // What's under test is where it's patched now.
+        if repatched {
+            self.hold_tested();
         }
         let (live, now) = (lighting.live(), self.playhead());
         let ahead = |at: Option<f64>| at.is_some_and(|at| at > now);

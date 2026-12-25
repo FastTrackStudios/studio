@@ -475,6 +475,26 @@ mod plan {
         out
     }
 
+    /// A cue of the chorus edited in the verse, where a person picked another
+    /// look: nothing is pressed over it. The verse itself edited is.
+    #[test]
+    fn an_edit_of_the_plan_elsewhere_leaves_the_section_playing() {
+        let mut player = PlanPlayer::new(&template(), "");
+        play(&mut player, 0.0, 20.0, Some(0.2));
+        let looks = |acts: &[(f64, PlanAct)]| acts.iter().filter(|(_, act)| matches!(act, PlanAct::Look { .. })).count();
+        let edit = |section: usize| {
+            let mut plan: serde_json::Value = serde_json::from_str(&template()).unwrap();
+            plan["sections"][section]["look"] = "riff-hammer".into();
+            plan.to_string()
+        };
+        let mut elsewhere = player.edited(&edit(3), "", 20.25).expect("the same song, played on");
+        let acts = play(&mut elsewhere, 20.25, 30.0, Some(0.2));
+        assert_eq!(looks(&acts), 0, "{acts:?}");
+        assert_eq!(looks(&play(&mut elsewhere, 30.25, 70.0, Some(0.2))), 2, "the next sections'");
+        assert!(player.edited(&edit(1), "", 20.25).is_none(), "the one playing");
+        assert!(player.edited(&edit(3), "", 0.0).is_none(), "another song");
+    }
+
     #[test]
     fn a_plan_presses_each_sections_look_preset_ramp_and_timed_actions() {
         let mut player = PlanPlayer::new(&template(), "");

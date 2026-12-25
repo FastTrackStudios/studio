@@ -333,6 +333,9 @@ pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &T
         if state.flashed.is_some_and(|down| down > now) {
             state.flashed = Some(now);
         }
+        for (_, down) in &mut state.downs {
+            *down = down.min(now);
+        }
         state
             .released
             .retain(|(_, at, _)| *at <= now && beats - tempo.beats_at(Seconds(*at)).0 < RELEASED_BEATS);
@@ -379,9 +382,12 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
         };
         let selected = state.live.iter().map(|id| (id, held, fade));
         // Held from when it went down (a one-shot plays from there).
-        let down = state.flashed.map_or(0.0, beat);
+        let down = |what: &playback::Flashed| state.down_since(what).map_or(0.0, beat);
         // At once, whatever the column fades its selects over.
-        let flashed = state.held.iter().map(|id| (id, (down, FOREVER_BEATS), 0.0));
+        let flashed = state
+            .held
+            .iter()
+            .map(|id| (id, (down(&playback::Flashed::Entry(*id)), FOREVER_BEATS), 0.0));
         // Library effects flashed with no entry: each as its own effect clip.
         // Held, it holds at its peak ([`HOLD_PARAM`]: a one-shot's trigger
         // snaps and holds); let go, it fires again from then, which lets the
@@ -405,7 +411,7 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
                 flash(effect, true),
                 &state.params,
                 &live.masters,
-                (down, FOREVER_BEATS),
+                (down(&playback::Flashed::Effect(effect.clone())), FOREVER_BEATS),
                 0.0,
             );
             clips.insert(made.id, made);

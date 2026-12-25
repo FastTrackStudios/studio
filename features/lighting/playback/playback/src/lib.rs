@@ -704,6 +704,10 @@ pub struct ColumnState {
     /// where a flashed one-shot starts. None while nothing is held.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flashed: Option<f64>,
+    /// When each entry and effect held now went down, where it isn't
+    /// `flashed`: a hit tapped beside a build held doesn't start it again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub downs: Vec<(Flashed, f64)>,
     /// Library effects flashed over it now, by name
     /// ([`PlaybackAction::FlashEffect`]), from `flashed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -713,6 +717,13 @@ pub struct ColumnState {
     /// there (owner, 2026-12-15).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub released: Vec<(String, f64, f32)>,
+}
+
+/// One thing flashed on a column ([`ColumnState::downs`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Flashed {
+    Entry(EntryId),
+    Effect(String),
 }
 
 /// What a column played before it was taken again ([`ColumnState::leaving`]).
@@ -730,6 +741,22 @@ pub struct Leaving {
 pub const LEAVING: usize = 3;
 
 impl ColumnState {
+    /// `what` goes down at `since`; `None`: it's let go. What else is held
+    /// keeps the time it went down at.
+    fn goes_down(&mut self, what: &Flashed, since: Option<f64>) {
+        self.downs.retain(|(held, _)| held != what);
+        let Some(since) = since else { return };
+        self.downs.push((what.clone(), since));
+        self.flashed = Some(since);
+    }
+
+    /// When `what` went down, held now.
+    #[must_use]
+    pub fn down_since(&self, what: &Flashed) -> Option<f64> {
+        let down = self.downs.iter().find(|(held, _)| held == what);
+        down.map(|(_, at)| *at).or(self.flashed)
+    }
+
     /// What the next thing selected on it at `at` fades in over.
     fn left(&self, at: Option<f64>) -> Vec<Leaving> {
         let (Some(at), Some(since)) = (at, self.since) else {
@@ -1129,11 +1156,12 @@ impl Live {
                 // while it's down, and takes nothing from it.
                 let state = next.columns.entry(*id).or_default();
                 state.held.retain(|e| e != which);
+                state.goes_down(&Flashed::Entry(*which), since.filter(|_| *down));
                 if *down {
                     state.held.push(*which);
-                    state.flashed = since;
                 } else if state.held.is_empty() && state.effects.is_empty() {
                     state.flashed = None;
+                    state.downs.clear();
                 }
             }
             PlaybackAction::FlashEffect { column: id, effect, down } => {
@@ -1145,15 +1173,16 @@ impl Live {
                 let was_down = state.effects.iter().any(|e| e == effect);
                 state.effects.retain(|e| e != effect);
                 state.released.retain(|(e, ..)| e != effect);
+                state.goes_down(&Flashed::Effect(effect.clone()), since.filter(|_| *down));
                 if *down {
                     state.effects.push(effect.clone());
-                    state.flashed = since;
                 } else {
                     if let (true, Some(at)) = (was_down, since) {
                         state.released.push((effect.clone(), at, state.params.level));
                     }
                     if state.held.is_empty() && state.effects.is_empty() {
                         state.flashed = None;
+                        state.downs.clear();
                     }
                 }
             }
@@ -1279,6 +1308,7 @@ impl Live {
                 state.released.extend(at.map(|at| (effect, at, state.params.level)));
             }
             state.flashed = None;
+            state.downs.clear();
         }
     }
 

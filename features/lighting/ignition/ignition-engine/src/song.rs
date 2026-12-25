@@ -105,6 +105,9 @@ pub(crate) fn shift(live: &mut Live, by: f64) {
         for (_, at, _) in &mut state.released {
             *at += by;
         }
+        for (_, at) in &mut state.downs {
+            *at += by;
+        }
     }
 }
 

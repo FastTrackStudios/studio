@@ -230,6 +230,27 @@ fn the_rule_changed_while_stopped_takes_effect_on_the_next_block() {
     assert_eq!(outlet.block(false, None), 200, "held again: the frame at the stop");
 }
 
+/// A lit fixture given another address while stopped: dark at the old one, lit
+/// at the new, and what the show sends long after waits for play as before.
+#[test]
+fn a_patch_while_stopped_moves_the_frame_held() {
+    let mut outlet = Outlet::new(OnStop::Hold);
+    outlet.block(true, Some(200));
+    assert_eq!(outlet.stopped_for(10), 200);
+    outlet.controller.set_repatched(1);
+    assert_eq!(outlet.block(false, None), 200, "till the show is built for it");
+    outlet.block_with(false, &[(0, 0), (2, 200)]);
+    assert_eq!(outlet.sent(), [0, 0, 200]);
+    outlet.stopped_for(400);
+    outlet.block_with(false, &[(2, 10)]);
+    assert_eq!(outlet.sent(), [0, 0, 200], "held");
+    // Played on, patched while it plays, stopped: held as ever.
+    outlet.block(true, Some(50));
+    outlet.controller.set_repatched(2);
+    outlet.block(true, None);
+    assert_eq!(outlet.block(false, Some(0)), 50);
+}
+
 #[test]
 fn an_outlet_with_no_timeline_holds() {
     // Not connected to a transport (a graph with no lighting player has

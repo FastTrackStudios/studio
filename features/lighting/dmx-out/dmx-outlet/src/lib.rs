@@ -199,6 +199,17 @@ pub struct DmxOutlet {
     /// The last of them that played on: a stop since is a stop.
     #[init(0)]
     moved: u32,
+    /// How many times the rig was patched another way: one while stopped, and
+    /// the frame at the stop is of addresses that aren't its any more. What
+    /// the players send for the rig as it is now is held in its place.
+    #[value]
+    #[init(0)]
+    pub repatched: u32,
+    #[init(0)]
+    repatched_seen: u32,
+    /// Frames since such a patch, while its frame is waited for.
+    #[init(None)]
+    retake: Option<u64>,
     /// What an on-stop doesn't dim, taken with the frame the wire has when
     /// the transport stops.
     #[value]
@@ -280,6 +291,10 @@ impl Hands {
 /// nothing new (it's already what they sent).
 const HAND_WAITS: u64 = 4;
 
+/// How long after a patch, in seconds, what the players send is that patch's
+/// show, built again.
+const RETAKES: u64 = 3;
+
 impl Processor for DmxOutletProcessor {
     fn name(&self) -> &'static str {
         "lighting outlet"
@@ -296,6 +311,7 @@ impl Processor for DmxOutletProcessor {
         // start's frame with it).
         let dimming = self.follow_transport(block, inputs);
         let changed = self.apply(inputs);
+        self.retake(block, dimming.is_some(), changed);
         let in_hand = dimming.is_some() && self.hands.read().take(self.hands_at_stop, self.rule());
         if in_hand {
             // The stop's frame until the players send what was pressed: they
@@ -372,6 +388,25 @@ impl DmxOutletProcessor {
             self.dropped.set(self.dropped_total);
         }
         true
+    }
+
+    /// The rig patched another way while `stopped`: the frame held is the one
+    /// the players send for it (`changed`: they sent something).
+    fn retake(&mut self, block: &Block, stopped: bool, changed: bool) {
+        let patched = *self.repatched.read();
+        if std::mem::replace(&mut self.repatched_seen, patched) != patched {
+            self.retake = Some(0);
+        }
+        let Some(frames) = self.retake.take().filter(|_| stopped) else {
+            return;
+        };
+        if changed {
+            *self.at_stop = *self.held;
+            self.steady_at_stop = *self.steady.read();
+            self.dimmed = None;
+        }
+        let frames = frames + u64::from(block.frames);
+        self.retake = (frames < RETAKES * u64::from(block.rate.hz())).then_some(frames);
     }
 
     /// The transport this block (its last word on playing, if it said):
@@ -607,6 +642,7 @@ struct Outlet {
     on_stop: OnStop,
     /// The move under way ([`DmxOutlet::moving`]), and the last one's number.
     moving: (u32, u32),
+    repatched: u32,
     steady: Steady,
     hands: Hands,
 }
@@ -748,6 +784,7 @@ impl Source {
             outlet.set_on_stop(source.on_stop);
             outlet.set_moving(source.moving.0);
             outlet.set_steady(source.steady);
+            outlet.set_repatched(source.repatched);
         }
         source.left = match (&source.current, &outlet) {
             (Some(was), None) => Some(Box::new(was.lights())),
@@ -885,6 +922,16 @@ impl Source {
         source.steady = steady;
         if let Some(outlet) = &source.current {
             outlet.set_steady(source.steady);
+        }
+    }
+
+    /// The rig is patched another way from the next build on: a frame held
+    /// from a stop is taken again ([`DmxOutlet::repatched`]).
+    pub fn repatched(&self) {
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        source.repatched = source.repatched.wrapping_add(1);
+        if let Some(outlet) = &source.current {
+            outlet.set_repatched(source.repatched);
         }
     }
 

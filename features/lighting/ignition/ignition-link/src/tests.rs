@@ -279,6 +279,41 @@ fn letting_go_of_a_hit_another_took_leaves_it_held() {
     assert!(busk.hit.is_none());
 }
 
+/// A hit held on a phone, another held at the desk itself: the phone's finger
+/// lifting leaves the desk's. A build that ended by itself isn't the phone's
+/// to end when it's gone, and an ending it held takes nothing else with it.
+#[test]
+fn a_phone_lets_go_only_of_what_is_its_still() {
+    let network = FakeNetwork::new();
+    let (mut host, mut phone) = pair(&network);
+    let mut busk = Busk::default();
+    let tagged = |name: &str| Tagged {
+        item: FxItem::Effect(name.into()),
+        tags: Vec::new(),
+    };
+    let hit = |name: &str| BuskPress::Hit {
+        item: Some(tagged(name)),
+        at: 2.0,
+    };
+    apply(&mut host, &mut busk, 0.0);
+    phone.poll(1.0);
+    phone.press(hit("white")).unwrap();
+    apply(&mut host, &mut busk, 2.0);
+    busk.press(hit("red"));
+    apply(&mut host, &mut busk, 3.0);
+    phone.press(BuskPress::Hit { item: None, at: 4.0 }).unwrap();
+    assert!(apply(&mut host, &mut busk, 4.0).is_empty());
+    assert_eq!(busk.hit, Some(FxItem::Effect("red".into())));
+    phone.press(BuskPress::Groove { down: true, at: 5.0 }).unwrap();
+    apply(&mut host, &mut busk, 5.0);
+    busk.press(BuskPress::Groove { down: false, at: 6.0 });
+    apply(&mut host, &mut busk, 6.0);
+    busk.press(BuskPress::Groove { down: true, at: 7.0 });
+    drop(phone);
+    assert!(apply(&mut host, &mut busk, 8.0).is_empty());
+    assert!(busk.groove.is_some() && busk.hit.is_some());
+}
+
 /// A pad held on a phone whose network changes: it's back under its name
 /// before it was missed, and what it held is let go.
 #[test]

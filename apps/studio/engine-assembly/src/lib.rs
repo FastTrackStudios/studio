@@ -439,6 +439,9 @@ pub struct Engine {
     fixture_tests: Mutex<playback::Tests>,
     /// One desk press at a time: each is laid over what the one before left.
     pressing: Mutex<()>,
+    /// One cue by hand at a time: its own, so a black out never waits for the
+    /// show a GO has built.
+    going: Mutex<()>,
     /// The stage frozen (`playback.freeze`): every fixture's bytes as they
     /// were when it froze and the level its intensity is held at, laid
     /// over the outlet's frame under the fixtures under test.
@@ -1114,6 +1117,7 @@ fn start_shared(
         drums_moved: Mutex::new(None),
         fixture_tests: Mutex::default(),
         pressing: Mutex::default(),
+        going: Mutex::default(),
         frozen: Mutex::new(None),
         freeze_lands: std::sync::atomic::AtomicBool::new(false),
         press_reads: std::sync::Arc::default(),

@@ -203,6 +203,28 @@ impl PlanPlayer {
         }
     }
 
+    /// A player of `plan` and `cues` as edited while this one plays, at `beat`
+    /// of the same song: a person's look stays theirs, what's held is held on,
+    /// and nothing played is played again. `None` for another song's, a player
+    /// that isn't playing, or an edit of the section playing: that one is
+    /// begun again.
+    #[must_use]
+    pub fn edited(&self, plan: &str, cues: &str, beat: f64) -> Option<PlanPlayer> {
+        let played = beat - self.last_beat?;
+        if !self.at_work() || !(-0.25..=FURTHEST).contains(&played) {
+            return None;
+        }
+        let made = PlanPlayer::new(plan, cues);
+        let section = |player: &PlanPlayer| player.plan.as_ref()?.sections.get(self.section?).cloned();
+        let preset = |player: &PlanPlayer| player.plan.as_ref().map(|plan| plan.preset.clone());
+        (section(&made) == section(self) && preset(&made) == preset(self)).then(|| PlanPlayer {
+            source: made.source,
+            plan: made.plan,
+            cues: made.cues,
+            ..self.clone()
+        })
+    }
+
     /// Whether there is anything to play.
     #[must_use]
     pub fn plays(&self) -> bool {

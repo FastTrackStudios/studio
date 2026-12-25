@@ -1173,10 +1173,15 @@ fn play_plan(screen: &Screen, mut busk: Signal<Busk>) {
         (project.show.desk.plan.clone(), project.show.desk.cues.clone())
     };
     if busk.peek().plan.source != (plan.clone(), cues.clone()) {
-        // The song before's: what its plan holds goes with it.
-        let acts = busk.write().plan.let_go();
-        busk.write().plan = launcher_model::plan_player::PlanPlayer::new(&plan, &cues);
-        plan_acts(screen, busk, acts, &clock);
+        let edited = busk.peek().plan.edited(&plan, &cues, clock.beat);
+        if let Some(edited) = edited {
+            busk.write().plan = edited;
+        } else {
+            // The song before's: what its plan holds goes with it.
+            let acts = busk.write().plan.let_go();
+            busk.write().plan = launcher_model::plan_player::PlanPlayer::new(&plan, &cues);
+            plan_acts(screen, busk, acts, &clock);
+        }
     }
     if !busk.peek().plan.plays() {
         return;

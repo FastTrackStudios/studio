@@ -322,14 +322,15 @@ fn show_as(live: &playback::Live) -> ShowAs {
 }
 
 impl Shared {
-    /// The lowest track with lighting items; with none, the last to lead,
-    /// while it's there.
+    /// The last to lead, while it's there: the cue by hand and a show held are
+    /// its (muting it, or a track above it, starts neither again). Else the
+    /// lowest track with lighting items.
     fn leader(&self) -> Option<TrackId> {
         let there = |led: &TrackId| {
             let mut players = self.players.iter().filter_map(Weak::upgrade);
             players.any(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner) == Some(*led))
         };
-        self.items.keys().next().copied().or_else(|| self.led.filter(there))
+        self.led.filter(there).or_else(|| self.items.keys().next().copied())
     }
 
     fn refresh_press_cache(&mut self, tempo: &TempoMap) {

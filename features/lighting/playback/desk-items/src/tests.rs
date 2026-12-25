@@ -652,6 +652,29 @@ fn a_fade_set_later_leaves_what_is_held_and_an_off_fades_out() {
     assert!((under.fade_out - fade).abs() < 1e-9 && under.fade_in == 0.0, "{under:?}");
 }
 
+/// A build held, a hit tapped beside it on the same column: the build goes on
+/// from when it went down.
+#[test]
+fn a_hit_beside_a_build_leaves_it_where_it_is() {
+    let flash = |effect: &str, down| PlaybackAction::FlashEffect {
+        column: HITS,
+        effect: effect.into(),
+        down,
+    };
+    let by = Owner::Hand { by: "JT".into() };
+    let start = |live: &Live, name: &str| {
+        let lit = lights(&desk(), live, &book(), &holds(live, &BTreeMap::new(), &tempo()), &tempo());
+        let of = |c: &&Clip| matches!(&c.content, ClipContent::Effect { effect, params, .. } if effect == name && !params.contains_key(LET_GO_PARAM));
+        lit.clips.values().find(of).map(|c| c.start)
+    };
+    let beat = |at: f64| Some(tempo().beats_at(time::Seconds(at)).0);
+    let build = hand_at(4.0, &[flash("riser", true)]);
+    let both = build.apply(&desk(), &flash("strobe", true), &by, 9.0).unwrap();
+    assert_eq!((start(&both, "riser"), start(&both, "strobe")), (beat(4.0), beat(9.0)));
+    let after = both.apply(&desk(), &flash("strobe", false), &by, 9.5).unwrap();
+    assert_eq!((start(&after, "riser"), start(&after, "strobe")), (beat(4.0), None));
+}
+
 /// A flash is at once, whatever its column fades its selects over.
 #[test]
 fn a_flash_does_not_fade_in() {
