@@ -20,7 +20,7 @@ pub fn key(org: &OrgId, who: Option<&str>) -> String {
 /// Whether something is kept under `key`: a page left it, or has it open.
 pub async fn left_something<S: Device>(device: &S, key: &str) -> bool {
     for place in places(key) {
-        if device.get(&place).await.is_some() {
+        if device.get(&place).await.is_some() || set_aside(device, &place).await.is_some() {
             return true;
         }
     }
@@ -90,15 +90,29 @@ where
     for place in places(HERE) {
         // One open in another page is that page's still: the next time.
         let Some(claim) = device.claim(&place).await else { continue };
-        let Some(waiting) = device.get(&place).await.and_then(|kept| Waiting::from_json(&kept)) else {
+        let aside = set_aside(&device, &place).await;
+        let kept = device.get(&place).await;
+        let had = kept.is_some();
+        let waiting = kept.and_then(|kept| Waiting::from_json(&kept));
+        if had && waiting.is_none() {
             continue;
-        };
-        library.take_in(waiting, project);
-        taken.push((place, claim));
+        }
+        let mut taking = Vec::new();
+        for (at, waiting) in [(place.clone(), waiting), (unread(&place), aside)] {
+            if let Some(waiting) = waiting {
+                library.take_in(waiting, project);
+                taking.push(at);
+            }
+        }
+        if !taking.is_empty() {
+            taken.push((taking, claim));
+        }
     }
     if !taken.is_empty() && library.kept().await {
-        for (place, _claim) in taken {
-            device.remove(&place).await;
+        for (places, _claim) in taken {
+            for place in places {
+                device.remove(&place).await;
+            }
         }
     }
 }
@@ -118,6 +132,11 @@ fn places(key: &str) -> impl Iterator<Item = String> {
 /// away, and taken up by one that can.
 fn unread(place: &str) -> String {
     format!("{place}/unread")
+}
+
+/// What was set aside of `place`, when this build reads it.
+async fn set_aside<S: Device>(device: &S, place: &str) -> Option<Waiting> {
+    Waiting::from_json(&device.get(&unread(place)).await?)
 }
 
 /// What waits on this device and no open page has.
@@ -140,18 +159,15 @@ async fn left<S: Device>(device: &S, key: &str) -> Left {
     };
     for place in places(key) {
         let Some(claim) = device.claim(&place).await else { continue };
-        let aside = device.get(&unread(&place)).await;
-        let taken = aside.is_some();
-        if let Some(waiting) = aside.and_then(|aside| Waiting::from_json(&aside)) {
-            left.waiting.push(waiting);
-            left.set_aside.push(unread(&place));
-        }
         let kept = device.get(&place).await;
-        let had = kept.is_some();
+        let mut had = kept.is_some();
+        // A page closed just as it set it aside: the same twice, taken once.
+        let is_twice = kept.is_some() && kept == device.get(&unread(&place)).await;
         if let Some(kept) = kept {
             match Waiting::from_json(&kept) {
                 Some(waiting) => left.waiting.push(waiting),
-                None if !taken && device.put(&unread(&place), kept).await => {
+                // Set aside once already, or as it is now: never one over the other.
+                None if device.get(&unread(&place)).await.is_none_or(|aside| aside == kept) && device.put(&unread(&place), kept).await => {
                     tracing::warn!(
                         setlists.place = place,
                         "setlist changes put away don't read, and are kept as they are"
@@ -160,6 +176,13 @@ async fn left<S: Device>(device: &S, key: &str) -> Left {
                 // Left where it is, and the place with it.
                 None => continue,
             }
+        }
+        if let Some(waiting) = set_aside(device, &place).await {
+            if !is_twice {
+                left.waiting.push(waiting);
+            }
+            left.set_aside.push(unread(&place));
+            had = true;
         }
         match had {
             _ if left.own.is_none() => left.own = Some((place, claim)),

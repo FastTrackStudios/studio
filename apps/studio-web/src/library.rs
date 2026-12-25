@@ -106,23 +106,23 @@ pub fn keep_session(library: &Library, file: &Path, was: &ProjectState, now: &Pr
 /// until it is, what changed meanwhile then `changed`. Never done.
 pub async fn keep_up(library: Library, changed: impl Fn() + Clone + 'static) {
     let AnyDrive::Kept(drive) = &library.drive else { return };
-    catch_up(&library, drive, &changed).await;
+    catch_up(&library, &changed).await;
     crate::browser::sleep(KEEP_AFTER_MS).await;
     let ahead = opened_later(&library.hashes.borrow());
     studio_web_assembly::keep_ahead(drive, &library.org, ahead).await;
     // From then on too: a file told of can come late, on a slow network.
     loop {
-        catch_up(&library, drive, &changed).await;
+        catch_up(&library, &changed).await;
         crate::browser::sleep(AGAIN_AFTER_MS).await;
     }
 }
 
 /// What changed on Drive asked for until it's all here.
-async fn catch_up(library: &Library, drive: &studio_web_assembly::OnDevice, changed: &(impl Fn() + Clone + 'static)) {
-    while drive.away() || library.is_behind() {
+async fn catch_up(library: &Library, changed: &(impl Fn() + Clone + 'static)) {
+    while library.is_behind() {
         crate::browser::sleep(AGAIN_AFTER_MS).await;
         // Refused, or still not there: asked again.
-        let _ = setlist_drive::catch_up(library, || !drive.away(), changed.clone()).await;
+        let _ = setlist_drive::catch_up(library, changed.clone()).await;
     }
 }
 

@@ -35,6 +35,7 @@ pub struct Kept<D, S> {
     drive: D,
     device: S,
     away: Rc<Cell<bool>>,
+    stood_in: Rc<Cell<usize>>,
     /// The sign-in this page is open for: what's kept is shown to it alone.
     page: Rc<RefCell<Option<String>>>,
 }
@@ -62,6 +63,7 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
             drive,
             device,
             away: Rc::default(),
+            stood_in: Rc::default(),
             page: Rc::default(),
         }
     }
@@ -115,7 +117,7 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
             Either::Left((asked, _)) => asked,
             Either::Right(((), _)) => match self.kept_for_us(key).await {
                 Some(bytes) => {
-                    self.away.set(true);
+                    self.stand_in();
                     return Err(Instead::Kept(bytes));
                 }
                 None => ask.await,
@@ -128,13 +130,18 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
             }
             Err(why @ (DriveError::Unreachable { .. } | DriveError::SignedOut)) => match self.kept_for_us(key).await {
                 Some(bytes) => {
-                    self.away.set(true);
+                    self.stand_in();
                     Err(Instead::Kept(bytes))
                 }
                 None => Err(Instead::Refused(why)),
             },
             Err(why) => Err(Instead::Refused(why)),
         }
+    }
+
+    fn stand_in(&self) {
+        self.away.set(true);
+        self.stood_in.set(self.stood_in.get() + 1);
     }
 
     async fn kept<T: serde::de::DeserializeOwned>(&self, key: &str) -> Option<T> {
@@ -323,6 +330,23 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
                 Err(why)
             }
         }
+    }
+
+    async fn read_through(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
+        let read = self.drive.read(org, path).await;
+        match &read {
+            Ok(bytes) => {
+                self.away.set(false);
+                self.keep_file(org, path, bytes.clone()).await;
+            }
+            Err(DriveError::NotFound { .. }) => self.forget_file(org, path).await,
+            Err(_) => {}
+        }
+        read
+    }
+
+    fn stood_in(&self) -> usize {
+        self.stood_in.get()
     }
 
     async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {

@@ -49,6 +49,10 @@ pub trait Sets {
     /// Something changed here isn't on Drive yet.
     fn waits(&self) -> bool;
     fn watch(&self, changed: Box<dyn Fn()>) -> Vec<Subscription>;
+    /// Drive has, or may have, something newer than what is here.
+    fn is_behind(&self) -> bool;
+    /// That asked for again, then `changed`.
+    fn catch_up(&self, changed: Box<dyn Fn()>) -> Pin<Box<dyn Future<Output = ()>>>;
     /// `chart`, one of this device's own, put in `set`.
     ///
     /// # Errors
@@ -235,6 +239,18 @@ impl<D: DriveAccess + Clone + 'static> Sets for Over<D> {
         setlist_drive::watch(self, || false, changed)
     }
 
+    fn is_behind(&self) -> bool {
+        Library::is_behind(self)
+    }
+
+    fn catch_up(&self, changed: Box<dyn Fn()>) -> Pin<Box<dyn Future<Output = ()>>> {
+        let sets = self.clone();
+        Box::pin(async move {
+            // Refused, or still not there: asked again.
+            let _ = setlist_drive::catch_up(&sets, changed).await;
+        })
+    }
+
     fn add_chart(&self, set: &SetlistId, chart: &Entry) -> Result<(), String> {
         let song = Library::add_chart(self, &chart.from, &chart.title)?;
         let shelf = self.shelf();
@@ -362,6 +378,25 @@ pub fn use_setlists(
             tries += 1;
         }
     });
+    // What a slow network kept from coming, asked for until it's there.
+    let mut asking = use_signal(|| false);
+    let keep_up = use_callback(move |()| {
+        let is_behind = move || sets.peek().clone().filter(|sets| sets.is_behind());
+        if is_behind().is_none() || asking.replace(true) {
+            return;
+        }
+        dioxus::prelude::spawn(async move {
+            while let Some(sets) = is_behind() {
+                web_page::sleep(AGAIN_AFTER_MS).await;
+                sets.catch_up(Box::new(move || {
+                    refresh(());
+                    keep_waiting(());
+                }))
+                .await;
+            }
+            asking.set(false);
+        });
+    });
     let act = use_callback(move |change: Change| {
         let Some(sets) = sets.peek().clone() else { return };
         if let Err(why) = sets.change(change.actions) {
@@ -413,11 +448,13 @@ pub fn use_setlists(
                         heard.set(read.watch(Box::new(move || {
                             refresh(());
                             keep_waiting(());
+                            keep_up(());
                         })));
                         sets.set(Some(read));
                         refresh(());
                         // What a page closed too soon left.
                         keep_waiting(());
+                        keep_up(());
                     }
                     Err(why) => said.call(why),
                 }

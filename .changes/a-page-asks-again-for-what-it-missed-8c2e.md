@@ -1,5 +1,7 @@
 ---
 "setlist-drive" = "patch"
+"drive-access" = "minor"
+"kept-drive-access" = "patch"
 "studio-web" = "patch"
 "studio-web-assembly" = "patch"
 "keyflow-web-assembly" = "patch"

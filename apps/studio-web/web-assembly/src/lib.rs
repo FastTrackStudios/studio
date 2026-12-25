@@ -186,6 +186,14 @@ impl DriveAccess for AnyDrive {
         either!(self, drive => drive.read(org, path).await)
     }
 
+    async fn read_through(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
+        either!(self, drive => drive.read_through(org, path).await)
+    }
+
+    fn stood_in(&self) -> usize {
+        either!(self, drive => drive.stood_in())
+    }
+
     fn hash_of(&self, bytes: &[u8]) -> String {
         either!(self, drive => drive.hash_of(bytes))
     }
@@ -258,6 +266,7 @@ mod tests {
     use kept_drive_access::memory::Memory;
     use setlist::SetlistStore as _;
     use setlist_conformance::everywhere;
+    use text_files::Files as _;
 
     use super::*;
 
@@ -350,7 +359,7 @@ mod tests {
         let told = Rc::new(std::cell::Cell::new(0));
         let catch_up = || {
             let told = told.clone();
-            pollster::block_on(setlist_drive::catch_up(&here, || !kept.away(), move || told.set(told.get() + 1))).unwrap();
+            pollster::block_on(setlist_drive::catch_up(&here, move || told.set(told.get() + 1))).unwrap();
         };
         catch_up();
         assert_eq!((songs(), told.get()), (Some(2), 0), "still away: nothing is lost");
@@ -382,7 +391,7 @@ mod tests {
         drive.network(Network::Up);
         pollster::block_on(kept.read(&org, &session)).unwrap();
         assert!(!kept.away() && here.is_behind());
-        let catch_up = || pollster::block_on(setlist_drive::catch_up(&here, || !kept.away(), || {})).unwrap();
+        let catch_up = || pollster::block_on(setlist_drive::catch_up(&here, || {})).unwrap();
         catch_up();
         assert_eq!((text(), here.is_behind()), (newer, false));
     }

@@ -656,27 +656,40 @@ mod account {
         resumed.into_iter().map(|chart| (chart.from, chart.text)).collect()
     }
 
-    /// An older page finds a change it can't read: its own to the same song
-    /// doesn't take its place for good.
+    /// An older page finds a change it can't read, and changes the same song:
+    /// the first is still there for a page that can.
     #[test]
-    fn a_change_a_page_cant_read_is_back_once_its_own_is_written() {
+    fn a_change_a_page_cant_read_waits_for_one_that_can() {
         let (drive, account, entries) = account();
         let device = Memory::default();
-        let am = edited(&read(&account, &Unsaved::default(), &entries[1]), "Am");
+        let song = read(&account, &Unsaved::default(), &entries[1]);
+        let (am, bm) = (edited(&song, "Am"), edited(&song, "Bm"));
         assert!(pollster::block_on(unwritten(&device).put(&account, HARBOR, &am)));
         device.close_pages();
-        let key = |device: &Memory| {
-            let things = device.things.borrow();
-            things.keys().find(|key| key.ends_with(HARBOR)).cloned().expect("put away")
-        };
-        let newer = b"from a newer page".to_vec();
-        device.things.borrow_mut().insert(key(&device), newer.clone());
+        let key = device
+            .things
+            .borrow()
+            .keys()
+            .find(|key| key.ends_with(HARBOR))
+            .cloned()
+            .expect("put away");
+        let (theirs, newer) = (device.things.borrow()[&key].clone(), b"from a newer page".to_vec());
+        device.things.borrow_mut().insert(key.clone(), newer.clone());
         let older = unwritten(&device);
         assert!(pollster::block_on(older.resume(&account)).is_empty());
-        assert!(pollster::block_on(older.put(&account, HARBOR, &am)));
-        assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), am.text)]);
+        // Written without its being put away here: not the one that goes.
         pollster::block_on(older.done(HARBOR));
-        assert_eq!(device.things.borrow().get(&key(&device)), Some(&newer));
+        assert_eq!(device.things.borrow().get(&key), Some(&newer));
+        assert!(pollster::block_on(older.put(&account, HARBOR, &bm)));
+        assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), bm.text.clone())]);
+        pollster::block_on(older.done(HARBOR));
+        assert_eq!(device.things.borrow().get(&format!("{key}/unread")), Some(&newer));
+        // A page that reads it.
+        device.things.borrow_mut().insert(format!("{key}/unread"), theirs);
+        assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), am.text)]);
+        device.close_pages();
+        pollster::block_on(unwritten(&device).done(HARBOR));
+        assert!(put_away(&drive, &device).is_empty());
     }
 
     #[test]
