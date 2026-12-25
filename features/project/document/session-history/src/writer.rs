@@ -22,6 +22,8 @@ enum Job {
     Write(Write, &'static str),
     /// Told once every job before it is done.
     Flush(Sender<()>),
+    /// Something else to do once they are.
+    After(Box<dyn FnOnce() + Send>),
 }
 
 /// The history file, and the thread that writes it.
@@ -61,6 +63,14 @@ impl Writer {
         if let Some(jobs) = &self.jobs {
             // The thread only ends when this writer drops: sending can't fail.
             let _ = jobs.send(Job::Write(Box::new(write), what));
+        }
+    }
+
+    /// `then` on the writer's thread, after every write queued before it.
+    pub fn after(&self, then: impl FnOnce() + Send + 'static) {
+        if let Some(jobs) = &self.jobs {
+            // The thread only ends when this writer drops: sending can't fail.
+            let _ = jobs.send(Job::After(Box::new(then)));
         }
     }
 
@@ -113,6 +123,7 @@ fn write_all(store: &Store, queue: &Receiver<Job>, failed: &Mutex<Option<String>
                     }
                 }
             }
+            Job::After(then) => then(),
             // The flusher may have stopped waiting: nobody to tell is fine.
             Job::Flush(done) => {
                 let _ = done.send(());
