@@ -1154,3 +1154,72 @@ fn every_mover_reaches_the_audience_from_front_to_back() {
         }
     }
 }
+
+/// The towers come up over 8 beats; at beat 3 the wall bars change on their
+/// own lane, and at beat 5 again: the towers go on as if nothing had.
+#[test]
+fn a_slow_fade_goes_on_while_another_lane_changes() {
+    let room = room();
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let columns = [
+        column(&room, "Wall Bars colour"),
+        column(&room, "Tower Lamps colour"),
+        column(&room, "Towers level"),
+    ];
+    let lamps = &room.patch.groups().iter().find(|g| g.name == "Tower Lamps").unwrap().chans;
+    let levels = |bars_change: bool| -> Vec<f32> {
+        let mut item = LightingItem::default();
+        for (n, column) in columns.into_iter().enumerate() {
+            item.lanes.push(Lane {
+                column: Some(column),
+                ..Lane::new(LaneId(u32::try_from(n + 1).unwrap()), format!("lane {n}"))
+            });
+        }
+        let press = |id: u32, lane: u32, start: f64, length: f64, entry: &str| {
+            Clip::new(ClipId(id), LaneId(lane), start, length, ClipContent::Press { entry: entry.into() })
+        };
+        let mut clips = vec![
+            press(1, 2, 0.0, 16.0, "Red"),
+            Clip {
+                fade_in: 8.0,
+                ..press(2, 3, 0.0, 16.0, "Full")
+            },
+        ];
+        if bars_change {
+            clips.push(press(3, 1, 3.0, 2.0, "Blue"));
+            clips.push(press(4, 1, 5.0, 11.0, "Red"));
+        }
+        item.clips.extend(clips.into_iter().map(|clip| (clip.id, clip)));
+        let items = [item.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)];
+        let played = desk_items::played(
+            &items,
+            &room.show.desk,
+            &playback::Live::default(),
+            &room.show.palettes,
+            &tempo,
+            DESK,
+        );
+        let mut lights = ItemLights::build(&PlayingItems {
+            stage: Arc::new(Stage::from_project(&room.patch, &room.fixtures, &room.show)),
+            lists: &show_cook::items::Lists::default(),
+            items: &played,
+            tempo: &tempo,
+            rate: SampleRate::constant(48_000),
+            hz: 40,
+            hand: None,
+        });
+        (0..200_u64)
+            .map(|k| {
+                let frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0);
+                let read = stage_picture::readings(&room.patch, &room.fixtures, |u| frame.universe(u));
+                let of = read.iter().filter(|r| lamps.contains(&r.fixture.chan)).map(|r| r.fixture.intensity);
+                of.sum::<f32>() / lamps.len() as f32
+            })
+            .collect()
+    };
+    let (alone, beside) = (levels(false), levels(true));
+    assert!(alone[70] < alone[190] * 0.7, "still coming up at beat 3.5: {} of {}", alone[70], alone[190]);
+    for (k, (alone, beside)) in alone.iter().zip(&beside).enumerate() {
+        assert!((alone - beside).abs() < 0.03, "frame {k}: {beside}, alone {alone}");
+    }
+}

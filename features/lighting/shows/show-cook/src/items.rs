@@ -641,6 +641,30 @@ pub struct StackCues {
     pub clips: Vec<lighting_item::ClipId>,
 }
 
+impl StackCues {
+    /// The first of the takes that run into `take`, each beginning while the
+    /// one before still fades: `take` itself, mostly.
+    #[must_use]
+    pub fn fades_from(&self, take: usize) -> usize {
+        let mut from = take;
+        while let Some(before) = from.checked_sub(1)
+            && runs_into(&self.starts, &self.fades, before).is_some()
+        {
+            from = before;
+        }
+        from
+    }
+}
+
+/// The seconds take `take` has faded when the next is taken, if it isn't
+/// done by then.
+#[must_use]
+pub(crate) fn runs_into(starts: &[f64], fades: &[f32], take: usize) -> Option<f32> {
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let since = (starts.get(take + 1)? - starts.get(take)?) as f32;
+    (since < *fades.get(take)?).then_some(since)
+}
+
 /// Where a show's own time starts on the timeline, in seconds: its first
 /// item's content start (of `items`, the show's lighting items; the
 /// timeline's start when there are none). Its clips' effects, its cue
@@ -801,8 +825,13 @@ pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &Tempo
                 (to - start) * tempo.tempo_at(Seconds(start)).max(1.0) / 60.0
             })
         });
+        // A clip that came in before and still fades goes on to its end.
+        let going = take.clips.iter().filter_map(|id| read.clip(*id)).filter(|clip| clip.start < take.start);
+        let going = going.map(|clip| clip.start + clip.fade_in).fold(take.start, f64::max);
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let going = (tempo.seconds_at(time::Beats(beats(going))).0 - start) as f32;
         out.starts.push(start);
-        out.fades.push(fade);
+        out.fades.push(fade.max(going));
     }
     Some(out)
 }
@@ -879,17 +908,17 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
 }
 
 /// `part`'s recipes (its values made recipes too, a fixture's each) at
-/// `clip`'s own fade: its fade in where it starts at `take`, else none.
+/// `clip`'s own fade: its fade in where it starts at `take`, what's left of
+/// it where it began before.
 /// A take's cue fades over the longest fade of the clips starting there;
 /// each clip's part arrives at its own, so a fade on one lane fades only
 /// what that lane plays (#1149: DTLA's towers fading in faded the wall
 /// bars and movers pressed at the same moment, a second of black).
 fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take, fade: &dyn Fn(f64) -> f64) -> Vec<RecipeRef> {
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-    let fade = if (clip.start - take.start).abs() < 1e-9 {
-        fade(clip.fade_in) as f32
-    } else {
-        0.0
+    let fade = match clip.start + clip.fade_in - take.start {
+        left if left > 1e-9 => fade(left) as f32,
+        _ => 0.0,
     };
     let timing = light_show::cue::CueTiming {
         dimmer_in: Some(fade),
@@ -929,13 +958,14 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
     let since = at.0 - stack.starts[take];
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     let fading = (since as f32) < stack.fades[take];
+    let from = stack.fades_from(take);
     let mut current = None;
     let mut first = vec![None; stack.cues.len()];
     for j in *stack_frames(item, 0.0, rate, hz).start()..=k {
         let here = crate::live::seconds_of(j, rate, hz);
         let position = crate::list::bars_at(tempo, here);
         let now = player.index_at(position);
-        if fading && now == Some(take) {
+        if fading && now.is_some_and(|now| now >= from) {
             break;
         }
         if now == current {
@@ -962,17 +992,23 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
     if fading {
         // The take before it, if it landed on a frame of its own; else
         // nothing before it.
-        if take.checked_sub(1).is_none_or(|before| first[before].is_none()) {
+        if from.checked_sub(1).is_none_or(|before| first[before].is_none()) {
             player = CuePlayer::new(stack.cues.clone());
         }
-        let start_speeds = speeds_at(tempo, Seconds(stack.starts[take]));
-        let taken = Show {
-            tempo: Some(&song),
-            ..stage.show(&start_speeds)
-        };
-        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-        player.set_clock((stack.starts[take] - start) as f32);
-        player.go(&taken);
+        for next in from..=take {
+            let start_speeds = speeds_at(tempo, Seconds(stack.starts[next]));
+            let taken = Show {
+                tempo: Some(&song),
+                ..stage.show(&start_speeds)
+            };
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            player.set_clock((stack.starts[next] - start) as f32);
+            player.go(&taken);
+            if next < take {
+                player.set_elapsed(runs_into(&stack.starts, &stack.fades, next).unwrap_or(0.0));
+                player.pin();
+            }
+        }
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         player.set_elapsed(since.max(0.0) as f32);
     }

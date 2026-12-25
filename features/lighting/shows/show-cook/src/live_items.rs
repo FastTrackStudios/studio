@@ -2158,10 +2158,16 @@ fn stacks(
                 tempo: Some(song),
                 ..stage.show(&speeds)
             };
-            let mut before = i
-                .checked_sub(1)
-                .and_then(|b| landed.get(b))
-                .cloned()
+            // From where the take before had got to, when it was still fading.
+            let going = i.checked_sub(1).and_then(|b| {
+                let since = crate::items::runs_into(&starts, &fades, b)?;
+                let mut before: CuePlayer = fading.get(b)?.clone()?;
+                before.set_elapsed(since);
+                before.pin();
+                Some(before)
+            });
+            let mut before = going
+                .or_else(|| landed.get(i.checked_sub(1)?).cloned())
                 .unwrap_or_else(|| empty.clone());
             before.set_clock(take_time(starts[i] - start));
             before.go(&show);

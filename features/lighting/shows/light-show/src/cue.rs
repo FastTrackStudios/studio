@@ -674,6 +674,8 @@ struct Stage {
     base: Option<Layers>,
     timing: StageTiming,
     elapsed: f32,
+    /// It stays as far as it got ([`CuePlayer::pin`]).
+    pinned: bool,
 }
 
 /// The time a recipe should be evaluated at.
@@ -1757,6 +1759,7 @@ impl CuePlayer {
                 base: cue.cue_only.then_some(before),
                 timing,
                 elapsed: 0.0,
+                pinned: false,
             });
         }
         // r[impl cues.fades-stack] - the oldest is forced to finish past the bound
@@ -1905,8 +1908,16 @@ impl CuePlayer {
     // r[impl cues.fade-is-wall-time]
     pub fn set_elapsed(&mut self, secs: f32) {
         self.wall = secs;
-        for stage in &mut self.stack {
+        for stage in self.stack.iter_mut().filter(|stage| !stage.pinned) {
             stage.elapsed = secs;
+        }
+    }
+
+    /// What it shows now, a fade half way, is what the next take starts from:
+    /// [`set_elapsed`](Self::set_elapsed) moves only the takes after.
+    pub fn pin(&mut self) {
+        for stage in &mut self.stack {
+            stage.pinned = true;
         }
     }
 

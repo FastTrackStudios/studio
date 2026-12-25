@@ -110,6 +110,8 @@ pub struct Where {
     /// The lighting outlet holds the frame of a stop (`dmx-outlet`'s
     /// on-stop): which it was, by [`Stamped::nth`] (0: none was shown yet).
     pub held: Option<u64>,
+    /// The timeline sample playback goes back before (a loop's end).
+    pub until: Option<i64>,
 }
 
 /// One evaluated frame, on its way to the processor.
@@ -532,6 +534,11 @@ impl<E: Evaluate> Tick<E> {
                 }
                 let due = at.clock + u64::try_from(start - at.position).unwrap_or(0);
                 let end = i64::try_from(show_player::frame_start(k + 1, self.rate, self.hz)).unwrap_or(i64::MAX) - 1;
+                // It would show what's past the loop, which isn't played: the
+                // one before stays till it goes round.
+                if at.until.is_some_and(|until| end >= until) {
+                    break;
+                }
                 let shows = at.clock + u64::try_from(end - at.position).unwrap_or(0);
                 if !self.evaluate(k, due, shows) {
                     break;
@@ -758,6 +765,7 @@ impl Stamp {
                 playing: run.playing,
                 frames: run.frames,
                 held: self.held,
+                until: run.looping.map(|round| round.end.0),
             };
             let _ = self.wheres.push(at);
             if let Some(tick) = tick.as_mut() {
@@ -1144,5 +1152,52 @@ mod tests {
         let [(_, 10), (at, 20)] = levels[..] else { panic!("this song's, then the next's: {levels:?}") };
         let frame = u64::from(RATE / HZ);
         assert!((land..=land + 2 * frame).contains(&at), "landed at {land}, on the wire at {at}");
+    }
+
+    /// A loop ends in the middle of a DMX frame, a blackout right after it:
+    /// that frame would show the blackout, on every pass.
+    #[test]
+    fn what_comes_after_a_loop_is_never_shown() {
+        struct Numbered(Frame);
+        impl Evaluate for Numbered {
+            type Hand = ();
+            fn evaluate(&mut self, k: u64, _: f32) -> &Frame {
+                self.0.levels[0][0] = u8::try_from(k + 1).unwrap_or(u8::MAX);
+                &self.0
+            }
+            fn carry_from(&mut self, _: &mut Self) {}
+            fn take_hand(&mut self, (): &mut ()) {}
+            fn rate_hz(&self) -> (u32, u32) {
+                (RATE, HZ)
+            }
+        }
+        let (mut control, mut tick, mut stamp) = link::<Numbered>(RATE, HZ);
+        assert!(control.publish(Numbered(Frame::new(&[1]))).is_ok());
+        // Ten and a half frames round and round.
+        let round = transport::LoopRange {
+            start: Samples(0),
+            end: Samples(12_600),
+        };
+        let (mut block, mut position, mut most) = (Block::new(0, 200, SampleRate::constant(RATE)), 0, 0);
+        for _ in 0..63 * 4 {
+            let mut timeline = Events::with_capacity(4);
+            assert!(timeline.push(TimelineEvent {
+                offset: 0,
+                position: Samples(position),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
+                looping: Some(round),
+                meter: Default::default(),
+            }));
+            let mut out = Events::with_capacity(1_024);
+            stamp.block(&block, &timeline, &mut out, Some(&mut tick));
+            most = out.iter().map(|event| event.level).fold(most, u8::max);
+            position = (position + 200) % 12_600;
+            block = block.next();
+        }
+        assert_eq!(most, 10, "frame 9's; frame 10 is past the loop");
     }
 }
