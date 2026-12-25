@@ -184,6 +184,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                             at.set(next);
                         }
                     }
+                    if let Some(set) = tick.set
+                        && let Some(now) = host.0.order(&set)
+                    {
+                        order.set(Some(now));
+                        let next = switch_set(&at.peek(), set);
+                        at.set(next);
+                    }
                     if tick.rig_changed {
                         made += 1;
                     }

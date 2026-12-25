@@ -184,6 +184,9 @@ struct State {
     bases: Vec<(EntryId, Option<SongBase>)>,
     /// The set open (its id), for its follow table and its entries' parts.
     set: Option<SetlistId>,
+    /// The followed show's set and song when its set was last asked to be
+    /// opened here.
+    led: Option<(String, u64)>,
     /// The tempo the synced delays play at, and why.
     tempo: Option<TempoNow>,
     /// The song whose own rig was opened last: once a song, so the player
@@ -367,6 +370,7 @@ impl Desktop {
                 auto: AutoPatches::default(),
                 bases: Vec::new(),
                 set: None,
+                led: None,
                 tempo: None,
                 brought: None,
                 sent: None,
@@ -819,6 +823,25 @@ fn patch_name(profile: Option<&Profile>, id: &str) -> String {
             })
         })
         .unwrap_or_else(|| id.to_owned())
+}
+
+/// Whether `show` plays another set than `open`.
+pub(crate) fn in_another_set(show: &follower::Followed, open: Option<&SetlistId>) -> bool {
+    show.setlist
+        .as_deref()
+        .is_some_and(|theirs| open.map(|open| open.0.as_str()) != Some(theirs))
+}
+
+/// The set of `show` to open here: once for each song it goes to, so another
+/// can be looked at meanwhile (`led`, the last asked for).
+pub(crate) fn set_to_open(show: &follower::Followed, led: &mut Option<(String, u64)>) -> Option<SetlistId> {
+    let now = (show.setlist.clone()?, show.entry?);
+    if led.as_ref() == Some(&now) {
+        return None;
+    }
+    let set = SetlistId(now.0.clone());
+    *led = Some(now);
+    Some(set)
 }
 
 /// The tempo of a followed show `seconds` into a song whose base is
@@ -2020,6 +2043,14 @@ impl SignalHost for Desktop {
             }
             (_, None) => {}
         }
+        // Entries are numbered within their set: another's say nothing of
+        // the one open.
+        let mut set = None;
+        if let Some(show) = wanted.take_if(|show| in_another_set(show, state.set.as_ref())) {
+            transport = matches!(link, Link::Up { .. }).then_some(show.playing);
+            state.following = None;
+            set = set_to_open(&show, &mut state.led);
+        }
         let seconds = wanted.as_ref().map(|wanted| wanted.seconds).or(stopped.map(|on| on.seconds));
         let rate = wanted.as_ref().map_or(1.0, |wanted| wanted.rate);
         let said = wanted
@@ -2063,11 +2094,12 @@ impl SignalHost for Desktop {
         }
         self.keep_tempo(&mut state, said_entry, seconds, rate);
         if matches!(link, Link::Up { .. }) {
-            transport = Some(following.is_some_and(|(_, playing)| playing));
+            transport = transport.or(Some(following.is_some_and(|(_, playing)| playing)));
         }
         Tick {
             transport,
             rig_changed: std::mem::take(&mut state.changed),
+            set,
             link,
             following,
             source,
