@@ -264,6 +264,7 @@ impl<'a> ChartParser<'a> {
                             }
                         }
 
+                        self.put_loose_marks(&mut parsed_measures);
                         let current_key = self.current_key.clone();
                         self.templates.store(&section_type, &parsed_measures, current_key.as_ref());
 
@@ -663,6 +664,7 @@ impl<'a> ChartParser<'a> {
                                 }
                             }
 
+                            self.put_loose_marks(&mut parsed_measures);
                             // Every section is stored. Which ones an *empty*
                             // header may recall on its own is decided at
                             // recall time (see `recall_section_measures`);
@@ -671,6 +673,10 @@ impl<'a> ChartParser<'a> {
                             let current_key = self.current_key.clone();
                             self.templates.store(&section_type, &parsed_measures, current_key.as_ref());
                         }
+
+                        // A rhythm track's are its own, not the next section's.
+                        self.put_loose_marks(&mut parsed_measures);
+                        self.loose_marks = None;
 
                         let mut track = if track_type == TrackType::Chords {
                             Track::chords(parsed_measures)
