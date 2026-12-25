@@ -330,7 +330,7 @@ fn a_chart_s_recording_is_on_a_track_of_its_own_in_the_song() {
 /// A song playing, one second in.
 fn a_second_in() -> (Desk, Shared) {
     let mut desk = desk(Path::new("none"));
-    desk.follow(&heard(&OpenChart::new("Null", CHART)).expect("it plays"));
+    desk.follow(&heard(&OpenChart::new("Held", "Held - Test\n#G 96bpm 4/4\n\nVS 4\nG\nEm7\nCmaj7\nD\n")).expect("it plays"));
     desk.play(0.0);
     listen(&desk.engine, RATE, 1.0);
     assert!(desk.engine.transport.state().playing);
