@@ -383,8 +383,12 @@ impl Engine {
                 seconds: self.project.state().tempo.seconds_at(time::Beats(position)).0,
             },
         });
+        // An outside player says when it stops: gone quiet is a network gap
+        // (or its app closed), and what plays here plays on by itself, a
+        // press here done here, until it's heard again.
+        let gone = osc && heard.lock == transport_link::Lock::Lost;
         // Detached: heard (so attaching again is at once), never followed.
-        let follows = link.follows();
+        let follows = link.follows() && !gone;
         let target = match place {
             Some(Place::Song { entry, seconds }) => {
                 if link.arrangement.is_some() && follows {
@@ -434,7 +438,7 @@ impl Engine {
         if !follows {
             // Let go of while pulled along: at the rate it had, not the pull.
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
-            if link.detached && host.by_rate.rate() != 1.0 {
+            if (link.detached || gone) && host.by_rate.rate() != 1.0 {
                 host.by_rate = midi_sync::ByRate::default();
                 drop(host);
                 let _ = self.move_transport(transport::TransportAction::SetPlayRate { rate: 1.0 });
@@ -743,7 +747,7 @@ impl Engine {
             return Some(sent);
         }
         let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
-        host.link.commands()?;
+        host.commands_to()?;
         let table = host.link.arrangement.as_ref()?;
         let no_song = || Err(actions::Refusal::TransportLink(transport_link::LinkError::NoSongThere));
         let start = |song: Option<&transport_link::OutsideSong>| song.map(|song| Command::Seek { beats: song.start_beats });
@@ -1175,6 +1179,15 @@ impl Addresses {
     }
 }
 
+impl LinkHost {
+    /// Where a person's play, stop and seek go: the player controlled, while
+    /// it's heard. Gone quiet, nothing there would do them: done here.
+    fn commands_to(&self) -> Option<&transport_link::Remote> {
+        let quiet = self.following.lock == Some(transport_link::Lock::Lost);
+        self.link.commands().filter(|_| !quiet)
+    }
+}
+
 fn send(host: &mut LinkHost, command: midi_sync::osc::Command) -> Result<(), transport::TransportError> {
     use transport::TransportError;
     let remote = host.link.commands().cloned().ok_or(TransportError::NotControlling)?;
@@ -1229,7 +1242,7 @@ pub(crate) fn route(
         return Some(sent);
     }
     let mut host = link.lock().unwrap_or_else(PoisonError::into_inner);
-    host.link.commands()?;
+    host.commands_to()?;
     let command = match action {
         TransportAction::Play => {
             let state = local.sent();

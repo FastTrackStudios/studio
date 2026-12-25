@@ -1143,11 +1143,18 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
 /// Link answers by sending its transport here), tried on a thread of its
 /// own every [`FOLLOW_AGAIN`] until Live is heard, so Ignition opened
 /// before Live still locks to it. Saying hello takes Live's link from any
-/// other Studio it was sending to.
+/// other Studio it was sending to, so after that it's said only when this
+/// computer's own address has changed (another network, a new lease): Live
+/// is sending to one that's nobody's.
 fn follow_ableton(engine: Arc<Engine>, host: String) {
     let spawned = std::thread::Builder::new().name("follow ableton".into()).spawn(move || {
         let mut said = false;
+        let mut told = None;
         loop {
+            if told.is_some() && !hello_again(&engine.following(), told, || toward(&host)) {
+                std::thread::sleep(FOLLOW_AGAIN);
+                continue;
+            }
             // `host:port` names Studio Link's command port too (a test's Live).
             let mut call = serde_json::json!({ "action": "transport_link.connect_ableton", "host": host });
             if let Some((name, port)) = host
@@ -1165,7 +1172,10 @@ fn follow_ableton(engine: Arc<Engine>, host: String) {
             match engine.run(Request { by: Author::LOCAL, action }) {
                 Ok(_) => {
                     eprintln!("{}: following Ableton Live at {host}", product().name().to_lowercase());
-                    return;
+                    told = toward(&host);
+                    if told.is_none() {
+                        return;
+                    }
                 }
                 Err(why) if !said => {
                     said = true;
@@ -1183,6 +1193,38 @@ fn follow_ableton(engine: Arc<Engine>, host: String) {
     if let Err(why) = spawned {
         tracing::warn!(error = %why, "follow ableton: no thread to say hello from");
     }
+}
+
+/// This computer's address as `host` (a name or address, a port or none)
+/// sees it; nothing is sent.
+fn toward(host: &str) -> Option<std::net::IpAddr> {
+    use std::net::ToSocketAddrs as _;
+    let to = host
+        .to_socket_addrs()
+        .or_else(|_| (host, transport_link::COMMAND_PORT).to_socket_addrs())
+        .ok()?
+        .next()?;
+    let any: std::net::IpAddr = if to.is_ipv4() {
+        std::net::Ipv4Addr::UNSPECIFIED.into()
+    } else {
+        std::net::Ipv6Addr::UNSPECIFIED.into()
+    };
+    let socket = std::net::UdpSocket::bind((any, 0)).ok()?;
+    socket.connect(to).ok()?;
+    socket.local_addr().ok().map(|at| at.ip())
+}
+
+/// Whether Live, told to send to `told`, is to be told again: it's gone
+/// quiet, still followed, and this computer is at another address `now`.
+fn hello_again(
+    following: &transport_link::Following,
+    told: Option<std::net::IpAddr>,
+    now: impl FnOnce() -> Option<std::net::IpAddr>,
+) -> bool {
+    following.lock == Some(transport_link::Lock::Lost)
+        && following.role == transport_link::Role::Follow
+        && !following.detached
+        && now().is_some_and(|now| told != Some(now))
 }
 
 /// How often a launch that follows Live says hello again until heard.
@@ -1628,6 +1670,31 @@ fn until_next_tick(now: f64, hz: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Another Studio that Live was told to send to keeps it; a computer
+    /// back on the network at another address says where it is now.
+    #[test]
+    fn live_is_told_again_only_when_this_computer_has_moved() {
+        use transport_link::{Following, Lock, Role};
+        let (home, moved) = ("192.168.1.5".parse().ok(), "192.168.1.9".parse().ok());
+        let quiet = Following {
+            lock: Some(Lock::Lost),
+            role: Role::Follow,
+            ..Following::default()
+        };
+        assert!(hello_again(&quiet, home, || moved));
+        assert!(!hello_again(&quiet, home, || home), "told already");
+        assert!(!hello_again(&quiet, home, || None), "no network yet");
+        let heard = Following {
+            lock: Some(Lock::Locked),
+            ..quiet
+        };
+        assert!(!hello_again(&heard, home, || moved));
+        let detached = Following { detached: true, ..quiet };
+        assert!(!hello_again(&detached, home, || moved), "let go of by hand");
+        assert_eq!(toward("127.0.0.1"), "127.0.0.1".parse().ok());
+        assert_eq!(toward("127.0.0.1:9100"), "127.0.0.1".parse().ok());
+    }
 
     #[test]
     fn the_open_files_limit_is_raised_to_what_the_system_allows() {

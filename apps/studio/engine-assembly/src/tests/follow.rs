@@ -2038,6 +2038,32 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     assert!(error_ms.abs() < 0.25, "playing with Live: {error_ms:.3} ms");
     assert!(rig.live.nothing_sent(), "following Live sent nothing back");
 
+    // A second with nothing from Live (the Wi-Fi gone): Studio plays on, at
+    // its own rate, and a press is done here, not sent to nobody.
+    let before = heading(&rig.engine);
+    for _ in 0..100 {
+        rig.at += 10_000;
+        rig.live.beats += 0.01 * 2.0;
+        rig.clock.set(rig.at);
+        rig.engine.render_into(480, &mut Vec::new()).unwrap();
+        rig.engine.link_tick(rig.at);
+    }
+    assert_eq!(rig.engine.following().lock, Some(Lock::Lost));
+    assert!(rig.engine.transport.sent().playing, "the song goes on");
+    assert!(
+        (heading(&rig.engine) - before - 1.0).abs() < 0.01,
+        "{before} to {}",
+        heading(&rig.engine)
+    );
+    assert_eq!(rig.engine.transport.sent().play_rate, 1.0);
+    rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
+    assert!(!rig.engine.transport.sent().playing, "stopped by hand, here");
+    assert!(rig.live.nothing_sent());
+    rig.run(500);
+    assert!(rig.engine.transport.sent().playing, "Live heard again: with it again");
+    let error_ms = (heading(&rig.engine) - (rig.live.beats - 4_100.0) / 2.0) * 1_000.0;
+    assert!(error_ms.abs() < 0.25, "playing with Live again: {error_ms:.3} ms");
+
     // Live moves on its own: followed, nothing sent back.
     rig.live.beats = 4_120.0;
     let jumped = rig.at;

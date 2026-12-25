@@ -33,3 +33,4 @@ A set recovers by itself when something goes wrong on stage.
 - Loop pressed in a new song goes round that song's bars, and a key changed in the setlist reaches the song already open.
 - Recording at another speed is one take, and a full disk keeps what was recorded until then.
 - A pedal, a control surface and a clock on one MIDI port are all heard.
+- Following Ableton Live, a gap in the network no longer stops the lights and tracks: they play on, a press works here, and Live is followed again once it's heard, from another address too.
