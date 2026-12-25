@@ -649,3 +649,45 @@ fn a_tempo_at_the_end_of_a_bar_is_the_next_ones() {
     let (before, after) = done.text.split_once("->80bpm").unwrap_or_else(|| panic!("{}", done.text));
     assert!(before.contains('C') && after.contains('D') && !after.contains('C'), "{}", done.text);
 }
+
+// ---- Lines of chords with other things in them ----
+
+#[test]
+fn a_word_between_bar_lines_loses_no_chord() {
+    let text = text_of("a.txt", "[Verse]\n| Am | F |\n|1. Em  C |\n| G | D | 4 times\n");
+    assert_eq!(chords_of(&text), ["Am", "F", "Em C", "G", "D"], "{text}");
+    for head in ["", "[Intro]\n"] {
+        let text = text_of("a.txt", &format!("{head}3/4 | Am | F |\n| C | G |\n"));
+        assert_eq!(chords_of(&text), ["Am", "F", "C", "G"], "{text}");
+        assert!(text.contains("3/4") && !text.contains("4/4") && bars_of(&text) == [4], "{text}");
+    }
+    let text = text_of("a.txt", "[Verse]\n| Am | F | x 2 times\n");
+    assert_eq!(chords_of(&text), ["Am", "F", "Am", "F"], "{text}");
+}
+
+#[test]
+fn a_bass_alone_is_the_chord_before_over_it() {
+    assert_eq!(chords("a.txt", "[Verse]\nC  /B  Am  /G\nla la la la\n"), "C | C/B | Am | Am/G");
+}
+
+#[test]
+fn a_riff_with_its_chords_is_a_section_and_words_are_not() {
+    let text = text_of("a.txt", "[Verse]\nC  F\nla la\n\nRiff 1: Am G\n");
+    assert_eq!(chords_of(&text), ["C", "F", "Am", "G"], "{text}");
+    assert_eq!(bars_of(&text), [2, 2], "{text}");
+    let text = text_of("a.txt", "[Verse]\nC  F\nBreak it down: A\n");
+    assert_eq!(chords_of(&text), ["C", "F"], "{text}");
+}
+
+#[test]
+fn a_note_left_to_ring_is_not_tied_to_the_next() {
+    let note = |more: &str| {
+        format!(
+            "<note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations>{more}</notations></note>"
+        )
+    };
+    let chord = "<harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>";
+    let bar = format!("{chord}{}{}", note("<tied type=\"let-ring\"/>"), note(""));
+    let text = imported("ring.musicxml", &score(&[&bar])).text;
+    assert!(text.contains("-lv") && !text.contains('~'), "{text}");
+}

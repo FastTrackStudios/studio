@@ -27,7 +27,7 @@ fn with_data(song: &ProjectState, of: impl Fn(&Item) -> Option<item::KindData>) 
     song.apply_all(&actions).unwrap_or_else(|_| song.clone())
 }
 
-fn source(item: &Item) -> Option<&str> {
+pub(crate) fn source(item: &Item) -> Option<&str> {
     match item.data.get(SOURCE) {
         Some(KindValue::Text(text)) => Some(text),
         _ => None,

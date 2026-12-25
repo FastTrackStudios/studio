@@ -543,7 +543,30 @@ fn whats_left_to_hear_is_stepped_through_accepted_and_put_back() {
     assert!(key(&mut window, "b"));
     window.settle();
     assert_eq!(sides(&mut window), 1, "the lane it was cut from plays");
+    // The recording isn't there to be edited, by hand or by name, meanwhile.
+    let heard = cody.borrow().project();
+    let source = heard.compared().first().expect("a mic heard as recorded").1;
+    let item = heard
+        .items
+        .all()
+        .iter()
+        .find(|item| item.lane == Some(source))
+        .expect("its recording")
+        .id;
+    let gone = item::ItemAction::RemoveItem { id: item };
+    assert!(common::run(&cody, gone.clone()).is_err());
+    room.pump();
+    let engine = room.engine.clone();
+    assert_eq!(engine.project.state().compared(), heard.compared(), "the engine plays it too");
+    assert!(engine.execute(studio_engine::EngineAction::Project(gone.into())).is_err());
     assert!(key(&mut window, "b"));
     window.settle();
     assert_eq!(sides(&mut window), 0);
+    // Shut while the recording is heard: its edit plays again.
+    assert!(key(&mut window, "b"));
+    window.settle();
+    assert!(!cody.borrow().project().compared().is_empty());
+    window.does(|screen| screen.toggle_panel("midi editor")).expect("shut");
+    window.settle();
+    assert!(cody.borrow().project().compared().is_empty());
 }

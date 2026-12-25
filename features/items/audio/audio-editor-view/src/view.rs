@@ -13,6 +13,7 @@ use dioxus::prelude::*;
 use item::{Item, ItemId};
 use media::{MediaStoreRef, PeakStore as _, PeakStoreRef};
 use project::ProjectState;
+use project::lanes::{LaneAction, Owner};
 use tool::{Anchor, Geometry, Point, Rect, Value};
 use tool_host::host::{Effects, Host, Preview, Raw};
 
@@ -209,6 +210,12 @@ pub fn AudioEditor(
     // ── the hits ────────────────────────────────────────────────────────
     let marks = use_memo(move || heard.read().marks(kit(), side()));
     let mut picked = use_signal(Picked::new);
+    // One an edit took away isn't picked any more.
+    let picked_there = use_memo(move || {
+        let (marks, picked) = (marks.read(), picked.read());
+        let there = marks.iter().map(|mark| &mark.id).filter(|id| picked.contains(*id));
+        there.cloned().collect::<Picked>()
+    });
     let mut menu = use_signal(|| None::<Opened>);
     // Itself, to give the keys back to once a menu has had them.
     let own = use_hook(|| Rc::new(RefCell::new(None::<Rc<MountedData>>)));
@@ -256,7 +263,7 @@ pub fn AudioEditor(
     let tried = use_hook(|| Rc::new(Cell::new(0u64)));
     use_effect(move || {
         let query = {
-            let (view, opened, heard, picked) = (view.read(), opened.read(), heard.read(), picked.read());
+            let (view, opened, heard, picked) = (view.read(), opened.read(), heard.read(), picked_there.read());
             let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
             group
                 .filter(|_| view.quantising)
@@ -434,13 +441,7 @@ pub fn AudioEditor(
         scene.struck.clone_from(&struck.read());
         scene.classes.clone_from(&classes);
         scene.marks = marks.read().clone();
-        // One an edit took away isn't picked any more.
-        let still: Picked = {
-            let picked = picked.read();
-            let there = scene.marks.iter().map(|mark| &mark.id).filter(|id| picked.contains(*id));
-            there.cloned().collect()
-        };
-        scene.picked = still;
+        scene.picked = picked_there.read().clone();
         scene.rows = shown
             .mics
             .iter()
@@ -449,6 +450,7 @@ pub fn AudioEditor(
                 track: mic.track,
                 alone: mic.alone,
                 class: mic.class.clone(),
+                kit: mic.kit,
                 slices: items
                     .iter()
                     .map(|item| Slice {
@@ -693,6 +695,24 @@ pub fn AudioEditor(
                 .and_then(|shown| shown.group)
                 .and_then(|id| project.editing.group(id));
             group.map(|group| turned_to(&project, group, to)).unwrap_or_default()
+        };
+        if !lanes.is_empty() {
+            send.call(Edit::Lanes(lanes));
+        }
+    });
+    // Compared only while it's shown here (whoever shows this ends it when
+    // this is shut): the recording doesn't play on for the edit.
+    let compared = use_hook(|| Rc::new(Cell::new(None::<editing::EditGroupId>)));
+    use_effect(move || {
+        let now = kit();
+        let was = compared.replace(now).filter(|was| Some(*was) != now);
+        let lanes: Vec<LaneAction> = {
+            let project = project.peek();
+            let Some(kit) = was.and_then(|id| project.editing.group(id)) else {
+                return;
+            };
+            let of_kit = |lane: &LaneAction| matches!(lane.owner, Owner::Track(track) if kit.has(track));
+            project.no_longer_compared().into_iter().filter(of_kit).collect()
         };
         if !lanes.is_empty() {
             send.call(Edit::Lanes(lanes));
@@ -1191,6 +1211,7 @@ pub fn AudioEditor(
                 class: mic.class.clone(),
                 trigger: mic.trigger,
                 alone: mic.alone,
+                apart: shown.group.is_some() && mic.kit.is_none(),
             })
             .collect();
         let group = shown.and_then(|shown| shown.group).and_then(|id| project.editing.group(id));
@@ -1309,7 +1330,7 @@ pub fn AudioEditor(
                     groove: grooved,
                     comes,
                     working: trying.read().waits(),
-                    part: picked.read().len() > 1,
+                    part: picked_there.read().len() > 1,
                     busy,
                     onset: move |quantise| send.call(Edit::View(AudioEditorAction::SetQuantise { quantise })),
                     ongroove: move |x: f64| {

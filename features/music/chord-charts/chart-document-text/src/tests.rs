@@ -626,3 +626,29 @@ fn a_joined_chart_is_headed_with_the_bars_it_has() {
         );
     }
 }
+
+/// Two bars that came to one number (a song kept so once) are each given
+/// one of their own the next time the chart is read, the first keeping its.
+#[test]
+fn two_bars_under_one_number_are_told_apart() {
+    let text = "T\n#C 100bpm 4/4\n\nVS 2\nC\nF\n\nCH 2\nG\nAm\n";
+    let mut had = read(text, &mut counter()).expect("reads").document;
+    let twice = had.sections[0].bars[1].clone();
+    had.sections[1].bars[0] = twice;
+    let largest = had.largest_id();
+    let mut next = largest;
+    let again = reread(text, &had, &mut || {
+        next += 1;
+        next
+    })
+    .expect("reads")
+    .document;
+    let bars: Vec<u64> = again.bars().map(|(_, bar)| bar.id.0).collect();
+    let was: Vec<u64> = had.bars().map(|(_, bar)| bar.id.0).collect();
+    assert_eq!([bars[0], bars[1], bars[3]], [was[0], was[1], was[3]]);
+    assert!(bars[2] > largest, "{bars:?}");
+    let mut chords: Vec<u64> = again.chords().map(|(_, chord)| chord.id.0).collect();
+    chords.sort_unstable();
+    chords.dedup();
+    assert_eq!(chords.len(), 4);
+}

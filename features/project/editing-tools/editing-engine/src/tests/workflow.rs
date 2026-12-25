@@ -260,6 +260,17 @@ fn a_drum_kit_is_detected_grouped_and_quantized_phase_locked() {
     let (song, _, detect_ms) = run(&engine, &song, detect);
     found_within(&song, "Kick", &kick.iter().map(|k| k.1).collect::<Vec<_>>(), 0.001);
     found_within(&song, "Snare", &snare.iter().map(|s| s.1).collect::<Vec<_>>(), 0.001);
+    // What it would do is known before the mics have their lanes.
+    let tried = editing::EditQuery::Preview {
+        request: Box::new(quantize(16)),
+        items: false,
+        limit: Some(0),
+        moves: None,
+    };
+    let editing::EditAnswer::Preview(tried) = engine.read(song.clone(), tried).unwrap() else {
+        panic!("a preview")
+    };
+    assert_eq!(tried.report.moved, 14, "{:?}", tried.report);
     let (song, lanes, _) = run(
         &engine,
         &song,
@@ -689,7 +700,16 @@ fn an_event_placed_by_hand_snaps_to_the_attack_it_is_near() {
     let (snapped, origin) = at(engine.edit(song.clone(), add(true)).unwrap());
     assert!((snapped - kick[0].1).abs() < 0.001, "snapped to {snapped}, struck at {}", kick[0].1);
     assert_eq!(origin, editing::Origin::Manual);
-    assert_eq!(at(engine.edit(song, add(false)).unwrap()).0, kick[0].1 + 0.008);
+    assert_eq!(at(engine.edit(song.clone(), add(false)).unwrap()).0, kick[0].1 + 0.008);
+    let loud = |outcome: EditOutcome| match &outcome.editing[0] {
+        EditingAction::AddEvent { event, .. } => event.peak_db,
+        other => panic!("{other:?}"),
+    };
+    let (by_hand, heard) = (loud(engine.edit(song.clone(), add(true)).unwrap()), first_kick(&song).peak_db);
+    assert!(
+        (by_hand - heard).abs() < 1.5,
+        "as loud as the detector hears it: {by_hand}, {heard}"
+    );
 }
 
 #[test]
