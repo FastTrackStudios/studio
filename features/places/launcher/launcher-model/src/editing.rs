@@ -119,6 +119,30 @@ pub fn listed(shelf: &Shelf, songs: &str, today: Date) -> Launcher {
     }
 }
 
+/// `was`, its setlists and shows as `shelf` has them now (each with the art
+/// it had), as `person` sees them: for a page of a set, where the list
+/// stands beside it, with no file read.
+#[must_use]
+pub fn relisted(was: Launcher, shelf: &Shelf, person: Option<&str>) -> Launcher {
+    let mut setlists = crate::setlist_cards(&shelf.setlists);
+    for card in &mut setlists {
+        card.art = was
+            .setlists
+            .iter()
+            .find(|before| before.id == card.id)
+            .and_then(|before| before.art.clone());
+    }
+    let mut shows = crate::show_cards(&shelf.setlists, &setlists, |_| None);
+    for show in &mut shows {
+        show.art = was
+            .shows
+            .iter()
+            .find(|before| before.id == show.id)
+            .and_then(|before| before.art.clone());
+    }
+    Launcher { setlists, shows, ..was }.as_person(&shelf.setlists, person)
+}
+
 /// Where in which set the open song is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Playing {

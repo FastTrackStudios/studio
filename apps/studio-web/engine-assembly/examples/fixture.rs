@@ -2,12 +2,15 @@
 //! its media, `project.json` (the project as the desktop engine holds it),
 //! and `reference.f32` (the desktop engine's render of it from the start,
 //! interleaved little-endian `f32`, `FRAMES` frames), and `input.json`
-//! (one track taking input channel 2, armed and monitored: the input test).
+//! (one track taking input channel 2, armed and monitored: the input test);
+//! `sampler.json` and `tones.signalpack` (one track on a sampled instrument).
 //!
 //! `cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture`
 
 #[path = "../tests/session/mod.rs"]
 mod session;
+#[path = "../tests/session/tones.rs"]
+mod tones;
 
 use project::Project as _;
 use transport::{Transport as _, TransportAction};
@@ -31,6 +34,11 @@ fn main() {
     std::fs::write(folder.join("reference.f32"), bytes).unwrap();
     std::fs::write(folder.join("project.json"), serde_json::to_vec(&engine.project.state()).unwrap()).unwrap();
     std::fs::write(folder.join("input.json"), serde_json::to_vec(&input()).unwrap()).unwrap();
+    let sampler = tones::track_on("tones")
+        .iter()
+        .fold(project::ProjectState::default(), |project, action| project.apply(action).unwrap());
+    std::fs::write(folder.join("sampler.json"), serde_json::to_vec(&sampler).unwrap()).unwrap();
+    tones::tones(&folder, "tones", 440.0);
     println!("wrote {} ({} frames)", folder.display(), session::FRAMES);
 }
 

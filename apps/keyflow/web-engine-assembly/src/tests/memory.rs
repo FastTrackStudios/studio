@@ -109,9 +109,9 @@ fn a_sample_decoded_in_steps_is_the_one_decoded_whole() {
         let samples = engine.samples.clone().expect("a piano");
         for key in [48, 60, 67] {
             if in_steps {
-                let mut decoding = samples.in_steps(key, crate::STRUCK_VELOCITY).expect("not in yet");
+                let mut decoding = samples.in_steps(key, crate::STRUCK_VELOCITY).pop().expect("not in yet");
                 while !decoding.step(crate::PACKETS_A_BLOCK).expect("decodes") {}
-                assert!(samples.in_steps(key, crate::STRUCK_VELOCITY).is_none());
+                assert!(samples.in_steps(key, crate::STRUCK_VELOCITY).is_empty());
             } else {
                 assert_eq!(samples.warm(key, crate::STRUCK_VELOCITY).loaded, 1);
             }

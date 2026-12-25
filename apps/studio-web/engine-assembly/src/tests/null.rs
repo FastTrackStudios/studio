@@ -9,6 +9,7 @@ use super::session;
 use std::path::Path;
 
 use crate::{Command, WebEngine, media::CHUNK};
+use chart_playback::ChartPiano;
 use media::MediaId;
 use project::Project as _;
 use project::ProjectState;
@@ -17,15 +18,28 @@ use transport::{Transport as _, TransportAction};
 
 /// The desktop engine's render of the session in `folder`, and its project.
 pub fn desktop(folder: &Path) -> (ProjectState, Vec<f32>) {
-    let actions = session::make(folder);
-    let engine = studio_engine::start(Config {
+    desktop_with(folder, Vec::new(), None)
+}
+
+/// [`desktop`], `more` done to the project, its chart played by `piano`.
+/// With one, the engine has the built-in instruments of Studio's assembly.
+pub(super) fn desktop_with(folder: &Path, more: Vec<project::ProjectAction>, piano: Option<ChartPiano>) -> (ProjectState, Vec<f32>) {
+    let mut actions = session::make(folder);
+    let config = Config {
         output: Output::Offline,
         ..Config::default()
-    })
-    .unwrap();
+    };
+    // The built-in instruments and effects where something is played on one.
+    let engine = if more.is_empty() {
+        studio_engine::start(config).unwrap()
+    } else {
+        studio_engine::start_with_effects(config, studio_assembly::built_in_effects()).unwrap()
+    };
     engine.new_session(folder).unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    actions.extend(more);
     engine.project.execute_all(actions).unwrap();
+    engine.play_chart(piano);
     engine.transport.execute(TransportAction::Play).unwrap();
     let mut samples = Vec::new();
     engine.render_into(session::FRAMES, &mut samples).unwrap();
@@ -33,7 +47,7 @@ pub fn desktop(folder: &Path) -> (ProjectState, Vec<f32>) {
 }
 
 /// Each media file's channels and interleaved samples.
-fn files(folder: &Path) -> Vec<(MediaId, u16, Vec<f32>)> {
+pub(super) fn files(folder: &Path) -> Vec<(MediaId, u16, Vec<f32>)> {
     ["drums.wav", "bass.wav", "keys.wav", "vox.wav"]
         .iter()
         .map(|name| {
@@ -57,6 +71,11 @@ fn chunk(samples: &[f32], channels: u16, chunk: u64) -> Box<[f32]> {
 /// would land it: each file described, then each chunk the engine asks
 /// for handed over `delay` blocks later.
 fn web(folder: &Path, project: &ProjectState, delay: usize) -> (Vec<f32>, u64) {
+    web_with(folder, project, delay, |_| {})
+}
+
+/// [`web`], the engine told what `ask` tells it before it plays.
+pub(super) fn web_with(folder: &Path, project: &ProjectState, delay: usize, ask: impl FnOnce(&mut WebEngine)) -> (Vec<f32>, u64) {
     let media = files(folder);
     let mut engine = WebEngine::new(session::RATE).unwrap();
     for (id, channels, samples) in &media {
@@ -83,6 +102,7 @@ fn web(folder: &Path, project: &ProjectState, delay: usize) -> (Vec<f32>, u64) {
         engine.media.land(&id, n, chunk(samples, *channels, n));
     }
     engine.load(project.clone()).unwrap();
+    ask(&mut engine);
     engine.command(Command::Transport(TransportAction::Play)).unwrap();
     let mut samples = Vec::new();
     let mut block = 0;
