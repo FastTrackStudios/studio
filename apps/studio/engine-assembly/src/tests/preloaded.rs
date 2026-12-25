@@ -78,7 +78,8 @@ fn make_song(engine: &Engine, songs: &Path, n: u32, ramp: Option<(f32, u64)>, pr
 }
 
 /// A setlist of `songs` (by entry, from 1) opened on `engine`, every song
-/// made ready before it returns.
+/// made ready before it returns. A set opened waits for Play: one that
+/// played is played again.
 fn open_setlist(engine: &Engine, folders: Folders, songs: u32) -> setlist::SetPerformerRef {
     engine.open_setlists(folders);
     let store = engine.setlist_store().unwrap();
@@ -100,11 +101,16 @@ fn open_setlist(engine: &Engine, folders: Folders, songs: u32) -> setlist::SetPe
             .unwrap();
     }
     let performer = engine.performer().unwrap();
+    let played = engine.transport.sent().playing;
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    assert!(!engine.transport.sent().playing, "it waits for Play");
     let began = std::time::Instant::now();
     while !engine.setlist_ready().unwrap().done {
         assert!(began.elapsed() < std::time::Duration::from_secs(60), "every song made ready");
         std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    if played {
+        engine.transport.execute(transport::TransportAction::Play).unwrap();
     }
     performer
 }
@@ -185,8 +191,10 @@ fn only_the_current_song_of_a_set_made_ready_sounds() {
 
     let five = u64::from(RATE) * 5;
     let heard = render(&engine, five);
+    // Play fades it in, which the song alone, playing already, isn't.
+    let faded = 2 * transport::DECLICK_FRAMES as usize;
     assert_eq!(
-        worst(&heard, &alone(&songs[0], five)),
+        worst(&heard[faded..], &alone(&songs[0], five)[faded..]),
         None,
         "5 s of song 1, and nothing else: (sample, heard, song 1 alone)"
     );
