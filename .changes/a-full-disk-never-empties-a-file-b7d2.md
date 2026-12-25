@@ -13,3 +13,5 @@ A full disk no longer empties what was being saved: your own light effects and l
 An app update never takes a bundled song that can't be read just then (a locked phone) for a missing one, and so never replaces your copy of it.
 
 The engine no longer sends its address and device name with its metrics.
+
+An old Studio song that can't be brought in whole is refused before its files are moved.

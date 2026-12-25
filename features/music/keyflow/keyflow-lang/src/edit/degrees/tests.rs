@@ -54,6 +54,17 @@ impl Page {
         out
     }
 
+    /// The chord in hand typed over with `symbol`.
+    fn retype(&mut self, symbol: &str) {
+        let (chart, mut score) = (self.chart(), self.score());
+        let mut state = self.state().clone();
+        let out = state.set_chord(&mut score, symbol);
+        assert_eq!(out.refused, None);
+        self.texts
+            .push(written_bars(self.text(), &chart, &score, &out.changed).expect("it is written").0);
+        self.states.push(state);
+    }
+
     /// Each pressed, and none refused.
     fn play(&mut self, ops: &[Op]) -> &mut Page {
         for op in ops {
@@ -196,6 +207,10 @@ fn the_last_bar_full_says_its_end() {
     page.play(&[Op::Duration(Whole), degree(1)]);
     let line = page.state().status(&page.score());
     assert!(line.contains("bar 1, end"), "{line}");
+    assert!(line.contains("1–7 enter"), "{line}");
+    page.play(&[Op::ByDegree(Kind::Rhythms)]);
+    let line = page.state().status(&page.score());
+    assert!(line.contains("a length enters"), "its degrees do nothing: {line}");
 }
 
 #[test]
@@ -215,9 +230,10 @@ fn a_chord_tied_over_the_bar_line_changes_and_goes_whole() {
         "{}",
         page.text()
     );
-    let (mut score, mut state) = (page.score(), page.state().clone());
-    let out = state.set_chord(&mut score, "Bbmaj7");
-    assert_eq!((out.refused, out.changed), (None, vec![0, 1]));
+    assert!(page.text().contains('~'), "still one chord: {}", page.text());
+    page.retype("Bbmaj7");
+    assert_eq!((page.chords(0), page.chords(1)), ("C:3 Bbmaj7:1".into(), "Bbmaj7:1 -:3".into()));
+    assert!(page.text().contains('~'), "still one chord: {}", page.text());
     page.play(&[Op::Delete]);
     assert_eq!(
         (page.chords(0), page.chords(1)),
@@ -226,6 +242,21 @@ fn a_chord_tied_over_the_bar_line_changes_and_goes_whole() {
         page.text()
     );
     assert!(!page.text().contains('~'), "{}", page.text());
+}
+
+#[test]
+fn a_tied_chord_after_rests_and_beside_notes_keeps_its_tie_as_its_kind_changes() {
+    let mut page = Page::new("C", 3, Kind::Notes);
+    page.play(&[Op::Duration(Quarter), degree(1), degree(3), degree(5)]);
+    page.play(&[Op::ByDegree(Kind::Chords), Op::Duration(Half), degree(5)]);
+    assert_eq!((page.chords(0), page.chords(1)), ("-:3 G:1".into(), "G:1 -:3".into()));
+    assert!(page.text().contains('~'), "{}", page.text());
+    page.retype("G7");
+    assert_eq!((page.chords(0), page.chords(1)), ("-:3 G7:1".into(), "G7:1 -:3".into()));
+    assert!(page.text().contains('~'), "{}", page.text());
+    page.play(&[Op::Semitone(true)]);
+    assert_eq!((page.chords(0), page.chords(1)), ("-:3 G#7:1".into(), "G#7:1 -:3".into()));
+    assert!(page.text().contains('~'), "{}", page.text());
 }
 
 #[test]

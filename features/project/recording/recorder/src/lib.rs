@@ -22,13 +22,18 @@
 //! The writer runs on a thread of its own (`writer`): how late it may run
 //! is the ring's length, [`Setup::headroom`]; past that frames are written
 //! as silence and counted in [`Done::dropped`], never hidden.
+//!
+//! A recording never stopped (a crash) leaves its files and a log of them
+//! in its folder: [`left_over`] finds it, and places its takes as the stop
+//! would have.
 
 mod capture;
+mod log;
 pub mod writer;
 
 use std::{
-    collections::BTreeMap,
-    path::Path,
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::Ordering,
@@ -43,13 +48,13 @@ use item::{Item, ItemAction, ItemId, KindData};
 use midi_item::{MidiItem, Note, NoteId};
 use mixer::{Input, MidiPort, Monitoring};
 use recording::{
-    Compensation, Finished, LanePolicy, Pass, Recorded, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings,
-    Take,
+    Compensation, Finished, LanePolicy, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings, Take,
 };
 use track::TrackId;
 
 pub use crate::{
     capture::{Capture, InputTap, MAX_CHANNELS, MAX_MONITORED},
+    log::{LeftOver, left_over},
     writer::{Disk, Files, Sink, WriteFailed, Written},
 };
 use crate::{
@@ -105,6 +110,7 @@ pub fn recorder(setup: Setup, files: Arc<dyn Files>) -> (Recorder, Capture, Inpu
         pieces,
         shared: Arc::clone(&shared),
         plan: None,
+        cut: None,
         monitors: [Monitor::default(); MAX_MONITORED],
         monitored: 0,
         follow: transport::Follow::default(),
@@ -125,7 +131,7 @@ pub fn recorder(setup: Setup, files: Arc<dyn Files>) -> (Recorder, Capture, Inpu
 
 /// A track armed to record: what it's called (its file is named after it)
 /// and what it listens to.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Armed {
     pub track: TrackId,
     pub name: String,
@@ -147,12 +153,30 @@ pub struct StartContext<'a> {
     pub at: f64,
     /// How long a measure is there, for the pre-roll.
     pub measure_seconds: f64,
-    /// Where the files go: the media folder, which their names are relative to.
+    /// Where the files go: the media folder.
     pub folder: &'a Path,
+    /// The song's own folder, where the log of the recording is kept while
+    /// it runs: found there, its takes are that song's. None for a song
+    /// with no folder, which nothing could put them back in.
+    pub song: Option<&'a Path>,
+    /// The media the song names, wherever it is: a take is never given the
+    /// name of one, though it isn't on this disk (somebody else's take not
+    /// here yet, or a disk that's away).
+    pub named: &'a [String],
+    /// As known now, for a recording that never stops.
+    pub compensation: Compensation,
+}
+
+/// The name of the file at `path`, whichever system's path it is.
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 /// What stopping needs to place the takes.
 pub struct StopContext<'a> {
+    /// The media folder of the song the takes go in: a file elsewhere is
+    /// named by its whole path.
+    pub folder: &'a Path,
     pub compensation: Compensation,
     pub policy: LanePolicy,
     /// A track's lanes, and what's on its track now.
@@ -190,7 +214,7 @@ pub struct Done {
     pub takes: Vec<Take>,
     /// The project's step: lanes and items, in order.
     pub actions: Vec<TakeAction>,
-    /// The files written, by media id (relative to the folder).
+    /// The files written, by media id (relative to the song's media folder).
     pub media: Vec<String>,
     /// Frames written as silence because the writer fell behind.
     pub dropped: u64,
@@ -198,8 +222,27 @@ pub struct Done {
     pub lost: u64,
     /// The most frames that waited for the writer at once.
     pub high_water: u64,
-    /// Why the recording ended early, if a file couldn't be written.
+    /// The tracks that recorded, called as they were when it started.
+    pub tracks: Vec<(TrackId, String)>,
+    /// Why writing the files stopped before the recording did. The takes
+    /// are what was whole on disk by then; the MIDI is all of it.
     pub failed: Option<WriteFailed>,
+    /// The log kept for a crash: remove it ([`Done::placed`]) once the
+    /// takes are in the song.
+    log: Option<PathBuf>,
+}
+
+impl Done {
+    /// The takes are in the song, and the song is on disk: the log kept in
+    /// case they never got there goes.
+    pub fn placed(&self) {
+        if let Some(log) = &self.log
+            && let Err(why) = std::fs::remove_file(log)
+            && why.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%why, log = %log.display(), "the recording's log stays: its takes are in the song");
+        }
+    }
 }
 
 impl From<RecorderError> for RecordingError {
@@ -209,10 +252,6 @@ impl From<RecorderError> for RecordingError {
         match why {
             RecorderError::Refused(why) => why,
             RecorderError::Create { path, why } => RecordingError::Write { path, why },
-            RecorderError::Write(failed) => RecordingError::Write {
-                path: failed.path,
-                why: failed.why,
-            },
             RecorderError::WriterGone => RecordingError::NoRecorder {
                 why: "its writer has stopped".into(),
             },
@@ -227,8 +266,6 @@ pub enum RecorderError {
     Refused(#[from] RecordingError),
     #[error("{path} couldn't be made: {why}")]
     Create { path: String, why: String },
-    #[error("the recording stopped: {0}")]
-    Write(#[from] WriteFailed),
     #[error("the recorder's writer has stopped")]
     WriterGone,
 }
@@ -238,9 +275,36 @@ enum State {
     Recording {
         recording: recording::InProgress,
         epoch: u64,
-        audio: Vec<(TrackId, String)>,
-        midi: Vec<Armed>,
+        recorded: Box<Recorded>,
+        cut: Option<Cut>,
     },
+}
+
+/// A recording cut before it's stopped ([`Recorder::cut`]).
+#[derive(Clone, Copy)]
+struct Cut {
+    /// Still going on till the frame it's cut at, or till this at the
+    /// latest (a device that stopped never gets there).
+    lasts: Option<Instant>,
+}
+
+/// What a recording is of.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Recorded {
+    rate: u32,
+    /// Each audio track and its file.
+    audio: Vec<(TrackId, String)>,
+    midi: Vec<Armed>,
+    /// Every track, called as it was.
+    tracks: Vec<(TrackId, String)>,
+    compensation: Compensation,
+    /// Its files' folder, when that isn't the one its log is in.
+    elsewhere: Option<PathBuf>,
+    /// Its files' folder, and its log's file.
+    #[serde(skip)]
+    folder: PathBuf,
+    #[serde(skip)]
+    log: Option<PathBuf>,
 }
 
 /// The control side.
@@ -256,6 +320,15 @@ pub struct Recorder {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The longest a cut waits for its frame: more than a song is rolled into
+/// ahead of the one before it ending.
+const CUT_WITHIN: Duration = Duration::from_secs(3);
+
+/// `path` from the root, however it was given.
+fn whole(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// What the capture stores when it has applied an arm (even) or a disarm (odd).
@@ -338,6 +411,7 @@ impl Recorder {
         let mut files = Vec::new();
         let mut audio = Vec::new();
         let mut taken: Vec<String> = Vec::new();
+        let named: BTreeSet<String> = context.named.iter().map(|file| file_name(file).to_lowercase()).collect();
         for armed in &recordable {
             // The channels it hears, left first: one, or a pair's two.
             let (first, count) = match armed.input {
@@ -347,7 +421,9 @@ impl Recorder {
             };
             let places: Vec<usize> = (first..first + count).map(|channel| place_of(&mut channels, channel)).collect();
             let name = recording::take_file_name(&armed.name, |name| {
-                taken.iter().any(|used| used == name) || self.files.exists(&context.folder.join(name))
+                taken.iter().any(|used| used == name)
+                    || named.contains(&name.to_lowercase())
+                    || self.files.exists(&context.folder.join(name))
             });
             let path = context.folder.join(&name);
             let created = self.files.create(&path).map_err(|why| RecorderError::Create {
@@ -387,13 +463,32 @@ impl Recorder {
             .map(|armed| Armed::clone(armed))
             .collect();
 
+        let mut recorded = Recorded {
+            rate: self.setup.rate,
+            audio,
+            midi,
+            tracks: recordable.iter().map(|armed| (armed.track, armed.name.clone())).collect(),
+            compensation: context.compensation,
+            elsewhere: context
+                .song
+                .and_then(|song| (whole(song) != whole(context.folder)).then(|| whole(context.folder))),
+            folder: context.folder.to_path_buf(),
+            log: None,
+        };
+        let log = context.song.and_then(|song| {
+            log::Log::begin(&*self.files, song, &recorded)
+                .inspect_err(|why| tracing::warn!(%why, "the recording has no log: a crash would leave its takes to be found by hand"))
+                .ok()
+        });
+        recorded.log = log.as_ref().map(|log| log.path.clone());
+
         let epoch = {
             let mut epoch = lock(&self.epoch);
             *epoch += 1;
             *epoch
         };
         self.writer
-            .send(ToWriter::Begin { epoch, files })
+            .send(ToWriter::Begin { epoch, files, log })
             .map_err(|_| RecorderError::WriterGone)?;
         let mut plan = Plan {
             epoch,
@@ -404,7 +499,7 @@ impl Recorder {
             },
             channels: [0; MAX_CHANNELS],
             count: channels.len() as u8,
-            midi: !midi.is_empty(),
+            midi: !recorded.midi.is_empty(),
         };
         plan.channels[..channels.len()].copy_from_slice(&channels);
         self.shared.failed.store(false, Ordering::Release);
@@ -412,8 +507,8 @@ impl Recorder {
         *state = State::Recording {
             recording: start.recording.clone(),
             epoch,
-            audio,
-            midi,
+            recorded: Box::new(recorded),
+            cut: None,
         };
         Ok(start)
     }
@@ -424,16 +519,48 @@ impl Recorder {
         self.shared.failed.load(Ordering::Acquire)
     }
 
-    /// Stop: the takes placed, or why not. A failed write ends the recording
-    /// early: what came until then is placed, and [`Done::failed`] says why
-    /// (its files are readable up to the last flush).
+    /// Write nothing from the capture's next block on, or from frame `at` of
+    /// the device's clock, without waiting for it: the timeline is another
+    /// song's from there. [`stop`](Self::stop) still gives what was
+    /// recorded, once it isn't [`cutting`](Self::cutting) any more.
+    pub fn cut(&self, at: Option<u64>) {
+        if let State::Recording { epoch, cut, .. } = &mut *lock(&self.state) {
+            let _ = self.commands.send(Command::Disarm { epoch: *epoch, at });
+            *cut = Some(Cut {
+                lasts: at.map(|_| Instant::now() + CUT_WITHIN),
+            });
+        }
+    }
+
+    /// Whether the recording under way was cut: nothing more goes in it,
+    /// and it should be stopped.
+    pub fn is_cut(&self) -> bool {
+        matches!(&*lock(&self.state), State::Recording { cut: Some(_), .. })
+    }
+
+    /// Whether it's cut at a frame that hasn't come yet: it records till
+    /// then.
+    pub fn cutting(&self) -> bool {
+        let State::Recording {
+            epoch,
+            cut: Some(Cut { lasts: Some(lasts) }),
+            ..
+        } = &*lock(&self.state)
+        else {
+            return false;
+        };
+        self.shared.seen.load(Ordering::Acquire) < disarmed_mark(*epoch) && Instant::now() < *lasts
+    }
+
+    /// Stop: the takes placed, or why not. A write that failed takes
+    /// nothing with it but what came after ([`Done::failed`]).
     pub fn stop(&self, context: StopContext<'_>) -> Result<Done, RecorderError> {
         let mut state = lock(&self.state);
-        let State::Recording { epoch, audio, midi, .. } = std::mem::replace(&mut *state, State::Idle) else {
+        let State::Recording { epoch, recorded, .. } = std::mem::replace(&mut *state, State::Idle) else {
             return Err(RecordingError::NotRecording.into());
         };
         drop(state);
-        let _ = self.commands.send(Command::Disarm { epoch });
+        let _ = self.commands.send(Command::Disarm { epoch, at: None });
         // The capture takes it at its next block; a device not running
         // (an offline engine between renders) has nothing in flight.
         let block = Duration::from_secs_f64(f64::from(self.setup.block_frames) / f64::from(self.setup.rate.max(1)));
@@ -446,151 +573,171 @@ impl Recorder {
             .send(ToWriter::Finish { epoch, reply })
             .map_err(|_| RecorderError::WriterGone)?;
         let written = written.recv().map_err(|_| RecorderError::WriterGone)?;
-        Ok(self.place(written, audio, midi, context))
+        let mut done = place(written, *recorded, context);
+        done.lost = self.shared.lost.swap(0, Ordering::Relaxed);
+        done.high_water = self.shared.high_water.swap(0, Ordering::Relaxed);
+        Ok(done)
     }
+}
 
-    fn place(&self, written: Written, audio: Vec<(TrackId, String)>, midi: Vec<Armed>, context: StopContext<'_>) -> Done {
-        let rate = self.setup.rate;
-        let seconds = |frames: i64| frames as f64 / f64::from(rate.max(1));
-        let passes: Vec<Pass> = written
-            .passes
-            .iter()
-            .map(|run| Pass {
-                start: seconds(run.at),
-                end: seconds(run.at + run.frames as i64),
-            })
-            .collect();
-        let media: BTreeMap<TrackId, String> = audio.iter().cloned().collect();
-        let finished = Finished {
-            tracks: audio.iter().map(|(track, _)| *track).collect(),
-            passes: passes.clone(),
-        };
-        let mut takes = finished.takes(|track| media.get(&track).cloned().unwrap_or_default(), &context.compensation, rate);
-        // A MIDI track's takes: one per pass, its notes in its item.
-        for Armed { track, .. } in &midi {
-            for (n, pass) in passes.iter().enumerate() {
-                takes.push(Take {
-                    track: *track,
-                    media: String::new(),
-                    pass: n as u32 + 1,
-                    position: pass.start,
-                    length: pass.end - pass.start,
-                    offset: 0.0,
-                });
-            }
-        }
-
-        // Placed in order, each seeing the lanes and items placed before it.
-        let mut lanes: BTreeMap<TrackId, Comping> = BTreeMap::new();
-        let mut items: BTreeMap<TrackId, Vec<Item>> = BTreeMap::new();
-        let mut actions = Vec::new();
-        // Each track's passes on their lanes, and what was on it before them.
-        let mut recorded: BTreeMap<TrackId, (Vec<Item>, Vec<Recorded>)> = BTreeMap::new();
-        let lasts: f64 = passes.iter().map(|pass| pass.end - pass.start).sum();
-        let spans: Vec<(f64, f64)> = passes.iter().map(|pass| (pass.start, pass.end)).collect();
-        for take in &takes {
-            let comping = lanes.entry(take.track).or_insert_with(|| (context.lanes)(take.track));
-            let on_track = items.entry(take.track).or_insert_with(|| (context.items)(take.track));
-            recorded.entry(take.track).or_insert_with(|| {
-                let laned = recording::laned(comping, on_track, &spans, &mut *context.next_lane);
-                for action in laned.lanes {
-                    if let Ok(next) = comping.apply(&action) {
-                        *comping = next;
-                    }
-                    actions.push(TakeAction::Lanes { track: take.track, action });
-                }
-                for item in on_track.iter_mut() {
-                    if let Ok(at) = laned.moved.binary_search_by_key(&item.id, |(id, _)| *id) {
-                        item.lane = Some(laned.moved[at].1);
-                    }
-                }
-                actions.extend(laned.items.into_iter().map(TakeAction::Item));
-                (on_track.clone(), Vec::new())
+/// What a recording `written` is in the project.
+fn place(written: Written, recorded: Recorded, context: StopContext<'_>) -> Done {
+    let Recorded {
+        rate,
+        audio,
+        midi,
+        tracks,
+        folder,
+        log,
+        ..
+    } = recorded;
+    let beside = whole(&folder) == whole(context.folder);
+    let audio: Vec<(TrackId, String)> = audio
+        .into_iter()
+        .map(|(track, file)| match beside {
+            true => (track, file),
+            false => (track, whole(&folder).join(file).display().to_string()),
+        })
+        .collect();
+    let seconds = |frames: i64| frames as f64 / f64::from(rate.max(1));
+    let pass = |run: &writer::Run| Pass {
+        start: seconds(run.at),
+        end: seconds(run.at + run.frames as i64),
+    };
+    let passes: Vec<Pass> = written.passes.iter().map(pass).collect();
+    let media: BTreeMap<TrackId, String> = audio.iter().cloned().collect();
+    let finished = Finished {
+        tracks: audio.iter().map(|(track, _)| *track).collect(),
+        passes: written.passes_on_disk().iter().map(pass).collect(),
+    };
+    let mut takes = finished.takes(|track| media.get(&track).cloned().unwrap_or_default(), &context.compensation, rate);
+    // A MIDI track's takes: one per pass, its notes in its item.
+    for Armed { track, .. } in &midi {
+        for (n, pass) in passes.iter().enumerate() {
+            takes.push(Take {
+                track: *track,
+                media: String::new(),
+                pass: n as u32 + 1,
+                position: pass.start,
+                length: pass.end - pass.start,
+                offset: 0.0,
             });
         }
-        // Tracks recorded together have each pass on a lane of the same name.
-        let together: Vec<(&Comping, &[Item])> = lanes.iter().map(|(track, lanes)| (lanes, items[track].as_slice())).collect();
-        let names = if together.len() > 1 {
-            recording::pass_lane_names(&together, &spans, context.policy)
-        } else {
-            Vec::new()
-        };
-        for take in &takes {
-            let (Some(comping), Some(on_track), Some((_, on_lanes))) = (
-                lanes.get_mut(&take.track),
-                items.get_mut(&take.track),
-                recorded.get_mut(&take.track),
-            ) else {
-                continue;
-            };
-            let (kind, data) = match media.get(&take.track) {
-                Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
-                None => (
-                    midi_item::KIND,
-                    midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot),
-                ),
-            };
-            let (id, new_lane) = ((context.next_item)(), (context.next_lane)());
-            let name = (take.pass as usize).checked_sub(1).and_then(|n| names.get(n));
-            let placement = match name {
-                Some(name) => take.place_on(id, kind, data, comping, on_track.iter(), name, new_lane),
-                None => take.place(id, kind, data, comping, on_track.iter(), context.policy, new_lane),
-            };
-            if let Some(lane) = placement.lane {
-                if let Ok(next) = comping.apply(&lane) {
+    }
+
+    // Placed in order, each seeing the lanes and items placed before it.
+    let mut lanes: BTreeMap<TrackId, Comping> = BTreeMap::new();
+    let mut items: BTreeMap<TrackId, Vec<Item>> = BTreeMap::new();
+    let mut actions = Vec::new();
+    // Each track's passes on their lanes, and what was on it before them.
+    let mut recorded: BTreeMap<TrackId, (Vec<Item>, Vec<recording::Recorded>)> = BTreeMap::new();
+    let on_disk: u64 = written.passes_on_disk().iter().map(|run| run.frames).sum();
+    let lasts = seconds(on_disk as i64);
+    let spans: Vec<(f64, f64)> = passes.iter().map(|pass| (pass.start, pass.end)).collect();
+    for take in &takes {
+        let comping = lanes.entry(take.track).or_insert_with(|| (context.lanes)(take.track));
+        let on_track = items.entry(take.track).or_insert_with(|| (context.items)(take.track));
+        recorded.entry(take.track).or_insert_with(|| {
+            let laned = recording::laned(comping, on_track, &spans, &mut *context.next_lane);
+            for action in laned.lanes {
+                if let Ok(next) = comping.apply(&action) {
                     *comping = next;
                 }
-                actions.push(TakeAction::Lanes {
-                    track: take.track,
-                    action: lane,
+                actions.push(TakeAction::Lanes { track: take.track, action });
+            }
+            for item in on_track.iter_mut() {
+                if let Ok(at) = laned.moved.binary_search_by_key(&item.id, |(id, _)| *id) {
+                    item.lane = Some(laned.moved[at].1);
+                }
+            }
+            actions.extend(laned.items.into_iter().map(TakeAction::Item));
+            (on_track.clone(), Vec::new())
+        });
+    }
+    // Tracks recorded together have each pass on a lane of the same name.
+    let together: Vec<(&Comping, &[Item])> = lanes.iter().map(|(track, lanes)| (lanes, items[track].as_slice())).collect();
+    let names = if together.len() > 1 {
+        recording::pass_lane_names(&together, &spans, context.policy)
+    } else {
+        Vec::new()
+    };
+    for take in &takes {
+        let (Some(comping), Some(on_track), Some((_, on_lanes))) = (
+            lanes.get_mut(&take.track),
+            items.get_mut(&take.track),
+            recorded.get_mut(&take.track),
+        ) else {
+            continue;
+        };
+        let (kind, data) = match media.get(&take.track) {
+            Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
+            None => (
+                midi_item::KIND,
+                midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot),
+            ),
+        };
+        let (id, new_lane) = ((context.next_item)(), (context.next_lane)());
+        let name = (take.pass as usize).checked_sub(1).and_then(|n| names.get(n));
+        let placement = match name {
+            Some(name) => take.place_on(id, kind, data, comping, on_track.iter(), name, new_lane),
+            None => take.place(id, kind, data, comping, on_track.iter(), context.policy, new_lane),
+        };
+        if let Some(lane) = placement.lane {
+            if let Ok(next) = comping.apply(&lane) {
+                *comping = next;
+            }
+            actions.push(TakeAction::Lanes {
+                track: take.track,
+                action: lane,
+            });
+        }
+        let mut placed = placement.item;
+        if let ItemAction::AddItem { item } = &mut placed {
+            if kind == midi_item::KIND {
+                // A MIDI item counts in the project's beats, as one made by hand does.
+                item.ruler = timebase::Ruler::Project;
+            }
+            if let Some(lane) = item.lane {
+                // The file ends with the recording, and what is heard of it
+                // is later by the round trip: the last pass is that much
+                // shorter than its item.
+                let written = if kind == audio_item::KIND {
+                    lasts - take.offset
+                } else {
+                    take.length
+                };
+                on_lanes.push(recording::Recorded {
+                    lane,
+                    start: take.position,
+                    end: take.position + take.length.min(written),
                 });
             }
-            let mut placed = placement.item;
-            if let ItemAction::AddItem { item } = &mut placed {
-                if kind == midi_item::KIND {
-                    // A MIDI item counts in the project's beats, as one made by hand does.
-                    item.ruler = timebase::Ruler::Project;
-                }
-                if let Some(lane) = item.lane {
-                    // The file ends with the recording, and what is heard of
-                    // it is later by the round trip: the last pass is that
-                    // much shorter than its item.
-                    let written = if kind == audio_item::KIND {
-                        lasts - take.offset
-                    } else {
-                        take.length
-                    };
-                    on_lanes.push(Recorded {
-                        lane,
-                        start: take.position,
-                        end: take.position + take.length.min(written),
-                    });
-                }
-                on_track.push(item.clone());
-            }
-            actions.push(TakeAction::Item(placed));
+            on_track.push(item.clone());
         }
-        // What sounds: the last pass, as a tape machine plays the newest
-        // take, and around it what played before.
-        let name = recording::new_comp_name(lanes.values());
-        for (track, (before, on_lanes)) in recorded {
-            let crossfade = if media.contains_key(&track) {
-                recording::PUNCH_CROSSFADE
-            } else {
-                0.0
-            };
-            let plays = recording::plays_after(&lanes[&track], &before, &on_lanes, crossfade, &name, &mut *context.next_comp);
-            actions.extend(plays.into_iter().map(|action| TakeAction::Lanes { track, action }));
-        }
-        Done {
-            takes,
-            actions,
-            media: audio.into_iter().map(|(_, file)| file).collect(),
-            dropped: written.dropped,
-            lost: self.shared.lost.swap(0, Ordering::Relaxed),
-            high_water: self.shared.high_water.swap(0, Ordering::Relaxed),
-            failed: written.failed,
-        }
+        actions.push(TakeAction::Item(placed));
+    }
+    // What sounds: the last pass, as a tape machine plays the newest take,
+    // and around it what played before.
+    let name = recording::new_comp_name(lanes.values());
+    for (track, (before, on_lanes)) in recorded {
+        let crossfade = if media.contains_key(&track) {
+            recording::PUNCH_CROSSFADE
+        } else {
+            0.0
+        };
+        let plays = recording::plays_after(&lanes[&track], &before, &on_lanes, crossfade, &name, &mut *context.next_comp);
+        actions.extend(plays.into_iter().map(|action| TakeAction::Lanes { track, action }));
+    }
+    Done {
+        takes,
+        actions,
+        media: audio.into_iter().map(|(_, file)| file).collect(),
+        dropped: written.dropped,
+        lost: 0,
+        high_water: 0,
+        tracks,
+        failed: written.failed.map(|(failed, _)| failed),
+        log,
     }
 }
 

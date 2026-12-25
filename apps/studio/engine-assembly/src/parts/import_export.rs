@@ -109,7 +109,7 @@ impl Engine {
     /// project can't yet. Imported into its own folder (`to` is the song
     /// folder), the old files move into the folder's `Backups/` first, so
     /// the song is converted where it is and its media paths stay as they
-    /// were.
+    /// were. The song open is left first, as for any other.
     pub fn import_old_session(&self, from: &Path, to: &Path) -> Result<project_file::ImportReport, OpenError> {
         let unread = |why: String| OpenError::OldSessionUnread {
             path: from.display().to_string(),
@@ -119,10 +119,17 @@ impl Engine {
             .importing()
             .ok_or_else(|| unread("this app doesn't import old Studio's songs".into()))?;
         let opened = importing.import_old(from, to).map_err(unread)?;
+        // All of it goes in, or nothing is moved.
+        project::ProjectState::default().apply_all(&opened.actions)?;
+        self.leave_song()?;
         if same_folder(from, to) {
             keep_old_in_backups(importing.as_ref(), to)?;
         }
-        self.session.create(to)?;
+        {
+            // A recording just stopping is put in its song first.
+            let _step = self.recording_step();
+            self.session.create(to)?;
+        }
         self.media_in(to);
         let actions = opened.actions.len();
         if actions > 0 {
