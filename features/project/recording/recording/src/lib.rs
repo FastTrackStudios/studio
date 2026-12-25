@@ -275,6 +275,9 @@ pub enum RecordingError {
     /// that is in the project, as a stop leaves it.
     #[error("recording stopped: {path} couldn't be written: {why}")]
     Write { path: String, why: String },
+    /// An armed track listens to an input the open device hasn't got.
+    #[error("{track} listens to input {input}, and the open device has {there}")]
+    NoSuchInput { track: String, input: u32, there: u32 },
     /// No device input can be recorded (the recorder isn't running).
     #[error("nothing can record here: {why}")]
     NoRecorder { why: String },

@@ -61,6 +61,8 @@ pub struct Supply {
     pub keyboard: Option<crate::keyboard_in::MidiKeys>,
     /// The setlists ([`crate::setlists`]); none: the window has no page of them.
     pub sets: Option<crate::setlists::Setlists>,
+    /// An account's setlists, on the same page as `sets`, one or the other shown.
+    pub account_sets: Option<crate::setlists::AccountSets>,
 }
 
 /// A person's own choices, kept on their device (the app's).
@@ -265,6 +267,8 @@ pub enum Saving {
     Saved,
     /// Kept on this device, with nobody signed in: as kept as it gets.
     Here,
+    /// [`Saving::Here`], where the browser hasn't agreed not to clear it.
+    HereForNow,
     /// Kept on this device until the account can be written, and what that waits for.
     Waiting(String),
     /// Written, with a change made elsewhere meanwhile merged into it.
@@ -285,6 +289,7 @@ impl Saving {
             Saving::Saving => Some("Saving…".to_owned()),
             Saving::Saved => Some("Saved".to_owned()),
             Saving::Here => Some("Kept on this device".to_owned()),
+            Saving::HereForNow => Some("Kept on this device for now: this browser may clear it".to_owned()),
             Saving::Waiting(why) => Some(why.clone()),
             Saving::Merged => Some("Saved, with a change made elsewhere merged in".to_owned()),
             Saving::KeptAs(title) => Some(format!(

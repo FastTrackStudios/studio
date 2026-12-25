@@ -581,6 +581,15 @@ fn a_punchs_edges_cross_and_the_takes_first_sound_is_whole() {
 }
 
 #[test]
+fn a_pass_with_nothing_heard_of_it_takes_no_crossfade_away() {
+    let before = [on(1, Some(1), 0.0, 10.0)];
+    let whole = played(&two_lanes(), &before, &[pass(2, 3.0, 5.0)], 0.01);
+    // Stopped so soon after the loop came round that it ends before it starts.
+    let cut_short = played(&two_lanes(), &before, &[pass(2, 3.0, 5.0), pass(1, 3.0, 2.99)], 0.01);
+    assert_eq!(cut_short.segments(), whole.segments());
+}
+
+#[test]
 fn a_kits_mics_get_a_comp_of_one_name() {
     let old = two_lanes()
         .apply(&CompingAction::CreateComp {

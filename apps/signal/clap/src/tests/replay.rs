@@ -142,13 +142,13 @@ fn a_start_inside_the_effects_tails_hears_them_as_a_play_through_does() {
     let after = &top[start as usize * 2..];
 
     let mut replayer = Replayer::new(patches(), ID, patch.bank(), RATE, BLOCK);
-    let mut exact = replayer.rig_at(&schedule, &switches, 0, start, BLOCK).expect("replayed");
+    let mut exact = replayer.rig_at(&schedule, (&switches, 0), 0, start, BLOCK).expect("replayed");
     let heard = play(&mut patch.bank(), &schedule, &mut exact, &switches, start, end);
     println!("replayed from the start: largest difference {:e}", worst(&heard, after));
     assert_eq!(worst(&heard, after), 0.0, "sample for sample");
 
     let window = start - (signal::TAIL_SECONDS * f64::from(RATE)) as i64;
-    let mut live = replayer.rig_at(&schedule, &switches, window, start, BLOCK).expect("replayed");
+    let mut live = replayer.rig_at(&schedule, (&switches, 0), window, start, BLOCK).expect("replayed");
     let heard = play(&mut patch.bank(), &schedule, &mut live, &switches, start, end);
     // Its blocks keep time from when they were built (a plate's
     // modulation), so a rig replayed from the window rings with the same

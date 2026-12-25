@@ -1,4 +1,4 @@
-# Every action, version 1.12
+# Every action, version 1.13
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -690,7 +690,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `extend_chart_to_last` | The selection reaching on to the chart's end (Ctrl+Shift+End). | changes |  | 1.2 |
 | `select_whole_chart` | Every bar of the chart selected (Ctrl+A). | changes |  | 1.2 |
 | `select_whole_chord` | Every note of the chord a note is selected of (Ctrl+Alt+A). | changes |  | 1.6 |
-| `select_similar` | Every note of the chart's melodies of the pitch selected; for a rest, every rest as long. | changes |  | 1.6 |
+| `select_similar_notes` | Every note of the chart's melodies of the pitch selected; for a rest, every rest as long. | changes |  | 1.6 |
 | `select_similar_in_range` | The notes like the one pressed first, in the bars selected. | changes |  | 1.6 |
 | `chart_to_first` | The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End). | changes |  | 1.0 |
 | `chart_to_last` | The input's cursor to the chart's last note (Ctrl+End). | changes |  | 1.0 |

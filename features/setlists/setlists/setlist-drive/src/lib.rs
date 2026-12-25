@@ -387,6 +387,12 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
         self.waiting.borrow_mut().join(left);
     }
 
+    /// What isn't on Drive.
+    #[must_use]
+    pub fn waiting(&self) -> Waiting {
+        self.waiting.borrow().clone()
+    }
+
     /// What waits put away now. Whether it's kept on the device.
     pub async fn kept(&self) -> bool {
         self.away.clone().keep(self.waiting.clone()).await;

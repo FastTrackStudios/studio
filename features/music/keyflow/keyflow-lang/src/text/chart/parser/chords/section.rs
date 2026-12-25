@@ -133,7 +133,9 @@ impl<'a> ChartParser<'a> {
             }
 
             // Check for melody variable definition (e.g., "mainRiff = m{ C_8 D_8 E_4 }")
-            if trimmed.contains("= m{") || trimmed.contains("= m {") || trimmed.starts_with("m{") || trimmed.starts_with("m {") {
+            // (With other bars on the line it is one of them: a chord line's.)
+            let alone = crate::text::chart::parser::bar_cells(trimmed).len() < 2;
+            if trimmed.contains("= m{") || trimmed.contains("= m {") || alone && (trimmed.starts_with("m{") || trimmed.starts_with("m {")) {
                 match Melody::parse_block_with_defaults(trimmed, section_melody_duration.as_deref(), section_melody_octave) {
                     Ok((name, melody)) => {
                         if let Some(var_name) = name {
@@ -180,7 +182,9 @@ impl<'a> ChartParser<'a> {
 
             // Check if this is a text cue line
             // (one with chords after its words is read with them).
-            if trimmed.starts_with('@') && trimmed.splitn(3, '"').nth(2).is_none_or(|after| after.trim().is_empty()) {
+            if let Some(more) = only_cues(trimmed) {
+                pending_cues.extend(more);
+            } else if trimmed.starts_with('@') && trimmed.splitn(3, '"').nth(2).is_none_or(|after| after.trim().is_empty()) {
                 // Parse text cue - always keep it pending for the next chord line
                 match TextCue::parse(line) {
                     Ok(cue) => {
@@ -193,6 +197,8 @@ impl<'a> ChartParser<'a> {
             } else if trimmed.starts_with('<')
                 && !trimmed.starts_with("<<")
                 && trimmed.contains('>')
+                // With music after it, it is read with that.
+                && (tokenize_with_spans(trimmed).len() == 1 || trimmed.find('>') == Some(trimmed.len() - 1))
                 && !tokenize_with_spans(trimmed)
                     .first()
                     .and_then(|span| trimmed[span.as_range()].strip_prefix('<').and_then(|token| token.strip_suffix('>')))
@@ -225,6 +231,7 @@ impl<'a> ChartParser<'a> {
                 // section's count, which is what a reader of the chart means.
                 let tempo_changes_before = self.tempo_changes.len();
                 self.skipped.clear();
+                self.uneven_cells = false;
                 let mut line_measures = self.parse_chord_line_with_default_chord_length(
                     line,
                     section_type,
@@ -240,6 +247,15 @@ impl<'a> ChartParser<'a> {
                         line: line.to_owned(),
                         words,
                     });
+                }
+
+                if let Some(mut marks) = self.loose_marks.take() {
+                    pending_cues.append(&mut marks.text_cues);
+                    pending_dynamics.append(&mut marks.dynamics);
+                    pending_staff_text.append(&mut marks.staff_text);
+                    pending_classical_dynamics.append(&mut marks.classical_dynamics);
+                    pending_hairpins.append(&mut marks.hairpins);
+                    pending_pace.append(&mut marks.pace);
                 }
 
                 // If we have pending cues, attach them to the first new measure
@@ -274,6 +290,16 @@ impl<'a> ChartParser<'a> {
             }
         }
 
+        // Marks no line of music came after are the last bar's.
+        if let Some(last) = measures.last_mut() {
+            last.text_cues.append(&mut pending_cues);
+            last.dynamics.append(&mut pending_dynamics);
+            last.staff_text.append(&mut pending_staff_text);
+            last.classical_dynamics.append(&mut pending_classical_dynamics);
+            last.hairpins.append(&mut pending_hairpins);
+            last.pace.append(&mut pending_pace);
+        }
+
         self.melody_octave_memory = section_melody_octave;
         self.section_bars_before = 0;
         self.carried_measure = None;
@@ -296,7 +322,11 @@ impl<'a> ChartParser<'a> {
             // A long rest's cell (`"Drums" R1*4`) is the text of all its bars.
             // One with more in it (`C R1*4`) says no bar's own.
             let mut cells = Vec::new();
-            for (start, len) in crate::text::chart::parser::bar_cells(line) {
+            // `x2` after them is no bar of its own.
+            let written = Self::extract_repeat_syntax(line).0;
+            let from = (written.as_ptr() as usize).saturating_sub(line.as_ptr() as usize);
+            for (start, len) in crate::text::chart::parser::bar_cells(written) {
+                let start = from + start;
                 let cell = &line[start..start + len];
                 let bars = match cell.split_whitespace().next_back().and_then(Self::bars_of_token) {
                     Some(_) if cell.split_whitespace().count() > 1 + crate::edit::commit::lead(cell).split_whitespace().count() => return,
@@ -305,20 +335,18 @@ impl<'a> ChartParser<'a> {
                 };
                 cells.resize(cells.len() + bars, (start, len));
             }
-            let copies = measures.iter().skip(cells.len()).all(|m| m.source_span.is_none());
-            if cells.len() <= measures.len() && copies {
-                let repeated = cells.len() < measures.len();
+            // The bars past them play the line again (`x2`). When a cell held
+            // more bars than one, which text is whose isn't said here.
+            let copies = measures
+                .iter()
+                .skip(cells.len())
+                .all(|m| m.source_span.is_none() && m.plays_back.is_some());
+            if cells.len() <= measures.len() && copies && !self.uneven_cells {
+                // `| A | B | x2`: the copies have no text of their own.
                 for (i, m) in measures.iter_mut().enumerate() {
                     m.source_span = cells
                         .get(i)
-                        .filter(|_| !repeated || i < cells.len())
                         .map(|&(start, len)| crate::text::parsing::TextSpan::with_location(start, len, 0, 0));
-                }
-                if repeated {
-                    // `| A | B | x2`: the copies have no text of their own.
-                    for m in measures.iter_mut().skip(cells.len()) {
-                        m.source_span = None;
-                    }
                 }
             }
         }
@@ -326,7 +354,8 @@ impl<'a> ChartParser<'a> {
         // text, as a melody line's is, so a section that replays this one
         // finds the bar it plays.
         // (A cue may be written before the block: `"Stop groove" << … >>`.)
-        let trimmed = line.trim();
+        // (Or how often it is played after it: `<< … >> x2`.)
+        let trimmed = Self::extract_repeat_syntax(line).0.trim();
         let mut block = trimmed;
         while let Some(rest) = block
             .strip_prefix("^\"")
@@ -336,8 +365,9 @@ impl<'a> ChartParser<'a> {
             let Some(end) = rest.find('"') else { break };
             block = rest[end + 1..].trim_start();
         }
-        if let [only] = measures
+        if let [only, copies @ ..] = &mut *measures
             && only.source_span.is_none()
+            && copies.iter().all(|copy| copy.plays_back.is_some())
             && block.starts_with("<<")
             && block.ends_with(">>")
         {
@@ -441,4 +471,18 @@ impl<'a> ChartParser<'a> {
     ) -> Result<Vec<Measure>, String> {
         self.parse_chord_line_inner(line, section_type, section_measure_count, line_byte_offset, None, None, None)
     }
+}
+
+/// The cues of a line that is several of them and nothing else:
+/// `@drums "Fill" @bass "Out"`.
+fn only_cues(line: &str) -> Option<Vec<TextCue>> {
+    let mut cues = Vec::new();
+    let mut rest = line;
+    while !rest.is_empty() {
+        let open = rest.strip_prefix('@')?.find('"')? + 1;
+        let close = open + 1 + rest[open + 1..].find('"')? + 1;
+        cues.push(TextCue::parse(&rest[..close]).ok()?);
+        rest = rest[close..].trim_start();
+    }
+    (cues.len() > 1).then_some(cues)
 }

@@ -13,9 +13,11 @@ use keyflow_desktop_assembly::live::{Between, Person};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow, Opener};
 use keyflow_pages::supply::{MarksKept, Offer, Reader, Supply};
+use project::Project as _;
 
 use crate::desktop;
-use keyflow_web_assembly::account::{ASIDE, InMemory as Memory, Later, Place, Signs, Theirs, is_theirs};
+use keyflow_web_assembly::account::{ASIDE, AccountSets, InMemory as Memory, Later, Place, Signs, Theirs, is_theirs, use_account_sets};
+use keyflow_web_assembly::rooms::{Heard, Met, Rooms, Say};
 
 const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
 const HARBOR: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
@@ -31,6 +33,58 @@ thread_local! {
 
 fn drive() -> FakeDrive {
     DRIVE.with(|drive| drive.borrow().clone())
+}
+
+/// Whoever is in a document on Drive's `/sync`: which, who, and what tells them.
+type Attending = (String, u64, Box<dyn FnMut(Met)>);
+
+thread_local! {
+    /// Drive's `/sync` in memory.
+    static MEETING: RefCell<(u64, Vec<Attending>)> = const { RefCell::new((0, Vec::new())) };
+}
+
+/// One in a document, until dropped.
+struct In {
+    doc: String,
+    me: u64,
+}
+
+impl In {
+    fn tell(&self, json: Option<&str>) {
+        MEETING.with(|meeting| {
+            let mut meeting = meeting.borrow_mut();
+            let others = meeting.1.iter_mut().filter(|(doc, who, _)| *doc == self.doc && *who != self.me);
+            for (_, _, met) in others {
+                met(Met::Heard(Heard {
+                    peer: self.me,
+                    json: json.map(str::to_owned),
+                }));
+            }
+        });
+    }
+}
+
+impl Drop for In {
+    fn drop(&mut self) {
+        self.tell(None);
+        MEETING.with(|meeting| meeting.borrow_mut().1.retain(|(_, who, _)| *who != self.me));
+    }
+}
+
+fn meets(doc: &str, mut met: Box<dyn FnMut(Met)>) -> Say {
+    met(Met::There);
+    let me = MEETING.with(|meeting| {
+        let (last, there) = &mut *meeting.borrow_mut();
+        *last += 1;
+        there.push((doc.to_owned(), *last, met));
+        *last
+    });
+    let here = In { doc: doc.to_owned(), me };
+    Box::new(move |said| here.tell(Some(&said)))
+}
+
+fn there() -> usize {
+    MEETING.with(|meeting| meeting.borrow().1.len())
 }
 
 /// A sign-in that is granted, or isn't.
@@ -56,8 +110,9 @@ impl Signs for Asked {
 }
 
 /// One device: its folder of charts, and what it keeps of the account.
+#[derive(Clone)]
 struct Device {
-    charts: tempfile::TempDir,
+    charts: Rc<tempfile::TempDir>,
     kept: Memory,
     unsent: Memory,
     marks: Memory,
@@ -78,7 +133,7 @@ impl Device {
         let charts = tempfile::tempdir().expect("a folder");
         std::fs::write(charts.path().join("mine.kf"), "Paper Boats\n#C 100bpm 4/4\n\nVS 2\nC\nF\n").expect("written");
         Device {
-            charts,
+            charts: Rc::new(charts),
             kept,
             unsent: Memory::default(),
             marks: Memory::default(),
@@ -90,13 +145,15 @@ impl Device {
         self.charts.path().to_owned()
     }
 
-    fn place(&self) -> Place<FakeDrive, Memory> {
+    fn place(&self, sets: AccountSets) -> Place<FakeDrive, Memory> {
         Place {
+            sets,
             signs: Rc::new(Asked {
                 device: self.kept.clone(),
                 grants: self.grants.clone(),
             }),
             drive,
+            rooms: |_, org, who, account| Some(Rooms::met(Rc::new(meets), org.clone(), who, account.clone())),
             leave: |_, _| {},
             kept: self.kept.clone(),
             unsent: self.unsent.clone(),
@@ -111,13 +168,19 @@ impl Device {
     fn window(&self) -> Window {
         type Got = Rc<RefCell<Option<(Keyflow, Rc<Theirs<FakeDrive, Memory>>)>>>;
         #[derive(Clone)]
-        struct Given(PathBuf, Rc<Cell<Option<Place<FakeDrive, Memory>>>>, Got);
+        struct Given(PathBuf, Device, Got);
         fn root(given: Given) -> Element {
+            let looked = use_signal(|| true);
+            let refused = use_callback(|_| {});
+            let sets = use_account_sets(looked.into(), refused);
             use_hook(|| {
-                let opener = Opener(Rc::new(|entry: &Entry, start| {
-                    desktop::live(entry, start, &Person { name: "Ann".into() }, Between::NoOne)
-                }));
                 let theirs: Rc<RefCell<Option<Rc<Theirs<FakeDrive, Memory>>>>> = Rc::default();
+                let account = theirs.clone();
+                let opener = Opener(Rc::new(move |entry: &Entry, start| {
+                    let theirs = account.borrow().clone().filter(|_| is_theirs(&entry.from));
+                    let shared = theirs.and_then(|theirs| theirs.live(entry));
+                    shared.map_or_else(|| desktop::live(entry, start, &Person { name: "Ann".into() }, Between::NoOne), Ok)
+                }));
                 let account = theirs.clone();
                 let saved = EventHandler::new(move |chart: OpenChart| match is_theirs(&chart.from) {
                     true => account.borrow().as_ref().expect("signed in").changed(chart),
@@ -143,15 +206,14 @@ impl Device {
                     ..supply
                 };
                 let keyflow = Keyflow::new(charts, None, Some(saved), None, Some(opener), Some(supply));
-                let made = Theirs::new(given.1.take().expect("once"), keyflow);
+                let made = Theirs::new(given.1.place(sets), keyflow);
                 *theirs.borrow_mut() = Some(made.clone());
                 *given.2.borrow_mut() = Some((keyflow, made));
             });
             rsx! {}
         }
         let got: Got = Rc::default();
-        let place = Rc::new(Cell::new(Some(self.place())));
-        let mut dom = VirtualDom::new_with_props(root, Given(self.path(), place, got.clone()));
+        let mut dom = VirtualDom::new_with_props(root, Given(self.path(), self.clone(), got.clone()));
         dom.rebuild_in_place();
         let (keyflow, theirs) = got.borrow_mut().take().expect("made");
         Window { dom, keyflow, theirs }
@@ -186,6 +248,11 @@ impl Window {
 
     /// The window run until `there`, or it's said what wasn't.
     fn until(&mut self, what: &str, there: impl Fn(Keyflow) -> bool) {
+        self.until_with(None, what, there);
+    }
+
+    /// As [`until`](Self::until), `other`'s window going on too.
+    fn until_with(&mut self, mut other: Option<&mut Window>, what: &str, there: impl Fn(Keyflow) -> bool) {
         let begun = Instant::now();
         while !self.does(&there) {
             assert!(
@@ -195,13 +262,36 @@ impl Window {
                 self.does(|keyflow| keyflow.saving.peek().clone()),
                 self.library(),
             );
-            let pause = futures_timer::Delay::new(Duration::from_millis(20));
-            {
-                let work = std::pin::pin!(self.dom.wait_for_work());
-                drop(pollster::block_on(futures_util::future::select(work, pause)));
+            self.goes_on();
+            if let Some(other) = &mut other {
+                other.goes_on();
             }
-            self.dom.render_immediate(&mut dioxus::core::NoOpMutations);
         }
+    }
+
+    fn goes_on(&mut self) {
+        // The page reads what arrived as it draws.
+        self.does(|keyflow| keyflow.follow_arrived());
+        let pause = futures_timer::Delay::new(Duration::from_millis(20));
+        {
+            let work = std::pin::pin!(self.dom.wait_for_work());
+            drop(pollster::block_on(futures_util::future::select(work, pause)));
+        }
+        self.dom.render_immediate(&mut dioxus::core::NoOpMutations);
+    }
+
+    /// A chord set in the song open at `from`, as a tap on the chart does.
+    fn sets(&self, from: &str, bar: u32, chord: &str) {
+        self.does(|keyflow| {
+            let live = keyflow.live_of(from).expect("open");
+            let edit = chart::ChartAction::SetChord {
+                bar,
+                beat: 1,
+                chord: chord.into(),
+            };
+            let edits = session_chart::edit(&live.project.latest().project, &edit).expect("the chart takes it");
+            live.project.execute_all(edits).expect("the song takes it");
+        });
     }
 
     fn says(&self) -> String {
@@ -258,6 +348,8 @@ impl Window {
 
     fn types(&self, was: &str, now: &str) {
         self.does(|keyflow| {
+            // What others changed is in the text first, as the window has it.
+            keyflow.follow_arrived();
             let mut editor = keyflow.editor;
             let text = keyflow.chart.peek().text.replacen(was, now, 1);
             assert_ne!(text, keyflow.chart.peek().text, "{was} is in it");
@@ -531,4 +623,185 @@ fn a_sign_in_that_runs_out_keeps_what_waits_for_the_same_person() {
     drive().network(Network::Up);
     window.signs_in();
     window.until("sent", drive_has(HARBOR, "Am"));
+}
+
+/// The chart open at `from` in a window has `what` in it.
+fn shows(from: &'static str, what: &'static str) -> impl Fn(Keyflow) -> bool {
+    move |keyflow| {
+        let live = keyflow.live_of(from).expect("open");
+        let song = live.project.latest().project;
+        session_chart::text_of(&song, &session_chart::open(&song).expect("a chart")).contains(what)
+    }
+}
+
+/// The phone and the computer of one person.
+#[test]
+fn a_song_open_on_two_devices_is_edited_on_both_and_one_signs_out() {
+    let (phone, computer) = (Device::new(), Device::new());
+    let (mut a, mut b) = (phone.window(), computer.window());
+    for window in [&mut a, &mut b] {
+        window.signs_in();
+        window.opens(&window.entry("Harbor Lights", true));
+    }
+    a.until_with(Some(&mut b), "each sees the other", |keyflow| {
+        !keyflow.live_of(HARBOR).expect("open").others().is_empty()
+    });
+    a.sets(HARBOR, 1, "Am7");
+    b.until_with(Some(&mut a), "the phone's chord on the computer", shows(HARBOR, "Am7"));
+    b.sets(HARBOR, 2, "Dm9");
+    a.until_with(Some(&mut b), "the computer's on the phone", shows(HARBOR, "Dm9"));
+    a.types("Em", "Bbm");
+    a.until_with(Some(&mut b), "all of it on Drive", |_| {
+        on_drive(HARBOR).is_some_and(|text| ["Am7", "Dm9", "Bbm"].iter().all(|chord| text.contains(chord)))
+    });
+    assert_eq!(there(), 2);
+
+    a.press("Sign out");
+    let signed_out = |keyflow: Keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.clone());
+        banner.is_some_and(|banner| banner.text.starts_with("You're signed out"))
+    };
+    a.until_with(Some(&mut b), "the phone signed out", signed_out);
+    a.until_with(Some(&mut b), "the phone out of the room", |_| there() == 1);
+    assert!(b.does(shows(HARBOR, "Bbm")));
+    b.types("Dm9", "Gsus4");
+    b.until_with(Some(&mut a), "the computer writes on", drive_has(HARBOR, "Gsus4"));
+    let songs = b.library().iter().filter(|from| is_theirs(from)).count();
+    assert_eq!(songs, 1, "no copy was made: {:?}", b.library());
+}
+
+/// The app is closed at once after an edit that another device was to write.
+#[test]
+fn an_edit_another_device_was_to_write_is_kept_here_until_that_has_it() {
+    let mut both = [Device::new(), Device::new()].map(|device| {
+        let mut window = device.window();
+        window.signs_in();
+        window.opens(&window.entry("Harbor Lights", true));
+        (device, window)
+    });
+    let is_written_elsewhere = |window: &Window| window.does(|keyflow| keyflow.live_of(HARBOR).expect("open").keeper.with().is_some());
+    let begun = Instant::now();
+    while !both.iter().any(|(_, window)| is_written_elsewhere(window)) {
+        assert!(begun.elapsed() < Duration::from_secs(20), "one of them writes the file");
+        both.iter_mut().for_each(|(_, window)| window.goes_on());
+    }
+    // `b` is the one that doesn't.
+    both.sort_by_key(|(_, window)| is_written_elsewhere(window));
+    let [(_writes, mut a), (computer, mut b)] = both;
+    b.types("Em", "Bbm");
+    b.does(|_| b.theirs.behind());
+    let kept = |device: &Device| {
+        let things = device.unsent.things.borrow();
+        things.values().any(|bytes| String::from_utf8_lossy(bytes).contains("Bbm"))
+    };
+    assert!(kept(&computer), "{}", computer.holds());
+    b.until_with(Some(&mut a), "the other has it, and it isn't kept here any more", |_| {
+        !kept(&computer)
+    });
+    a.until_with(Some(&mut b), "it's on Drive", drive_has(HARBOR, "Bbm"));
+    // Signing out straight after an edit waits for the other to have it.
+    b.types("Bbm", "F#m");
+    b.press("Sign out");
+    b.until_with(Some(&mut a), "signed out", |keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.clone()).expect("said");
+        assert!(!banner.text.contains("couldn't"), "{}", banner.text);
+        banner.text.starts_with("You're signed out")
+    });
+    a.until("the last edit on Drive", drive_has(HARBOR, "F#m"));
+}
+
+/// The account's setlists as the window has them, their page shown.
+fn account_sets(window: &mut Window) -> keyflow_pages::setlists::Setlists {
+    let theirs = |keyflow: Keyflow| keyflow.supply.peek().as_ref().and_then(|supply| supply.account_sets.clone());
+    window.until("the account's setlists", |keyflow| theirs(keyflow).is_some());
+    let mut account = window.does(theirs).expect("there");
+    window.does(|_| account.shown.set(true));
+    account.sets
+}
+
+/// A set called `name` made, as its page makes one, once they are read.
+fn makes(window: &mut Window, sets: &keyflow_pages::setlists::Setlists, name: &str) {
+    window.until("a set made", |_| {
+        if sets.shelf.peek().setlists.setlists().any(|set| set.name == name) {
+            return true;
+        }
+        let new = launcher_model::editing::NewSet {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        let (set, actions) = launcher_model::editing::make(&sets.shelf.peek().setlists, &new).expect("a name");
+        let change = launcher_view::editing::Change { actions, then: Some(set) };
+        sets.act.expect("they're changed here").call(change);
+        false
+    });
+}
+
+/// Whether a setlist's file on Drive has `name`.
+fn set_on_drive(name: &str) -> bool {
+    let folder = DocPath::new("Studio/Setlists").expect("a path");
+    let listed = pollster::block_on(drive().list(&org(), Some(&folder)));
+    listed.is_ok_and(|listed| {
+        listed.entries.iter().any(|entry| {
+            let read = pollster::block_on(drive().read(&org(), &entry.path));
+            read.is_ok_and(|text| String::from_utf8_lossy(&text).contains(name))
+        })
+    })
+}
+
+fn has_account_sets(keyflow: Keyflow) -> bool {
+    let supply = keyflow.supply.peek();
+    supply.as_ref().is_some_and(|supply| supply.account_sets.is_some())
+}
+
+#[test]
+fn the_accounts_setlists_are_there_while_signed_in_and_a_change_goes_to_drive() {
+    let device = Device::new();
+    let mut window = device.window();
+    window.signs_in();
+    let sets = account_sets(&mut window);
+    makes(&mut window, &sets, "Harbor Night");
+    window.until("on Drive", |_| set_on_drive("Harbor Night"));
+    window.press("Sign out");
+    window.until("signed out", |keyflow| !has_account_sets(keyflow));
+    window.until("nothing of them on the page", |_| sets.home.peek().setlists.is_empty());
+    window.until("nothing of them on the device", |_| !device.holds().contains("Harbor Night"));
+}
+
+#[test]
+fn a_change_to_a_setlist_that_cant_be_sent_is_said_and_waits_for_the_same_person() {
+    let device = Device::new();
+    let mut window = device.window();
+    window.signs_in();
+    let sets = account_sets(&mut window);
+    makes(&mut window, &sets, "Tide Night");
+    window.until("on Drive", |_| set_on_drive("Tide Night"));
+    drive().network(Network::Down);
+    makes(&mut window, &sets, "Harbor Night");
+    window.until("put away", |_| {
+        device.unsent.things.borrow().keys().any(|key| key.starts_with("setlists/"))
+    });
+    window.press("Sign out");
+    window.until("asked", |keyflow| {
+        let supply = keyflow.supply.peek();
+        supply
+            .as_ref()
+            .is_some_and(|supply| supply.also.iter().any(|offer| offer.label.starts_with("Keep it")))
+    });
+    assert!(window.says().contains("your setlists"), "{}", window.says());
+    window.press("Keep it on this device and sign out");
+    window.until("signed out", |keyflow| !has_account_sets(keyflow));
+    window.until("said", |keyflow| {
+        let supply = keyflow.supply.peek();
+        let banner = supply.as_ref().and_then(|supply| supply.banner.as_ref());
+        banner.is_some_and(|banner| banner.text.contains("waits here"))
+    });
+    assert!(!set_on_drive("Harbor Night"));
+    drop(window);
+    // The same person, later: sent without its page being looked at.
+    drive().network(Network::Up);
+    let mut window = device.window();
+    window.signs_in();
+    window.until("on Drive", |_| set_on_drive("Harbor Night"));
 }

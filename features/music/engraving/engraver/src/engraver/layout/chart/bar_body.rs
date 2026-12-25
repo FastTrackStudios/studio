@@ -204,6 +204,25 @@ impl ChartLayoutEngine {
         // A pickup shows the meter it leads into.
         let drawn_ts = measure.drawn_meter();
         let meter = meter_run.enter(drawn_ts);
+        // Red key-change indicator when a key change lands on a
+        // measure mid-system. A change on the system's first
+        // measure is shown by the red prefix key signature
+        // instead (see `system_starts_with_key_change`), so skip
+        // it here to avoid stacking two key sigs.
+        let mut opening_room = 0.0;
+        if let Some(kc) = plan.key_changes_in_section.get(&measure_idx).filter(|_| local_measure_idx != 0) {
+            let clef = self.section_clef_for(chart, chart_section);
+            // Past the dots of a repeat that opens here.
+            let repeat = if measure.start_repeat == crate::chart::notations::RepeatMark::None {
+                0.0
+            } else {
+                1.6 * spatium
+            };
+            let (sign, room) = key_change_indicator_node(kc, measure_x + repeat, staff_y, spatium, clef, ctx, *id_counter);
+            root.add_child(sign);
+            opening_room = room + repeat;
+            *id_counter += 1;
+        }
         let mut measure_result = self.layout_measure(MeasureLayoutParams {
             harmony_style,
             measure,
@@ -219,19 +238,9 @@ impl ChartLayoutEngine {
             id_base: *id_counter,
             // A section's first bar needs room for the chords pushed into it.
             is_boundary: measure_idx == 0,
+            opening_room,
         });
         *id_counter += 10;
-
-        // Red key-change indicator when a key change lands on a
-        // measure mid-system. A change on the system's first
-        // measure is shown by the red prefix key signature
-        // instead (see `system_starts_with_key_change`), so skip
-        // it here to avoid stacking two key sigs.
-        if let Some(kc) = plan.key_changes_in_section.get(&measure_idx).filter(|_| local_measure_idx != 0) {
-            let clef = self.section_clef_for(chart, chart_section);
-            root.add_child(key_change_indicator_node(kc, measure_x, staff_y, spatium, clef, ctx, *id_counter));
-            *id_counter += 1;
-        }
 
         let segment_positions: Vec<f64> = self.get_chord_rest_positions(&measure_result);
         let segment_ticks: Vec<i32> = chord_layout::get_chord_rest_ticks(&measure_result);

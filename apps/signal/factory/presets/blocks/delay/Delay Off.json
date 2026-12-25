@@ -1,8 +1,4 @@
 {
-  "params": {
-    "link": 1.0,
-    "profile": 2.0,
-    "time_sync": 0.0
-  },
+  "params": {},
   "bypass": true
 }

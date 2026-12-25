@@ -577,6 +577,7 @@ macro_rules! made {
             feeds: None,
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
+                #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
                 controller.collect();
                 Some(controller.latency())
@@ -721,14 +722,14 @@ fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&
             let capture = block.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
             let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
             controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
-            made!((controller, processor), collect)
+            made!((controller, processor), latency_collect)
         }
         "amp-sim" => {
             let text = block.state.as_deref().ok_or_else(|| failed("its state names no rig".into()))?;
             let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             let (controller, processor) = amp_sim_engine::AmpSim::new(making.rate, making.max_frames);
             controller.load(&rig).map_err(|why| failed(why.to_string()))?;
-            made!((controller, processor), collect)
+            made!((controller, processor), latency_collect)
         }
         "synth" => {
             let (controller, processor) = synth_engine::Synth::new(making.max_frames, making.rate.hz() as f32);

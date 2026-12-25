@@ -338,13 +338,13 @@ fn window() -> Element {
     let opener = use_hook(|| {
         let person = Person::here();
         keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry, start| {
-            // An account's song is no file here for another program to share.
-            let between = if keyflow_web_assembly::account::is_theirs(&entry.from) {
-                Between::NoOne
-            } else {
-                Between::here()
-            };
-            live(entry, start, &person, between)
+            // An account's song is shared with the account's devices: it's no file
+            // here for another program to.
+            if keyflow_web_assembly::account::is_theirs(&entry.from) {
+                let shared = keyflow_web_assembly::signing::live(entry);
+                return shared.map_or_else(|| live(entry, start, &person, Between::NoOne), Ok);
+            }
+            live(entry, start, &person, Between::here())
         }))
     });
     // The setlists every Studio app reads, on Studio's own pages.
@@ -366,6 +366,9 @@ fn window() -> Element {
         )
     });
     let sets = crate::sets::use_setlists(folders, refused);
+    // The account's, beside them once someone is signed in.
+    let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == keyflow_pages::actions::SpaceId::Setlists));
+    let account_sets = keyflow_web_assembly::account::use_account_sets(looked.into(), refused);
     #[cfg(feature = "phone")]
     let phone_sets = sets.clone();
     // The person's own marks, in a file beside each chart: read and written off the window's thread.
@@ -417,7 +420,7 @@ fn window() -> Element {
         div { style: "position:absolute; top:0; left:0; right:0; bottom:{covered}px; overflow:hidden;",
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| {
             state.set(Some(keyflow));
-            crate::signing::open(keyflow);
+            crate::signing::open(keyflow, account_sets.clone());
         } }
         }
         telemetry_view::SettingsSheet { telemetry }

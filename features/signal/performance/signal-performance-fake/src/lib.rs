@@ -32,6 +32,8 @@ pub struct Told {
     pub panics: Vec<Vec<String>>,
     /// Not heard, beside the others open on its device.
     pub silent: bool,
+    /// Its device is gone from under it.
+    pub closed: bool,
     /// What the instrument "played", for the tuner.
     pub heard: Vec<f32>,
     pub peak: f32,
@@ -43,6 +45,11 @@ pub struct FakeRig {
 }
 
 impl FakeRig {
+    /// Its device gone from under it (unplugged).
+    pub fn unplug(&self) {
+        lock(&self.told).closed = true;
+    }
+
     /// A rig of `patches`, the named one playing (else the first).
     #[must_use]
     pub fn new(patches: &signal::Patches) -> FakeRig {
@@ -182,6 +189,10 @@ impl LiveRig for FakeRig {
 
     fn sounds(&self) -> bool {
         !lock(&self.told).silent
+    }
+
+    fn closed(&self) -> bool {
+        lock(&self.told).closed
     }
 }
 

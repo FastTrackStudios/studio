@@ -354,4 +354,38 @@ mod tests {
         assert!(swapped.contains("m{ E:44 F:44 r2 } ; m{ C:44 r2. }"), "{swapped}");
         assert_eq!(picks, [on(0, 1)]);
     }
+
+    /// An accent on the first voice (`->`) closes nothing: the voice below
+    /// is still its own lane.
+    #[test]
+    fn a_voice_below_accented_notes_is_edited() {
+        let text = chart("<< C ; m{ G:51-> } ; m{ E:42 E:42 } >>");
+        let (after, _) = done(&text, &[on(0, 1)], Change::Semitone(true)).unwrap();
+        assert!(after.contains("<< C ; m{ G:51-> } ; m{ F:42 E:42 } >>"), "{after}");
+    }
+
+    #[test]
+    fn notes_of_both_voices_picked_go_to_one() {
+        let text = "Six\n#D 72bpm 6/8 treble\n\nVS 3\nD | << m{ D:44. F#:48 r4 } ; m{ r4. r8 E:48 D:48 } >> | D\n";
+        let at = |tick, voice| Pick {
+            bar: 1,
+            ..Pick { tick, ..on(0, voice) }
+        };
+        let picks = [at(80_640, 0), at(80_640, 1), at(100_800, 1)];
+        let (after, _) = done(text, &picks, Change::Voice(0)).unwrap();
+        assert!(after.contains("m{ D:44. F#:48 E:48 D:48 }") && !after.contains("; m{"), "{after}");
+    }
+
+    /// The notes beside a chord stay when the chord is changed.
+    #[test]
+    fn a_chord_written_beside_notes_keeps_them() {
+        use crate::edit::commit::with_chords;
+        assert_eq!(with_chords("F m{ C:41 }", "G"), "G m{ C:41 }");
+        assert_eq!(
+            with_chords("\"Build\" F m{ C:42 } G m{ D:42 }", "Am"),
+            "\"Build\" Am m{ C:42 } m{ D:42 }"
+        );
+        assert_eq!(with_chords("<< F m{ C:41 } ; m{ E:41 } >>", "G"), "<< G m{ C:41 } ; m{ E:41 } >>");
+        assert_eq!(with_chords("<< m{ C:41 } ; m{ E:41 } >>", "G"), "<< G ; m{ C:41 } ; m{ E:41 } >>");
+    }
 }

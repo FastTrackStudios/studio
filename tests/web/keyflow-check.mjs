@@ -359,7 +359,7 @@ async function walk(origin, size) {
       const before = await selectedStatus();
       if (chord) await tap(middle(chord));
       const status = await selectedStatus();
-      check(at("a tap on a beat selects it"), !!chord && status !== before && /Bar 3/.test(status) && !!(await selectedMark()), status);
+      check(at("a tap on a beat selects it"), !!chord && status !== before && /\b3\.\d\.\d\d/.test(status) && !!(await selectedMark()), status);
       const was = await scrolled();
       await swipe(-260);
       const now = await scrolled();
@@ -393,9 +393,9 @@ async function walk(origin, size) {
         check(at(`${name}: the chart is undimmed and on top above it`), (await chartOnTop()) && !(await evaluate(`!!document.querySelector('.as-sheet-layer')`)));
         if (name === "Palette") {
           const modes = await rect('[data-phone="input-modes"]');
-          check(at("Palette: the input mode (Text, Note, Duration) is in its sheet"), !!modes && modes.y >= sheet.y - 1 && modes.bottom <= sheet.bottom + 1 && (await evaluate(`document.querySelectorAll('[data-phone="input"]').length`)) === 3);
-          const inputs = await evaluate(`[...document.querySelectorAll('[data-phone="input"]')].map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; })`);
-          check(at(`Palette: the input modes are ${TOUCH} px at least`), inputs.every((r) => r.w >= TOUCH - 0.5 && r.h >= TOUCH - 0.5), JSON.stringify(inputs));
+          check(at("Palette: the way of writing (Notes, Duration, Text: one key that turns) is in its sheet"), !!modes && modes.y >= sheet.y - 1 && modes.bottom <= sheet.bottom + 1 && (await evaluate(`document.querySelectorAll('[data-phone="input-modes"] [data-tool="way"]').length`)) === 1);
+          const inputs = await evaluate(`[...document.querySelectorAll('[data-phone="input-modes"] [data-tool="way"]')].map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; })`);
+          check(at(`Palette: that key is ${TOUCH} px at least`), inputs.length === 1 && inputs.every((r) => r.w >= TOUCH - 0.5 && r.h >= TOUCH - 0.5), JSON.stringify(inputs));
         }
         if (name === "Info") {
           check(at("Info: tempo, meter and key are in it"), (await present('[data-song="tempo"]')) && (await present('[data-song="meter"]')) && (await present('[data-song="key"]')));
@@ -482,7 +482,11 @@ async function walk(origin, size) {
       await tapOn(way);
       const litModes = await evaluate(`(() => { const e = document.querySelector('${way}'); return e.dataset.lit + " " + e.innerText.trim(); })()`);
       check(at("the way of writing pressed in the Palette's sheet is lit"), litModes === "true Notes", litModes);
-      await tapOn(tab("Chart")); await tapOn('[data-touch-key="pane-Select"]'); await tapOn(tab("Palette"));
+      // The keys take the tabs' place: out of them again, by the keys' own Done, and the foot back.
+      await tapOn(tab("Chart")); await tapOn('[data-touch-key="pane-Select"]');
+      if (await until(`document.querySelector('[data-touch-key="done"]')`, 3000)) await tapOn('[data-touch-key="done"]');
+      if (await until(`document.querySelector("[data-phone=bars]")`, 3000)) await tapOn("[data-phone=bars]");
+      check(at("done with the keys, the tabs are back"), await until(`document.querySelector('.as-pill [role=tab]')`, 3000));
       await tapOn(tab("Chart"));
 
       // The Text sheet and a keyboard: a window made shorter keeps the caret's line in view.
@@ -2031,8 +2035,9 @@ async function typedOver(origin) {
       await nowait(500);
     };
     await ann.until(`document.querySelector('${rest}')`);
-    await ann.click('[data-phone="edit"]');
-    await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 5000);
+    // A new chart opens with its keys out: the pencil would put them away.
+    if (!(await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 3000))) await ann.click('[data-phone="edit"]');
+    check(at("a new chart has its keys out"), await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 5000));
     await ann.click('[data-touch-key="pane-Select"]');
     await nowait(500);
     await tap(rest);

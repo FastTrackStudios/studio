@@ -275,13 +275,13 @@ fn cc1_layer_selection() {
 fn recent_miss_ring_keeps_bounded_latest_values() {
     let mut recent = VecDeque::new();
     for idx in 0..10 {
-        push_recent(&mut recent, format!("miss-{idx}"), 4);
+        push_recent(&mut recent, format_args!("miss-{idx}"), 4);
     }
-    push_recent(&mut recent, "miss-9".to_string(), 4);
+    push_recent(&mut recent, format_args!("miss-9"), 4);
 
     assert_eq!(recent.len(), 4);
-    assert_eq!(recent.front().map(String::as_str), Some("miss-6"));
-    assert_eq!(recent.back().map(String::as_str), Some("miss-9"));
+    assert_eq!(recent.front().map(|miss| miss.as_str()), Some("miss-6"));
+    assert_eq!(recent.back().map(|miss| miss.as_str()), Some("miss-9"));
 }
 
 #[test]
@@ -649,6 +649,78 @@ fn mono_legato_falls_back_to_held_on_release() {
     // Releasing the last held note ends the line.
     eng.note_off(60);
     assert_eq!(eng.lines[0].note, None);
+}
+
+/// The pedal up ends a legato line whose keys are up: nothing falls back to
+/// a note that was let go of under it.
+#[test]
+fn a_legato_line_ends_when_the_pedal_comes_up_after_its_keys() {
+    let mut eng = mono_legato_engine(&[60, 62]);
+    eng.cc(64, 127);
+    eng.note_on(60, 100);
+    render_ms(&mut eng, 200);
+    eng.note_off(60);
+    eng.cc(64, 0);
+    assert_eq!(eng.lines[0].note, None, "the line ended with the pedal");
+    assert!(eng.lines[0].order.is_empty());
+    eng.note_on(62, 100);
+    render_ms(&mut eng, 200);
+    assert_eq!(eng.lines[0].note, Some(62));
+    eng.note_off(62);
+    assert_eq!(eng.lines[0].note, None, "and no note comes back with no key down");
+}
+
+/// Two keys played fast and let go of before the second is reached: the line
+/// reaches it and ends, with or without the pedal.
+#[test]
+fn a_note_let_go_of_before_its_reached_doesnt_stay() {
+    for pedal in [false, true] {
+        let mut eng = mono_legato_engine(&[60, 62]);
+        if pedal {
+            eng.cc(64, 127);
+        }
+        eng.note_on(60, 40);
+        render_ms(&mut eng, 50);
+        eng.note_on(62, 40);
+        assert!(matches!(eng.lines[0].state, LegatoState::Pending { .. }));
+        eng.note_off(60);
+        eng.note_off(62);
+        if pedal {
+            eng.cc(64, 0);
+        }
+        render_ms(&mut eng, 300);
+        assert_eq!(eng.lines[0].note, None, "pedal {pedal}: nothing is held");
+    }
+}
+
+/// Struck again under the pedal and held, a key is still held when the
+/// pedal comes up.
+#[test]
+fn the_pedal_up_leaves_a_key_struck_again_and_held() {
+    let mut eng = mono_legato_engine(&[60, 62]);
+    eng.legato_enabled = false;
+    eng.cc(64, 127);
+    eng.note_on(60, 100);
+    eng.note_off(60);
+    eng.note_on(60, 100);
+    eng.note_on(62, 100);
+    eng.note_off(62);
+    eng.cc(64, 0);
+    assert!(eng.held_notes.contains_key(&60), "its key is down");
+    assert!(!eng.held_notes.contains_key(&62), "the other's isn't");
+}
+
+/// The volume pedal moved between two blocks: the level crosses over.
+#[test]
+fn a_swept_volume_glides_across_the_block() {
+    let mut block = vec![1.0_f32; 256];
+    super::glide_level(&mut block, 1.0, 0.2);
+    let mut before = 1.0;
+    for frame in block.chunks(2) {
+        assert!((before - frame[0]).abs() < 0.01 && frame[0] == frame[1], "{before} to {}", frame[0]);
+        before = frame[0];
+    }
+    assert!((before - 0.2).abs() < 1e-4, "there at its end: {before}");
 }
 
 /// Pacific-style engine: sustain (`sus` w/ atk+rel links) + destination-
@@ -1570,4 +1642,25 @@ fn a_flex_envelope_beside_the_ahdsr_multiplies_its_steps() {
         n += 1;
     }
     assert!(n < 2_000, "{n}");
+}
+
+/// A chord of more keys than lines: the key whose line was taken still ends
+/// what it sounds when it comes up.
+#[test]
+fn a_key_whose_line_was_taken_still_lets_go() {
+    let mut eng = mono_legato_engine(&[60, 62]);
+    for n in 0..MAX_LINES {
+        let line = eng.alloc_free_line();
+        eng.lines[line].note = Some(60 + n as u8);
+        eng.lines[line].last_activity = 1 + n as u64;
+    }
+    let line = eng.alloc_free_line();
+    eng.lines[line].note = Some(90);
+    assert_eq!(eng.line_owning(60), None, "the first one's was taken");
+    let sound = Arc::new(crate::engine::cache::SampleData::from_f32(vec![0.5; 480_000], 1, 48_000, 480_000));
+    eng.voices
+        .spawn(Voice::new(sound, 60, VoiceKind::SustainLo, 0, 1.0, 48_000).with_line(line as u8));
+    eng.note_off(60);
+    render_ms(&mut eng, 3000);
+    assert_eq!(eng.voices.active_count(), 0, "its key is up");
 }

@@ -526,8 +526,9 @@ impl Envelope {
     }
 
     /// Ids for points that have none: 1, 2, 3… in time order.
-    fn number_points(&mut self) {
+    pub fn number_points(&mut self) {
         if self.point_ids.len() != self.points.len() {
+            self.points.sort_by(|a, b| a.at.total_cmp(&b.at));
             self.point_ids = (1..=self.points.len() as u64).map(PointId).collect();
         }
     }
@@ -646,10 +647,6 @@ impl Automation {
                 }
             }
             let (low, high) = range(&envelope.target);
-            if envelope.point_ids.len() != envelope.points.len() {
-                // Numbered in time order, as they will be kept.
-                envelope.points.sort_by(|a, b| a.at.total_cmp(&b.at));
-            }
             envelope.number_points();
             let mut identified: Vec<(PointId, Point)> = envelope
                 .point_ids

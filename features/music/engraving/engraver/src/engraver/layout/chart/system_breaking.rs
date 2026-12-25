@@ -6,6 +6,16 @@ use crate::engraver::layout::text_metrics::TextFontMetrics;
 use crate::engraver::layout::tlayout::HarmonyStyle;
 use crate::time::MusicalPositionExt as _;
 
+/// The values of the bars before `at`.
+fn upto(values: &[f64], at: usize) -> &[f64] {
+    values.get(..at).unwrap_or(values)
+}
+
+/// The values of the bars from `at` on.
+fn from(values: &[f64], at: usize) -> &[f64] {
+    values.get(at..).unwrap_or_default()
+}
+
 impl ChartLayoutEngine {
     /// Group measures into systems based on maximum measures per system.
     ///
@@ -27,17 +37,17 @@ impl ChartLayoutEngine {
         measures: &[crate::chart::types::Measure],
         content_width: f64,
         measured_min: &[f64],
+        signs: &[f64],
     ) -> Vec<Vec<usize>> {
         // A bar told to start a line (`\break`) does: the bars from it on
         // are grouped as if the section began there.
         if let Some(at) = measures.iter().skip(1).position(|bar| bar.starts.is_some()).map(|found| found + 1) {
-            let mut systems =
-                self.group_measures_into_systems(&measures[..at], content_width, measured_min.get(..at).unwrap_or(measured_min));
-            let rest = self.group_measures_into_systems(&measures[at..], content_width, measured_min.get(at..).unwrap_or_default());
+            let mut systems = self.group_measures_into_systems(&measures[..at], content_width, upto(measured_min, at), upto(signs, at));
+            let rest = self.group_measures_into_systems(&measures[at..], content_width, from(measured_min, at), from(signs, at));
             systems.extend(rest.into_iter().map(|system| system.into_iter().map(|bar| bar + at).collect()));
             return systems;
         }
-        let systems = self.group_units_into_systems(measures, content_width, measured_min);
+        let systems = self.group_units_into_systems(measures, content_width, measured_min, signs);
         // A line that would end inside a sign's bars (`%%`) ends before them.
         let split = systems
             .iter()
@@ -49,8 +59,8 @@ impl ChartLayoutEngine {
             .find(|start| *start > 0 && !systems.iter().any(|system| system.first() == Some(start)));
         let Some(start) = split else { return systems };
         let mut systems =
-            self.group_measures_into_systems(&measures[..start], content_width, measured_min.get(..start).unwrap_or(measured_min));
-        let rest = self.group_measures_into_systems(&measures[start..], content_width, measured_min.get(start..).unwrap_or_default());
+            self.group_measures_into_systems(&measures[..start], content_width, upto(measured_min, start), upto(signs, start));
+        let rest = self.group_measures_into_systems(&measures[start..], content_width, from(measured_min, start), from(signs, start));
         systems.extend(rest.into_iter().map(|system| system.into_iter().map(|bar| bar + start).collect()));
         systems
     }
@@ -61,17 +71,15 @@ impl ChartLayoutEngine {
         measures: &[crate::chart::types::Measure],
         content_width: f64,
         measured_min: &[f64],
+        signs: &[f64],
     ) -> Vec<Vec<usize>> {
         let units = rest_runs::units(measures);
         if units.len() == measures.len() {
-            return self.group_bars_into_systems(measures, content_width, measured_min);
+            return self.group_bars_into_systems(measures, content_width, measured_min, signs);
         }
         let firsts: Vec<_> = units.iter().map(|unit| measures[unit.start].clone()).collect();
-        let first_mins: Vec<f64> = units
-            .iter()
-            .map(|unit| measured_min.get(unit.start).copied().unwrap_or(0.0))
-            .collect();
-        self.group_bars_into_systems(&firsts, content_width, &first_mins)
+        let of_firsts = |all: &[f64]| -> Vec<f64> { units.iter().map(|unit| all.get(unit.start).copied().unwrap_or(0.0)).collect() };
+        self.group_bars_into_systems(&firsts, content_width, &of_firsts(measured_min), &of_firsts(signs))
             .into_iter()
             .map(|system| system.into_iter().flat_map(|unit| units[unit].clone()).collect())
             .collect()
@@ -82,6 +90,7 @@ impl ChartLayoutEngine {
         measures: &[crate::chart::types::Measure],
         content_width: f64,
         measured_min: &[f64],
+        signs: &[f64],
     ) -> Vec<Vec<usize>> {
         let mut systems = Vec::new();
         let mut current_system: Vec<usize> = Vec::new();
@@ -99,6 +108,8 @@ impl ChartLayoutEngine {
         // (`width_dist::MIN_SYSTEM_SYMBOL_SCALE`): a full line of chord
         // clusters draws its symbols smaller rather than lose a bar.
         let symbol_scale = width_dist::MIN_SYSTEM_SYMBOL_SCALE;
+        // A key or meter printed in the bar takes its room whatever the symbols' size.
+        let sign = |idx: usize| signs.get(idx).copied().unwrap_or(0.0);
         let widths: Vec<f64> = measures
             .iter()
             .enumerate()
@@ -108,6 +119,7 @@ impl ChartLayoutEngine {
                     .max(measured_min.get(idx).copied().unwrap_or(0.0))
                     * symbol_scale)
                     .max(self.melody_width_needed(m))
+                    + sign(idx)
             })
             .collect();
         // A system always holds at least one measure, however wide it is —
@@ -125,8 +137,8 @@ impl ChartLayoutEngine {
         {
             let needed: Vec<f64> = widths
                 .iter()
-                .zip(measured_min.iter().chain(std::iter::repeat(&0.0)))
-                .map(|(w, m)| w.max(*m).max(1.0))
+                .enumerate()
+                .map(|(idx, w)| w.max(measured_min.get(idx).copied().unwrap_or(0.0) + sign(idx)).max(1.0))
                 .collect();
             return uniform_lines(&needed, usable, self.config.max_measures_per_system.max(1));
         }
@@ -140,7 +152,8 @@ impl ChartLayoutEngine {
         {
             let squeezed: f64 = measures
                 .iter()
-                .map(|measure| self.chord_symbol_width_floor(measure, &harmony_style))
+                .enumerate()
+                .map(|(idx, measure)| self.chord_symbol_width_floor(measure, &harmony_style) + sign(idx))
                 .sum();
             if squeezed <= usable {
                 return vec![(0..measures.len()).collect()];

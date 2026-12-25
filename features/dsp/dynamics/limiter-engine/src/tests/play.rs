@@ -120,11 +120,12 @@ fn it_plays_what_dynamics_dsp_plays_called_directly_through_parameter_changes() 
             );
         }
     }
-    // -10 dB from block 20 on: nothing over it (in f32).
+    // -10 dB from block 20 on, once the ceiling has come down: nothing over
+    // it (in f32).
     let ceiling = 10.0_f32.powf(-10.0 / 20.0);
     let over = engine
         .iter()
-        .flat_map(|c| c[20 * FRAMES as usize..].iter())
+        .flat_map(|c| c[30 * FRAMES as usize..].iter())
         .fold(0.0_f32, |p, s| p.max(s.abs()));
     assert!(over <= ceiling * (1.0 + 1e-6), "{over} over {ceiling}");
 }

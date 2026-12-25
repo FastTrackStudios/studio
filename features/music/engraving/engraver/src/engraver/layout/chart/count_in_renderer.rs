@@ -318,6 +318,11 @@ pub fn render_count_in_snippet(config: &CountInSnippetConfig, position: Point) -
     }
 }
 
+/// The numbers a bar's beats are counted by.
+const COUNTED: [&str; 16] = [
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+];
+
 fn count_in_pulses_for_measure(config: &CountInSnippetConfig, measure_idx: usize) -> Vec<CountInPulse> {
     if config.beat_unit == 8 && config.beats_per_measure == 6 {
         if config.num_measures == 2 && measure_idx == 0 {
@@ -354,6 +359,18 @@ fn count_in_pulses_for_measure(config: &CountInSnippetConfig, measure_idx: usize
             .collect();
     }
 
+    // 9/8 and 12/8 are counted by their beats, a dotted quarter each.
+    if config.beat_unit == 8 && config.beats_per_measure > 6 && config.beats_per_measure.is_multiple_of(3) {
+        return (0..usize::from(config.beats_per_measure) / 3)
+            .map(|beat| CountInPulse {
+                beat_index: beat * 3,
+                duration_ticks: 720,
+                dotted: true,
+                label: COUNTED.get(beat).copied(),
+            })
+            .collect();
+    }
+
     // The big-beat first bar ("1 . 2 . | 1 2 3 4") is a duple-meter count:
     // it halves a 4/4 bar into two big beats. A
     // triple bar counts every beat both times — "1 2 3 | 1 2 3".
@@ -378,15 +395,7 @@ fn count_in_pulses_for_measure(config: &CountInSnippetConfig, measure_idx: usize
                 beat_index,
                 duration_ticks: 480,
                 dotted: false,
-                label: label.or(match beat_index {
-                    0 => Some("1"),
-                    1 => Some("2"),
-                    2 => Some("3"),
-                    3 => Some("4"),
-                    4 => Some("5"),
-                    5 => Some("6"),
-                    _ => None,
-                }),
+                label: label.or_else(|| COUNTED.get(beat_index).copied()),
             })
         })
         .collect()

@@ -15,7 +15,7 @@ use setlist_fake::MemoryStore;
 use song::{LibraryAction, RelativePath, Song};
 
 use crate::playback::{Heard, Playback, Player};
-use crate::setlists::{Projects, Setlists, start};
+use crate::setlists::{AccountSets, Projects, Setlists, start};
 use crate::state::{Entry, Keyflow};
 use crate::supply::Supply;
 use crate::window::KeyflowWindow;
@@ -38,11 +38,13 @@ thread_local! {
     static READING: std::cell::RefCell<Vec<futures_channel::oneshot::Sender<bool>>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The chart asked to be put in a set, and which.
     static ADDED: Cell<Option<(SetlistId, String)>> = const { Cell::new(None) };
+    /// Someone is signed in: their setlists are beside the device's.
+    static ACCOUNT: Cell<bool> = const { Cell::new(false) };
     static OPENED: Cell<Option<Keyflow>> = const { Cell::new(None) };
 }
 
 /// Two songs with a section between them, then one with no project.
-fn store() -> MemoryStore {
+fn store(set: &str) -> MemoryStore {
     let store = MemoryStore::new();
     for (title, project) in [("Harbor", true), ("Tide", true), ("Paper", false)] {
         let song = Song {
@@ -53,7 +55,7 @@ fn store() -> MemoryStore {
         store.change_library(LibraryAction::PutSong { song, folder: None }).unwrap();
     }
     let new = NewSet {
-        name: "Evening".into(),
+        name: set.into(),
         ..NewSet::default()
     };
     let (set, actions) = editing::make(&store.setlists(), &new).unwrap();
@@ -81,12 +83,12 @@ fn shelf_of(store: &MemoryStore) -> Shelf {
     }
 }
 
-/// A song's project, its chart called by the song's name.
-fn project(open: &editing::Open) -> Result<Entry, String> {
+/// A song's project in `songs`, its chart called by the song's name.
+fn project_in(songs: &str, open: &editing::Open) -> Result<Entry, String> {
     let session = open.session.as_ref().ok_or_else(|| format!("{} has no project yet", open.title))?;
     Ok(Entry {
         title: open.title.clone(),
-        from: format!("/songs/{session}/{}.session", open.title),
+        from: format!("{songs}/{session}/{}.session", open.title),
         text: format!("{}\n#C 120bpm 4/4\n\nVS 4\nC | Am | F | G\n", open.title),
         song: None,
         snippet: false,
@@ -145,9 +147,9 @@ impl Playback for ByHand {
     fn strike(&self, _pitches: &[u8]) {}
 }
 
-#[component]
-fn Root() -> Element {
-    let store = use_hook(|| Rc::new(store()));
+/// The setlists of a store with one set, `name`, whose songs' projects are in `songs`.
+fn use_sets(name: &'static str, songs: &'static str) -> Setlists {
+    let store = use_hook(|| Rc::new(store(name)));
     let first = shelf_of(&store);
     let (home, shelf) = (
         use_signal(|| editing::listed(&first, "/songs", TODAY)),
@@ -178,21 +180,34 @@ fn Root() -> Element {
         home.set(editing::listed(&shelf_of(&store), "/songs", TODAY));
     });
     let add_chart = use_callback(|(set, entry): (SetlistId, Entry)| ADDED.set(Some((set, entry.from))));
+    Setlists {
+        home,
+        shelf,
+        at,
+        order,
+        up,
+        coming,
+        act: Some(act),
+        add_chart: Some(add_chart),
+        show,
+        projects: use_hook(|| Projects(Rc::new(move |open| project_in(songs, open)))),
+        read: Some(use_hook(|| crate::supply::Reader(Rc::new(slowly)))),
+        sign_in: None,
+        only_here: None,
+    }
+}
+
+#[component]
+fn Root() -> Element {
+    let sets = use_sets("Evening", "/songs");
+    let account = AccountSets {
+        name: "Your account".to_owned(),
+        sets: use_sets("Sunday", "Studio/Songs"),
+        shown: use_signal(|| false),
+    };
     let supply = use_hook(|| Supply {
-        sets: Some(Setlists {
-            home,
-            shelf,
-            at,
-            order,
-            up,
-            coming,
-            act: Some(act),
-            add_chart: Some(add_chart),
-            show,
-            projects: Projects(Rc::new(project)),
-            read: Some(crate::supply::Reader(Rc::new(slowly))),
-            sign_in: None,
-        }),
+        sets: Some(sets),
+        account_sets: ACCOUNT.get().then_some(account),
         home_first: true,
         ..Supply::default()
     });
@@ -305,6 +320,28 @@ fn a_song_of_a_set_opens_its_project_and_next_and_previous_go_through_the_set() 
         person.look();
         assert_eq!(person.open(), (vec!["Harbor".to_owned()], Some((1, 3))), "{name}");
     }
+}
+
+/// A chart put in a set is copied into a project there: two documents, which
+/// their tabs tell apart.
+#[test]
+fn a_chart_open_beside_its_copy_in_a_set_has_a_tab_told_from_the_set_s() {
+    let mut person = Person::at(LAPTOP);
+    person.does(|keyflow| keyflow.open(&loose("Tide", ".kf")));
+    person.look();
+    person.press("[data-tab=Setlists]");
+    person.press("[data-home-setlist=Evening]");
+    person.press("[data-home-song=Tide]");
+    let both = vec!["Tide".to_owned(), "Tide (Evening)".to_owned()];
+    assert_eq!(person.open().0, both);
+    // The chart itself shown again: the set's is still the set's.
+    let own = person.does(|keyflow| keyflow.open_tabs()[0].id);
+    person.does(|keyflow| keyflow.show_tab(own));
+    person.look();
+    assert_eq!(person.open().0, both);
+    person.does(|keyflow| keyflow.close_tab(own));
+    person.look();
+    assert_eq!(person.open().0, ["Tide"], "alone, it's only called by its title");
 }
 
 /// The window's own time gone by: the playhead is read at the screen's pace.
@@ -612,6 +649,7 @@ fn SignedOut() -> Element {
         projects: use_hook(|| Projects(Rc::new(|_| Err("none".to_owned())))),
         read: None,
         sign_in: Some(use_callback(|()| SIGNED_IN.set(SIGNED_IN.get() + 1))),
+        only_here: None,
     };
     let supply = use_hook(|| Supply {
         sets: Some(sets),
@@ -638,4 +676,63 @@ fn signed_out_setlists_is_where_it_is_signed_in_and_signs_in() {
         person.press("[data-home-press=sign-in]");
         assert_eq!(SIGNED_IN.get(), 1, "{name}");
     }
+}
+
+#[test]
+fn an_accounts_setlists_are_chosen_above_the_list_and_a_song_goes_on_in_the_set_it_was_opened_from() {
+    ACCOUNT.set(true);
+    for (size, name, page) in [(LAPTOP, "laptop", "[data-tab=Setlists]"), (PHONE, "phone", "[data-phone-setlists]")] {
+        let mut person = Person::at(size);
+        person.press(page);
+        person.picture(&format!("{name}-whose-device"));
+        assert!(
+            person.has("[data-home-setlist=Evening]") && !person.has("[data-home-setlist=Sunday]"),
+            "{name}"
+        );
+        person.press("[data-setlists-of=account]");
+        person.picture(&format!("{name}-whose-account"));
+        assert!(
+            person.has("[data-home-setlist=Sunday]") && !person.has("[data-home-setlist=Evening]"),
+            "{name}"
+        );
+        person.press("[data-home-setlist=Sunday]");
+        person.picture(&format!("{name}-whose-set"));
+        person.press("[data-home-song=Harbor]");
+        let from = |person: &mut Person| person.does(|keyflow| keyflow.chart.peek().from.clone());
+        assert_eq!(from(&mut person), "Studio/Songs/Harbor/Harbor/Harbor.session", "{name}");
+        // The page is on the device's again: the open song goes on in its own set.
+        person.does(|keyflow| {
+            let account = keyflow.supply.peek().as_ref().and_then(|supply| supply.account_sets.clone());
+            account.unwrap().shown.clone().set(false);
+        });
+        person.does(|keyflow| keyflow.run(crate::actions::Action::NextSong));
+        person.look();
+        assert_eq!(from(&mut person), "Studio/Songs/Tide/Tide/Tide.session", "{name}");
+        assert_eq!(person.open(), (vec!["Tide".to_owned()], Some((2, 3))), "{name}");
+        // Its name goes back to that set.
+        person.press("[data-set-name]");
+        assert!(person.has("[data-home-song=Harbor]"), "{name}");
+        assert!(
+            person.does(|keyflow| {
+                let account = keyflow.supply.peek().as_ref().and_then(|supply| supply.account_sets.clone());
+                *account.unwrap().shown.peek()
+            }),
+            "{name}"
+        );
+        // Signed out: the device's alone, with nothing to choose.
+        person.does(|keyflow| {
+            let mut supply = keyflow.supply;
+            supply.write().as_mut().unwrap().account_sets = None;
+            keyflow.run(crate::actions::Action::Space(crate::actions::SpaceId::Setlists));
+        });
+        person.look();
+        assert!(!person.has("[data-setlists-of]"), "{name}");
+        person.does(|keyflow| {
+            let sets = keyflow.setlists().unwrap();
+            crate::setlists::go(&sets, start());
+        });
+        person.look();
+        assert!(person.has("[data-home-setlist=Evening]"), "{name}");
+    }
+    ACCOUNT.set(false);
 }

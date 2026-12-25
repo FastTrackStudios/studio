@@ -622,7 +622,12 @@ fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, start: f64
     // The pool's points, each repetition shifted to where it plays.
     let loop_seconds = pool.length / item.rate;
     let mut base = start - (item.into_pool(start, pool.length) / item.rate);
-    while base < end && out.len() < MOST_POINTS {
+    // Counted too: a curve next to nothing long lays down no point where
+    // the item's transition plays, and may not even move `base`.
+    for _ in 0..=MOST_POINTS / pool.points.len().max(1) {
+        if base >= end || out.len() >= MOST_POINTS {
+            break;
+        }
         for point in &pool.points {
             let at = base + point.at / item.rate;
             if at > lo && at < hi {
@@ -679,7 +684,10 @@ fn sum(out: &mut Vec<Point>, envelope: &Envelope, item: &AutomationItem, pool: &
     let loop_seconds = if item.rate > 0.0 { pool.length / item.rate } else { 0.0 };
     if loop_seconds > 0.0 {
         let mut base = start - (item.into_pool(start, pool.length) / item.rate);
-        while base < end && times.len() < MOST_POINTS {
+        for _ in 0..=MOST_POINTS / pool.points.len().max(1) {
+            if base >= end || times.len() >= MOST_POINTS {
+                break;
+            }
             times.extend(
                 pool.points
                     .iter()

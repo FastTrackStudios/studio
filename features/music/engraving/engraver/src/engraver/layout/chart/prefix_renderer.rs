@@ -63,8 +63,9 @@ pub fn key_to_fifths(key: &Key) -> i8 {
         Some(Accidental::Flat) | Some(Accidental::DoubleFlat) => {
             // Prefer flat versions for ambiguous keys
             match effective_semitone {
-                1 => -12, // Db instead of C# (7 -> -5)
-                6 => -12, // Gb instead of F# (6 -> -6)
+                1 => -12,  // Db instead of C# (7 -> -5)
+                6 => -12,  // Gb instead of F# (6 -> -6)
+                11 => -12, // Cb (or Ab minor) instead of B (5 -> -7)
                 _ => 0,
             }
         }
