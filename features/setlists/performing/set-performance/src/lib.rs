@@ -43,6 +43,13 @@ use song_key::{Key, KeyChange, SongKeyAction};
 pub trait Engine: Send + Sync {
     /// Open the session in `folder` as the project, in place of what's open.
     fn load(&self, folder: &Path) -> Result<(), String>;
+    /// Whether the session in `folder` is still the one open: another may
+    /// have been opened since it was loaded, by hand or by an agent.
+    /// `true` for an engine nothing else opens songs in.
+    fn is_open(&self, folder: &Path) -> bool {
+        let _ = folder;
+        true
+    }
     /// The project open.
     fn project(&self) -> ProjectState;
     /// Run project actions as one step of the open project's history.
@@ -235,7 +242,7 @@ impl<E: Engine> Performer<E> {
         };
         let (folder, own) = (folder.clone(), *own);
         let entry = entry.clone();
-        if inner.loaded.as_deref() != Some(folder.as_str()) {
+        if inner.loaded.as_deref() != Some(folder.as_str()) || !self.engine.is_open(Path::new(&folder)) {
             self.engine.load(Path::new(&folder)).map_err(stage_error(&folder))?;
             inner.loaded = Some(folder.clone());
             inner.moved_from = None;

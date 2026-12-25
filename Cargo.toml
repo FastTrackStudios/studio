@@ -866,16 +866,16 @@ baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" 
 # (Widget::accessible_children), a drawn switch on or off (toggled);
 # docs/agents/accessibility.md.
 # Blitz branch fix/pointer-capture: a default-prevented press holds the pointer, cursor changes reach the window, overlay layers not repainted every frame; iOS draws its frames at the screen's refresh (a CADisplayLink: scroll, fling, page updates, transitions); composited layers clipped right under a safe-area inset; FTS_BENCH plays a scripted finger and records frame costs.
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
 # AT-SPI's GetRoleName, which the crates.io release lacks: the Blitz fork's
 # vendored copy (vendor/accesskit_unix/FTS-PATCH.md there).
-accesskit_unix = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
+accesskit_unix = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
 # Vendor branch fix/frame-grab-per-device: the frame grab (a shot is the
 # presented frame) plus a rasterizer per window device, on fts/shared-encodings.
 anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "2365ad99a4ef4e7520c57f485f7c74ad7f135eb4" }
@@ -886,13 +886,13 @@ wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" 
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 
 [patch."https://github.com/FastTrackStudios/blitz"]
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "4e750227deeeee9b39a705285125260d4dc52fe9" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "8f9f84d1f12224b6143ef98787a40818687395c5" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
 # Branch `feat/live-input`: `handle_ui_event_in_runtime`, the mouse's events

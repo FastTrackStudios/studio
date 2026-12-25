@@ -1531,6 +1531,33 @@ fn an_envelope_point_dragged_is_drawn_as_it_goes_then_written_once() {
     assert_eq!(pan_after(&scene, &out), [(1.0, -0.5), (3.0, 0.5)], "its time kept");
 }
 
+/// Another person's point arrives before the one held: the one held is the
+/// one that moves. Deleted by them, nothing does.
+#[test]
+fn an_envelope_point_dragged_stays_the_one_held_whoever_edits_the_lane() {
+    use automation::{AutomationAction, EnvelopeId, PointId};
+    let theirs = |scene: &SceneRef, action: AutomationAction| {
+        let after = scene.borrow().project.apply(&ProjectAction::Automation(action)).expect("theirs");
+        scene.borrow_mut().project = after;
+    };
+    let none = tool::Held::default();
+    let (on, down) = (Point { x: PPS, y: 232.0 }, Point { x: PPS, y: 247.0 });
+    let id = EnvelopeId(7);
+
+    let (scene, geometry, mut tool) = pan_lane();
+    assert_eq!(tool.input(&geometry, &press(on, none)), Out::Nothing);
+    let point = curve::Point::new(0.5, 1.0);
+    theirs(&scene, AutomationAction::AddPoint { id, point });
+    let out = tool.input(&geometry, &Input::Release { at: down, held: none });
+    assert_eq!(pan_after(&scene, &out), [(0.5, 1.0), (1.0, -0.5), (3.0, 0.5)]);
+
+    let (scene, geometry, mut tool) = pan_lane();
+    let held: PointId = scene.borrow().project.automation.get(id).expect("the lane").point_ids[0];
+    assert_eq!(tool.input(&geometry, &press(on, none)), Out::Nothing);
+    theirs(&scene, AutomationAction::DeletePoint { id, point: held });
+    assert_eq!(tool.input(&geometry, &Input::Release { at: down, held: none }), Out::Nothing);
+}
+
 #[test]
 fn a_press_on_the_curve_makes_a_point_alt_deletes_one_and_a_double_click_resets_it() {
     let (scene, geometry, mut tool) = pan_lane();

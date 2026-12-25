@@ -458,6 +458,7 @@ fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor 
     use item::ItemPlayer as _;
     let (controller, processor) = AudioItemPlayer::pair();
     let follower = crate::Follower {
+        playing: Default::default(),
         controller,
         media: store.clone(),
         rate: RATE,

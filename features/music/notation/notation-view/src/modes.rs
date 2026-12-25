@@ -159,8 +159,32 @@ pub fn put(model: &Model, input: &Input, at: Pos, step: i32, how: Put) -> Step {
 
 /// `op` applied: the state moved, and the bars it changed written into the
 /// text as one action.
+///
+/// Text typed is written before another mode takes its place; what doesn't
+/// read stays, with why. (Escape typed drops it: [`syntax_key`].)
 pub fn apply(model: &Model, input: &Input, op: Op) -> Step {
+    let leaves = matches!(op, Op::Mode(_) | Op::ByDegree(_) | Op::Escape);
+    if leaves && input.mode() == Mode::Syntax && !input.typed.trim().is_empty() {
+        return typed_then(model, input, op);
+    }
     edit(model, input, |state, score| state.apply(score, op))
+}
+
+/// What is typed written, then `op`: one change to the chart.
+fn typed_then(model: &Model, input: &Input, op: Op) -> Step {
+    let wrote = syntax_key(model, input, "Enter");
+    let Some(ChartAction::SetChartText { text }) = &wrote.action else {
+        return wrote;
+    };
+    let Ok(now) = Model::read(text) else { return wrote };
+    let mut from = wrote.input.clone();
+    from.state.cursor.bar = from.state.cursor.bar.min(now.score.bars.len().saturating_sub(1));
+    let then = edit(&now, &from, |state, score| state.apply(score, op));
+    Step {
+        input: then.input,
+        action: then.action.or(wrote.action),
+        said: then.said,
+    }
 }
 
 /// The input's state changed by `change`, and the bars it changed written
@@ -246,7 +270,7 @@ fn a_bar_longer(model: &Model) -> Option<Model> {
 }
 
 /// A key in the syntax mode: typed text gathers at the cursor; Enter
-/// writes it over the bars from the cursor's (`C / / / | Am7 / F G`) and
+/// writes it over the bars from the cursor's (`C /// | Am7 // F //`) and
 /// moves past them; Escape leaves the mode.
 fn syntax_key(model: &Model, input: &Input, key: &str) -> Step {
     let mut next = input.clone();
@@ -348,6 +372,25 @@ mod tests {
 
     /// Chords with no section named over them take notes, and one that
     /// runs over the last barline adds the bar it needs.
+    #[test]
+    fn text_typed_is_written_as_another_mode_takes_over_and_kept_with_why_when_it_does_not_read() {
+        let model = model(CHART);
+        let typing = |typed: &str| {
+            let mut input = apply(&model, &Input::default(), Op::Mode(Mode::Syntax)).input;
+            typed.clone_into(&mut input.typed);
+            input
+        };
+        for op in [Op::Mode(Mode::NoteName), Op::ByDegree(keyflow_lang::edit::Kind::Notes), Op::Escape] {
+            let step = apply(&model, &typing("C /// | Am7 // F //"), op.clone());
+            assert!(written(&step).contains("Am7"), "{op:?}: {}", written(&step));
+            assert_ne!(step.input.mode(), Mode::Syntax, "{op:?}");
+            assert!(step.input.typed.is_empty());
+        }
+        let step = apply(&model, &typing("Am7 / F G"), Op::Mode(Mode::NoteName));
+        assert!(step.action.is_none() && step.said.is_some(), "{:?}", step.said);
+        assert_eq!((step.input.mode(), step.input.typed.as_str()), (Mode::Syntax, "Am7 / F G"));
+    }
+
     #[test]
     fn notes_go_on_a_chart_with_no_sections_and_past_its_end() {
         let model = model("S\nC F\n\nBb C/E\n");

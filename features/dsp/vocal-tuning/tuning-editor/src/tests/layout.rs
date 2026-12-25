@@ -41,6 +41,7 @@ fn a_stretched_and_a_reversed_item_find_their_notes_too() {
 #[test]
 fn a_curve_is_read_with_its_silences_and_its_level() {
     let sung = Sung::from(&Curve {
+        source: String::new(),
         hop: 0.5,
         pitch: vec![0.0, 57.0, 58.0, 59.0],
         loudness: vec![-90.0, -20.0, -38.0, -20.0],

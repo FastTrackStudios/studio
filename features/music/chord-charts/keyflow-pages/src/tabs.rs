@@ -320,6 +320,25 @@ impl Keyflow {
         }
     }
 
+    /// Every open chart as it is now, what's typed in the one shown in it.
+    #[must_use]
+    pub fn open_charts(self) -> Vec<OpenChart> {
+        self.flush_typed();
+        let tabs = self.tabs.peek();
+        let charts = tabs.all.iter().map(|tab| match &tab.parked {
+            Some(parked) => parked.chart.clone(),
+            None => self.chart.peek().clone(),
+        });
+        charts.collect()
+    }
+
+    /// The open chart kept at `from` closed, if one is.
+    pub fn close_at(self, from: &str) {
+        if let Some(id) = self.tab_at(from) {
+            self.close_tab(id);
+        }
+    }
+
     /// The chart shown left as it should be found: the typing made its own,
     /// its undo step ended, the playing stopped.
     fn settle_down(self) {
