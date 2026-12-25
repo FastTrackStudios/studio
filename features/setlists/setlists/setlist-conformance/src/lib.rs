@@ -13,6 +13,8 @@ use setlist::{
 use song::{Library, LibraryAction, Song, SongId};
 use song_key::Key;
 
+pub mod everywhere;
+
 fn id(text: &str) -> SetlistId {
     SetlistId(text.into())
 }

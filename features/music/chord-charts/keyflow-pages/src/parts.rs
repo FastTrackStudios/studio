@@ -550,6 +550,10 @@ fn TextPanel() -> Element {
     // look and everyone's colours.
     rsx! {
         style { dangerous_inner_html: TEXT_CSS }
+        if keyflow.phone() {
+            // The foot's row is the text's: problems are listed under it, and Vim wants keys.
+            style { ".kf-code-editor .kf-pane-foot {{ display:none; }} .kf-code-editor .kf-code-editor-pane {{ border:none; border-radius:0; }} .kf-code-editor .kf-code-editor-frame {{ padding:0 4px; }}" }
+        }
         div { "data-panel": "text", style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
             div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:hidden;",
                 chord_chart_view::view::KeyflowEditor {
@@ -796,12 +800,13 @@ fn Inspector() -> Element {
         clef,
         part,
     } = chart_editing::header_of(&keyflow.chart.read().text);
+    let heading = if keyflow.phone() { 12 } else { 10 };
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
             if keyflow.phone() {
                 crate::phone::SongFields {}
             }
-            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Chart" }
+            div { style: "font-size:{heading}px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Chart" }
             HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title - Artist" }
             HeaderInput { field: chart::HeaderField::Subtitle, label: "Subtitle", value: subtitle, hint: "under the title (blank: none)" }
             HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }
@@ -821,7 +826,7 @@ fn Inspector() -> Element {
                 hint: "How each chord is held, under the title",
             }
             SettingInput { field: chart::HeaderField::Frets, label: "Own shapes", hint: "C x32010, G 320033" }
-            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Printed page" }
+            div { style: "font-size:{heading}px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Printed page" }
             HeaderChoice {
                 field: chart::HeaderField::Paper,
                 label: "Paper",
@@ -839,13 +844,16 @@ fn Inspector() -> Element {
             SettingInput { field: chart::HeaderField::Footer, label: "Footer", hint: "at the foot of each page (-: none)" }
             crate::shown::ShownForChoice {}
             crate::handout::HandOutChoice {}
-            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Inspector" }
+            // On a phone, only what's selected: its song is in the fields above.
+            if !keyflow.phone() || !matches!(selected, Selected::Nothing) {
+                div { style: "font-size:{heading}px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", if keyflow.phone() { "Selected" } else { "Inspector" } }
+            }
             if let Selected::Section(n) = selected
                 && let Some(section) = page.sections.get(n.saturating_sub(1) as usize)
             {
                 SectionBars { section: n, bars: section.bars.len() as u32 }
             }
-            for (n, (name, value)) in rows.into_iter().enumerate() {
+            for (n, (name, value)) in rows.into_iter().enumerate().filter(|_| !keyflow.phone() || !matches!(selected, Selected::Nothing)) {
                 div { key: "{n}", style: "display:flex; gap:10px; padding:4px 0; border-bottom:1px solid {RIM}; font-size:13px;",
                     span { style: "flex:none; width:70px; color:{DIM};", "{name}" }
                     span { style: "flex:1 1 0; min-width:0;", "{value}" }
@@ -890,6 +898,7 @@ fn Status() -> Element {
             if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.keeper.with()) {
                 span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
             }
+            crate::notes::DocumentNote {}
             crate::notes::SaveMark {}
             // Always written: a colour left out would stay as it was.
             span { style: "color:{error_ink};", "{errors}" }

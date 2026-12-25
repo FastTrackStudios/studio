@@ -439,9 +439,10 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
                 };
                 for segment in comping.segments().iter().filter(|segment| segment.lane == lane) {
                     let (start, end) = (segment.start - segment.fade_in / 2.0, segment.end + segment.fade_out / 2.0);
+                    let (from, to) = item.timeline_span(start, end);
                     curves.takes.push(item::TakeCurve {
-                        from: item.timeline_time(start),
-                        to: item.timeline_time(end),
+                        from,
+                        to,
                         volume: points.clone(),
                         scaling: envelope.scaling,
                     });

@@ -1,9 +1,12 @@
 //! The sound card, kept open only while there's a use for it: on a phone the
 //! system lets an app with a card open run on behind the others for as long
-//! as it likes, and closes the card itself for a call.
+//! as it likes, and closes the card itself for a call or another app. What
+//! took it is left with it: the card opens again when it's given back, or
+//! when something is played here.
 
 use std::time::{Duration, Instant};
 
+use audio_session::Use;
 use studio_engine::Engine;
 
 /// How often the card is looked at.
@@ -14,6 +17,11 @@ pub struct Awake {
     /// Whether the app is the one on screen.
     front: bool,
     running: bool,
+    /// A call or another app has the sound.
+    away: bool,
+    /// What played was stopped for it. The engine's own word comes only
+    /// with the card's next block.
+    cut: bool,
     /// The blocks' clock when last looked at, and when that was.
     frames: u64,
     looked: Instant,
@@ -44,6 +52,8 @@ impl Awake {
         Awake {
             front: true,
             running: true,
+            away: false,
+            cut: false,
             frames: 0,
             looked: Instant::now(),
         }
@@ -59,6 +69,39 @@ impl Awake {
         }
     }
 
+    /// The song about to play: the sound is this app's, whoever has it.
+    pub fn play(&mut self, engine: &Engine) {
+        super::sound(Use::Playing);
+        (self.away, self.cut) = (false, false);
+        if !self.running {
+            self.opened(engine.wake_output());
+        }
+        self.looked = Instant::now();
+    }
+
+    pub fn is_away(&self) -> bool {
+        self.away
+    }
+
+    /// The sound taken, and what played stopped for it.
+    pub fn taken(&mut self, engine: &Engine) {
+        (self.away, self.cut) = (true, true);
+        self.tend(engine);
+    }
+
+    /// The sound given back, or asked for here.
+    pub fn given_back(&mut self, engine: &Engine) {
+        self.away = false;
+        self.tend(engine);
+    }
+
+    fn opened(&mut self, done: Result<(), audio_device::DeviceError>) {
+        self.running = done.is_ok();
+        if let Err(why) = done {
+            tracing::warn!(%why, "keyflow: the sound card");
+        }
+    }
+
     /// The card looked at, if it wasn't for a while.
     pub fn look(&mut self, engine: &Engine) {
         if self.looked.elapsed() >= TENDED {
@@ -69,21 +112,22 @@ impl Awake {
     /// The card rested or woken as [`next`] says.
     fn tend(&mut self, engine: &Engine) {
         self.looked = Instant::now();
-        let playing = transport::Transport::state(&*engine.transport).playing;
+        let playing = transport::Transport::state(&*engine.transport).playing && !self.cut;
         let frames = engine.device_status().frames;
-        let step = next(self.front || playing, self.running, frames != self.frames);
+        let step = next((self.front || playing) && !self.away, self.running, frames != self.frames);
         self.frames = frames;
-        let done = match step {
-            Next::Nothing => return,
-            Next::Rest => engine.rest_output(),
-            Next::Wake => {
-                super::heard_on_silent();
-                engine.wake_output()
+        match step {
+            Next::Nothing => {}
+            Next::Rest => {
+                if let Err(why) = engine.rest_output() {
+                    tracing::warn!(%why, "keyflow: the sound card");
+                }
+                self.running = false;
             }
-        };
-        self.running = step == Next::Wake && done.is_ok();
-        if let Err(why) = done {
-            tracing::warn!(%why, "keyflow: the sound card");
+            Next::Wake => {
+                super::sound(if playing { Use::Playing } else { Use::Beside });
+                self.opened(engine.wake_output());
+            }
         }
     }
 }

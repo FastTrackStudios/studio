@@ -182,6 +182,8 @@ pub struct Keyflow {
     /// press on the page clears it): then only the window's Ctrl and Alt
     /// keys are Keyflow's, every other key is the text's.
     pub text_focused: Signal<bool>,
+    /// Counts the charts opened in the window: each opens with its whole line in view.
+    pub charts_opened: Signal<u64>,
     /// Counts the times the page was asked to take the keyboard.
     pub(crate) keys_asked: Signal<u64>,
     /// The page of the chart's text as it last read: what every part
@@ -203,6 +205,9 @@ pub struct Keyflow {
     /// The chart's shared document and who else is on it; none: a chart
     /// edited here alone, with no undo (a test's, a build with no document).
     pub live: Signal<Option<crate::live::Live>>,
+    /// Why the chart shown has no document, when the app makes them and
+    /// couldn't make this one's.
+    pub(crate) without: Signal<Option<String>>,
     /// What makes a chart's [`Live`](crate::live::Live) when it's opened.
     pub opener: Signal<Option<Opener>>,
     /// The document's changes the window has read the chart at.
@@ -234,8 +239,19 @@ pub struct Keyflow {
 #[derive(Clone)]
 pub struct Opener(pub std::rc::Rc<Opens>);
 
-/// What makes a chart's document: none, it couldn't be had.
-pub type Opens = dyn Fn(&Entry) -> Option<crate::live::Live>;
+/// What makes a chart's document, or says why it couldn't be had.
+pub type Opens = dyn Fn(&Entry, crate::live::Start) -> Result<crate::live::Live, String>;
+
+impl Opener {
+    /// `entry`'s document; or why there is none.
+    pub(crate) fn open(opener: Option<&Opener>, entry: &Entry, start: crate::live::Start) -> (Option<crate::live::Live>, Option<String>) {
+        match opener.map(|opener| (opener.0)(entry, start)) {
+            Some(Ok(live)) => (Some(live), None),
+            Some(Err(why)) => (None, Some(why)),
+            None => (None, None),
+        }
+    }
+}
 
 impl PartialEq for Opener {
     fn eq(&self, other: &Opener) -> bool {
@@ -314,7 +330,9 @@ impl Keyflow {
         let first = open
             .or_else(|| library.first().cloned().filter(|_| !home_first))
             .filter(|entry| !entry.unread);
-        let live = first.as_ref().zip(opener.as_ref()).and_then(|(entry, opener)| (opener.0)(entry));
+        let (live, without) = first
+            .as_ref()
+            .map_or((None, None), |entry| Opener::open(opener.as_ref(), entry, crate::live::Start::Kept));
         let chart = first
             .as_ref()
             .map_or_else(|| OpenChart::new("Untitled", ""), |entry| entry.opened_on(live.as_ref()));
@@ -374,6 +392,7 @@ impl Keyflow {
             editor: Signal::new(buffer),
             // Until the text is pressed: the page's keys work from the start.
             text_focused: Signal::new(false),
+            charts_opened: Signal::new(0),
             keys_asked: Signal::new(0),
             text_hover: Signal::new(None),
             library: Signal::new(library),
@@ -386,6 +405,7 @@ impl Keyflow {
             imports: Signal::new(crate::import::Imports::default()),
             seen: Signal::new(live.as_ref().map_or(0, crate::live::Live::changed)),
             live: Signal::new(live),
+            without: Signal::new(without),
             opener: Signal::new(opener),
             typing: Signal::new(None),
             typed: Signal::new(None),
@@ -439,6 +459,13 @@ impl Keyflow {
             if *self.transposing.peek() {
                 self.transposing.set(false);
             }
+        }
+        // The chart's page with no chart open is a new one, never a blank
+        // page that keeps nothing.
+        let onto_the_page = matches!(action.does(), Does::Page(_)) || action == Action::Space(SpaceId::Chart);
+        if onto_the_page && let Err(why) = self.some_chart() {
+            self.said.set(Some(why));
+            return;
         }
         let said = match action.does() {
             Does::Page(view) => {
@@ -1490,7 +1517,7 @@ impl Keyflow {
         };
         let mut untouched = self.untouched;
         untouched.set(Some(entry.clone()));
-        self.open(&entry);
+        self.open_as(&entry, crate::live::Start::New);
         let (mut bare, mut note) = (self.bare, self.note);
         bare.set(false);
         // Its first beat selected: a letter is its first chord, N its notes.
@@ -1499,6 +1526,18 @@ impl Keyflow {
         // By thumb, its chords are written first.
         if self.phone() {
             self.choose_pane(crate::touch_edit::Pane::Chords);
+        }
+        Ok(())
+    }
+
+    /// A chart open, a new one when there was none.
+    ///
+    /// # Errors
+    ///
+    /// There is nowhere to keep one, in words.
+    pub(crate) fn some_chart(self) -> Result<(), String> {
+        if self.shown_tab().is_none() && self.opener.peek().is_some() {
+            return self.new_chart();
         }
         Ok(())
     }
@@ -1512,14 +1551,31 @@ impl Keyflow {
             return;
         };
         untouched.set(None);
-        // A file made there since it was opened is someone's: never written over.
+        // A file made there since it was opened is someone's: never written
+        // over. Nor is a chart another window has open there and hasn't
+        // written yet. The document goes along to where the chart is kept.
         let on_disk = self.supply.peek().as_ref().is_none_or(|supply| supply.place.is_none());
-        if on_disk
-            && std::path::Path::new(&from).exists()
-            && let Ok(free) = self.place_beside(crate::naming::UNNAMED, &|_| String::new())
-        {
-            self.moved(&from, &free.from);
-            entry.from = free.from;
+        let live = self.live.peek().clone();
+        let held = |at: &str| live.as_ref().is_none_or(|live| live.keep_at(at));
+        if on_disk {
+            let mut passed: Vec<String> = Vec::new();
+            let mut at = from.clone();
+            while std::path::Path::new(&at).exists() || !held(&at) {
+                passed.push(at);
+                match self.place_beside_but(crate::naming::UNNAMED, &|_| String::new(), &passed) {
+                    Ok(free) => at = free.from,
+                    Err(_) => {
+                        at = from.clone();
+                        break;
+                    }
+                }
+            }
+            if at != from {
+                self.moved(&from, &at);
+                entry.from = at;
+            }
+        } else {
+            let _ = held(&from);
         }
         let chart = self.chart.peek().clone();
         entry.title = chart.title;
@@ -1532,7 +1588,8 @@ impl Keyflow {
             (chart.text, chart.song)
         };
         let mut library = self.library;
-        library.write().push(entry);
+        // First, where it is after a reload too: it is what was made last.
+        library.write().insert(0, entry);
     }
 
     /// The chart kept at `from` closed: one nothing was entered in is gone.
@@ -1588,6 +1645,11 @@ impl Keyflow {
     /// first, named `base` (or `base 2`…) by a name no file there has (a disk's
     /// way); `text` is the chart it opens on, given the name.
     pub(crate) fn place_beside(self, base: &str, text: &dyn Fn(&str) -> String) -> Result<Entry, String> {
+        self.place_beside_but(base, text, &[])
+    }
+
+    /// [`Keyflow::place_beside`], at none of the places `passed` over.
+    fn place_beside_but(self, base: &str, text: &dyn Fn(&str) -> String, passed: &[String]) -> Result<Entry, String> {
         let folder = {
             let open = self.chart.peek().from.clone();
             let library = self.library.peek();
@@ -1606,7 +1668,10 @@ impl Keyflow {
                 let path = folder.join(format!("{}.kf", crate::naming::filed(&title).to_lowercase().replace(' ', "-")));
                 (title, path)
             })
-            .find(|(_, path)| !taken.contains(&path.display().to_string()) && !path.exists())
+            .find(|(_, path)| {
+                let at = path.display().to_string();
+                !taken.contains(&at) && !passed.contains(&at) && !path.exists()
+            })
             .expect("a name not taken yet");
         Ok(Entry {
             title: title.clone(),
@@ -2119,6 +2184,9 @@ impl Keyflow {
         }
         self.read_page();
         if self.chart.peek().revision != before {
+            if !typed {
+                self.touch_placed();
+            }
             self.save();
             self.remember_unread(&self.chart.peek(), unread);
         }
@@ -2197,7 +2265,10 @@ impl Keyflow {
     /// own undo, each person's own steps.
     fn history(self, history: project::HistoryAction) -> Option<String> {
         let Some(live) = self.live.peek().clone() else {
-            return Some("No undo here: this chart has no document".to_owned());
+            return Some(
+                self.document_note()
+                    .unwrap_or_else(|| "No undo here: this chart has no document".to_owned()),
+            );
         };
         self.flush_typed();
         self.stop_typing();
@@ -2209,6 +2280,18 @@ impl Keyflow {
             self.save();
         }
         refused.map(|why| why.to_string())
+    }
+
+    /// What isn't as it should be with the chart's document, said on the
+    /// page from when it's opened: there is none, or no one else can join it.
+    #[must_use]
+    pub fn document_note(self) -> Option<String> {
+        if let Some(why) = self.without.read().as_ref() {
+            return Some(format!("No undo and no sharing for this chart: {why}"));
+        }
+        let live = self.live.read();
+        let why = live.as_ref()?.unshared.as_ref()?;
+        Some(format!("Open here alone, not shared with your other windows: {why}"))
     }
 
     /// Where we are in the chart (the page's selection, the text's
