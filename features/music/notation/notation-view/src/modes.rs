@@ -386,9 +386,9 @@ mod tests {
             assert_ne!(step.input.mode(), Mode::Syntax, "{op:?}");
             assert!(step.input.typed.is_empty());
         }
-        let step = apply(&model, &typing("C / / / / / /"), Op::Mode(Mode::NoteName));
+        let step = apply(&model, &typing("Am7 / F G"), Op::Mode(Mode::NoteName));
         assert!(step.action.is_none() && step.said.is_some(), "{:?}", step.said);
-        assert_eq!((step.input.mode(), step.input.typed.as_str()), (Mode::Syntax, "C / / / / / /"));
+        assert_eq!((step.input.mode(), step.input.typed.as_str()), (Mode::Syntax, "Am7 / F G"));
     }
 
     #[test]
