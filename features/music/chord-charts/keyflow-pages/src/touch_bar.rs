@@ -137,14 +137,17 @@ pub(crate) fn Key(
             "aria-label": "{says}",
             "aria-pressed": "{lit}",
             "aria-disabled": "{off}",
+            // In the app: a finger that comes up over another key was this one's.
+            "data-pointer-capture": onflick.is_some().then_some(""),
             style: "flex:{grows} 1 {least}px; min-width:0; height:{high}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:{holds}; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;",
             onpointerdown: move |event| {
                 flick.set(Some(event.client_coordinates().y));
+                // A flick has no click after it in a browser: this press is another.
+                went_on.set(false);
                 if !repeats {
                     return;
                 }
                 let_go();
-                went_on.set(false);
                 let mine = *turn.peek();
                 spawn(async move {
                     futures_timer::Delay::new(std::time::Duration::from_millis(HELD)).await;
