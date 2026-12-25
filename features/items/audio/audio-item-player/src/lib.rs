@@ -1106,7 +1106,9 @@ impl ItemPlayer for Follower {
         let missing = RefCell::new(std::mem::take(&mut *self.missing.lock().unwrap_or_else(PoisonError::into_inner)));
         missing
             .borrow_mut()
-            .retain(|_, tried: &mut std::time::Instant| tried.elapsed() < RETRY_MISSING);
+            // Nothing to play: another song may be next, with a recording of
+            // the same name that is there.
+            .retain(|_, tried: &mut std::time::Instant| !items.is_empty() && tried.elapsed() < RETRY_MISSING);
         let clips: Vec<Clip> = items
             .iter()
             .filter_map(|item| {

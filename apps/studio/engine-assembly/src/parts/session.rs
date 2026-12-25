@@ -134,9 +134,25 @@ impl Engine {
                 if let project_file::ProjectFileAction::SaveSession { to: Some(to) } = file {
                     self.keep_media_where_it_is(Path::new(to.strip_suffix(".session").unwrap_or(to)));
                 }
+                let was = match file {
+                    project_file::ProjectFileAction::OpenSession {
+                        name: None,
+                        path: Some(path),
+                    } => {
+                        let path = Path::new(path);
+                        let in_file = path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION));
+                        Some(self.song_opens_in(if in_file { path.parent().unwrap_or(Path::new(".")) } else { path }))
+                    }
+                    _ => None,
+                };
                 let done = self
                     .files
                     .run(file.clone(), project_file::When(now_seconds()))
+                    .inspect_err(|_| {
+                        if let Some(was) = &was {
+                            self.media_in(was);
+                        }
+                    })
                     .map_err(Refusal::ProjectFile)?;
                 if let Some(folder) = self.session.folder() {
                     self.media_in(&folder);
@@ -211,8 +227,9 @@ impl Engine {
                 path.parent().unwrap_or(Path::new("."))
             };
             self.loading.reading_folder(folder);
-            self.media_in(folder);
-            let (how, actions) = SessionOpened::of(self.session.open(folder)?);
+            let was = self.song_opens_in(folder);
+            let opened = self.session.open(folder).inspect_err(|_| self.media_in(&was))?;
+            let (how, actions) = SessionOpened::of(opened);
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
             self.song_opened_if_new();
@@ -236,10 +253,10 @@ impl Engine {
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
             (opened.building_actions(), Vec::new(), BTreeMap::new())
         };
-        self.media_in(path.parent().unwrap_or(Path::new("")));
+        let was = self.song_opens_in(path.parent().unwrap_or(Path::new("")));
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
-        self.project.execute_all(actions)?;
+        self.project.execute_all(actions).inspect_err(|_| self.media_in(&was))?;
         *self.imported_from.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_path_buf());
         self.find_opened_media(Some(moved));
         Ok(Open::Imported(not_carried))
