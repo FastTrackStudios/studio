@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use setlist::{Details, EntryId, EventId, Piece, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists, Slot, SlotItem};
 use song::SongId;
 use text_files::{Files as _, InMemory};
@@ -25,6 +26,9 @@ struct Made {
     /// out and given its number to another.
     #[serde(default)]
     about: Option<String>,
+    /// What it wrote over whole ([`over`]).
+    #[serde(default)]
+    over: Option<Value>,
 }
 
 /// A chart of this device's that sets made here with nobody signed in play,
@@ -118,6 +122,8 @@ impl Waiting {
                 continue;
             }
             let set = subject(&action).map(|(set, _)| set);
+            let (action, is_whole) = on_top(store, action, was.over.as_ref());
+            lost += usize::from(!is_whole);
             match done(store, action) {
                 Ok(now) => {
                     if let (Some(set), Some(was), Some(new)) = (set, was.added, now.added) {
@@ -203,7 +209,7 @@ fn done<S: InMemory + SetlistStore>(store: &S, action: SetlistAction) -> Result<
         SetlistAction::AddEntry { setlist, .. } | SetlistAction::AddReferenceSong { setlist, .. } => Some(setlist.clone()),
         _ => None,
     };
-    let (before, about) = (texts(), about(store, &action));
+    let (before, about, over) = (texts(), about(store, &action), over(store, &action));
     store.execute(action.clone())?;
     let files = texts().into_iter().filter(|(path, now)| before.get(path) != Some(now)).collect();
     Ok(Made {
@@ -211,7 +217,78 @@ fn done<S: InMemory + SetlistStore>(store: &S, action: SetlistAction) -> Result<
         added: adds.and_then(|set| last(&set)),
         files,
         about,
+        over,
     })
+}
+
+/// What `action` writes over whole: an entry's notes, or a person (`false`:
+/// there's none yet).
+fn over<S: SetlistStore>(store: &S, action: &SetlistAction) -> Option<Value> {
+    let sets = store.setlists();
+    match action {
+        SetlistAction::SetEntryNotes { setlist, entry, .. } => Some(Value::String(sets.get(setlist)?.entry(*entry)?.notes.clone())),
+        SetlistAction::PutPerson { person } => match sets.person(&person.key) {
+            Some(there) => serde_json::to_value(there).ok(),
+            None => Some(Value::Bool(false)),
+        },
+        _ => None,
+    }
+}
+
+/// `action`, done over `was`, as it is on top of what another device made of
+/// that since: with both. False: something of it had to give way.
+fn on_top<S: SetlistStore>(store: &S, action: SetlistAction, was: Option<&Value>) -> (SetlistAction, bool) {
+    let (Some(was), Some(there)) = (was, over(store, &action)) else {
+        return (action, true);
+    };
+    if *was == there {
+        return (action, true);
+    }
+    match (action, was, &there) {
+        (SetlistAction::SetEntryNotes { setlist, entry, notes }, Value::String(was), Value::String(there)) => {
+            let notes = both_notes(was, there, notes);
+            (SetlistAction::SetEntryNotes { setlist, entry, notes }, true)
+        }
+        (SetlistAction::PutPerson { person }, was, Value::Object(there)) => {
+            let Ok(Value::Object(ours)) = serde_json::to_value(&person) else {
+                return (SetlistAction::PutPerson { person }, true);
+            };
+            let is_empty = |value: &Value| value.is_null() || value.as_str() == Some("") || value.as_array().is_some_and(Vec::is_empty);
+            let (mut both, mut is_whole) = (there.clone(), true);
+            for (field, ours) in ours {
+                let theirs = there.get(&field).unwrap_or(&Value::Null);
+                let is_ours = match was.get(&field) {
+                    Some(was) => ours != *was,
+                    // Made on both devices: what only one of them says.
+                    None => {
+                        is_whole &= is_empty(&ours) || is_empty(theirs) || ours == *theirs;
+                        is_empty(theirs)
+                    }
+                };
+                if is_ours {
+                    both.insert(field, ours);
+                }
+            }
+            let person = serde_json::from_value(Value::Object(both)).unwrap_or(person);
+            (SetlistAction::PutPerson { person }, is_whole)
+        }
+        (action, ..) => (action, true),
+    }
+}
+
+/// `ours`, written over `was`, with what another device wrote there since.
+fn both_notes(was: &str, there: &str, ours: String) -> String {
+    if there.is_empty() || there == ours {
+        return ours;
+    }
+    // Taken away here, and added to there.
+    if ours.is_empty() {
+        return there.to_owned();
+    }
+    // On one line, as the field they're typed in is.
+    const AND: &str = " / ";
+    let theirs = there.strip_suffix(was).unwrap_or(there).trim_end_matches(AND);
+    format!("{theirs}{AND}{ours}")
 }
 
 /// What the entry `action` is about is now: its song, or what it's called.

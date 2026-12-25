@@ -910,6 +910,38 @@ mod tests {
     }
 
     #[test]
+    fn notes_and_a_person_written_on_two_devices_have_both() {
+        let drive = drive();
+        let first = read(&drive);
+        let id = made(&first);
+        assert_eq!(save(&first), None);
+        let entry = first.shelf().setlists.get(&id).unwrap().entries[0].id;
+        let (here, there) = (read(&drive), read(&drive));
+        let person = |contact: &str, notes: &str| {
+            let person = serde_json::json!({"key": "sam-lee", "name": "Sam Lee", "contact": contact, "notes": notes});
+            SetlistAction::PutPerson {
+                person: serde_json::from_value(person).unwrap(),
+            }
+        };
+        let notes = |notes: &str| SetlistAction::SetEntryNotes {
+            setlist: id.clone(),
+            entry,
+            notes: notes.to_owned(),
+        };
+        here.change(notes("Slower")).unwrap();
+        here.change(person("555 0100", "")).unwrap();
+        // Typed on, and added with a name alone.
+        there.change(notes("Capo")).unwrap();
+        there.change(notes("Capo 2")).unwrap();
+        there.change(person("", "Sings too")).unwrap();
+        assert_eq!((save(&here), save(&there)), (None, None));
+        let last = read(&drive).shelf().setlists;
+        assert_eq!(last.get(&id).unwrap().entries[0].notes, "Slower / Capo 2");
+        let sam = last.people().find(|person| person.name == "Sam Lee").unwrap();
+        assert_eq!((sam.contact.as_str(), sam.notes.as_str()), ("555 0100", "Sings too"));
+    }
+
+    #[test]
     fn what_was_changed_in_an_entry_taken_out_elsewhere_is_said() {
         let drive = drive();
         let first = read(&drive);
