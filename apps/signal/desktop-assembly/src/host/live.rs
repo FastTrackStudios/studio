@@ -530,7 +530,7 @@ impl Desktop {
     }
 
     /// Rig `name`'s changes not saved, when it's closed with some.
-    fn unsaved_copy(&self, name: &str) -> Option<super::working_copy::WorkingCopy> {
+    pub(super) fn unsaved_copy(&self, name: &str) -> Option<super::working_copy::WorkingCopy> {
         let kept = self.home.join(super::working_copy::OPEN).join(format!("{name}.json"));
         if !kept.is_file() {
             return None;

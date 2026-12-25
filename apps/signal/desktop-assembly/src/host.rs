@@ -115,6 +115,8 @@ enum Links {
 struct Follow {
     show: Follower,
     link: lan_carrier::Link,
+    /// The link is lost, and the player went to another song since.
+    left: bool,
 }
 
 /// Following Session's show at `address` (`host[:port]`) with `pass`:
@@ -126,6 +128,7 @@ fn open_follow(address: &str, pass: &str) -> Result<Follow, String> {
     Ok(Follow {
         show: Follower::studio(with_port(address, SHOW_PORT), traced(link.clone())),
         link,
+        left: false,
     })
 }
 
@@ -181,7 +184,7 @@ struct State {
     auto: AutoPatches,
     /// Each followed song's base (sections, tempo), read once from its
     /// session (none: it doesn't read).
-    bases: Vec<(EntryId, Option<SongBase>)>,
+    bases: Vec<(EntryId, BaseRead)>,
     /// The set open (its id), for its follow table and its entries' parts.
     set: Option<SetlistId>,
     /// The tempo the synced delays play at, and why.
@@ -540,16 +543,27 @@ impl Desktop {
         }
     }
 
-    /// Song `entry`'s base, read from its session once.
+    /// Song `entry`'s base, read from its session: again once that's saved.
     fn base(state: &mut State, entry: EntryId) -> Option<SongBase> {
-        if let Some((_, base)) = state.bases.iter().find(|(each, _)| *each == entry) {
-            return base.clone();
+        let known = state.bases.iter().position(|(each, _)| *each == entry);
+        if let Some((_, read)) = known.and_then(|at| state.bases.get(at))
+            && read.looked.elapsed() < LOOKS_AT_SESSION
+        {
+            return read.base.clone();
         }
-        let base = state
+        let file = state
             .folders
             .iter()
             .find(|(each, _)| *each == entry)
-            .and_then(|(_, folder)| session_file(Path::new(folder.as_deref()?)))
+            .and_then(|(_, folder)| session_file(Path::new(folder.as_deref()?)));
+        let written = file.as_ref().and_then(|file| file.metadata().ok()?.modified().ok());
+        if let Some((_, read)) = known.and_then(|at| state.bases.get_mut(at)) {
+            read.looked = Instant::now();
+            if read.written == written {
+                return read.base.clone();
+            }
+        }
+        let base = file
             .and_then(|file| {
                 std::fs::read_to_string(&file)
                     .inspect_err(|why| tracing::warn!(file = %file.display(), %why, "signal: the song's session doesn't read"))
@@ -561,16 +575,36 @@ impl Desktop {
                     .ok()
             })
             .map(|project| song_base_project::base_of(&project));
-        state.bases.push((entry, base.clone()));
-        base
+        match known.and_then(|at| state.bases.get_mut(at)) {
+            Some((_, read)) => {
+                read.written = written;
+                // One being saved, or gone for a moment: as it was.
+                if base.is_some() {
+                    read.base = base;
+                }
+                read.base.clone()
+            }
+            None => {
+                let looked = Instant::now();
+                state.bases.push((
+                    entry,
+                    BaseRead {
+                        base: base.clone(),
+                        written,
+                        looked,
+                    },
+                ));
+                base
+            }
+        }
     }
 
     /// Where the show is, `seconds` into song `entry`: where the song's
     /// session reads, its own sections place it; else the `section` it says.
-    fn spot(state: &mut State, entry: EntryId, seconds: f64, section: Option<String>) -> Option<Spot> {
+    fn spot(state: &mut State, entry: EntryId, seconds: f64, section: Option<(String, u32)>) -> Option<Spot> {
         match Self::base(state, entry) {
             Some(base) if !base.sections.is_empty() => Some(spot_at(&base, seconds)),
-            _ => section.map(|section| Spot { section, nth: 1, bar: 0 }),
+            _ => section.map(|(section, nth)| Spot { section, nth, bar: 0 }),
         }
     }
 
@@ -592,7 +626,17 @@ impl Desktop {
     /// section it says, for a song whose session doesn't read): the set's
     /// place moved to the section's cue, and the change point there
     /// played when [`AutoPatches`] says to.
-    fn follow_auto(&self, state: &mut State, entry: EntryId, seconds: f64, playing: bool, section: Option<String>, now_ms: f64) {
+    #[allow(clippy::too_many_arguments)]
+    fn follow_auto(
+        &self,
+        state: &mut State,
+        entry: EntryId,
+        seconds: f64,
+        playing: bool,
+        section: Option<(String, u32)>,
+        now_ms: f64,
+        come: bool,
+    ) {
         if let Some(rig) = Self::live_rig(state) {
             state.auto.rig_plays(&rig.playing());
         }
@@ -601,9 +645,12 @@ impl Desktop {
         };
         let title = state.songs[song].1.clone();
         let cues = state.sheet.cues(&title).to_vec();
-        // A song come with no section said is at its first cue.
+        let fresh = state.auto.is_fresh();
+        // A song come with no section said is at its first cue, as it is on
+        // a rig that came with it a moment later. After that, none
+        // said is between two sections: the patch on stays.
         let first = || {
-            cues.first().map(|first| Spot {
+            cues.first().filter(|_| come || fresh).map(|first| Spot {
                 section: first.section.clone(),
                 nth: 1,
                 bar: 0,
@@ -668,6 +715,10 @@ impl Desktop {
     fn cue(&self, state: &mut State) {
         let Some(at) = state.place else { return };
         state.unplayed = false;
+        // One whose interface is away comes back on the place's patch.
+        if let Some(open) = state.tabs.active_mut() {
+            open.was_on = None;
+        }
         let Some((entry, title)) = state.songs.get(at.song).cloned() else {
             return;
         };
@@ -1040,6 +1091,27 @@ fn read_sheet(home: &Path) -> CueSheet {
     })
 }
 
+/// Whether the player goes on by themselves, the show's link `lost`: they
+/// had `left` it, or are `on` another of the set's songs than the one it
+/// last played (`shows`).
+fn leaves(left: bool, lost: bool, on: Option<u64>, shows: Option<u64>) -> bool {
+    lost && (left || (on.is_some() && shows.is_some() && on != shows))
+}
+
+/// How long a song's session is taken for the one last read before it's
+/// looked at again (it's edited while the set is on).
+const LOOKS_AT_SESSION: Duration = Duration::from_secs(2);
+
+/// A song's base as last read from its session.
+struct BaseRead {
+    /// None: no session, or none that ever read.
+    base: Option<SongBase>,
+    /// When the file read was written.
+    written: Option<std::time::SystemTime>,
+    /// When it was last looked at.
+    looked: Instant,
+}
+
 /// The cue sheet in `home` to be changed and saved again: one that is there
 /// and doesn't read is refused, not taken for an empty one, which would be
 /// saved over every song's cues.
@@ -1380,7 +1452,9 @@ impl SignalHost for Desktop {
         };
         live.footswitch = Some(footswitch);
         // Made again (a patch added, a rig renamed), it plays what it played.
-        let again = open.live.as_ref().is_some_and(|(on_rig, _)| *on_rig) && made.is_some();
+        // So does one whose interface came back.
+        let back = made.is_some() && std::mem::take(&mut open.back);
+        let again = back || open.live.as_ref().is_some_and(|(on_rig, _)| *on_rig) && made.is_some();
         if let Some((_, before)) = &open.live {
             live = live.after(before);
         }
@@ -1521,7 +1595,11 @@ impl SignalHost for Desktop {
         if state.place.is_some_and(|at| at.song == song) && !state.unplayed {
             return;
         }
-        state.sheet = read_sheet(&self.home);
+        // One half edited by hand doesn't take the songs' cues away.
+        match sheet_to_edit(&self.home) {
+            Ok(sheet) => state.sheet = sheet,
+            Err(why) => tracing::warn!(%why, "signal: the cue sheet doesn't read; the one read before stays"),
+        }
         self.leave_song(entry);
         state.place = Some(Place { song, cue: 0 });
         self.cue(&mut state);
@@ -1945,8 +2023,11 @@ impl SignalHost for Desktop {
         let mut asked = Vec::new();
         let mut wanted = None;
         let mut source = None;
+        let mut returned = false;
         let (mut changed, mut answered) = (false, false);
-        let State { links, tabs, .. } = &mut *state;
+        let State {
+            links, tabs, place, songs, ..
+        } = &mut *state;
         match links {
             Links::None => {}
             Links::Device { follow, server } => {
@@ -1975,6 +2056,16 @@ impl SignalHost for Desktop {
                     };
                     source = Some(follow.show.source().label());
                     wanted = follow.show.followed(now);
+                    // The show gone, its last word is followed only while
+                    // the player is on its song: one they step to is theirs,
+                    // until the show is heard again.
+                    let on = place.and_then(|at| songs.get(at.song)).map(|(entry, _)| entry.0);
+                    let shows = wanted.as_ref().and_then(|wanted| wanted.entry);
+                    let was_left = std::mem::replace(&mut follow.left, leaves(follow.left, link == Link::Lost, on, shows));
+                    returned = was_left && !follow.left;
+                    if follow.left {
+                        wanted = None;
+                    }
                 }
             }
             Links::Controller { dial, link: carried, .. } => {
@@ -1986,10 +2077,19 @@ impl SignalHost for Desktop {
                     (_, None) => Link::Up { rtt_ms: 0.0 },
                     (_, Some(why)) => Link::Waiting { why: Some(why) },
                 };
-                answered = matches!(dial.state(), Dialled::Rig | Dialled::NoRig { failed: Some(_) });
+                // The device gone took what it was asked with it.
+                answered = matches!(dial.state(), Dialled::Rig | Dialled::NoRig { failed: Some(_) } | Dialled::Waiting);
             }
         }
         state.changed |= changed;
+        if returned {
+            // Back with the show, wherever it is: as if just come to.
+            state.heard = None;
+            state.auto.another_set();
+            if let Some(playing) = Self::live_rig(&state).map(|rig| rig.playing()) {
+                state.auto.rig_made(&playing);
+            }
+        }
         if answered {
             state.asked = false;
         }
@@ -2035,6 +2135,7 @@ impl SignalHost for Desktop {
                     seconds: on.seconds,
                     playing: on.playing,
                     section: None,
+                    nth: 1,
                     rate: 1.0,
                 });
             }
@@ -2048,7 +2149,7 @@ impl SignalHost for Desktop {
         let rate = wanted.as_ref().map_or(1.0, |wanted| wanted.rate);
         let said = wanted
             .as_ref()
-            .and_then(|wanted| Some((EntryId(wanted.entry?), wanted.section.clone())));
+            .and_then(|wanted| Some((EntryId(wanted.entry?), wanted.section.clone(), wanted.nth)));
         let followed = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
         let following = followed.or(stopped.map(|on| (on.entry, false))).or(state.following);
         if followed.is_some()
@@ -2070,8 +2171,8 @@ impl SignalHost for Desktop {
         // After the song's rig: the change point's patch plays on the rig
         // it's for.
         state.followed = said.is_some();
-        let said_entry = said.as_ref().map(|(entry, _)| *entry);
-        if let Some((entry, section)) = said {
+        let said_entry = said.as_ref().map(|(entry, ..)| *entry);
+        if let Some((entry, section, nth)) = said {
             let seconds = seconds.unwrap_or(0.0);
             let come = state.heard.as_ref().is_none_or(|heard| heard.entry != entry);
             state.heard = Some(Heard {
@@ -2083,7 +2184,8 @@ impl SignalHost for Desktop {
                 self.come_to(&mut state, entry);
             }
             let playing = followed.is_some_and(|(_, playing)| playing);
-            self.follow_auto(&mut state, entry, seconds, playing, section, now);
+            let section = section.map(|section| (section, nth));
+            self.follow_auto(&mut state, entry, seconds, playing, section, now, come);
         }
         self.keep_tempo(&mut state, said_entry, seconds, rate);
         if matches!(link, Link::Up { .. }) {

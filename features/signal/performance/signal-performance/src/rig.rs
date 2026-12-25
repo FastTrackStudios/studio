@@ -97,6 +97,9 @@ pub enum RigError {
     /// The engine didn't put the rig in its graph.
     #[error("the rig didn't start: {why}")]
     NotStarted { why: String },
+    /// Its interface isn't there: worth another look in a while.
+    #[error("the rig didn't start: {why}")]
+    NoDevice { why: String },
     /// The session refused an edit of the profile (its track or fx is gone).
     #[error("the session refused it: {why}")]
     Refused { why: String },

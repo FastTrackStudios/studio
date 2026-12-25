@@ -72,6 +72,10 @@ pub(super) struct Open {
     /// Its device went away under it: when it was last tried again. It plays
     /// again by itself once the device is back.
     lost: Option<Instant>,
+    /// The patch it was on when its device went, and its profile's then.
+    pub was_on: Option<(String, String)>,
+    /// It's on that patch again: the set's cue doesn't take it off it.
+    pub back: bool,
     /// A song opened it: the next song's rig takes its place.
     by_song: bool,
 }
@@ -92,6 +96,8 @@ impl Open {
             wanted: false,
             again: false,
             lost: None,
+            was_on: None,
+            back: false,
             by_song,
         }
     }
@@ -279,6 +285,9 @@ impl Tabs {
         if let Some(playing) = self.playing() {
             playing.rig.mute_input(false);
         }
+        if let Some((_, live)) = self.active().and_then(|open| open.live.as_ref()) {
+            live.stop_tuning();
+        }
         self.rigs.show(id)
     }
 
@@ -328,6 +337,7 @@ impl Tabs {
             open.again = false;
             open.playing = None;
             open.lost = None;
+            open.was_on = None;
         }
     }
 
@@ -406,10 +416,17 @@ impl Tabs {
                 // Made once more, it goes on where the one before was.
                 // But a patch the one before hadn't is what it's made for.
                 let shown = open.copy.with(Profile::playing_id);
-                if let Some(before) = &open.playing
-                    && before.rig.patches().contains(&shown)
+                let was_on = open.was_on.take();
+                if let Some(before) = &open.playing {
+                    if before.rig.patches().contains(&shown) {
+                        rig.play(&before.rig.playing());
+                    }
+                } else if let Some((patch, profiles)) = was_on
+                    && profiles == shown
+                    && rig.patches().contains(&patch)
                 {
-                    rig.play(&before.rig.playing());
+                    rig.play(&patch);
+                    open.back = true;
                 }
                 open.playing = Some(Playing { rig, device, block });
                 open.laid = Laid::default();
@@ -427,6 +444,11 @@ impl Tabs {
                     if open.lost.is_some() && said == open.failed {
                         return None;
                     }
+                    // An interface plugged in (or let go of) after it was
+                    // asked for is looked for again too.
+                    if matches!(why, RigError::NoDevice { .. }) {
+                        open.lost.get_or_insert_with(Instant::now);
+                    }
                 }
             }
         }
@@ -439,8 +461,9 @@ impl Tabs {
         let active = self.rigs.active();
         let mut news = false;
         for open in &mut self.open {
-            if open.playing.take_if(|playing| playing.rig.closed()).is_some() {
+            if let Some(gone) = open.playing.take_if(|playing| playing.rig.closed()) {
                 open.lost = Some(Instant::now());
+                open.was_on = Some((gone.rig.playing(), open.copy.with(Profile::playing_id)));
                 news |= active == Some(open.id);
             }
         }

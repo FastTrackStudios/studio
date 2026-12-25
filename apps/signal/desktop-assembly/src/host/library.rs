@@ -137,6 +137,8 @@ impl Desktop {
     pub(super) fn copy_rig(&self, name: &str) -> Result<String, String> {
         let open = self.state.borrow().tabs.named(name).map(|open| open.copy.now());
         let mut profile = open
+            // Closed with changes not saved: what its tab would show.
+            .or_else(|| self.unsaved_copy(name).map(|copy| copy.now()))
             .or_else(|| read(&self.home, name))
             .ok_or_else(|| format!("{name} doesn't read"))?;
         let taken = names(&self.home);

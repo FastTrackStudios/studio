@@ -218,6 +218,12 @@ impl AutoPatches {
         self.current.as_deref()
     }
 
+    /// Whether the change point the show is in is still to be seen.
+    #[must_use]
+    pub fn is_fresh(&self) -> bool {
+        self.last.is_none()
+    }
+
     /// The change point the show is in seen as if just come to: another rig
     /// is on that hasn't played it.
     pub fn again(&mut self) {

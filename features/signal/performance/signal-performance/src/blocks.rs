@@ -267,13 +267,13 @@ pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
     let (processor, values): (&str, &[(&str, f64)]) = match kind {
         "compressor" => ("comp", &[("threshold", -24.0), ("ratio", 3.0)]),
         "gate" => ("gate", &[("threshold", -60.0)]),
-        "limiter" => ("limiter", &[]),
+        "limiter" => ("limiter", &[("in_gain", 0.0)]),
         "eq" | "volume" => ("eq", &[("output_gain", 0.0)]),
         "pitch" => ("pitch", &[("semitones", 12.0), ("algo", profile::PITCH_POLY_OCTAVE), ("mix", 0.4)]),
         "drive" | "boost" => ("saturation", &[("profile", profile::SAT_TRANSISTOR), ("drive", 0.45)]),
         "chorus" => ("modulation", &[("profile", profile::MOD_CE2), ("mix", 0.5)]),
         "flanger" => ("modulation", &[("profile", profile::MOD_FLANGER), ("mix", 0.5)]),
-        "vibrato" => ("modulation", &[("profile", profile::MOD_VIBRATO)]),
+        "vibrato" => ("modulation", &[("profile", profile::MOD_VIBRATO), ("depth", 0.5)]),
         "trem" => ("modulation", &[("profile", profile::MOD_OPTO), ("depth", 0.5)]),
         "delay" => (
             "delay",

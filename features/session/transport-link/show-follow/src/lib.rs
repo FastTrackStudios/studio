@@ -43,6 +43,10 @@ pub struct Cue {
     /// the wire, so a follower or host from before it reads the rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<alloc::string::String>,
+    /// Which of the song's sections of that name it is, from 1 (its second
+    /// Chorus: 2), when the coordinator says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nth: Option<u32>,
 }
 
 /// What the coordinator sends.

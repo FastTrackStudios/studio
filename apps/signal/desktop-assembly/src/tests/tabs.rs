@@ -67,7 +67,7 @@ fn open(home: &Path, load: bool) -> (Desktop, Arc<Bench>) {
             let shut = kept.shut.lock().expect("the gate");
             drop(kept.opened.wait_while(shut, |shut| *shut).expect("the gate"));
             if kept.gone.load(std::sync::atomic::Ordering::Relaxed) {
-                return Err(signal_performance::RigError::NotStarted {
+                return Err(signal_performance::RigError::NoDevice {
                     why: "the interface isn't plugged in".to_owned(),
                 });
             }
@@ -340,6 +340,8 @@ fn a_rig_whose_interface_comes_back_plays_again_by_itself() {
     let (desktop, bench) = open(home.path(), true);
     until(&desktop, "the rig plays", || plays(&desktop, GUITAR));
     let rig = bench.rig(GUITAR);
+    let patch = rig.patches().last().expect("a patch").clone();
+    assert!(rig.play(&patch));
     let made = bench.count();
     bench.gone.store(true, Relaxed);
     rig.unplug();
@@ -355,6 +357,33 @@ fn a_rig_whose_interface_comes_back_plays_again_by_itself() {
     until(&desktop, "it plays again", || plays(&desktop, GUITAR));
     assert_eq!(bench.count(), made + 1);
     assert!(bench.sounds(GUITAR));
+    assert_eq!(bench.rig(GUITAR).playing(), patch, "on the patch it was on");
+}
+
+/// Signal opened before the interface is plugged in: once it is, it plays.
+#[test]
+fn a_rig_loaded_with_no_interface_plays_once_theres_one() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench) = open(home.path(), false);
+    bench.gone.store(true, Relaxed);
+    desktop.load_rig(GUITAR);
+    until(&desktop, "it's said", || matches!(desktop.rig(), RigNow::None { failed: Some(_) }));
+    bench.gone.store(false, Relaxed);
+    until(&desktop, "it plays", || plays(&desktop, GUITAR));
+}
+
+/// A rig closed with changes not saved, copied: the copy has them.
+#[test]
+fn a_copy_of_a_rig_closed_unsaved_has_its_changes() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, _, bass) = both(home.path());
+    slower(&desktop);
+    desktop.close_rig(bass);
+    let copy = desktop.duplicate_rig(BASS).expect("copied");
+    desktop.load_rig(&copy);
+    until(&desktop, "the copy", || plays(&desktop, &copy));
+    assert_eq!(desktop.live().document.profile().expect("a profile").tempo_bpm, 61.0);
 }
 
 /// A cue sheet that doesn't read (a comma too many, by hand) is left as it

@@ -145,7 +145,7 @@ fn kinds_of(block: &Block, last_capture: bool) -> &'static [&'static str] {
         "nam" if last_capture => &["amp", "drive"],
         "nam" => &["drive", "boost", "amp"],
         "comp" => &["compressor"],
-        "limiter" => &["compressor"],
+        "limiter" => &["limiter", "compressor"],
         "modulation" => &["chorus", "trem", "vibrato", "flanger", "phaser"],
         "gate" => &["gate"],
         "pitch" => &["pitch"],

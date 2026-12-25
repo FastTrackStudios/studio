@@ -8,7 +8,7 @@ use signal_performance::{FootController as _, PerformAction};
 use song_base::{Section, SongBase};
 use tempo_map::{TempoMap, TimeSignature};
 
-use super::{Desktop, Heard, save_sheet, sheet_to_edit};
+use super::{BaseRead, Desktop, Heard, LOOKS_AT_SESSION, leaves, save_sheet, sheet_to_edit};
 use crate::tests::tabs::{BASS, GUITAR, both, plays, until};
 
 fn cue(section: &str, patch: &str) -> Cue {
@@ -242,7 +242,12 @@ fn a_patch_programmed_in_the_second_tag_is_the_second_tags() {
             tempo: TempoMap::constant(120.0, TimeSignature::default()),
             reference: Vec::new(),
         };
-        state.bases = vec![(EntryId(1), Some(base))];
+        let read = BaseRead {
+            base: Some(base),
+            written: None,
+            looked: std::time::Instant::now(),
+        };
+        state.bases = vec![(EntryId(1), read)];
         state.heard = Some(Heard {
             entry: EntryId(1),
             section: Some("Tag".into()),
@@ -288,4 +293,85 @@ fn a_song_picked_by_hand_beside_the_show_plays_its_patch_on_its_rig() {
     assert_eq!(state.place, Some(Place { song: 1, cue: 0 }));
     drop(state);
     assert_eq!(told(&desktop), [on_bass]);
+}
+
+/// A show with no copy of its songs here says its sections: the second
+/// Chorus is its own, and between two sections the patch on stays.
+#[test]
+fn the_shows_word_places_the_song_and_none_moves_nothing() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, ..) = both(home.path());
+    set(&desktop, &["One"]);
+    let mut state = desktop.state.borrow_mut();
+    let profile = desktop.profile_on(&state);
+    let patches: Vec<String> = profile
+        .stacks
+        .iter()
+        .flat_map(|stack| {
+            stack
+                .patches
+                .iter()
+                .map(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0))
+        })
+        .take(2)
+        .collect();
+    let (one, two) = (&patches[0], &patches[1]);
+    let cues = vec![cue("Intro", one), cue("Chorus", one), cue("Chorus (2)", two)];
+    state.sheet.songs.insert("One".into(), cues);
+    let mut go = |seconds: f64, said: Option<(&str, u32)>, come: bool| {
+        let said = said.map(|(name, nth)| (name.to_owned(), nth));
+        desktop.follow_auto(&mut state, EntryId(1), seconds, true, said, seconds * 1e3, come);
+        state.place.expect("a place").cue
+    };
+    assert_eq!(go(0.0, None, true), 0, "come, nothing said: the first");
+    assert_eq!(go(20.0, Some(("Chorus", 1)), false), 1);
+    assert_eq!(go(60.0, Some(("Chorus", 2)), false), 2);
+    desktop.pedal.take_programmed();
+    assert_eq!(go(80.0, None, false), 2, "after the last section");
+    assert!(desktop.pedal.take_programmed().is_empty());
+}
+
+/// The link gone: the show's last song is followed until the player goes to
+/// another, which is theirs until the show is heard again.
+#[test]
+fn a_player_stepping_on_after_the_link_went_is_left_alone() {
+    assert!(!leaves(false, true, Some(1), Some(1)), "on the show's song");
+    assert!(leaves(false, true, Some(2), Some(1)));
+    assert!(leaves(true, true, Some(1), Some(1)), "and back on it");
+    assert!(!leaves(true, false, Some(2), Some(1)), "heard again");
+    assert!(!leaves(false, true, None, Some(1)), "no set of their own");
+}
+
+/// The song's session saved again while the set is on is read again; one
+/// half written leaves what was read.
+#[test]
+fn a_songs_session_is_read_again_once_its_saved() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, ..) = both(home.path());
+    let folder = home.path().join("One");
+    let file = folder.join("One.session");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let mut state = desktop.state.borrow_mut();
+    state.folders = vec![(EntryId(1), Some(folder.display().to_string()))];
+    let mut at = std::time::SystemTime::now();
+    let mut save = |text: &str| {
+        at += std::time::Duration::from_secs(10);
+        std::fs::write(&file, text).expect("written");
+        let opened = std::fs::File::options().write(true).open(&file).expect("there");
+        opened.set_modified(at).expect("dated");
+    };
+    let whole = session_text::to_text(&project::ProjectState::default());
+    save("(");
+    assert!(Desktop::base(&mut state, EntryId(1)).is_none());
+    save(&whole);
+    let later = |state: &mut super::State| {
+        for (_, read) in &mut state.bases {
+            read.looked = read.looked.checked_sub(LOOKS_AT_SESSION).expect("a while ago");
+        }
+    };
+    later(&mut state);
+    assert!(Desktop::base(&mut state, EntryId(1)).is_some(), "read again");
+    save("(");
+    later(&mut state);
+    assert!(Desktop::base(&mut state, EntryId(1)).is_some(), "as it was");
 }

@@ -51,6 +51,7 @@ fn cue(entry: setlist::EntryId, seconds: f64, now: f64) -> Cue {
             ..ShowPosition::default()
         },
         section: None,
+        nth: None,
     }
 }
 

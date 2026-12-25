@@ -59,7 +59,7 @@ const KNOBS: [(&str, &[Aim]); 16] = [
                 "input_db",
                 Move::Add(12.0),
             ),
-            (&["drive"], "drive", Move::Lin),
+            (&["boost-pedal", "drive-1", "drive-2", "drive-3", "drive"], "drive", Move::Lin),
         ],
     ),
     // The amps' drive: their captures' input.
@@ -97,7 +97,11 @@ const KNOBS: [(&str, &[Aim]); 16] = [
     // The patch's level, ±6 dB.
     (
         "Output",
-        &[(&["limit"], "in_gain", Move::Add(6.0)), (&["trim"], "gain_db", Move::Add(6.0))],
+        &[
+            (&["limit"], "in_gain", Move::Add(6.0)),
+            (&["trim"], "gain_db", Move::Add(6.0)),
+            (&["trim"], "output_gain", Move::Add(6.0)),
+        ],
     ),
 ];
 
@@ -270,4 +274,25 @@ pub fn set_offset(chain: &mut Chain, name: &str, offset: f64) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::old_macros;
+
+    /// What a slot starts with is moved by the knob of its name.
+    #[test]
+    fn a_slots_starting_block_has_a_knob() {
+        for (kind, id, knob) in [
+            ("drive", "drive-1", "Drive"),
+            ("limiter", "limit", "Output"),
+            ("volume", "trim", "Output"),
+            ("vibrato", "vibrato", "Mod"),
+        ] {
+            let block = crate::blocks::starting(kind, id, kind).expect("a block");
+            let made = old_macros(&[block]);
+            let moved = made.iter().find(|each| each.name == knob).map_or(0, |knob| knob.targets.len());
+            assert!(moved > 0, "{id}: {knob} moves nothing");
+        }
+    }
 }

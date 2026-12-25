@@ -125,7 +125,7 @@ impl SharedCard {
                 .iter()
                 .any(|name| sound_card::matches_name(name, &setup.device))
         {
-            return Err(RigError::NotStarted {
+            return Err(RigError::NoDevice {
                 why: format!("{} isn't plugged in", setup.device),
             });
         }

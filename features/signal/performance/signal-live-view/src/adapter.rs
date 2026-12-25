@@ -60,6 +60,8 @@ pub struct Live {
     /// "Save to library".
     pub autosaves: bool,
     tuner: Tuner,
+    /// The tuner is up from the rig before it, for the screen to show.
+    tuning: Cell<bool>,
     /// What was done, to undo: the rig's, so it's there again when its
     /// screen is put up again (another rig's tab was on).
     history: RefCell<History>,
@@ -124,6 +126,7 @@ impl Live {
             autosaves: false,
             tuner,
             history: RefCell::default(),
+            tuning: Cell::default(),
             tapped: Cell::default(),
             before: RefCell::default(),
         }
@@ -146,12 +149,23 @@ impl Live {
         self.tapped.set(None);
     }
 
+    /// The player left it: made again, it doesn't come back tuning.
+    pub fn stop_tuning(&self) {
+        self.tuner.show(false);
+    }
+
     /// Taking over from `before`, the same rig made again: what was done on
     /// it can still be undone, and its tapped tempo stands.
     #[must_use]
     pub fn after(self, before: &Live) -> Live {
         self.history.replace(before.history.borrow().clone());
         self.tapped.set(before.tapped.get());
+        // Tuning while it was made again: still tuning, still muted.
+        if before.tuner.shown.load(Relaxed) {
+            self.rig.mute_input(true);
+            self.tuner.show(true);
+            self.tuning.set(true);
+        }
         self
     }
 
@@ -446,9 +460,10 @@ impl Rig {
     pub fn new(live: Rc<Live>) -> Self {
         let profile = live.profile_now();
         // A screen opens with its tuner down, whatever the one before it
-        // was left with.
-        live.rig.mute_input(false);
-        live.tuner.show(false);
+        // was left with; but the same rig made again goes on tuning.
+        let tuning = live.tuning.take();
+        live.rig.mute_input(tuning);
+        live.tuner.show(tuning);
         Rig {
             live,
             profile: Signal::new(profile),
@@ -457,7 +472,10 @@ impl Rig {
             toast: Signal::new(None),
             pressed: Signal::new(Vec::new()),
             taps: Signal::new(logic::TapTempo::default()),
-            tuner: Signal::new(TunerView::default()),
+            tuner: Signal::new(TunerView {
+                shown: tuning,
+                ..TunerView::default()
+            }),
             filling: Signal::new(None),
             replacing: Signal::new(None),
             trying: Signal::new(None),
@@ -2750,6 +2768,23 @@ mod tests {
             assert!(rig.undo());
             assert_eq!(shown(rig), 0.9);
         });
+    }
+
+    /// The rig made again while the player tunes: still muted, still tuning.
+    #[test]
+    fn a_rig_made_again_goes_on_tuning() {
+        let made = || {
+            let rig = Arc::new(signal_performance_fake::FakeRig::new(&guitar().rig_patches()));
+            (rig.clone(), Live::held(rig, "Test rig".to_owned(), guitar()))
+        };
+        let (_, before) = made();
+        before.tuner.show(true);
+        let (rig, live) = made();
+        let live = live.after(&before);
+        assert!(rig.told().muted && live.tuning.get());
+        let (rig, live) = made();
+        let (_, before) = made();
+        assert!(!live.after(&before).tuning.get() && !rig.told().muted);
     }
 
     /// The tuner stays up while the show changes patch under it, and comes
