@@ -41,6 +41,20 @@ pub fn part_of(text: &str, ways: &[i8], name: &str, treble: bool) -> Result<Part
         // Numbers alone are read the same in any key.
         crate::transpose::moved_or_same(text, semitones)?.unwrap_or_else(|| text.to_owned())
     };
+    // Notes by their numbers in a chart that names no key are read as in C:
+    // the part says which key they're in.
+    let by_number = chart
+        .sections
+        .iter()
+        .flat_map(ChartSection::measures)
+        .flat_map(|bar| &bar.melodies)
+        .flat_map(|melody| &melody.notes)
+        .any(|note| note.scale_degree.is_some());
+    if by_number && semitones % 12 != 0 && crate::transpose::key_at(text, 1).is_none() {
+        let key = crate::transpose::MAJORS[usize::from(semitones.rem_euclid(12).unsigned_abs())];
+        let now = read_document(&moved).map_err(ChartRefusal::does_not_read)?;
+        moved = crate::text::set_key(&moved, &now, 1, key)?;
+    }
     let to = read_document(&moved).map_err(ChartRefusal::does_not_read)?;
     let mut lines = vec![(HeaderField::Part, name)];
     if treble {

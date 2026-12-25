@@ -350,14 +350,16 @@ fn a_section_of_no_chord_isnt_given_the_last_ones_chords() {
 
 #[test]
 fn a_chord_nobody_reads_is_said_and_no_heading() {
-    let done = imported("a.cho", b"[C]a\n[H7]\n[G]b\n");
-    assert_eq!(bars_of(&done.text), [3], "{}", done.text);
-    assert!(done.losses.iter().any(|loss| loss.contains("H7")), "{:?}", done.losses);
+    for name in ["H7", "Hm", "Fis", "Hbm", "h"] {
+        let done = imported("a.cho", format!("[C]a\n[{name}]\n[G]b\n").as_bytes());
+        assert_eq!(bars_of(&done.text), [3], "{name}: {}", done.text);
+        assert!(done.losses.iter().any(|loss| loss.contains(name)), "{name}: {:?}", done.losses);
+    }
 }
 
 #[test]
 fn a_short_heading_that_is_no_chord_opens_its_section() {
-    for name in ["End", "Out", "V1"] {
+    for name in ["End", "Out", "V1", "B-part", "D.C."] {
         let done = imported("a.cho", format!("[C]a\n[{name}]\n[G]b\n").as_bytes());
         assert_eq!(bars_of(&done.text), [1, 1], "{name}: {}", done.text);
         assert_eq!(done.losses, Vec::<String>::new(), "{name}");

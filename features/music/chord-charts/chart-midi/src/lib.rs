@@ -28,7 +28,7 @@ use std::fmt::Write as _;
 use chord_chart::Chart;
 use chord_chart::chart::melody::MelodyNote;
 use chord_chart::chart::types::{ChordInstance, Measure, RhythmElement};
-use chord_chart::chart::{LayoutBreak, LyricLine, RepeatMark};
+use chord_chart::chart::{LayoutBreak, RepeatMark};
 use chord_chart::chord::{ChordRhythm, PushPullAmount, PushPullBase};
 use chord_chart::time::{MusicalPositionExt, TimeSignature};
 use keyflow_lang::text::chart::parse_chart;
@@ -204,10 +204,12 @@ fn rest_text(rhythm: &ChordRhythm, unit: u8) -> String {
     let times = |value: String, times: u16| if times > 1 { format!("{value}*{times}") } else { value };
     match rhythm {
         ChordRhythm::Explicit(d) => times(value_text(d), d.multiplier.unwrap_or(1)),
-        ChordRhythm::Slashes { count, .. } => {
+        ChordRhythm::Slashes { count, dotted, .. } => {
             let count = (*count).max(1);
             if count.is_power_of_two() && unit.is_multiple_of(count) {
-                (unit / count).to_string()
+                format!("{}{}", unit / count, if *dotted { "." } else { "" })
+            } else if *dotted {
+                times((u16::from(unit) * 2).to_string(), u16::from(count) * 3)
             } else {
                 times(unit.to_string(), u16::from(count))
             }
@@ -916,7 +918,7 @@ fn write_lanes(item: &mut MidiItem, chart: &Chart, section: usize, bars: &[Place
         let name = track.name.clone().unwrap_or_default();
         if !line.timed {
             // Words with no place: kept as written, not all sung on bar 1.
-            add(item, lane_at, custom(names::LYRICS, [name, words(line)]));
+            add(item, lane_at, custom(names::LYRICS, [name, line.to_chord_text()]));
             continue;
         }
         add(item, lane_at, custom(names::LYRICS, [name]));
@@ -947,15 +949,6 @@ fn write_lanes(item: &mut MidiItem, chart: &Chart, section: usize, bars: &[Place
             add(item, ticks(bar.at + f64::from(syllable.beat) * per_beat), body);
         }
     }
-}
-
-/// The words of a line, as a lane with no places writes them.
-fn words(line: &LyricLine) -> String {
-    let joined = line
-        .syllables
-        .iter()
-        .map(|syllable| format!("{}{}", syllable.text, if syllable.hyphen_after { "-" } else { " " }));
-    joined.collect::<String>().trim_end().to_owned()
 }
 
 /// Whether a chart opening with `title` alone on its line is called that:
@@ -1270,7 +1263,8 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
             .iter()
             .find(|n| n.name == names::SYMBOL)
             .and_then(|n| n.values.first())
-            .cloned();
+            // Items made before slashes were kept apart end in them.
+            .map(|symbol| symbol.trim_end_matches('/').to_owned());
         let written = as_written.or(written);
         let symbol = match written.as_deref().and_then(|w| split_root(w).map(|(r, rest)| (w, r, rest))) {
             Some((w, r, _)) if r.names(root.pitch) => w.to_string(),
@@ -1462,19 +1456,21 @@ fn text(
         if let Some(ending) = &bar.ending {
             let _ = write!(line, "{ending} ");
         }
+        // Beside a melody these are inside its `<< … >>`, which is all of its bar.
+        let mut opening = String::new();
         if bar.section.is_none()
             && let Some((_, k)) = keys.iter().find(|(at, _)| *at == bar.at && bar.at != 0)
         {
-            let _ = write!(line, "{} ", header_key(k));
+            let _ = write!(opening, "{} ", header_key(k));
         }
-        if bar.meter != meter {
+        if bar.meter != meter || bar.pickup {
             if !bar.pickup && bars.get(n + 1).map(|b| b.meter) == Some(bar.meter) {
-                let _ = write!(line, "T{}/{} ", bar.meter.0, bar.meter.1);
+                let _ = write!(opening, "T{}/{} ", bar.meter.0, bar.meter.1);
                 meter = bar.meter;
             } else {
-                let _ = write!(line, "!T{}/{} ", bar.meter.0, bar.meter.1);
+                let _ = write!(opening, "!T{}/{} ", bar.meter.0, bar.meter.1);
                 if bar.pickup {
-                    line.push_str("pickup ");
+                    opening.push_str("pickup ");
                 }
             }
         }
@@ -1540,8 +1536,9 @@ fn text(
                     format!("m{{ {} }}", notes.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join(" "))
                 })
                 .collect();
-            line.push_str(&format!("<< {} ; {} >>", words.join(" "), lanes.join(" ; ")));
+            line.push_str(&format!("<< {opening}{} ; {} >>", words.join(" "), lanes.join(" ; ")));
         } else {
+            line.push_str(&opening);
             line.push_str(&words.join(" "));
         }
         // A long rest's repeat ends after the last of its bars.

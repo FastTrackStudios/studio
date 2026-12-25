@@ -325,7 +325,8 @@ impl<'a> ChartParser<'a> {
 
         // Inline-content forms put the chords after a `:` or `,`
         // (e.g. "VS 8: Cm Fm", "intro, Cm"); the marker is the part before it.
-        let marker = match trimmed.find([':', ',']) {
+        let mark = |mark| super::sections::marks_outside_notes(trimmed, mark).next();
+        let marker = match mark(':').into_iter().chain(mark(',')).min() {
             Some(i) => trimmed[..i].trim(),
             None => trimmed,
         };

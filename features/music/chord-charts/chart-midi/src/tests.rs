@@ -617,6 +617,15 @@ fn what_a_chart_says_comes_back_as_said() {
             "Song - Band\n#C 100bpm 4/4\n\nVS 2\nC\nF\n[lyrics]\nAmazing grace\n",
             "\nAmazing grace\n",
         ),
+        (
+            "Song - Band\n#C 100bpm 4/4\n\nVS 2\n<< !T1/4 pickup G ; m{ G:44 } >>\nC\nF\n",
+            "<< !T1/4 pickup G",
+        ),
+        (
+            "Song - Band\n#C 100bpm 4/4\n\nVS 2\nC\n<< !T3/4 G ; m{ G:42. } >>\n\nCH 1\nC\n",
+            "<< !T3/4 G",
+        ),
+        ("Song - Band\n#C 100bpm 4/4\n\nVS 1\nC // /. G_8\n", "VS 1\n"),
         ("X\n#G 90bpm 3/4\n\\title \"Intro\"\n\nVS 1\nG\n", "\\title \"Intro\"\n"),
     ] {
         let (chart, back, out) = round_trip(text);

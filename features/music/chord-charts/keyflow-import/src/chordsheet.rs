@@ -306,18 +306,31 @@ pub(crate) fn bracketed_head(name: &str, after: &str) -> Option<Head> {
     }
 }
 
-/// `H7`, `Hm`, `X/Y`, but not `End` or `V1`.
+/// `H7`, `Hm`, `Cis`, `am`, `X/Y`, but not `End`, `V1` or `B-part`.
 fn looks_like_a_chord(name: &str) -> bool {
     if name.find(['/', '#']).is_some_and(|at| at <= 3) {
         return true;
     }
-    let Some(rest) = name.strip_prefix(|c| matches!(c, 'A'..='H')) else {
-        return false;
+    let mut letters = name.chars();
+    let rest = match letters.next() {
+        Some('A'..='H') => letters.as_str(),
+        // `am`: the minor chord, as German sheets write it.
+        Some('a'..='h') => return matches!(letters.as_str(), "" | "m" | "is" | "es" | "s"),
+        _ => return false,
     };
-    let size = rest.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-    let kind = &rest[..rest.len() - size.len()];
-    let known = matches!(kind, "" | "b" | "m" | "M" | "maj" | "min" | "sus" | "dim" | "aug" | "add");
-    known && !size.starts_with(['1', '3', '8']) || known && size.starts_with("11") || known && size.starts_with("13")
+    // `Cis`, `Des`, `Es`.
+    let bent = ["is", "es", "s", "b"]
+        .iter()
+        .find_map(|sign| rest.strip_prefix(sign).filter(|after| !after.starts_with("us")));
+    [Some(rest), bent].into_iter().flatten().any(|kind| {
+        let size = kind.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        let known = matches!(
+            &kind[..kind.len() - size.len()],
+            "" | "m" | "M" | "maj" | "min" | "sus" | "dim" | "aug" | "add"
+        );
+        let figure = ["2", "4", "5", "6", "7", "9", "11", "13", "(", "+", "°", "ø"];
+        known && (size.is_empty() || figure.iter().any(|sign| size.starts_with(sign)))
+    })
 }
 
 /// `Guitar Solo`, `Last Chorus`: words that end in a section's kind, or begin with one.

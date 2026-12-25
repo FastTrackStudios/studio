@@ -817,6 +817,11 @@ pub(crate) fn is_one_chord(symbol: &str) -> bool {
     if !symbol.starts_with(|c: char| ('A'..='G').contains(&c)) {
         return false;
     }
+    // `Fis`, `Des`, `As`: German names, that the chart parser takes for F, D and A.
+    let german = |sign| symbol[1..].strip_prefix(sign).is_some_and(|after| !after.starts_with("us"));
+    if ["is", "es", "s"].into_iter().any(german) {
+        return false;
+    }
     let chart = format!("T\n#C 120bpm 4/4\n\nVS 1\n{symbol}\n");
     match parse_chart(&chart) {
         Ok(chart) => chart

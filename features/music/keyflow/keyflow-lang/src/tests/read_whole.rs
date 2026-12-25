@@ -201,3 +201,13 @@ fn a_heading_with_a_comment_is_still_where_it_is_written() {
         .collect();
     assert_eq!(starts, [Some(4), Some(8)]);
 }
+
+#[test]
+fn a_colon_or_a_comma_in_a_headings_note_is_the_notes_own() {
+    for heading in ["VS 2 (soft: keys, pads)", "VS 2 \"in: keys, pads\"", "[Solo: sax, keys] 2"] {
+        let chart = chart(&format!("{heading}\nC\nF\n\n{heading}: G | D"));
+        let bars: Vec<_> = chart.sections.iter().map(|section| section.measures().len()).collect();
+        assert_eq!(bars, [2, 2], "{heading}");
+        assert!(chart.sections.iter().all(|section| section.source_span.is_some()), "{heading}");
+    }
+}

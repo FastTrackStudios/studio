@@ -29,7 +29,7 @@ use crate::page::{drawn, drawn_bars};
 use crate::text::{block, is_key_token, key_token, reads, set_key, splice};
 
 /// The keys a chart is written in, by semitone from C.
-const MAJORS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+pub(crate) const MAJORS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const MINORS: [&str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
 
 /// `text` with every key, chord and written note `by` semitones higher
@@ -1077,6 +1077,11 @@ fn put_melody_back(a: &mut Melody, b: &Melody, by: i8) -> Result<(), String> {
         let went = |now: &[i16], was: &[i16], by: i16| now.len() == was.len() && now.iter().zip(was).all(|(now, was)| *now == was + by);
         if !went(&sounding(a), &sounding(b), own) || !went(&graces(a), &graces(b), i16::from(by)) {
             return Err(format!("the note {b} would come out as {a}"));
+        }
+        if b.scale_degree.is_some() && !graces(b).is_empty() {
+            return Err(format!(
+                "the note {b} is by its number and its grace notes by letter: write them one way"
+            ));
         }
         for (now, was) in a.articulations.iter_mut().zip(&b.articulations) {
             if grace_pitches(now).is_some() && grace_pitches(was).is_some() {

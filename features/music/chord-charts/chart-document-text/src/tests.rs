@@ -542,6 +542,8 @@ fn a_chart_saved_is_the_chart_it_was() {
     for text in [
         "Song - Band\n#C 120bpm 4/4\n\nVS 2: Cm | Fm\n",
         "Song - Band\n#C 120bpm 4/4\n\nVS 2 ; slow\nCm\nFm\n",
+        "Song - Band\nbEb 100 BPM 4/4\n\nVS 1\nEb\n",
+        "Song - Band\n#Emin 100bpm 3/4 ; live\nAlto sax\n\nVS 1\nEm\n",
         "Song - Band\nA lullaby\n#G 120bpm 4/4\n\nVS 1\nG\n",
         "Song - Band\nA lullaby\nAlto sax\n#G 120bpm 4/4\n\nVS 1\nG\n",
         "Song - Band\n#C 120bpm 4/4\n\\media \"https://a.example/watch?v=b\"\n\nVS 1\nC\n",
@@ -551,5 +553,15 @@ fn a_chart_saved_is_the_chart_it_was() {
         assert_eq!(said(&once), said(text), "{text}\nwritten as:\n{once}");
         assert_eq!(written(&bound(&once)), once, "written again");
         assert_eq!(page(&once), page(text), "{text}\nwritten as:\n{once}");
+        assert_eq!(once.contains(';'), text.contains(';'), "its comment: {once}");
+    }
+}
+
+#[test]
+fn bars_on_a_heading_and_under_it_are_all_kept() {
+    for text in ["VS 2: Cm | Fm | Gm | Ab\n", "VS 2: Cm | Fm\nGm | D\n"] {
+        let once = written(&bound(&format!("Song - Band\n#C 120bpm 4/4\n\n{text}")));
+        assert!(once.contains("VS 4\n"), "{once}");
+        assert_eq!(page(&once).sections[0].bars.len(), 4, "{once}");
     }
 }

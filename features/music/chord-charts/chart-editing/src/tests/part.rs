@@ -71,3 +71,11 @@ fn a_part_of_a_chart_with_no_title_or_key() {
     assert!(numbers.text.contains("VS 2\n1\n4\n"), "{}", numbers.text);
     assert_eq!((numbers.steps, numbers.semitones), (-2, -3));
 }
+
+#[test]
+fn notes_by_number_with_no_key_are_given_the_parts() {
+    let part = part_of("Made Up\n4/4\n\nVS 1\n<< 1 ; m{ 1_4 3_4 5_4 1_4 } >>\n", &[2], "B♭ part", true).unwrap();
+    let chart = keyflow_lang::text::chart::parse_chart(&part.text).unwrap();
+    let key = chart.key_changes.last().map(|change| &change.to_key).or(chart.initial_key.as_ref());
+    assert_eq!(key.map(|key| key.short_name()).as_deref(), Some("D"), "{}", part.text);
+}
