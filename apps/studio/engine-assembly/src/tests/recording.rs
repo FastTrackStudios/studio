@@ -438,7 +438,11 @@ fn opening_another_song_leaves_the_takes_in_the_one_recorded() {
     assert!(!engine.recorder_state().recording(), "stopped with the song left");
     assert_eq!(engine.project.state().items.all().len(), 0, "nothing of it here");
     engine.open(&first).unwrap();
-    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1, "the take is where it was sung");
+    assert_eq!(
+        engine.project.state().items.on(TrackId(2)).count(),
+        1,
+        "the take is where it was sung"
+    );
 }
 
 /// The setlist's own way to another song doesn't stop anything first: what
@@ -456,7 +460,11 @@ fn a_song_swapped_in_while_recording_gets_none_of_the_takes() {
     engine.session.open(&second).unwrap();
     engine.link_tick(engine.midi_now_us());
     assert!(!engine.recorder_state().recording(), "the tick stopped it");
-    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 0, "the same track here has nothing new");
+    assert_eq!(
+        engine.project.state().items.on(TrackId(2)).count(),
+        0,
+        "the same track here has nothing new"
+    );
     engine.open(&first).unwrap();
     assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1);
 }
@@ -468,10 +476,7 @@ fn a_track_taken_away_while_it_records_comes_back_for_its_take() {
     click_and_mic(&engine);
     run(&engine, "recorder.start_recording", json!({})).unwrap();
     engine.render_wav(4 * u64::from(BLOCK)).unwrap();
-    engine
-        .project
-        .execute(TrackAction::RemoveTrack { id: TrackId(2) }.into())
-        .unwrap();
+    engine.project.execute(TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
     run(&engine, "recorder.stop_recording", json!({})).unwrap();
     let state = engine.project.state();
     assert_eq!(state.tracks.get(TrackId(2)).unwrap().name, "Mic");

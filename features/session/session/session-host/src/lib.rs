@@ -15,6 +15,12 @@
 //!   [`Host::set_document`]), and one of another document is dropped: a
 //!   copy still on the last song never merges it into the next one. A
 //!   copy that joined by invite learns its document from the first update.
+//!   Whoever keeps several (the engine: [`Host::with_documents`]) puts each
+//!   update in the one it's of, so an edit made as the song is switched is
+//!   in the song it was made in.
+//! - **Another song.** Who shares the session says which document it's of
+//!   ([`Frame::Document`]); a copy joined from elsewhere follows when that
+//!   changes, onto an empty copy they fill.
 //! - **Who is here** is never saved: session actions travel as frames and
 //!   every host applies them by the session's rule, timed by its own clock
 //!   as they arrive (two programs' clocks needn't agree); a device not heard
@@ -59,6 +65,10 @@ enum Document {
 /// or another kept here (a song just left); `false` when it isn't here.
 type Take = Arc<dyn Fn(u64, Vec<Update>) -> Result<bool, SyncError> + Send + Sync>;
 
+/// Makes our copy an empty one of another document, which the others fill;
+/// `false` when what's open here has to stay.
+type Follow = Arc<dyn Fn(u64) -> bool + Send + Sync>;
+
 /// One device's part in a session: a handle, cloned to share it (the
 /// engine's dispatch and the frame loop drive the same host).
 #[derive(Clone)]
@@ -88,8 +98,12 @@ struct Inner {
     now_ms: f64,
     /// Which document our copy is: what our frames are tagged with.
     document: Document,
-    /// Where updates go by the document they're of, when several are kept.
-    take: Option<Take>,
+    /// Where updates go by the document they're of, and how to follow to
+    /// another, when several are kept.
+    documents: Option<(Take, Follow)>,
+    /// The document who shares the session last said it's of: what they
+    /// were told of ours, or what we heard of theirs.
+    shown: Option<u64>,
     /// The document each update held while locked is of, arrived and made:
     /// a song switched to meanwhile gets neither.
     held_of: (Vec<Option<u64>>, Vec<Option<u64>>),
@@ -116,7 +130,8 @@ impl Host {
             sharing: None,
             now_ms,
             document: Document::Known(None),
-            take: None,
+            documents: None,
+            shown: None,
             held_of: Default::default(),
         };
         inner.join_me(now_ms);
@@ -148,10 +163,16 @@ impl Host {
     /// Updates put in the document they're of by `take`, the one open or
     /// another it keeps: an edit that arrives just as the song is switched
     /// goes in the song it was made in. `take` says `false` when that
-    /// document isn't here.
+    /// document isn't here. `follow` makes ours an empty copy of another:
+    /// asked when a session we joined opens another song, `false` when what
+    /// we have has to stay.
     #[must_use]
-    pub fn with_documents(self, take: impl Fn(u64, Vec<Update>) -> Result<bool, SyncError> + Send + Sync + 'static) -> Host {
-        self.inner().take = Some(Arc::new(take));
+    pub fn with_documents(
+        self,
+        take: impl Fn(u64, Vec<Update>) -> Result<bool, SyncError> + Send + Sync + 'static,
+        follow: impl Fn(u64) -> bool + Send + Sync + 'static,
+    ) -> Host {
+        self.inner().documents = Some((Arc::new(take), Arc::new(follow)));
         self
     }
 
@@ -248,6 +269,11 @@ impl Host {
             }
         }
         if !inner.hold.locked {
+            // Said again however often: it may have been lost.
+            if inner.sharing.is_some() {
+                inner.shown = None;
+            }
+            inner.say_document();
             inner.say_version();
         }
         inner.session = inner.session.expire(now_ms);
@@ -304,11 +330,67 @@ impl Inner {
         }
     }
 
-    fn say_version(&mut self) {
-        self.tag();
+    /// The same, `frame` being of `document`: read from it, whatever is
+    /// open by now.
+    fn send_of(&mut self, document: Option<u64>, to: To, frame: &Frame) {
         if let Some(link) = &mut self.link {
-            link.say_version();
+            link.document = document;
+            link.send(to, frame);
         }
+    }
+
+    fn say_version(&mut self) {
+        self.say_version_to(To::Everyone);
+    }
+
+    /// What we have, of the document we have it of: a song opened between
+    /// the two is said a heartbeat later.
+    fn say_version_to(&mut self, to: To) {
+        let document = self.document_now();
+        let version = Frame::Version(self.shared.version());
+        if self.document_now() == document {
+            self.send_of(document, to, &version);
+        }
+    }
+
+    /// Sharing: everyone is told which document the session is of, when it
+    /// isn't the one they were last told.
+    fn say_document(&mut self) {
+        let document = self.document_now();
+        if self.sharing.is_none() || self.documents.is_none() || document == self.shown {
+            return;
+        }
+        self.shown = document;
+        if let Some(document) = document {
+            self.send(To::Everyone, &Frame::Document(document));
+        }
+    }
+
+    /// The session we joined is of `theirs` now: ours follows, what's been
+    /// done here sent first. Only when they open another: a song of our own
+    /// opened since stays.
+    fn follow(&mut self, theirs: u64) {
+        let Some((_, follow)) = self.documents.clone() else { return };
+        // Sharing, it's ours to say. Locked, it waits as their edits do:
+        // it's said again.
+        if self.sharing.is_some() || self.hold.locked || self.shown == Some(theirs) {
+            return;
+        }
+        self.shown = Some(theirs);
+        if self.document_now() == Some(theirs) {
+            return;
+        }
+        self.announce();
+        if !follow(theirs) {
+            tracing::warn!(
+                theirs,
+                "the session is of another song, and the one open here was never saved: it stays"
+            );
+            return;
+        }
+        self.announced = self.shared.version();
+        // Answered with the whole song.
+        self.say_version();
     }
 
     fn hello(&self, now_ms: f64) -> Option<Frame> {
@@ -326,6 +408,7 @@ impl Inner {
     }
 
     fn announce_since(&mut self, before: Version) {
+        let document = self.document_now();
         let now = self.shared.version();
         if now == before {
             return;
@@ -335,26 +418,23 @@ impl Inner {
         let Ok(Some(update)) = self.shared.updates_since(before) else {
             return;
         };
-        self.made(update);
+        self.made(document, update);
     }
 
-    /// An update made here: sent, or held while locked.
-    fn made(&mut self, update: Update) {
+    /// An update made here, of `document`: sent, or held while locked.
+    fn made(&mut self, document: Option<u64>, update: Update) {
         match self.hold.made(update) {
-            Some(update) => self.send(To::Everyone, &Frame::Update(update)),
-            None => {
-                let document = self.document_now();
-                self.held_of.1.push(document);
-            }
+            Some(update) => self.send_of(document, To::Everyone, &Frame::Update(update)),
+            None => self.held_of.1.push(document),
         }
     }
 
     /// `updates`, of `document`, taken in there: ours, or another kept here.
     fn take_in(&self, document: Option<u64>, updates: Vec<Update>) {
-        let taken = match (&self.take, document) {
-            (Some(take), Some(document)) => take(document, updates).map(|here| {
+        let taken = match (&self.documents, document) {
+            (Some((take, _)), Some(document)) => take(document, updates).map(|here| {
                 if !here {
-                    tracing::warn!(document, "edits of a song that isn't open here any more, not taken in");
+                    tracing::debug!(document, "edits of a song that isn't kept here, not taken in");
                 }
             }),
             _ if document.is_none() || document == self.document_now() => self.shared.receive(updates),
@@ -365,16 +445,37 @@ impl Inner {
         }
     }
 
+    /// The same for what came from the others: nobody needs it again.
+    /// Whether what's open here changed.
+    fn arrived(&mut self, document: Option<u64>, updates: Vec<Update>) -> bool {
+        let before = self.shared.version();
+        self.take_in(document, updates);
+        let now = self.shared.version();
+        let changed = now != before;
+        // A song opened meanwhile is another matter: all of it goes out.
+        if self.announced == before && (document.is_none() || self.document_now() == document) {
+            self.announced = now;
+        }
+        changed
+    }
+
     fn announce(&mut self) {
+        self.say_document();
+        let document = self.document_now();
         let now = self.shared.version();
         if now == self.announced {
             return;
         }
-        let before = std::mem::replace(&mut self.announced, now);
-        let Ok(Some(update)) = self.shared.updates_since(before) else {
+        let update = self.shared.updates_since(self.announced.clone());
+        if self.document_now() != document {
+            // Another song came in as this was read: which one it's of can't
+            // be told. The next announce reads it again.
             return;
-        };
-        self.made(update);
+        }
+        self.announced = now;
+        if let Ok(Some(update)) = update {
+            self.made(document, update);
+        }
     }
 
     /// `session-link`'s taking in, with the lock: updates that arrive while
@@ -387,6 +488,8 @@ impl Inner {
             return arrived;
         };
         self.tag();
+        let ours = self.document_now();
+        let mut shown = None;
         let events = carrier::Carrier::receive(&*carrier);
         let mut updates: Vec<Update> = Vec::new();
         let mut elsewhere: std::collections::BTreeMap<u64, Vec<Update>> = std::collections::BTreeMap::new();
@@ -412,9 +515,11 @@ impl Inner {
             };
             // Another document's (a copy still on another song): put there,
             // where that song is kept.
-            let Some(frame) = self.link.as_mut().and_then(|link| {
-                link.accept_or(&bytes, |document, update| elsewhere.entry(document).or_default().push(update))
-            }) else {
+            let Some(frame) = self
+                .link
+                .as_mut()
+                .and_then(|link| link.accept_or(&bytes, |document, update| elsewhere.entry(document).or_default().push(update)))
+            else {
                 continue;
             };
             arrived.frames += 1;
@@ -433,6 +538,7 @@ impl Inner {
                 },
                 Frame::Version(_) => {}
                 Frame::Session(said) => arrived.said.push(heard_at(said, now_ms)),
+                Frame::Document(document) => shown = Some(document),
             }
         }
         // A document learned from the first update: ours from now on.
@@ -441,26 +547,27 @@ impl Inner {
         {
             self.document = Document::Known(Some(learned));
         }
-        for (to, frame) in answers {
-            self.send(To::Peer(to), &frame);
+        // Of the document the link had as they came: the song open may be
+        // another by now.
+        let document = self.link.as_ref().and_then(|link| link.document);
+        // Answers read from another song than the one asked about are not
+        // sent: the asker, on the last one, would take both in.
+        let now = self.document_now();
+        if ours.is_none() || now == ours {
+            for (to, frame) in answers {
+                self.send_of(now, To::Peer(to), &frame);
+            }
+        }
+        if let Some(theirs) = shown {
+            self.follow(theirs);
         }
         for (document, updates) in elsewhere {
-            if self.take.is_some() {
-                self.take_in(Some(document), updates);
+            if self.documents.is_some() {
+                arrived.changed |= self.arrived(Some(document), updates);
             }
         }
         if !updates.is_empty() {
-            let before = self.shared.version();
-            // Of the document the link had as they came: the song open may
-            // be another by now.
-            let document = self.link.as_ref().and_then(|link| link.document);
-            self.take_in(document, updates);
-            let now = self.shared.version();
-            arrived.changed = now != before;
-            // What arrived came from the others: nobody needs it again.
-            if self.announced == before {
-                self.announced = now;
-            }
+            arrived.changed |= self.arrived(document, updates);
         }
         for said in &arrived.said {
             for action in &said.actions {
@@ -478,8 +585,13 @@ impl Inner {
                 self.send(To::Peer(peer), &hello);
             }
             if !self.hold.locked {
-                let version = Frame::Version(self.shared.version());
-                self.send(To::Peer(peer), &version);
+                if self.sharing.is_some()
+                    && self.documents.is_some()
+                    && let Some(document) = self.document_now()
+                {
+                    self.send(To::Peer(peer), &Frame::Document(document));
+                }
+                self.say_version_to(To::Peer(peer));
             }
         }
         arrived
@@ -489,6 +601,7 @@ impl Inner {
     fn alone(&mut self) {
         self.drop_link();
         self.sharing = None;
+        self.shown = None;
         self.session = Session::default();
         let now = self.now_ms;
         self.join_me(now);
@@ -542,22 +655,18 @@ impl SessionHost for Host {
         // hears what we have.
         let (arrived_in, made_in) = std::mem::take(&mut inner.held_of);
         let document = inner.document_now();
-        // What was made in a song since left is in that song: whoever opens
-        // it has it from there.
-        for (update, _) in held.outgoing.into_iter().zip(made_in).filter(|(_, of)| *of == document) {
-            inner.send(To::Everyone, &Frame::Update(update));
+        // Each of the song it was made in: one since left is still that
+        // song's, for whoever is on it.
+        for (update, of) in held.outgoing.into_iter().zip(made_in) {
+            inner.send_of(of.or(document), To::Everyone, &Frame::Update(update));
         }
         if !held.incoming.is_empty() {
-            let before = inner.shared.version();
             let mut by_document: std::collections::BTreeMap<Option<u64>, Vec<Update>> = std::collections::BTreeMap::new();
             for (update, of) in held.incoming.into_iter().zip(arrived_in) {
                 by_document.entry(of).or_default().push(update);
             }
             for (of, updates) in by_document {
-                inner.take_in(of, updates);
-            }
-            if inner.announced == before {
-                inner.announced = inner.shared.version();
+                inner.arrived(of, updates);
             }
         }
         if action == SyncAction::Unlock {
@@ -598,6 +707,7 @@ impl Inner {
                 let shared = network.share(self.peer)?;
                 self.set_link(shared.carrier);
                 self.sharing = Some(shared.keep);
+                self.shown = None;
                 self.status = ConnectionStatus {
                     connection,
                     invite: Some(shared.invite),
@@ -608,8 +718,12 @@ impl Inner {
                 let network = self.network.clone().ok_or_else(no_network)?;
                 let carrier = network.connect(invite, self.peer)?;
                 // Joined by invite: the document is the session's, learned
-                // from the first update it sends.
-                self.document = Document::Known(None);
+                // from the first update it sends. Who keeps several becomes
+                // its copy then, or as it's said which it is.
+                if self.documents.is_none() {
+                    self.document = Document::Known(None);
+                }
+                self.shown = None;
                 self.set_link(carrier);
                 self.status = ConnectionStatus {
                     connection,

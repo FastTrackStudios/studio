@@ -38,6 +38,12 @@
 //! one step. An action that is no step ([`Undo::Unstepped`]) is committed
 //! under an origin the undo leaves out (`UNSTEPPED`): it takes such a
 //! change as it does someone else's, so the steps either side stay right.
+//!
+//! Two people making something at once take one number for two things, and
+//! a map keeps one of them: the copy whose thing is gone puts it back under
+//! a fresh number when it takes the other's change in (`rescue`).
+
+mod rescue;
 
 use std::collections::BTreeMap;
 
@@ -194,6 +200,10 @@ pub struct LoroProject {
     /// The top-level parts changed since the project was last read.
     roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     _roots_watch: loro::Subscription,
+    /// What this copy made, to put back when somebody else's takes its
+    /// place ([`receive`](Self::receive)).
+    made: std::sync::Arc<std::sync::Mutex<rescue::Made>>,
+    _made_watch: loro::Subscription,
 }
 
 /// Which of the document's items changed since they were last read: those
@@ -278,6 +288,8 @@ impl LoroProject {
         let _items_watch = watch_items(&doc, items_changed.clone());
         let roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> = std::sync::Arc::default();
         let _roots_watch = watch_roots(&doc, roots_changed.clone());
+        let made: std::sync::Arc<std::sync::Mutex<rescue::Made>> = std::sync::Arc::default();
+        let _made_watch = rescue::watch_made(&doc, made.clone());
         LoroProject {
             doc,
             undo,
@@ -288,6 +300,8 @@ impl LoroProject {
             _items_watch,
             roots_changed,
             _roots_watch,
+            made,
+            _made_watch,
         }
     }
 
@@ -473,9 +487,15 @@ impl LoroProject {
 
     /// Take in changes from other copies (or from where they were kept),
     /// as one batch. Bytes that aren't changes (corrupt, or not ours) are
-    /// refused, and nothing of them is taken.
+    /// refused, and nothing of them is taken. For a history taken in whole:
+    /// nothing is put back, as [`receive`](Self::receive) does.
     pub fn import_all(&mut self, changes: &[Vec<u8>]) -> Result<(), LoroError> {
-        self.doc.import_batch(changes).map(drop)
+        let taken = self.doc.import_batch(changes).map(drop);
+        self.made
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .forget_replaced();
+        taken
     }
 
     /// What this copy has seen, encoded.
@@ -533,6 +553,10 @@ impl LoroProject {
     /// change is taken in (once, however often it comes), and the index of
     /// the first that isn't is returned. Loro refuses bytes that aren't
     /// changes before taking anything of them.
+    ///
+    /// Something made here that somebody else's, made at the same time,
+    /// took the place of is put back under a number of its own, as a step
+    /// of this copy's: the others get it with whatever this copy sends next.
     pub fn receive(&mut self, changes: &[Vec<u8>]) -> Result<(), RefusedChange> {
         let _span = tracing::info_span!(
             "project.receive",
@@ -540,6 +564,7 @@ impl LoroProject {
             bytes = changes.iter().map(Vec::len).sum::<usize>()
         )
         .entered();
+        let before = self.before_taking_in();
         let mut refused = None;
         for (index, change) in changes.iter().enumerate() {
             // What this copy has all of already (a whole session sent again
@@ -548,6 +573,9 @@ impl LoroProject {
             if self.doc.import(change).is_err() && refused.is_none() {
                 refused = Some(RefusedChange { index });
             }
+        }
+        if let Some(before) = before {
+            self.put_back_lost(&before);
         }
         refused.map_or(Ok(()), Err)
     }

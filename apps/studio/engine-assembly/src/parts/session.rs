@@ -132,7 +132,7 @@ impl Engine {
             Action::ProjectFile(file) => {
                 use project_file::{ProjectFileAction, ProjectFiles as _};
                 if matches!(file, ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. }) {
-                    self.stop_before_leaving();
+                    self.leave_song();
                 }
                 if let ProjectFileAction::SaveSession { to: Some(to) } = file {
                     self.keep_media_where_it_is(Path::new(to.strip_suffix(".session").unwrap_or(to)));
@@ -141,8 +141,10 @@ impl Engine {
                     .files
                     .run(file.clone(), project_file::When(now_seconds()))
                     .map_err(Refusal::ProjectFile)?;
-                if let Some(folder) = self.session.folder() {
-                    self.media_in(&folder);
+                match (self.session.folder(), file) {
+                    (Some(folder), _) => self.media_in(&folder),
+                    (None, ProjectFileAction::NewSession(_)) => self.opened_untitled(None),
+                    (None, _) => {}
                 }
                 Ok(answer(serde_json::to_value(done)))
             }
@@ -182,7 +184,7 @@ impl Engine {
     /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
         self.refuse_old(path)?;
-        self.stop_before_leaving();
+        let kept = self.leave_song();
         // A load of its own, unless the caller began one (and finishes it).
         let name = path
             .file_stem()
@@ -193,7 +195,7 @@ impl Engine {
             loading::Opening::Import
         };
         let own = self.loading.begin_unless_loading(&name, opening);
-        let opened = self.open_reported(path);
+        let opened = self.open_reported(path, kept);
         if let Err(why) = &opened {
             self.loading
                 .problem_once(loading::Stage::Reading, &name, loading::ProblemKind::Unreadable, why.to_string());
@@ -205,8 +207,10 @@ impl Engine {
         opened
     }
 
-    /// [`open`](Self::open)'s work, reported into the load going on.
-    fn open_reported(&self, path: &Path) -> Result<Open, OpenError> {
+    /// [`open`](Self::open)'s work, reported into the load going on. The song
+    /// before was `kept` in a folder of its own just now: an import goes in a
+    /// song of its own, not over that one.
+    fn open_reported(&self, path: &Path, kept: bool) -> Result<Open, OpenError> {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
             let folder = if path.is_dir() {
@@ -240,12 +244,17 @@ impl Engine {
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
             (opened.building_actions(), Vec::new(), BTreeMap::new())
         };
+        if kept {
+            self.session.blank();
+            // Not a song opened: an import has no on-open steps.
+            *self.songs_seen.lock().unwrap_or_else(PoisonError::into_inner) = self.session.opens();
+        }
         self.media_in(path.parent().unwrap_or(Path::new("")));
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
         self.project.execute_all(actions)?;
-        *self.imported_from.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_path_buf());
         self.find_opened_media(Some(moved));
+        self.opened_untitled(Some(path));
         Ok(Open::Imported(not_carried))
     }
 
@@ -253,7 +262,7 @@ impl Engine {
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
         self.refuse_old(folder)?;
-        self.stop_before_leaving();
+        self.leave_song();
         let (how, _) = SessionOpened::of(self.session.create(folder)?);
         // Opened as every song is (nothing to move in an empty one): what
         // is put in it later isn't taken for a song just opened.
@@ -265,11 +274,7 @@ impl Engine {
     /// What was done in a plug-in's window still open, or not yet kept, is
     /// kept first.
     pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {
-        let mut blocks = self.blocks_with_open_editors();
-        blocks.extend(self.writing.take_unkept());
-        blocks.sort_unstable();
-        blocks.dedup();
-        self.keep_plugin_states(&blocks);
+        self.keep_windows_changes();
         Ok(self.session.save()?)
     }
 
@@ -298,6 +303,13 @@ impl Engine {
     /// The session folder open, if one is.
     pub fn session_folder(&self) -> Option<std::path::PathBuf> {
         self.session.folder()
+    }
+
+    /// Which document the session has open, never waiting for whoever is
+    /// changing it ([`SessionHistory::which`](session_history::SessionHistory::which)):
+    /// how many times another took the open one's place, and its id.
+    pub fn session_document(&self) -> (u64, Option<u64>) {
+        self.session.which()
     }
 
     /// `act` on `by`'s timeline presence, and sent to everyone as theirs

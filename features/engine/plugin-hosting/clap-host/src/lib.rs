@@ -505,11 +505,17 @@ impl PluginHost for ClapHost {
     fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError> {
         let link = self.link(instance)?;
         // Anything the main thread owes first (a flush it was asked for).
-        self.main.call(move |state| {
+        let state_changed = self.main.call(move |state| {
             state.answer_requests();
-            state.hosted(instance).map(|_| ())
+            state
+                .hosted(instance)
+                .map(|hosted| handlers::Notices::take(&hosted.notices.dirty))
         })?;
-        Ok(link.take_changes())
+        let mut changes = link.take_changes();
+        if state_changed {
+            changes.push(ParameterChange::State);
+        }
+        Ok(changes)
     }
 
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {

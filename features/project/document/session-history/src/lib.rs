@@ -75,6 +75,11 @@ struct Shared {
     /// reads. `inner` is held across disk work (a save, a restore, an
     /// open), and a window asks every frame.
     folder_now: Mutex<Option<PathBuf>>,
+    /// Which document is open, copied out the same way.
+    which: Mutex<Which>,
+    /// Held while the song open and one made ready change places: until it's
+    /// let go, the one going out is in neither place.
+    switching: Mutex<()>,
     /// Songs made ready to open ([`SessionHistory::prepare`]), by folder:
     /// each opened whole, its project worked out. Opening one swaps it in.
     prepared: Mutex<std::collections::HashMap<PathBuf, Prepared>>,
@@ -102,6 +107,52 @@ struct Shared {
 struct HeldInner<'a> {
     inner: MutexGuard<'a, Inner>,
     folder_now: &'a Mutex<Option<PathBuf>>,
+    which: &'a Mutex<Which>,
+}
+
+/// Which document is open, and those open before it.
+struct Which {
+    id: u64,
+    /// How many times another took the open one's place.
+    replaced: u64,
+    /// Whether it's anyone's: no folder, and nothing ever done in it.
+    blank: bool,
+    /// Whether it's our copy of somebody else's session
+    /// ([`SessionHistory::follow`]): theirs to keep, not ours.
+    theirs: bool,
+    /// The last ones let go, each with its folder: an edit still on its way
+    /// to one is put there ([`SessionHistory::receive_of`]).
+    left: std::collections::VecDeque<(u64, Option<PathBuf>)>,
+}
+
+/// How many documents let go are remembered ([`Which::left`]).
+const LEFT_KEPT: usize = 32;
+
+impl Which {
+    fn of(inner: &Inner) -> Which {
+        Which {
+            id: inner.id,
+            replaced: 0,
+            blank: inner.is_blank(),
+            theirs: false,
+            left: std::collections::VecDeque::new(),
+        }
+    }
+
+    /// `inner` is open now, in place of the one in `folder`, if it's another.
+    fn now(&mut self, inner: &Inner, folder: Option<&PathBuf>) {
+        if self.id != inner.id {
+            if self.left.len() == LEFT_KEPT {
+                self.left.pop_front();
+            }
+            self.left.push_back((self.id, folder.cloned()));
+            self.id = inner.id;
+            self.replaced += 1;
+            self.blank = true;
+            self.theirs = false;
+        }
+        self.blank = self.blank && inner.is_blank();
+    }
 }
 
 impl core::ops::Deref for HeldInner<'_> {
@@ -121,6 +172,10 @@ impl Drop for HeldInner<'_> {
     fn drop(&mut self) {
         let now = self.inner.folder.as_ref().map(|folder| &folder.path);
         let mut published = self.folder_now.lock().unwrap_or_else(PoisonError::into_inner);
+        self.which
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .now(&self.inner, published.as_ref());
         if published.as_ref() != now {
             *published = now.cloned();
         }
@@ -359,6 +414,8 @@ impl SessionHistory {
         SessionHistory {
             shared: Arc::new(Shared {
                 folder_now: Mutex::new(inner.folder.as_ref().map(|folder| folder.path.clone())),
+                which: Mutex::new(Which::of(&inner)),
+                switching: Mutex::new(()),
                 inner: Mutex::new(inner),
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
@@ -375,6 +432,7 @@ impl SessionHistory {
         HeldInner {
             inner: self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner),
             folder_now: &self.shared.folder_now,
+            which: &self.shared.which,
         }
     }
 
@@ -622,37 +680,155 @@ impl SessionHistory {
         self.inner().id
     }
 
-    /// Take in `updates` of `document`: the open one's, or a song's kept
-    /// ready (one just left). `false` when that document isn't here. Which
-    /// it is, is looked at as they're taken in: a switch meanwhile never
-    /// puts one song's edits in another.
+    /// Which document is open, never waiting for whoever is changing it:
+    /// how many times another has taken the open one's place (a song
+    /// opened, the same folder read again; not a first save), and the
+    /// document's id, `None` for a blank one: nothing done in it yet, so
+    /// it's anyone's.
+    pub fn which(&self) -> (u64, Option<u64>) {
+        let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+        (which.replaced, (which.theirs || !which.blank).then_some(which.id))
+    }
+
+    /// Take in `updates` of `document`: the open one's, a song's kept ready,
+    /// or one let go since, read from its folder and put back. A blank
+    /// session becomes that document's copy. `false` when it isn't here.
+    /// Which it is, is looked at as they're taken in: a switch meanwhile
+    /// never puts one song's edits in another.
     ///
     /// # Errors
     ///
     /// One that isn't an update; the others were taken in.
     pub fn receive_of(&self, document: u64, updates: Vec<Update>) -> Result<bool, SyncError> {
-        let updates = {
-            let mut inner = self.inner();
-            if inner.id == document {
-                let taken = inner.take_in(updates);
+        let mut updates = Some(updates);
+        let here = |inner: &Inner| inner.id == document;
+        let mut taken = self.taken_where(&here, &mut updates);
+        if taken.is_none() {
+            // Not in either place: perhaps just changing places. Nothing
+            // does while this is held.
+            let _switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
+            taken = self.taken_where(&here, &mut updates);
+        }
+        if let Some((session, taken)) = taken {
+            // Told with nothing held.
+            session.changed();
+            return taken.map(|()| true);
+        }
+        let left = {
+            let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+            which.left.iter().rev().find(|(id, _)| *id == document).map(|(_, folder)| folder.clone())
+        };
+        match left {
+            Some(Some(folder)) => self.receive_left(&folder, updates),
+            // Never saved: it went with its last edit.
+            Some(None) => Ok(false),
+            None => {
+                let mut inner = self.inner();
+                if !inner.is_blank() {
+                    return Ok(false);
+                }
+                inner.id = document;
+                self.theirs_now(document);
+                let taken = inner.take_in(updates.take().unwrap_or_default());
                 drop(inner);
                 self.changed();
-                return taken.map(|()| true);
+                taken.map(|()| true)
             }
-            updates
-        };
-        let kept = self
-            .prepared()
-            .values()
-            .find(|song| song.doc.document() == document)
-            .map(|song| song.doc.clone());
-        // Opened again just now, it's the open one after all.
-        let here = kept.is_some() || self.document() == document;
-        match kept {
-            Some(song) => sync::SharedDocument::receive(&song, updates).map(|()| true),
-            None if here => self.receive_of(document, updates),
-            None => Ok(false),
         }
+    }
+
+    /// The document open is a copy of `document`, somebody else's: named so,
+    /// not another in its place.
+    fn theirs_now(&self, document: u64) {
+        let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+        which.id = document;
+        which.theirs = true;
+    }
+
+    /// `updates` taken in by the open session or the song made ready that
+    /// `is` says, whichever it is; left as they were when neither is.
+    fn taken_where(
+        &self,
+        is: &dyn Fn(&Inner) -> bool,
+        updates: &mut Option<Vec<Update>>,
+    ) -> Option<(SessionHistory, Result<(), SyncError>)> {
+        // Copied out first: a song being saved is waited for with the songs
+        // made ready free to be asked for.
+        let songs: Vec<SessionHistory> = self.prepared().values().map(|song| song.doc.clone()).collect();
+        std::iter::once(self.clone()).chain(songs).find_map(|session| {
+            let taken = {
+                let mut inner = session.inner();
+                if !is(&inner) {
+                    return None;
+                }
+                inner.take_in(updates.take()?)
+            };
+            Some((session, taken))
+        })
+    }
+
+    /// `updates` of a song let go since, put in the one in `folder`: open
+    /// again by now, made ready, or read from disk for this alone.
+    fn receive_left(&self, folder: &Path, mut updates: Option<Vec<Update>>) -> Result<bool, SyncError> {
+        let key = Self::key(folder);
+        let reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = |inner: &Inner| inner.folder.as_ref().is_some_and(|open| Self::key(&open.path) == key);
+        let taken = {
+            let _switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
+            self.taken_where(&same, &mut updates)
+        };
+        if let Some((session, taken)) = taken {
+            drop(reading);
+            session.changed();
+            return taken.map(|()| true);
+        }
+        // Reading makes a folder that isn't there: one deleted stays so.
+        if !folder.join(HISTORY).exists() {
+            return Ok(false);
+        }
+        match self.read_ready(folder) {
+            // Written to its history as it's let go.
+            Ok(song) => song.doc.inner().take_in(updates.unwrap_or_default()).map(|()| true),
+            Err(why) => {
+                tracing::warn!(%why, folder = %folder.display(), "an edit came for a song that was closed, and it couldn't be read");
+                Ok(false)
+            }
+        }
+    }
+
+    /// Become a copy of `document`, the song a session joined from
+    /// elsewhere has open now: what's open here is let go (a song in a
+    /// folder is kept there whole) and an empty copy, which they fill, takes
+    /// its place. `false`, and nothing changed, when what's open is ours and
+    /// was never saved: it would be gone.
+    pub fn follow(&self, document: u64) -> bool {
+        let mut empty = Inner::empty(fresh_peer());
+        empty.id = document;
+        let outgoing = {
+            let mut inner = self.inner();
+            if inner.id == document {
+                return true;
+            }
+            let theirs = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner).theirs;
+            if !theirs && inner.is_blank() {
+                // Nothing to let go: this one is theirs from now on.
+                inner.id = document;
+                self.theirs_now(document);
+                return true;
+            }
+            if inner.folder.is_none() && !theirs {
+                return false;
+            }
+            std::mem::replace(&mut *inner, empty)
+        };
+        {
+            let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+            which.theirs = which.id == document;
+        }
+        // Its writes finished with nothing locked.
+        drop(outgoing);
+        self.changed();
+        true
     }
 
     /// [`SessionHistory::document`] when the session is a folder's (a song
@@ -781,6 +957,7 @@ impl SessionHistory {
     pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
         let key = Self::key(folder);
         // Ready, unless its text was written since (then read by the rules).
+        let switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
         let ready = self.prepared().remove(&key).filter(Prepared::fresh);
         if let Some(ready) = ready {
             let state = ready.state();
@@ -800,10 +977,12 @@ impl SessionHistory {
                 };
                 self.prepared().insert(path, Prepared::new(outgoing, state));
             }
+            drop(switching);
             self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.tell_state(&state);
             return Ok(Opened::History);
         }
+        drop(switching);
         let reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
         // Made ready while this waited for the reading: swapped in after all.
         if self.prepared().contains_key(&key) {
@@ -816,11 +995,66 @@ impl SessionHistory {
         // the writer's thread would hold locked.
         self.flush();
         let (inner, opened) = Self::read(folder, &before)?;
-        *self.inner() = inner;
+        let outgoing = {
+            let mut current = self.inner();
+            let outgoing = std::mem::replace(&mut *current, inner);
+            // The same folder read again: what was done in it while it was
+            // read is in the copy going out, so it's taken in from there.
+            if outgoing.folder.as_ref().is_some_and(|open| Self::key(&open.path) == key) {
+                let late = outgoing.doc.missing_from(&current.doc.version());
+                if current.doc.receive(&[late]).is_err() {
+                    tracing::warn!("what was done while the song was read again couldn't be taken in");
+                }
+                current.keep();
+            }
+            outgoing
+        };
+        // Its writes finished with nothing locked.
+        drop(outgoing);
         drop(reading);
         self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
         Ok(opened)
+    }
+
+    /// Leave what's open for an empty document of its own with no folder:
+    /// the song it was is whole in its folder.
+    pub fn blank(&self) {
+        self.flush();
+        let outgoing = {
+            let mut blank = Inner::empty(fresh_peer());
+            let mut open = self.inner();
+            blank.kept.reopened(&open.kept.files);
+            std::mem::replace(&mut *open, blank)
+        };
+        // Its writes finished with nothing locked.
+        drop(outgoing);
+        self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.changed();
+    }
+
+    /// Every song edited here whole on disk: the one open, and those kept
+    /// ready beside it.
+    pub fn finish(&self) {
+        let beside: Vec<SessionHistory> = self.prepared().values().map(|song| song.doc.clone()).collect();
+        for song in std::iter::once(self).chain(&beside) {
+            song.flush();
+        }
+    }
+
+    /// Why the open song's changes aren't being written to its history file
+    /// (a full disk), or none when they are. What isn't written is tried
+    /// again, so asking now and then writes it once it can be. `Pending`
+    /// while the session is being changed: never waited for.
+    pub fn trouble(&self) -> std::task::Poll<Option<String>> {
+        let Ok(mut inner) = self.shared.inner.try_lock() else {
+            return std::task::Poll::Pending;
+        };
+        let why = inner.folder.as_ref().and_then(|folder| folder.store.failed());
+        if why.is_some() {
+            inner.keep();
+        }
+        std::task::Poll::Ready(why)
     }
 
     /// Wait until the history file holds every change made so far: they're
@@ -959,6 +1193,30 @@ impl Inner {
             folder: None,
             kept: kept::Kept::untitled("Untitled", version),
         }
+    }
+
+    /// No folder, and nothing ever done in it.
+    fn is_blank(&self) -> bool {
+        // A version counts each peer's changes: with none, it's the one
+        // byte that says so.
+        self.folder.is_none() && self.doc.version().len() <= 1
+    }
+
+    /// Take in other copies' `updates`, kept in the history like any step.
+    fn take_in(&mut self, updates: Vec<Update>) -> Result<(), SyncError> {
+        let changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
+        let taken = {
+            let _span = tracing::info_span!(
+                "history.import",
+                changes = changes.len(),
+                bytes = changes.iter().map(Vec::len).sum::<usize>()
+            )
+            .entered();
+            self.doc.receive(&changes)
+        };
+        let _span = tracing::info_span!("history.keep").entered();
+        self.keep();
+        taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
     }
 
     /// Append to the history whatever it lacks.

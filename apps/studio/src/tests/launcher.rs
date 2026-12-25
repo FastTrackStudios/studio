@@ -443,6 +443,47 @@ fn a_set_opens_apart_from_the_window_and_what_follows_waits_for_it() {
     assert_eq!(*seen.borrow(), Some(EntryId(2)), "then what follows, on the song asked for");
 }
 
+/// A project opened from a file that isn't a session, edited: saved in a
+/// song of its own, apart from the caller, and that song is the recent one.
+#[test]
+fn an_edited_import_is_saved_in_a_song_of_its_own() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (recents, places) = (places(root.path()).home, places(root.path()));
+    let songs = places.songs.clone();
+    let hub = hub();
+    let engine = hub.engine().clone();
+    engine.keep_untitled_in(studio_engine::UntitledHome {
+        folder: Box::new(move |name| launcher_home::new_project_folder(&songs, name)),
+        saved: Box::new(move |folder| recents.note(folder, 1)),
+    });
+    let file = root.path().join("Demo.json");
+    std::fs::write(&file, r#"{"tracks": [{"id": 1, "name": "Kick"}], "items": []}"#).expect("written");
+    engine.open(&file).expect("it opens");
+    assert_eq!(engine.untitled_home(), None, "nothing done in it");
+    engine
+        .project
+        .execute(
+            track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(2), "Snare"),
+            }
+            .into(),
+        )
+        .expect("a track");
+    let folder = engine.untitled_home().expect("somewhere to keep it");
+    let going = home::keep_untitled(&engine, &places, folder.clone()).expect("begun");
+    let over = loop {
+        match going.over() {
+            Some(over) => break over,
+            None => std::thread::yield_now(),
+        }
+    };
+    assert_eq!(over.as_deref(), Ok(folder.as_path()));
+    assert_eq!(hub.session_folder().as_deref(), Some(folder.as_path()));
+    assert_eq!(engine.untitled_home(), None);
+    let recents = std::fs::read_to_string(root.path().join("recent.json")).expect("the recent projects");
+    assert!(recents.contains("Demo"), "{recents}");
+}
+
 /// Browsing never unloads the loaded set (docs/devices-and-modes.md,
 /// Loaded): another setlist's song looked at is only read, the song
 /// playing isn't moved, and only a play press replaces the set.

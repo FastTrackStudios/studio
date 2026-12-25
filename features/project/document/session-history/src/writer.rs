@@ -56,7 +56,8 @@ impl Writer {
     }
 
     /// Queue `write`, done after every write queued before it. A failure
-    /// is logged as `what` and kept ([`Writer::failed`]).
+    /// is logged as `what` (once while the same one goes on) and kept
+    /// ([`Writer::failed`]).
     pub fn write(&self, what: &'static str, write: impl FnOnce(&Store) -> StoreResult<()> + Send + 'static) {
         if let Some(jobs) = &self.jobs {
             // The thread only ends when this writer drops: sending can't fail.
@@ -108,8 +109,11 @@ fn write_all(store: &Store, queue: &Receiver<Job>, failed: &Mutex<Option<String>
                 match result {
                     Ok(()) => *failed = None,
                     Err(why) => {
-                        tracing::error!(error = %why, what, "the history file wasn't written");
-                        *failed = Some(why.to_string());
+                        let why = why.to_string();
+                        if failed.as_ref() != Some(&why) {
+                            tracing::error!(error = %why, what, "the history file wasn't written");
+                        }
+                        *failed = Some(why);
                     }
                 }
             }

@@ -252,8 +252,17 @@ impl Engine {
     /// performs: [`performer`](Self::performer)'s own `perform` switches
     /// songs without their on-open steps, until the engine next runs.
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        use setlist::PerformAction as Act;
         use setlist::SetPerformer as _;
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
+        // The song open may be left for another: what its plug-ins' windows
+        // did is kept first, while their instances are still its.
+        if matches!(
+            action,
+            Act::OpenSetlist { .. } | Act::NextSong | Act::PreviousSong | Act::GoToSong { .. }
+        ) {
+            self.keep_whats_open();
+        }
         let done = performer.perform(action);
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click
@@ -758,6 +767,13 @@ impl set_performance::Engine for SetStage {
             }
         }
         Ok(())
+    }
+
+    /// Compared as the disk names them: a folder is reached by several paths.
+    fn is_open(&self, folder: &Path) -> bool {
+        self.session
+            .folder()
+            .is_some_and(|open| open == folder || Cooking::key(&open) == Cooking::key(folder))
     }
 
     fn project(&self) -> ProjectState {

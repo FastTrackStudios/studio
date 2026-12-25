@@ -70,6 +70,8 @@
 //! on the engine's device as it is.
 
 mod drive;
+#[cfg(feature = "window")]
+mod finishing;
 pub mod last_set;
 #[cfg(feature = "window")]
 mod native;
@@ -727,6 +729,17 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     {
         places.note(folder, launcher_home::unix_ms());
     }
+    // A song opened from a file that isn't a session (a REAPER project) is
+    // kept as a song of its own once it's edited. In a window alone: a
+    // command that opens one to look at it leaves nothing behind.
+    if joining.is_none() && !options.headless && !options.drive {
+        let songs = config.songs.clone();
+        let recents = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
+        engine.keep_untitled_in(studio_engine::UntitledHome {
+            folder: Box::new(move |name| launcher_home::new_project_folder(&songs, name)),
+            saved: Box::new(move |folder| recents.note(folder, launcher_home::unix_ms())),
+        });
+    }
     // Reference mode, asked for (`--reference`, or `reference true` in the
     // config file): before any song or setlist opens, so none
     // brings its plug-ins in, and each setlist opens in it.
@@ -1113,6 +1126,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     .screenset
                     .as_deref()
                     .is_some_and(|set| set.trim().eq_ignore_ascii_case(crate::studio::VENUE));
+            finishing::however_it_ends(engine.clone());
             native::run(platforms, titles, maximized, first_frame);
         }
         // Quit: the phones' link stopped with the windows.
@@ -1128,6 +1142,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             by: Author::LOCAL,
             action: ConnectionAction::Disconnect.into(),
         });
+    }
+    // Every edit in its file, whoever still holds the engine.
+    #[cfg(feature = "window")]
+    finishing::finish();
+    // With no window (or none ever opened) nothing above had it.
+    if options.headless || options.drive {
+        engine.finish();
     }
     // The 3D stage's viewers end with Studio (their sockets would close
     // anyway when this process does).

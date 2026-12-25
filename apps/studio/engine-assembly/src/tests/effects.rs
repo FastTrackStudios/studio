@@ -1753,6 +1753,21 @@ fn a_window_edit_is_in_the_history_without_a_save() {
     assert_eq!(reopened(&folder.path().join("Song"), gain), edited);
 }
 
+/// Something chosen in the window that's no parameter's (a preset): the
+/// plug-in says only that its state changed, and that's kept, unsaved.
+#[test]
+fn a_preset_chosen_in_a_window_is_in_the_history_without_a_save() {
+    let (engine, host, instance, gain, _, folder) = a_window_edit();
+    engine.writing_tick();
+    host.choose(instance, gain.clone(), parameters::Normalized::new(0.75)).unwrap();
+    engine.writing_tick();
+    assert_eq!(engine.writing.take_unkept(), [10], "to be kept once it's quiet");
+    // Left for another song before then: kept as it's left.
+    engine.new_session(&folder.path().join("Other")).unwrap();
+    let chosen = parameters::Normalized::new(0.75);
+    assert_eq!(reopened(&folder.path().join("Song"), gain), chosen);
+}
+
 /// One gesture in the window is one undo step, and undo puts the running
 /// plug-in back where it was, not only the document.
 #[test]

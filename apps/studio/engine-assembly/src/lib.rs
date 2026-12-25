@@ -53,6 +53,7 @@ pub(crate) use parts::devices::Device;
 pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub use parts::hosting::EffectReport;
+pub use parts::leaving::UntitledHome;
 pub(crate) use parts::hosting::Hosted;
 pub use parts::lighting::LightingHold;
 pub use parts::media::{kinds, kinds_with};
@@ -375,6 +376,8 @@ pub struct Engine {
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
+    /// What a song keeps as it's left, and where one with no folder goes.
+    leaving: parts::leaving::Leaving,
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
@@ -943,11 +946,18 @@ fn start_shared(
     // Alone until it shares or connects (or the app attaches a carrier);
     // the network to do either is the app's (`set_session_network`).
     // Its frames are tagged with the song open now: a window still on the
-    // last one never merges it into this one (and the other way round).
+    // last one never merges it into this one (and the other way round),
+    // whether either was saved. An edit made as the song is switched goes
+    // in the song it was made in; a session joined from elsewhere is
+    // followed to the song they open.
     let session_host = {
-        let session = session.clone();
+        let (tagged, taking, following) = (session.clone(), session.clone(), session.clone());
         session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0)
-            .with_document(move || session.document_of_folder())
+            .with_document(move || tagged.which().1)
+            .with_documents(
+                move |document, updates| taking.receive_of(document, updates),
+                move |document| following.follow(document),
+            )
     };
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
@@ -1016,6 +1026,7 @@ fn start_shared(
         media_folder,
         media_finding: Mutex::default(),
         imported_from: Mutex::default(),
+        leaving: parts::leaving::Leaving::default(),
         media,
         loading: feed,
         streamed,

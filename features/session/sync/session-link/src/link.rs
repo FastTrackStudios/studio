@@ -119,7 +119,7 @@ impl Link {
     /// setlist's songs) puts it there.
     pub fn accept_or(&mut self, bytes: &[u8], elsewhere: impl FnOnce(u64, Update)) -> Option<Frame> {
         let (theirs, frame) = decode_tagged(bytes)?;
-        if matches!(frame, Frame::Session(_)) {
+        if matches!(frame, Frame::Session(_) | Frame::Document(_)) {
             return Some(frame);
         }
         match (self.document, theirs) {
@@ -171,6 +171,8 @@ impl Link {
                     Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
                 },
                 Frame::Session(said) => arrived.said.push(said),
+                // Following it takes an empty copy: a host's to make.
+                Frame::Document(_) => {}
             }
         }
         if !updates.is_empty() {

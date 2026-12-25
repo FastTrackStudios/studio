@@ -291,6 +291,48 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
     Ok(folder)
 }
 
+/// An edited song with no folder of its own being saved in one.
+#[derive(Debug)]
+pub struct Keeping {
+    /// Where; the same again if it fails.
+    pub folder: PathBuf,
+    done: std::sync::mpsc::Receiver<Result<PathBuf, String>>,
+}
+
+impl Keeping {
+    /// Where it's kept from now on, or why it isn't, once it's over.
+    pub fn over(&self) -> Option<Result<PathBuf, String>> {
+        use std::sync::mpsc::TryRecvError;
+        match self.done.try_recv() {
+            Ok(over) => Some(over),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("saving it stopped halfway".into())),
+        }
+    }
+}
+
+/// Save the song open in `folder`, a song of its own from then on: one that
+/// was only in memory (a REAPER project imported) and has been edited.
+/// Locked first, then saved apart from the window's frames.
+///
+/// # Errors
+///
+/// The folder can't be made or locked, or there's no thread to save on.
+pub fn keep_untitled(engine: &std::sync::Arc<studio_engine::Engine>, places: &Places, folder: PathBuf) -> Result<Keeping, String> {
+    std::fs::create_dir_all(&places.songs).map_err(|why| format!("{}: {why}", places.songs.display()))?;
+    places.locks.take(&folder)?;
+    let (told, done) = std::sync::mpsc::channel();
+    let (engine, to) = (engine.clone(), folder.clone());
+    std::thread::Builder::new()
+        .name("keeping a song".into())
+        .spawn(move || {
+            // The window may be gone by now: nobody to tell is fine.
+            let _ = told.send(engine.keep_untitled(&to).map_err(|why| why.to_string()));
+        })
+        .map_err(|why| why.to_string())?;
+    Ok(Keeping { folder, done })
+}
+
 /// Open the session folder `path` (a recent project), every window
 /// following it, and note it first in the recent projects.
 ///

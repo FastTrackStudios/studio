@@ -218,6 +218,8 @@ fn editor_changes(
                 Some(touch) => writer.end(touch, at),
                 None => Ok(()),
             },
+            // No parameter's: nothing to write.
+            ParameterChange::State => Ok(()),
         };
     }
     ended
@@ -355,6 +357,10 @@ impl Engine {
                 plugin_host::ParameterChange::Value { parameter, .. } => {
                     !written.contains(&Address::new(Holder::Slot(*block), parameter.clone()))
                 }
+                // A preset or a sample chosen in it, or its window closed.
+                // Not while one of its envelopes is written: the pass alone
+                // is that step.
+                plugin_host::ParameterChange::State => !written.iter().any(|address| address.holder == Holder::Slot(*block)),
                 _ => false,
             });
             if own {

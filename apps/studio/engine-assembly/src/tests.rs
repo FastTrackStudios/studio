@@ -26,6 +26,7 @@ mod hosted_latency;
 mod input_monitoring;
 mod instruments;
 mod jsfx;
+mod leaving;
 mod levels;
 mod lighting;
 mod lighting_busk_playback;
