@@ -124,6 +124,29 @@ impl<'a> ChartParser<'a> {
         Ok(measures)
     }
 
+    /// `written`, the bars of a line, as often as its `x4` plays them. The
+    /// copies are not written: only the first time through is.
+    pub(super) fn played_again(
+        &self,
+        written: Vec<Measure>,
+        repeat_count: RepeatCount,
+        (time_sig, beats): (TimeSignature, f64),
+        section_type: &SectionType,
+        section_measure_count: Option<usize>,
+    ) -> Result<Vec<Measure>, String> {
+        let bars = written.len();
+        let mut measures = self.expand_phrase_repeats(written, repeat_count, time_sig, beats, section_type, section_measure_count)?;
+        for (k, copy) in measures.iter_mut().enumerate().skip(bars) {
+            copy.source_span = None;
+            // It plays the line's first time through again: that bar's edit
+            // is its edit (`edit::replays`).
+            copy.plays_back = (bars > 0).then(|| k - k % bars);
+            copy.read_only =
+                Some("it is a repeat of its line made by `x2` (or `x3`, `x4`…): edit the line's first time through".to_owned());
+        }
+        Ok(measures)
+    }
+
     pub(super) fn parse_barred_line_with_default_chord_length(
         &mut self,
         line: &str,

@@ -115,17 +115,17 @@ impl<'a> ChartParser<'a> {
         }
 
         if default_chord_length.is_some() && line_to_parse.contains('|') {
-            return self
-                .parse_barred_line_with_default_chord_length(
-                    &line_to_parse,
-                    section_type,
-                    section_measure_count,
-                    outer_offset,
-                    default_chord_length,
-                    default_melody_duration,
-                    default_melody_octave,
-                )
-                .map(without_spans);
+            let bars = self.parse_barred_line_with_default_chord_length(
+                &line_to_parse,
+                section_type,
+                section_measure_count,
+                outer_offset,
+                default_chord_length,
+                default_melody_duration,
+                default_melody_octave,
+            )?;
+            let meter = (time_sig, beats_per_measure);
+            return self.played_again(without_spans(bars), repeat_count, meter, section_type, section_measure_count);
         }
 
         let line_to_parse = Self::normalize_parallel_container_syntax(&line_to_parse);
@@ -891,26 +891,8 @@ impl<'a> ChartParser<'a> {
                 measure.own_part = own.map(|(start, len)| TextSpan::with_location(start, len, 0, 0));
             }
         }
-        let written = st.measures.len();
-
-        let mut measures = self.expand_phrase_repeats(
-            st.measures,
-            repeat_count,
-            st.time_sig,
-            st.beats_per_measure,
-            section_type,
-            section_measure_count,
-        )?;
-        // A repeat's copies (`x4`) are not written: only the first is.
-        for (k, copy) in measures.iter_mut().enumerate().skip(written) {
-            copy.source_span = None;
-            // It plays the line's first time through again: that bar's edit
-            // is its edit (`edit::replays`).
-            copy.plays_back = (written > 0).then(|| k - k % written);
-            copy.read_only =
-                Some("it is a repeat of its line made by `x2` (or `x3`, `x4`…): edit the line's first time through".to_owned());
-        }
-        Ok(measures)
+        let last_meter = (st.time_sig, st.beats_per_measure);
+        self.played_again(st.measures, repeat_count, last_meter, section_type, section_measure_count)
     }
 }
 
@@ -976,9 +958,9 @@ fn bar_spans(
     // the next of them would otherwise open on.
     let mut carried: Option<usize> = None;
     let mut in_melody = false;
+    let is_barline = |token: &str| !token.is_empty() && token.chars().all(|c| matches!(c, '|' | ':'));
     for (index, ((mark, token), span)) in marks.iter().zip(tokens).zip(spans).enumerate() {
-        let is_barline = !token.is_empty() && token.chars().all(|c| matches!(c, '|' | ':'));
-        if is_barline {
+        if is_barline(token) {
             continue;
         }
         let (s, e) = (span.start, span.start + span.len);
@@ -1029,12 +1011,21 @@ fn bar_spans(
             || token.starts_with('\\')
             || sung
             || chord_chart::chart::commands::Command::parse_stop_token(token).is_some();
-        let added_nothing = mark.after == mark.before && mark.beats_after < 0.001;
+        let nothing = |mark: &TokenMark| mark.after == mark.before && mark.beats_after < 0.001;
+        let added_nothing = nothing(mark);
+        // As is anything written after it before the barline (`C "hey" | G`).
+        let closes = added_nothing
+            && marks
+                .iter()
+                .zip(tokens)
+                .skip(index + 1)
+                .find(|(mark, token)| is_barline(token) || !nothing(mark))
+                .is_some_and(|(_, token)| is_barline(token));
         let ended_bar = index
             .checked_sub(1)
             .and_then(|i| marks.get(i))
             .is_some_and(|p| p.after == mark.before && p.after > p.before && p.beats_after < 0.001);
-        if continues && added_nothing && (ended_bar || carried == Some(mark.before)) {
+        if (continues && added_nothing || closes) && (ended_bar || carried == Some(mark.before)) {
             own = mark.before - 1;
             carried = Some(mark.before);
         } else {

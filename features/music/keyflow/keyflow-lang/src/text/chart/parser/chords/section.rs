@@ -307,7 +307,12 @@ impl<'a> ChartParser<'a> {
                 };
                 cells.resize(cells.len() + bars, (start, len));
             }
-            let copies = measures.iter().skip(cells.len()).all(|m| m.source_span.is_none());
+            // The bars past them play the line again (`x2`). When a cell held
+            // more bars than one, which text is whose isn't said here.
+            let copies = measures
+                .iter()
+                .skip(cells.len())
+                .all(|m| m.source_span.is_none() && m.plays_back.is_some());
             if cells.len() <= measures.len() && copies {
                 let repeated = cells.len() < measures.len();
                 for (i, m) in measures.iter_mut().enumerate() {
@@ -328,7 +333,8 @@ impl<'a> ChartParser<'a> {
         // text, as a melody line's is, so a section that replays this one
         // finds the bar it plays.
         // (A cue may be written before the block: `"Stop groove" << … >>`.)
-        let trimmed = line.trim();
+        // (Or how often it is played after it: `<< … >> x2`.)
+        let trimmed = Self::extract_repeat_syntax(line).0.trim();
         let mut block = trimmed;
         while let Some(rest) = block
             .strip_prefix("^\"")
@@ -338,8 +344,9 @@ impl<'a> ChartParser<'a> {
             let Some(end) = rest.find('"') else { break };
             block = rest[end + 1..].trim_start();
         }
-        if let [only] = measures
+        if let [only, copies @ ..] = &mut *measures
             && only.source_span.is_none()
+            && copies.iter().all(|copy| copy.plays_back.is_some())
             && block.starts_with("<<")
             && block.ends_with(">>")
         {

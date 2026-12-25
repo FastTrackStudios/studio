@@ -459,4 +459,32 @@ fn a_cell_of_two_bars_gives_each_its_own_text() {
     assert_eq!(texts(&format!("C | Dm % | {block}")), ["C", "Dm", "%", block]);
     // Text at a bar's end is that bar's: it opens no other.
     assert_eq!(texts("C \"hey\" | G"), ["C \"hey\"", "G"]);
+    assert_eq!(texts("C \"hey\" | G %"), ["C \"hey\"", "G", "%"]);
+    // Rewritten to be read, a line's bars have no text rather than another's.
+    assert_eq!(texts(&format!("\"Hit\" {block} | D % | G")), ["", "", "", ""]);
+    assert_eq!(texts("|: C % | G :|"), ["", "", ""]);
+}
+
+/// `x2` plays the whole line again, whatever is on it.
+#[test]
+fn a_line_with_a_block_or_a_default_length_is_played_again() {
+    let bars = |lines: &str| {
+        let chart = crate::text::chart::parse_chart(&format!("T\n#D 72bpm 4/4 treble\n\nVS\n{lines}\n")).expect("it reads");
+        let bars: Vec<(String, bool)> = chart.sections[0]
+            .measures()
+            .iter()
+            .map(|bar| (bar.chords[0].full_symbol.clone(), bar.source_span.is_some()))
+            .collect();
+        bars
+    };
+    let twice = [
+        ("C".to_owned(), true),
+        ("G".to_owned(), true),
+        ("C".to_owned(), false),
+        ("G".to_owned(), false),
+    ];
+    assert_eq!(bars("C | G x2"), twice);
+    assert_eq!(bars("<< C ; m{ D:51 } >> | G x2"), twice);
+    assert_eq!(bars("<< C ; m{ D:51 } >> x2"), [twice[0].clone(), twice[2].clone()]);
+    assert_eq!(bars("\\duration /\nC // G // | G x2").len(), 4);
 }

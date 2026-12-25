@@ -80,19 +80,21 @@ impl<'a> ChartParser<'a> {
         line: &str,
         repeat_count: RepeatCount,
         section_type: &SectionType,
-        _section_measure_count: Option<usize>,
+        section_measure_count: Option<usize>,
         line_byte_offset: usize,
         default_chord_length: Option<(ChordRhythm, MusicalDuration)>,
         default_melody_duration: Option<String>,
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
+        let meter = self.time_signature.unwrap_or(TimeSignature::common_time());
+        let meter = (meter, f64::from(meter.numerator));
         let separated = Self::separate_parallel_blocks(line);
         let rewritten = separated != line;
         let line = separated.as_str();
         let trimmed_line = line.trim();
         if trimmed_line.starts_with("<<") && trimmed_line.ends_with(">>") && Self::top_level_blocks(trimmed_line) == 1 {
             let trim_left = line.len() - line.trim_start().len();
-            let mut measures = self.parse_parallel_sequence(
+            let measures = self.parse_parallel_sequence(
                 trimmed_line,
                 section_type,
                 line_byte_offset + trim_left,
@@ -100,13 +102,7 @@ impl<'a> ChartParser<'a> {
                 default_melody_duration.clone(),
                 default_melody_octave,
             )?;
-            if let RepeatCount::Fixed(count) = repeat_count
-                && count > 1
-                && let Some(last) = measures.last_mut()
-            {
-                last.repeat_count = count;
-            }
-            return Ok(measures);
+            return self.played_again(measures, repeat_count, meter, section_type, section_measure_count);
         }
 
         let measure_parts = Self::split_top_level_measures_spanned(line);
@@ -190,12 +186,6 @@ impl<'a> ChartParser<'a> {
             }
         }
 
-        if let RepeatCount::Fixed(count) = repeat_count
-            && count > 1
-            && let Some(last) = measures.last_mut()
-        {
-            last.repeat_count = count;
-        }
         // Places in a line rewritten above are not places in the one written.
         if rewritten {
             for bar in &mut measures {
@@ -203,7 +193,7 @@ impl<'a> ChartParser<'a> {
             }
         }
 
-        Ok(measures)
+        self.played_again(measures, repeat_count, meter, section_type, section_measure_count)
     }
 
     /// Top-level `<< … >>` blocks in `line` (quotes skipped).
