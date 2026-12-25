@@ -419,6 +419,8 @@ impl Engine {
         let mut ended = Vec::new();
         // A value set in a window with no envelope written: the plug-in's
         // own, its state kept once its gesture ends (or it goes quiet).
+        let mut written = writer.writing();
+        written.retain(|address| writer.records(address));
         let now = std::time::Instant::now();
         // Told by a plug-in whose parameters an envelope moves, a changed
         // state may be the envelope's doing: kept as the song is left.
@@ -440,7 +442,7 @@ impl Engine {
         for (block, changes) in &changed {
             let own = changes.iter().any(|change| match change {
                 plugin_host::ParameterChange::Value { parameter, .. } => {
-                    !writer.records(&Address::new(Holder::Slot(*block), parameter.clone()))
+                    !written.contains(&Address::new(Holder::Slot(*block), parameter.clone()))
                 }
                 // A preset or a sample chosen in it, or its window closed.
                 plugin_host::ParameterChange::State => {
@@ -464,11 +466,11 @@ impl Engine {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(changed.iter().flat_map(|(block, changes)| {
-                changes.iter().map(|change| {
-                    let (plugin_host::ParameterChange::Begin { parameter }
+                changes.iter().filter_map(|change| match change {
+                    plugin_host::ParameterChange::Begin { parameter }
                     | plugin_host::ParameterChange::Value { parameter, .. }
-                    | plugin_host::ParameterChange::End { parameter }) = change;
-                    Address::new(Holder::Slot(*block), parameter.clone())
+                    | plugin_host::ParameterChange::End { parameter } => Some(Address::new(Holder::Slot(*block), parameter.clone())),
+                    plugin_host::ParameterChange::State => None,
                 })
             }));
         for (block, changes) in changed {

@@ -382,7 +382,7 @@ fn a_small_ride_of_an_effects_knob_is_kept() {
     writer.transport(Transport::Play, 0.0);
     let touch = writer.begin(knob, 1.0).unwrap();
     for n in 0..=20 {
-        let off = f64::from(10 - (10 - n).abs()) / 10.0;
+        let off = f64::from(10 - (10_i32 - n).abs()) / 10.0;
         writer.value(touch, 0.5 + 0.05 * off, 1.0 + f64::from(n) * 0.05).unwrap();
     }
     writer.end(touch, 2.0).unwrap();
