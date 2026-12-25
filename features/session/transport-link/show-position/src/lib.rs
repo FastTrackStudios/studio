@@ -321,7 +321,7 @@ mod tests {
                 5_000.0,
             )
             .unwrap();
-        assert_eq!((slept.song, slept.at(6_000.0)), (Some(song(1)), 61.0));
+        assert_eq!((slept.at(6_000.0), slept.song), (61.0, Some(song(1))));
         let last = ShowPosition {
             song: Some(song(2)),
             ..playing()

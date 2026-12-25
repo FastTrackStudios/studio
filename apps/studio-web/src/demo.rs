@@ -285,6 +285,10 @@ impl ShowPlayer for Shared {
     fn position(&self) -> ShowPosition {
         self.inner.position()
     }
+
+    fn renumbered(&self, to: usize) {
+        self.inner.renumbered(to);
+    }
 }
 
 // layout:allow(static) whether the demo's reset is at hand: the banner sets it, the library's watch reads it

@@ -613,10 +613,13 @@ mod tests {
         let (_, mut notes) = control.out().unwrap();
         let (_, mut clock) = control.out().unwrap();
         audio.block(64, 48_000);
-        for (to, slot, offset) in [(&mut notes, 0, 40), (&mut clock, 1, 10), (&mut clock, 1, 50)] {
-            let event = MidiEvent::note_on(offset, 0, 60, 100);
-            to.push(ToPort { slot, event }).unwrap();
-        }
+        let at = |slot, offset| ToPort {
+            slot,
+            event: MidiEvent::note_on(offset, 0, 60, 100),
+        };
+        notes.push(at(0, 40)).unwrap();
+        clock.push(at(1, 10)).unwrap();
+        clock.push(at(1, 50)).unwrap();
         audio.after(64, 48_000);
         let slots: Vec<_> = std::iter::from_fn(|| sent.pop().ok()).map(|out| out.slot).collect();
         assert_eq!(slots, [1, 0, 1]);

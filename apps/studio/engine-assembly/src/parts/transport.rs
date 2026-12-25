@@ -327,10 +327,12 @@ impl Engine {
         let (Mode::Lead { outputs }, Some(ports)) = (mode, self.midi_ports()) else {
             return false;
         };
-        let clock = outputs.iter().find_map(|output| match output {
-            Output::MidiClock { port } => ports.plugged_as(&midi_device::PortId(port.clone())),
+        // The one led to, when there are several ([`relink`](Self::relink)).
+        let led = outputs.iter().rev().find_map(|output| match output {
+            Output::MidiClock { port } => Some(midi_device::PortId(port.clone())),
             _ => None,
         });
+        let clock = led.and_then(|port| ports.plugged_as(&port));
         clock.is_some() && self.mix.lock().unwrap_or_else(PoisonError::into_inner).lead.clock_port != clock
     }
 
