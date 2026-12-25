@@ -697,9 +697,14 @@ impl<E: Engine> SetPerformer for Performer<E> {
         // Reference mode is the engine's: a setlist opened while it's on
         // (the launch flag, or another setlist) is heard in it too.
         if let (PerformAction::OpenSetlist { .. }, Some(performance)) = (&action, next.performance.as_mut()) {
-            if self.engine.hearing().is_reference() {
-                performance.hearing = self.engine.hearing();
-            }
+            // Else as the setlist says: not as the one before was, when the
+            // engine has been told to hear the next one otherwise.
+            let own = inner
+                .resolved
+                .as_ref()
+                .map_or(setlist::Hearing::Stems, |set| set.setlist.details.hear);
+            let now = self.engine.hearing();
+            performance.hearing = if now.is_reference() { now } else { own };
             self.engine.hear(performance.hearing);
         }
         let playing = inner.set.playing.is_some();
