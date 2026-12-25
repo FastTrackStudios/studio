@@ -261,8 +261,17 @@ pub fn add_running_head(
     let right = kurbo::Point::new(page_x + page_width - margins.right, y);
     let middle = kurbo::Point::new(page_x + page_width / 2.0, y);
     let ink = Color::from_rgb8(90, 90, 90);
+    // A long title ends before the number does.
+    let room = (page_width / 2.0 - margins.right - 24.0) * 2.0;
+    let most = (room / (9.0 * 0.6)).max(8.0) as usize;
+    let title = if title.chars().count() > most {
+        let kept: String = title.chars().take(most - 1).collect();
+        format!("{}…", kept.trim_end())
+    } else {
+        title.to_owned()
+    };
     root.add_child(SceneNode::anonymous_leaf(vec![
-        edge_text(title, middle, TextAnchor::Middle, 9.0, ink),
+        edge_text(&title, middle, TextAnchor::Middle, 9.0, ink),
         edge_text(&page_number.to_string(), right, TextAnchor::End, 9.0, ink),
     ]));
 }

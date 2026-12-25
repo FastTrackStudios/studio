@@ -367,7 +367,7 @@ impl ChartLayoutEngine {
                     let letter = section_letters.get(&section_idx).copied();
                     let section_heading = self.create_section_heading(
                         &chart_section.section,
-                        content_x,
+                        (content_x, content_x + content_width),
                         staff_y - melody_extra_above - system_artic_lift,
                         ink_above,
                         letter,

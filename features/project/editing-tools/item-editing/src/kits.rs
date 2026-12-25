@@ -103,11 +103,15 @@ impl<'a> Kit<'a> {
             };
             Some((on(lanes.edit), on(lanes.source)))
         };
+        // The mic that holds the most of the song says it for all: one
+        // recorded for a verse knows nothing of the rest.
+        let held = |whole: &[&Item]| whole.iter().map(|item| item.length).sum::<f64>();
         let (slices, whole) = group
             .tracks
             .iter()
             .filter_map(lanes_of)
-            .find(|(slices, whole)| !slices.is_empty() && !whole.is_empty())
+            .filter(|(slices, whole)| !slices.is_empty() && !whole.is_empty())
+            .reduce(|most, next| if held(&next.1) > held(&most.1) + SHORTEST { next } else { most })
             .unwrap_or_default();
         Kit { group, slices, whole }
     }
