@@ -360,6 +360,8 @@ impl Keyflow {
         self.live.set(live);
         self.others.set(Vec::new());
         self.chart.set(chart);
+        self.touch.write().placed = false;
+        *self.charts_opened.write() += 1;
         self.typed.set(None);
         self.editor.set(editor);
         self.agreed.set(agreed);

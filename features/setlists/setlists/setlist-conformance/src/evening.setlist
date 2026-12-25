@@ -1,0 +1,9 @@
+// A setlist: Studio reads and writes it. Songs are named by their id.
+version 2
+id evening_2026-12-27
+name "Evening"
+date 2026-12-27
+entries (
+    {id 1, song paper-boats, title "Paper Boats"}
+    {id 2, song harbor-lights, title "Harbor Lights", key D}
+)

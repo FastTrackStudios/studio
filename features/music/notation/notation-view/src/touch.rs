@@ -35,8 +35,8 @@ pub const SPACE: f64 = 9.0;
 /// How the page is held while it's edited by finger.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Aim {
-    /// A staff space, on screen, at least.
-    pub space: f64,
+    /// A staff space, on screen, at least. None: the whole line, as it's read.
+    pub space: Option<f64>,
     /// Whether what's selected has its two handles.
     pub handles: bool,
 }

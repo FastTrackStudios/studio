@@ -6,8 +6,10 @@
 //   {type: 'describe', id, channels, frames, sourceRate}  a media file
 //   {type: 'land', id, chunk, samples}                    a decoded chunk
 //   {type: 'command', ref, json}                          a Command, as JSON
+//   {type: 'instrument', ref, name, pack}                 an instrument's `.signalpack`, bytes
 //   {type: 'tap', ref, frames}                            send back the next frames played
-// and hears back {type: 'wants', list}, {type: 'report', report},
+// and hears back {type: 'wants', list}, {type: 'instruments', list} (those the
+// project's tracks play and it hasn't, each named once), {type: 'report', report},
 // {type: 'done', ref, refused}, {type: 'tapped', ref, left, right}.
 //
 // With processorOptions.state (a SharedArrayBuffer, when the page is
@@ -44,17 +46,32 @@ function text(bytes) {
 // The engine's input channels (`INPUT_CHANNELS` in the crate).
 const INPUT_CHANNELS = 8;
 
+// The sampler's crates know a browser's storage (they are the page's too),
+// so the module declares imports the engine never calls: each is something
+// that says so, if it ever is.
+function browserless(module) {
+  const imports = {};
+  for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) {
+    if (kind !== 'function') throw new Error(`the engine's module wants ${from}.${name} (${kind}), which a worklet can't give`);
+    (imports[from] ??= {})[name] = () => {
+      throw new Error(`the engine called ${from}.${name}: a worklet has no page`);
+    };
+  }
+  return imports;
+}
+
 class StudioEngineProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.heard = new Array(INPUT_CHANNELS).fill(true);
     const { module, state, reportEvery = 8 } = options.processorOptions;
-    this.wasm = new WebAssembly.Instance(module, {}).exports;
+    this.wasm = new WebAssembly.Instance(module, browserless(module)).exports;
     if (this.wasm.start(sampleRate) !== 0) throw new Error(`the engine didn't start: ${this.read()}`);
     this.state = state ? new Float64Array(state) : null;
     this.reportEvery = reportEvery;
     this.blocks = 0;
     this.tap = null;
+    this.asked = new Set();
     this.port.onmessage = (event) => this.message(event.data);
   }
 
@@ -73,6 +90,13 @@ class StudioEngineProcessor extends AudioWorkletProcessor {
 
   flushWants() {
     if (this.wasm.wants() > 2) this.port.postMessage({ type: 'wants', list: JSON.parse(this.read()) });
+  }
+
+  flushInstruments() {
+    if (this.wasm.wants_instruments() <= 2) return;
+    const list = JSON.parse(this.read()).filter((name) => !this.asked.has(name));
+    list.forEach((name) => this.asked.add(name));
+    if (list.length) this.port.postMessage({ type: 'instruments', list });
   }
 
   message(m) {
@@ -100,6 +124,18 @@ class StudioEngineProcessor extends AudioWorkletProcessor {
         const refused = this.wasm.command() === 0 ? null : JSON.parse(this.read() || 'null');
         this.port.postMessage({ type: 'done', ref: m.ref, refused });
         this.flushWants();
+        this.flushInstruments();
+        break;
+      }
+      case 'instrument': {
+        const name = utf8(m.name);
+        const ptr = this.wasm.inbox(4 + name.length + m.pack.length);
+        const inbox = this.bytes(ptr, 4 + name.length + m.pack.length);
+        new DataView(inbox.buffer, ptr, 4).setUint32(0, name.length, true);
+        inbox.set(name, 4);
+        inbox.set(m.pack, 4 + name.length);
+        const refused = this.wasm.instrument() === 0 ? null : JSON.parse(this.read() || 'null');
+        this.port.postMessage({ type: 'done', ref: m.ref, refused });
         break;
       }
       case 'tap':

@@ -130,11 +130,13 @@ const run = async ([name, width, height]) => {
       await key("pane-Notes"); await until(`document.querySelector('[data-touch-bar="Notes"]')`); await wait(700); await drawn(); await shot("5-notes");
       const small = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);
       check("notes: every key is 44 px", !small.length, JSON.stringify(small));
-      const foot = await rect("[data-touch-bar]"), b = await bar(3); check("the bar edited is clear of the keys", b && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify([b, foot]));
-      check("a staff space is big enough to aim at", b.h / 4 >= 7.5, String(b.h / 4));
+      const foot = await rect("[data-touch-bar]"); let b = await bar(3); check("the bar edited is clear of the keys", b && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify([b, foot]));
+      const across = () => ev(`(() => { const p = document.querySelector("[data-engraved-scroll]").getBoundingClientRect(), all = [...document.querySelectorAll('[data-anchor][data-kind="bar"]')].map((e) => e.getBoundingClientRect()), line = all.filter((r) => Math.abs(r.y - all[0].y) < 3); return Math.min(...line.map((r) => r.x)) >= p.x - 1 && Math.max(...line.map((r) => r.right)) <= p.right + 1; })()`);
+      check("until a note is put, the whole line is across the view", await across());
       await key("note.eighth"); check("the eighth is lit", await lit("note.eighth"));
       const had = await names("note"); await tap(b.x + 12, b.y + b.h / 2); await drawn(); await wait(200);
       const one = await count("note"); check("a tap puts a note", (await names("note")) !== had);
+      await wait(600); b = await bar(3); check("then a staff space is big enough to aim at", b.h / 4 >= 7.5, String(b.h / 4)); check("and the bar is still clear of the keys", b.y > 0 && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify(b));
       const seen = await hold(b.x + b.w * 0.6, b.y + b.h / 2, 0, -36, async () => { await shot("6-loupe"); return ev(`document.querySelector('[data-touch="loupe"]')?.dataset.note ?? ""`); });
       check("held, the loupe names the note", /^[A-G]/.test(seen), seen); check("and it's put", (await count("note")) > one, String(await count("note")));
       await wait(200); await shot("7-put"); check("the loupe is gone", !(await rect('[data-touch="loupe"]')));
