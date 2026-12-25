@@ -1200,6 +1200,7 @@ mod auto {
             now,
             beat: Some(0.0),
             bpm: 120.0,
+            beats_a_bar: 4.0,
             section,
             look: Some("Verse"),
             energy: 0.3,
@@ -1436,4 +1437,140 @@ fn back_to_the_song_calls_off_the_ending_and_lets_go_of_what_is_held() {
         assert_eq!(busk.tick(60_000.0), vec![], "nothing left to come");
         assert!(!busk.ending_on() && !busk.freezing());
     }
+}
+
+/// AUTO over what a person does: an ending on its way ends the stage, a
+/// queued look stays queued, the build's length stays theirs, and its own
+/// hit is held long enough to be seen.
+#[test]
+fn auto_leaves_a_persons_ending_queue_and_length() {
+    use crate::auto::{Act, BARS_A_LOOK};
+    use crate::live_play::AutoAsk;
+    let desk = PhoneDesk {
+        looks: ["Verse", "Chorus", "Bridge"]
+            .iter()
+            .map(|name| crate::looks::PhoneLook {
+                name: (*name).into(),
+                ..crate::looks::PhoneLook::default()
+            })
+            .collect(),
+        ..PhoneDesk::default()
+    };
+    let bar = 2_000.0;
+    let mark = f64::from(BARS_A_LOOK) * bar;
+    let playing = || {
+        let mut busk = Busk::default();
+        busk.auto = true;
+        busk.beat = Some(0.0);
+        busk.auto_play(&desk, AutoAsk::Think, 0.0, None);
+        busk
+    };
+
+    let mut busk = playing();
+    busk.press(BuskPress::EndingDown {
+        swell: None,
+        final_hit: None,
+        at: mark - 500.0,
+    });
+    busk.press(BuskPress::EndingUp {
+        final_hit: None,
+        at: mark - 450.0,
+    });
+    assert!(busk.ending_due());
+    let acts = busk.auto_play(&desk, AutoAsk::Think, mark + 10.0, None);
+    assert!(acts.is_empty() && busk.ending_due(), "{acts:?}");
+    let mut drives = Vec::new();
+    for ms in 0..200 {
+        drives.extend(busk.tick(mark + f64::from(ms) * 40.0));
+    }
+    let dark = |drive: &Drive| matches!(drive, Drive::Hold { hold: Hold::BlackOut, .. });
+    assert!(drives.iter().any(dark), "{drives:?}");
+
+    let mut busk = playing();
+    let strobe = FxItem::Entry("Strobe".into());
+    busk.build_length = Some(8.0);
+    busk.go = GoMode::Queued;
+    busk.press(BuskPress::Change {
+        change: Change::Look(Some("Chorus".into())),
+        at: 100.0,
+    });
+    busk.fill = Some(strobe.clone());
+    let tagged = Tagged {
+        item: strobe.clone(),
+        ..Tagged::default()
+    };
+    let drives = busk.act(
+        vec![
+            Act::Fill {
+                item: strobe.clone(),
+                down: false,
+            },
+            Act::Build {
+                item: strobe.clone(),
+                bars: 1.0,
+            },
+            Act::Hit(tagged),
+        ],
+        200.0,
+    );
+    assert_eq!(busk.pending.look, Some(Some("Chorus".into())));
+    assert_eq!(busk.build_length, Some(8.0));
+    assert_eq!(busk.build.as_ref().and_then(|build| build.length), Some(1.0));
+    let up = Drive::Hit { item: strobe, down: false };
+    assert!(!drives.contains(&up) && !busk.tick(300.0).contains(&up), "held yet");
+    assert!(busk.tick(500.0).contains(&up));
+}
+
+/// Tapped again, AUTO is as far into its look as it was; another tempo
+/// goes on from there.
+#[test]
+fn auto_counts_on_through_a_tap() {
+    use crate::auto::{Act, Auto, BARS_A_LOOK, Heard};
+    let looks = vec!["Verse".to_owned(), "Chorus".to_owned()];
+    let heard = |now: f64, beat: f64, bpm: f64| Heard {
+        now,
+        beat: Some(beat),
+        bpm,
+        beats_a_bar: 4.0,
+        section: None,
+        look: Some("Verse"),
+        energy: 0.3,
+        looks: &looks,
+        hits: &[],
+        builds: &[],
+        fills: &[],
+    };
+    let fires = |acts: &[Act]| acts.iter().any(|act| matches!(act, Act::Fire { .. }));
+    let mut auto = Auto::default();
+    // Five bars in at 120, tapped at 60: the rest at four seconds a bar.
+    for bar in 0..=5 {
+        assert!(!fires(&auto.tick(&heard(f64::from(bar) * 2_000.0, 0.0, 120.0), 0.9)));
+    }
+    let left = BARS_A_LOOK as i32 - 5;
+    for bar in 0..left {
+        assert!(
+            !fires(&auto.tick(&heard(10_010.0 + f64::from(bar) * 4_000.0, 10_000.0, 60.0), 0.9)),
+            "{bar}"
+        );
+    }
+    assert!(fires(&auto.tick(&heard(10_010.0 + f64::from(left) * 4_000.0, 10_000.0, 60.0), 0.9)));
+}
+
+/// A build half way goes on from half way at a tempo changed under it.
+#[test]
+fn a_build_goes_on_from_where_it_is_at_another_tempo() {
+    let mut busk = Busk::default();
+    busk.build_length = Some(8.0);
+    busk.press(BuskPress::Build {
+        item: FxItem::Effect("riser".into()),
+        at: 0.0,
+    });
+    busk.tick(8_000.0);
+    let strength = |busk: &Busk| busk.build.as_ref().map_or(0.0, |build| build.strength);
+    assert!((strength(&busk) - 0.5).abs() < 0.01);
+    busk.press(BuskPress::Double);
+    busk.tick(8_040.0);
+    assert!((strength(&busk) - 0.5).abs() < 0.02, "{}", strength(&busk));
+    busk.tick(10_040.0);
+    assert!((strength(&busk) - 0.75).abs() < 0.02, "{}", strength(&busk));
 }

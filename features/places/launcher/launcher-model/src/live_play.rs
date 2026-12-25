@@ -33,6 +33,12 @@ impl Busk {
     /// AUTO over `desk` at `at` (milliseconds), in the song's `section`
     /// when it's playing one: what it asks of the desk.
     pub fn auto_play(&mut self, desk: &PhoneDesk, ask: AutoAsk, at: f64, section: Option<i64>) -> Vec<Drive> {
+        // Not over what a person has the stage doing: an ending on its way, a
+        // stop, a hold. Its bars are counted again after.
+        if matches!(ask, AutoAsk::Think) && (self.hold.is_some() || self.ending_on() || self.ending_due() || self.freezing()) {
+            self.planner.rest();
+            return Vec::new();
+        }
         let looks: Vec<String> = desk.looks.iter().map(|l| l.name.clone()).collect();
         let playing = self.look.clone();
         let choices = |kind| desk.choices_at(kind, playing.as_deref(), self.energy);
@@ -41,6 +47,7 @@ impl Busk {
             now: at,
             beat: self.beat,
             bpm: self.bpm,
+            beats_a_bar: self.beats_a_bar,
             section,
             look: playing.as_deref(),
             energy: self.energy,
@@ -59,7 +66,7 @@ impl Busk {
     }
 
     /// AUTO's acts, done as presses.
-    fn act(&mut self, acts: Vec<Act>, at: f64) -> Vec<Drive> {
+    pub(crate) fn act(&mut self, acts: Vec<Act>, at: f64) -> Vec<Drive> {
         let mut drives = Vec::new();
         for one in acts {
             let press = match one {
@@ -67,16 +74,28 @@ impl Busk {
                 Act::Fire { look, energy } => BuskPress::Land(vec![Change::Look(Some(look)), Change::Energy(energy)]),
                 Act::Hit(item) => {
                     drives.extend(self.press(BuskPress::Hit { item: Some(item), at }));
-                    BuskPress::Hit {
-                        item: None,
-                        at: at + 250.0,
+                    // Let go in a moment: down and up at once is no hit.
+                    if let Some(item) = self.hit.take() {
+                        self.schedule(at + 250.0, Drive::Hit { item, down: false });
                     }
+                    continue;
                 }
                 Act::Build { item, bars } => {
-                    drives.extend(self.press(BuskPress::BuildLength(Some(bars))));
-                    BuskPress::Build { item, at }
+                    // The length a person set stays theirs.
+                    let theirs = self.build_length.replace(bars);
+                    drives.extend(self.press(BuskPress::Build { item, at }));
+                    self.build_length = theirs;
+                    continue;
                 }
-                Act::Fill { item, down } => BuskPress::Fill(down.then_some(item)),
+                Act::Fill { item, down: true } => BuskPress::Fill(Some(item)),
+                // Its own alone, and what a person queued stays queued.
+                Act::Fill { item, down: false } => {
+                    if self.fill.as_ref() == Some(&item) {
+                        self.fill = None;
+                        drives.push(Drive::Fill { item, down: false });
+                    }
+                    continue;
+                }
             };
             drives.extend(self.press(press));
         }

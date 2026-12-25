@@ -757,11 +757,8 @@ mod plan {
         }
 
         let mut player = PlanPlayer::new(&template(), "");
-        let busk = Busk {
-            hold: Some(Hold::WalkIn),
-            hold_pressed: false,
-            ..Busk::default()
-        };
+        let mut busk = Busk::default();
+        busk.hold = Some(Hold::WalkIn);
         assert!(
             player
                 .play(&clock(0.0), &busk)

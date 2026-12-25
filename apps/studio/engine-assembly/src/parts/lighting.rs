@@ -138,6 +138,7 @@ impl Engine {
                 self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             ))),
             Action::Playback(press) => {
+                let _one = self.pressing.lock().unwrap_or_else(PoisonError::into_inner);
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let reads = self.press_reads(&lighting);
                 let by = playback::Owner::Hand {

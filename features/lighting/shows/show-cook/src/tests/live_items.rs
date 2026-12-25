@@ -287,11 +287,28 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
 
 #[test]
 fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
+    live_is_the_cooks(&TempoMap::constant(128.0, TimeSignature::COMMON));
+}
+
+/// A clip after a tempo change fades over its beats at the tempo there.
+#[test]
+fn live_is_the_cooks_past_a_tempo_change() {
+    let point = |at: f64, bpm: f64| tempo_map::TempoPoint {
+        at,
+        bpm,
+        signature: None,
+        shape: tempo_map::TempoShape::default(),
+        tension: 0.0,
+    };
+    let points = [point(4.0, 84.0), point(11.0, 170.0)];
+    live_is_the_cooks(&TempoMap::from_points(128.0, TimeSignature::COMMON, points));
+}
+
+fn live_is_the_cooks(tempo: &TempoMap) {
     let stage = norco();
     let list = show_list();
     let lists = lists(std::slice::from_ref(&list));
     let items = items(&stage, &list);
-    let tempo = TempoMap::constant(128.0, TimeSignature::COMMON);
     let numbers = stage.table.universes();
     let read: Vec<(&Item, LightingItem)> = items
         .iter()
@@ -300,7 +317,7 @@ fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
     let cook = ItemsCook {
         stage: &stage,
         lists: &lists,
-        tempo: &tempo,
+        tempo,
         rate: RATE,
         hz: HZ,
     };
@@ -309,7 +326,7 @@ fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
         stage: Arc::new(stage.clone()),
         lists: &lists,
         items: &items,
-        tempo: &tempo,
+        tempo,
         rate: RATE,
         hz: HZ,
         hand: None,

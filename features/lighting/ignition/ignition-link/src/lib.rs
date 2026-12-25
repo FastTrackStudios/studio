@@ -25,8 +25,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use carrier::{Carrier as _, CarrierError, CarrierRef, Event, PeerId, To};
-use launcher_model::busk::{Busk, BuskPress};
-use launcher_model::desk::PhoneDesk;
+use launcher_model::busk::{Busk, BuskPress, Change};
+use launcher_model::desk::{DeskPress, PhoneDesk};
 use launcher_model::live_fx::LightAsk;
 use serde::{Deserialize, Serialize};
 
@@ -99,6 +99,11 @@ enum Finger {
     Groove,
     Build,
     Ending,
+    /// An entry of a desk column flashed.
+    Pad {
+        column: u32,
+        entry: u32,
+    },
 }
 
 impl Finger {
@@ -113,6 +118,19 @@ impl Finger {
             BuskPress::BuildEnd => Some((Finger::Build, false)),
             BuskPress::EndingDown { .. } => Some((Finger::Ending, true)),
             BuskPress::EndingUp { .. } => Some((Finger::Ending, false)),
+            BuskPress::Land(changes) => match changes.as_slice() {
+                [Change::Desk(presses)] => match presses.as_slice() {
+                    [DeskPress::Flash { column, entry, down }] => Some((
+                        Finger::Pad {
+                            column: *column,
+                            entry: *entry,
+                        },
+                        *down,
+                    )),
+                    _ => None,
+                },
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -120,6 +138,11 @@ impl Finger {
     fn up(self, at: f64) -> BuskPress {
         match self {
             Finger::Hit => BuskPress::Hit { item: None, at },
+            Finger::Pad { column, entry } => BuskPress::Land(vec![Change::Desk(vec![DeskPress::Flash {
+                column,
+                entry,
+                down: false,
+            }])]),
             Finger::Fill => BuskPress::Fill(None),
             Finger::Stop => BuskPress::Stop { item: None, at },
             Finger::Groove => BuskPress::Groove { down: false, at },
@@ -202,6 +225,9 @@ impl DeskHost {
         for event in self.carrier.receive() {
             match event {
                 Event::Joined { peer } => {
+                    // Back before it was missed: what it held then went
+                    // with it, a release may have been lost between.
+                    heard.extend(self.lift(peer, now));
                     self.controllers.insert(peer);
                     self.new_busk.insert(peer);
                     self.new_desk.insert(peer);
@@ -389,6 +415,7 @@ pub struct DeskLink {
     samples: Vec<(f64, f64)>,
     heard_at: Option<f64>,
     pinged_at: f64,
+    polled_at: f64,
 }
 
 impl DeskLink {
@@ -402,6 +429,7 @@ impl DeskLink {
             samples: Vec::new(),
             heard_at: None,
             pinged_at: f64::NEG_INFINITY,
+            polled_at: f64::NEG_INFINITY,
         }
     }
 
@@ -422,8 +450,13 @@ impl DeskLink {
     /// A press, to the lights machine.
     ///
     /// # Errors
-    /// [`LinkError::NotConnected`] while it isn't there.
+    /// [`LinkError::NotConnected`] while it isn't there, or wasn't heard for
+    /// [`LOST_MS`] at the last poll (what waits in a stalled network would
+    /// land seconds after it was meant).
     pub fn press(&self, press: BuskPress) -> Result<(), LinkError> {
+        if self.heard_at.is_some_and(|heard| self.polled_at - heard > LOST_MS) {
+            return Err(LinkError::NotConnected);
+        }
         self.send(&ToDesk::Press(press))
     }
 
@@ -443,6 +476,7 @@ impl DeskLink {
     /// device's clock).
     pub fn poll(&mut self, now: f64) -> Changed {
         let mut changed = Changed::default();
+        self.polled_at = now;
         for event in self.carrier.receive() {
             match event {
                 Event::Received { from, bytes } if from == DESK => {

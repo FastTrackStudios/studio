@@ -201,27 +201,6 @@ pub fn IgnitionHere(
         crate::lights_busk::ask(&lighting, busk, open, asked);
         crate::lights_busk::refresh_live(&lighting, live);
     };
-    // No hold at launch, whatever the busk says: the show is seen.
-    let walked = try_use_context::<crate::lights_busk::WalkedIn>().map(|crate::lights_busk::WalkedIn(done)| done);
-    {
-        let screen = screen.clone();
-        let loaded = shows.loaded.is_some();
-        use_effect(move || {
-            let Some(mut walked) = walked else { return };
-            if *walked.peek() {
-                return;
-            }
-            walked.set(true);
-            // Never a hold at launch: the show is what the lights show
-            // (over_show off) until someone presses one. A hold laid here
-            // with an empty desk left the room dark (26.12.14).
-            let _ = (&screen, loaded);
-            let mut busk = busk;
-            if busk.peek().hold.is_some() {
-                busk.write().hold = None;
-            }
-        });
-    }
     let asking = screen.clone();
     let on_ask = move |ask: Ask| match ask {
         // The song's own lighting is loaded already.
@@ -711,8 +690,6 @@ pub fn LauncherPanel() -> Element {
     // BLIND, the one part of the busk the page itself shows: the page
     // re-renders when it changes, not on every change of the busk.
     let blind = use_memo(move || busk.read().view == launcher_model::busk::View::Blind);
-    let walked_in = use_signal(|| false);
-    use_context_provider(|| crate::lights_busk::WalkedIn(walked_in));
     let width = use_memo(move || {
         let body = match (viewport, given) {
             (Some(crate::screen::Viewport(size)), _) => size().0,

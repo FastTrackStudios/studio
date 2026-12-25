@@ -23,10 +23,6 @@ use crate::screen::Screen;
 #[derive(Clone, Copy)]
 pub struct OpenTab(pub Callback<Tab>);
 
-/// Whether the walk-in has been put up since Ignition opened.
-#[derive(Clone, Copy)]
-pub struct WalkedIn(pub Signal<bool>);
-
 /// The effect library's effects, by name, with the words a live palette
 /// selects them by (their Ignition tags, else their family): an
 /// `effect_library.list_effect_files` read (none where nothing serves it).
@@ -789,6 +785,9 @@ pub fn ask(screen: &Screen, mut busk: Signal<Busk>, open: Option<Callback<Tab>>,
                 AutoAsk::Go
             };
             play(screen, busk, |busk| busk.auto_play(&desk, how, launcher_view::now_ms(), None));
+        }
+        LightAsk::Manual(on) => {
+            let _ = screen.run_playback(PlaybackAction::SetManual { on });
         }
         LightAsk::FromLibrary(id) => from_library(screen, busk, &id),
         LightAsk::Venue(id) => switch_venue(screen, busk, &id),

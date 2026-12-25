@@ -5,7 +5,7 @@
 
 use dioxus::prelude::*;
 use launcher_model::Press;
-use launcher_model::busk::{BuskPress, Hold, View};
+use launcher_model::busk::{BuskPress, Change, Hold, View};
 use launcher_model::desk::{DeskPress, PhoneDesk};
 use launcher_model::ignition::{Ask, Ignition, IgnitionPress, Mode, Shows};
 use launcher_model::live_fx::LightAsk;
@@ -150,8 +150,14 @@ pub fn Pages(
             on_light.call(ask);
         }
     });
+    let send = use_send(light);
+    // On a device that plays another machine's lights, its desk is that
+    // machine's too.
+    let linked = try_use_context::<RemoteBusk>().is_some();
     let desk_press = use_callback(move |press: DeskPress| {
-        if let Some(on_desk) = on_desk {
+        if linked {
+            send.call(BuskPress::Land(vec![Change::Desk(vec![press])]));
+        } else if let Some(on_desk) = on_desk {
             on_desk.call(press);
         }
     });
@@ -170,7 +176,6 @@ pub fn Pages(
             on_output.call(());
         }
     });
-    let send = use_send(light);
     let say = use_context_provider(Say::new);
     let mut ui = use_signal(Ui::default);
     let mut safety = use_signal(|| false);
@@ -180,14 +185,15 @@ pub fn Pages(
     let press = use_callback(move |press: IgnitionPress| {
         let mut ig = ig;
         let ask = ig.write().press(press);
-        if let (Some(ask), Some(on_ask)) = (ask, on_ask) {
-            on_ask.call(ask);
+        match (ask, on_ask) {
+            (Some(Ask::Manual(on)), _) if linked => light.call(LightAsk::Manual(on)),
+            (Some(ask), Some(on_ask)) => on_ask.call(ask),
+            _ => {}
         }
     });
     let page = Page::of(tab);
     // On a device that plays another machine's lights, the output is that machine's.
     let link = try_use_context::<LinkChip>();
-    let linked = try_use_context::<RemoteBusk>().is_some();
     let output = link
         .filter(|_| linked)
         .and_then(|LinkChip(chip, _)| linked_output(chip.read().as_ref()))

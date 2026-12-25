@@ -80,6 +80,8 @@ struct Rig {
     lights: Busk,
     phone: Phone,
     now: f64,
+    /// What it heard, as it's written.
+    heard: Vec<String>,
     _network: FakeNetwork,
 }
 
@@ -99,6 +101,7 @@ impl Rig {
             lights: Busk::default(),
             phone,
             now: 0.0,
+            heard: Vec::new(),
             _network: network,
         };
         rig.pump();
@@ -110,6 +113,7 @@ impl Rig {
     fn pump(&mut self) {
         self.now += 100.0;
         for heard in self.host.poll(self.now) {
+            self.heard.push(format!("{heard:?}"));
             if let Heard::Press { press, .. } = heard {
                 self.lights.press(press);
             }
@@ -186,4 +190,22 @@ fn the_strip_and_home_say_the_link() {
     let row = find_in(&tree, "[data-ignition-link]", rig.window.size()).expect("the lights machine on Home");
     assert_eq!(row.attr("data-ignition-link"), Some("green"));
     assert!(tree.elements.iter().any(|e| e.text.contains("test · 3 ms")), "its words shown");
+}
+
+/// Panic on the phone gives the lights machine's stage back: its desk let
+/// go there, and the show put back on it.
+#[test]
+fn panic_on_the_phone_is_the_lights_machines() {
+    let mut rig = Rig::new();
+    rig.press("[data-strip-press=black]");
+    let at = rig.window.middle("[data-safety-press=panic]").expect("panic");
+    rig.window.down(at, rig.now);
+    rig.window.settle(rig.now + 10.0);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    rig.now += 600.0;
+    rig.window.settle(rig.now);
+    rig.window.up(at, rig.now);
+    rig.pump();
+    let heard = rig.heard.join("\n");
+    assert!(heard.contains("ReleaseAll") && heard.contains("Manual(false)"), "{heard}");
 }

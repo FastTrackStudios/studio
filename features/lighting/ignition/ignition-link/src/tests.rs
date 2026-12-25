@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use carrier::{CarrierRef, PeerId};
 use carrier_fake::FakeNetwork;
-use launcher_model::busk::{Busk, BuskPress, Hold};
-use launcher_model::desk::PhoneDesk;
+use launcher_model::busk::{Busk, BuskPress, Change, Hold};
+use launcher_model::desk::{DeskPress, PhoneDesk};
 use launcher_model::live_fx::{FxItem, LightAsk, Tagged};
 use launcher_model::navigation::Tab;
 
@@ -277,4 +277,44 @@ fn letting_go_of_a_hit_another_took_leaves_it_held() {
     second.press(BuskPress::Hit { item: None, at: 6.0 }).unwrap();
     apply(&mut host, &mut busk, 6.0);
     assert!(busk.hit.is_none());
+}
+
+/// A pad held on a phone whose network changes: it's back under its name
+/// before it was missed, and what it held is let go.
+#[test]
+fn a_phone_back_before_it_was_missed_holds_nothing() {
+    let network = FakeNetwork::new();
+    let (mut host, mut phone) = pair(&network);
+    let mut busk = Busk::default();
+    apply(&mut host, &mut busk, 0.0);
+    phone.poll(1.0);
+    let pad = |down| BuskPress::Land(vec![Change::Desk(vec![DeskPress::Flash { column: 3, entry: 7, down }])]);
+    phone.press(pad(true)).unwrap();
+    phone.press(BuskPress::Fill(Some(FxItem::Effect("white".into())))).unwrap();
+    assert_eq!(apply(&mut host, &mut busk, 2.0).len(), 2);
+    let _again = network.join(PHONE);
+    let up: Vec<BuskPress> = apply(&mut host, &mut busk, 3.0)
+        .into_iter()
+        .filter_map(|heard| match heard {
+            Heard::Press { press, .. } => Some(press),
+            Heard::Ask { .. } => None,
+        })
+        .collect();
+    assert_eq!(up, [pad(false), BuskPress::Fill(None)]);
+    assert!(busk.fill.is_none());
+}
+
+/// A press made while the lights machine isn't heard is refused, not kept
+/// for when the network is back.
+#[test]
+fn a_press_into_a_stalled_network_is_refused() {
+    let network = FakeNetwork::new();
+    let (mut host, mut phone) = pair(&network);
+    let mut busk = Busk::default();
+    apply(&mut host, &mut busk, 0.0);
+    phone.poll(1.0);
+    phone.poll(LOST_MS);
+    assert!(phone.press(BuskPress::Hold(Hold::BlackOut)).is_ok());
+    phone.poll(LOST_MS + 2.0);
+    assert_eq!(phone.press(BuskPress::Hold(Hold::BlackOut)), Err(LinkError::NotConnected));
 }

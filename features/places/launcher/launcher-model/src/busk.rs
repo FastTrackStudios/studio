@@ -532,6 +532,8 @@ pub struct Busk {
     pub beat: Option<f64>,
     /// Beats a bar, for the downbeat (the meter).
     pub beats_a_bar: f64,
+    /// The tempo and the beat (ms) a build or a groove runs at.
+    timed: Option<(f64, f64)>,
     /// The section the auto mode is on, stepped by hand.
     pub section: i64,
     /// What's to happen on time (the ending's steps), soonest first.
@@ -589,6 +591,7 @@ impl Default for Busk {
             bpm: 120.0,
             beat: None,
             beats_a_bar: BEATS_A_BAR,
+            timed: None,
             section: 0,
             due: Vec::new(),
             cues: SongCues::All,
@@ -968,6 +971,7 @@ impl Busk {
                 };
                 out.push(Drive::Build { item, strength: 0.0 });
                 self.build = Some(build);
+                self.timed = Some((self.bpm, self.beat_ms()));
             }
             BuskPress::BuildFader(value) => {
                 let value = value.clamp(0.0, 1.0);
@@ -1009,6 +1013,7 @@ impl Busk {
             BuskPress::Stop { item: None, .. } => out.extend(self.let_stop_go()),
             BuskPress::Groove { down: true, at } => {
                 self.groove = Some(at);
+                self.timed = Some((self.bpm, self.beat_ms()));
                 out.push(Drive::Freeze(Some(1.0)));
             }
             BuskPress::GrooveBeats(beats) => self.groove_beats = beats.max(0.25),
@@ -1147,11 +1152,31 @@ impl Busk {
         out
     }
 
+    /// A build or a STOP GROOVE running as the tempo changes goes on from
+    /// where it is, at the new tempo.
+    fn keep_time(&mut self, now: f64) {
+        let building = self.build.as_ref().is_some_and(Build::running);
+        if !building && self.groove.is_none() {
+            return;
+        }
+        let tempo = (self.bpm, self.beat_ms());
+        let Some(was) = self.timed.replace(tempo).filter(|was| *was != tempo) else {
+            return;
+        };
+        if let Some(build) = self.build.as_mut().filter(|build| build.running()) {
+            build.started = now - (now - build.started) * was.0 / tempo.0;
+        }
+        if let Some(since) = &mut self.groove {
+            *since = now - (now - *since) * tempo.1 / was.1;
+        }
+    }
+
     /// What runs on time, at `now`: a build's strength over its length
     /// (its end at full), STOP GROOVE ringing down, the ending's steps due,
     /// a colour waiting for its downbeat.
     pub fn tick(&mut self, now: f64) -> Vec<Drive> {
         let mut out = Vec::new();
+        self.keep_time(now);
         if let Some(build) = &mut self.build
             && build.running()
         {

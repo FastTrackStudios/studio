@@ -431,6 +431,8 @@ pub struct Engine {
     /// The fixtures under test (`playback.test_fixture`): held above the
     /// show, as bytes laid over the outlet's frame, until released.
     fixture_tests: Mutex<playback::Tests>,
+    /// One desk press at a time: each is laid over what the one before left.
+    pressing: Mutex<()>,
     /// The stage frozen (`playback.freeze`): every fixture's bytes as they
     /// were when it froze and the level its intensity is held at, laid
     /// over the outlet's frame under the fixtures under test.
@@ -1076,6 +1078,7 @@ fn start_shared(
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),
         fixture_tests: Mutex::default(),
+        pressing: Mutex::default(),
         frozen: Mutex::new(None),
         press_reads: std::sync::Arc::default(),
         played_when_looked: std::sync::atomic::AtomicBool::new(false),

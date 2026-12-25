@@ -326,6 +326,8 @@ pub enum LightAsk {
     AutoGo,
     /// AUTO: another pick for the next look.
     Reroll,
+    /// The show off the lights (by hand), or back on them.
+    Manual(bool),
     /// A page of Ignition's opened (the look chip opens Looks, the colour
     /// chip Colour Presets).
     Open(crate::navigation::Tab),

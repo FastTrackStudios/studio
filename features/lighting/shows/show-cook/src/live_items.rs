@@ -1849,6 +1849,19 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
             if own.is_some_and(lighting_item::Clip::stacks) {
                 return;
             }
+            // A clip's beats are of the tempo where it starts.
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let there = own
+                .map(|clip| origin + clip.start / item.rate.max(f64::MIN_POSITIVE))
+                .map(|beat| tempo.tempo_at(tempo.seconds_at(time::Beats(beat))) as f32)
+                .filter(|there| (there - bpm).abs() > f32::EPSILON)
+                .map(|there| {
+                    let mut speeds = speeds.clone();
+                    speeds.insert("Song".to_string(), there);
+                    speeds
+                });
+            let retimed = there.as_ref().map(|speeds| stage.show(speeds));
+            let show = retimed.as_ref().unwrap_or(&show);
             // A clip of the item itself that follows another plays as the
             // chain of them, as a cue list takes each cue in turn.
             if let [id] = c.path
@@ -1862,13 +1875,13 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     let from = origin + clip.start;
                     tempo.seconds_at(time::Beats(from + clip.fade_in)).0 - tempo.seconds_at(time::Beats(from)).0
                 };
-                let (cues, from) = chain(read, clip, &on, &show, stage, &fade_secs);
+                let (cues, from) = chain(read, clip, &on, show, stage, &fade_secs);
                 let mut player = CuePlayer::new(cues.clone());
                 for before in &from {
                     player.set_clock(taken_at(before));
-                    player.go(&show);
+                    player.go(show);
                 }
-                player.prepare(&show);
+                player.prepare(show);
                 let mut chans = light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles);
                 chans.sort_unstable();
                 chans.dedup();
@@ -1907,13 +1920,13 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     modulates: false,
                     per_frame: Some(Arc::new(PerFrameClip {
                         tricks: per_frame_tricks(tricks.as_deref(), timing),
-                        ..per_frame_clip(effect, params, trick_preset.as_deref(), &on, &show, stage)
+                        ..per_frame_clip(effect, params, trick_preset.as_deref(), &on, show, stage)
                     })),
                 });
                 return;
             }
-            let relative = matches!(c.content, ClipContent::Effect { effect, .. } if crate::items::moves_relatively(effect, &show));
-            if let Some((player, on)) = taken(&c, lists, &show, stage, taken_time.unwrap_or(0.0)) {
+            let relative = matches!(c.content, ClipContent::Effect { effect, .. } if crate::items::moves_relatively(effect, show));
+            if let Some((player, on)) = taken(&c, lists, show, stage, taken_time.unwrap_or(0.0)) {
                 clips.push(Prepared {
                     item: index,
                     path: c.path.to_vec(),
@@ -1921,7 +1934,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     on,
                     taken: taken_time,
                     relative,
-                    modulates: crate::items::modulates(c.content, &show),
+                    modulates: crate::items::modulates(c.content, show),
                     per_frame: None,
                 });
             }
