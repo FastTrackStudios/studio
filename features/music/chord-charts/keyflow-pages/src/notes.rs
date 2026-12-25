@@ -106,7 +106,7 @@ pub fn SaveMark() -> Element {
 fn kind_of(saving: &Saving) -> &'static str {
     match saving {
         Saving::Saving => "saving",
-        Saving::Saved | Saving::Here => "saved",
+        Saving::Saved | Saving::Here | Saving::HereForNow => "saved",
         Saving::Waiting(_) => "waiting",
         Saving::Merged => "merged",
         Saving::KeptAs(_) => "kept-as-copy",
@@ -123,6 +123,7 @@ pub fn phone_line(saving: &Saving) -> &'static str {
         Saving::Saving => "Saving…",
         Saving::Saved | Saving::Merged => "Saved",
         Saving::Here | Saving::Waiting(_) => "Kept on this device",
+        Saving::HereForNow => "Kept on this device for now",
         Saving::KeptAs(_) => "Kept as a copy",
         Saving::Failed(_) => "Not saved",
     }

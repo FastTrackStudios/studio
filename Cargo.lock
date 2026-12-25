@@ -12364,6 +12364,7 @@ dependencies = [
  "web-page",
  "web-sys",
  "web-time",
+ "zip 2.6.1",
 ]
 
 [[package]]

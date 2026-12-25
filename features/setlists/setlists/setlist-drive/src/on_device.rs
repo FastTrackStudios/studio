@@ -98,6 +98,27 @@ where
     }
 }
 
+/// A copy of the sets made on `device` with nobody signed in put in `into`
+/// (an empty library), as [`take_up`] would and with the same projects, and
+/// nothing moved. `open`'s come first, the page's own: on the device or not.
+pub async fn copy<D, T, S>(into: &Library<D, T>, open: Option<Waiting>, device: &S, project: &dyn Fn(&str) -> String)
+where
+    D: DriveAccess,
+    T: InMemory + SetlistStore,
+    S: Device,
+{
+    let own = open.as_ref().map(Waiting::to_json);
+    if let Some(open) = open {
+        into.take_in(open, project);
+    }
+    for place in places(HERE) {
+        let kept = device.get(&place).await.filter(|kept| Some(kept) != own.as_ref());
+        if let Some(waiting) = kept.and_then(|kept| Waiting::from_json(&kept)) {
+            into.take_in(waiting, project);
+        }
+    }
+}
+
 /// How many pages on one device each keep what waits in a place of their own.
 const PLACES: usize = 8;
 

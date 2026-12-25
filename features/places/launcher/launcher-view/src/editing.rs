@@ -63,6 +63,15 @@ pub fn use_sign_in() -> Option<SignIn> {
     try_use_context()
 }
 
+/// The setlists here are on this device and nowhere else.
+#[derive(Clone, Copy, PartialEq)]
+pub struct OnlyHere {
+    /// The device may clear them (a browser that hasn't agreed not to).
+    pub for_now: ReadSignal<bool>,
+    /// Saves them, and what they play, as a file to take away.
+    pub save_copy: Callback<()>,
+}
+
 /// Why there are no setlists here, and the way to them.
 #[component]
 pub fn AskSignIn(
@@ -71,10 +80,22 @@ pub fn AskSignIn(
     #[props(default)]
     slim: bool,
 ) -> Element {
+    // Made and kept here all the same, where it can be.
+    let editing = use_editing().is_some();
+    let only_here = try_use_context::<OnlyHere>().filter(|_| slim);
+    let said = match only_here {
+        Some(only_here) if (only_here.for_now)() => {
+            "These are only in this browser, which may clear them. Save a copy, or sign in to keep them."
+        }
+        _ if editing => "Setlists made here stay on this device. Sign in to have them everywhere.",
+        _ => "Sign in to keep your setlists.",
+    };
     rsx! {
         div { class: if slim { "ln-empty slim" } else { "ln-empty" }, "data-sign-in": "",
-            // Made and kept here all the same, where it can be.
-            p { if use_editing().is_some() { "Setlists made here stay on this device. Sign in to have them everywhere." } else { "Sign in to keep your setlists." } }
+            p { "{said}" }
+            if let Some(only_here) = only_here {
+                button { class: "ln-signin quiet", "data-home-press": "save-copy", onclick: move |_| only_here.save_copy.call(()), "Save a copy" }
+            }
             button { class: "ln-signin", "data-home-press": "sign-in", onclick: move |_| sign_in.0.call(()), "Sign in" }
         }
     }
