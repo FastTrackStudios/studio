@@ -285,11 +285,14 @@ impl<'a> ChartParser<'a> {
         for line in input.split_inclusive('\n') {
             let content = line.strip_suffix('\n').unwrap_or(line);
             let content = content.strip_suffix('\r').unwrap_or(content);
-            let trimmed = content.trim();
+            let trimmed = content[..comment_start(content).unwrap_or(content.len())].trim();
             // The marker as the section parser reads it: before a `:` with
             // content after it (`VS 8: Cm | Fm |`), else before a `,`
             // comment; a `^` subsection prefix stripped.
-            let marker = match (trimmed.find(':'), trimmed.find(',')) {
+            let marker = match (
+                sections::marks_outside_notes(trimmed, ':').next(),
+                sections::marks_outside_notes(trimmed, ',').next(),
+            ) {
                 (Some(c), _) if !trimmed[c + 1..].trim().is_empty() => trimmed[..c].trim(),
                 (_, Some(c)) => trimmed[..c].trim(),
                 _ => trimmed,

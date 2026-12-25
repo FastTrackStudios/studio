@@ -135,6 +135,7 @@ pub fn KeyflowWindow(
             let mut playhead = keyflow.playhead;
             let mut note = keyflow.note;
             if *playhead.peek() < 0.0 {
+                keyflow.play_run_on();
                 if said.is_some() && *note.peek() == said {
                     note.set(None);
                 }
@@ -157,7 +158,9 @@ pub fn KeyflowWindow(
             match player.0.position() {
                 Some(at) => {
                     playhead.set(at);
-                    keyflow.stop_at_the_end(at);
+                    if !keyflow.runs_on(at) {
+                        keyflow.stop_at_the_end(at);
+                    }
                 }
                 // Stopped by itself (the end, the device): where it stopped is
                 // kept, and why is still said.
@@ -259,17 +262,6 @@ pub fn KeyflowWindow(
             },
             onmounted: move |event: MountedEvent| {
                 frame.set(Some(event.data()));
-                // Measured as it's laid out, and kept so: a resize isn't
-                // always told (headless, or as a window manager places it).
-                spawn(async move {
-                    loop {
-                        if let Ok(rect) = event.get_client_rect().await {
-                            keyflow.measured(rect.size.width, rect.size.height);
-                        }
-                        let wait = if keyflow.viewport.peek().is_none() { 50 } else { 500 };
-                        futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
-                    }
-                });
             },
             onkeydown: move |event: KeyboardEvent| {
                 if key_down(keyflow, &event) {
@@ -400,6 +392,9 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
         notation_view::keys::named(&pressed, &event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt })
     };
     if crate::menu::key_down(keyflow, &name) {
+        return true;
+    }
+    if keyflow.length_key(&event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt }) {
         return true;
     }
     // In a browser the keys it keeps have second ones (`Action::web_key`).
@@ -922,6 +917,7 @@ fn Home() -> Element {
 fn LibraryRow(entry: Entry) -> Element {
     let keyflow: Keyflow = use_context();
     let kind = if entry.snippet { "snippet" } else { "chart" };
+    let beside = use_memo(use_reactive!(|entry| crate::home::beside(&entry, !cfg!(target_os = "ios"))));
     rsx! {
         div {
             "data-library-chart": "{entry.title}",
@@ -929,7 +925,7 @@ fn LibraryRow(entry: Entry) -> Element {
             style: "display:flex; align-items:baseline; gap:12px; padding:10px 12px; border-radius:8px; cursor:pointer; border-bottom:1px solid {RIM};",
             onclick: move |_| keyflow.open(&entry),
             span { style: "font-size:14px; font-weight:600;", "{entry.title}" }
-            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{entry.from}" }
+            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{beside}" }
         }
     }
 }
@@ -937,9 +933,11 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 40] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 42] = [
     ("N", "Note input: a letter is a note"),
-    ("M", "Note input by duration: a digit writes"),
+    ("M", "Pitch first: a digit writes the note"),
+    ("Shift+M", "Duration mode: 1 – 7 are the key's notes"),
+    ("Shift+1 – 7", "There, the length: 64th to whole"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),
     ("Ctrl+Shift+A – G", "Insert the note: the later ones move"),

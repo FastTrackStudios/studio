@@ -474,6 +474,46 @@ mod window {
     }
 
     #[test]
+    fn duration_mode_is_played_from_the_keyboard_its_keys_on_screen_for_the_mouse() {
+        const PAD: &str = "[data-touch-key=degree-1]";
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        let shift = notation_view::keys::Held {
+            shift: true,
+            ..Default::default()
+        };
+        let mut window = window();
+        let mut at = 0.0;
+        quiet(&mut window, &mut at);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        assert!(window.find(PAD).is_none());
+        window.in_runtime(|| assert!(!keyflow.length_key("Digit6", shift), "outside the mode it's another key"));
+        click(&mut window, "[data-kind=beat][data-bar=2]", &mut at);
+        window.in_runtime(|| assert!(keyflow.press("M", false, false, true)));
+        quiet(&mut window, &mut at);
+        assert!(window.find(PAD).is_some(), "its keys, for a mouse too");
+        assert!(
+            window.find("[data-touch-key=pane-Select]").is_none(),
+            "the other ways are the toolbar's"
+        );
+        assert_eq!(says(&window, "[data-tool=\"input.degrees\"]", "data-lit").as_deref(), Some("true"));
+        assert_eq!(says(&window, "[data-tool=\"input.note\"]", "data-lit").as_deref(), Some("false"));
+        window.in_runtime(|| assert!(keyflow.length_key("Digit6", shift)));
+        window.in_runtime(|| assert!(keyflow.press("1", false, false, false)));
+        quiet(&mut window, &mut at);
+        window.in_runtime(|| {
+            let page = keyflow.page.peek();
+            assert_eq!(page.input.duration.value, keyflow_lang::edit::Value::Half);
+            assert!(page.hand.is_some(), "a note written, and in hand");
+        });
+        window.in_runtime(|| assert!(keyflow.press("M", false, false, true)));
+        quiet(&mut window, &mut at);
+        assert!(window.find(PAD).is_none(), "and out again");
+    }
+
+    #[test]
     fn the_status_line_gives_way_to_what_the_page_says_next() {
         use notation_view::{PageState, gesture::Selected};
         let still = PageState::default();
@@ -1218,7 +1258,10 @@ mod window {
                 letter if letter.len() == 1 && !held.shift => letter.to_lowercase(),
                 key => key.to_owned(),
             };
-            assert!(action_for(&key, held).is_some(), "{keys} ({does}): {key} {held:?}");
+            // Duration mode's own are the window's; its lengths are read by
+            // the key's place (`length_key`, tested with the mode).
+            let windows = super::Action::for_window_key(&key, held.ctrl, held.alt, held.shift).is_some() || keys == "Shift+1 – 7";
+            assert!(windows || action_for(&key, held).is_some(), "{keys} ({does}): {key} {held:?}");
         }
     }
 

@@ -28,6 +28,7 @@ use keyflow_lang::text::chart::read_chart;
 use keyflow_lang::text::rests::bar_rest;
 
 use crate::page::drawn_bars;
+use crate::text::is_key_token;
 
 /// `text` with bar `bar` marked with `mark`, or the mark of its kind taken
 /// off (`on` false).
@@ -704,12 +705,6 @@ pub(crate) fn words_cue_replaced(text: &str, start: usize, end: usize, cue: Opti
 
 /// What a pickup's bar says after its meter: `!T1/4 pickup G_4`.
 pub(crate) const PICKUP: &str = "pickup";
-
-/// A key token (`#A`, `bBb`).
-fn is_key_token(word: &str) -> bool {
-    let mut chars = word.chars();
-    matches!(chars.next(), Some('#' | 'b')) && chart::is_key(chars.as_str())
-}
 
 const fn style(line: Barline) -> BarlineStyle {
     match line {

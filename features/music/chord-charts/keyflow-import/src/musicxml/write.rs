@@ -15,6 +15,8 @@ use chord_chart::core::duration::TupletRatio;
 use keyflow_lang::text::rests::{bar_rest, rest_run};
 use spelling::Spelling;
 
+use crate::title::title_apart;
+
 use super::read::{Bar, Hairpin, Head, Lost, Note, Part, QUARTER, Ticks, bar_length};
 
 /// What the chart is called and by whom.
@@ -188,12 +190,8 @@ fn title(out: &mut String, heading: &Heading, care: &Care) {
     let name = plain(heading.title.as_deref().unwrap_or("Imported chart"));
     // The title line has its own marks: a dash before the artist, and
     // brackets for the subtitle.
-    let bare: String = if care.title_apart {
-        name.chars().map(|c| if "()-–".contains(c) { ' ' } else { c }).collect()
-    } else {
-        name
-    };
-    let _ = write!(out, "{}", bare.split_whitespace().collect::<Vec<_>>().join(" "));
+    let (first, _) = title_apart(&name.split_whitespace().collect::<Vec<_>>().join(" "), care.title_apart);
+    out.push_str(&first);
     if let Some(subtitle) = heading.subtitle.as_ref().filter(|_| !care.title_apart) {
         let _ = write!(out, " ({})", plain(subtitle));
     }
@@ -236,7 +234,17 @@ fn header(section: &Section, bracketed: bool) -> String {
     let mut out = match (word, &section.name) {
         (Some(word), _) => word,
         (None, None) => "IN".to_owned(),
-        (None, Some(_)) => format!("[{}]", section.bracket_name()),
+        (None, Some(_)) => {
+            let name = section.bracket_name();
+            // These head a lane of the section before, unless they say how
+            // many bars they have.
+            let first = name.split_whitespace().next().unwrap_or_default().to_lowercase();
+            if matches!(first.as_str(), "chords" | "melody" | "rhythm" | "lyrics") {
+                format!("[{name}] {}", section.bars.len())
+            } else {
+                format!("[{name}]")
+            }
+        }
     };
     if let Some(note) = &section.note {
         let _ = write!(out, " ({})", plain(note).replace(['(', ')'], ""));
@@ -412,8 +420,10 @@ impl Signs {
         let mut from = bars.iter().position(|bar| !bar.implicit).unwrap_or(0);
         let mut kept = true;
         let mut closed = false;
+        // The first bar after the last ending read.
+        let mut covered = 0;
         for (at, bar) in bars.iter().enumerate() {
-            if closed && bar.ending.is_none() {
+            if closed && bar.ending.is_none() && at >= covered {
                 (from, closed) = (at, false);
             }
             if bar.forward {
@@ -428,6 +438,7 @@ impl Signs {
                             || bars.get(end + 1).is_none_or(|next| next.ending.is_some())
                     })
                     .unwrap_or(at);
+                covered = ends + 1;
                 if section(from) == section(ends) && (kept || !closed) {
                     out.endings[at] = Some((numbers.clone(), ends + 1 - at));
                 }
@@ -825,11 +836,31 @@ impl Writer<'_, '_> {
         let after = at + 1..at + count;
         (at >= section.start + count
             && at + count <= section.end
-            && !(at..at + count).any(|place| self.signs.any(place))
+            && !(at..at + count).any(|place| self.signs.any(place) || !self.repeats_what_sounds(place, count))
             && after
                 .clone()
                 .all(|place| bare(&bars[place]) && bars[place].simile_run == Some((count, place - at))))
         .then_some(count)
+    }
+
+    /// Whether the chords over bar `at`, under a sign that repeats the last
+    /// `count`, are none or the ones it repeats: any others are the bar's own.
+    fn repeats_what_sounds(&self, at: usize, count: usize) -> bool {
+        let bars = &self.part.bars;
+        let said =
+            |bar: &Bar| -> Vec<(Ticks, Option<String>)> { bar.harmonies.iter().map(|(at, symbol)| (*at, symbol.text.clone())).collect() };
+        if bars[at].harmonies.is_empty() {
+            return true;
+        }
+        let mut before = at;
+        while let Some(back) = before.checked_sub(count) {
+            before = back;
+            let covered = bars[back].simile || bars[back].simile_run.is_some();
+            if !(covered && bars[back].harmonies.is_empty()) {
+                return said(&bars[back]) == said(&bars[at]);
+            }
+        }
+        false
     }
 
     /// How many bars from `at` rest as one long rest.
@@ -915,7 +946,7 @@ impl Writer<'_, '_> {
         };
         let signed = self.signs.any(at);
         let marked = !words.is_empty();
-        if bar.simile && at > 0 && !words.iter().any(|(place, _)| *place > 0) {
+        if bar.simile && at > 0 && self.repeats_what_sounds(at, 1) && !words.iter().any(|(place, _)| *place > 0) {
             if let Some((_, symbol)) = bar.harmonies.last() {
                 self.now.symbol = symbol.text.clone();
             }
@@ -1066,7 +1097,7 @@ impl Writer<'_, '_> {
     }
 
     /// The elements in words, `marks` among them at their places.
-    fn rhythm(&self, elements: &[Element], marks: Vec<(Ticks, String)>, signed: bool, bar: &Bar) -> String {
+    fn rhythm(&mut self, elements: &[Element], marks: Vec<(Ticks, String)>, signed: bool, bar: &Bar) -> String {
         let unit = QUARTER * 4 / i64::from(self.now.meter.1);
         // Beats can't have a tempo among them: their note values can.
         let cuts: Vec<Ticks> = marks
@@ -1094,7 +1125,7 @@ impl Writer<'_, '_> {
             let whole = *at == 0 && end >= bar.length && *beats && !tied && !signed && !inside;
             if whole {
                 tokens.push((0, format!("{before}{name}{after}")));
-            } else if *beats && cuts.is_empty() {
+            } else if *beats && cuts.is_empty() && at % unit == 0 && *length >= unit && length % unit == 0 {
                 let count = length / unit;
                 for nth in 0..count {
                     let slash = if nth == 0 { format!("{before}{name} /") } else { "/".to_owned() };
@@ -1115,7 +1146,12 @@ impl Writer<'_, '_> {
                 let silent = matches!(name.as_str(), "r" | "s");
                 let mut place = *at;
                 for (part, pair) in places.windows(2).enumerate() {
-                    for (nth, value) in values(pair[1] - pair[0]).into_iter().enumerate() {
+                    let values = values(pair[1] - pair[0]);
+                    let written: Ticks = values.iter().map(|value| length_of(value)).sum();
+                    if written != pair[1] - pair[0] {
+                        self.lose("Rhythm slashes in fives, sevens and other tuplets (written with the nearest note values)");
+                    }
+                    for (nth, value) in values.into_iter().enumerate() {
                         let first = part == 0 && nth == 0;
                         if !first
                             && !silent
@@ -1134,8 +1170,12 @@ impl Writer<'_, '_> {
             }
         }
         for (at, text) in marks.into_iter().rev() {
-            let place = tokens.iter().position(|(place, _)| *place + unit > at).unwrap_or(tokens.len() - 1);
-            tokens[place].1.insert_str(0, &format!("{text} "));
+            let last = tokens.len().saturating_sub(1);
+            let place = tokens.iter().position(|(place, _)| *place + unit > at).unwrap_or(last);
+            match tokens.get_mut(place) {
+                Some((_, token)) => token.insert_str(0, &format!("{text} ")),
+                None => tokens.push((0, text)),
+            }
         }
         let joined = tokens.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join(" ");
         // `C / / /` is `C ///`.

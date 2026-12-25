@@ -2838,6 +2838,34 @@ fn a_column_in_pages_breaks_between_its_lines() {
     }
 }
 
+/// A page of a column is full to its foot: what is left under its last line,
+/// too little for another, is shared between its lines.
+#[test]
+fn a_column_s_pages_are_filled_to_the_foot() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let mut config = ChartLayoutConfig::master_rhythm();
+    config.section_labels_over_staff = true;
+    config.tight_system_spacing = true;
+    let chart = long_chart(9, 8, "G");
+    for page in [300.0, 411.5, 455.0, 520.0, 700.0] {
+        config.column_page_height = Some(page);
+        let layout = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 460.0 }, &config);
+        let mut ends: Vec<f64> = layout.beat_positions.iter().map(|beat| beat.staff_y + beat.staff_height).collect();
+        ends.sort_by(f64::total_cmp);
+        ends.dedup();
+        let pages = (ends.last().unwrap() / page).ceil();
+        for n in 1..pages as usize {
+            let end = n as f64 * page;
+            let last = ends.iter().rfind(|staff| **staff < end).unwrap();
+            assert!(
+                end - last <= config.spatium * 5.0,
+                "{} empty at the foot of page {n} of {page}",
+                end - last
+            );
+        }
+    }
+}
+
 /// The air under a line's staff is for what hangs there. A line of chords and
 /// slashes has nothing there, so a page that ends in that air still holds it;
 /// a line with a stem, or the next line's push, goes to the next page.

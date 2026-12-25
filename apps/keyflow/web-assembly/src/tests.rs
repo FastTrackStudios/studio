@@ -33,7 +33,7 @@ mod account {
     use keyflow_drive::Account;
     use keyflow_pages::state::Entry;
     use project::Project as _;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::future::Future as _;
     use std::rc::Rc;
 
@@ -44,7 +44,11 @@ mod account {
 
     use kept_drive_access::memory::Memory;
 
+    use keyflow_live_assembly::Together;
+    use web_drive_access::{Heard, Met};
+
     use super::super::library::{Keeper, Unsaved};
+    use super::super::rooms::{Place, Rooms, Say};
     use super::super::unwritten::Unwritten;
 
     const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
@@ -146,7 +150,7 @@ mod account {
         let mut chart = entry.opened();
         let write = |chart: &keyflow_pages::chart::OpenChart| {
             let song = *chart.song.clone().expect("a song");
-            pollster::block_on(account.write(&path, song, &mut |_| None)).expect("written");
+            pollster::block_on(account.write(&path, song, &mut |_, _| None)).expect("written");
         };
         let set = |chart: &mut keyflow_pages::chart::OpenChart, action| chart.apply(&action).expect("applied");
         set(
@@ -386,7 +390,7 @@ mod account {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()), None);
             let (anchor, harbor) = (
                 edited(&read(&account, &unsaved, &entries[0]), "Am"),
                 edited(&read(&account, &unsaved, &entries[1]), "Dm"),
@@ -400,6 +404,120 @@ mod account {
         });
     }
 
+    /// Drive's `/sync` in memory: who is in the one document there, and what
+    /// they said that the others have yet to hear.
+    #[derive(Clone, Default)]
+    struct Meeting(Rc<RefCell<Vec<Pages>>>, Rc<RefCell<Vec<(u64, String)>>>);
+    type Pages = (String, u64, Box<dyn FnMut(Met)>);
+    /// A page with the song open.
+    type Page = (Rooms, Together, Place, Unsaved, Rc<Keeper<FakeDrive, Memory>>, Entry);
+
+    impl Meeting {
+        fn rooms(&self, account: &Account<FakeDrive>, page: u64) -> Rooms {
+            let meeting = self.clone();
+            let meets = move |doc: &str, mut met: Box<dyn FnMut(Met)>| -> Say {
+                met(Met::There);
+                meeting.0.borrow_mut().push((doc.to_owned(), page, met));
+                let said = meeting.1.clone();
+                Box::new(move |json| said.borrow_mut().push((page, json)))
+            };
+            Rooms::met(Rc::new(meets), org(), "someone@example.com", account.clone())
+        }
+
+        fn carry(&self) {
+            for (from, json) in self.1.take() {
+                let mut pages = self.0.borrow_mut();
+                let doc = pages.iter().find(|(_, page, _)| *page == from).expect("it's in").0.clone();
+                for (_, _, met) in pages.iter_mut().filter(|(at, page, _)| *at == doc && *page != from) {
+                    met(Met::Heard(Heard {
+                        peer: from,
+                        json: Some(json.clone()),
+                    }));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_song_open_in_two_pages_is_edited_in_both_and_written_by_one() {
+        let (drive, _, entries) = account();
+        let meeting = Meeting::default();
+        in_a_window(entries.clone(), move |keyflow| {
+            let mut now = 1_000.0;
+            let mut pages: Vec<_> = [1, 2]
+                .map(|page| {
+                    let account = Account::new(drive.clone(), org());
+                    let rooms = meeting.rooms(&account, page);
+                    let unsaved = Unsaved::default();
+                    let entry = read(&account, &unsaved, &entries[1]);
+                    let (together, _) = rooms.opened(&entry, now).expect("it's shared");
+                    let keeper = Keeper::new(
+                        account,
+                        keyflow,
+                        unsaved.clone(),
+                        unwritten(&Memory::default()),
+                        Some(rooms.clone()),
+                    );
+                    (rooms, together, Place::default(), unsaved, keeper, entry)
+                })
+                .into();
+            let mut turns = |pages: &mut Vec<Page>, ms: u32| {
+                for _ in 0..ms / 40 {
+                    now += 40.0;
+                    for (rooms, together, place, ..) in pages.iter_mut() {
+                        rooms.turn(together, HARBOR, place, now);
+                    }
+                    meeting.carry();
+                }
+            };
+            let chord = |together: &Together, bar: u32, chord: &str| {
+                let song = together.room().song();
+                let edit = chart::ChartAction::SetChord {
+                    bar,
+                    beat: 1,
+                    chord: chord.to_owned(),
+                };
+                song.execute_all(session_chart::edit(&song.state(), &edit).expect("the chart takes it"))
+                    .expect("the song takes it");
+            };
+            let written = |page: &Page| {
+                let (_, together, _, unsaved, keeper, entry) = page;
+                let mut chart = entry.opened();
+                chart.song = Some(Box::new(together.room().song().state()));
+                unsaved.changed(HARBOR, chart);
+                pollster::block_on(keeper.flush());
+                assert_eq!(*keyflow.saving.peek(), Saving::Saved);
+            };
+            turns(&mut pages, 3_000);
+            chord(&pages[0].1, 1, "Am");
+            chord(&pages[1].1, 2, "Em");
+            turns(&mut pages, 400);
+            assert_eq!(
+                session_text::to_text(&pages[0].1.room().song().state()),
+                session_text::to_text(&pages[1].1.room().song().state())
+            );
+            let writers = pages.iter().filter(|page| page.1.room().keeps()).count();
+            assert_eq!(writers, 1, "one writes the file");
+            // Heard by whoever writes, and said so.
+            turns(&mut pages, 2_500);
+            pages.iter().for_each(&written);
+            let text = text_of(&stored(&drive, HARBOR));
+            assert!(text.contains("Am") && text.contains("Em"), "{text}");
+            // Said before it was written, so it's on its way however soon the writer goes.
+            turns(&mut pages, 40);
+            // Whoever wrote it closes: the other writes from now on, and nothing is a copy.
+            let writer = pages.iter().position(|page| page.1.room().keeps()).expect("a writer");
+            drop(pages.remove(writer));
+            turns(&mut pages, 9_000);
+            chord(&pages[0].1, 1, "Dm");
+            pages.iter().for_each(&written);
+            let text = text_of(&stored(&drive, HARBOR));
+            assert!(text.contains("Dm") && text.contains("Em") && !text.contains("Am"), "{text}");
+            let songs = pollster::block_on(Account::new(drive.clone(), org()).songs(|_| {})).expect("listed");
+            assert_eq!(songs.len(), entries.len(), "no copy was made");
+        });
+    }
+
     /// An edit of Harbor Lights made with no network, by a page then closed.
     fn left_unwritten(drive: &FakeDrive, account: &Account<FakeDrive>, entries: &[Entry], device: &Memory) -> OpenChart {
         let chart = edited(&read(account, &Unsaved::default(), &entries[1]), "Am");
@@ -407,7 +525,7 @@ mod account {
         let (account, library, device, left) = (account.clone(), entries.to_vec(), device.clone(), chart.clone());
         in_a_window(library, move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device));
+            let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device), None);
             unsaved.changed(HARBOR, left);
             pollster::block_on(keeper.flush());
             assert!(
@@ -446,7 +564,7 @@ mod account {
             for chart in resumed {
                 unsaved.changed(&chart.from.clone(), chart);
             }
-            let keeper = Keeper::new(next, keyflow, unsaved, unwritten(&written));
+            let keeper = Keeper::new(next, keyflow, unsaved, unwritten(&written), None);
             pollster::block_on(keeper.flush());
         });
         let kept = stored(&drive, HARBOR);
@@ -472,7 +590,7 @@ mod account {
         let device = Memory::default();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device), None);
             let first = edited(&read(&account, &unsaved, &entries[1]), "Am");
             let anchor = edited(&read(&account, &unsaved, &entries[0]), "Dm");
             unsaved.changed(HARBOR, first);
@@ -498,7 +616,7 @@ mod account {
         let device = Memory::default();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device), None);
             unsaved.changed(HARBOR, edited(&read(&account, &unsaved, &entries[1]), "Am"));
             // Someone adds a track; the chart changes again as the write reads that.
             let theirs = with_a_track(&stored(&drive, HARBOR));
@@ -547,7 +665,7 @@ mod account {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()), None);
             let anchor = read(&account, &unsaved, &entries[0]);
             let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
             drive.put(
@@ -579,7 +697,7 @@ mod account {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()), None);
             let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
             let theirs = edited(&entry_at(&drive, HARBOR), "F");
             drive.put(

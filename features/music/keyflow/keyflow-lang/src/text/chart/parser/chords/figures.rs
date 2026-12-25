@@ -115,7 +115,7 @@ impl<'a> ChartParser<'a> {
         current_measure_beats: f64,
         standalone: bool,
     ) {
-        let beat = current_measure_beats.floor().max(0.0) as u8 + 1;
+        let beat = current_measure_beats.floor().clamp(0.0, 254.0) as u8 + 1;
         measure.suspensions.push(SuspensionFigure {
             figure: figure.to_string(),
             beat,
@@ -247,7 +247,7 @@ impl<'a> ChartParser<'a> {
         placement: Placement,
         current_measure_beats: f64,
     ) {
-        let beat = current_measure_beats.floor().max(0.0) as u8 + 1;
+        let beat = current_measure_beats.floor().clamp(0.0, 254.0) as u8 + 1;
         measure.figured_bass.push(FiguredBass {
             rows: rows.to_vec(),
             beat,
