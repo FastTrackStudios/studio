@@ -124,7 +124,6 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         match asked {
             Ok(answer) => {
                 self.away.set(false);
-                *self.page.borrow_mut() = self.device.signed_in();
                 Ok(answer)
             }
             Err(why @ (DriveError::Unreachable { .. } | DriveError::SignedOut)) => match self.kept_for_us(key).await {
@@ -231,6 +230,7 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
                 }
                 self.put(SESSION, &session).await;
                 if let Some(now) = self.device.signed_in() {
+                    *self.page.borrow_mut() = Some(now.clone());
                     self.device.put(SIGN_IN, now.into_bytes()).await;
                 }
                 Ok(session)
@@ -238,8 +238,13 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
             Ok(session) => {
                 if self.device.signed_in().is_none() {
                     self.device.clear().await;
+                    return Ok(session);
                 }
-                Ok(session)
+                // Signed in here, and taken for a stranger: the sign-in couldn't be renewed just now.
+                match self.kept_for_us(SESSION).await {
+                    Some(kept) => read_back(&kept),
+                    None => Ok(session),
+                }
             }
             Err(Instead::Kept(bytes)) => read_back(&bytes),
             Err(Instead::Refused(why)) => {

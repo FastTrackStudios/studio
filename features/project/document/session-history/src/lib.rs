@@ -1049,26 +1049,41 @@ impl Folder {
     /// stamp from before it was read: changed since, it's taken in again.
     ///
     /// Where the two can't both stand (one thing changed in both, the same
-    /// new track's number given twice), the text's stands, and the song as it was here is kept as a
-    /// version of its own.
+    /// new track's number given twice), the text's stands, and the song as it
+    /// was here is kept as a version of its own.
     fn take_in(&mut self, doc: &mut LoroProject, raw: &str, read: Option<Stamp>, blank: bool) -> Result<Option<usize>, SessionError> {
+        let show = self.show.clone();
+        let taken = self.taken_in(doc, raw, read, blank);
+        if taken.is_err() {
+            // A text that isn't taken doesn't say what the song plays.
+            self.show = show;
+        }
+        taken
+    }
+
+    fn taken_in(&mut self, doc: &mut LoroProject, raw: &str, read: Option<Stamp>, blank: bool) -> Result<Option<usize>, SessionError> {
         let history = self.path.join(HISTORY);
         let file = self.text_file();
         let (show, mut text) = song_text(&file, raw)?;
         self.show = show;
         let unread = |error| SessionError::Text { path: shown(&file), error };
-        // A show named whose file isn't here (not synced yet, moved): the
-        // history's lighting stands, never taken away by its absence.
-        if !blank && self.show_file().is_some_and(|file| !file.exists()) {
-            let (_, show) = session_text::light_show::split(&doc.state());
-            text = session_text::light_show::join(&text, &session_text::to_text(&show)).map_err(unread)?;
-        }
         let last = self
             .store
             .store()
             .last_save()
             .map_err(history_error(&history))?
             .map(|save| save.hash);
+        let base = match last.as_ref().filter(|_| !blank) {
+            Some(hash) => self.store.store().saved_text(hash).map_err(history_error(&history))?,
+            None => None,
+        };
+        let base = base.and_then(|base| session_text::from_text(&base).ok());
+        // A show named whose file isn't here (not synced yet, moved): its
+        // lighting as last saved stands, never taken away by its absence.
+        if !blank && self.show_file().is_some_and(|file| !file.exists()) {
+            let (_, show) = session_text::light_show::split(&base.clone().unwrap_or_else(|| doc.state()));
+            text = session_text::light_show::join(&text, &session_text::to_text(&show)).map_err(unread)?;
+        }
         if !blank && last.as_deref() == Some(hash_of(&text).as_str()) {
             // Another version's save: what this one doesn't know in it, it says
             // here, and never drops at the next save.
@@ -1081,12 +1096,8 @@ impl Folder {
             return Ok(None);
         }
         let now = doc.state();
-        let base = match last.as_ref().filter(|_| !blank) {
-            Some(hash) => self.store.store().saved_text(hash).map_err(history_error(&history))?,
-            None => None,
-        };
         let mut both = None;
-        if let Some(Ok(base)) = base.map(|base| session_text::from_text(&base)) {
+        if let Some(base) = base {
             let theirs = session_text::import(&text, &base).map_err(unread)?;
             if let Ok(merged) = now.apply_all(&theirs) {
                 // The other way round comes to the same: neither undid the other.

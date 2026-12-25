@@ -87,15 +87,15 @@ impl Saver {
         *left == 0
     }
 
-    /// `path` opened here: `here` is the chart's text as it was read from
-    /// `file`, the file's. What was saved to it since says it better.
+    /// `path` read to be opened here: `here` is the chart's text in `file`,
+    /// the file's. A save still under way says better what's in it.
     pub fn opened(&self, path: &Path, here: String, file: String) {
+        let saving = *self.under_way.lock().unwrap_or_else(PoisonError::into_inner) > 0;
         let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
-        written.entry(path.to_path_buf()).or_insert(Written {
-            ticket: Ticket(0),
-            here,
-            file,
-        });
+        let ticket = written.get(path).map_or(Ticket(0), |last| last.ticket);
+        if ticket == Ticket(0) || !saving {
+            written.insert(path.to_path_buf(), Written { ticket, here, file });
+        }
     }
 
     /// The next save's place: taken as the edit is made.
@@ -127,10 +127,12 @@ impl Saver {
             Err(why) => return Err(why),
         };
         let last = written.get(path);
+        let song = path.extension().is_some_and(|ext| ext == "session");
+        // As it was left here, a song's file still has the name of its light
+        // show and others' changes this page doesn't.
         let file = match there {
-            Some(there) if last.is_none_or(|last| last.file.as_bytes() != there) => {
+            Some(there) if song || last.is_none_or(|last| last.file.as_bytes() != there) => {
                 let base = last.map(|last| last.here.clone()).or_else(read);
-                let song = path.extension().is_some_and(|ext| ext == "session");
                 let (file, certain) = match std::str::from_utf8(&there) {
                     Ok(there) if song => together::texts(base.as_deref(), &here, there),
                     Ok(there) => (here.clone(), base.as_deref() == Some(there) || here == there),
@@ -140,11 +142,6 @@ impl Saver {
                     keep_beside(path, &there)?;
                 }
                 file
-            }
-            Some(there) if path.extension().is_some_and(|ext| ext == "session") => {
-                // Ours, as it was left: only the light show's name and the others' changes are in it alone.
-                let base = last.map(|last| last.here.clone());
-                together::texts(base.as_deref(), &here, &String::from_utf8_lossy(&there)).0
             }
             _ => here.clone(),
         };
@@ -350,6 +347,22 @@ mod tests {
             1,
             "nothing to keep apart"
         );
+    }
+
+    /// Read again to be opened again: what it was the last time doesn't count.
+    #[test]
+    fn a_song_opened_again_is_edited_from_what_it_is_then() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("a.session");
+        let text = |chart_text: &str| session_text::to_text(&song(&[chart(chart_text)]));
+        let saver = Saver::new();
+        for (there, here) in [("one", "two"), ("three", "two")] {
+            std::fs::write(&path, text(there)).expect("written");
+            saver.opened(&path, text(there), text(there));
+            assert!(saver.write(saver.ticket(), &path, || None, || text(here)).expect("written"));
+            assert_eq!(std::fs::read_to_string(&path).expect("read"), text(here));
+        }
+        assert_eq!(std::fs::read_dir(folder.path()).expect("listed").count(), 1);
     }
 
     #[test]

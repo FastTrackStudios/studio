@@ -50,13 +50,10 @@ impl Tokens {
         }
     }
 
-    /// Which sign-in these are from: the person's own id where they weren't
-    /// kept by this crate.
+    /// Which sign-in these are from: the person's own id where the token says
+    /// it, the same however often they sign in.
     fn sign_in(&self) -> String {
-        match self.sign_in.as_str() {
-            "" => subject(&self.access_token).unwrap_or_default(),
-            sign_in => sign_in.to_owned(),
-        }
+        subject(&self.access_token).unwrap_or_else(|| self.sign_in.clone())
     }
 }
 

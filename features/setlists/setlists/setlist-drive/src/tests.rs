@@ -191,10 +191,10 @@ fn a_session_edited_here_and_elsewhere_keeps_both() {
         let theirs = session(&[(1, "-20dB"), (2, "-12dB")]);
         write(&[(1, "-20dB"), (2, "-12dB")]);
         let saved = pollster::block_on(save(&page)).unwrap();
-        let copy = at("Studio/Songs/Harbor/Harbor.session.changed-elsewhere-1");
-        assert_eq!(saved.copies, [copy.clone()]);
+        let [copy] = &saved.copies[..] else { panic!("{saved:?}") };
+        assert!(copy.as_str().starts_with("Studio/Songs/Harbor/Harbor.session.changed-elsewhere-"));
         assert_eq!(page.store.read(&file).unwrap(), session(&[(1, "-3dB"), (2, "-12dB")]));
-        assert_eq!(pollster::block_on(drive.read(&org(), &copy)).unwrap(), theirs.into_bytes());
+        assert_eq!(pollster::block_on(drive.read(&org(), copy)).unwrap(), theirs.into_bytes());
     }
 }
 

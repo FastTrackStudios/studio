@@ -132,7 +132,7 @@ pub struct Library<D, S> {
     copies: Rc<RefCell<Vec<DocPath>>>,
     away: Rc<Away>,
     /// Drive couldn't be reached, and that was told; another try is due.
-    unreached: Rc<Cell<bool>>,
+    unreached: Rc<Cell<Option<std::mem::Discriminant<DriveError>>>>,
     due: Rc<Cell<bool>>,
 }
 
@@ -303,16 +303,13 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
     /// `text`, another's version of the song's file `path`, kept in a file beside
     /// it, written with the next save.
     pub fn keep_beside(&self, path: &Path, text: &str) {
-        let taken: BTreeSet<PathBuf> = self.store.in_memory().listed().into_iter().map(|(path, _)| path).collect();
-        // Not a song's file by its ending: a folder's song is looked for by it.
+        // Not a song's file by its ending: a folder's song is looked for by
+        // it. Named by what's in it: another device's copy is never this one.
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let copy = (1..)
-            .map(|number| path.with_file_name(format!("{name}.changed-elsewhere-{number}")))
-            .find(|copy| !taken.contains(copy));
-        if let Some(copy) = copy {
-            self.store.in_memory().fill(&copy, text.to_owned());
-            self.copies.borrow_mut().extend(doc_path(&copy));
-        }
+        let hash = self.drive.hash_of(text.as_bytes());
+        let copy = path.with_file_name(format!("{name}.changed-elsewhere-{}", hash.get(..12).unwrap_or(&hash)));
+        self.store.in_memory().fill(&copy, text.to_owned());
+        self.copies.borrow_mut().extend(doc_path(&copy));
     }
 
     /// Whether something changed here isn't on Drive: leaving loses it, unless it [`is_kept`](Self::is_kept).
@@ -466,7 +463,7 @@ where
     D: DriveAccess + Clone + 'static,
     S: InMemory + SetlistStore + 'static,
 {
-    library.unreached.set(false);
+    library.unreached.set(None);
     try_until_there(library, wait, told);
 }
 
@@ -477,13 +474,17 @@ where
 {
     let trying = library.clone();
     save_soon(library, move |saved| {
-        let unreached = matches!(saved, Err(DriveError::Unreachable { .. } | DriveError::SignedOut));
+        let unreached = saved
+            .as_ref()
+            .err()
+            .filter(|why| matches!(why, DriveError::Unreachable { .. } | DriveError::SignedOut))
+            .map(std::mem::discriminant);
         let was = trying.unreached.replace(unreached);
-        if !(unreached && was) {
+        if unreached.is_none() || unreached != was {
             told(saved);
         }
         // One wait, however many changes are made in it.
-        if unreached && !trying.due.replace(true) {
+        if unreached.is_some() && !trying.due.replace(true) {
             let (library, told) = (trying.clone(), told.clone());
             (trying.spawn)(Box::pin(async move {
                 wait().await;

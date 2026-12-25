@@ -217,8 +217,13 @@ fn what_is_kept_is_shown_to_whom_it_was_kept_for_alone() {
     drive.network(Network::Down);
     open(&anns).1.expect("hers, with no network");
     *device.sign_in.borrow_mut() = "bob".into();
-    for page in [anns, Kept::new(drive, device)] {
+    for page in [anns, Kept::new(drive.clone(), device.clone())] {
         assert!(block_on(page.session()).is_err());
         assert!(open(&page).1.is_err());
     }
+    // And hers are hers again when it's she who is signed in.
+    *device.sign_in.borrow_mut() = "ann".into();
+    let hers = Kept::new(drive, device);
+    assert!(block_on(hers.session()).expect("kept").signed_in);
+    open(&hers).1.expect("kept");
 }
