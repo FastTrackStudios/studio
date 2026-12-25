@@ -1292,7 +1292,9 @@ impl SignalHost for Desktop {
                     if matches!(state.links, Links::Controller { .. }) {
                         state.unplayed = true;
                         self.mark(&mut state);
-                    } else if state.led.as_ref().is_some_and(|(theirs, _)| *theirs == set.0) {
+                    } else if matches!(state.links, Links::Device { follow: Some(_), .. })
+                        && state.led.as_ref().is_some_and(|(theirs, _)| *theirs == set.0)
+                    {
                         state.unplayed = true;
                         self.mark(&mut state);
                         state.following = None;

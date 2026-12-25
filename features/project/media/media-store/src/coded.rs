@@ -15,7 +15,7 @@ use symphonia::core::{
     formats::{FormatReader, SeekMode, SeekTo},
 };
 
-use crate::stream::AWAY;
+use crate::stream::{AWAY, BAD_SPOT};
 
 /// Decoded before the frame sought, and dropped: a packet's sound overlaps
 /// the ones before it (four of MP3's, four and a half of AAC's).
@@ -27,9 +27,13 @@ pub struct CodedFrames {
     decoding: Option<Decoding>,
     /// …and looked for again from then.
     look_at: Instant,
+    /// Where it's there and doesn't read, and since when.
+    failing: Option<(u64, Instant)>,
     rate: u32,
     channels: usize,
     frames: u64,
+    /// The file's, bytes.
+    length: u64,
 }
 
 impl CodedFrames {
@@ -39,9 +43,11 @@ impl CodedFrames {
         Ok(CodedFrames {
             path: path.to_path_buf(),
             look_at: Instant::now(),
+            failing: None,
             rate: decoding.rate,
             channels: decoding.channels,
             frames,
+            length: decoding.length,
             decoding: Some(decoding),
         })
     }
@@ -49,7 +55,8 @@ impl CodedFrames {
     /// The file opened again; none while it's away, or another is there.
     fn again(&self) -> Option<Decoding> {
         let (decoding, frames) = Decoding::open(&self.path).ok()?;
-        (frames == self.frames && decoding.rate == self.rate && decoding.channels == self.channels).then_some(decoding)
+        (decoding.length == self.length && frames == self.frames && decoding.rate == self.rate && decoding.channels == self.channels)
+            .then_some(decoding)
     }
 }
 
@@ -66,33 +73,55 @@ impl Frames for CodedFrames {
         self.frames
     }
 
-    /// Nothing while the file is away, as [`crate::stream::WavFrames`].
+    /// Nothing while the file is away; silence where it doesn't read: as
+    /// [`crate::stream::WavFrames`].
     fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
         let count = (into.len() / self.channels).min(self.frames.saturating_sub(from) as usize);
         if count == 0 {
             return 0;
         }
         let into = &mut into[..count * self.channels];
-        if self.decoding.is_none() && Instant::now() >= self.look_at {
-            self.decoding = self.again();
-        }
         if let Some(decoding) = &mut self.decoding {
             match decoding.read(from, into) {
-                Ok(()) => return count,
-                Err(why) => {
-                    tracing::warn!(path = %self.path.display(), %why, "it stopped reading: opened again");
-                    self.decoding = None;
-                    self.look_at = Instant::now() + AWAY;
+                Ok(()) => {
+                    self.failing = None;
+                    return count;
                 }
+                Err(why) => tracing::warn!(path = %self.path.display(), %why, "it stopped reading: opened again"),
             }
-        } else if Instant::now() >= self.look_at {
-            self.look_at = Instant::now() + AWAY;
         }
-        0
+        if self.decoding.take().is_none() && Instant::now() < self.look_at {
+            return 0;
+        }
+        let Some(mut decoding) = self.again() else {
+            self.look_at = Instant::now() + AWAY;
+            return 0;
+        };
+        if decoding.read(from, into).is_ok() {
+            self.failing = None;
+            self.decoding = Some(decoding);
+            return count;
+        }
+        let since = match self.failing {
+            // The rest of one spot isn't waited for again.
+            Some((place, since)) if from.abs_diff(place) <= u64::from(self.rate) => since,
+            _ => Instant::now(),
+        };
+        self.failing = Some((from, since));
+        if since.elapsed() < BAD_SPOT {
+            self.look_at = Instant::now() + AWAY;
+            return 0;
+        }
+        into.fill(0.0);
+        self.decoding = self.again();
+        count
     }
 }
 
 struct Decoding {
+    path: PathBuf,
+    /// The file's bytes as it was opened.
+    length: u64,
     format: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
     track: u32,
@@ -107,6 +136,7 @@ struct Decoding {
 impl Decoding {
     /// `path` opened at its start, and how many frames it holds.
     fn open(path: &Path) -> Result<(Decoding, u64), String> {
+        let length = std::fs::metadata(path).map_err(|why| why.to_string())?.len();
         let format = crate::probe(path)?;
         let track = format
             .tracks()
@@ -124,6 +154,8 @@ impl Decoding {
             .make(params, &DecoderOptions::default())
             .map_err(|why| why.to_string())?;
         let mut decoding = Decoding {
+            path: path.to_path_buf(),
+            length,
             track: track.id,
             rate,
             channels: 0,
@@ -146,6 +178,7 @@ impl Decoding {
         if from < self.start || from > end(self) + u64::from(self.rate) {
             let ts = from.saturating_sub(LEAD_IN);
             let track_id = self.track;
+            self.unchanged()?;
             self.format.seek(SeekMode::Accurate, SeekTo::TimeStamp { ts, track_id })?;
             self.decoder.reset();
             self.packet.clear();
@@ -160,6 +193,7 @@ impl Decoding {
                 got = count.min((self.start - from) as usize);
             } else if want >= end(self) {
                 if !self.next()? {
+                    self.unchanged()?;
                     break;
                 }
             } else {
@@ -170,6 +204,15 @@ impl Decoding {
             }
         }
         Ok(())
+    }
+
+    /// The file is as long as when it was opened: one cut short since is
+    /// never sought in (symphonia panics past its end).
+    fn unchanged(&self) -> Result<(), Error> {
+        if std::fs::metadata(&self.path)?.len() == self.length {
+            return Ok(());
+        }
+        Err(Error::IoError(std::io::Error::other("the file changed")))
     }
 
     /// The next packet decoded; false at the file's end.

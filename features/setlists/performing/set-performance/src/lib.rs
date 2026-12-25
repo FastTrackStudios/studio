@@ -743,6 +743,9 @@ impl<E: Engine> SetPerformer for Performer<E> {
             (PerformAction::OpenSetlist { .. }, Some(performance)) => {
                 if playing {
                     inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
+                }
+                // Started at the transport too: the set opened waits for Play.
+                if self.engine.playing() {
                     self.engine.stop();
                 }
                 let span = match self.enter(&mut inner, performance.current) {

@@ -230,6 +230,22 @@ impl SoundCard {
         Self { live: true, ..self }
     }
 
+    /// Open it, or, its device not there or refusing, keep the engine for it:
+    /// [lost](Self::lost) until [`wake`](Self::wake) opens it.
+    ///
+    /// # Errors
+    ///
+    /// Open already, or its thread didn't start.
+    pub fn open_or_wait(&mut self, config: Config, callback: Box<dyn Callback>) -> Result<(), DeviceError> {
+        let Err(why) = self.open(config, callback) else { return Ok(()) };
+        if why == DeviceError::AlreadyOpen {
+            return Err(why);
+        }
+        self.rest_lost()?;
+        self.config = Some(config);
+        Ok(())
+    }
+
     /// The devices and buffer it opens.
     pub fn choice(&self) -> &Choice {
         &self.choice
@@ -990,6 +1006,23 @@ mod tests {
         assert!(card.lost() && card.status().lost);
         assert_eq!(card.wake(), Err(DeviceError::NoDevice), "and tried again as often as asked");
         assert!(card.resting.is_some());
+    }
+
+    #[test]
+    fn a_card_not_there_at_the_start_is_waited_for() {
+        let away = Choice {
+            output: "no device is called this".into(),
+            ..Choice::default()
+        };
+        let mut card = SoundCard::choosing(away.clone());
+        assert_eq!(card.open(CONFIG, ramp(Arc::default())), Err(DeviceError::NoDevice));
+        assert!(!card.lost(), "refused, and not waited for");
+        let mut card = SoundCard::choosing(away.clone());
+        assert_eq!(card.open_or_wait(CONFIG, ramp(Arc::default())), Ok(()));
+        assert!(card.lost() && card.status().config == Some(CONFIG));
+        assert_eq!(card.wake(), Err(DeviceError::NoDevice), "looked for as one that went");
+        assert_eq!(card.reopen(away), Err(DeviceError::NoDevice), "another chosen meanwhile");
+        assert!(card.lost() && card.resting.is_some());
     }
 
     /// Plays frame `n` of the clock as `n` on the left and `-n` on the

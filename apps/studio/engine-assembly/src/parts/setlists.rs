@@ -384,11 +384,16 @@ impl Engine {
         if self.performer().and_then(|performer| performer.performance()).is_some() {
             return self.perform(setlist::PerformAction::Hear { by });
         }
+        self.hear_next(by);
+        Ok(())
+    }
+
+    /// Hear the setlist opened next `by`: the one open doesn't keep it.
+    pub fn hear_next(&self, by: setlist::Hearing) {
         self.mix
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .hear(by, &self.project.state());
-        Ok(())
     }
 
     /// How songs are heard now ([`hear`](Self::hear)).

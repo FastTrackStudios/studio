@@ -348,7 +348,7 @@ impl Hub {
                 self.sets.after(&open, performer.performance().as_ref())
             }
         };
-        if let Some(seconds) = seek {
+        if let Some(seconds) = crate::sets::put_at(&action, seek) {
             use transport::Transport as _;
             if let Err(why) = self.engine.transport.execute(transport::TransportAction::Seek { seconds }) {
                 tracing::warn!(error = %why, "the song wasn't put back where it was left");
@@ -420,7 +420,7 @@ impl Hub {
             for (n, step) in steps.iter().enumerate() {
                 seek = hub.sets.after(step, if n == last { performance.as_ref() } else { None });
             }
-            if let Some(seconds) = seek {
+            if let Some(seconds) = crate::sets::put_at(&action, seek) {
                 use transport::Transport as _;
                 if let Err(why) = hub.engine.transport.execute(transport::TransportAction::Seek { seconds }) {
                     tracing::warn!(error = %why, "the song wasn't put back where it was left");

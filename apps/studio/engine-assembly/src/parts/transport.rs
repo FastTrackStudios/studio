@@ -616,13 +616,7 @@ impl Engine {
         let Some(end) = set.performer.rolls_on_at().filter(|_| state.playing) else {
             return;
         };
-        // Going round a part of the song (vamping its last section), it
-        // never ends; sent out past the loop, or with another song's range
-        // that reaches past its end, it does.
-        if state.active_loop().is_some_and(|range| {
-            let round = state.rate.seconds(range.end).0;
-            self.heading() < round && round <= end + 0.001
-        }) {
+        if self.goes_round(&state, end) {
             return;
         }
         let left = (end - self.heading()) / state.play_rate;
@@ -686,11 +680,22 @@ impl Engine {
         self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 
+    /// Going round a part of the song that ends at `end` (vamping its last
+    /// section), it never ends; sent out past the loop, or with another
+    /// song's range that reaches past its end, it does.
+    fn goes_round(&self, state: &TransportState, end: f64) -> bool {
+        state.active_loop().is_some_and(|range| {
+            let round = state.rate.seconds(range.end).0;
+            self.heading() < round && round <= end + 0.001
+        })
+    }
+
     /// Whether the set goes on to its next song within `seconds`.
     pub(crate) fn song_ends_within(&self, seconds: f64) -> bool {
         use transport::Transport as _;
         let end = self.set().and_then(|set| set.performer.rolls_on_at());
-        self.transport.sent().playing && end.is_some_and(|end| end - self.heading() < seconds)
+        let state = self.transport.sent();
+        state.playing && end.is_some_and(|end| end - self.heading() < seconds && !self.goes_round(&state, end))
     }
 
     /// The song rolled into is about to land (or won't: a stop, a jump):

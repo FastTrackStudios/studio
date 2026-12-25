@@ -1465,6 +1465,16 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         },
         _ => Err(why),
     });
+    let started = started.or_else(|why| {
+        if output != Output::SoundCard {
+            return Err(why);
+        }
+        eprintln!("studio: no sound card ({why}): waiting for one");
+        crate::start_engine(Config {
+            waits_for_card: true,
+            ..config
+        })
+    });
     match (started, output) {
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {

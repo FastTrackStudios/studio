@@ -388,6 +388,17 @@ fn stopping_calls_off_the_hand_over_and_closing_closes() {
     assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::NothingOpen));
 }
 
+/// The soundcheck song left playing from the transport (never the set's
+/// Play): the set opened over it doesn't come out of the speakers.
+#[test]
+fn a_set_opened_over_a_song_played_at_the_transport_waits_for_play() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    engine.room().at = (0.5, true);
+    open(&performer);
+    assert_eq!(engine.room().at, (0.0, false));
+}
+
 #[test]
 fn opening_a_setlist_that_isnt_there_is_refused() {
     let (performer, _) = sunday();

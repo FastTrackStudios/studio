@@ -1081,7 +1081,14 @@ impl Follower {
             }
         }
         for (_, frame, landing) in nearest.into_values() {
-            read(&landing.window, &|| self.media.read(landing.source.clone()).ok(), frame);
+            let file = || {
+                if landing.window.opens_its_file() {
+                    landing.window.file()
+                } else {
+                    self.media.read(landing.source.clone()).ok()
+                }
+            };
+            read(&landing.window, &file, frame);
         }
     }
 }

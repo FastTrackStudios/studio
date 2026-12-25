@@ -59,6 +59,15 @@ fn a_set_past_the_most_held_reads_the_rest_as_it_plays() {
     assert!(!small.prepare(id("tone.aiff")).unwrap(), "past the most");
     assert!(small.stream(id("tone.aiff"), 0, media::Way::FORWARD).is_some());
     assert!(small.stream(id("tone.flac"), 0, media::Way::FORWARD).is_none(), "as it was");
+    // Asked for together, none decoded yet: what they come to counts.
+    let together = store(150_000);
+    assert!(together.stream(id("tone.flac"), 0, media::Way::FORWARD).is_none());
+    assert!(together.stream(id("tone.aiff"), 0, media::Way::FORWARD).is_some());
+    // The song before let go makes room.
+    let next = store(150_000);
+    next.prepare(id("tone.flac")).unwrap();
+    assert_eq!(next.forget_unplayed(), 1);
+    assert!(next.prepare(id("tone.aiff")).unwrap());
     let ample = store(u64::MAX);
     assert!(ample.prepare(id("tone.flac")).unwrap());
     assert!(ample.prepare(id("tone.aiff")).unwrap());

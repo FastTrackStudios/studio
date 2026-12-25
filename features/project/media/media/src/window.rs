@@ -173,7 +173,12 @@ pub struct Window {
     /// reader hasn't read yet ([`Window::waiting`], [`Window::read_waiting`]);
     /// `None` playing, where a read never waits.
     rest: Option<fn()>,
+    /// Its file opened again, at its rate, to read a landing from.
+    file: Option<OpenFile>,
 }
+
+/// A window's file opened again; none while it's away.
+type OpenFile = Box<dyn Fn() -> Option<Box<dyn Frames>> + Send + Sync>;
 
 /// How many times [`Window::read_waiting`] rests before it gives up (the
 /// reader stopped): with a rest of 100 µs, ten seconds.
@@ -300,7 +305,28 @@ impl Window {
             looping: Landing::new(LANDING, channels),
             outdated: AtomicBool::new(false),
             rest: None,
+            file: None,
         }
+    }
+
+    /// This window, its landings read from what `file` opens: its frames at
+    /// its rate, whatever rate the file is at.
+    #[must_use]
+    pub fn landing_from(self, file: impl Fn() -> Option<Box<dyn Frames>> + Send + Sync + 'static) -> Window {
+        Window {
+            file: Some(Box::new(file)),
+            ..self
+        }
+    }
+
+    /// Whether it opens its own file to land from.
+    pub fn opens_its_file(&self) -> bool {
+        self.file.is_some()
+    }
+
+    /// Its file, opened to land from ([`landing_from`](Window::landing_from)).
+    pub fn file(&self) -> Option<Box<dyn Frames>> {
+        self.file.as_ref()?()
     }
 
     /// This window, read by a render that waits for its frames rather than
@@ -503,6 +529,10 @@ impl Window {
     }
 
     fn read_into(&self, landing: &Landing, source: &mut dyn Frames, frame: u64) {
+        // Frames at another rate aren't its frames.
+        if source.rate() != self.info.rate {
+            return;
+        }
         let mut scratch = vec![0.0; LANDING as usize * self.channels];
         // Positions before any wrap, as the window's: a looping window's
         // read round its file.

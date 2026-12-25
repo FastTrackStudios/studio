@@ -108,7 +108,8 @@ pub struct FileStore {
     /// too short): played whole, never opened again to ask. A player asks
     /// for every item each time it follows an edit, and opening a file on
     /// a network or FUSE drive took seconds.
-    whole: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
+    /// With the memory each takes, bytes, known before it's loaded.
+    whole: Arc<Mutex<HashMap<PathBuf, u64>>>,
     /// Compressed files read as they play ([`Streaming::most_whole`]).
     coded: Mutex<std::collections::HashSet<PathBuf>>,
     /// Each file asked about, whether it's here ([`media::MediaStore::availability`]):
@@ -182,56 +183,59 @@ impl FileStore {
     fn streams(&self, id: &MediaId) -> Option<(Streaming, PathBuf, Box<dyn Frames>, u32)> {
         let streaming = self.streaming?;
         let path = self.path(id);
-        if self.whole.lock().unwrap_or_else(PoisonError::into_inner).contains(&path) {
+        if self.whole.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&path) {
             return None;
         }
         // A file that isn't there yet (recorded, synced) is asked about again.
         if !path.exists() {
             return None;
         }
-        let source = is_riff_wave(&path).then(|| stream::WavFrames::open(&path).ok()).flatten();
-        let source: Option<Box<dyn Frames>> = match source {
-            Some(wav) => Some(Box::new(wav)),
-            None if self.reads_as_it_plays(&path, streaming.most_whole) => {
-                coded::CodedFrames::open(&path).ok().map(|coded| Box::new(coded) as Box<dyn Frames>)
-            }
-            None => None,
-        };
-        let at_rate = |source: &Box<dyn Frames>| source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
-        let Some(source) = source.filter(|source| at_rate(source) >= streaming.longer_than) else {
-            self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path);
-            return None;
-        };
-        let own_rate = source.rate();
-        let source: Box<dyn Frames> = if own_rate == self.rate {
-            source
-        } else {
-            match resampled::Resampled::new(source, self.rate) {
-                Ok(resampled) => Box::new(resampled),
-                Err(why) => {
+        let source = open_file(&path);
+        let at_rate = |source: &dyn Frames| source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
+        // The memory it takes held whole.
+        let bytes = source
+            .as_deref()
+            .map_or(0, |source| at_rate(source) * source.channels() as u64 * size_of::<f32>() as u64);
+        let long = source.filter(|source| at_rate(source.as_ref()) >= streaming.longer_than);
+        let source = long.filter(|_| is_riff_wave(&path) || self.reads_as_it_plays(&path, streaming.most_whole));
+        let own_rate = source.as_ref().map(|source| source.rate());
+        let resampled = source.map(|source| at_rate_of(source, self.rate));
+        match (resampled, own_rate) {
+            (Some(Ok(source)), Some(own_rate)) => Some((streaming, path, source, own_rate)),
+            (why, _) => {
+                if let Some(Err(why)) = why {
                     tracing::warn!(path = %path.display(), %why, "can't stream it at the engine's rate: loaded whole");
-                    self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path);
-                    return None;
                 }
+                self.whole.lock().unwrap_or_else(PoisonError::into_inner).insert(path, bytes);
+                None
             }
-        };
-        Some((streaming, path, source, own_rate))
+        }
     }
 
-    /// Whether the compressed file at `path` is read as it plays: once it
-    /// is, it stays so.
+    /// Whether the compressed file at `path` is read as it plays: once what's
+    /// held whole, or on its way, is `most_whole`; once it is, it stays so.
     fn reads_as_it_plays(&self, path: &Path, most_whole: u64) -> bool {
         let mut coded = self.coded.lock().unwrap_or_else(PoisonError::into_inner);
         if coded.contains(path) {
             return true;
         }
-        let loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
-        let bytes = |decoded: &Arc<Decoded>| (decoded.frames() * usize::from(decoded.info.channels) * 4) as u64;
-        let past = !loaded.contains_key(path) && loaded.values().map(bytes).sum::<u64>() >= most_whole;
+        if self.loaded.lock().unwrap_or_else(PoisonError::into_inner).contains_key(path) {
+            return false;
+        }
+        let past = self.whole.lock().unwrap_or_else(PoisonError::into_inner).values().sum::<u64>() >= most_whole;
         if past {
             coded.insert(path.to_path_buf());
         }
         past
+    }
+
+    /// The files just let go of aren't held any more: whether they're held
+    /// whole is asked again.
+    fn let_go(&self, gone: &[PathBuf]) {
+        let mut whole = self.whole.lock().unwrap_or_else(PoisonError::into_inner);
+        for path in gone {
+            whole.remove(path);
+        }
     }
 
     /// Make `id` ready to play, as playing it would: loaded whole when it
@@ -270,19 +274,21 @@ impl FileStore {
     pub fn forget_before(&self) -> usize {
         let before = std::mem::take(&mut *self.before.lock().unwrap_or_else(PoisonError::into_inner));
         let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
-        let had = loaded.len();
-        let mut playing = Vec::new();
+        let (mut gone, mut playing) = (Vec::new(), Vec::new());
         for path in before {
             match loaded.get(&path).map(Arc::strong_count) {
-                Some(1) => drop(loaded.remove(&path)),
+                Some(1) => {
+                    loaded.remove(&path);
+                    gone.push(path);
+                }
                 Some(_) => playing.push(path),
                 None => {}
             }
         }
-        let gone = had - loaded.len();
         drop(loaded);
+        self.let_go(&gone);
         self.before.lock().unwrap_or_else(PoisonError::into_inner).extend(playing);
-        gone
+        gone.len()
     }
 
     /// The files loaded whole that nothing plays now (the store alone holds
@@ -290,9 +296,17 @@ impl FileStore {
     /// one is left. How many.
     pub fn forget_unplayed(&self) -> usize {
         let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = loaded.len();
-        loaded.retain(|_, decoded| Arc::strong_count(decoded) > 1);
-        before - loaded.len()
+        let mut gone = Vec::new();
+        loaded.retain(|path, decoded| {
+            let played = Arc::strong_count(decoded) > 1;
+            if !played {
+                gone.push(path.clone());
+            }
+            played
+        });
+        drop(loaded);
+        self.let_go(&gone);
+        gone.len()
     }
 
     /// `id`'s window opened at `from`, read by the reader from then on.
@@ -304,7 +318,9 @@ impl FileStore {
             channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
             frames: source.frames(),
         };
-        let window = Window::open_way(info, source.as_mut(), from, streaming.shape, way);
+        let (file, rate) = (path.clone(), self.rate);
+        let window = Window::open_way(info, source.as_mut(), from, streaming.shape, way)
+            .landing_from(move || at_rate_of(open_file(&file)?, rate).ok());
         let window = Arc::new(if streaming.waits { window.waiting(rest_a_moment) } else { window });
         let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         if reader.is_none() {
@@ -488,6 +504,22 @@ fn is_riff_wave(path: &Path) -> bool {
     use std::io::Read;
     let mut head = [0; 12];
     std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).is_ok() && &head[..4] == b"RIFF" && &head[8..] == b"WAVE"
+}
+
+/// The file at `path`, read where it's asked, at its own rate.
+fn open_file(path: &Path) -> Option<Box<dyn Frames>> {
+    if is_riff_wave(path) {
+        return Some(Box::new(stream::WavFrames::open(path).ok()?));
+    }
+    Some(Box::new(coded::CodedFrames::open(path).ok()?))
+}
+
+/// `source`'s frames at `rate`.
+fn at_rate_of(source: Box<dyn Frames>, rate: u32) -> Result<Box<dyn Frames>, String> {
+    if source.rate() == rate {
+        return Ok(source);
+    }
+    Ok(Box::new(resampled::Resampled::new(source, rate)?))
 }
 
 /// What symphonia takes the file at `path` to be, delay and padding off.

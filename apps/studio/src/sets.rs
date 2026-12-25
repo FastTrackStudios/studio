@@ -116,6 +116,12 @@ impl Sets {
     }
 }
 
+/// Where the song `asked` came to is put, `left` where it was left: a song
+/// asked for by its number starts at its start.
+pub fn put_at(asked: &PerformAction, left: Option<f64>) -> Option<f64> {
+    left.filter(|_| !matches!(asked, PerformAction::OpenSetlist { from: Some(_), .. }))
+}
+
 /// `step`, that `asked` came to, done by `perform`: a setlist whose
 /// remembered song isn't in it any more opens at its first.
 ///
@@ -201,6 +207,21 @@ mod tests {
             })
         );
         assert_eq!(sets.after(&open("a"), Some(&performance("a", 2))), Some(42.0));
+    }
+
+    #[test]
+    fn a_song_asked_for_by_its_number_starts_at_its_start() {
+        let mut sets = Sets::default();
+        sets.after(&open("a"), Some(&performance("a", 2)));
+        sets.leave(42.0);
+        sets.after(&open("b"), Some(&performance("b", 1)));
+        let second = PerformAction::OpenSetlist {
+            setlist: SetlistId("a".into()),
+            from: Some(EntryId(2)),
+        };
+        assert_eq!(put_at(&second, sets.after(&second, Some(&performance("a", 2)))), None);
+        assert_eq!(put_at(&open("a"), Some(42.0)), Some(42.0), "the set switched back to");
+        assert_eq!(put_at(&PerformAction::CloseSetlist, Some(42.0)), Some(42.0));
     }
 
     #[test]

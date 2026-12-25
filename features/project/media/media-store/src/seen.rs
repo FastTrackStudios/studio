@@ -5,7 +5,7 @@
 //! it's heard without opening the song again.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::SystemTime,
@@ -83,7 +83,7 @@ pub(crate) struct Watch {
     pub(crate) seen: Weak<Mutex<HashMap<PathBuf, Seen>>>,
     pub(crate) loaded: Weak<Mutex<HashMap<PathBuf, Arc<media::Decoded>>>>,
     pub(crate) ready: Weak<Mutex<HashMap<PathBuf, Arc<Window>>>>,
-    pub(crate) whole: Weak<Mutex<HashSet<PathBuf>>>,
+    pub(crate) whole: Weak<Mutex<HashMap<PathBuf, u64>>>,
     pub(crate) opened: Weak<Mutex<HashMap<PathBuf, Vec<Weak<Window>>>>>,
     /// Files this long or longer are streamed, never held whole.
     pub(crate) longer_than: Option<u64>,

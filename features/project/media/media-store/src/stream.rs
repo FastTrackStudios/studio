@@ -183,7 +183,7 @@ pub(crate) const AWAY: Duration = Duration::from_millis(250);
 /// How long a place that doesn't read is tried before it's silence: a drive
 /// just pulled still has its files listed, a bad spot on the disk stays bad.
 /// Well within what's read ahead.
-const BAD_SPOT: Duration = Duration::from_millis(1_500);
+pub(crate) const BAD_SPOT: Duration = Duration::from_millis(1_500);
 
 impl WavFrames {
     pub fn open(path: &Path) -> Result<WavFrames, hound::Error> {

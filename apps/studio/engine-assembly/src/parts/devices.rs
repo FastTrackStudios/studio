@@ -168,7 +168,9 @@ impl Engine {
             card.lost().then(|| card.choice().clone())
         };
         if let Some(choice) = lost {
-            return self.bring_back(&choice);
+            self.bring_back(&choice);
+            self.take_up_absent();
+            return;
         }
         self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner).take();
         if idle
@@ -179,8 +181,15 @@ impl Engine {
             tracing::warn!(%why, "the sound card didn't open again with its input");
         }
         // Waited for only while nothing plays: taking it up moves the sound.
+        if idle {
+            self.take_up_absent();
+        }
+    }
+
+    /// The output chosen last time taken up, if it has come.
+    fn take_up_absent(&self) {
         let absent = self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if let Some(chosen) = absent.filter(|_| idle)
+        if let Some(chosen) = absent
             && SoundCard::is_there(&named_by(&chosen, &sound_card::Choice::default()))
             && let Err(why) = self.take_up_output(&chosen)
         {

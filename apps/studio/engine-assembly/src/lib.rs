@@ -222,6 +222,9 @@ pub struct Config {
     /// The sound card's devices (a rig's interface), when not the system's
     /// defaults: chosen once at launch, so held for the process.
     pub sound_card: Option<&'static sound_card::Choice>,
+    /// A sound card that isn't there yet, or refuses, is waited for
+    /// ([`Engine::keep_device`]) instead of the engine not starting.
+    pub waits_for_card: bool,
     /// The transport on the first block: `None`, stopped at the start at
     /// [`bpm`](Self::bpm). The mixdown's copies start already playing from
     /// their render's start, so no play is started and nothing fades in
@@ -259,6 +262,7 @@ impl Default for Config {
             realtime_workers: None,
             buffer_guard: None,
             sound_card: None,
+            waits_for_card: false,
             transport: None,
             prepare_set: true,
             keep_beside_media: true,
@@ -780,6 +784,7 @@ fn start_shared(
         )),
     };
     match &mut device {
+        Device::SoundCard(card) if config.waits_for_card => card.open_or_wait(device_config, Box::new(callback))?,
         Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
         Device::Null(null) => null.open(device_config, Box::new(callback))?,
