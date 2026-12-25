@@ -21053,6 +21053,7 @@ dependencies = [
  "gate-engine",
  "hound",
  "lan-carrier",
+ "launcher-home",
  "launcher-model",
  "limiter-engine",
  "media",

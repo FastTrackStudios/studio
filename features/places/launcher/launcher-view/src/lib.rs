@@ -225,6 +225,10 @@ pub fn LauncherPage(
     /// its own, pressing through [`InLauncher`].
     #[props(default = true)]
     foot: bool,
+    /// Its places can be gone to from its bar on a phone. Off: a panel in an
+    /// app whose own window goes to them.
+    #[props(default = true)]
+    places: bool,
     /// The Session set's pages are a thumb's (`session-touch`), on a phone
     /// or a tablet: laid out as a phone at any width, its tabs named for
     /// them.
@@ -250,6 +254,7 @@ pub fn LauncherPage(
     let sheets = use_signal(|| None::<editing::Sheet>);
     use_context_provider(|| editing::Sheets(sheets));
     use_context_provider(|| ChoosingSet(choosing));
+    use_context_provider(|| chrome::HasPlaces(places));
     use_context_provider(|| InLauncher {
         home,
         at,
