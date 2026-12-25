@@ -873,8 +873,12 @@ fn bars_picked_by_hand_are_the_bars_as_played() {
     assert!((bar(2) - bars.from - sixteenth * 0.375).abs() < 1e-6, "{bars:?}");
     assert!((bar(3) - bars.to - sixteenth * 0.375).abs() < 1e-6, "{bars:?}");
     let (from, to) = (bar(2) + 0.1, bar(3) - 0.05);
-    let picked = reached(from, to);
-    assert_eq!((picked.from, picked.to), (from, to));
+    // From the first picked hit to the last: one of them on a line, or
+    // both a hair off one, it is that stretch and no other.
+    for (from, to) in [(from, to), (bar(2) + 0.1, bar(3)), (bar(2) + 0.001, bar(3) - 0.001)] {
+        let picked = reached(from, to);
+        assert_eq!((picked.from, picked.to), (from, to));
+    }
 }
 
 #[test]

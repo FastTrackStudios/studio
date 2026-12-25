@@ -23,6 +23,9 @@ const SHORTEST: f64 = 0.001;
 /// else by more.
 const ONE_MOMENT: f64 = 0.5;
 
+/// Slices of two mics whose middles are this close are of one stroke, seconds.
+const MOMENT: f64 = 0.02;
+
 /// How much later an item starts, or why it stays (nothing to say of a
 /// slice: its recording's reason is enough).
 type Fate = Result<f64, Option<String>>;
@@ -154,21 +157,36 @@ impl Kits {
                     *fate = Err(Some("has a locked slice, so it stays where it was".into()));
                 }
             }
-            // The takes on the mics' other lanes stay or go with them.
+            // The takes on the mics' other lanes, heard by nobody, stay or go
+            // together, and hold nothing that plays.
             let sources: BTreeSet<ItemId> = recorded.iter().map(|(item, _)| item.id).collect();
             let cut: BTreeSet<ItemId> = on(true).map(|item| item.id).collect();
             let of_mics = group.tracks.iter().flat_map(|member| project.items.on(member.track));
-            let others = of_mics
+            let mut others: Vec<(&Item, Fate)> = of_mics
                 .filter(|item| !sources.contains(&item.id) && !cut.contains(&item.id))
-                .map(|item| (item, fate(item)));
-            let mut every: Vec<(&Item, Fate)> = recorded.into_iter().chain(others).collect();
-            kept_together(&mut every);
-            out.fates.extend(every.iter().map(|(item, fate)| (item.id, fate.clone())));
-            let recorded: Vec<(&Item, Fate)> = every.into_iter().filter(|(item, _)| sources.contains(&item.id)).collect();
+                .map(|item| (item, fate(item)))
+                .collect();
+            kept_together(&mut recorded);
+            kept_together(&mut others);
+            // One pasted on every mic is one thing too: locked on one of
+            // them, it stays on all.
+            let middle = |item: &Item| item.position + item.length / 2.0;
+            let held: Vec<f64> = on(true)
+                .filter(|slice| slice.locked && cut_from(slice, &recorded).is_none())
+                .map(middle)
+                .collect();
+            let of_pasted = |slice: &Item| {
+                let goes = pasted(slice, layout);
+                let is_held = held.iter().any(|at| (at - middle(slice)).abs() < MOMENT);
+                if is_held && moves(&goes) {
+                    return Err(Some("is pasted with a locked slice, so it stays where it was".into()));
+                }
+                goes
+            };
             let slices: Vec<(&Item, Fate)> = on(true)
                 .map(|slice| {
-                    let goes =
-                        cut_from(slice, &recorded).map_or_else(|| pasted(slice, layout), |n| recorded[n].1.clone().map_err(|_| None));
+                    let goes = cut_from(slice, &recorded);
+                    let goes = goes.map_or_else(|| of_pasted(slice), |n| recorded[n].1.clone().map_err(|_| None));
                     (slice, goes)
                 })
                 .collect();
@@ -180,7 +198,8 @@ impl Kits {
                 out.groups
                     .push((group.id, group.retimed_with(|at| to(&recorded, at), |at| to(played, at), span)));
             }
-            out.fates.extend(slices.into_iter().map(|(item, fate)| (item.id, fate)));
+            let every = recorded.into_iter().chain(others).chain(slices);
+            out.fates.extend(every.map(|(item, fate)| (item.id, fate)));
         }
         out
     }

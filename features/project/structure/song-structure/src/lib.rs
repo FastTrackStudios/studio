@@ -415,15 +415,18 @@ impl Items {
                 Ok(Some(position)) => {
                     // The few ms a slice starts before its hit have no place
                     // before the song's start.
-                    let position = if position < 0.0 {
-                        let start = item.position - position;
-                        let end = item.end();
-                        planned.moves.push(ItemAction::TrimItem { id: item.id, start, end }.into());
-                        0.0
-                    } else {
-                        position
-                    };
-                    landed.push(Landed::moved(item, &Item { position, ..item.clone() }));
+                    let before = (-position).max(0.0);
+                    let position = position.max(0.0);
+                    let mut was = item.clone();
+                    if before > 0.0 {
+                        (was.position, was.length) = (item.position + before, item.length - before);
+                        let fade_in = (item.fade_in.seconds - before).max(0.0);
+                        let fade_out = item.fade_out.seconds.min(was.length - fade_in);
+                        let (id, start, end) = (item.id, was.position, item.end());
+                        planned.moves.push(ItemAction::SetFades { id, fade_in, fade_out }.into());
+                        planned.moves.push(ItemAction::TrimItem { id, start, end }.into());
+                    }
+                    landed.push(Landed::moved(&was, &Item { position, ..was.clone() }));
                     planned.moves.push(ProjectAction::Item(ItemAction::MoveItem {
                         id: item.id,
                         track: item.track,

@@ -279,7 +279,7 @@ impl EditingEngine {
                 .events
                 .iter()
                 .filter(|e| reach.as_ref().is_none_or(|spans| spans.iter().any(|s| s.contains(e.at))))
-                .filter(|e| !(asked.leaves(e) || (hand_kept && e.placed.is_some())))
+                .filter(|e| !(asked.leaves(song, e) || (hand_kept && e.placed.is_some())))
                 .map(|e| e.id.0.as_str())
                 .collect();
             let ours = |id: &String| asked_for.contains(id.as_str());
@@ -390,7 +390,7 @@ impl EditingEngine {
                 let cut = heard.group(group.id)?;
                 let at = detect::snapped(&self.media, &heard, cut, class, recorded, *snap)?;
                 let there = |event: &&editing::Event| event.class == *class && (event.at - at).abs() < editing::events::SAME_STROKE;
-                if let Some(event) = group.events.iter().find(there) {
+                if let Some(event) = group.events.iter().find(there).filter(|_| *snap) {
                     return Err(editing::EditingError::EventExists { id: event.id.clone() }.into());
                 }
                 let made = detect::by_hand(class, at, note);

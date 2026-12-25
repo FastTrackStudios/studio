@@ -200,6 +200,66 @@ fn a_fill_pasted_into_another_section_goes_with_that_section() {
     for mic in [KICK, SNARE] {
         assert_close(position(&now, id(mic, 50)), 20.0 - LEAD);
     }
+
+    // Locked on one mic, it stays on both.
+    let lock = ItemAction::SetItemLock {
+        id: id(SNARE, 50),
+        locked: true,
+    };
+    let locked = was.apply(&lock.into()).expect("the copy locks");
+    let edit = StructureEdit::Insert {
+        before: Some(BRIDGE),
+        name: "Break".into(),
+        bars: 1,
+    };
+    let (now, _) = edited(&locked, edit);
+    for mic in [KICK, SNARE] {
+        assert_close(position(&now, id(mic, 50)), 18.0 - LEAD);
+    }
+}
+
+#[test]
+fn a_hidden_take_across_the_line_holds_nothing_that_plays() {
+    let was = kit(APART);
+    let take = LaneId(3);
+    let lane = LaneAction {
+        owner: Owner::Track(KICK),
+        action: CompingAction::AddLane {
+            lane: Lane::new(take, "Takes"),
+            at: None,
+        },
+    };
+    let item = Item {
+        lane: Some(take),
+        ..Item::new(id(KICK, 60), KICK, "audio", 0.0, 16.0)
+    };
+    let was = was
+        .apply_all(&[lane.into(), ItemAction::AddItem { item }.into()])
+        .expect("the take is added");
+    let edit = StructureEdit::Insert {
+        before: Some(CHORUS),
+        name: "Break".into(),
+        bars: 1,
+    };
+    let (now, planned) = edited(&was, edit);
+    assert_eq!(later(&was, &now), [0.0, 2.0]);
+    assert!(looked_at(&planned).contains(&id(KICK, 60)));
+}
+
+#[test]
+fn a_slice_at_the_song_s_start_loses_its_lead_and_that_much_of_its_fade() {
+    let fades = ItemAction::SetFades {
+        id: id(KICK, 6),
+        fade_in: 0.04,
+        fade_out: 0.95,
+    };
+    let was = kit(APART).apply(&fades.into()).expect("the fades fit");
+    let (now, _) = edited(&was, StructureEdit::Remove { region: VERSE });
+    let slice = now.items.get(id(KICK, 6)).expect("the slice is there");
+    assert_close(slice.position, 0.0);
+    assert_close(slice.length, 1.0 - LEAD);
+    assert_close(slice.fade_in.seconds, 0.04 - LEAD);
+    assert_close(slice.content_time(0.0), 8.0 + OFF[4]);
 }
 
 #[test]

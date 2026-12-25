@@ -722,7 +722,10 @@ fn an_event_placed_by_hand_snaps_to_the_attack_it_is_near() {
     // Where one is marked already there is no second.
     let again = engine.edit(found.clone(), add(true));
     assert!(
-        matches!(again, Err(editing::RequestError::Editing(editing::EditingError::EventExists { .. }))),
+        matches!(
+            again,
+            Err(editing::RequestError::Editing(editing::EditingError::EventExists { .. }))
+        ),
         "{again:?}"
     );
     // Its marker moved away, the stroke is marked again, under a name of its own.

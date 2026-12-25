@@ -401,7 +401,9 @@ pub fn snapped(
         .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
         .filter(|(_, s)| s.abs() > 1e-4)
         .map(|(i, _)| i);
-    Ok(loudest.map_or(at, |i| heard.time(hits_dsp::attack::attack_start(&heard.samples, heard.rate, i))))
+    // Loudest where it was cut off is what rang on from before: no attack.
+    let start = loudest.map(|i| hits_dsp::attack::attack_start(&heard.samples, heard.rate, i));
+    Ok(start.filter(|start| *start > 0).map_or(at, |start| heard.time(start)))
 }
 
 /// How loud a stroke of `class` at `at` (recorded time) is on its first
