@@ -146,7 +146,7 @@ impl Notes {
 }
 
 /// How a file written here begins; saved by REAPER, it begins with REAPER's own version.
-pub const WRITTEN_HERE: &str = "<REAPER_PROJECT 0.1 \"7.0/studio\"";
+const WRITTEN_HERE: &str = "<REAPER_PROJECT 0.1 \"7.0/studio\"";
 
 /// The project as a REAPER project's text, and what it can't hold.
 pub fn write(project: &ProjectState) -> Written {
