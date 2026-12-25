@@ -58,9 +58,21 @@ impl Went {
 
 impl ProjectState {
     /// The tracks' comps, their areas moved as the items under them were
-    /// from `before`.
-    pub(crate) fn comps_moved(&self, before: &Items) -> Compings {
+    /// in `was`, before a tempo change; and an item's takes, their areas
+    /// counted in seconds of what is counted in beats.
+    pub(crate) fn comps_moved(&self, was: &ProjectState) -> Compings {
+        let before = &was.items;
         let mut moved = self.compings.clone();
+        for owned in self.compings.all().iter().filter(|owned| !owned.comping.comps().is_empty()) {
+            let Owner::Item(id) = owned.owner else { continue };
+            let (Some(item), Some(now)) = (before.get(id), self.items.get(id)) else {
+                continue;
+            };
+            let scale = was.in_beats().bpm_at(item.position) / self.in_beats().bpm_at(now.position);
+            if item.ruler == timebase::Ruler::Project && scale != 1.0 {
+                moved.set(owned.owner, owned.comping.retimed(|_, at| at * scale));
+            }
+        }
         if self.items.shares(before) {
             return moved;
         }

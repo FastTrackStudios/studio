@@ -24,6 +24,11 @@ const ME: session::Author = session::Author {
 ///
 /// It doesn't read as one, in words: it's then edited without undo.
 pub fn live(entry: &Entry, _: Start) -> Result<Live, String> {
+    held(entry).map(|(live, _)| live)
+}
+
+/// [`live`], and the document itself: what another copy is joined to.
+pub(crate) fn held(entry: &Entry) -> Result<(Live, Arc<Traced<ProjectDocument>>), String> {
     let document = Arc::new(Traced(ProjectDocument::new(ME.peer())));
     let changes = Arc::new(AtomicU64::new(0));
     let counted = changes.clone();
@@ -54,7 +59,8 @@ pub fn live(entry: &Entry, _: Start) -> Result<Live, String> {
         device: session::DeviceKind::Desktop,
     };
     let host = session_host::Host::new(document.clone(), ME.peer(), Some(me), now_ms());
-    Ok(Live::alone(document, Arc::new(host), ME, changes, Arc::new(now_ms)))
+    let live = Live::alone(document.clone(), Arc::new(host), ME, changes, Arc::new(now_ms));
+    Ok((live, document))
 }
 
 /// What `entry`'s file says, as the actions that make it.

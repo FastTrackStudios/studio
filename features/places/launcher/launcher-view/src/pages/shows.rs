@@ -14,7 +14,7 @@ use launcher_model::{Launcher, Press, SetlistCard, ShowCard, ShowNight, SlotCard
 use setlist::{Date, EventId};
 
 use crate::chrome::PlaceBar;
-use crate::editing::{Sheet, use_editing, use_sheets};
+use crate::editing::{AskSignIn, Sheet, use_editing, use_sheets, use_sign_in};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pages::every::EveryView;
@@ -140,6 +140,7 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
     let today = home.today;
     let sheets = use_sheets();
     let edits = use_editing().is_some();
+    let signed_out = use_sign_in();
     let mut every = use_signal(|| false);
     if every() {
         return rsx! { EveryView { home, on_press, on_back: move |()| every.set(false) } };
@@ -159,7 +160,13 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
             div { class: "body",
                 div { class: "ln-page", "data-home-list": "all-setlists",
                     if home.shows.is_empty() && loose.is_empty() {
-                        div { class: "ln-empty", p { "No setlists in {home.setlists_folder}." } }
+                        if let Some(sign_in) = signed_out {
+                            AskSignIn { sign_in }
+                        } else {
+                            div { class: "ln-empty",
+                                p { if home.setlists_folder.is_empty() { "No setlists yet." } else { "No setlists in {home.setlists_folder}." } }
+                            }
+                        }
                     }
                     if !recurring.is_empty() {
                         section { class: "ln-sec",

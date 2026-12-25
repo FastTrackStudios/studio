@@ -38,7 +38,7 @@ use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
 use song_chart::SongChartAction;
 use song_key::SongKeyAction;
 use tempo_map::{TempoAction, TempoMap};
-use timebase::TimebaseAction;
+use timebase::{Ruler, TimebaseAction};
 use track::{Track, TrackAction, TrackId};
 use vocal_leveling::LevelerAction;
 
@@ -1523,7 +1523,27 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
         cut.rate = to.rate;
     }
     let placed = now.track == to.track && now.position == to.position && cut.length == to.length;
-    if placed && now.offset != to.offset {
+    let in_beats = now.ruler == Ruler::Project && !now.backwards();
+    if in_beats {
+        // Counted in beats: a move or a cut sets where it starts in its
+        // content by the tempo there, so that is said last.
+        if (now.track, now.position) != (to.track, to.position) {
+            edits.push(ItemAction::MoveItem {
+                id,
+                track: to.track,
+                position: to.position,
+            });
+            cut.position = to.position;
+        }
+        if cut.length != to.length {
+            let (start, end) = (to.position, to.position + to.length);
+            edits.push(ItemAction::TrimItem { id, start, end });
+            cut.cut_to(start, end);
+        }
+        if now.offset != to.offset || (!placed && to.offset != 0.0) {
+            edits.push(ItemAction::SetItemOffset { id, offset: to.offset });
+        }
+    } else if placed && now.offset != to.offset {
         // Only where its content starts: slipped under it.
         edits.push(ItemAction::SetItemOffset { id, offset: to.offset });
     } else if now.offset != to.offset || cut.length != to.length {
@@ -1550,7 +1570,7 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
         edits.push(ItemAction::TrimItem { id, start, end });
         cut.cut_to(start, end);
     }
-    if now.track != to.track || cut.position != to.position {
+    if (now.track != to.track && !in_beats) || cut.position != to.position {
         edits.push(ItemAction::MoveItem {
             id,
             track: to.track,

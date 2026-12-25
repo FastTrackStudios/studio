@@ -7,6 +7,7 @@
 
 use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
 
+use comping::LaneId;
 use editing::{EditGroup, EditGroupId, EditingAction, Moment, service::SOURCE};
 use item::{Item, ItemError, ItemId, Items};
 use project::{ProjectAction, ProjectState};
@@ -71,8 +72,13 @@ pub fn with_groups(project: &ProjectState, tracks: &[TrackId], items: &[Item]) -
 /// Whether `item` is on its group's edit lane (`Some(true)`), or on its
 /// source lane.
 fn on_edit(group: &EditGroup, item: &Item) -> Option<bool> {
-    let lane = item.lane?;
-    let lanes = group.tracks.iter().find(|member| member.track == item.track)?.lanes?;
+    is_edit(group, item.track, item.lane?)
+}
+
+/// Whether `lane` of `track` is its edit lane in `group` (`Some(true)`), or
+/// its source lane.
+fn is_edit(group: &EditGroup, track: TrackId, lane: LaneId) -> Option<bool> {
+    let lanes = group.tracks.iter().find(|member| member.track == track)?.lanes?;
     (lane == lanes.edit).then_some(true).or((lane == lanes.source).then_some(false))
 }
 
@@ -173,10 +179,22 @@ impl<'a> Kit<'a> {
 
 /// Where `at` is for `item`, in a group of `seams` or in none.
 pub fn place(seams: &[(&EditGroup, Seam)], item: &Item, at: f64) -> f64 {
+    item.lane.map_or(at, |lane| place_on(seams, (item.track, lane), at))
+}
+
+/// Where `at` is on a lane of a track, in a group of `seams` or in none.
+pub fn place_on(seams: &[(&EditGroup, Seam)], (track, lane): (TrackId, LaneId), at: f64) -> f64 {
     seams
         .iter()
-        .find_map(|(group, seam)| on_edit(group, item).map(|edit| if edit { seam.played } else { seam.recorded }))
+        .find_map(|(group, seam)| is_edit(group, track, lane).map(|edit| if edit { seam.played } else { seam.recorded }))
         .unwrap_or(at)
+}
+
+/// The stretches that go from a lane of a track in a group of `kits`, each
+/// with how much earlier what is after it comes; none for any other lane.
+pub fn gone_on(kits: &[(&EditGroup, Vec<Gone>)], (track, lane): (TrackId, LaneId)) -> Option<Vec<(f64, f64, f64)>> {
+    kits.iter()
+        .find_map(|(group, gone)| is_edit(group, track, lane).map(|edit| gone.iter().map(|gone| gone.on(edit)).collect()))
 }
 
 /// Whether slice `item` only fades out over `at`, under the next one: it is
