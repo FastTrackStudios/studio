@@ -73,7 +73,7 @@ pub(crate) enum ToWriter {
     /// written.
     Finish {
         epoch: u64,
-        reply: Sender<Result<Written, WriteFailed>>,
+        reply: Sender<Written>,
     },
 }
 
@@ -95,6 +95,9 @@ pub struct Written {
     pub midi: Vec<(i64, u16, [u8; 3])>,
     /// Frames written as silence because the ring had no room.
     pub dropped: u64,
+    /// Why the writing ended early, if it did: what came until then is in the
+    /// files (less what wasn't flushed), the MIDI and the passes.
+    pub failed: Option<WriteFailed>,
 }
 
 /// Why writing failed.
@@ -174,7 +177,7 @@ impl Session {
             .find_map(|track| track.wav.flush().err().map(|why| (track.path.clone(), why)))
     }
 
-    fn finish(mut self, shared: &Shared) -> Result<Written, WriteFailed> {
+    fn finish(mut self, shared: &Shared) -> Written {
         if self.failed.is_none()
             && let Some((path, why)) = self.flush()
         {
@@ -189,9 +192,9 @@ impl Session {
         if let (None, Some((path, why))) = (&self.failed, closing) {
             self.fail(&path, why, shared);
         }
-        match self.failed {
-            Some(failed) => Err(failed),
-            None => Ok(self.written),
+        Written {
+            failed: self.failed,
+            ..self.written
         }
     }
 }
@@ -280,7 +283,7 @@ pub(crate) fn run(told: Receiver<ToWriter>, mut samples: rtrb::Consumer<f32>, mu
                 drain(&mut samples, &mut pieces, &mut sessions, &mut scratch, &shared, &told, &mut later);
                 let result = sessions
                     .remove(&epoch)
-                    .map_or(Ok(Written::default()), |session| session.finish(&shared));
+                    .map_or_else(Written::default, |session| session.finish(&shared));
                 shared.failed.store(false, Ordering::Release);
                 let _ = reply.send(result);
             }
