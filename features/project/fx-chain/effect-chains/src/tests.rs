@@ -424,3 +424,42 @@ fn a_preset_loaded_onto_another_track_leaves_the_one_it_was_saved_from() {
         Some(2)
     );
 }
+
+#[test]
+fn a_number_in_two_layers_is_refused_not_left_out_when_next_read() {
+    let mut chain = Chain::serial("Kit", vec![eq("5")]);
+    chain.lanes.push(Layer {
+        name: "Room".into(),
+        blocks: vec![eq("5")],
+        ..Layer::default()
+    });
+    let replace = EffectsAction {
+        owner: T2,
+        action: C::ReplaceChain { chain },
+    };
+    assert_eq!(
+        chains().apply(&replace, there),
+        Err(EffectsError::BlockExists { block: "5".into() })
+    );
+}
+
+/// The Room's preset put in the first layer: the Room's own block keeps its
+/// number, and so its envelopes.
+#[test]
+fn a_layers_preset_in_another_layer_leaves_the_numbers_of_the_one_it_was_saved_from() {
+    let mut chain = Chain::serial("track 2", vec![eq("5")]);
+    chain.lanes.push(Layer {
+        name: "Room".into(),
+        blocks: vec![eq("6")],
+        ..Layer::default()
+    });
+    let replace = EffectsAction {
+        owner: T2,
+        action: C::ReplaceChain { chain: chain.clone() },
+    };
+    let before = chains().apply(&replace, there).unwrap();
+    chain.lanes[0].blocks = vec![eq("6")];
+    let after = before.loaded(T2, chain, 0).unwrap();
+    let ids: Vec<&str> = blocks(after.chain(T2).unwrap()).map(|block| block.id.as_str()).collect();
+    assert_eq!(ids, ["7", "6"]);
+}

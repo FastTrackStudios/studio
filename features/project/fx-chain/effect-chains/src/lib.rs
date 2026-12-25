@@ -400,15 +400,27 @@ impl EffectChains {
             .unwrap_or(0)
             .saturating_add(1)
             .max(from);
-        let own = self.chain(owner).into_iter().flat_map(blocks);
-        let own: BTreeMap<&str, &signal::BlockKind> = own.map(|block| (block.id.as_str(), &block.kind)).collect();
+        let own = self.chain(owner).into_iter().flat_map(|own| &own.lanes);
+        let own: BTreeMap<&str, (&str, &signal::BlockKind)> = own
+            .flat_map(|layer| {
+                let named = layer.blocks.iter();
+                named.map(move |block| (block.id.as_str(), (layer.name.as_str(), &block.kind)))
+            })
+            .collect();
+        // Where one layer's preset is loaded into another layer of its own
+        // chain, both have its numbers: they stay with the blocks that are there.
+        let staying: BTreeSet<String> = own
+            .iter()
+            .filter(|(id, (layer, _))| chain.layer(layer).is_some_and(|layer| layer.block(id).is_some()))
+            .map(|(id, _)| String::from(*id))
+            .collect();
         // Each renumbered block, by its layer and what it was called there.
         let mut renumbered: BTreeMap<(String, String), String> = BTreeMap::new();
         for layer in &mut chain.lanes {
             for block in &mut layer.blocks {
-                let same = own
-                    .get(block.id.as_str())
-                    .is_none_or(|kind| kind.processor() == block.kind.processor());
+                let same = own.get(block.id.as_str()).is_none_or(|(at, kind)| {
+                    kind.processor() == block.kind.processor() && (*at == layer.name || !staying.contains(&block.id))
+                });
                 if same && is_number(&block.id) && taken.insert(block.id.clone()) {
                     continue;
                 }
@@ -518,7 +530,9 @@ impl EffectChains {
 
     /// The chains after `action`, or why it's refused: the owner must be
     /// `there`; the chain's own rule ([`Chain::apply`]); then every block's
-    /// id a decimal number no other block in the project has.
+    /// id a decimal number no other block in the project has, in another
+    /// chain or in another layer of this one ([`EffectChains::from_parts`]
+    /// would leave the whole chain out).
     pub fn apply(&self, action: &EffectsAction, there: impl Fn(Owner) -> bool) -> Result<EffectChains, EffectsError> {
         let owner = action.owner;
         if !there(owner) {
@@ -526,7 +540,7 @@ impl EffectChains {
         }
         let now = self.chain(owner).cloned().unwrap_or_else(|| new_chain(owner));
         let chain = now.apply(&action.action)?;
-        let others: BTreeSet<&str> = self
+        let mut taken: BTreeSet<&str> = self
             .chains
             .iter()
             .filter(|owned| owned.owner != owner)
@@ -536,7 +550,7 @@ impl EffectChains {
             if !is_number(&block.id) {
                 return Err(EffectsError::NotABlockNumber { block: block.id.clone() });
             }
-            if others.contains(block.id.as_str()) {
+            if !taken.insert(block.id.as_str()) {
                 return Err(EffectsError::BlockExists { block: block.id.clone() });
             }
         }

@@ -111,6 +111,94 @@ fn a_block_saved_is_a_file_and_loading_it_is_one_step() {
     assert_eq!(gain_now(&engine), -6.0, "one undo takes the load back");
 }
 
+/// The blocks of `track`'s chain: each one's number and effect, in order.
+fn chain_of(engine: &Engine, track: u64) -> Vec<(String, String)> {
+    let state = engine.project.state();
+    let chain = state.effects.chain(effect_chains::Owner::Track(TrackId(track)));
+    chain
+        .into_iter()
+        .flat_map(|chain| &chain.lanes)
+        .flat_map(|layer| &layer.blocks)
+        .map(|block| (block.id.clone(), block.kind.processor().to_string()))
+        .collect()
+}
+
+/// An envelope on the first parameter of block `block`.
+fn ride(engine: &Engine, id: u64, block: u64) {
+    let envelope = automation::Envelope {
+        points: vec![curve::Point::new(0.0, 0.5)],
+        ..automation::Envelope::new(
+            automation::EnvelopeId(id),
+            parameters::Address::new(parameters::Holder::Slot(block), 0_u32),
+        )
+    };
+    run(engine, "automation.add_envelope", json!({ "envelope": envelope })).unwrap();
+}
+
+/// Track 2's compressor has an envelope: a preset loaded in its place, a
+/// whole chain or into the block itself, takes the envelope with it, and
+/// one undo brings both back.
+#[test]
+fn a_preset_loaded_over_an_automated_effect_takes_its_envelope_and_one_undo_brings_it_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    run(&engine, "track.add_track", json!({"track": Track::new(TrackId(2), "Snare")})).unwrap();
+    let comp = signal::Block::signal("8", "comp");
+    let add = json!({"owner": {"track": 2}, "layer": "Main", "block": comp});
+    run(&engine, "effects.add_block", add).unwrap();
+    ride(&engine, 1, 8);
+    let chain = json!({"id": "mine.kick", "name": "Kick", "owner": {"track": 1}});
+    run(&engine, "presets.save_chain_preset", chain).unwrap();
+    let block = json!({"id": "mine.eq", "name": "EQ", "owner": {"track": 1}, "layer": "Main", "block": "7"});
+    run(&engine, "presets.save_block_preset", block).unwrap();
+    let before = engine.project.state();
+    for (load, given) in [
+        ("presets.load_chain_preset", json!({"id": "mine.kick", "owner": {"track": 2}})),
+        (
+            "presets.load_block_preset",
+            json!({"id": "mine.eq", "owner": {"track": 2}, "layer": "Main", "block": "8"}),
+        ),
+    ] {
+        run(&engine, load, given).unwrap();
+        assert_eq!(chain_of(&engine, 2), [("9".to_owned(), "fts:eq".to_owned())], "{load}");
+        assert_eq!(chain_of(&engine, 1), [("7".to_owned(), "fts:eq".to_owned())], "{load}");
+        assert!(engine.project.state().automation.envelopes().is_empty(), "{load}");
+        engine
+            .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+            .unwrap();
+        let after = engine.project.state();
+        assert_eq!(after.effects, before.effects, "{load}");
+        assert_eq!(after.automation, before.automation, "{load}");
+    }
+}
+
+#[test]
+fn a_chain_loaded_where_it_was_saved_keeps_its_automation() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    ride(&engine, 1, 7);
+    let mine = json!({"id": "mine.kick", "name": "Kick", "owner": {"track": 1}});
+    run(&engine, "presets.save_chain_preset", mine).unwrap();
+    gain(&engine, -6.0);
+    let load = json!({"id": "mine.kick", "owner": {"track": 1}});
+    run(&engine, "presets.load_chain_preset", load).unwrap();
+    assert_eq!(gain_now(&engine), 3.0, "loaded");
+    assert_eq!(engine.project.state().automation.envelopes().len(), 1);
+}
+
+#[test]
+fn a_preset_onto_a_track_that_isnt_there_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mine = json!({"id": "mine.kick", "name": "Kick", "owner": {"track": 1}});
+    run(&engine, "presets.save_chain_preset", mine).unwrap();
+    let load = json!({"id": "mine.kick", "owner": {"track": 9}});
+    assert!(matches!(
+        run(&engine, "presets.load_chain_preset", load),
+        Err(Refusal::Effects(effect_chains::EffectsError::NoSuchOwner { .. }))
+    ));
+}
+
 #[test]
 fn every_presets_name_is_served() {
     let names: Vec<String> = CATALOG

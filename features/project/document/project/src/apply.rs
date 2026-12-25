@@ -73,6 +73,21 @@ impl ProjectState {
             .retain_envelopes(|envelope| automation.get(envelope).is_some());
     }
 
+    /// Without the envelopes on an effect's parameters where another runs
+    /// under its number than did `before`: a parameter is a place in its
+    /// effect's list, so they would drive whatever the new one has there.
+    /// The slot's bypass is the slot's, whatever is in it, and stays.
+    fn let_go_of_replaced(&mut self, before: &EffectChains) {
+        use parameters::{Holder, ParameterId};
+        let effects = &self.effects;
+        let runs = |chains: &EffectChains, block: u64| chains.block(block).map(|(_, _, block)| block.kind.processor());
+        let kept = self.automation.retain_targets(|target| {
+            let Holder::Slot(block) = target.holder else { return true };
+            target.parameter == ParameterId::Number(automation::SLOT_BYPASS) || runs(before, block) == runs(effects, block)
+        });
+        self.automation = kept;
+    }
+
     /// The mix as it stands, for snapshots and variants.
     #[must_use]
     pub fn mix(&self) -> Mix<'_> {
@@ -456,12 +471,21 @@ impl ProjectState {
                     Err(MappingError::NoSuchBlock { block }) => return Err(EffectsError::NoSuchBlock { block }.into()),
                     Err(why) => return Err(EffectsError::NotAnEffectId { text: why.to_string() }.into()),
                 };
+                next.let_go_of_replaced(&self.effects);
                 next = next.settle(&self.tracks);
             }
             ProjectAction::Effects(action) => {
                 next.effects = self
                     .effects
                     .apply(action, |owner| owner_is_there(owner, &self.tracks, &self.items))?;
+                // Only these put another effect under a number that's there:
+                // a knob turned looks at no envelope.
+                if matches!(
+                    action.action,
+                    signal::ChainAction::ReplaceBlock { .. } | signal::ChainAction::ReplaceChain { .. }
+                ) {
+                    next.let_go_of_replaced(&self.effects);
+                }
                 next = next.settle(&self.tracks);
             }
             ProjectAction::EffectsMove(action) => {
