@@ -262,7 +262,8 @@ impl Context {
             _ => {}
         }
         match self.editing.selected {
-            Selected::Bar(_) | Selected::Bars { .. } => self.pick_bars(),
+            // With a mark selected, no notes are.
+            Selected::Bar(_) | Selected::Bars { .. } if self.marked().is_none() => self.pick_bars(),
             _ => self.settle(text),
         }
     }

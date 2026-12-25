@@ -213,8 +213,11 @@ fn a_note_is_not_shortened_past_what_the_rest_after_it_can_be() {
     let parsed = parse_chart(&text).unwrap();
     let mut score = Score::from_text(&text, &parsed);
     let out = change(&mut score, &mut vec![pick(0, 0)], Change::ByDot(false));
-    if out.refused.is_none() {
-        let written = write_bars(&text, &parsed, &score, &out.changed);
-        assert!(written.is_err_and(|why| why.contains("sixty-fourth")), "a bar left short");
-    }
+    let why = out.refused.or_else(|| write_bars(&text, &parsed, &score, &out.changed).err());
+    assert!(why.is_some_and(|why| why.contains("sixty-fourth")), "a bar left short");
+}
+
+#[test]
+fn a_bar_written_short_of_its_time_is_edited_as_it_is() {
+    assert!(note_up("m{ C:48t D:4 }", 0).contains("C#:48t"));
 }
