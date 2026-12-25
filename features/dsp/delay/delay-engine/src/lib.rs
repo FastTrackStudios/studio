@@ -329,11 +329,10 @@ pub fn sync_at(chain: &mut DelayChain, values: &Values, config: AudioConfig, tem
         engine.feedback = v[FEEDBACK];
         // Tone is the feedback loop's high cut.
         engine.hicut_freq = tone_hz(v[TONE]);
-        // These have a tone of their own: at half, where it's always been.
+        // These two have a tone of their own: at half, where it's always been.
         let turned = engine.hicut_freq / tone_hz(0.5);
         engine.bbd_tone = 4000.0 * turned;
         engine.oilcan_tone = 2500.0 * turned;
-        engine.filter_center = 1200.0 * turned;
         engine.drive = v[DRIVE];
         // Wobble: the rates stay at the engine's own.
         engine.wow_depth = v[WOW];

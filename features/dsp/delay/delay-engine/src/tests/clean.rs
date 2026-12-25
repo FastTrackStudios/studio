@@ -604,7 +604,7 @@ fn the_tone_turns_every_machine() {
         (name, played(0.1) == played(0.9))
     });
     let dead: Vec<_> = found.into_iter().filter(|(_, same)| *same).map(|(name, _)| name).collect();
-    assert_eq!(dead, ["pitch"], "machines the tone does nothing on");
+    assert_eq!(dead, ["filter", "pitch"], "machines the tone does nothing on");
 }
 
 /// Another machine chosen while the song plays starts on the song's time,

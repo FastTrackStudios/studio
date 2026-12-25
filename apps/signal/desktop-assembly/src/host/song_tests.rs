@@ -134,10 +134,10 @@ fn a_songs_values_are_told_and_only_what_plays_is_built() {
     }
 }
 
-/// A delay a song takes off the tempo has the last tempo's times on the rig,
-/// which no profile holds: its patch is built again.
+/// A delay a song puts on the tempo, or takes off it, has other times on the
+/// rig than any profile holds: its patch is built again.
 #[test]
-fn a_delay_a_song_takes_off_the_tempo_is_built_again() {
+fn a_delay_a_song_puts_on_the_tempo_is_built_again() {
     let home = tempfile::tempdir().expect("a folder");
     let (desktop, bench, guitar, _) = both(home.path());
     desktop.show_rig(guitar);
@@ -154,8 +154,8 @@ fn a_delay_a_song_takes_off_the_tempo_is_built_again() {
     let ids: Vec<String> = rig.told().patches.into_iter().map(|(id, _)| id).collect();
     let other = ids
         .iter()
-        .find(|id| **id != playing && synced(id).is_some())
-        .expect("another with a delay");
+        .find(|id| **id != playing && synced(id) == Some(Some(0.0)))
+        .expect("another with a delay in milliseconds");
     set(&desktop, &["One", "Two"]);
     desktop.tick();
     let mut overrides = SongOverrides::default();
@@ -164,14 +164,14 @@ fn a_delay_a_song_takes_off_the_tempo_is_built_again() {
             scope: signal_cues::Scope::Song,
             block: "delay".into(),
             param: "time_sync".into(),
-            value: 0.0,
+            value: 1.0,
         })
         .expect("the song's");
     desktop.state.borrow_mut().sheet.overrides.insert("Two".into(), overrides);
-    assert_ne!(synced(other), Some(Some(0.0)));
+    assert_eq!(synced(other), Some(Some(0.0)));
     desktop.state.borrow_mut().place = Some(Place { song: 1, cue: 0 });
     desktop.tick();
-    assert_eq!(synced(other), Some(Some(0.0)));
+    assert_eq!(synced(other), Some(Some(1.0)));
 }
 
 /// The player went to another rig by hand during such a song: they stay.

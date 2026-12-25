@@ -1979,7 +1979,7 @@ impl ProfileDocument for Held {
                         .patches
                         .iter()
                         .map(|patch| signal_performance::Patch {
-                            chain: signal::Chain::default(),
+                            chain: signal::Chain::passthrough(),
                             ..patch.clone()
                         })
                         .collect();
@@ -2312,7 +2312,15 @@ mod tests {
     #[test]
     fn a_delay_the_song_takes_off_the_tempo_isnt_tapped() {
         let time = |gesture: fn(&Rig, &FakeDocument)| {
-            let (_, rig, shown) = after_on(guitar, gesture);
+            let synced = || {
+                let mut profile = guitar();
+                let delay = profile.block_mut("delay").expect("a delay");
+                delay
+                    .params
+                    .extend([("time_sync".into(), 1.0), ("div_l".into(), 10.0), ("div_r".into(), 10.0)]);
+                profile
+            };
+            let (_, rig, shown) = after_on(synced, gesture);
             let told = rig.told();
             let values = told.values.get(&(shown.playing_id(), "delay".to_owned()));
             values.and_then(|values| values.get("time_l").copied())

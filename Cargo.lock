@@ -21015,6 +21015,7 @@ dependencies = [
  "app-frame",
  "app-shell",
  "audio-item",
+ "audio-session",
  "block-faces",
  "bytemuck",
  "chart-playback",
