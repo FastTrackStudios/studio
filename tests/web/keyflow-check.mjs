@@ -817,7 +817,7 @@ async function plays(origin, size) {
       check(at(`each key of the piano sounds its own pitch at ${rate} Hz`), out?.rate === rate && out.heard.every(({ off, loud }) => Math.abs(off ?? 9) <= 0.3 && loud > 0.001), JSON.stringify(out));
     }
     // Again: it plays on, with no second start.
-    check(at("Play again plays at once, with the engine already open"), await press(playButton) && (await until(`globalThis.keyflowEngine.position() !== null`, 3000)));
+    check(at("Play again plays at once, with the engine already open"), await press(playButton) && (await until(`globalThis.keyflowEngine.intent.started`, 1000)));
     // A phone call: the device takes the sound and doesn't give it back.
     await evaluate(`(() => { const { context } = globalThis.keyflowEngine; context.resume = () => Promise.resolve(); context.suspend(); })()`);
     check(at("the sound taken by the device stops the playing, and Play is back"), phone ? await until(`document.querySelector(${JSON.stringify(playButton)})`, 8000) : await until(`document.querySelector('[data-title-transport="stopped"]')`, 8000));
