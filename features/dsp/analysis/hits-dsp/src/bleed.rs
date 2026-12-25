@@ -182,18 +182,20 @@ pub struct Other<'a> {
 
 /// The piece's hits from its close mic `own` alone, refusing the bleed
 /// `others` (the other close mics, same clock and rate) would put there.
-/// A sensitivity asks half as much more or less over that bleed. With no
-/// others, every stroke of it is its own ([`floor_alone`]).
+/// A sensitivity asks half as much more or less over that bleed. With
+/// `None`, nothing else is heard on it, and every stroke is its own
+/// ([`floor_alone`]); no others with a mic of their own is `Some(&[])`.
 #[must_use]
-pub fn without_trigger(own: &[f32], scan: &Scan, others: &[Other<'_>], crest_db: f64, sensitivity_db: f64) -> Vec<Hit> {
+pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, crest_db: f64, sensitivity_db: f64) -> Vec<Hit> {
     let rate = scan.rate();
-    let moments = if others.is_empty() {
+    let moments = if others.is_none() {
         let (moments, levels) = proposed(own, scan, crest_db);
         let floor = floor_alone(&levels, sensitivity_db);
         at_least(moments, &levels, floor)
     } else {
         confident(own, scan, crest_db, sensitivity_db).0
     };
+    let others = others.unwrap_or_default();
     let margin = (MARGIN * crate::gain(-sensitivity_db / 2.0)).max(1.1);
     let gains: Vec<(usize, f64)> = others
         .iter()

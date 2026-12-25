@@ -384,7 +384,20 @@ impl EditingEngine {
                 cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
             }
             EditRequest::Fix { fixes, .. } => {
-                let edit = Self::fix(song, &group, fixes)?;
+                let mut edit = Self::fix(song, &group, fixes)?;
+                // The quieter stroke of a flam goes where the other goes.
+                let playing = song.playing(&group);
+                for event in &group.events {
+                    let Some(leader) = rides(&group, &playing, event).filter(|_| edit.targets.contains_key(&event.id.0)) else {
+                        continue;
+                    };
+                    if !edit.targets.contains_key(&leader.0) {
+                        return Err(RequestError::Refused {
+                            why: format!("{} goes where {} goes: move that one", event.id.0, leader.0),
+                        });
+                    }
+                    edit.targets.remove(&event.id.0);
+                }
                 let mut outcome = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
                 // A hand's word, as a place and a removal are: the next
                 // quantize leaves the one and finds no other.

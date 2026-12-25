@@ -227,10 +227,11 @@ pub fn detect_kit(pieces: &[Piece<'_>], extra: &[&[f32]], rate: f64, settings: &
                     .iter()
                     .zip(&strokes)
                     .enumerate()
-                    .filter(|(n, _)| *n != i && !own_settings.alone)
+                    .filter(|(n, _)| *n != i)
                     .map(|(_, (samples, strokes))| Other { samples, strokes })
                     .collect();
-                let hits = without_trigger(own.mic, scan, &others, own_settings.crest_db, own_settings.sensitivity_db);
+                let others = (!own_settings.alone).then_some(others.as_slice());
+                let hits = without_trigger(own.mic, scan, others, own_settings.crest_db, own_settings.sensitivity_db);
                 Some((i, hits))
             })
             .collect()

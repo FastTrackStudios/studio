@@ -707,21 +707,23 @@ fn bars_over(song: &Song, group: &EditGroup, span: (f64, f64)) -> Vec<BarLine> {
 }
 
 /// When each beat of `bars` is, and the one after the last; none when every
-/// bar's are even, as [`BarLine::beat`] says.
+/// bar's are even, as [`BarLine::beat`] says. A bar cut short by a change of
+/// meter has the rest of its beats where the next bar starts.
 fn beats_of(song: &Song, bars: &[BarLine]) -> Vec<f64> {
+    let ends = |bar: &BarLine| bar.at + f64::from(bar.beats) * bar.beat;
     let at = |bar: &BarLine, beat: u32| {
         let there = BarPosition {
             bar: bar.bar,
-            beat: beat + 1,
+            beat: i32::try_from(beat + 1).unwrap_or(i32::MAX),
             fraction: 0.0,
         };
-        song.tempo.seconds_at_bar(there).0
+        song.tempo.seconds_at_bar(there).0.min(ends(bar))
     };
     let even = |bar: &BarLine| (1..bar.beats).all(|beat| (at(bar, beat) - bar.at - f64::from(beat) * bar.beat).abs() < 1e-4);
     if bars.iter().all(even) {
         return Vec::new();
     }
-    let last = bars.last().map(|bar| bar.at + f64::from(bar.beats) * bar.beat);
+    let last = bars.last().map(ends);
     let beats = bars.iter().flat_map(|bar| (0..bar.beats).map(move |beat| at(bar, beat)));
     beats.chain(last).collect()
 }
@@ -764,7 +766,9 @@ pub fn plan(
             Some(detected(e, at))
         })
         .collect();
-    let hits: Vec<PlayedEvent> = edit_plan_dsp::request::played_in(&played, span);
+    let mut hits: Vec<PlayedEvent> = edit_plan_dsp::request::played_in(&played, span);
+    // A section played more than once: what is between its times is not asked for.
+    hits.retain(|hit| spans.is_empty() || spans.iter().any(|s| (s.from..s.to).contains(&hit.time)));
     if hits.is_empty() {
         return Err(RequestError::NothingToPlan);
     }

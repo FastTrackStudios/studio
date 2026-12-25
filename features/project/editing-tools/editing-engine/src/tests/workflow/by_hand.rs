@@ -509,6 +509,17 @@ fn a_stroke_that_cant_be_placed_says_so_and_is_not_marked_placed() {
     };
     let refused = engine.edit(riding.clone(), place(vec![rider.clone()]));
     assert!(matches!(refused, Err(editing::RequestError::Refused { .. })), "{refused:?}");
+    // By its address the same: 3.5 s is bar 2's last beat.
+    let fix = EditRequest::Fix {
+        group: GROUP,
+        fixes: vec![editing::request::Fix::Move {
+            at: "2.4".into(),
+            to: editing::request::FixTo::Ms(5.0),
+            class: None,
+        }],
+    };
+    let refused = engine.edit(riding.clone(), fix);
+    assert!(matches!(refused, Err(editing::RequestError::Refused { .. })), "{refused:?}");
     let gone = stroke(&riding, 5.0);
     let delete = EditRequest::Delete {
         group: GROUP,

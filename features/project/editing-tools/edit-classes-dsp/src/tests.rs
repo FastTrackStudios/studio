@@ -215,3 +215,35 @@ fn a_percussion_folder_is_percussion_whatever_is_in_it() {
     assert_eq!(kit::preset_of(&tracks, TrackId(1)).name, "percussion");
     assert_eq!(kit::preset_of(&tracks, TrackId(4)).name, "percussion", "a stomp is no tom");
 }
+
+#[test]
+fn a_second_kit_stays_out_unless_it_is_the_same_performance() {
+    let track = |id, name: &str, parent: Option<u64>| track::Track {
+        parent: parent.map(TrackId),
+        ..track::Track::new(TrackId(id), name)
+    };
+    let tracks = Tracks::from_tracks([
+        track(1, "Drums", None),
+        track(2, "Drum Kit", Some(1)),
+        track(3, "Kick In", Some(2)),
+        track(4, "Snare Top", Some(2)),
+        track(5, "Electronic Kit", Some(1)),
+        track(6, "Kick 808", Some(5)),
+        track(7, "Sample Kit", Some(1)),
+        track(8, "Kick", Some(7)),
+        track(9, "Room Kit", Some(1)),
+        track(10, "Snare Far", Some(9)),
+        track(11, "Percussion", Some(1)),
+        track(12, "Shaker", Some(11)),
+        track(13, "Tambourine", Some(11)),
+    ]);
+    let drums = || presets::drums();
+    let ids = |of: &[editing::GroupTrack]| of.iter().map(|t| t.track.0).collect::<Vec<_>>();
+    let mut made = kit::group_of_folder(editing::EditGroupId(1), drums(), &tracks, TrackId(1), &|_| true);
+    assert_eq!(ids(&made.tracks), [3, 4, 8, 10]);
+    // A group that has percussion in it already takes more of it, and still
+    // none of the other kit.
+    made.tracks.push(editing::GroupTrack::new(TrackId(12), None));
+    let new = |id| ![3, 4, 8, 10, 12].map(TrackId).contains(&id);
+    assert_eq!(ids(&kit::joining(&made, &tracks, TrackId(1), &new)), [13]);
+}
