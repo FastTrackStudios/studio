@@ -580,6 +580,15 @@ impl Engine {
         if self.roll_refused.load(Ordering::Relaxed) {
             return;
         }
+        // Not made ready, opening it takes away what plays: this song is
+        // left to its end first.
+        let ready = set
+            .performer
+            .next_folder()
+            .is_none_or(|folder| self.mix.lock().unwrap_or_else(PoisonError::into_inner).is_ready(&folder));
+        if left > 0.0 && !ready {
+            return;
+        }
         let frame = self.transport.now() + (left.max(0.0) * f64::from(self.config.rate.hz())).round() as u64;
         // A song that won't open is said and gone past, as next goes past it:
         // the set plays on. Every song of it tried, or the last played, the

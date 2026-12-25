@@ -1,0 +1,31 @@
+---
+"studio" = "patch"
+"studio-engine" = "patch"
+"transport" = "patch"
+"transport-engine" = "patch"
+"set-performance" = "patch"
+"sound-card" = "patch"
+"midi-ports" = "patch"
+"midi-sync" = "patch"
+"show-link" = "patch"
+"follower" = "patch"
+"lan-carrier" = "patch"
+"media" = "patch"
+"media-store" = "patch"
+"audio-item-player" = "patch"
+"midi-item-player" = "patch"
+"guide" = "patch"
+"metronome" = "patch"
+"recorder" = "patch"
+"key-bindings" = "patch"
+"key-sequence" = "patch"
+---
+
+A set recovers by itself when something goes wrong on stage.
+
+- The sound card, a MIDI cable, a clock or a control surface unplugged is used again when it's back, without a restart.
+- Clicks, spoken cues, delays and plug-ins stay with the song through a tempo or meter change.
+- Moving on: a loop starts cleanly every pass, a held sustain pedal is lifted by a stop or a jump, Next pressed as a song rolls into the next skips nothing, and holding Space or the next song's key acts once.
+- A machine following Session finds its place again after Session is started again, opens Session's setlist instead of playing the same-numbered song of another, and can be run by hand while Session has nothing open.
+- A stem that arrives late, or is bounced again, is heard without opening the song again.
+- Recording on a disk that fills up keeps what came until then.

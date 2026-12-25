@@ -522,6 +522,16 @@ impl<E: Engine> Performer<E> {
         Self::rolls_on(&inner, performance, performance.current).then(|| self.span_of(&inner, performance.current).end)
     }
 
+    /// The folder of the song after the current one, when it's here.
+    pub fn next_folder(&self) -> Option<std::path::PathBuf> {
+        let inner = self.lock();
+        let next = inner.stage.performance.as_ref()?.next()?;
+        match inner.resolved.as_ref()?.find(next)?.1 {
+            Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
+            _ => None,
+        }
+    }
+
     /// The song `action` goes to from `stage`: next and previous go past
     /// the ones that wouldn't open, once.
     fn step(inner: &mut Inner, stage: Stage, action: &PerformAction, resolved: Option<&Resolved>) -> Result<Stage, PerformError> {

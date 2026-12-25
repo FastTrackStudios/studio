@@ -1247,6 +1247,13 @@ impl Mix {
         self.uncommitted = true;
     }
 
+    /// Whether the song in `folder` has its players made ready, or is in
+    /// the session open: it comes in whole on one block, the song open playing until then.
+    pub(crate) fn is_ready(&self, folder: &std::path::Path) -> bool {
+        let ready = |folder: &std::path::Path| self.ready.contains_key(folder) || self.open_song.as_deref() == Some(folder);
+        ready(folder) || folder.canonicalize().is_ok_and(|disk| ready(&disk))
+    }
+
     /// Every song's players made ready let go (another setlist opened).
     pub(crate) fn forget_players(&mut self) {
         for (_, set) in std::mem::take(&mut self.ready) {
