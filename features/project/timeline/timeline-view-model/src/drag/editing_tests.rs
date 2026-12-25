@@ -134,6 +134,50 @@ fn an_unselected_item_moves_alone_and_a_group_moves_whole() {
     );
 }
 
+/// Two mics of a kit, the second ringing on longer, and a bass: the same
+/// moment of the kit stays the same moment.
+#[test]
+fn a_kits_slice_takes_the_other_mics_along() {
+    use editing::{EditGroup, EditGroupId, EditingAction, GroupTrack, Preset};
+    const D: ItemId = ItemId(13);
+    const E: ItemId = ItemId(14);
+    let mut group = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack::new(VOX, []), GroupTrack::new(GTR, [])];
+    let song = song([
+        audio(A, VOX, 2.0, 1.0),
+        audio(B, VOX, 4.0, 1.0),
+        audio(C, GTR, 2.0, 1.0),
+        audio(D, GTR, 4.0, 1.5),
+        audio(E, BASS, 2.0, 1.0),
+    ])
+    .apply(&EditingAction::AddEditGroup { group }.into())
+    .expect("builds");
+    let starts = |song: &ProjectState| [A, B, C, D, E].map(|id| span(song, id).0);
+    let none = selecting(&[]);
+    let moved = after(&song, &none, (at(2.5, VOX), at(2.6, VOX)), Held::NONE);
+    assert_eq!(starts(&moved), [2.1, 4.0, 2.1, 4.0, 2.0]);
+    let last = after(&song, &none, (at(4.5, VOX), at(4.6, VOX)), Held::NONE);
+    assert_eq!(starts(&last), [2.0, 4.1, 2.0, 4.1, 2.0], "it only rings longer");
+    let cut = after(&song, &none, (at(4.01, GTR), at(4.21, GTR)), Held::NONE);
+    assert_eq!(starts(&cut), [2.0, 4.2, 2.0, 4.2, 2.0], "trimmed");
+    // Off to another track it goes by itself.
+    let off = after(&song, &none, (at(2.5, GTR), at(8.5, BASS)), Held::NONE);
+    assert_eq!(starts(&off), [2.0, 4.0, 8.0, 4.0, 2.0]);
+    // A click selects the moment, a razor cuts it on every mic.
+    assert_eq!(along::with_groups(&song, &[A]), [A, C]);
+    let mut razored = selecting(&[]);
+    razored.presence.razor = vec![RazorArea {
+        track: VOX,
+        range: Range { start: 2.0, end: 3.0 },
+    }];
+    let edits = move_razor(&song, &razored, 0.5, false);
+    let [Edit::Together(actions), ..] = &edits[..] else {
+        panic!("one step: {edits:?}")
+    };
+    let razored = song.apply_all(actions).expect("the contracts take it");
+    assert_eq!(starts(&razored), [2.5, 4.0, 2.5, 4.0, 2.0]);
+}
+
 #[test]
 fn several_moved_onto_another_crossfade_with_it() {
     let song = song([audio(A, VOX, 2.0, 2.0), audio(B, VOX, 4.0, 2.0), audio(C, VOX, 8.0, 2.0)]);

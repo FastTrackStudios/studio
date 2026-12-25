@@ -12,7 +12,7 @@ use track::TrackId;
 
 use super::{
     Grab, ItemEdge, SHORTEST,
-    along::along,
+    along::{along, along_alone},
     fades, gain,
     joins::{self, Join, Part},
     next_item_id,
@@ -132,7 +132,13 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             if to == (position, track) {
                 Vec::new()
             } else {
-                moved(project, &with(item), to, copy || bindings.copies(held))
+                // Taken off to another track, a slice leaves its kit alone.
+                let going = if to.1 == track {
+                    with(item)
+                } else {
+                    along_alone(project, timeline, item)
+                };
+                moved(project, &going, to, copy || bindings.copies(held))
             }
         }
         Grab::Trim { item, edge, .. } => trimmed(project, &with(item), edge, at.seconds),
@@ -164,7 +170,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             if at.across == from && line == gain::line(was) {
                 Vec::new()
             } else {
-                gained(project, &with(item), |db| gain::moved(db, by))
+                gained(project, &along_alone(project, timeline, item), |db| gain::moved(db, by))
             }
         }
         Grab::Roll { join, from } => rolled(project, &joins::pairs(project, timeline, &join), &join, at.seconds - from),
@@ -524,7 +530,7 @@ fn gained(project: &ProjectState, items: &[&Item], to: impl Fn(f64) -> f64) -> V
 /// gain line asks for.
 #[must_use]
 pub fn unity(project: &ProjectState, timeline: &Timeline, item: ItemId) -> Vec<Edit> {
-    edit(gained(project, &along(project, timeline, item), |_| 0.0))
+    edit(gained(project, &along_alone(project, timeline, item), |_| 0.0))
 }
 
 /// `pairs` of items with their join dragged `by`: its middle moves both
