@@ -112,6 +112,25 @@ impl AutomationWriter {
         }
     }
 
+    /// Whether a hand on `address` writes it now: its envelope armed, in a
+    /// writing mode, while it plays.
+    pub fn records(&self, address: &Address) -> bool {
+        self.lock().context(address).writes()
+    }
+
+    /// The playhead landed at `at`, after a wrap or a locate was told: a
+    /// value held across the jump is written from there, as it's heard, not
+    /// from the hand's next move.
+    pub fn landed(&self, at: f64) {
+        for open in self.lock().open.values_mut() {
+            if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last)
+                && pass.is_empty()
+            {
+                pass.push((at, last));
+            }
+        }
+    }
+
     /// The override in force, if there is one.
     pub fn overriding(&self) -> Option<Mode> {
         self.lock().override_mode

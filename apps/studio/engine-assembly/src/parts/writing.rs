@@ -158,21 +158,27 @@ impl Writing {
 /// What the transport did between two looks at it (`before` on frame `from`
 /// of the engine's clock, `after` on frame `until`), and where on the
 /// timeline that was: a stop or a jump is where the playhead had got to.
-fn moved(before: &transport::TransportState, from: u64, after: &transport::TransportState, until: u64) -> Option<(Moved, f64)> {
+/// After a jump, where it landed too.
+fn moved(
+    before: &transport::TransportState,
+    from: u64,
+    after: &transport::TransportState,
+    until: u64,
+) -> Option<(Moved, f64, Option<f64>)> {
     let was = |clock: u64| before.rate.seconds(before.position_at(clock)).0;
     match (before.playing, after.playing) {
-        (false, true) => Some((Moved::Play, after.rate.seconds(after.position_at(until)).0)),
-        (true, false) => Some((Moved::Stop, was(from))),
+        (false, true) => Some((Moved::Play, after.rate.seconds(after.position_at(until)).0, None)),
+        (true, false) => Some((Moved::Stop, was(from), None)),
         (false, false) => None,
         (true, true) => {
             if let Some(jump) = before.loop_jump_in(from, until) {
-                return Some((Moved::Wrap, was(jump.saturating_sub(1))));
+                return Some((Moved::Wrap, was(jump.saturating_sub(1)), Some(was(jump))));
             }
             // Where it would have been by now, had nothing moved it. A new
             // play rate or tempo carries on from where it was, to the sample.
             let off = before.position_at(until).0.abs_diff(after.position_at(until).0);
             let ran = until.saturating_sub(from);
-            (before != after && off > ran.max(2)).then(|| (Moved::Locate, was(from)))
+            (before != after && off > ran.max(2)).then(|| (Moved::Locate, was(from), Some(after.rate.seconds(after.position_at(until)).0)))
         }
     }
 }
@@ -348,12 +354,11 @@ impl Engine {
         let mut ended = Vec::new();
         // A value set in a window with no envelope written: the plug-in's
         // own, its state kept once its gesture ends (or it goes quiet).
-        let written = writer.writing();
         let now = std::time::Instant::now();
         for (block, changes) in &changed {
             let own = changes.iter().any(|change| match change {
                 plugin_host::ParameterChange::Value { parameter, .. } => {
-                    !written.contains(&Address::new(Holder::Slot(*block), parameter.clone()))
+                    !writer.records(&Address::new(Holder::Slot(*block), parameter.clone()))
                 }
                 _ => false,
             });
@@ -423,13 +428,16 @@ impl Engine {
             .unwrap_or_else(PoisonError::into_inner)
             .replace((state, clock));
         let (before, from) = before.unwrap_or((transport::TransportState { playing: false, ..state }, clock));
-        let Some((moved, at)) = moved(&before, from, &state, clock) else {
+        let Some((moved, at, landed)) = moved(&before, from, &state, clock) else {
             return;
         };
         if moved == Moved::Play {
             self.follow_writer();
         }
         self.writing.writer.transport(moved, at);
+        if let Some(at) = landed {
+            self.writing.writer.landed(at);
+        }
         // A refused write is the project's own refusal, already reported there.
         let _ = self.deliver_writing();
     }
@@ -460,6 +468,12 @@ impl Engine {
         let state = self.project.state();
         let mut automation = state.automation.clone();
         for envelope in self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).values() {
+            // One with nothing on it yet is in the document: this one in its place.
+            if automation.get(envelope.id).is_some_and(|there| there.points.is_empty())
+                && let Ok(without) = automation.apply(&automation::AutomationAction::RemoveEnvelope { id: envelope.id })
+            {
+                automation = without;
+            }
             // Refused when the document has one there by now, which is written instead.
             if let Ok(with) = automation.apply(&automation::AutomationAction::AddEnvelope {
                 envelope: envelope.clone(),
@@ -476,13 +490,14 @@ impl Engine {
     }
 
     /// A strip's volume or pan about to be touched in a writing mode with
-    /// no envelope: one made ready to be written, from the strip's own
-    /// value, as every console and DAW writes a fader never automated.
+    /// no envelope, or one shown with nothing on it yet: one made ready to
+    /// be written, from the strip's own value, as every console and DAW
+    /// writes a fader never automated.
     fn make_ready(&self, address: &Address) {
         let state = self.project.state();
         let mode = self.writing.writer.overriding().unwrap_or_else(|| state.mode_for(address));
         if !matches!(mode, automation::Mode::Touch | automation::Mode::Latch | automation::Mode::Write)
-            || state.automation.on(address).is_some()
+            || state.automation.on(address).is_some_and(|envelope| !envelope.points.is_empty())
         {
             return;
         }
@@ -502,21 +517,26 @@ impl Engine {
             .chain(made.keys().map(|id| id.0))
             .max()
             .unwrap_or(0);
-        let id = automation::EnvelopeId(last + 1);
-        let envelope = automation::Envelope {
-            points: vec![curve::Point::new(0.0, value)],
-            armed: true,
-            visible: true,
-            ..automation::Envelope::new(id, address.clone())
-        };
-        made.insert(id, envelope);
+        let there = state.automation.on(address).cloned();
+        let envelope = there.unwrap_or_else(|| automation::Envelope::new(automation::EnvelopeId(last + 1), address.clone()));
+        made.insert(
+            envelope.id,
+            automation::Envelope {
+                points: vec![curve::Point::new(0.0, value)],
+                point_ids: Vec::new(),
+                armed: true,
+                visible: true,
+                ..envelope
+            },
+        );
     }
 
-    /// A finished pass, in the document: with the envelope it's the first
-    /// of, when that isn't there yet, as one step.
-    fn keep_pass(&self, action: automation::AutomationAction) -> Result<(), actions::Refusal> {
+    /// A finished pass, as the step that puts it in the document: with the
+    /// envelope it's the first of, when that isn't there yet. None when
+    /// it's left for the window whose hand it was.
+    fn kept_pass(&self, action: automation::AutomationAction) -> Option<Vec<project::ProjectAction>> {
         let automation::AutomationAction::WritePoints { id, points } = action else {
-            return Ok(self.project.execute(action.into())?);
+            return Some(vec![action.into()]);
         };
         let made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
         let state = self.project.state();
@@ -524,27 +544,37 @@ impl Engine {
             .as_ref()
             .map(|envelope| envelope.target.clone())
             .or_else(|| Some(state.automation.get(id)?.target.clone()));
+        let write = |id, points| -> project::ProjectAction { automation::AutomationAction::WritePoints { id, points }.into() };
         let step = match made {
-            None => vec![automation::AutomationAction::WritePoints { id, points }.into()],
+            None => vec![write(id, points)],
             Some(mut envelope) => match state.automation.on(&envelope.target) {
                 // Someone automated it in the meantime: the pass goes on theirs.
-                Some(there) => vec![automation::AutomationAction::WritePoints { id: there.id, points }.into()],
-                None => {
-                    if state.automation.get(id).is_some() {
-                        envelope.id = automation::EnvelopeId(
-                            state.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0) + 1,
-                        );
-                    }
-                    let id = envelope.id;
+                Some(there) if !there.points.is_empty() => vec![write(there.id, points)],
+                there => {
                     // The strip's own level is in the envelope now, which is
                     // played times the strip (or added, a pan in trim/read):
                     // the strip goes back to neutral, as REAPER's does.
                     let neutral = neutral(&envelope.target);
-                    let write = [
-                        automation::AutomationAction::AddEnvelope { envelope }.into(),
-                        automation::AutomationAction::WritePoints { id, points }.into(),
-                    ];
-                    write.into_iter().chain(neutral).collect()
+                    let ready: Vec<project::ProjectAction> = match there {
+                        Some(there) => vec![
+                            automation::AutomationAction::SetEnvelopeArmed { id: there.id, armed: true }.into(),
+                            write(there.id, envelope.points.clone()),
+                        ],
+                        None => {
+                            if state.automation.get(id).is_some() {
+                                let last = state.automation.envelopes().iter().map(|envelope| envelope.id.0).max();
+                                envelope.id = automation::EnvelopeId(last.unwrap_or(0) + 1);
+                            }
+                            vec![
+                                automation::AutomationAction::AddEnvelope {
+                                    envelope: envelope.clone(),
+                                }
+                                .into(),
+                            ]
+                        }
+                    };
+                    let id = there.map_or(envelope.id, |there| there.id);
+                    ready.into_iter().chain([write(id, points)]).chain(neutral).collect()
                 }
             },
         };
@@ -556,14 +586,28 @@ impl Engine {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(Pass { by, step, since: now });
-                Ok(())
+                None
             }
-            None => Ok(self.project.execute_all(step)?),
+            None => Some(step),
         }
     }
 
-    /// The passes `by`'s hands finished since they last looked, each one
-    /// step for their own copy of the project to run: theirs to undo. Asked
+    /// `steps` finished together (the faders of a group let go of, a stop
+    /// under several latched) as one: one ride is one undo. Where they
+    /// can't all go together, each alone, so one refused loses no other.
+    fn as_one(&self, steps: Vec<Vec<project::ProjectAction>>) -> Vec<Vec<project::ProjectAction>> {
+        if steps.len() < 2 {
+            return steps;
+        }
+        let all = steps.concat();
+        match self.project.state().apply_all(&all) {
+            Ok(_) => vec![all],
+            Err(_) => steps,
+        }
+    }
+
+    /// The passes `by`'s hands finished since they last looked, one step
+    /// for their own copy of the project to run: theirs to undo. Asked
     /// each frame by a window; one that stops asking has them written here.
     pub fn take_passes(&self, by: session::Author) -> Vec<Vec<project::ProjectAction>> {
         let now = std::time::Instant::now();
@@ -575,7 +619,8 @@ impl Engine {
         let mut passes = self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner);
         let (theirs, rest) = std::mem::take(&mut *passes).into_iter().partition(|pass: &Pass| pass.by == by);
         *passes = rest;
-        theirs.into_iter().map(|pass: Pass| pass.step).collect()
+        drop(passes);
+        self.as_one(theirs.into_iter().map(|pass: Pass| pass.step).collect())
     }
 
     /// The passes left for a window that stopped asking, written here.
@@ -584,21 +629,27 @@ impl Engine {
             .into_iter()
             .partition(|pass| now.duration_since(pass.since) >= COLLECTED_WITHIN);
         self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner).extend(rest);
-        for pass in late {
+        for step in self.as_one(late.into_iter().map(|pass| pass.step).collect()) {
             // A refused write is the project's own refusal, reported there.
-            let _ = self.project.execute_all(pass.step);
+            let _ = self.project.execute_all(step);
         }
     }
 
-    /// What the writer has for the engine and the document, done.
+    /// What the writer has for the engine and the document, done: all of
+    /// it, and the first refusal answered. (One track's pass refused, the
+    /// next one's was lost and its fader stayed held.)
     fn deliver_writing(&self) -> Result<(), actions::Refusal> {
+        let (mut first, mut steps) = (Ok(()), Vec::new());
         for written in self.writing.writer.take() {
             match written {
-                Written::Action(action) => self.keep_pass(action)?,
-                Written::Engine { address, effect } => self.held(&address, effect)?,
+                Written::Action(action) => steps.extend(self.kept_pass(action)),
+                Written::Engine { address, effect } => first = first.and(self.held(&address, effect)),
             }
         }
-        Ok(())
+        for step in self.as_one(steps) {
+            first = first.and(self.project.execute_all(step).map_err(Into::into));
+        }
+        first
     }
 
     /// One engine effect on the parameter at `address`.

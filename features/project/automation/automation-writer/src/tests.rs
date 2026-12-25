@@ -288,6 +288,26 @@ fn a_ride_held_round_a_loop_returns_to_what_it_wrote_the_first_time() {
     );
 }
 
+/// Latched at a half and round the loop again: what's heard from the
+/// loop's start is written from there, with no hand on it.
+#[test]
+fn a_value_held_round_a_loop_is_written_from_the_loops_start() {
+    let writer = writer(Mode::Latch, Writing::default());
+    writer.transport(Transport::Play, 0.0);
+    let touch = writer.begin(volume(), 4.0).unwrap();
+    writer.value(touch, 0.5, 4.0).unwrap();
+    writer.end(touch, 4.5).unwrap();
+    writer.transport(Transport::Wrap, 8.0);
+    writer.landed(0.0);
+    writer.transport(Transport::Stop, 3.0);
+    let written = actions(&writer);
+    let Some(AutomationAction::WritePoints { points, .. }) = written.last() else {
+        panic!("{written:?}")
+    };
+    let held: Vec<f64> = points.iter().filter(|point| point.value == 0.5).map(|point| point.at).collect();
+    assert_eq!((held.first(), held.contains(&3.0)), (Some(&0.0), true), "{points:?}");
+}
+
 #[test]
 fn a_track_put_in_read_ends_its_latch_there() {
     let writer = writer(Mode::Latch, Writing::default());

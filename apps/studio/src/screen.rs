@@ -6110,7 +6110,7 @@ impl FaderTouches {
             });
             let Some(touch) = touch else { continue };
             let _ = tell(screen, WritingAction::TouchValue { touch, value, at: None });
-            writing |= mixer_view_model::modes::writes(screen.project.peek().mode_for(&address));
+            writing |= mixer_view_model::modes::is_written(&screen.project.peek(), &address);
         }
         self.wrote |= writing;
         writing

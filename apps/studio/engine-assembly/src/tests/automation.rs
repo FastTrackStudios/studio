@@ -933,6 +933,108 @@ fn a_ride_is_left_for_the_window_whose_hand_it_was() {
     );
 }
 
+/// Volume lanes shown and not yet drawn on, their tracks in Touch, two
+/// faders ridden together: each ride is written on its lane from the
+/// fader's own level, and one undo takes both back. With one of the tracks
+/// deleted under the hands, the other's ride is still written.
+#[test]
+fn rides_let_go_of_together_are_written_on_the_lanes_shown_as_one_step() {
+    use automation_writing::WritingAction;
+    let volume = |track: u64| {
+        parameters::Address::new(
+            parameters::Holder::Track(track),
+            parameters::ParameterId::from(parameters::strip::VOLUME),
+        )
+    };
+    let engine = playing(256);
+    for track in [1, 2] {
+        super_run(
+            &engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(track), "Steady"),
+            }),
+        );
+        super_run(
+            &engine,
+            ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+                id: mixer::StripId::Track(TrackId(track)),
+                gain: 0.5,
+            }),
+        );
+        // As the track's envelope button leaves it, and an older song's: not armed.
+        let envelope = Envelope {
+            armed: track == 1,
+            visible: true,
+            ..Envelope::new(EnvelopeId(track), Target::Volume(TrackId(track)))
+        };
+        super_run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+        super_run(
+            &engine,
+            ProjectAction::Automation(AutomationAction::SetTrackMode {
+                owner: automation::ModeOwner::Track(TrackId(track)),
+                mode: Mode::Latch,
+            }),
+        );
+    }
+    let run = |action: WritingAction| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::AutomationWriting(action),
+            })
+            .expect("writes")
+    };
+    // Both latched a quarter down; what's left of them is written at the stop.
+    let ride = || {
+        engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
+        engine.transport.execute(TransportAction::Play).unwrap();
+        for track in [1, 2] {
+            let begun = run(WritingAction::BeginTouch {
+                address: volume(track),
+                at: Some(0.2),
+            });
+            let touch: automation_writing::Touch = serde_json::from_value(begun.expect("a touch")).expect("a touch");
+            run(WritingAction::TouchValue {
+                touch,
+                value: 0.25,
+                at: Some(0.2),
+            });
+            run(WritingAction::EndTouch { touch, at: Some(0.3) });
+        }
+        engine.render_wav(24_000).expect("renders");
+    };
+    let before = engine.project.state();
+    ride();
+    engine.transport.execute(TransportAction::Stop).unwrap();
+    engine.writing_tick();
+    let after = engine.project.state();
+    for track in [1, 2] {
+        let written = after.automation.on(&volume(track)).expect("its lane");
+        assert!(written.armed, "track {track}");
+        assert_eq!(
+            (written.value_at(0.1), written.value_at(0.25)),
+            (Some(0.5), Some(0.25)),
+            "track {track}"
+        );
+        assert_eq!(after.mixer.strip(TrackId(track)).gain, 1.0, "its level is the envelope's now");
+    }
+    super_run(&engine, ProjectAction::History(project::HistoryAction::Undo));
+    let undone = engine.project.state();
+    assert_eq!(
+        (&undone.automation, &undone.mixer),
+        (&before.automation, &before.mixer),
+        "one undo, both back"
+    );
+
+    ride();
+    super_run(&engine, ProjectAction::Track(TrackAction::RemoveTrack { id: TrackId(1) }));
+    engine.transport.execute(TransportAction::Stop).unwrap();
+    engine.writing_tick();
+    let left = engine.project.state();
+    let written = left.automation.on(&volume(2)).expect("its lane");
+    assert_eq!(written.value_at(0.25), Some(0.25), "the other's is lost with it");
+}
+
 /// Played from a window (its transport, no action of the engine's), a
 /// fader held in trim/read is heard at the value the hand holds, and back
 /// at its own once let go, with nothing in the document.

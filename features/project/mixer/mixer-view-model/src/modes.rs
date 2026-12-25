@@ -58,6 +58,15 @@ pub fn writes(mode: Mode) -> bool {
     matches!(mode, Mode::Touch | Mode::Latch | Mode::LatchPreview | Mode::Write)
 }
 
+/// Whether a hand on the control at `address` is written as it plays: a
+/// writing mode, its envelope armed. One with nothing on it yet, or none,
+/// is made ready by the hand.
+#[must_use]
+pub fn is_written(project: &ProjectState, address: &parameters::Address) -> bool {
+    let ready = |envelope: &automation::Envelope| envelope.armed || envelope.points.is_empty();
+    writes(project.mode_for(address)) && project.automation.on(address).is_none_or(ready)
+}
+
 /// The mode an owner's strip shows.
 #[must_use]
 pub fn mode_of(project: &ProjectState, id: StripId) -> Mode {
@@ -84,6 +93,34 @@ fn whose(id: StripId, picked: &[TrackId]) -> Vec<StripId> {
     }
 }
 
+/// `mode` on every one of `ids`, as one step. A mode that writes arms their
+/// volume and pan envelopes: in it, a hand on the fader is meant to be kept.
+fn moded(project: &ProjectState, ids: &[StripId], mode: Mode) -> Edit {
+    let mut actions: Vec<ProjectAction> = Vec::new();
+    for id in ids.iter().copied() {
+        actions.push(AutomationAction::SetTrackMode { owner: owner(id), mode }.into());
+        let holder = match id {
+            StripId::Track(track) => parameters::Holder::Track(track.0),
+            StripId::Master(_) => parameters::Holder::Master,
+        };
+        if !writes(mode) {
+            continue;
+        }
+        for control in [parameters::strip::VOLUME, parameters::strip::PAN] {
+            let address = parameters::Address::new(holder, parameters::ParameterId::from(control));
+            let unarmed = project.automation.on(&address).filter(|envelope| !envelope.armed);
+            actions.extend(unarmed.map(|envelope| {
+                AutomationAction::SetEnvelopeArmed {
+                    id: envelope.id,
+                    armed: true,
+                }
+                .into()
+            }));
+        }
+    }
+    Edit::Together(actions)
+}
+
 /// The list the automation button opens.
 #[must_use]
 pub fn automation_menu(project: &ProjectState, id: StripId, picked: &[TrackId]) -> Vec<Row> {
@@ -91,7 +128,7 @@ pub fn automation_menu(project: &ProjectState, id: StripId, picked: &[TrackId]) 
     let row = |mode: Mode| Row::Pick {
         label: mode_name(mode).into(),
         checked: mode == now,
-        edit: together(&ids, |id| AutomationAction::SetTrackMode { owner: owner(id), mode }),
+        edit: moded(project, &ids, mode),
     };
     std::iter::once(Row::Heading("Automation".into())).chain(MODES.map(row)).collect()
 }
@@ -183,6 +220,31 @@ mod tests {
             "one not picked is changed alone"
         );
         assert_eq!(ticked(&automation_menu(&c_alone, c.into(), &[])), ["Write"]);
+    }
+
+    /// An envelope kept from being written (as REAPER saves one) is written
+    /// once its track is put in Touch, and not by being shown.
+    #[test]
+    fn a_mode_that_writes_arms_the_faders_envelopes() {
+        let a = TrackId(1);
+        let envelope = automation::Envelope {
+            points: vec![curve::Point::new(0.0, 1.0)],
+            ..automation::Envelope::new(automation::EnvelopeId(4), automation::Target::Volume(a))
+        };
+        let volume = envelope.target.clone();
+        let song = ProjectState::from_parts([Track::new(a, "A")], [])
+            .apply(&AutomationAction::AddEnvelope { envelope }.into())
+            .expect("an envelope");
+        let set = |mode: &str| song.apply_all(&pick(&automation_menu(&song, a.into(), &[]), mode)).expect("set");
+        assert!(is_written(&set("Touch"), &volume));
+        let read = set("Read");
+        assert!(!is_written(&read, &volume) && !read.automation.on(&volume).expect("there").armed);
+        let mode = AutomationAction::SetTrackMode {
+            owner: owner(a.into()),
+            mode: Mode::Touch,
+        };
+        let unarmed = song.apply(&mode.into()).expect("set");
+        assert!(!is_written(&unarmed, &volume), "by its mode alone, an unarmed one isn't");
     }
 
     #[test]
