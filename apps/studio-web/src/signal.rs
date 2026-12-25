@@ -543,7 +543,11 @@ fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHer
         };
     }
     // Clear of the foot: in Signal the song's transport is over its tabs.
-    let foot = if crate::product::get().app == launcher_model::navigation::App::Signal { 142 } else { 96 };
+    let foot = if crate::product::get().app == launcher_model::navigation::App::Signal {
+        142
+    } else {
+        96
+    };
     rsx! {
         div { "data-signal-tab": "{tab.name()}", style: "position:absolute; inset:0; display:flex; padding:12px 12px {foot}px; box-sizing:border-box;",
             match tab {

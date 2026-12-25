@@ -241,12 +241,23 @@ fn how_the_piano_s_loading_goes_is_said() {
 #[test]
 fn an_account_s_song_is_heard_whole_once_its_recordings_have_come() {
     let device = tempfile::tempdir().unwrap();
-    let drive = tempfile::tempdir().unwrap();
-    let song = drive.path().join("Tide");
+    let made = tempfile::tempdir().unwrap();
+    let song = made.path().join("Tide");
     std::fs::create_dir_all(&song).unwrap();
     let file = session(&song);
     let mut theirs = opened(&file);
     theirs.from = "Studio/Songs/Tide/Tide.session".to_owned();
+    let (drive, org) = (drive_access_fake::FakeDrive::new(), drive_access::OrgId("home".into()));
+    drive.add_org(org.clone());
+    drive.sign_in_as("someone");
+    let put = |name: &str, from: &str| {
+        let path = drive_access::DocPath::new(&format!("Studio/Songs/Tide/Media/{name}.wav")).unwrap();
+        drive.put(&org, &path, std::fs::read(song.join(format!("Media/{from}.wav"))).unwrap());
+    };
+    for name in ["Bass", "Click", "Keys"] {
+        put(name, name);
+    }
+    let account = keyflow_drive::Account::new(drive.clone(), org.clone());
 
     let sent = Rc::new(RefCell::new(None::<(PathBuf, Wanted)>));
     let (asks, asked) = std::sync::mpsc::channel();
@@ -264,62 +275,60 @@ fn an_account_s_song_is_heard_whole_once_its_recordings_have_come() {
         wanted: Rc::default(),
     };
     let mut desk = desk(Path::new("no.signalpack"));
-    player.follow(&heard(&theirs).expect("heard"));
-    let (into, wanted) = sent.borrow_mut().take().expect("they're sent for");
-    assert_eq!(into, device.path());
-    let named = ["Bass", "Click", "Keys"].map(|name| format!("Studio/Songs/Tide/Media/{name}.wav"));
-    assert_eq!(wanted.files, named);
-    let coming = |left| Coming {
-        left,
-        here: 1 << 20,
-        all: 5 << 20,
-        ..Coming::default()
-    };
-    (wanted.tell)(&coming(3), false);
-    assert_eq!(player.silent().as_deref(), Some("The recordings are coming: 1 of 5 MB"));
-
     let answer = |desk: &mut Desk| {
         for ask in asked.try_iter() {
             desk.answer(ask, &shared);
         }
     };
+    // The second of the song from its first, from standing still.
+    let second = |desk: &mut Desk| {
+        desk.told(TransportAction::Stop);
+        listen(&desk.engine, RATE, 0.1);
+        desk.play(1.0);
+        listen(&desk.engine, RATE, 1.0)
+    };
+    player.follow(&heard(&theirs).expect("heard"));
+    let (into, wanted) = sent.borrow_mut().take().expect("they're sent for");
+    let named = ["Bass", "Click", "Keys"].map(|name| format!("Studio/Songs/Tide/Media/{name}.wav"));
+    assert_eq!(wanted.files, named);
+    let coming = Coming {
+        left: 3,
+        here: 1 << 20,
+        all: 5 << 20,
+        ..Coming::default()
+    };
+    (wanted.tell)(&coming, false);
+    assert_eq!(player.silent().as_deref(), Some("The recordings are coming: 1 of 5 MB"));
     answer(&mut desk);
-    desk.play(0.0);
-    assert!(loudest(&listen(&desk.engine, RATE, 1.0)) < 1e-6, "none is here yet");
+    assert!(loudest(&second(&mut desk)) < 1e-6, "none is here yet");
 
     // The song edited meanwhile asks for nothing twice.
     player.follow(&heard(&theirs).expect("heard"));
-    assert!(sent.borrow().is_none());
-    assert!((wanted.still)());
+    assert!(sent.borrow().is_none() && (wanted.still)());
 
-    let media = device.path().join("Studio/Songs/Tide/Media");
-    std::fs::create_dir_all(&media).unwrap();
-    for name in ["Bass", "Click", "Keys"] {
-        std::fs::copy(song.join(format!("Media/{name}.wav")), media.join(format!("{name}.wav"))).unwrap();
-        (wanted.tell)(&coming(0), true);
-    }
+    pollster::block_on(keyflow_web_assembly::recordings::bring(&account, &into, &wanted));
     assert_eq!(player.silent(), None);
     answer(&mut desk);
-    desk.told(TransportAction::Stop);
-    listen(&desk.engine, RATE, 0.1);
-    desk.play(1.0);
-    let theirs = listen(&desk.engine, RATE, 1.0);
-
+    let whole = second(&mut desk);
     let mut here = super::tests::desk(Path::new("no.signalpack"));
     here.follow(heard(&opened(&file)).expect("heard"));
-    here.play(1.0);
-    let own = listen(&here.engine, RATE, 1.0);
-    let apart = own.iter().zip(&theirs).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
-    assert!(
-        loudest(&own) > 0.1 && apart < 1e-6,
-        "as from a folder here: {apart} apart, {} loud for {}",
-        loudest(&theirs),
-        loudest(&own)
-    );
+    let own = second(&mut here);
+    let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(loudest(&own) > 0.1);
+    assert!(apart(&own, &whole) < 1e-6, "{} apart from a folder's here", apart(&own, &whole));
 
-    // Another song is open: these aren't wanted.
+    // Another song opened, and this one again: the first asking is over for
+    // good, and a take rendered again meanwhile is the one heard.
     player.follow(&Heard::nothing());
     assert!(!(wanted.still)());
+    put("Bass", "Keys");
+    player.follow(&heard(&theirs).expect("heard"));
+    let (into, again) = sent.borrow_mut().take().expect("asked for again");
+    assert!((again.still)() && !(wanted.still)());
+    pollster::block_on(keyflow_web_assembly::recordings::bring(&account, &into, &again));
+    answer(&mut desk);
+    let newer = second(&mut desk);
+    assert!(apart(&newer, &whole) > 0.05, "the new take is heard");
 }
 
 #[test]

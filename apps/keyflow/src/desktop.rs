@@ -202,7 +202,10 @@ pub fn entry(path: &Path) -> Option<Entry> {
         Ok(text) if path.extension().is_some_and(|ext| ext == "session") => match song(path, &text) {
             Ok(song) => {
                 let document = session_chart::open(&song);
-                if document.is_none() && chart_editing::chart_text(&song, chart_editing::UNTITLED).is_some() {
+                let written = song.chart.text.as_ref().is_some_and(|text| !text.trim().is_empty())
+                    || chart_editing::chart_item(&song).is_some()
+                    || chart_editing::chart_text(&song, chart_editing::UNTITLED).is_some();
+                if document.is_none() && written {
                     tracing::warn!(keyflow.path = %path.display(), "keyflow: a session whose chart doesn't read");
                     return None;
                 }
@@ -716,6 +719,13 @@ mod tests {
         assert_eq!((heard.ends, heard.folder), (4.0, folder.clone()));
         let kept = std::fs::read_to_string(folder.join("Tide.session")).expect("read");
         assert_eq!(kept, text, "opening it changes nothing");
+
+        // One whose chart doesn't read isn't shown empty: an edit would take its place.
+        let mut unread = song;
+        unread.chart.text = Some("#Q 4/4\n\nVS 1\n?!?".to_owned());
+        assert!(session_chart::open(&unread).is_none());
+        std::fs::write(folder.join("Tide.session"), session_text::to_text(&unread)).expect("written");
+        assert!(library(&[charts.path().to_owned()]).0.is_empty());
     }
 
     #[test]

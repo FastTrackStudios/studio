@@ -137,6 +137,12 @@ impl<D: DriveAccess> Account<D> {
         files.find(|entry| entry.path == *path).ok_or_else(|| not_found(path))
     }
 
+    /// How many answers so far weren't Drive's own ([`DriveAccess::stood_in`]).
+    #[must_use]
+    pub fn stood_in(&self) -> usize {
+        self.drive.stood_in()
+    }
+
     /// Bytes of the file at `path`, as [`DriveAccess::range`] gives them.
     ///
     /// # Errors
