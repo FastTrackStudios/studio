@@ -132,7 +132,18 @@ impl Apart {
     /// Run `action`: a computed edit or a project action as one step on
     /// this copy, a read of it, anything else on the engine's.
     pub fn run(&self, action: Action) -> RanApart {
-        let (answer, stepped_from) = match self.run_steps(action) {
+        self.ran(self.run_steps(action))
+    }
+
+    /// Run `edits` (computed edits and project actions), each on what the
+    /// one before makes, as one step: all of them, or none when one is
+    /// refused. The answer is the last one's.
+    pub fn run_together(&self, edits: &[Action]) -> RanApart {
+        self.ran(self.still_open().and_then(|()| self.work_out(edits)))
+    }
+
+    fn ran(&self, stepped: Result<Stepped, Refusal>) -> RanApart {
+        let (answer, stepped_from) = match stepped {
             Ok((answer, stepped_from)) => (Ok(answer), stepped_from),
             Err(why) => (Err(why), None),
         };
@@ -146,7 +157,7 @@ impl Apart {
     fn run_steps(&self, action: Action) -> Result<Stepped, Refusal> {
         self.still_open()?;
         match action {
-            Action::Edit(_) | Action::Arrange(_) => self.work_out(&action),
+            Action::Edit(_) | Action::Arrange(_) => self.work_out(std::slice::from_ref(&action)),
             Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
             action => match action.project() {
                 Some(step) => {
@@ -160,13 +171,31 @@ impl Apart {
         }
     }
 
-    /// `edit` worked out and made as one step.
-    fn work_out(&self, edit: &Action) -> Result<Stepped, Refusal> {
+    /// `edits` worked out and made as one step.
+    fn work_out(&self, edits: &[Action]) -> Result<Stepped, Refusal> {
+        let Some((last, before)) = edits.split_last() else {
+            return Ok((None, None));
+        };
+        let one = |song: ProjectState, edit: &Action| match edit.project() {
+            Some(step) => Ok(studio_engine::WorkedOut {
+                actions: vec![step],
+                answer: Value::Null,
+            }),
+            None => self.engine.work_out(song, edit),
+        };
         let worked = studio_engine::worked_out(
-            edit,
+            last,
             || self.project.state(),
-            |song| {
-                let worked = self.engine.work_out(song, edit)?;
+            |mut song| {
+                let mut actions = Vec::new();
+                for edit in before {
+                    let worked = one(song.clone(), edit)?;
+                    song = song.apply_all(&worked.actions)?;
+                    actions.extend(worked.actions);
+                }
+                let mut worked = one(song, last)?;
+                actions.append(&mut worked.actions);
+                worked.actions = actions;
                 self.still_open().map(|()| worked)
             },
         )?;

@@ -2466,6 +2466,19 @@ impl Screen {
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
         use timeline_view_model::editing_ui::EngineAsk;
+        // One gesture's edits are one step: lanes set up for the cut that
+        // needs them, a drum's sensitivity and its hits found again.
+        let edit = |ask: &EngineAsk| match ask {
+            EngineAsk::Editing(action) => Some(Action::Editing(action.clone())),
+            EngineAsk::Edit(request) => Some(Action::Edit(request.clone())),
+            _ => None,
+        };
+        if asks.len() > 1
+            && let Some(edits) = asks.iter().map(edit).collect::<Option<Vec<Action>>>()
+        {
+            self.ask_steps(vec![(edits, AskedFor::Done)]);
+            return;
+        }
         self.ask_apart(
             asks.into_iter()
                 .map(|ask| match ask {
@@ -2493,18 +2506,28 @@ impl Screen {
     /// answered in [`take_engine_answers`](Self::take_engine_answers). False
     /// when there's no engine here to ask.
     fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) -> bool {
+        self.ask_steps(asks.into_iter().map(|(action, asked)| (vec![action], asked)).collect())
+    }
+
+    /// [`ask_apart`](Self::ask_apart), each ask's edits one step.
+    fn ask_steps(&self, asks: Vec<(Vec<Action>, AskedFor)>) -> bool {
         let Some(apart) = self.platform.studio.borrow().apart() else {
             let mut refused = self.refused;
             refused.set(Some("the engine isn't here to do it".into()));
             return false;
         };
-        self.send_asks(&apart, asks);
+        self.send_steps(&apart, asks);
         true
     }
 
     /// `asks` given to the engine's thread, each for the song open now, and
     /// counted until they're answered.
     fn send_asks(&self, apart: &crate::studio::Apart, asks: Vec<(Action, AskedFor)>) {
+        self.send_steps(apart, asks.into_iter().map(|(action, asked)| (vec![action], asked)).collect());
+    }
+
+    /// [`send_asks`](Self::send_asks), each ask's edits one step.
+    fn send_steps(&self, apart: &crate::studio::Apart, asks: Vec<(Vec<Action>, AskedFor)>) {
         self.follow_open_song();
         let waited = asks.iter().filter(|(_, asked)| asked.is_waited_for()).count();
         if waited > 0 {
@@ -2515,8 +2538,8 @@ impl Screen {
         self.working.set(self.working.get() + steps);
         let mut held = self.engine_asks.borrow_mut();
         let asking = held.get_or_insert_with(EngineAsks::start);
-        for (action, asked) in asks {
-            asking.ask(apart.clone(), action, asked);
+        for (actions, asked) in asks {
+            asking.ask(apart.clone(), actions, asked);
         }
     }
 
@@ -5195,18 +5218,25 @@ type EngineAnswer = (crate::studio::RanApart, AskedFor);
 /// window's thread for as long as it took. Each ask brings the copy it's
 /// for: the window may have another song open by the next.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(crate::studio::Apart, Action, AskedFor)>,
+    asks: std::sync::mpsc::Sender<(crate::studio::Apart, Vec<Action>, AskedFor)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
     fn start() -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Action, AskedFor)>();
+        let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Vec<Action>, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (apart, action, wanted) in asked {
+            for (apart, mut actions, wanted) in asked {
+                let ran = match actions.pop() {
+                    Some(action) if actions.is_empty() => apart.run(action),
+                    last => {
+                        actions.extend(last);
+                        apart.run_together(&actions)
+                    }
+                };
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((apart.run(action), wanted));
+                let _ = answer.send((ran, wanted));
             }
         });
         if let Err(why) = started {
@@ -5215,9 +5245,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, apart: crate::studio::Apart, action: Action, asked: AskedFor) {
+    fn ask(&self, apart: crate::studio::Apart, actions: Vec<Action>, asked: AskedFor) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((apart, action, asked));
+        let _ = self.asks.send((apart, actions, asked));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {
