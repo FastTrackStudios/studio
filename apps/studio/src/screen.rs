@@ -1149,6 +1149,18 @@ impl Screen {
         hearing.set(0);
         self.clean_up_wanted.take();
         self.clean_up.forget_song();
+        // Named by the last song's tracks: this one's have the same numbers.
+        let next = {
+            let shown = self.audio_shown.peek();
+            let mut next = shown.clone();
+            (next.folder, next.quantise.groove) = (None, None);
+            next.alone.clear();
+            (next != *shown).then_some(next)
+        };
+        if let Some(next) = next {
+            let mut shown = self.audio_shown;
+            shown.set(next);
+        }
     }
 
     /// Why `action` waits for an edit still being worked out: an undo would

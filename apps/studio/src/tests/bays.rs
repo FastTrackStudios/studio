@@ -454,3 +454,26 @@ fn clean_up_listens_again_once_a_drag_is_over_and_keeps_its_settings() {
     toggle(&mut window);
     assert!(window.html().contains("Furthest"), "opened again as it was left");
 }
+
+/// Tracks are numbered from 1 in every imported song.
+#[test]
+fn a_mic_edited_alone_and_a_groove_are_the_last_songs_only() {
+    let (room, studio) = person();
+    record(&studio, 1.0);
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    window.does(|screen| {
+        let mut shown = screen.audio_shown;
+        let mut shown = shown.write();
+        shown.alone.insert(TRACK);
+        (shown.folder, shown.quantise.groove, shown.quantise.grid) = (Some(TRACK), Some(TRACK), Some(8));
+    });
+    window.tick();
+    window.settle();
+    open_another(&room, &studio);
+    record(&studio, 2.0);
+    window.tick();
+    window.settle();
+    let shown = window.does(|screen| screen.audio_shown.peek().clone());
+    assert!(shown.alone.is_empty() && shown.folder.is_none() && shown.quantise.groove.is_none());
+    assert_eq!(shown.quantise.grid, Some(8), "what isn't about a track stays");
+}
