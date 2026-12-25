@@ -291,12 +291,9 @@ fn window() -> Element {
             }
         });
     });
-    // The piano on the sound card: opened once, with the window.
-    let piano = use_hook(|| {
-        let pack = keyflow_desktop_assembly::piano_pack();
-        std::rc::Rc::new(keyflow_desktop_assembly::piano(&pack))
-    });
-    let player = use_hook(|| Player(piano.clone()));
+    // The engine on the sound card: opened once, with the window.
+    let engine = use_hook(|| std::rc::Rc::new(crate::player::EnginePlayer::open(keyflow_desktop_assembly::piano_pack())));
+    let player = use_hook(|| Player(engine.clone()));
     // Each chart's shared document, as it's opened: hosted here, or joined
     // when Session or another Keyflow has it open.
     let opener = use_hook(|| {
@@ -361,7 +358,7 @@ fn window() -> Element {
     // The first-run telemetry notice and Settings, over the window.
     let telemetry = telemetry_view::use_telemetry();
     #[cfg(feature = "phone")]
-    let covered = use_phone(state, piano, phone_sets);
+    let covered = use_phone(state, engine, phone_sets);
     #[cfg(not(feature = "phone"))]
     let covered = 0.0;
     rsx! {
@@ -384,7 +381,7 @@ fn window() -> Element {
 #[cfg(feature = "phone")]
 fn use_phone(
     state: Signal<Option<keyflow_pages::state::Keyflow>>,
-    piano: std::rc::Rc<keyflow_desktop_assembly::Piano>,
+    engine: std::rc::Rc<crate::player::EnginePlayer>,
     sets: Option<keyflow_pages::setlists::Setlists>,
 ) -> f64 {
     use futures_util::StreamExt;
@@ -432,11 +429,11 @@ fn use_phone(
         }
     });
     use_future(move || {
-        let (piano, sets) = (piano.clone(), sets.clone());
+        let (engine, sets) = (engine.clone(), sets.clone());
         async move {
             let Some(mut fronts) = crate::phone::fronts() else { return };
             while let Some(front) = fronts.next().await {
-                piano.front(front);
+                engine.front(front);
                 // The Files app may have put setlists and projects in meanwhile.
                 if let Some(sets) = sets.as_ref().filter(|_| front) {
                     crate::sets::again(sets);

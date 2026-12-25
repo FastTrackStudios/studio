@@ -200,7 +200,9 @@ pub fn Hub(ready: Ready) -> Element {
                     let mut said = said;
                     match saved {
                         Ok(saved) if saved.lost > 0 => {
-                            said.set(Some("Changed elsewhere first, and part of what you changed is no longer there.".to_owned()));
+                            said.set(Some(
+                                "Changed elsewhere first, and part of what you changed is no longer there.".to_owned(),
+                            ));
                         }
                         Ok(saved) if saved.conflicts.is_empty() => {}
                         Ok(saved) => said.set(Some(format!(

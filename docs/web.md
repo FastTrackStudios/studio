@@ -497,7 +497,7 @@ page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
    │  follow(json), media landed a second at a time, play/stop/mix
    ▼  (a MessagePort)
 /engine/keyflow-processor.js (AudioWorklet) ── keyflow-web-engine.<hash>.wasm
-      apps/keyflow/web-engine-assembly: chain.rs (the desktop's, by #[path]):
+      apps/keyflow/web-engine-assembly: chain.rs:
       transport-engine → midi-item-player → sampler-engine (the piano)
                        + audio-item-player (the recording), mixed
 ```
@@ -505,9 +505,9 @@ page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
 - **Crates.** `keyflow-playback` (library): `Follow`, the wire form of what is
   heard. `keyflow-web-engine-assembly` (assembly): `KeyflowEngine`, which the
   worklet drives through a plain C ABI (`abi.rs`, no wasm-bindgen glue: text
-  is the page's to encode, the report a pointer to 7 numbers). The desktop's
-  `Chain` is the same source file, so the two can't drift: a native test renders
-  both for the same `Heard` and compares samples.
+  is the page's to encode, the report a pointer to 7 numbers). The desktop
+  plays through Session's engine instead: a native test there renders the same
+  chart on both and compares samples.
 - **Build.** `web/engine/build.sh --module keyflow` makes
   `dist/keyflow-web-engine.wasm` (3.9 MB; Studio's module is unchanged and
   still the default). `just keyflow-engine-into <dir> [<hashed dir>]` puts it,

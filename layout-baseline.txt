@@ -21,6 +21,9 @@
 0	ignition (app) -> studio-assembly (assembly): another app's wiring. An app uses its own assemblies (apps/ignition/); to embed studio, its assembly names studio's implementations, through a contract ignition defines
 0	ignition (app) -> studio-engine (assembly): another app's wiring. An app uses its own assemblies (apps/ignition/); to embed studio, its assembly names studio's implementations, through a contract ignition defines
 0	ignition (app) -> studio-web (app): not allowed. A app may depend on: contract, library, ui, assembly
+0	keyflow-app (app) -> midi-ports (impl): not allowed. A app may depend on: contract, library, ui, assembly
+0	keyflow-app (app) -> studio-assembly (assembly): another app's wiring. An app uses its own assemblies (apps/keyflow/); to embed studio, its assembly names studio's implementations, through a contract keyflow defines
+0	keyflow-app (app) -> studio-engine (assembly): another app's wiring. An app uses its own assemblies (apps/keyflow/); to embed studio, its assembly names studio's implementations, through a contract keyflow defines
 4	lan-carrier: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 0	launcher-dev (app) -> setlist-files (impl): not allowed. A app may depend on: contract, library, ui, assembly
 4	limiter-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary

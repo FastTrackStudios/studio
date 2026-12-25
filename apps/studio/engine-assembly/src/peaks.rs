@@ -16,13 +16,15 @@ use project::ProjectState;
 pub(crate) struct Builder {
     asking: mpsc::Sender<MediaId>,
     asked: Mutex<HashSet<MediaId>>,
+    /// Whether any are built ([`crate::Config::peaks`]).
+    on: bool,
 }
 
 impl Builder {
     /// A builder for `peaks`, its thread started. The thread ends when the
     /// builder is dropped. A thread that couldn't start builds nothing:
     /// items draw their blocks, and everything else works.
-    pub(crate) fn start(peaks: PeakStoreRef) -> Builder {
+    pub(crate) fn start(peaks: PeakStoreRef, on: bool) -> Builder {
         let (asking, asked) = mpsc::channel::<MediaId>();
         let _ = std::thread::Builder::new().name("peaks".into()).spawn(move || {
             for id in asked {
@@ -34,6 +36,7 @@ impl Builder {
         Builder {
             asking,
             asked: Mutex::new(HashSet::new()),
+            on,
         }
     }
 
@@ -41,6 +44,9 @@ impl Builder {
     /// for yet.
     #[tracing::instrument(skip_all, name = "peaks.want")]
     pub(crate) fn want(&self, project: &ProjectState) {
+        if !self.on {
+            return;
+        }
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         for item in project.items.all() {
             if item.kind != audio_item::KIND {

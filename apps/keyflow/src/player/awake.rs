@@ -2,17 +2,21 @@
 //! system lets an app with a card open run on behind the others for as long
 //! as it likes, and closes the card itself for a call.
 
-use audio_device::AudioDevice as _;
-use sound_card::SoundCard;
+use std::time::{Duration, Instant};
 
-/// An open card, and what it was last seen doing.
-pub(crate) struct Awake {
-    card: SoundCard,
+use studio_engine::Engine;
+
+/// How often the card is looked at.
+const TENDED: Duration = Duration::from_millis(500);
+
+/// What the engine's card was last seen doing.
+pub struct Awake {
     /// Whether the app is the one on screen.
-    pub(crate) front: bool,
-    pub(crate) running: bool,
-    /// The blocks' clock when last looked at.
+    front: bool,
+    running: bool,
+    /// The blocks' clock when last looked at, and when that was.
     frames: u64,
+    looked: Instant,
 }
 
 /// What the card needs next.
@@ -35,42 +39,52 @@ fn next(wanted: bool, running: bool, moved: bool) -> Next {
 }
 
 impl Awake {
-    /// `card`, just opened by the app on screen.
-    pub(crate) fn new(card: SoundCard) -> Awake {
+    /// The card just opened by the app on screen.
+    pub fn new() -> Awake {
         Awake {
-            card,
             front: true,
             running: true,
             frames: 0,
+            looked: Instant::now(),
         }
     }
 
-    /// Looked at every half second, and as the app comes to the front:
-    /// the card rested or woken as [`next`] says.
-    pub(crate) fn tend(&mut self, playing: bool) {
-        let frames = self.card.status().frames;
+    /// The app came to the front, or went behind the others. What plays goes
+    /// on playing there; with nothing playing the card rests.
+    pub fn front(&mut self, front: bool, engine: &Engine) {
+        self.front = front;
+        // Behind, it's looked at in its turn.
+        if front && !self.running {
+            self.tend(engine);
+        }
+    }
+
+    /// The card looked at, if it wasn't for a while.
+    pub fn look(&mut self, engine: &Engine) {
+        if self.looked.elapsed() >= TENDED {
+            self.tend(engine);
+        }
+    }
+
+    /// The card rested or woken as [`next`] says.
+    fn tend(&mut self, engine: &Engine) {
+        self.looked = Instant::now();
+        let playing = transport::Transport::state(&*engine.transport).playing;
+        let frames = engine.device_status().frames;
         let step = next(self.front || playing, self.running, frames != self.frames);
         self.frames = frames;
         let done = match step {
             Next::Nothing => return,
-            Next::Rest => self.card.rest(),
+            Next::Rest => engine.rest_output(),
             Next::Wake => {
-                session();
-                self.card.wake()
+                super::heard_on_silent();
+                engine.wake_output()
             }
         };
         self.running = step == Next::Wake && done.is_ok();
         if let Err(why) = done {
             tracing::warn!(%why, "keyflow: the sound card");
         }
-    }
-}
-
-/// Heard with the ring switch on silent, as any player is.
-pub(crate) fn session() {
-    #[cfg(target_os = "ios")]
-    if let Err(why) = audio_session::AudioSession::activate(&audio_session_ios::IosAudioSession, audio_session::Use::Playing) {
-        tracing::warn!(%why, "keyflow: the audio session wasn't set");
     }
 }
 
