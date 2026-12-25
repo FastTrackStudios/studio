@@ -43,7 +43,13 @@ pub struct Live {
     pub place: Arc<Places>,
     /// Why no one else can join it, when they should be able to: said on the page.
     pub unshared: Option<String>,
+    /// Why nothing can be changed here just now, when nothing can (someone
+    /// let in only to look): asked at each edit, which is refused with it.
+    pub barred: Arc<Bars>,
 }
+
+/// Tells why a chart can't be changed, when it can't.
+pub type Bars = dyn Fn() -> Option<String> + Send + Sync;
 
 /// Takes a document to the place its chart is kept at from now on: whoever
 /// opens the chart there joins it. False: another document is there already.
@@ -164,6 +170,7 @@ impl Live {
             keep: Arc::new(()),
             place: Arc::new(|_, _| true),
             unshared: None,
+            barred: Arc::new(|| None),
         }
     }
 
