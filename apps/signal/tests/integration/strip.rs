@@ -113,3 +113,32 @@ fn a_tap_on_the_stack_playing_steps_it() {
     assert_eq!(heard[0], heard[3], "three patches, and round again: {heard:?}");
     assert!(heard[0] != heard[1] && heard[1] != heard[2] && heard[2] != heard[0], "{heard:?}");
 }
+
+#[test]
+fn alt_and_a_double_click_types_a_macros_value() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (_host, mut run) = opened(root.path());
+    let gate = |run: &Run| {
+        run.values("data-macro-value")
+            .first()
+            .map(|(value, _)| value.clone())
+            .expect("the macros")
+    };
+    assert_ne!(gate(&run), "30%");
+    let at = run.window.middle("[data-macro-value]").expect("the first macro");
+    run.window.hold(dioxus::prelude::Modifiers::ALT);
+    for _ in 0..2 {
+        let now = run.now();
+        run.window.down(at, now);
+        run.window.up(at, now + 8.0);
+        run.frame();
+    }
+    run.window.hold(dioxus::prelude::Modifiers::empty());
+    run.frame();
+    for key in ["3", "0", "Enter"] {
+        let now = run.now();
+        run.window.key(key, now);
+        run.frame();
+    }
+    run.until("30%", Duration::from_secs(3), |run| gate(run) == "30%");
+}

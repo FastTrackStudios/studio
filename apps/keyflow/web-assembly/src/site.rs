@@ -10,7 +10,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use dioxus::prelude::WritableExt as _;
-use drive_access::{DocPath, DriveAccess, DriveError, OrgId};
+use drive_access::{DocPath, DriveAccess, DriveError, OrgId, ShareLink};
 use kept_drive_access::browser::Browser;
 use kept_drive_access::{Device, Kept};
 use keyflow_drive::{Account, Listed};
@@ -110,6 +110,9 @@ pub async fn start(base: &str, home: &str) -> Start {
             Err(why) => Start::Ready(kept_here(examples(&format!("Signing in didn't work: {why}. These are examples."), None, true)).await),
         };
     }
+    if let Some(link) = crate::sharing::opened_by(&crate::place::fragment()) {
+        return Start::Ready(by_link(&config.drive, link).await);
+    }
     // What is read is kept on the device: with no network, the songs it last had.
     let web = WebDrive::new(&config.drive, None);
     let drive = Kept::new(
@@ -166,9 +169,45 @@ pub async fn start(base: &str, home: &str) -> Start {
         let made: BTreeSet<String> = charts.iter().map(|chart| chart.from.clone()).collect();
         ready.library.extend(charts);
         let was = ready.supply.banner.as_ref().map(|banner| banner.text.clone()).unwrap_or_default();
+        let marks_here = crate::marks::kept::<WebDrive, Browser>(marks_device(), None);
+        ready.supply.marks = ready
+            .supply
+            .marks
+            .map(|account| crate::marks::apart(made.clone(), account, marks_here));
         ready.keeps = apart(made, ready.keeps, here, was);
     }
     Start::Ready(Box::new(ready))
+}
+
+/// The page somebody's link opens; none: the address holds no link that reads.
+async fn by_link(drive: &str, link: Option<ShareLink>) -> Box<Ready> {
+    use crate::guest::{Opened, open};
+    let opened = match &link {
+        Some(link) => {
+            let web = WebDrive::by_link(drive, link.clone());
+            let (asked, over) = (web.clone(), web.clone());
+            let org = link.org.clone();
+            let meets = async move { asked.meets_guests().await.unwrap_or(false) };
+            let rooms = move |account, guest| Rooms::new(over, org, "Guest", account).for_guest(guest);
+            open(web, link, meets, rooms).await
+        }
+        None => Opened::Not {
+            why: "This link isn't whole: copy all of it.".to_owned(),
+            again: false,
+        },
+    };
+    match opened {
+        Opened::Chart(ready) => ready,
+        Opened::Not { why, again } => {
+            let offer = again.then(|| Offer {
+                label: "Try again".to_owned(),
+                press: Rc::new(web_page::reload),
+            });
+            let mut ready = examples(&why, offer, true);
+            ready.library.clear();
+            ready
+        }
+    }
 }
 
 /// Where what isn't written is put away: a store of its own, that outlasts
@@ -304,6 +343,19 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     let account = Account::new(drive.clone(), org.clone());
     let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref());
     let person = who.clone().unwrap_or_default();
+    let by = crate::sharing::ByLink {
+        drive: web.clone(),
+        org: org.clone(),
+        who: person.clone(),
+        home: crate::place::home(),
+        meets: Rc::new({
+            let web = web.clone();
+            move || {
+                let web = web.clone();
+                Box::pin(async move { web.meets_guests().await })
+            }
+        }),
+    };
     let rooms = Rooms::new(web, org.clone(), &person, account.clone());
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
@@ -340,6 +392,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         unsaved.changed(&chart.from.clone(), chart);
     }
     let mut supply = library::supply(&account, &unsaved, Banner { text: said, offer });
+    supply.sharing = Some(keyflow_pages::sharing::Sharing(Rc::new(by)));
     supply.whose = Some(format!("{}/{person}", org.0));
     let marks = crate::marks::kept(marks_device(), Some((account.clone(), person.clone())));
     supply.marks = Some(marks.clone());
