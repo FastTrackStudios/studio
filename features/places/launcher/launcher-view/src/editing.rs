@@ -69,8 +69,9 @@ pub enum Sheet {
     },
     Details(SetlistId),
     AddSongs(SetlistId),
-    Entry(SetlistId, EntryId),
-    Key(SetlistId, EntryId),
+    /// An entry, and a song's key as its chart says it.
+    Entry(SetlistId, EntryId, Option<String>),
+    Key(SetlistId, EntryId, Option<String>),
     Arrangement(SetlistId, EntryId),
 }
 
