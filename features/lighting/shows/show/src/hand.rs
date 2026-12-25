@@ -38,6 +38,9 @@ pub enum HandError {
     AtTheStart,
     #[error("there's no cue {cue} in list {list}", cue = cue.0, list = list.0)]
     NoSuchCue { list: CueListId, cue: CueId },
+    /// The song open isn't the one playing yet: its cues aren't those lit.
+    #[error("the next song is coming in: its cues can be taken once it plays")]
+    SongComing,
 }
 
 impl ShowDocument {

@@ -103,6 +103,8 @@ pub(crate) struct Mix {
     /// The rig was patched another way since the control loop looked: a
     /// freeze's bytes are of the addresses before.
     pub(crate) repatched: bool,
+    /// When the control loop first saw it, on the engine's clock.
+    pub(crate) repatched_at: Option<u64>,
     /// The effect library the stage lays under the show's own effects
     /// ([`Engine::open_effect_library`]), and how many times it has
     /// changed: the stage is made again when that isn't what it was made at.
@@ -1036,7 +1038,7 @@ impl Mix {
             // Before what's dark: the last rig's, for the universes it leaves.
             self.lights.set_universes(super::lighting::universes(&rig));
             self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
-            if self.lighting.landing() != 0 {
+            if self.lighting.landing() != 0 || self.repatched {
                 self.lights.arriving();
             }
             self.lights.set_ceiling(

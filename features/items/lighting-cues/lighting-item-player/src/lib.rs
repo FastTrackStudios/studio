@@ -825,6 +825,21 @@ impl LightingSource {
         }
     }
 
+    /// Whether what was built last isn't playing yet, on a track in the graph.
+    #[must_use]
+    pub fn waiting(&self) -> bool {
+        let (players, parked) = {
+            let shared = self.lock();
+            let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
+            (players, shared.parked.clone())
+        };
+        players.iter().any(|player| {
+            let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
+            track.is_some_and(|track| !parked.contains(&track))
+                && player.controller.lock().unwrap_or_else(PoisonError::into_inner).control.waiting() > 0
+        })
+    }
+
     /// The engine sample the song on its way lands on; 0: none is.
     #[must_use]
     pub fn landing(&self) -> u64 {

@@ -143,7 +143,9 @@ pub struct PlanPlayer {
     pub source: (String, String),
     pub plan: Option<Plan>,
     pub cues: Option<Cues>,
-    section: Option<usize>,
+    /// The plan section playing, and which of the song's by its name it's
+    /// in.
+    section: Option<(usize, usize)>,
     last_beat: Option<f64>,
     fired: BTreeSet<String>,
     /// Actions and holds to let go, at a beat.
@@ -215,7 +217,7 @@ impl PlanPlayer {
             return None;
         }
         let made = PlanPlayer::new(plan, cues);
-        let section = |player: &PlanPlayer| player.plan.as_ref()?.sections.get(self.section?).cloned();
+        let section = |player: &PlanPlayer| player.plan.as_ref()?.sections.get(self.section?.0).cloned();
         let preset = |player: &PlanPlayer| player.plan.as_ref().map(|plan| plan.preset.clone());
         (section(&made) == section(self) && preset(&made) == preset(self)).then(|| PlanPlayer {
             source: made.source,
@@ -318,13 +320,28 @@ impl PlanPlayer {
             .collect()
     }
 
-    /// The plan section playing at `clock`, and its span in beats.
-    fn section_at(&self, clock: &Clock) -> Option<(usize, f64, f64, bool)> {
-        let plan = self.plan.as_ref()?;
-        plan.sections.iter().enumerate().find_map(|(n, s)| {
-            span(s, clock)
-                .filter(|(from, to)| clock.beat >= *from && clock.beat < *to)
-                .map(|(from, to)| (n, from, to, s.bars.is_some()))
+    /// The plan section playing at `clock`, which of the song's sections of
+    /// its name it's in, and its span in beats.
+    fn section_at(&self, clock: &Clock) -> Option<((usize, usize), f64, f64, bool)> {
+        let sections = &self.plan.as_ref()?.sections;
+        let in_it = |(from, to): &(f64, f64)| clock.beat >= *from && clock.beat < *to;
+        sections.iter().enumerate().find_map(|(n, section)| {
+            let Some(name) = &section.section else {
+                return bars(section, clock).filter(in_it).map(|(from, to)| ((n, 0), from, to, true));
+            };
+            // A name the song has more than once (a chorus each time): the
+            // plan's first of it is the song's first, and so on, its last
+            // every one from there.
+            let named = |of: &PlanSection| of.section.as_ref().is_some_and(|of| of.eq_ignore_ascii_case(name));
+            let nth = sections[..n].iter().filter(|before| named(before)).count();
+            let last = !sections[n + 1..].iter().any(named);
+            let regions = clock.sections.iter().filter(|region| region.name.eq_ignore_ascii_case(name));
+            let (nth, region) = regions
+                .enumerate()
+                .skip(nth)
+                .take(if last { usize::MAX } else { 1 })
+                .find(|(_, region)| in_it(&(region.start, region.end)))?;
+            Some(((n, nth), region.start, region.end, false))
         })
     }
 
@@ -340,10 +357,10 @@ impl PlanPlayer {
         if now.map(|(n, ..)| n) != self.section {
             self.taken = false;
             self.section = now.map(|(n, ..)| n);
-            if let Some((n, start, end, _)) = now {
+            if let Some(((n, _), start, end, _)) = now {
                 out.extend(self.enter(n, clock, start, end));
             }
-        } else if let Some((n, start, end, _)) = now
+        } else if let Some(((n, _), start, end, _)) = now
             && !self.taken
             && let Some(e) = self
                 .plan
@@ -355,7 +372,7 @@ impl PlanPlayer {
             self.sent = Some(e);
             out.push(PlanAct::Energy(e));
         }
-        if let Some((n, start, end, absolute)) = now {
+        if let Some(((n, _), start, end, absolute)) = now {
             out.extend(self.timed(n, clock, from, start, end, absolute));
         }
         out.extend(self.cued(clock, from));
@@ -527,16 +544,8 @@ impl PlanPlayer {
     }
 }
 
-/// A plan section's span in song beats: its region of that name (the
-/// first whose name is it, ignoring case), or its bars.
-fn span(section: &PlanSection, clock: &Clock) -> Option<(f64, f64)> {
-    if let Some(name) = &section.section {
-        return clock
-            .sections
-            .iter()
-            .find(|s| s.name.eq_ignore_ascii_case(name))
-            .map(|s| (s.start, s.end));
-    }
+/// The span in song beats of a plan section said by its bars.
+fn bars(section: &PlanSection, clock: &Clock) -> Option<(f64, f64)> {
     let [from, to] = section.bars?;
     Some((clock.beat_of(f64::from(from), 0.0), clock.beat_of(f64::from(to) + 1.0, 0.0)))
 }

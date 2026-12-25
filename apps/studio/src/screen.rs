@@ -178,6 +178,9 @@ pub struct Shown {
     /// (the ruler's band followed `looping` alone, so a range dragged while
     /// looping was drawn only on the next redraw, a range behind).
     pub loop_range: Option<(f64, f64)>,
+    /// The project is the next song's already, the playhead still the last
+    /// one's: it comes in in a moment (a rolling song change).
+    pub song_coming: bool,
 }
 
 impl Default for Shown {
@@ -194,6 +197,7 @@ impl Default for Shown {
             rate: 48_000,
             play_rate: 1.0,
             loop_range: None,
+            song_coming: false,
         }
     }
 }
@@ -2896,6 +2900,7 @@ impl Screen {
             Err(why) => refused.set(Some(why.to_string())),
         }
         self.follow_sets(self.now());
+        self.follow_transport();
         self.redraw();
     }
 
@@ -2920,6 +2925,7 @@ impl Screen {
             Err(why) => refused.set(Some(why.to_string())),
         }
         self.follow_sets(now);
+        self.follow_transport();
         self.redraw();
         done
     }
@@ -3590,6 +3596,7 @@ impl Screen {
             loop_range: state
                 .loop_range
                 .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
+            song_coming: self.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().song_coming()),
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.

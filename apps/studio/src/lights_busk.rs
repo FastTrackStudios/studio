@@ -1104,7 +1104,8 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                 // AUTO thinks five times a second: it reads the whole desk.
                 // AUTO reads the desk as the pages have it (made once per
                 // change of the show or of what's live).
-                if busk.peek().auto && ticks.is_multiple_of(5) {
+                // Not while the next song comes in: the playhead isn't its yet.
+                if busk.peek().auto && ticks.is_multiple_of(5) && !screen.transport.peek().song_coming {
                     // Off Ignition's tabs AUTO still plays: the desk made here.
                     let desk = desk.peek().clone().unwrap_or_else(|| {
                         let mut desk = crate::launcher::phone_desk(&screen);
@@ -1124,10 +1125,10 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
 
 /// Where the song is, for the plan: its beat and bar at the playhead, the
 /// meter, its sections (regions) in beats and bars. None when the
-/// transport isn't playing.
+/// transport isn't playing, or plays the song before this one's last moment.
 fn plan_clock(screen: &Screen) -> Option<launcher_model::plan_player::Clock> {
     use launcher_model::plan_player::{Clock, Meter, Section};
-    if !screen.transport.peek().playing {
+    if !screen.transport.peek().playing || screen.transport.peek().song_coming {
         return None;
     }
     let seconds = f64::from(*screen.playhead.peek());

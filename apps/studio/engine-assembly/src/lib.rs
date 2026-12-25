@@ -883,6 +883,7 @@ fn start_shared(
         switching: false,
         lit_from: None,
         repatched: false,
+        repatched_at: None,
         effect_library: None,
         effects_changed: 0,
         cooked_ahead: None,

@@ -602,6 +602,61 @@ mod plan {
         assert!(again.iter().any(|(_, a)| matches!(a, PlanAct::Hold { .. })));
     }
 
+    /// A song with three sections of one name: the plan's first is the song's
+    /// first, its last every one from there, each begun (and its timed press
+    /// made) as it starts, though one follows the other.
+    #[test]
+    fn a_section_named_more_than_once_plays_each_time() {
+        let plan = r#"{"song":"t","about":"t","preset":"warm","sections":[
+            {"section":"Verse","look":"groove-drive"},
+            {"section":"Chorus","look":"driving-chorus"},
+            {"section":"chorus","look":"payoff-wash","timed":[{"at":"1.2","action":"hit"}]}
+        ]}"#;
+        let names = ["Verse", "Chorus", "Verse", "Chorus", "Chorus"];
+        let sections: Vec<Section> = names
+            .iter()
+            .zip(0u8..)
+            .map(|(name, n)| Section {
+                name: (*name).to_owned(),
+                start: f64::from(n) * 16.0,
+                end: f64::from(n + 1) * 16.0,
+                start_bar: f64::from(n) * 4.0 + 1.0,
+                end_bar: f64::from(n + 1) * 4.0 + 1.0,
+            })
+            .collect();
+        let mut player = PlanPlayer::new(plan, "");
+        let (mut looks, mut hits, mut energy) = (Vec::new(), Vec::new(), 0.0);
+        for quarter in 0..320u16 {
+            let beat = f64::from(quarter) / 4.0;
+            let clock = Clock {
+                sections: sections.clone(),
+                ..clock(beat)
+            };
+            for act in player.tick(&clock, energy) {
+                match act {
+                    PlanAct::Look { look, energy: sent, .. } => {
+                        energy = sent;
+                        looks.push((beat, look));
+                    }
+                    PlanAct::Action { action, .. } if action == "hit" => hits.push(beat),
+                    _ => {}
+                }
+            }
+        }
+        let looks: Vec<(f64, &str)> = looks.iter().map(|(at, look)| (*at, look.as_str())).collect();
+        assert_eq!(
+            looks,
+            [
+                (0.0, "groove-drive"),
+                (16.0, "driving-chorus"),
+                (32.0, "groove-drive"),
+                (48.0, "payoff-wash"),
+                (64.0, "payoff-wash"),
+            ]
+        );
+        assert_eq!(hits, [49.0, 65.0]);
+    }
+
     /// An older plan's `talking` focus is the Talking toggle: on for its
     /// section (the look at its own focus), off as the next starts; a
     /// House / Talking section is talking over the look before it.

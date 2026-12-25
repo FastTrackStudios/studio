@@ -26,6 +26,13 @@ impl Engine {
                 // One at a time: two GOs are two.
                 let _one = self.going.lock().unwrap_or_else(PoisonError::into_inner);
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+                // The show open is the next song's already, the lights the last
+                // one's: a GO meant for them would light the next song's cue.
+                use transport::Transport as _;
+                lighting.landed(self.transport.now());
+                if lighting.landing() != 0 && *hand != show::HandAction::Release {
+                    return Err(show::HandError::SongComing.into());
+                }
                 let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
                 lighting.take_hand(next);
                 // Lit though the transport has stopped, as a press is.
@@ -465,6 +472,13 @@ impl Engine {
         self.drums_opened();
     }
 
+    /// The song open isn't the one playing yet: till it lands, the playhead
+    /// and the lights are the last song's.
+    #[must_use]
+    pub fn song_coming(&self) -> bool {
+        self.lighting.landing() != 0
+    }
+
     /// A panic is the room's, not a song's: on when another song was opened,
     /// it's on in that one too, and one cleared since isn't back with it.
     fn keep_panic(&self) {
@@ -705,10 +719,18 @@ impl Engine {
         use transport::Transport as _;
         let Ok(mut mix) = self.mix.try_lock() else { return };
         let lighting = mix.lighting.clone();
-        lighting.landed(self.transport.now());
+        let now = self.transport.now();
+        lighting.landed(now);
         // Under the mix's lock: no song comes in between the two.
-        let landed = lighting.landing() == 0;
+        let mut landed = lighting.landing() == 0;
+        // A venue edited: what goes out is the old one's till a frame is made
+        // on the new. A second at most, a show nothing plays has none.
+        if landed && mix.repatched {
+            let since = *mix.repatched_at.get_or_insert(now);
+            landed = !lighting.waiting() || now > since + u64::from(self.rate);
+        }
         if landed {
+            mix.repatched_at = None;
             mix.lights.landed();
         }
         let repatched = landed && std::mem::take(&mut mix.repatched);

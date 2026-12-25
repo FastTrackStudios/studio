@@ -2852,3 +2852,53 @@ fn a_limit_set_while_by_hand_counts_at_once() {
     let level = universe_one(&engine)[0];
     assert!((30..=60).contains(&level), "held to a fifth: {level}");
 }
+
+/// A venue patched again mid-show (a par moved to another address), the grand
+/// master at half: what goes out before a frame is made on the new patch is
+/// the old one's, and the master still scales it.
+#[test]
+fn the_master_follows_a_patch_edit_with_the_frames() {
+    let engine = two_seconds_in();
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.set_masters", "intensity": 0.5, "fx_size": 1.0, "fx_speed": 1.0 }),
+    );
+    render_for(&engine, 0.1);
+    engine.keep_holds(0);
+    let half = universe_one(&engine)[0];
+    assert!((100..150).contains(&half), "the par at half: {half}");
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch.set_addresses", "chan": 1, "addresses": [{ "universe": 1, "start_channel": 101 }], "force": true }),
+    );
+    engine.keep_holds(0);
+    assert_eq!(universe_one(&engine)[0], half, "still the old frame, still at half");
+    render_for(&engine, 0.1);
+    engine.keep_holds(0);
+    let moved = universe_one(&engine)[100];
+    assert!((100..150).contains(&moved), "where it's patched now, at half: {moved}");
+}
+
+/// GO while the next song comes in (the show open is its already, the lights
+/// still the last one's) is refused, not kept for the next song's first cue.
+#[test]
+fn a_go_as_the_next_song_comes_in_is_refused() {
+    use transport::Transport as _;
+    let engine = two_seconds_in();
+    let go = || {
+        engine.run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::Hand(show::HandAction::Go),
+        })
+    };
+    engine.lighting.land_at(engine.transport.now() + 4_800);
+    assert!(engine.song_coming());
+    assert!(
+        matches!(go(), Err(actions::Refusal::Hand(show::HandError::SongComing))),
+        "not yet its song"
+    );
+    assert_eq!(engine.lighting.hand(), None);
+    render_for(&engine, 0.2);
+    assert!(go().is_ok(), "it plays now");
+    assert_eq!(engine.lighting.hand(), Some((CueListId(1), CueId(1))));
+}

@@ -48,7 +48,7 @@ per section, by the song's region name or by bars:
 | Field | Spec | Intent |
 |---|---|---|
 | `preset` | the song's colour preset id | one place to say the song's colours |
-| `section` / `bars` | a region name, or `[from, to]` bars | sections follow the session's regions; bars where there are none |
+| `section` / `bars` | a region name (the song's second of a name is the plan's second, and the plan's last goes for the rest), or `[from, to]` bars | sections follow the session's regions; bars where there are none |
 | `look` | a look id (or a hold; `house-talking`, the overlay, turns Talking on over the look before it) | function, not colour |
 | `energy` | `0.4`, or `{from, to}` ramped across the section (`steps_every_bars` to step rather than glide) | sections grow; the ramp replaces hand-placed level changes |
 | `focus` | dark, silhouette, ambient, lead, all (an older plan's `talking` still reads: the Talking toggle on for the section) | who is seen |
