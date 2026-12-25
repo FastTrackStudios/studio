@@ -305,11 +305,14 @@ pub fn use_lights_link(root: PathBuf) -> LightsLink {
                     continue;
                 };
                 let now = here_ms();
+                // As the link was before this came: a stalled one says so.
+                let waits = echo_waits(open.desk.status(now));
                 let changed = open.desk.poll(now);
+                let waits = waits.max(echo_waits(open.desk.status(now)));
                 link.behind.set(link.behind.get() || changed.busk);
                 // Pressed just now: what comes back waits (`HOLD_ECHO_MS`).
                 if link.behind.get()
-                    && now - link.pressed_at.get() >= echo_waits(open.desk.status(now))
+                    && now - link.pressed_at.get() >= waits
                     && let Some(sent) = open.desk.busk()
                 {
                     link.behind.set(false);

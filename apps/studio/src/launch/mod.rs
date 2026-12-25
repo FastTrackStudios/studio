@@ -623,20 +623,6 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
         options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
     }
-    // A split app opens Home on the set's Overview (docs/apps.md: no swipe
-    // between sets; Open goes into the app's own view from there).
-    if product() != Product::Studio
-        && let Some(setlist) = options.setlists.last()
-    {
-        // Ignition goes on into its own page (the laptop layout): a show
-        // machine opens ready.
-        let at = if product() == Product::Ignition {
-            format!("setlist={setlist},tab=ignition")
-        } else {
-            format!("setlist={setlist}")
-        };
-        let _ = OPENS_AT.set(at); // Once, at launch: nothing read it yet.
-    }
     // Signal Live plays through the rig's interface, as the setup says.
     let interface = signal
         .as_ref()
@@ -888,6 +874,20 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 );
             }
         }
+    }
+    // A split app opens Home on the set's Overview (docs/apps.md: no swipe
+    // between sets; Open goes into the app's own view from there).
+    if product() != Product::Studio
+        && let Some(setlist) = options.setlists.last()
+    {
+        // Ignition goes on into its own page (the laptop layout): a show
+        // machine opens ready.
+        let at = if product() == Product::Ignition {
+            format!("setlist={setlist},tab=ignition")
+        } else {
+            format!("setlist={setlist}")
+        };
+        let _ = OPENS_AT.set(at); // Once, at launch: nothing read it yet.
     }
     // Signal Live, asked for: the rig started now, before the window, so it
     // plays from the moment the engine does. On its interface the

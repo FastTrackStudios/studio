@@ -445,7 +445,11 @@ impl Ignition {
         // Its effects run at their own speed: at half or double time, as the
         // pad says (`Drive::Speed` only comes as it's pressed).
         if self.busk.time != launcher_model::busk::TimeScale::Normal {
-            self.desk_presses(self.phone_desk().speed_presses(self.busk.time.factor()));
+            // A protected column kept its own through the recall.
+            let kept: Vec<u32> = self.desk.columns.iter().filter(|c| c.protected).map(|c| c.id.0).collect();
+            let mut presses = self.phone_desk().speed_presses(self.busk.time.factor());
+            presses.retain(|one| !matches!(one, DeskPress::Param { column, .. } if kept.contains(column)));
+            self.desk_presses(presses);
         }
     }
 

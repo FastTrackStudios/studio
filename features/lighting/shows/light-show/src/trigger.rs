@@ -365,6 +365,10 @@ impl TriggerBus {
             let Some(trigger) = self.triggers.get(live.trigger) else {
                 continue;
             };
+            // At no strength it touches nothing (nor lets a colour go for it).
+            if trigger.strength <= 0.0 {
+                continue;
+            }
             let age = clock - live.started;
             if age < 0.0 {
                 // The clock has been moved behind this hit's start — a

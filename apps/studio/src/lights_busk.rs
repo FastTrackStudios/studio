@@ -404,6 +404,7 @@ fn look_id(screen: &Screen, name: &str) -> Option<LookId> {
 
 /// What the busk asks, done: each [`Drive`] as the engine's actions.
 pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
+    NOW.set(Some(busk.clone()));
     drive_with(screen, busk, drives, None);
 }
 
@@ -423,6 +424,8 @@ thread_local! {
     /// How many times the stage was taken: a look tried again until the engine
     /// has it is given up when something else took it meanwhile.
     static TAKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The busk as it last drove: what a look tried again is laid by.
+    static NOW: std::cell::RefCell<Option<Busk>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The front layer of `look` by `focus`, unless the look has its own there:
@@ -448,8 +451,16 @@ fn desk_now(screen: &Screen) -> PhoneDesk {
 /// time, as the pad says (`Drive::Speed` only comes as it's pressed).
 fn in_time(screen: &Screen, time: launcher_model::busk::TimeScale) {
     if time != launcher_model::busk::TimeScale::Normal {
-        let presses = desk_now(screen).speed_presses(time.factor());
-        presses.into_iter().for_each(|one| press(screen, one));
+        // A protected column kept its own through the recall.
+        let kept: Vec<u32> = {
+            let project = screen.project.peek();
+            project.show.desk.columns.iter().filter(|c| c.protected).map(|c| c.id.0).collect()
+        };
+        desk_now(screen)
+            .speed_presses(time.factor())
+            .into_iter()
+            .filter(|one| pressed_column(one).is_none_or(|column| !kept.contains(&column)))
+            .for_each(|one| press(screen, one));
     }
 }
 
@@ -600,11 +611,16 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                                 break;
                             }
                             if screen.run_playback(recall.clone()).is_ok() {
-                                // What a look's recall lays with it.
+                                // What a look's recall lays with it, as the
+                                // pads say now.
+                                let busk = NOW.with_borrow(Clone::clone).unwrap_or(busk);
                                 in_time(&screen, busk.time);
                                 front_layer(&screen, &desk_now(&screen), &look, focus, &busk.leads);
                                 if busk.cues != launcher_model::busk::SongCues::All {
                                     song_cues(&screen, busk.cues, busk.hold.is_some());
+                                }
+                                if busk.talking {
+                                    talking(&screen, &busk, &desk_now(&screen), true);
                                 }
                                 break;
                             }
