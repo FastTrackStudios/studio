@@ -195,6 +195,9 @@ struct State {
     /// The song whose own rig was opened last: once a song, so the player
     /// can go to another tab while it's on.
     brought: Option<String>,
+    /// The followed song whose session's rig was brought: once each time it's
+    /// come to, however the set was put on it first.
+    session_rig: Option<EntryId>,
     /// The tab the player was on when a song's own rig was opened, and that
     /// rig's: a song with none goes back.
     sent: Option<(TabId, TabId)>,
@@ -375,6 +378,7 @@ impl Desktop {
                 set: None,
                 tempo: None,
                 brought: None,
+                session_rig: None,
                 sent: None,
                 to_cue: false,
             }),
@@ -505,12 +509,19 @@ impl Desktop {
                 if let Some((_, live)) = open.live.as_ref().filter(|(_, live)| live.is_tapped()) {
                     live.forget_tap();
                     open.tempo_applied = None;
+                    open.on_a_tempo = true;
                 }
             }
             let tapped = open.live.as_ref().and_then(|(_, live)| live.tapped_bpm());
             let Some((bpm, source)) = tapped
                 .map(|bpm| (bpm, "tapped"))
                 .or_else(|| tempo.as_ref().map(|tempo| (tempo.bpm, tempo.source.as_str())))
+                // A song with none after one that had: the rig's own again,
+                // not the last song's.
+                .or_else(|| {
+                    let own = open.on_a_tempo.then(|| open.copy.with(|profile| profile.tempo_bpm))?;
+                    (own > 0.0).then_some((own, "the rig's own"))
+                })
             else {
                 continue;
             };
@@ -543,6 +554,7 @@ impl Desktop {
                 tracing::debug!(patch = %id, bpm, source, delays = times.len(), "signal: synced delays at the song's tempo");
             }
             open.tempo_applied = Some(key);
+            open.on_a_tempo = true;
         }
     }
 
@@ -690,6 +702,7 @@ impl Desktop {
         }
         match change {
             Change::Fire(_) => {
+                state.unplayed = false;
                 tracing::info!(song = %title, section = %spot.section, nth = spot.nth, bar = spot.bar, patch = %point.patch, "signal: a patch change");
                 self.pedal.program(action);
             }
@@ -713,26 +726,42 @@ impl Desktop {
         state.cue = cues.get(at.cue).map(|cue| cue_words(cue, at.cue, cues.len()));
     }
 
+    /// A show is followed, and says where it is.
+    fn beside_a_show(state: &State) -> bool {
+        state.followed && matches!(state.links, Links::Device { follow: Some(_), .. })
+    }
+
+    /// The place's patch played as the set comes to it, by nobody's hand: a
+    /// show joined in the middle of a song still changes to its own.
+    fn cue_the_sets(&self, state: &mut State) {
+        if let Some(id) = self.cue(state) {
+            state.auto.played(&id);
+        }
+    }
+
     /// The place's patch played (handed to the rig's pages), its song
-    /// shown as the one on.
-    fn cue(&self, state: &mut State) {
-        let Some(at) = state.place else { return };
+    /// shown as the one on: that patch's rig id.
+    fn cue(&self, state: &mut State) -> Option<String> {
+        let at = state.place?;
         state.unplayed = false;
         // One whose interface is away comes back on the place's patch.
         if let Some(open) = state.tabs.active_mut() {
             open.was_on = None;
         }
-        let Some((entry, title)) = state.songs.get(at.song).cloned() else {
-            return;
-        };
+        let (entry, title) = state.songs.get(at.song).cloned()?;
         state.following = Some((entry, true));
         let cues = state.sheet.cues(&title);
         let Some(cue) = cues.get(at.cue) else {
             state.cue = None;
-            return;
+            return None;
         };
         let profile = self.profile_on(state);
-        match signal_cues::play(&profile, &cue.patch) {
+        let action = signal_cues::play(&profile, &cue.patch);
+        let id = match &action {
+            Some(signal_performance::PerformAction::PlayPatch { stack, patch }) => Some(signal_performance::patch_id(&stack.0, &patch.0)),
+            _ => None,
+        };
+        match action {
             Some(action) => {
                 tracing::info!(song = %title, section = %cue.section, patch = %cue.patch, "signal: cue");
                 self.pedal.act(action);
@@ -740,6 +769,7 @@ impl Desktop {
             None => tracing::warn!(song = %title, patch = %cue.patch, "signal: the cue's patch isn't in the profile"),
         }
         state.cue = Some(cue_words(cue, at.cue, cues.len()));
+        id
     }
 
     fn now_ms(&self) -> f64 {
@@ -1346,6 +1376,7 @@ impl SignalHost for Desktop {
                 song.forget();
             }
             state.heard = None;
+            state.session_rig = None;
             state.auto.another_set();
         }
         if state.songs != titles {
@@ -1363,12 +1394,14 @@ impl SignalHost for Desktop {
                 None => {
                     state.place = Some(Place::default());
                     // A controller joins a device that may be in the middle
-                    // of a song: it doesn't switch it by opening a set.
-                    if matches!(state.links, Links::Controller { .. }) {
+                    // of a song: it doesn't switch it by opening a set. Nor
+                    // does a device beside a show that says where it is: the
+                    // patch is the one the show is at.
+                    if Self::beside_a_show(&state) || matches!(state.links, Links::Controller { .. }) {
                         state.unplayed = true;
                         self.mark(&mut state);
                     } else {
-                        self.cue(&mut state);
+                        self.cue_the_sets(&mut state);
                     }
                 }
             }
@@ -1479,7 +1512,7 @@ impl SignalHost for Desktop {
         if again {
             self.mark(&mut state);
         } else {
-            self.cue(&mut state);
+            self.cue_the_sets(&mut state);
         }
         live
     }
@@ -1608,6 +1641,9 @@ impl SignalHost for Desktop {
             return;
         };
         if state.place.is_some_and(|at| at.song == song) && !state.unplayed {
+            // Back on it from one still playing or stopped: Play is this
+            // one's.
+            self.leave_song(entry);
             return;
         }
         // One half edited by hand doesn't take the songs' cues away.
@@ -1617,7 +1653,12 @@ impl SignalHost for Desktop {
         }
         self.leave_song(entry);
         state.place = Some(Place { song, cue: 0 });
-        self.cue(&mut state);
+        if Self::beside_a_show(&state) {
+            // Off the show's own song: the player's hand.
+            self.cue(&mut state);
+        } else {
+            self.cue_the_sets(&mut state);
+        }
     }
 
     fn song_project(&self, entry: EntryId) -> Option<project::ProjectState> {
@@ -2137,6 +2178,8 @@ impl SignalHost for Desktop {
             }
         }
         let mut left = None;
+        // Signal's own song, not a show's.
+        let mut own = false;
         match (&state.links, &self.song) {
             // A show is followed: its sound is its own.
             (Links::Device { follow: Some(_), .. } | Links::Controller { .. }, Some(song)) => song.forget(),
@@ -2152,6 +2195,7 @@ impl SignalHost for Desktop {
                     left = set_on;
                 }
                 let on = song.now();
+                own = on.is_some();
                 transport = Some(on.is_some_and(|on| on.playing));
                 // Stopped, the set is the player's to step through.
                 stopped = on.filter(|on| !on.playing);
@@ -2177,20 +2221,28 @@ impl SignalHost for Desktop {
             .and_then(|wanted| Some((EntryId(wanted.entry?), wanted.section.clone(), wanted.nth)));
         let followed = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
         let following = followed.or(stopped.map(|on| (on.entry, false))).or(state.following);
-        if followed.is_some()
-            && following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
-            && let Some((entry, _)) = following
-            && let Some(profile) = rig_to_play(
-                state
-                    .tabs
-                    .active()
-                    .filter(|open| open.playing.is_some() || open.is_coming())
-                    .map(|open| open.copy.now())
-                    .as_ref(),
-                self.song_profile(&state, entry),
-            )
-        {
-            self.play_brought(&mut state, profile);
+        let on = following.map(|(entry, _)| entry);
+        if state.session_rig != on {
+            // Come to by the set alone, it's brought once the song plays.
+            state.session_rig = on.filter(|_| followed.is_some());
+            // One its cue sheet names is that song's instead.
+            let title = state.songs.iter().find(|(each, _)| Some(*each) == on).map(|(_, title)| title);
+            let named = title
+                .and_then(|title| state.sheet.overrides.get(title))
+                .is_some_and(|overrides| overrides.profile.is_some());
+            if let Some(entry) = state.session_rig.filter(|_| !named)
+                && let Some(profile) = rig_to_play(
+                    state
+                        .tabs
+                        .active()
+                        .filter(|open| open.playing.is_some() || open.is_coming())
+                        .map(|open| open.copy.now())
+                        .as_ref(),
+                    self.song_profile(&state, entry),
+                )
+            {
+                self.play_brought(&mut state, profile);
+            }
         }
         state.following = following;
         // After the song's rig: the change point's patch plays on the rig
@@ -2210,7 +2262,13 @@ impl SignalHost for Desktop {
                 self.come_to(&mut state, entry);
             }
             let playing = followed.is_some_and(|(_, playing)| playing);
-            self.follow_auto(&mut state, entry, seconds, playing, section, now, come);
+            // Stepped on from while it plays out here: the player is on the
+            // next song's patch, and this one's sections don't take them off.
+            let set_on = state.place.and_then(|at| state.songs.get(at.song)).map(|(entry, _)| *entry);
+            let stepped_on = own && !come && set_on.is_some_and(|on| on != entry);
+            if !stepped_on {
+                self.follow_auto(&mut state, entry, seconds, playing, section, now, come);
+            }
         }
         self.keep_tempo(&mut state, said_entry, seconds, rate);
         if matches!(link, Link::Up { .. }) {

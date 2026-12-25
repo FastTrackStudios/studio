@@ -12,9 +12,17 @@ use crate::{Asked, Desktop, Now, Plan, SongPlayer};
 
 /// Keeps what it's asked, and is wherever the test says.
 #[derive(Clone, Default)]
-struct Kept(Rc<(RefCell<Vec<String>>, Cell<Option<Now>>)>);
+pub(crate) struct Kept(Rc<(RefCell<Vec<String>>, Cell<Option<Now>>)>);
 
 impl Kept {
+    /// Song `entry` played, `seconds` in.
+    pub(crate) fn plays(&self, entry: EntryId, seconds: f64) {
+        self.0.1.set(Some(Now {
+            entry,
+            seconds,
+            playing: true,
+        }));
+    }
     fn asked(&self) -> Vec<String> {
         self.0.0.take()
     }
@@ -144,6 +152,22 @@ fn a_song_stepped_on_from_leaves_the_next_its_own_time() {
     let tick = desktop.tick();
     assert_eq!((tick.transport, tick.seconds), (Some(false), None));
     assert_eq!(kept.asked(), ["stop", "forget"]);
+}
+
+/// The song on tapped again, stopped in the middle of it: Play is from where
+/// the set is, as it is for any other song tapped.
+#[test]
+fn the_song_on_tapped_again_starts_over() {
+    let home = tempfile::tempdir().expect("a home");
+    let kept = Kept::default();
+    let (desktop, entries) = open(home.path(), Some(kept.clone()));
+    assert!(desktop.transport(Transport::Play { from: 0.0 }));
+    desktop.choose(entries[0]);
+    assert_eq!(kept.asked(), ["play Paper Boats.session from 0"], "playing, it plays on");
+    assert!(desktop.transport(Transport::Seek(90.0)) && desktop.transport(Transport::Stop));
+    kept.asked();
+    desktop.choose(entries[0]);
+    assert_eq!(kept.asked(), ["forget"]);
 }
 
 /// Another set opened: the song of the one before is let go.

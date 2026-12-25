@@ -29,6 +29,10 @@ const TAILS: f64 = 3.0;
 const AT_THE_END: f64 = 0.05;
 /// How long the card is kept open with nothing playing.
 const IDLE: Duration = Duration::from_secs(30);
+/// How often a card that went away under a song is tried again.
+const AGAIN: Duration = Duration::from_secs(1);
+/// How long it's tried for before the song is stopped.
+const GIVE_UP: Duration = Duration::from_secs(60);
 /// How often the engine frees what it's done with.
 const TIDY: Duration = Duration::from_secs(2);
 
@@ -106,6 +110,7 @@ impl Feed {
             samples: Vec::new(),
             answered: 0,
             ringing: 0.0,
+            away: None,
         };
         let started = std::thread::Builder::new()
             .name("signal song".into())
@@ -199,6 +204,9 @@ struct Desk {
     answered: u64,
     /// Seconds still to render of what rings on after a stop.
     ringing: f64,
+    /// The card went away under the song: since when, and when it was last
+    /// tried.
+    away: Option<(Instant, Instant)>,
 }
 
 impl Desk {
@@ -209,6 +217,7 @@ impl Desk {
                 Filled::More => Duration::ZERO,
                 Filled::Full => FULL,
                 Filled::Nothing => IDLE,
+                Filled::Away => AGAIN,
             };
             match asked.recv_timeout(wait) {
                 Ok((turn, ask)) => self.answer(turn, ask),
@@ -320,7 +329,7 @@ impl Desk {
         told(engine, TransportAction::Play);
         filler.cut();
         song.at = Some(seconds);
-        self.ringing = 0.0;
+        (self.ringing, self.away) = (0.0, None);
         let (entry, ends) = (song.entry, song.ends);
         let since = Some((filler.played(), filler.next(), *rate));
         self.say(turn, |place| {
@@ -335,6 +344,7 @@ impl Desk {
     }
 
     fn stop(&mut self) {
+        self.away = None;
         if let Some(song) = &mut self.song
             && song.at.take().is_some()
         {
@@ -384,16 +394,33 @@ impl Desk {
             return Filled::Nothing;
         }
         if closed && let Some(at) = at {
-            // Another interface was chosen: on from there on the new card.
+            // Another interface was chosen, or it's on its way back: on from
+            // there on the new card.
+            let now = Instant::now();
+            if self.away.is_some_and(|(_, tried)| now.duration_since(tried) < AGAIN) {
+                return Filled::Away;
+            }
+            if let Err(why) = self.open_card() {
+                let since = self.away.map_or(now, |(since, _)| since);
+                if now.duration_since(since) < GIVE_UP {
+                    if self.away.is_none() {
+                        tracing::warn!(%why, "signal: the song waits for its card");
+                    }
+                    self.away = Some((since, Instant::now()));
+                    return Filled::Away;
+                }
+                tracing::warn!(%why, "signal: the song stopped with its card");
+                self.stop();
+                self.say_stopped();
+                return Filled::Nothing;
+            }
             let turn = self.answered;
             let here = lock(&self.shared.place).as_ref().map_or(at, |place| place.now().seconds);
-            let on = self.open_card().and_then(|()| {
-                let rate = self.filler.as_ref().map(Filler::rate);
-                match self.engine.as_ref().map(|(at, _)| *at) == rate {
-                    true => self.go(turn, here),
-                    false => Err("the card's rate changed: press Play".to_owned()),
-                }
-            });
+            let rate = self.filler.as_ref().map(Filler::rate);
+            let on = match self.engine.as_ref().map(|(at, _)| *at) == rate {
+                true => self.go(turn, here),
+                false => Err("the card's rate changed: press Play".to_owned()),
+            };
             if let Err(why) = on {
                 tracing::warn!(%why, "signal: the song stopped with its card");
                 self.stop();
@@ -432,6 +459,8 @@ impl Desk {
 enum Filled {
     More,
     Full,
+    /// The card isn't there: it's tried again soon.
+    Away,
     Nothing,
 }
 

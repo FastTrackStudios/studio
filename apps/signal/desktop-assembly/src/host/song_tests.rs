@@ -9,6 +9,7 @@ use song_base::{Section, SongBase};
 use tempo_map::{TempoMap, TimeSignature};
 
 use super::{BaseRead, Desktop, Heard, LOOKS_AT_SESSION, leaves, save_sheet, sheet_to_edit};
+use crate::tests::own_song::Kept;
 use crate::tests::tabs::{BASS, GUITAR, both, plays, until};
 
 fn cue(section: &str, patch: &str) -> Cue {
@@ -329,6 +330,150 @@ fn the_shows_word_places_the_song_and_none_moves_nothing() {
     desktop.pedal.take_programmed();
     assert_eq!(go(80.0, None, false), 2, "after the last section");
     assert!(desktop.pedal.take_programmed().is_empty());
+}
+
+/// A song with no tempo after one that had its own: the rig is given its own
+/// tempo back, on every patch, and one never given a song's is left alone.
+#[test]
+fn a_song_with_no_tempo_is_played_at_the_rigs_own() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, guitar, _) = both(home.path());
+    desktop.show_rig(guitar);
+    set(&desktop, &["One", "Two"]);
+    let applied = || {
+        let state = desktop.state.borrow();
+        state
+            .tabs
+            .get(guitar)
+            .expect("its tab")
+            .tempo_applied
+            .clone()
+            .map(|(_, tempo)| tempo)
+    };
+    let go_to = |song| {
+        desktop.state.borrow_mut().place = Some(Place { song, cue: 0 });
+        desktop.tick();
+    };
+    go_to(1);
+    assert_eq!(applied(), None, "no song's tempo yet");
+    let base = SongBase {
+        start: 0.0,
+        end: 24.0,
+        sections: Vec::new(),
+        tempo: TempoMap::constant(84.0, TimeSignature::default()),
+        reference: Vec::new(),
+    };
+    let read = BaseRead {
+        base: Some(base),
+        written: None,
+        looked: std::time::Instant::now(),
+    };
+    let own = {
+        let mut state = desktop.state.borrow_mut();
+        state.bases = vec![(EntryId(1), read)];
+        let own = state.tabs.get(guitar).expect("its tab").copy.now().tempo_bpm;
+        (own * 10.0).round() as i64
+    };
+    assert_ne!(own, 840);
+    go_to(0);
+    assert_eq!(applied(), Some(840));
+    go_to(1);
+    assert_eq!(applied(), Some(own));
+}
+
+/// The profile's first two patches, by their rig ids.
+fn two_patches(desktop: &Desktop) -> (String, String) {
+    let profile = desktop.profile_on(&desktop.state.borrow());
+    let mut ids = profile.stacks.iter().flat_map(|stack| {
+        stack
+            .patches
+            .iter()
+            .map(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0))
+    });
+    (ids.next().expect("a patch"), ids.next().expect("another"))
+}
+
+/// Stepped on to the next song while the last one plays out here: its next
+/// section doesn't take the player off the patch they stepped to.
+#[test]
+fn a_song_playing_out_doesnt_take_the_next_ones_patch_away() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (mut desktop, ..) = both(home.path());
+    let kept = Kept::default();
+    desktop.song = Some(Box::new(kept.clone()));
+    set(&desktop, &["One", "Two"]);
+    let (one, two) = two_patches(&desktop);
+    let section = |name: &str, start: f64| Section {
+        name: name.into(),
+        colour: None,
+        start,
+        end: start + 8.0,
+    };
+    let read = BaseRead {
+        base: Some(SongBase {
+            start: 0.0,
+            end: 16.0,
+            sections: vec![section("Chorus", 0.0), section("Outro", 8.0)],
+            tempo: TempoMap::constant(120.0, TimeSignature::default()),
+            reference: Vec::new(),
+        }),
+        written: None,
+        looked: std::time::Instant::now(),
+    };
+    {
+        let mut state = desktop.state.borrow_mut();
+        state.bases = vec![(EntryId(1), read)];
+        state
+            .sheet
+            .songs
+            .insert("One".into(), vec![cue("Chorus", &one), cue("Outro", &two)]);
+        state.sheet.songs.insert("Two".into(), vec![cue("Intro", &one)]);
+    }
+    kept.plays(EntryId(1), 7.5);
+    desktop.tick();
+    let next = Some(Place { song: 1, cue: 0 });
+    desktop.state.borrow_mut().place = next;
+    desktop.pedal.take_programmed();
+    kept.plays(EntryId(1), 8.2);
+    desktop.tick();
+    assert!(desktop.pedal.take_programmed().is_empty(), "the outro's isn't played");
+    assert_eq!(desktop.state.borrow().place, next);
+}
+
+/// A song tapped, then played: the rig in its session is brought as it
+/// plays, though the set was on the song already. One picked by hand
+/// after that stays.
+#[test]
+fn a_song_the_set_is_on_brings_its_sessions_rig_once_it_plays() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (mut desktop, _bench, guitar, bass) = both(home.path());
+    let kept = Kept::default();
+    desktop.song = Some(Box::new(kept.clone()));
+    let folder = home.path().join("One");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let mut profile = desktop.state.borrow().tabs.get(guitar).expect("its tab").copy.now();
+    profile.name = "The song's own".into();
+    let held = serde_json::to_string(&profile).expect("its text");
+    std::fs::write(
+        folder.join("One.session"),
+        format!("fx kind {{signal \"signal\"}} state {held:?}\n"),
+    )
+    .expect("written");
+    set(&desktop, &["One", "Two"]);
+    {
+        let mut state = desktop.state.borrow_mut();
+        state.folders = vec![(EntryId(1), Some(folder.display().to_string()))];
+        desktop.cue(&mut state);
+    }
+    desktop.tick();
+    assert!(plays(&desktop, BASS), "only tapped");
+    kept.plays(EntryId(1), 0.0);
+    until(&desktop, "the song's own rig", || plays(&desktop, "The song's own"));
+    desktop.show_rig(bass);
+    for _ in 0..3 {
+        desktop.tick();
+    }
+    assert!(plays(&desktop, BASS), "picked by hand");
 }
 
 /// The link gone: the show's last song is followed until the player goes to

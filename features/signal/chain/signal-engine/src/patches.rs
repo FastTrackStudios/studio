@@ -786,8 +786,14 @@ impl PatchesControl {
         let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
         let (ring, window) = &mut *heard;
         let fresh = ring.slots();
+        // Full, it holds what was played when it filled, long before now for
+        // a tuner just opened: nothing of it is the note sounding.
+        let stale = fresh >= ring.buffer().capacity();
         if let Ok(chunk) = ring.read_chunk(fresh) {
             window.extend(chunk);
+        }
+        if stale {
+            window.clear();
         }
         let excess = window.len().saturating_sub(HEARD_FRAMES);
         window.drain(..excess);

@@ -260,6 +260,12 @@ impl AutoPatches {
         self.current.clone()
     }
 
+    /// The set played `id` as it came to its place: when the rig is seen on
+    /// it, it's nobody's hand.
+    pub fn played(&mut self, id: &str) {
+        self.fired = Some(id.to_owned());
+    }
+
     /// The rig seen playing `id`: a change to a patch that wasn't fired is
     /// the owner's hand, held till the next change point.
     pub fn rig_plays(&mut self, id: &str) {
@@ -324,6 +330,27 @@ impl AutoPatches {
 mod tests {
     use super::*;
     use crate::Alternate;
+
+    /// The set's first patch, played as it opened, holds nothing: a show
+    /// joined in the chorus plays the chorus's. One picked by hand does.
+    #[test]
+    fn a_patch_the_set_played_isnt_the_players_hand() {
+        let chorus = ChangePoint {
+            cue: 2,
+            step: 0,
+            patch: "a/chorus".into(),
+        };
+        for by_the_set in [true, false] {
+            let mut auto = AutoPatches::default();
+            auto.rig_made("a/start");
+            if by_the_set {
+                auto.played("a/intro");
+            }
+            auto.rig_plays("a/intro");
+            let fired = auto.at(1, &chorus, 60.0, true, 0.0) == Change::Fire("a/chorus".into());
+            assert_eq!(fired, by_the_set);
+        }
+    }
 
     /// The next set's first song has the last one's number: it still plays
     /// its patch, though another was picked by hand before.

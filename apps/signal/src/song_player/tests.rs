@@ -149,7 +149,7 @@ fn a_place_clicked_straight_after_play_is_where_it_plays() {
 }
 
 /// The interface unplugged under a song: it's opened again and the song
-/// goes on there.
+/// goes on there, though it isn't there yet when it's first looked for.
 #[test]
 fn a_song_goes_on_once_its_interface_is_back() {
     let folder = tempfile::tempdir().expect("a folder");
@@ -159,10 +159,12 @@ fn a_song_goes_on_once_its_interface_is_back() {
     let feed = Feed::default();
     let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (gives, was) = (feed.clone(), gone.clone());
-    let fillers = std::sync::Mutex::new(vec![second, first]);
+    let fillers = std::sync::Mutex::new(vec![Some(second), None, Some(first)]);
     let song = feed.player(Arc::new(move || {
         let filler = fillers.lock().expect("the fillers").pop().expect("another");
-        gives.give(filler);
+        gives.give(filler.ok_or_else(|| signal_performance::RigError::NoDevice {
+            why: "the interface isn't plugged in".into(),
+        })?);
         let is_first = !was.load(std::sync::atomic::Ordering::Relaxed);
         Ok(Held::of(was.clone(), move |gone| {
             is_first && gone.load(std::sync::atomic::Ordering::Relaxed)

@@ -255,6 +255,25 @@ fn the_input_mutes_with_a_fade_and_the_tuner_still_hears_it() {
     assert!(tuned.iter().all(|s| *s == 0.5), "the tuner hears the instrument, muted or not");
 }
 
+/// A tuner opened well into the song reads the string sounding now, not what
+/// was played when nobody was reading.
+#[test]
+fn a_tuner_opened_late_hears_whats_played_now() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0))], "a/1");
+    play_input(
+        &mut rig,
+        800,
+        |n| if n < 780 { 0.5 } else { 0.25 },
+        |n| {
+            if n == 790 {
+                let _ = control.heard();
+            }
+        },
+    );
+    let tuned = control.heard();
+    assert!(!tuned.is_empty() && tuned.iter().all(|s| *s == 0.25), "{:?}", tuned.first());
+}
+
 /// The playing patch rebuilt with another block, swapped in with the
 /// fade: no step, the new block answers, the old patch freed on the
 /// control side.
