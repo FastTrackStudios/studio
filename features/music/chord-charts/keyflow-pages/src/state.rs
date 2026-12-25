@@ -326,6 +326,11 @@ impl Keyflow {
             .and_then(|supply| supply.memory.as_ref()?.0.get(LEFT_OUT))
             .map(|kept| crate::shown::LeftOut::named(&kept))
             .unwrap_or_default();
+        let lengths = supply
+            .as_ref()
+            .and_then(|supply| supply.memory.as_ref()?.0.get(crate::length_pad::LENGTHS))
+            .map(|kept| crate::length_pad::Lengths::named(&kept))
+            .unwrap_or_default();
         let home_first = supply.as_ref().is_some_and(|supply| supply.home_first);
         let first = open
             .or_else(|| library.first().cloned().filter(|_| !home_first))
@@ -361,7 +366,10 @@ impl Keyflow {
             viewport: Signal::new(None),
             sheet: Signal::new(None),
             bare: Signal::new(true),
-            touch: Signal::new(crate::touch_edit::Touch::default()),
+            touch: Signal::new(crate::touch_edit::Touch {
+                lengths,
+                ..crate::touch_edit::Touch::default()
+            }),
             stage: Signal::new(None),
             hints: Signal::new(false),
             shown_for: Signal::new(shown_for),
@@ -1525,7 +1533,7 @@ impl Keyflow {
         note.set(Some("New chart".to_owned()));
         // By thumb, its chords are written first.
         if self.phone() {
-            self.choose_pane(crate::touch_edit::Pane::Chords);
+            self.edit_by_touch(crate::touch_edit::Pane::Chords);
         }
         Ok(())
     }

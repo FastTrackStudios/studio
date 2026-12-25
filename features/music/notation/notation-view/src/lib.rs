@@ -256,6 +256,11 @@ pub struct PageState {
     pub hovered: gesture::Selected,
     /// Whether the page was last pressed by a finger or a pencil.
     pub touched: bool,
+    /// The scale where the input is: what duration mode's degrees are.
+    pub scale: keyflow_lang::edit::Scale,
+    /// What the note in hand is called, in note input
+    /// ([`keyflow_lang::edit::InputState::hand_name`]).
+    pub hand: Option<String>,
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -671,6 +676,8 @@ pub fn EngravedPage(
         hovered: tools.context.borrow().hovered,
         touched: touched() && lifted(),
         typing: tools.context.borrow().editing.typing.clone(),
+        scale: tools.context.borrow().scale(),
+        hand: tools.context.borrow().hand(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {

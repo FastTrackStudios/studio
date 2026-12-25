@@ -82,11 +82,11 @@ fn the_toolbars_buttons_are_the_pages_own_actions() {
     assert_eq!(Action::Input(InputMode::Note).does(), Does::Page(ChartViewAction::NoteInputByName));
     assert_eq!(
         Action::Note(keyflow_lang::edit::Value::Quarter).does(),
-        Does::Page(ChartViewAction::ChartDigit { digit: 5 })
+        Does::Page(ChartViewAction::ChooseLength { digit: 5 })
     );
     assert_eq!(
         Action::Note(keyflow_lang::edit::Value::ThirtySecond).does(),
-        Does::Page(ChartViewAction::ChartDigit { digit: 2 })
+        Does::Page(ChartViewAction::ChooseLength { digit: 2 })
     );
     assert_eq!(Action::Accidental(-1).does(), Does::Page(ChartViewAction::SetAccidental { by: -1 }));
     assert_eq!(
@@ -2355,6 +2355,9 @@ mod import {
                 assert!(at < 60_000.0, "it comes");
             }
         };
+        // A phone opens on Home once it is measured.
+        until(&mut window, &|window| window.in_runtime(|| keyflow.phone()));
+        window.settle_until_quiet(25.0, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
         until(&mut window, &|window| {
             window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
@@ -2377,6 +2380,55 @@ mod import {
         assert!(drawn(&window, "[data-touch-typing] input"), "and it is still there to mend");
         press(&mut window, "Backspace");
         until(&mut window, &|window| !drawn(window, "[data-phone-said]"));
+    }
+
+    #[test]
+    fn duration_mode_s_keys_write_by_degree_and_a_chord_takes_its_quality() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut until = |window: &mut Headless, what: &str, done: &dyn Fn(&mut Headless) -> bool| {
+            while !done(window) {
+                at += 10.0;
+                window.settle_until_quiet(at, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
+                assert!(at < 1_000.0, "{what}");
+            }
+        };
+        // A phone opens on Home once it is measured.
+        until(&mut window, "measured", &|window| window.in_runtime(|| keyflow.phone()));
+        window.settle_until_quiet(25.0, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        until(&mut window, "a chart", &|window| {
+            window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
+        });
+        window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Duration));
+        until(&mut window, "the mode", &|window| {
+            window.in_runtime(|| keyflow.page.peek().input.by_degree.is_some()) && drawn(window, "[data-touch-key=degree-1]")
+        });
+        let mut press = |window: &mut Headless, key: &str, hand: &str| {
+            let spot = window
+                .middle(&format!("[data-touch-key=\"{key}\"]"))
+                .unwrap_or_else(|| panic!("{key} is drawn"));
+            window.down(spot, 0.0);
+            window.up(spot, 0.0);
+            until(window, &format!("{key}: {hand}"), &|window| {
+                window.in_runtime(|| keyflow.page.peek().hand.clone().unwrap_or_default()) == hand
+            });
+        };
+        press(&mut window, "degree-1", "C3");
+        press(&mut window, "degree-3", "E3");
+        press(&mut window, "kind-Chords", "");
+        press(&mut window, "degree-7", "Bdim");
+        press(&mut window, "flat", "Bbdim");
+        press(&mut window, "qualities", "Bbdim");
+        press(&mut window, "quality-maj7", "Bbmaj7");
+        press(&mut window, "qualities", "Bbmaj7");
+        assert!(
+            drawn(&window, "[data-touch-key=kind-Rhythms]"),
+            "the same key gives the switches back"
+        );
     }
 
     #[test]

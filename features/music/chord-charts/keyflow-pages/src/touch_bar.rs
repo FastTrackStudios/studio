@@ -62,6 +62,8 @@ pub(crate) const EDIT: Icon = Icon(&[
 /// milliseconds.
 const HELD: u64 = 380;
 const AGAIN: u64 = 110;
+/// How far up or down a finger goes on a key for a flick, px.
+const FLICK: f64 = 16.0;
 
 /// One key.
 #[component]
@@ -92,7 +94,15 @@ pub(crate) fn Key(
     #[props(default)]
     plain: bool,
     #[props(default)] wide: f64,
+    /// Two rows high.
+    #[props(default)]
+    tall: bool,
+    /// A flick on it up (1) or down (-1), in place of a press.
+    #[props(default)]
+    onflick: Option<EventHandler<i8>>,
 ) -> Element {
+    let high = if tall { 2.0 * SIDE } else { SIDE };
+    let holds = if onflick.is_some() { "none" } else { "manipulation" };
     let (ground, ink) = match (lit, off, plain) {
         (true, ..) => (ACCENT, "#ffffff"),
         (_, true, _) => ("rgba(255,255,255,0.03)", "rgba(237,237,239,0.34)"),
@@ -104,6 +114,7 @@ pub(crate) fn Key(
     let font = match says.chars().count() {
         // The modes on a phone's side.
         _ if wide > 1.0 && wide < 1.1 => 12,
+        8 if wide > 1.0 => 12,
         _ if wide > 1.0 => 14,
         0..=3 if strong => 18,
         0..=4 => 15,
@@ -117,6 +128,8 @@ pub(crate) fn Key(
     // (its click is then not one more).
     let mut turn = use_signal(|| 0_u32);
     let mut went_on = use_signal(|| false);
+    // Where a finger came down on it.
+    let mut flick = use_signal(|| None::<f64>);
     let mut let_go = move || {
         let next = turn.peek().wrapping_add(1);
         turn.set(next);
@@ -130,8 +143,9 @@ pub(crate) fn Key(
             "aria-label": "{says}",
             "aria-pressed": "{lit}",
             "aria-disabled": "{off}",
-            style: "flex:{grows} 1 {least}px; min-width:0; height:{SIDE}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;",
-            onpointerdown: move |_| {
+            style: "flex:{grows} 1 {least}px; min-width:0; height:{high}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:{holds}; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;",
+            onpointerdown: move |event| {
+                flick.set(Some(event.client_coordinates().y));
                 if !repeats {
                     return;
                 }
@@ -147,7 +161,15 @@ pub(crate) fn Key(
                     }
                 });
             },
-            onpointerup: move |_| let_go(),
+            onpointerup: move |event| {
+                let_go();
+                let from = flick.write().take();
+                let up = from.map_or(0.0, |from| from - event.client_coordinates().y);
+                if let Some(onflick) = onflick.filter(|_| up.abs() >= FLICK && !off) {
+                    went_on.set(true);
+                    onflick.call(if up > 0.0 { 1 } else { -1 });
+                }
+            },
             onpointercancel: move |_| let_go(),
             onpointerleave: move |_| let_go(),
             onclick: move |_| {
@@ -156,7 +178,7 @@ pub(crate) fn Key(
                 }
             },
             // The target is the whole cell; the face leaves a gap.
-            div { style: "width:calc(100% - 5px); height:{SIDE - 5.0}px; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:9px; background:{ground}; color:{ink}; font-size:{font}px; line-height:1.1; font-weight:600; white-space:nowrap;",
+            div { style: "width:calc(100% - 5px); height:{high - 5.0}px; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:9px; background:{ground}; color:{ink}; font-size:{font}px; line-height:1.1; font-weight:600; white-space:nowrap;",
                 if let Some(icon) = icon {
                     IconView { icon, size: 20.0 }
                 } else if let Some(glyph) = glyph {
@@ -225,6 +247,12 @@ fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
     if let Some(why) = keyflow.said.read().clone() {
         return (why, String::new(), true);
     }
+    if pane == Pane::Duration {
+        let page = keyflow.page.read();
+        let (main, sub) = placed(&notation_view::touch::without_keys(&page.status));
+        let hand = page.hand.as_deref().map(crate::theory::shown);
+        return (main, hand.unwrap_or(sub), false);
+    }
     if pane == Pane::Chords {
         let (main, sub) = crate::chord_pad::told(
             &keyflow.last_page.read(),
@@ -250,7 +278,7 @@ fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
 fn placed(status: &str) -> (String, String) {
     let mut words: Vec<&str> = status
         .split(" \u{b7} ")
-        .filter(|word| !["Notes", "voice 1"].contains(word))
+        .filter(|word| !["Notes", "Chords", "Rhythms", "voice 1"].contains(word))
         .collect();
     let Some(at) = words.iter().position(|word| word.to_lowercase().starts_with("bar")) else {
         return (words.join(", "), String::new());
@@ -327,11 +355,13 @@ fn TouchBar(pane: Pane) -> Element {
     };
     // On its side the modes end the second row, never start a third.
     let mode = if sideways { 1.05 } else { 1.2 };
+    // The longest name there has the room it needs.
+    let wide = move |each: Pane| if sideways && each == Pane::Duration { 1.25 } else { mode };
     let panes = rsx! {
         for each in Pane::ALL {
-            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: mode, onpress: move |()| keyflow.choose_pane(each) }
+            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: wide(each), onpress: move |()| keyflow.choose_pane(each) }
             // Words are typed on the phone's own keyboard, in the keys' place.
-            if each == Pane::Notes {
+            if each == Pane::Duration {
                 Key { mark: "pane-Words", says: "Words", lit: false, plain: true, wide: mode, onpress: move |()| keyflow.touch_words() }
             }
         }
@@ -348,6 +378,8 @@ fn TouchBar(pane: Pane) -> Element {
             Pane::Marks => rsx! {
                 Key { mark: "find", says: "Find a mark", lit: false, plain: true, icon: FIND, onpress: move |()| keyflow.run(Action::Palette) }
             },
+            // Its row is full: six modes, each a thumb wide.
+            Pane::Duration => rsx! {},
             Pane::Select => rsx! {
                 Key { mark: "more", says: "More", lit: (keyflow.menu)().is_some(), plain: true, icon: MORE, onpress: move |()| crate::menu::open(keyflow, (0.0, 0.0)) }
             },
@@ -369,7 +401,7 @@ fn TouchBar(pane: Pane) -> Element {
                         match pane {
                             Pane::Chords => keyflow.take_chord(),
                             Pane::Marks => keyflow.take_mark(),
-                            Pane::Select | Pane::Notes => keyflow.touch_does(V::ChartDelete),
+                            Pane::Select | Pane::Notes | Pane::Duration => keyflow.touch_does(V::ChartDelete),
                         }
                     } }
                     Key { mark: "undo", says: "Undo", lit: false, plain: true, icon: navigation::UNDO, onpress: move |()| keyflow.run(Action::Undo) }
@@ -381,6 +413,7 @@ fn TouchBar(pane: Pane) -> Element {
                 }
                 match pane {
                     Pane::Notes => rsx! { NoteKeys {} },
+                    Pane::Duration => rsx! { crate::length_pad::LengthPad {} },
                     Pane::Select => rsx! { SelectionKeys {} },
                     Pane::Chords => rsx! { ChordPad {} },
                     Pane::Marks => rsx! { crate::mark_pad::MarkPad {} },
@@ -396,7 +429,7 @@ fn TouchBar(pane: Pane) -> Element {
 
 /// A key that runs an action, lit as the palette's cell for it is.
 #[component]
-fn Does(
+pub(crate) fn Does(
     action: Action,
     #[props(into)] says: String,
     #[props(default)] glyph: Option<Glyph>,

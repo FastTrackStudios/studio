@@ -324,7 +324,7 @@ fn EditButton() -> Element {
             role: "button",
             "aria-label": "Edit the chart",
             style: "flex:none; width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border-radius:{TOUCH / 2.0}px; color:var(--as-text); cursor:pointer; touch-action:manipulation;",
-            onclick: move |_| keyflow.choose_pane(crate::touch_edit::Pane::Select),
+            onclick: move |_| keyflow.edit_by_touch(crate::touch_edit::Pane::Select),
             IconView { icon: crate::touch_bar::EDIT, size: 20.0 }
         }
     }

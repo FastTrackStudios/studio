@@ -29,6 +29,7 @@ pub mod handout;
 pub mod home;
 pub mod import;
 pub mod keyboard_in;
+pub mod length_pad;
 pub mod link;
 pub mod live;
 pub mod look;
