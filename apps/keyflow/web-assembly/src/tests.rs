@@ -895,6 +895,7 @@ mod marks {
 }
 
 mod here {
+    use kept_drive_access::Device as _;
     use kept_drive_access::memory::Memory;
     use keyflow_pages::chart::OpenChart;
 
@@ -926,6 +927,23 @@ mod here {
                 [("tide.kf", "Tide", "VS 4\nG | C"), ("ebb.kf", "Ebb", "CH 4\nD")],
                 "each once, as last changed"
             );
+        });
+    }
+
+    #[test]
+    fn a_chart_there_was_no_room_to_list_is_not_said_to_be_kept() {
+        let device = Memory::default();
+        pollster::block_on(async {
+            let here = Here::new(device.clone());
+            let tide = chart("tide.kf", "Tide", "VS 4\nG");
+            assert!(here.put(&tide).await);
+            // The chart fits, and the list of what's here doesn't.
+            device.remove("here/").await;
+            device.full.set(true);
+            assert!(!here.put(&tide).await, "no page would find it again");
+            device.full.set(false);
+            assert!(here.put(&tide).await);
+            assert_eq!(here.charts().await.len(), 1);
         });
     }
 
