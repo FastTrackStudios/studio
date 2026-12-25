@@ -622,6 +622,45 @@ fn compare_toggles_between_a_snapshot_and_the_mix_as_it_was() {
     );
 }
 
+/// From one snapshot to another that's about other tracks: only the second
+/// is heard, over the mix as it was, and that's what comes back.
+#[test]
+fn another_snapshot_compared_is_heard_over_the_mix_as_it_was() {
+    let of = |id: u64, name: &str, track: u64| TakeSnapshot {
+        id: s(id),
+        name: name.into(),
+        scope: Some([t(track)].into()),
+        only: None,
+        parent: None,
+    };
+    let mut song = Song::new();
+    let mut snapshots = MixSnapshots::default();
+    for take in [of(1, "Kick", 2), of(2, "Bass", 4)] {
+        snapshots = snapshots.apply(&take, song.mix()).expect("allowed").0;
+    }
+    song.run(&scramble());
+    let before = song.clone();
+    let mut press = |id: u64, song: &mut Song| {
+        let (next, recall) = snapshots.apply(&CompareSnapshot { id: s(id) }, song.mix()).expect("allowed");
+        song.run(&recall.changes);
+        snapshots = next;
+    };
+    press(1, &mut song);
+    press(2, &mut song);
+    let (gains, pans) = (
+        [2, 4].map(|n| song.mixer.strip(t(n)).gain),
+        [2, 4].map(|n| song.mixer.strip(t(n)).pan),
+    );
+    assert_eq!(
+        (gains, pans),
+        ([2.0, 1.0], [0.0, 0.0]),
+        "the kick as it was, the bass as it was kept"
+    );
+    press(2, &mut song);
+    assert!(same(&song.snapshot(None, None), &before.snapshot(None, None)));
+    assert_eq!(snapshots.comparing, None);
+}
+
 #[test]
 fn keep_stores_a_snapshot_as_it_is_and_building_makes_them_again() {
     let song = Song::new();

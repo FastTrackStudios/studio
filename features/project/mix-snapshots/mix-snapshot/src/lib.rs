@@ -592,6 +592,20 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
     out.changes.extend(adds);
 }
 
+/// The mix once `changes` ran on it: its strips, sends and effects. One it
+/// refuses changes nothing here, and is refused where it's run.
+fn after(mix: Mix, changes: &[Change]) -> (Mixer, Routing, EffectChains) {
+    let (mut mixer, mut routing, mut effects) = (mix.mixer.clone(), mix.routing.clone(), mix.effects.clone());
+    for change in changes {
+        match change {
+            Change::Mixer(action) => mixer = mixer.apply(mix.tracks, action).unwrap_or(mixer),
+            Change::Routing(action) => routing = routing.apply(mix.tracks, action).unwrap_or(routing),
+            Change::Effects(action) => effects = effects.apply(action, |_| true).unwrap_or(effects),
+        }
+    }
+    (mixer, routing, effects)
+}
+
 /// One thing that differs between two mixes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -862,10 +876,22 @@ impl MixSnapshots {
                         recalled = recall(before, None, mix);
                         next.comparing = None;
                     }
-                    // Another while comparing: hear it, keep the same before.
+                    // Another while comparing: it's heard over the mix as it was,
+                    // not over the one heard till now, and it may cover more.
                     Some((_, before)) => {
-                        recalled = recall(snapshot, None, mix);
-                        next.comparing = Some((*id, before.clone()));
+                        recalled = recall(before, None, mix);
+                        let (mixer, routing, effects) = after(mix, &recalled.changes);
+                        let was = Mix {
+                            tracks: mix.tracks,
+                            mixer: &mixer,
+                            routing: &routing,
+                            effects: &effects,
+                        };
+                        let before = capture(String::new(), snapshot.scope.as_ref(), Some(&snapshot.only), was);
+                        let heard = recall(snapshot, None, was);
+                        recalled.changes.extend(heard.changes);
+                        recalled.missing = heard.missing;
+                        next.comparing = Some((*id, before));
                     }
                     None => {
                         let before = capture(String::new(), snapshot.scope.as_ref(), Some(&snapshot.only), mix);
