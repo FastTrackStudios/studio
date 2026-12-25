@@ -499,8 +499,9 @@ pub fn EngravedPage(
     let mut scroller: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     // The page, to take the keys: focused when it mounts and on every press.
     let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
+    let typed_beside = aim.is_some_and(|aim| aim.typed);
     let focus = move || {
-        if let Some(root) = root.peek().clone() {
+        if let Some(root) = root.peek().clone().filter(|_| !typed_beside) {
             spawn(async move {
                 // A page that can't take focus keeps the keys where they are.
                 let _ = root.set_focus(true).await;
@@ -689,6 +690,13 @@ pub fn EngravedPage(
         let _ = opened;
         unpinch.set(None);
     }));
+    let section = aim
+        .and_then(|aim| aim.section)
+        .and_then(|within| touch::section_of(&geometry, within));
+    let unpinched = match (section, pane()) {
+        (Some(section), Some(view)) => touch::section_near(section, view),
+        _ => unpinched,
+    };
     let near = pinched().unwrap_or(unpinched);
     let showing = {
         let context = tools.context.borrow();
@@ -933,6 +941,7 @@ pub fn EngravedPage(
     let marked_up = ink::placed(&annotations, &page, &geometry);
     let marking = (page.clone(), geometry.clone());
     // What the chart opens with, pressed; not while notes are entered or the pen is out.
+    let chords = tools.context.borrow().input.state.by_degree == Some(keyflow_lang::edit::Kind::Chords);
     let openings = shown.as_ref().map(|shown| shown.engraved.openings.clone()).unwrap_or_default();
     let title_at = openings
         .iter()
@@ -940,7 +949,7 @@ pub fn EngravedPage(
         .map(|(_, rect)| *rect);
     let untitled = untitled.zip(title_at);
     let openings = onopening
-        .filter(|_| !input.is_input() && pen.is_none())
+        .filter(|_| (!input.is_input() || chords) && pen.is_none())
         .map(|told| (told, openings));
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
@@ -988,9 +997,13 @@ pub fn EngravedPage(
     // Where the editing is (the note input's cursor, else the selection),
     // kept in view as it moves: the page goes only when it's off it, or
     // when it has just come nearer or gone back.
+    // A section shown goes whole where it fits, else what's selected in it.
+    let whole_section = section.filter(|section| pane().is_some_and(|(_, tall)| section.h * near <= tall));
     let editing_at: Option<[i64; 3]> = {
         let context = tools.context.borrow();
-        let target = if context.input.mode().is_input() {
+        let target = if whole_section.is_some() {
+            whole_section
+        } else if context.input.mode().is_input() {
             let (bar, tick) = modes::place(context.input.state.cursor);
             touch::tick_at(&geometry, bar, tick)
         } else {
@@ -1010,6 +1023,7 @@ pub fn EngravedPage(
     .map_or(0, |bar| (bar.w * near * 1.12) as i64);
     let written = writing
         .and_then(|bar| touch::being_written(&geometry, bar))
+        .or(section.map(|section| (section.x, section.x + section.w)))
         .map(|(left, right)| [left, right].map(|edge| (edge * near) as i64));
     // The view's own size too: a sheet that opens over the page's foot
     // (a phone's palette) must not leave the selection under it.
@@ -1140,12 +1154,27 @@ pub fn EngravedPage(
                     loupe.set(drawn);
                 }
             };
+            // A tap a little slow is a tap.
+            let said = match said {
+                Said::Lifted
+                    if hand
+                        .held
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|held| held.only_tapped(&tools.context.borrow(), hand.by.get())) =>
+                {
+                    let (x, y) = hand.finger.get();
+                    Said::Tapped(Point { x, y })
+                }
+                said => said,
+            };
             match said {
                 Said::Nothing | Said::Wait(_) => {}
                 Said::Rested(finger) | Said::Grabbed(_, finger) => {
                     let at = on_page(finger);
                     let held = {
                         let mut context = tools.context.borrow_mut();
+                        *hand.before.borrow_mut() = Some((context.editing.clone(), context.input.state.picks.clone()));
                         context.pointer = None;
                         match said {
                             Said::Grabbed(end, _) => touch::Held::grab(&context, end, at),
@@ -1156,6 +1185,7 @@ pub fn EngravedPage(
                     held_down.set(held.is_some());
                     *hand.held.borrow_mut() = held;
                     hand.finger.set((finger.x, finger.y));
+                    hand.by.set((0.0, 0.0));
                     draw(finger, Point { x: 0.0, y: 0.0 });
                     *moved.write() += 1;
                 }
@@ -1212,6 +1242,19 @@ pub fn EngravedPage(
                 // A chart being read has its taps from the browser (`ontap`).
                 Said::Tapped(_) if ontap.is_some() => {}
                 Said::Tapped(finger) => {
+                    // Taken for a rest meanwhile: what that did is undone.
+                    let before = hand.before.borrow_mut().take();
+                    if hand.held.borrow_mut().take().is_some()
+                        && let Some((editing, picks)) = before
+                    {
+                        let mut context = tools.context.borrow_mut();
+                        context.editing = editing;
+                        context.input.state.picks = picks;
+                        context.dragging = None;
+                        held_down.set(false);
+                        shadow.set(None);
+                        loupe.set(None);
+                    }
                     let at = on_page(finger);
                     let at = if input.is_input() {
                         at
@@ -1288,6 +1331,8 @@ pub fn EngravedPage(
     } else {
         format!(" transform:scale({near:.4});")
     };
+    // Drawn smaller than it's laid out, it stays in the middle.
+    let indent = ((1.0 - near) * f64::from(size.0) / 2.0).max(0.0);
     let (finger_corner, finger_down, finger_moved, finger_up, finger_gone) =
         (hand.clone(), hand.clone(), hand.clone(), hand.clone(), hand.clone());
     // The ink's own while a pen is out.
@@ -1381,7 +1426,7 @@ pub fn EngravedPage(
                 div {
                     "data-engraved-sheets": "",
                     "data-engraved-near": "{near:.2}",
-                    style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px; transform-origin:0 0;{scaled}",
+                    style: "position:relative; left:{indent}px; margin:{margin}; width:{size.0}px; height:{size.1}px; transform-origin:0 0;{scaled}",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
                             Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), page: sheet.clone(), n }
@@ -1467,7 +1512,7 @@ pub fn EngravedPage(
                             if let (touch::Said::Wait(turn), None) = (said, ontap) {
                                 let hand = finger_down.clone();
                                 spawn(async move {
-                                    futures_timer::Delay::new(std::time::Duration::from_millis(touch::HOLD)).await;
+                                    touch::rest().await;
                                     let said = hand.fingers.borrow_mut().rested(turn);
                                     hand.act(said);
                                 });
@@ -1478,7 +1523,7 @@ pub fn EngravedPage(
                             if !by_finger {
                                 return;
                             }
-                            let said = finger_moved.fingers.borrow_mut().moved(&touch::points(&event));
+                            let said = finger_moved.fingers.borrow_mut().moved(&touch::points(&event), finger_moved.now());
                             if finger_moved.fingers.borrow().are_ours() {
                                 event.prevent_default();
                             }
@@ -1719,6 +1764,8 @@ impl PartialEq for Same<Option<Shown>> {
 struct Hand {
     fingers: RefCell<touch::Fingers>,
     held: RefCell<Option<touch::Held>>,
+    /// What was selected before the finger held anything.
+    before: RefCell<Option<(gesture::Editing, Vec<keyflow_lang::edit::Pick>)>>,
     /// The page's corner in the window, as the last finger came down.
     corner: std::cell::Cell<(f64, f64)>,
     /// How far the view was scrolled then.
@@ -1741,8 +1788,12 @@ impl Hand {
         }
     }
 
-    /// Milliseconds, to tell a tap from a rest.
+    /// When the event being handled was made, milliseconds, to tell a tap from
+    /// a rest: else now.
     fn now(&self) -> f64 {
+        if let Some(made) = touch::made_at() {
+            return made;
+        }
         self.since.get_or_init(web_time::Instant::now).elapsed().as_secs_f64() * 1000.0
     }
 }

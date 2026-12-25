@@ -358,6 +358,7 @@ impl Engine {
                     actions: with_written_notes(&project, actions.collect()),
                 });
             }
+            actions::Action::Presets(preset) if preset.loads() => return self.preset_loaded(&project, preset),
             actions::Action::Edit(edit) => edit,
             other => {
                 return Err(actions::ActionError::NotServed {

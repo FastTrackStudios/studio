@@ -77,6 +77,29 @@ impl Shape {
         ([4, 6].contains(&frets.len()) && frets.iter().any(Option::is_some)).then_some(Self { frets })
     }
 
+    /// Whether it is `chord` in `key`, which a shape written for a number
+    /// isn't in every key. A player's own may leave notes out, or add one
+    /// over the chord's bass.
+    #[must_use]
+    pub fn sounds(&self, chord: &Chord, key: Option<&Key>, on: Fretted) -> bool {
+        let Some(root) = chord.root.resolve(key) else { return true };
+        let bass = chord
+            .bass
+            .as_ref()
+            .and_then(|bass| bass.resolve(key))
+            .map(|bass| bass.semitone % 12);
+        let mut tones: Vec<u8> = chord.pitch_classes().iter().map(|from| (root.semitone + from) % 12).collect();
+        tones.extend(bass);
+        let strings = on.strings().iter().zip(&self.frets);
+        let mut heard: Vec<u8> = strings.filter_map(|(open, fret)| Some((open + (*fret)?) % 12)).collect();
+        let lowest = heard.first().copied();
+        heard.sort_unstable();
+        heard.dedup();
+        let added = heard.iter().filter(|note| !tones.contains(note)).count();
+        let on_its_bass = !on.has_bass() || lowest == Some(root.semitone % 12) || lowest == bass;
+        added == 0 || (added * 2 < heard.len() && on_its_bass)
+    }
+
     /// The fret its diagram starts at: 1, unless it doesn't fit from there.
     #[must_use]
     pub fn first_fret(&self) -> u8 {
@@ -329,6 +352,31 @@ mod tests {
         assert_eq!((open.first_fret(), open.shown(), open.barre()), (1, 4, None));
         for wrong in ["", "xxxxxx", "x3201", "x32o10", "x-99-1-1-1-1"] {
             assert_eq!(Shape::parse(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_players_own_shape_is_its_chord_in_one_key() {
+        let is = |shape: &str, chord: &str, key: &str| {
+            let chord = Chord::parse(&crate::parsing::Lexer::new(chord.to_owned()).tokenize()).expect(chord);
+            let key = Key::parse(key).expect("a key");
+            Shape::parse(shape).expect("a shape").sounds(&chord, Some(&key), Fretted::Guitar)
+        };
+        for (shape, chord, key) in [
+            ("x33211", "4", "C"),
+            ("x24400", "5", "E"),
+            ("x3x003", "5/1", "C"),
+            ("x32033", "1", "C"),
+        ] {
+            assert!(is(shape, chord, key), "{shape} is {chord} in {key}");
+        }
+        for (shape, chord, key) in [
+            ("x33211", "4", "G"),
+            ("x32010", "1", "F"),
+            ("x355xx", "1", "G"),
+            ("133211", "4", "D"),
+        ] {
+            assert!(!is(shape, chord, key), "{shape} isn't {chord} in {key}");
         }
     }
 }

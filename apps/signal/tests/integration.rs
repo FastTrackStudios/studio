@@ -42,6 +42,8 @@ mod recital_plan;
 mod setlists;
 #[path = "integration/sizes.rs"]
 mod sizes;
+#[path = "integration/strip.rs"]
+mod strip;
 #[path = "integration/tabs.rs"]
 mod tabs;
 #[cfg(feature = "agent")]

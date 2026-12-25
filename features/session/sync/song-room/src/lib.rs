@@ -20,6 +20,10 @@
 //!   keeper, moves the history's name on ([`SongRoom::took_in`]): a copy that
 //!   was away and made that very change itself mustn't have it twice.
 //!
+//! - **A guest is taken at the carrier's word** ([`Standing`]), whatever they
+//!   say: they never write the file, no history of theirs stays, and what they
+//!   claim to know of the file's versions is passed over.
+//!
 //! It keeps no clock and no thread: its owner calls [`SongRoom::step`], then
 //! the host's own `receive`, `announce` and `heartbeat`.
 //!
@@ -28,7 +32,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use carrier::{Carrier as _, CarrierRef, Event, PeerId, To};
+use carrier::{Carrier as _, CarrierRef, Event, PeerId, Standing, Standings, To};
 use project::{Project as _, ProjectAction, ProjectState};
 use sync::{SharedDocument as _, Version};
 
@@ -49,8 +53,13 @@ const SAY_MS: f64 = 2_000.0;
 const GONE_MS: f64 = 6_000.0;
 /// How long the whole of a history is waited for before it's asked for again.
 const ASK_AGAIN_MS: f64 = 5_000.0;
+/// How long until a guest is given the whole of a history again.
+const GIVEN_MS: f64 = 3_000.0;
 /// The most versions of the file a history remembers.
 const KNOWN: usize = 64;
+
+/// The most writes under way that are remembered.
+const WRITING: usize = 8;
 
 /// What `mine` (changed since `base`) did, as actions that do it again on
 /// `theirs`: none when no merge is certain.
@@ -85,12 +94,22 @@ struct Inner {
     begun: f64,
     /// The last version of the file our copy is known to hold whole.
     base: ProjectState,
-    /// The file's versions our copy holds, by their texts' numbers.
+    /// The file's versions our copy holds, by their texts' numbers, the last
+    /// written last.
     known: Vec<u64>,
+    /// The version the file was last known to be: one before it found there
+    /// now has been put back.
+    filed: u64,
+    /// What of our history is in the file, and the versions on their way there.
+    wrote: Version,
+    writing: Vec<(u64, Version)>,
+    /// The version last compared with the file's.
+    looked: Version,
     /// Versions another copy of our history holds, ours once it has all that
-    /// one had.
-    coming: BTreeMap<u64, Version>,
+    /// one had, in the order they were told.
+    coming: Vec<(u64, Version)>,
     carrier: Option<CarrierRef>,
+    standings: Standings,
     inside: Inside,
     others: BTreeMap<PeerId, Other>,
     /// This device may change the song.
@@ -104,6 +123,8 @@ struct Inner {
     said: f64,
     /// The history asked for, and when.
     asked: Option<(u64, f64)>,
+    /// When each guest was last given the whole: it isn't made for them at every word.
+    given: BTreeMap<PeerId, f64>,
     now: f64,
 }
 
@@ -133,6 +154,7 @@ impl SongRoom {
     pub fn open(make: Make, again: Again, author: u64, file: &ProjectState, edits: bool, now: f64) -> Result<SongRoom, Unopened> {
         let seed = seed(&*make, file)?;
         let song = Song::new(make, author, file, &seed)?;
+        let wrote = song.version();
         Ok(SongRoom {
             song: Arc::new(song),
             again,
@@ -143,8 +165,13 @@ impl SongRoom {
                 begun: now,
                 base: file.clone(),
                 known: vec![number_of(file)],
-                coming: BTreeMap::new(),
+                filed: number_of(file),
+                wrote,
+                writing: Vec::new(),
+                looked: Version::NOTHING,
+                coming: Vec::new(),
                 carrier: None,
+                standings: Arc::new(|_| Standing::Member),
                 inside: Inside::default(),
                 others: BTreeMap::new(),
                 edits,
@@ -154,6 +181,7 @@ impl SongRoom {
                 since: now,
                 said: f64::NEG_INFINITY,
                 asked: None,
+                given: BTreeMap::new(),
                 now,
             }),
         })
@@ -177,8 +205,9 @@ impl SongRoom {
 
     /// Come into the room `carrier` reaches. What's answered is the host's own
     /// carrier, through this one.
-    pub fn enter(&self, carrier: CarrierRef, now: f64) -> CarrierRef {
+    pub fn enter(&self, carrier: CarrierRef, standings: Standings, now: f64) -> CarrierRef {
         let mut inner = self.inner();
+        inner.standings = standings;
         inner.inside = Inside::over(carrier.clone());
         inner.carrier = Some(carrier);
         inner.since = now;
@@ -218,14 +247,15 @@ impl SongRoom {
         self.inner().keeper()
     }
 
-    /// Whether whoever writes the file has all we changed: until then, what we
-    /// changed is ours to look after.
+    /// Whether whoever writes the file has written all we changed: until then,
+    /// what we changed is ours to look after, for they may go before they do.
     #[must_use]
     pub fn is_handed_over(&self) -> bool {
         let theirs = {
             let inner = self.inner();
             let Some(keeper) = inner.keeper() else { return false };
-            inner.others[&keeper].says.version.clone()
+            let says = &inner.others[&keeper].says;
+            says.wrote.as_ref().unwrap_or(&says.version).clone()
         };
         matches!(self.song.updates_since(theirs), Ok(None))
     }
@@ -237,10 +267,20 @@ impl SongRoom {
         self.inner().apart
     }
 
-    /// Whether our copy holds all of the file's version `text`.
+    /// Whether our copy holds all that the file says when it's `text`. Not so
+    /// of a version older than the last one written: somebody put that back,
+    /// and what they undid by it is to be taken in.
     #[must_use]
     pub fn includes(&self, text: &str) -> bool {
-        self.inner().known.contains(&number(text))
+        self.inner().includes(number(text))
+    }
+
+    /// Whether `state` is what the file was last known to say. When what this
+    /// device read or wrote last isn't, another wrote it since: it's to be read
+    /// again before it's written.
+    #[must_use]
+    pub fn is_filed(&self, state: &ProjectState) -> bool {
+        self.inner().filed == number_of(state)
     }
 
     /// The last version of the file our copy is known to hold whole.
@@ -269,16 +309,36 @@ impl SongRoom {
     /// first, so that whoever goes on after us knows the file's version for
     /// its own even if we're gone before the write is answered.
     pub fn writes(&self, state: &ProjectState) {
+        // Before the song is looked at: never more than `state` has.
+        let version = self.song.version();
+        let is_all = self.song.state() == *state;
         let mut inner = self.inner();
-        inner.knows(number_of(state));
+        let number = number_of(state);
+        inner.knows(number);
+        if is_all {
+            inner.writing.push((number, version));
+            if inner.writing.len() > WRITING {
+                inner.writing.remove(0);
+            }
+        }
         inner.say(&self.song);
     }
 
     /// We wrote `state`, our copy as it was, to the file.
     pub fn wrote(&self, state: &ProjectState) {
         let mut inner = self.inner();
+        let number = number_of(state);
         inner.base = state.clone();
-        inner.knows(number_of(state));
+        inner.filed = number;
+        inner.looked = Version::NOTHING;
+        inner.knows(number);
+        if let Some(at) = inner.writing.iter().rposition(|(writing, _)| *writing == number) {
+            // Those before it are over too, however they went.
+            let done = inner.writing.drain(..=at).next_back();
+            if let Some((_, version)) = done {
+                inner.wrote = version;
+            }
+        }
         inner.say(&self.song);
     }
 
@@ -290,13 +350,19 @@ impl SongRoom {
     pub fn took_in(&self, theirs: &ProjectState, by: u64) {
         let mut inner = self.inner();
         let number = number_of(theirs);
-        if inner.known.contains(&number) {
+        if inner.includes(number) {
             return;
         }
-        let before = inner.tag;
-        inner.was.push((before, number));
-        inner.tag = after(before, number ^ by);
+        // One we had before, put back: every copy of this history has it
+        // already, and gets what putting it back changed as any edit of ours.
+        if !inner.known.contains(&number) {
+            let before = inner.tag;
+            inner.was.push((before, number));
+            inner.tag = after(before, number ^ by);
+        }
         inner.base = theirs.clone();
+        inner.filed = number;
+        inner.looked = Version::NOTHING;
         inner.knows(number);
         inner.say(&self.song);
     }
@@ -312,7 +378,10 @@ impl SongRoom {
         for event in carrier.receive() {
             match event {
                 Event::Joined { peer } => {
-                    inner.since = now;
+                    // Nothing is decided by a guest, so nothing waits for one.
+                    if inner.is_member(peer) {
+                        inner.since = now;
+                    }
                     inner.said = f64::NEG_INFINITY;
                     inner.inside.arrived(Event::Joined { peer });
                 }
@@ -325,13 +394,20 @@ impl SongRoom {
                         from,
                         bytes: frame.to_vec(),
                     }),
-                    Some(Word::Says(says)) => inner.heard(from, says),
-                    Some(Word::Ask(tag)) if tag == inner.tag && !inner.apart => {
+                    Some(Word::Says(says)) => {
+                        let says = if inner.is_member(from) { says } else { says.of_a_guest() };
+                        inner.heard(from, says);
+                    }
+                    Some(Word::Ask(tag)) if tag == inner.tag && !inner.apart && inner.may_ask(from) => {
                         if let Ok(Some(whole)) = self.song.updates_since(Version::NOTHING) {
                             let _ = carrier.send(To::Peer(from), Word::Whole(tag, &whole.0).write());
                         }
                     }
-                    Some(Word::Whole(tag, whole)) => self.take(&mut inner, from, tag, whole),
+                    Some(Word::Whole(tag, whole)) => {
+                        if inner.is_member(from) {
+                            self.take(&mut inner, from, tag, whole);
+                        }
+                    }
                     Some(Word::Ask(_)) | None => {}
                 },
             }
@@ -371,6 +447,9 @@ impl SongRoom {
                 inner.was = theirs.was;
                 inner.begun = theirs.begun;
                 inner.known = theirs.known;
+                inner.filed = theirs.filed.unwrap_or(theirs.base);
+                inner.wrote = theirs.wrote.unwrap_or(Version::NOTHING);
+                inner.writing.clear();
                 inner.coming.clear();
                 inner.said = f64::NEG_INFINITY;
             }
@@ -391,17 +470,40 @@ fn after(tag: u64, number: u64) -> u64 {
 }
 
 impl Inner {
+    fn is_member(&self, peer: PeerId) -> bool {
+        (self.standings)(peer) == Standing::Member
+    }
+
+    fn may_ask(&mut self, from: PeerId) -> bool {
+        if self.is_member(from) {
+            return true;
+        }
+        let now = self.now;
+        self.given.retain(|_, at| now - *at < GIVEN_MS);
+        self.given.insert(from, now).is_none()
+    }
+
     fn is_settled(&self) -> bool {
         self.now - self.since >= SETTLE_MS
     }
 
+    /// The file's version `number` is ours, the newest of them.
     fn knows(&mut self, number: u64) {
-        if !self.known.contains(&number) {
-            self.known.push(number);
-            if self.known.len() > KNOWN {
-                self.known.remove(0);
-            }
+        self.known.retain(|known| *known != number);
+        self.known.push(number);
+        if self.known.len() > KNOWN {
+            self.known.remove(0);
         }
+    }
+
+    fn includes(&self, number: u64) -> bool {
+        let at = |number: u64| self.known.iter().position(|known| *known == number);
+        // What isn't remembered any more is older than all that is.
+        at(number).is_some_and(|here| at(self.filed).is_none_or(|filed| here >= filed))
+    }
+
+    fn is_coming(&self, number: u64) -> bool {
+        self.coming.iter().any(|(coming, _)| *coming == number)
     }
 
     /// Those of our own history.
@@ -423,7 +525,7 @@ impl Inner {
         says.was.iter().position(|(tag, _)| *tag == self.tag).is_some_and(|at| {
             says.was[at..]
                 .iter()
-                .all(|(_, number)| !self.known.contains(number) && !self.coming.contains_key(number))
+                .all(|(_, number)| !self.known.contains(number) && !self.is_coming(*number))
         })
     }
 
@@ -437,14 +539,27 @@ impl Inner {
         }
         if says.tag == self.tag {
             self.begun = self.begun.min(says.begun);
+            // The one they wrote last may be one we had before: it's the newest again.
+            let again = says
+                .known
+                .last()
+                .filter(|last| says.keeps && !self.keeps && self.known.last() != Some(*last));
             for number in &says.known {
-                if !self.known.contains(number) {
-                    self.coming.entry(*number).or_insert_with(|| says.version.clone());
+                if (!self.known.contains(number) || again == Some(number)) && !self.is_coming(*number) {
+                    self.coming.push((*number, says.version.clone()));
+                }
+            }
+            if says.keeps && !self.keeps && self.is_member(from) {
+                self.filed = says.filed.unwrap_or(says.base);
+                if let Some(wrote) = &says.wrote {
+                    self.wrote.clone_from(wrote);
                 }
             }
         }
         if !self.others.contains_key(&from) {
-            self.since = self.now;
+            if self.is_member(from) {
+                self.since = self.now;
+            }
             self.said = f64::NEG_INFINITY;
         }
         let heard_ms = self.now;
@@ -468,7 +583,7 @@ impl Inner {
         let state = song.state();
         let now = number_of(&state);
         for number in here {
-            self.coming.remove(&number);
+            self.coming.retain(|(coming, _)| *coming != number);
             self.knows(number);
             if number == now {
                 self.base = state.clone();
@@ -551,13 +666,25 @@ impl Inner {
         let Some(carrier) = self.carrier.as_ref().filter(|_| !self.apart) else {
             return;
         };
+        let version = song.version();
+        // Changed and changed back (an undo), it's what the file says: there
+        // is nothing to write, and whoever did it waits to hear that it's there.
+        // (Not while a write is under way: the file may be that by now.)
+        if self.keeps && self.writing.is_empty() && version != self.wrote && version != self.looked {
+            if number_of(&song.state()) == self.filed {
+                self.wrote = version.clone();
+            }
+            self.looked = version.clone();
+        }
         let says = Says {
             tag: self.tag,
             was: self.was.clone(),
             begun: self.begun,
             base: number_of(&self.base),
+            filed: Some(self.filed),
             known: self.known.clone(),
-            version: song.version(),
+            version,
+            wrote: Some(self.wrote.clone()),
             edits: self.edits,
             keeps: self.keeps,
             took: self.took.clone(),

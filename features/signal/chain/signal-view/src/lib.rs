@@ -40,7 +40,7 @@ use effect_chains::{EffectChains, Owner as ChainOwner};
 use face::{FaceProps, ProcessorFace, Registry};
 use face_form::FormFactor;
 use parameters::ParameterId;
-use signal_view_model::{BlockView, Catalog, ChainView, LayerView, SignalEdit, chain_view, edit, edit::PresetLevel};
+use signal_view_model::{BlockView, Catalog, ChainView, LayerView, SignalEdit, chain_view, edit, edit::PresetLevel, next_block_id};
 
 /// A preset the editor can load: its id, its name and its level.
 #[derive(Debug, Clone, PartialEq)]
@@ -189,11 +189,16 @@ pub fn ChainEditor(
     form: FormFactor,
     execute: Callback<SignalEdit, Result<(), String>>,
     #[props(default)] presets: Vec<PresetEntry>,
+    /// The number an effect added here gets (`ProjectState::next_block`:
+    /// past those a kept mix still has); none, past `chains`' own.
+    #[props(default)]
+    next_block: Option<u64>,
     /// Show the selected block's panel beside (off in a mixer strip).
     #[props(default = true)]
     panel: bool,
 ) -> Element {
     let mut focus = use_signal(Focus::default);
+    let next = next_block.map_or_else(|| next_block_id(&chains), |id| id.to_string());
     let registry_for_view = registry.clone();
     let own_face = move |processor: &str, name: &str, form: FormFactor| {
         matches!(registry_for_view.face_for(processor, name, form), face::Resolved::Own(_))
@@ -209,7 +214,7 @@ pub fn ChainEditor(
                     // A chain preset loads into an empty chain too.
                     PresetList { presets: presets.iter().filter(|preset| preset.level == "chain").cloned().collect::<Vec<_>>(), whose, focus, execute }
                     Browser { catalog: catalog.clone(), on_pick: move |id: String| {
-                        if let Some(processor) = catalog.get(&id) && let Some(edit) = edit::add_block(&chains, whose, "Main", processor, None) {
+                        if let Some(processor) = catalog.get(&id) && let Some(edit) = edit::add_block(next.clone(), whose, "Main", processor, None) {
                             let _ = execute.call(edit);
                         }
                     } }
@@ -226,13 +231,13 @@ pub fn ChainEditor(
     let send = move |edit: SignalEdit| {
         let _ = execute.call(edit);
     };
-    let (pick_chains, pick_catalog, pick_layer) = (chains.clone(), catalog.clone(), selected_layer.clone());
+    let (pick_catalog, pick_layer) = (catalog.clone(), selected_layer.clone());
     let pick = move |id: String| {
         let Some(processor) = pick_catalog.get(&id) else { return };
         let focused = focus.peek().clone();
         let edit = match (&focused.block, focused.replace) {
             (Some((layer, block)), true) => edit::replace_block(whose, layer, block, processor),
-            _ => edit::add_block(&pick_chains, whose, pick_layer.as_deref().unwrap_or("Main"), processor, None),
+            _ => edit::add_block(next.clone(), whose, pick_layer.as_deref().unwrap_or("Main"), processor, None),
         };
         if let Some(edit) = edit {
             send(edit);
@@ -596,6 +601,11 @@ fn Block(
     }
 }
 
+/// Told when the hand takes hold of an effect's face, and when it lets go:
+/// what an effect's own window gives its face.
+#[derive(Clone, Copy)]
+pub struct Holding(pub Callback<bool>);
+
 /// A block's face in `form`: a control moved sends the parameter by its
 /// id, and is remembered as the last touched (for a macro's "assign").
 #[component]
@@ -611,6 +621,12 @@ fn BlockFace(
 ) -> Element {
     let taps = try_use_context::<LiveTaps>();
     let own_feeds = try_use_context::<ReadFeeds>();
+    let holding = try_use_context::<Holding>();
+    let on_hold = use_callback(move |holds: bool| {
+        if let Some(Holding(hold)) = holding {
+            hold.call(holds);
+        }
+    });
     let selected = (form == FormFactor::Panel && matches!(block.processor.as_str(), "fts:comp" | "fts:de-esser")).then(|| block.id.clone());
     let meters = use_memo(use_reactive!(|selected| {
         let id = selected.as_ref()?;
@@ -686,7 +702,7 @@ fn BlockFace(
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
             div { style: "width:900px; max-width:100%; height:620px;",
-                effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change }
+                effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
             }
         };
     }

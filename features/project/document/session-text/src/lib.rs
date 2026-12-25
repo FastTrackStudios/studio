@@ -28,6 +28,7 @@ mod diff;
 pub mod light_show;
 mod mirror;
 mod read;
+pub mod together;
 mod words;
 mod write;
 
@@ -131,6 +132,7 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
     let tracks: BTreeSet<TrackId> = parts.tracks.iter().map(|entry| entry.track.id).collect();
     let track_gone = |id: TrackId| current.tracks.get(id).is_some() && !tracks.contains(&id);
     parts.items.retain(|item| !track_gone(item.track));
+    parts.mixing.reference = parts.mixing.reference.filter(|track| !track_gone(*track));
     let items: BTreeSet<ItemId> = parts.items.iter().map(|item| item.id).collect();
     let item_gone = |id: ItemId| current.items.get(id).is_some() && !items.contains(&id);
     let sends: BTreeSet<SendId> = parts.sends.iter().map(|send| send.id).collect();
@@ -282,7 +284,11 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         }
     }
     if project.mixer.settings() != parts.mixing || project.groups.ganging != parts.groups.ganging {
-        return Err(refuse(read.mixing, "mixer's settings", "a pan law or an output is out of range"));
+        return Err(refuse(
+            read.mixing,
+            "mixer's settings",
+            "a pan law or an output is out of range, or its reference is no track here",
+        ));
     }
     for (id, group, place) in &read.groups {
         let mut written = group.clone();

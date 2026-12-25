@@ -274,6 +274,7 @@ fn song() -> ProjectState {
                 law: 0.5,
             }
             .into(),
+            MixerAction::SetReference { track: Some(TrackId(2)) }.into(),
             group::GroupAction::CreateGroup {
                 id: group::GroupId(1),
                 name: "Rhythm".into(),
@@ -1449,7 +1450,7 @@ fn everything_the_project_holds_is_written_and_read_back() {
         text.contains("hidden-in-mixer true") && text.contains("hidden-in-arrangement true"),
         "{text}"
     );
-    assert!(text.contains("mixing {pan-mode stereo-pan, pan-law 0.5}"), "{text}");
+    assert!(text.contains("mixing {pan-mode stereo-pan, pan-law 0.5, reference 2}"), "{text}");
     assert!(
         text.contains("{id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow})}"),
         "{text}"
@@ -2414,7 +2415,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                     }
                     send.gain = gain;
                     send.pan = pan;
-                    (send.muted, send.mono, send.inverted) = (muted, mono, inverted);
+                    (send.muted, send.mono, send.inverted, send.output) = (muted, mono, inverted, Some(muted != mono));
                     send.tap = [Tap::PostFader, Tap::PreFader, Tap::PreFx][tap as usize];
                     send.audio = audio.map(|(start, count)| Channels { start, count });
                     send.midi = midi.map(|(from_channel, to_channel)| MidiRoute { from_channel, to_channel });
@@ -2801,7 +2802,11 @@ fn with_mixing(mut parts: Parts, settings: mixer::Settings, (groups, ganging): (
         Modifier::VcaPreFx,
         Modifier::VolumeBalance,
     ];
-    parts.mixing = settings;
+    parts.mixing = mixer::Settings {
+        // The song's own (none), or one of its tracks.
+        reference: parts.tracks.last().filter(|_| settings.exclusive_solo).map(|entry| entry.track.id),
+        ..settings
+    };
     let tracks = track::Tracks::from_tracks(parts.tracks.iter().map(|entry| entry.track.clone()));
     let mut made = Vec::new();
     for (slot, name, enabled, linked, members) in groups {
@@ -4181,4 +4186,45 @@ fn an_item_shortened_under_its_old_fades_by_its_text_is_cut() {
             "{length} s at {rate}, fades of {fades}: {edits:?}"
         );
     }
+}
+
+/// A track added that reached the other place before this one heard so: it's
+/// there once, with what each changed besides.
+#[test]
+fn what_both_places_did_is_done_once() {
+    let base = song();
+    let volume = |id, gain| {
+        ProjectAction::from(MixerAction::SetVolume {
+            id: TrackId(id).into(),
+            gain,
+        })
+    };
+    let added = ProjectAction::from(TrackAction::AddTrack {
+        track: Track::new(TrackId(9), "Tuba"),
+    });
+    let here = base.apply_all(&[added.clone(), volume(1, 0.5)]).unwrap();
+    let there = base.apply_all(&[added.clone(), volume(3, 0.5)]).unwrap();
+    let both = base.apply_all(&[added, volume(1, 0.5), volume(3, 0.5)]).unwrap();
+    assert_eq!(crate::together::states(&base, &here, &there), Some((both, true)));
+}
+
+/// The other place gave the song a light show's file, while its lighting
+/// changed here: the change isn't in the text put together, and that is said.
+#[test]
+fn lighting_changed_here_isnt_certain_when_the_other_names_a_show() {
+    let base = song();
+    let louder = base
+        .apply_all(&[MixerAction::SetVolume {
+            id: TrackId(1).into(),
+            gain: 0.5,
+        }
+        .into()])
+        .unwrap();
+    let relit = louder
+        .apply_all(&[show::ShowAction::RenameShow { name: "Elsewhere".into() }.into()])
+        .unwrap();
+    let there = crate::light_show::choosing(&to_text(&crate::light_show::split(&base).0), "Club");
+    let certain = |here| crate::together::texts(Some(&to_text(&base)), &to_text(here), &there).1;
+    assert!(certain(&louder));
+    assert!(!certain(&relit));
 }

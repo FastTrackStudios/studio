@@ -5,7 +5,7 @@
 //! REAPER; here each is a pure function from what's shown to actions, as
 //! the gestures beside it ([`crate::gesture`]) are.
 
-use comping::{Area, CompingAction};
+use comping::CompingAction;
 use item::ItemAction;
 use key_bindings::Command;
 use marker::{MarkId, Marker, MarkerAction};
@@ -320,11 +320,12 @@ pub fn marks_end(marks: &marker::Marks) -> f64 {
 }
 
 /// Quick-swap on `tracks`: each one's active comp's area under `at` taken
-/// from the next lane (or, `back`, the one before), and the same on every
+/// from the next lane with a take there (or, `back`, the one before), and the same on every
 /// track of its edit group ([`ProjectState::comped_across_group`]): a
 /// group is swapped once, by its first track here. Where the group can't
-/// follow, each of `tracks` in it is swapped alone. A track with no comp
-/// playing, or no area there, is left as it is.
+/// follow, each of `tracks` in it is swapped alone. Over a finished edit it
+/// is the phrase the edit was made of there, in a new comp of the edit. A
+/// track with no comp, or no area there, is left as it is.
 fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bool) -> Vec<ProjectAction> {
     let (mut together, mut apart) = (Vec::new(), Vec::new());
     let mut out: Vec<ProjectAction> = Vec::new();
@@ -335,51 +336,22 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         }
         let owner = Owner::Track(*track);
         let comping = project.comping(owner);
-        // The one that plays, or the one behind the lane that does.
-        let Some(comp) = comping.active_comp().or_else(|| comping.comps().first()) else {
+        // The one chosen, or the one behind the lane that is; over a finished
+        // edit, a new one of it.
+        let comp = drag::swipe_comp(project, *track);
+        let here = comping.comp(comp).and_then(|comp| Some(comp.areas[comp.area_at(at)?].lane));
+        let playing = match here {
+            Some(lane) if !drag::made_since(project, *track, &comping, lane) => Some(lane),
+            None if comping.comp(comp).is_some() => None,
+            // The take the edit was made of there.
+            _ => drag::phrase_behind(project, *track, at).map(|area| area.lane),
+        };
+        let Some(playing) = playing else { continue };
+        let swapped = drag::swapped(project, *track, comp, playing, at, back);
+        if swapped.is_empty() {
             continue;
-        };
-        let here = comp
-            .area_at(at)
-            .and_then(|index| Some((u32::try_from(index).ok()?, comp.areas[index])));
-        let new = drag::over_a_finished(project, *track).is_some();
-        let edited = new || here.is_some_and(|(_, area)| drag::made_since(project, *track, &comping, area.lane));
-        let behind = drag::phrase_behind(project, *track, at).filter(|_| edited);
-        let actions = if let Some((of, index, phrase)) = behind {
-            // Over a finished edit: the phrase it was made of there, from the
-            // next take, in the comp of the edit (or a new one).
-            let swap = CompingAction::SwapCompArea { comp: of, index, back };
-            let Some(area) = comping
-                .apply(&swap)
-                .ok()
-                .and_then(|swapped| Some(swapped.comp(of)?.areas[index as usize]))
-                .filter(|area| area.lane != phrase.lane)
-            else {
-                continue;
-            };
-            let comp = if new { drag::swipe_comp(project, *track) } else { comp.id };
-            let area = match here.filter(|_| !new) {
-                Some((_, here)) => Area::new(area.start.max(here.start), area.end.min(here.end), area.lane),
-                None => Area::new(area.start, area.end, area.lane),
-            };
-            let swapped = CompingAction::AddCompArea { comp, area };
-            if new {
-                drag::first_comp(project, *track, comp, swapped)
-            } else {
-                vec![swapped]
-            }
-        } else {
-            let Some((index, _)) = here.filter(|_| !new) else { continue };
-            let swap = CompingAction::SwapCompArea {
-                comp: comp.id,
-                index,
-                back,
-            };
-            if comping.apply(&swap).is_err() {
-                continue;
-            }
-            drag::heard(project, *track, comp.id, vec![swap])
-        };
+        }
+        let actions = drag::heard(project, *track, comp, swapped);
         let follows = !group.is_some_and(|group| apart.contains(&group));
         let spread = follows.then(|| project.comped_across_group(*track, &actions).ok()).flatten();
         if let Some(spread) = spread {
@@ -455,6 +427,7 @@ fn rate_takes(project: &ProjectState, timeline: &timeline::Timeline, stars: u8) 
 /// be left out of every edit of the others.
 fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectAction> {
     let mut item_id = fresh_ids(project.items.all().iter().map(|item| item.id.0));
+    let mut envelope_id = fresh_ids(project.automation.envelopes().iter().map(|envelope| envelope.id.0));
     let mut out = Vec::new();
     let kits = tracks.iter().filter_map(|track| project.editing.group_of(*track));
     let mics = kits.flat_map(|kit| kit.tracks.iter().map(|member| member.track));
@@ -469,15 +442,43 @@ fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectActio
             continue;
         }
         let lane = comping::LaneId(fresh_ids(comping.lanes().iter().map(|lane| lane.id.0))());
-        let audio = project.items.on(*track).filter(|item| item.kind == audio_item::KIND);
-        let items = audio_item::comp::flatten(
-            audio,
-            &comping,
-            |item| project.compings.get(Owner::Item(item)),
-            lane,
-            || item::ItemId(item_id()),
-        );
-        if items.is_empty() {
+        let on_lanes = project
+            .items
+            .on(*track)
+            .filter(|item| item.kind == audio_item::KIND && item.lane.is_some());
+        let mut laid: Vec<ProjectAction> = Vec::new();
+        for item in on_lanes {
+            // Each take it plays by itself, for the ride on that take.
+            let played = match project.compings.get(Owner::Item(item.id)) {
+                Some(takes) => audio_item::comp::pieces_by_take(item, takes)
+                    .into_iter()
+                    .map(|(take, piece)| (Some(take), piece))
+                    .collect(),
+                None => vec![(None, item.clone())],
+            };
+            let on_its_lane = || {
+                project
+                    .items
+                    .on(*track)
+                    .filter(|other| other.lane == item.lane && other.kind == item.kind)
+            };
+            let joined = audio_item::comp::joined(item, on_its_lane());
+            for (take, played) in &played {
+                for piece in audio_item::comp::pieces_of(played, joined, &comping) {
+                    let piece = audio_item::comp::laid(piece, lane, item::ItemId(item_id()));
+                    let rides = project.rides_of_piece(item, *take, &piece);
+                    laid.push(ItemAction::AddItem { item: piece }.into());
+                    laid.extend(rides.into_iter().map(|ride| {
+                        let envelope = automation::Envelope {
+                            id: automation::EnvelopeId(envelope_id()),
+                            ..ride
+                        };
+                        ProjectAction::from(automation::AutomationAction::AddEnvelope { envelope })
+                    }));
+                }
+            }
+        }
+        if laid.is_empty() {
             continue;
         }
         let named = |name: &String| comping.lanes().iter().any(|lane| lane.name.trim().eq_ignore_ascii_case(name));
@@ -492,7 +493,7 @@ fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectActio
             }
             .into(),
         );
-        out.extend(items.into_iter().map(|item| ItemAction::AddItem { item }.into()));
+        out.extend(laid);
         out.push(
             LaneAction {
                 owner,
@@ -1035,17 +1036,33 @@ mod tests {
                 track,
                 CompingAction::AddCompArea {
                     comp: CompId(9),
-                    area: Area::new(0.0, 2.0, LaneId(1)),
+                    area: Area {
+                        fade_in: 0.01,
+                        fade_out: 0.01,
+                        ..Area::new(0.0, 2.0, LaneId(1))
+                    },
                 },
             ));
             actions.push(on(
                 track,
                 CompingAction::AddCompArea {
                     comp: CompId(9),
-                    area: Area::new(2.0, 4.0, LaneId(2)),
+                    area: Area {
+                        fade_in: 0.01,
+                        fade_out: 0.01,
+                        ..Area::new(2.0, 4.0, LaneId(2))
+                    },
                 },
             ));
         }
+        let takes = [DRUMS, BASS].into_iter().flat_map(|track| [1, 2, 3].map(|lane| (track, lane)));
+        actions.extend(takes.zip(950..).map(|((track, lane), id)| {
+            let item = item::Item {
+                lane: Some(LaneId(lane)),
+                ..item::Item::new(item::ItemId(id), track, audio_item::KIND, 0.0, 6.0)
+            };
+            ItemAction::AddItem { item }.into()
+        }));
         let project = project().apply_all(&actions).expect("comps");
         let both = timeline(&[
             TimelineAction::SelectTracks {
@@ -1054,10 +1071,10 @@ mod tests {
             },
             TimelineAction::SetEditCursor { at: 3.0 },
         ]);
-        let swap = |back| CompingAction::SwapCompArea {
+        let swap = |back| CompingAction::SetCompAreaLane {
             comp: CompId(9),
             index: 1,
-            back,
+            lane: LaneId(if back { 1 } else { 3 }),
         };
         assert_eq!(
             asked(Command::SwapCompArea { back: false }, &project, &both),
@@ -1085,6 +1102,14 @@ mod tests {
         assert!(
             asked(Command::SwapCompArea { back: false }, &project, &past).is_empty(),
             "no area under the cursor"
+        );
+        // Nothing recorded on the next lane down: the one after it.
+        let short = project
+            .apply(&ItemAction::RemoveItem { id: item::ItemId(952) }.into())
+            .expect("removes");
+        assert_eq!(
+            asked(Command::SwapCompArea { back: false }, &short, &drums),
+            edit(on(DRUMS, swap(true)))
         );
         // Drums and Bass an edit group: Drums' swap is the group's, Bass not swapped twice.
         let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Band", editing::Preset::plain());
@@ -1241,6 +1266,14 @@ mod tests {
             }),
             take(101, 1, "a.wav"),
             take(102, 2, "b.wav"),
+            // Down from full to nothing over the second take's 8 s.
+            automation::AutomationAction::AddEnvelope {
+                envelope: automation::Envelope {
+                    points: vec![curve::Point::new(0.0, 1.0), curve::Point::new(8.0, 0.0)],
+                    ..automation::Envelope::new(automation::EnvelopeId(70), automation::Target::ItemVolume(ItemId(102)))
+                },
+            }
+            .into(),
             on(CompingAction::CreateComp {
                 id: CompId(1),
                 name: "Comp".into(),
@@ -1267,6 +1300,13 @@ mod tests {
             .map(|item| (item.position, item.end()))
             .collect();
         assert_eq!(plain, [(1.0, 4.1), (3.9, 6.0)], "each half the crossfade past the join");
+        let second = after
+            .items
+            .on(KEYS)
+            .find(|item| item.lane == Some(LaneId(4)) && item.position == 3.9);
+        let ride = automation::Target::ItemVolume(second.expect("the second take's piece").id).address();
+        let ride = after.automation.on(&ride).expect("ridden as the take was");
+        assert!((ride.value_at(1.1).expect("a value") - 0.5).abs() < 1e-9, "at 5 s, half way down");
         assert_eq!(lanes.comp(CompId(1)), comped.comping(Owner::Track(KEYS)).comp(CompId(1)));
         // A lane plays now, no comp: nothing to flatten.
         assert!(asked(Command::FlattenComp, &after, &tracks).is_empty());

@@ -12,7 +12,7 @@ use effect_chains::{Owner as Chain, ParamValue};
 use group::{Family, Group, GroupId, Member};
 use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker};
 use marker::{Marker, Region};
-use mix_snapshot::{Category, FxMix, Snapshot, SnapshotId, StripMix};
+use mix_snapshot::{Category, FxMix, Panning, Snapshot, SnapshotId, StripMix};
 use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, MidiPort, Monitoring, Record, Settings, Strip, TrackPorts};
 use project::{
     Parts, ProjectState, TrackEntry,
@@ -311,6 +311,7 @@ fn mixing_line(settings: &Settings, ganging: bool) -> String {
         solo_mode,
         exclusive_solo,
         master_outputs,
+        reference,
     } = settings;
     let default = Settings::default();
     let mut line = Line::new();
@@ -323,6 +324,9 @@ fn mixing_line(settings: &Settings, ganging: bool) -> String {
             "outputs",
             format!("({})", master_outputs.iter().map(output).collect::<Vec<_>>().join(" ")),
         );
+    }
+    if let Some(track) = reference {
+        line.field("reference", track.0.to_string());
     }
     line.unless("ganging", ganging, true, flag);
     line.done()
@@ -380,16 +384,30 @@ fn strip_mix(mix: &StripMix) -> String {
         muted,
         soloed,
         inverted,
+        trim,
+        panning,
     } = *mix;
-    format!(
-        "{{gain {}, pan {}, width {}, mute {}, solo {}, invert {}}}",
-        gain(level),
-        number(pan),
-        number(width),
-        flag(muted),
-        flag(soloed),
-        flag(inverted)
-    )
+    let mut line = Line::new();
+    line.field("gain", gain(level))
+        .field("pan", number(pan))
+        .field("width", number(width))
+        .field("mute", flag(muted))
+        .field("solo", flag(soloed))
+        .field("invert", flag(inverted));
+    if let Some(trim) = trim {
+        line.field("trim", number(trim));
+    }
+    if let Some(Panning { mode, law, dual }) = panning {
+        let mut panning = Line::new();
+        panning
+            .unless("mode", mode, None, |mode| mode.map_or_else(String::new, |mode| mode.word().into()))
+            .unless("law", law, None, |law| law.map_or_else(String::new, number))
+            .unless("dual", dual, DualPan::default(), |DualPan { left, right }| {
+                format!("({} {})", number(left), number(right))
+            });
+        line.field("panning", panning.done());
+    }
+    line.done()
 }
 
 /// One mix snapshot, whole: what it covers and what it keeps of each strip,
@@ -403,6 +421,8 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
         strips,
         sends,
         fx,
+        parents_off,
+        chains_off,
         parent,
     } = snapshot;
     let mut line = Line::new();
@@ -430,6 +450,14 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
     if !sends.is_empty() {
         line.field("sends", format!("({})", sends.iter().map(send).collect::<Vec<_>>().join(" ")));
     }
+    if let Some(off) = parents_off {
+        let tracks: Vec<String> = off.iter().map(|track| track.0.to_string()).collect();
+        line.field("parents-off", format!("({})", tracks.join(" ")));
+    }
+    if let Some(off) = chains_off {
+        let chains: Vec<String> = off.iter().map(|on| chain(*on)).collect();
+        line.field("chains-off", format!("({})", chains.join(" ")));
+    }
     if !fx.is_empty() {
         let effects: Vec<String> = fx
             .iter()
@@ -440,6 +468,9 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
                     enabled,
                     params,
                     state,
+                    processor,
+                    algorithm,
+                    wet,
                 } = mix;
                 let mut entry = Line::new();
                 entry
@@ -458,7 +489,11 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
                                 .join(" ")
                         ),
                     );
-                entry.unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted));
+                entry
+                    .unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted))
+                    .unless("effect", processor.as_deref(), None, |id| id.map_or_else(String::new, quoted))
+                    .unless("algorithm", algorithm.as_deref(), None, |id| id.map_or_else(String::new, quoted))
+                    .unless("wet", *wet, None, |wet| wet.map_or_else(String::new, number));
                 entry.done()
             })
             .collect();
@@ -819,6 +854,7 @@ fn send(send: &Send) -> String {
         tap,
         audio,
         midi,
+        output,
     } = send;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("from", from.0.to_string());
@@ -830,7 +866,8 @@ fn send(send: &Send) -> String {
             Destination::Hardware { outputs } => format!("@hardware{}", channels(outputs)),
         },
     );
-    line.unless("gain", *level, 1.0, gain)
+    line.unless("output", *output, None, |output| flag(output.unwrap_or_default()))
+        .unless("gain", *level, 1.0, gain)
         .unless("pan", *pan, 0.0, number)
         .unless("mute", *muted, false, flag)
         .unless("mono", *mono, false, flag)

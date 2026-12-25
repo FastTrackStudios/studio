@@ -367,12 +367,15 @@ fn takes_notes(project: &ProjectState, notes: &mut Notes) {
     for (n, track) in project.tracks.all().iter().enumerate() {
         for item in project.items.on(track.id).filter(|item| item.kind == audio_item::KIND) {
             let comped = project.compings.get(project::lanes::Owner::Item(item.id)).is_some();
-            if !item.takes.is_empty() || comped {
+            // On its track's lane, its take there is the one written.
+            let written = item.lane.and_then(|lane| item.take(lane)).is_some();
+            let others = item.takes.len() - usize::from(written);
+            if others > 0 || comped {
                 let place = Place::Item {
                     track: n + 1,
                     at: item.position,
                 };
-                notes.add(&place, What::Takes { count: item.takes.len() });
+                notes.add(&place, What::Takes { count: others });
             }
         }
     }
@@ -574,6 +577,29 @@ fn fade(fade: &Fade) -> String {
     format!("{} {} 0", fade.shape.to_reaper(), fade.seconds)
 }
 
+/// A take's rating, as REAPER keeps one (a marker named for it, over what
+/// the item plays), and its markers (`TKM`: where in its source, its name,
+/// its colour and how far it reaches).
+fn take_markers(item: &Item, take: &item::Take) -> String {
+    let rating = take.rating.map(|rating| {
+        format!(
+            "      TKM {} {} 0 {}\n",
+            item.offset,
+            quoted(&rating.to_marker_name()),
+            item.length * item.rate
+        )
+    });
+    let markers = take.markers.iter().map(|marker| {
+        format!(
+            "      TKM {} {} {}\n",
+            marker.at,
+            quoted(&marker.name),
+            marker.color.map_or(0, native)
+        )
+    });
+    rating.into_iter().chain(markers).collect()
+}
+
 /// Whether item `id` is written: an audio item on a track.
 fn item_written(project: &ProjectState, id: item::ItemId) -> bool {
     project.items.get(id).is_some_and(|item| AudioItem::from_data(&item.data).is_some())
@@ -640,6 +666,9 @@ fn write_item(
         u8::from(item.preserve_pitch),
         item.pitch
     );
+    // On its track's lane, its rating and its markers are that take's.
+    let marked = item.lane.and_then(|lane| item.take(lane));
+    text.push_str(&marked.map_or_else(String::new, |take| take_markers(item, take)));
     let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >", quoted(source));
     // Its envelopes, its playing take's in REAPER, timed from its start.
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));

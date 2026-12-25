@@ -393,6 +393,13 @@ impl Face {
             .is_none_or(|(param, value)| (self.schema.value(held, param) - value).abs() < 0.5)
     }
 
+    /// The parameters this face has no control for and doesn't ignore: none,
+    /// on a Pro made for the effect as it is now.
+    #[must_use]
+    pub fn uncovered(&self) -> &[String] {
+        &self.extras
+    }
+
     /// The parameters set in Pro that this face has no control for: away
     /// from their defaults and not ones it ignores. They are kept and still
     /// heard; the face marks that they're there.

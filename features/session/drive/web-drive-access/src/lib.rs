@@ -200,7 +200,8 @@ impl WebDrive {
 
     /// Whoever was signed in has left: nothing more is asked of Drive for
     /// them, and `orgs`' documents are let go of, so what this device keeps
-    /// of them can be taken away. Not to be used afterwards.
+    /// of them can be taken away. Asked again for them,
+    /// once they have signed in again, it connects anew.
     pub fn leave(&self, orgs: &[OrgId]) {
         if let Some(live) = self.live.borrow_mut().take() {
             live.leave(orgs);

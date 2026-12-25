@@ -8,7 +8,7 @@
 //! any executor (a Blitz window has none of its own).
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -24,7 +24,8 @@ pub trait Safe: Send + Sync {
     fn get(&self) -> Option<String>;
     /// Whether it is kept.
     fn put(&self, text: &str) -> bool;
-    fn clear(&self);
+    /// Whether nothing is kept any more.
+    fn clear(&self) -> bool;
     /// This program's turn to renew what's kept, until dropped; none while
     /// another program that shares it has the turn.
     fn turn(&self) -> Option<Turn>;
@@ -80,8 +81,11 @@ impl Safe for FileSafe {
         self.write(text).is_ok()
     }
 
-    fn clear(&self) {
-        let _ = std::fs::remove_file(&self.0);
+    fn clear(&self) -> bool {
+        match std::fs::remove_file(&self.0) {
+            Ok(()) => true,
+            Err(why) => why.kind() == std::io::ErrorKind::NotFound,
+        }
     }
 
     fn turn(&self) -> Option<Turn> {
@@ -94,7 +98,9 @@ impl Safe for FileSafe {
     }
 }
 
-/// An iPhone's keychain: never in a backup's plain files, gone with [`Safe::clear`].
+/// An iPhone's keychain: never in a backup's plain files, gone with
+/// [`Safe::clear`]. It outlasts the app: deleting the app leaves it, which
+/// is what [`fresh_install_forgets`] is for.
 #[cfg(target_os = "ios")]
 #[derive(Debug, Clone, Copy)]
 pub struct Keychain {
@@ -105,6 +111,8 @@ pub struct Keychain {
 #[cfg(target_os = "ios")]
 impl Keychain {
     const ACCOUNT: &str = "sign-in";
+    /// `errSecItemNotFound`.
+    const NOTHING_THERE: i32 = -25300;
 }
 
 #[cfg(target_os = "ios")]
@@ -118,13 +126,45 @@ impl Safe for Keychain {
         security_framework::passwords::set_generic_password(self.service, Self::ACCOUNT, text.as_bytes()).is_ok()
     }
 
-    fn clear(&self) {
-        let _ = security_framework::passwords::delete_generic_password(self.service, Self::ACCOUNT);
+    fn clear(&self) -> bool {
+        match security_framework::passwords::delete_generic_password(self.service, Self::ACCOUNT) {
+            Ok(()) => true,
+            Err(why) => why.code() == Self::NOTHING_THERE,
+        }
     }
 
     fn turn(&self) -> Option<Turn> {
         Some(Turn::alone())
     }
+}
+
+/// In the account's folder of an app that has run here.
+const INSTALLED: &str = "installed";
+
+/// Drops the sign-in an app deleted from this device left in `safe`, so
+/// whoever installs it next isn't in the last person's account. Called at
+/// each start, before anything is written in `folder`, the account's own
+/// and deleted with the app: with no folder this is a fresh install. A
+/// folder with no marker is from a version that wrote none, and its person
+/// stays signed in.
+///
+/// # Errors
+///
+/// `safe` may still hold someone else's sign-in: it isn't to be used, and
+/// the next start tries again.
+pub fn fresh_install_forgets(safe: &dyn Safe, folder: &Path) -> Result<(), String> {
+    let marker = folder.join(INSTALLED);
+    // One that can't be looked at (a phone still locked) isn't known to be fresh.
+    let missing = |path: &Path| matches!(path.try_exists(), Ok(false));
+    if !missing(&marker) {
+        return Ok(());
+    }
+    if missing(folder) && !safe.clear() {
+        return Err("the sign-in an earlier install left couldn't be dropped".to_owned());
+    }
+    // Not written: the next start does the same again.
+    let _ = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&marker, b""));
+    Ok(())
 }
 
 /// What the app gives.
@@ -300,4 +340,73 @@ pub(crate) fn every<T: 'static, F: Future<Output = T> + 'static>(
         }
     });
     Subscription::new(move || stopped.set(true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A phone: its keychain, and the app's folder, which goes with the app.
+    fn phone(signed_in: bool) -> (tempfile::TempDir, FileSafe, PathBuf) {
+        let phone = tempfile::tempdir().unwrap();
+        let keychain = FileSafe(phone.path().join("keychain"));
+        if signed_in {
+            assert!(keychain.put("ann"));
+        }
+        let folder = phone.path().join("app/keyflow-account");
+        (phone, keychain, folder)
+    }
+
+    #[test]
+    fn an_app_deleted_and_installed_again_starts_signed_out_and_then_stays_signed_in() {
+        let (phone, keychain, folder) = phone(true);
+        assert_eq!(fresh_install_forgets(&keychain, &folder), Ok(()));
+        assert_eq!(keychain.get(), None);
+
+        // Someone signs in, and opens it again.
+        assert!(keychain.put("ben"));
+        assert_eq!(fresh_install_forgets(&keychain, &folder), Ok(()));
+        assert_eq!(keychain.get().as_deref(), Some("ben"));
+
+        // Deleted: the app's files go, the keychain's item doesn't.
+        std::fs::remove_dir_all(phone.path().join("app")).unwrap();
+        assert_eq!(fresh_install_forgets(&keychain, &folder), Ok(()));
+        assert_eq!(keychain.get(), None);
+    }
+
+    #[test]
+    fn an_update_of_an_app_that_wrote_no_marker_stays_signed_in() {
+        let (_phone, keychain, folder) = phone(true);
+        std::fs::create_dir_all(folder.join("kept")).unwrap();
+        for _ in 0..2 {
+            assert_eq!(fresh_install_forgets(&keychain, &folder), Ok(()));
+            assert_eq!(keychain.get().as_deref(), Some("ann"));
+            assert!(folder.join(INSTALLED).exists());
+        }
+    }
+
+    #[test]
+    fn a_sign_in_that_cant_be_dropped_is_not_used_and_is_dropped_at_the_next_start() {
+        /// A keychain that deletes nothing now.
+        struct Stuck(FileSafe);
+        impl Safe for Stuck {
+            fn get(&self) -> Option<String> {
+                self.0.get()
+            }
+            fn put(&self, text: &str) -> bool {
+                self.0.put(text)
+            }
+            fn clear(&self) -> bool {
+                false
+            }
+            fn turn(&self) -> Option<Turn> {
+                self.0.turn()
+            }
+        }
+        let (_phone, keychain, folder) = phone(true);
+        assert!(fresh_install_forgets(&Stuck(keychain.clone()), &folder).is_err());
+        assert!(!folder.exists());
+        assert_eq!(fresh_install_forgets(&keychain, &folder), Ok(()));
+        assert_eq!(keychain.get(), None);
+    }
 }

@@ -163,7 +163,9 @@ pub fn SongArrangement(
                     title: if playing { "Pause" } else { "Play" },
                     "data-arrangement-press": "play",
                     onclick: move |_| on_ask.call(if playing { Ask::Pause } else { Ask::Play }),
-                    if playing { "❚❚" } else { "▶" }
+                    svg { key: "{playing}", width: "14", height: "14", view_box: "0 0 24 24", fill: "currentColor",
+                        path { d: if playing { "M6 5h4v14H6zM14 5h4v14h-4z" } else { "M7 5v14l12-7z" } }
+                    }
                 }
                 button { title: "The section after", "data-arrangement-press": "section-forward",
                     onclick: move |_| {

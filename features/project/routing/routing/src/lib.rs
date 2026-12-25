@@ -157,6 +157,21 @@ pub struct Send {
     /// The MIDI it carries, or none.
     #[serde(default)]
     pub midi: Option<MidiRoute>,
+    /// Whether it's its track's way out, in place of its folder or the
+    /// master (what its output button chose), or one beside that, an
+    /// effect's. None where nobody said: an import, an older song.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<bool>,
+}
+
+/// What a send's [`output`](Send::output) is set to, to go from `now` to
+/// `wanted`: one no longer said to be the way out is one beside it.
+#[must_use]
+pub fn said_output(now: Option<bool>, wanted: Option<bool>) -> Option<bool> {
+    match wanted {
+        None => (now == Some(true)).then_some(false),
+        said => said.filter(|_| now != wanted),
+    }
 }
 
 fn unity() -> f64 {
@@ -199,6 +214,16 @@ impl Send {
             tap: Tap::PostFader,
             audio: Some(Channels::STEREO),
             midi: None,
+            output: None,
+        }
+    }
+
+    /// It said to be one beside its track's way out (an effect's).
+    #[must_use]
+    pub fn beside(self) -> Send {
+        Send {
+            output: Some(false),
+            ..self
         }
     }
 
@@ -428,6 +453,7 @@ impl Routing {
             RoutingAction::SetSendMono { id, mono } => next.send_mut(*id)?.mono = *mono,
             RoutingAction::SetSendPolarity { id, inverted } => next.send_mut(*id)?.inverted = *inverted,
             RoutingAction::SetSendTap { id, tap } => next.send_mut(*id)?.tap = *tap,
+            RoutingAction::SetSendOutput { id, output } => next.send_mut(*id)?.output = Some(*output),
             RoutingAction::SetSendChannels { id, audio, to } => {
                 let send = next.send_mut(*id)?;
                 send.audio = *audio;
@@ -488,6 +514,9 @@ pub enum RoutingAction {
     SetSendPolarity { id: SendId, inverted: bool },
     /// Where a send takes its sound: post-fader, pre-fader (post-FX) or pre-FX.
     SetSendTap { id: SendId, tap: Tap },
+    /// Whether a send is its track's way out (what its output button says),
+    /// not one beside it.
+    SetSendOutput { id: SendId, output: bool },
     /// The channels a send takes (none: MIDI only), and those it lands on
     /// (left as they are when not given).
     SetSendChannels {

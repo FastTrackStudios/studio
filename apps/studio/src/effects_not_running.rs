@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use effect_chains::Owner;
 use project::ProjectState;
 
-use crate::screen::Screen;
+use crate::{listed_line::ListedLine, screen::Screen};
 
 /// An effect that isn't running, wherever the song uses it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,40 +97,8 @@ pub fn row(effect: &NotRunning) -> String {
 #[component]
 pub fn EffectsNotRunningHere() -> Element {
     let screen: Screen = use_context();
-    let mut closed = use_signal(Vec::new);
-    let mut listing = use_signal(|| false);
     let effects = (screen.effects_not_running)();
-    let Some(says) = says(&effects).filter(|_| *closed.read() != effects) else {
-        return rsx! {};
-    };
-    let rows: Vec<String> = effects.iter().map(row).collect();
     rsx! {
-        div {
-            "data-testid": "effects-not-running",
-            style: "flex:0 0 auto; display:flex; flex-direction:column; border-bottom:1px solid #2e2e33; background:#18181b;",
-            div { style: "min-height:40px; display:flex; align-items:center; gap:10px; padding:0 12px; font-size:13px;",
-                div { style: "flex:0 0 auto; width:8px; height:8px; border-radius:4px; background:#f59e0b;" }
-                div {
-                    "data-testid": "effects-not-running-says",
-                    style: "flex:1 1 0; min-width:0; min-height:40px; display:flex; align-items:center; cursor:pointer;",
-                    onclick: move |_| listing.toggle(),
-                    "{says}"
-                }
-                div {
-                    "data-testid": "effects-not-running-close",
-                    title: "Close",
-                    style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
-                    onclick: move |_| closed.set(effects.clone()),
-                    "×"
-                }
-            }
-            if listing() {
-                div { style: "max-height:180px; overflow-y:auto; padding:0 30px 10px; font-size:12px; line-height:20px; color:#a1a1aa;",
-                    for row in rows {
-                        div { key: "{row}", style: "white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{row}" }
-                    }
-                }
-            }
-        }
+        ListedLine { name: "effects-not-running", says: says(&effects), rows: effects.iter().map(row).collect::<Vec<_>>() }
     }
 }

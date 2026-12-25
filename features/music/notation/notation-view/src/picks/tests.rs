@@ -7,6 +7,8 @@ use tool::{Button, Input, Out, Tool, Value as Field};
 use super::*;
 use crate::tools::{self, ChartTool, Shared};
 
+mod walk;
+
 /// A staff step in the pages below, pixels: a notehead is two.
 const STEP: f64 = 5.0;
 

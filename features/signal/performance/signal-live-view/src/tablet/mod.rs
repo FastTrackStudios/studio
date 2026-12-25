@@ -27,6 +27,7 @@ mod macros;
 mod marks;
 #[allow(dead_code)]
 pub mod menu;
+mod module_menu;
 mod prefs;
 mod preset_bar;
 mod routing;
@@ -54,6 +55,8 @@ use std::{rc::Rc, time::Duration};
 use dioxus::prelude::*;
 
 pub use self::prefs::{PrefsHost, ViewPrefs};
+#[cfg(not(target_arch = "wasm32"))]
+pub use self::shell::use_block_faces;
 use self::shell::{Dock, Frame, Group, Main, Middle, Rule, Sidebar, ink};
 pub use self::shell::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};
 use self::tokens::*;
@@ -475,7 +478,8 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     // The drags the macro bar starts, forwarded from the root.
     let bus = signal_widgets::drag_bus::DragBus::provide();
     // The menus' popup layer (the preset bar's ⋯, the setlist's menus).
-    signal_widgets::PopupHost::provide();
+    let popups = signal_widgets::PopupHost::provide();
+    crate::keys_back::use_keys_back_after(move || popups.is_open());
     // The window's size, which menus keep inside (old Signal's host gave
     // it): the screen's own, measured when it's laid out and on a resize.
     let mut size = use_signal(|| try_consume_context::<InitialWindow>().map_or((0.0_f64, 0.0_f64), |known| (known.0, known.1)));
@@ -611,6 +615,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let (filling, replacing) = (rig.filling, rig.replacing);
     use_effect(move || {
         if filling.read().is_some() || replacing.read().is_some() {
+            building.set(false);
             middle.set(MainView::Browser);
         }
     });
@@ -629,7 +634,10 @@ fn TabletRemote(around: Option<Around>) -> Element {
             side_mode.set(2);
         }
     }
-    let setlist_shown = has_setlist && side_mode() == 2;
+    // Build opens on the rig's patches; the set is a press away there too.
+    let build_side = use_signal(|| 1_u32);
+    let side = if building() { build_side } else { side_mode };
+    let setlist_shown = has_setlist && side() == 2;
     rsx! {
         Frame {
             onkeydown: {
@@ -708,7 +716,8 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 has_setlist,
                 on_mode: move |mode: u32| {
                     if mode == 1 || (mode == 2 && has_setlist) {
-                        side_mode.set(mode);
+                        let mut side = side;
+                        side.set(mode);
                     }
                 },
                 prefs: prefs(),
@@ -722,10 +731,10 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 if sidebar() {
                     Sidebar {
                         div { style: "flex: 1; min-height: 0; display: flex; flex-direction: column;",
-                            if building() {
-                                build::BuildSide {}
-                            } else if let (true, Some(setlist)) = (setlist_shown, setlist.clone()) {
+                            if let (true, Some(setlist)) = (setlist_shown, setlist.clone()) {
                                 {setlist}
+                            } else if building() {
+                                build::BuildSide {}
                             } else {
                                 sidebar::ProfileView {}
                             }
@@ -892,7 +901,6 @@ fn TabletFoot(
     fx: bool,
     on_fx: EventHandler<()>,
 ) -> Element {
-    let rig = use_context::<Rig>();
     let (chart, routing, browser, arrangement) = (
         middle == MainView::Chart && has_chart,
         middle == MainView::Routing || (middle == MainView::Chart && !has_chart),
@@ -999,11 +1007,6 @@ fn TabletFoot(
                     path { d: "M2 6h0.8M7.2 6H16M2 12h8.8M15.2 12H16", stroke: ink(fx), stroke_width: "1.4", stroke_linecap: "round" }
                 }
             }
-            Rule {}
-            shell::SetupButton { on: false, onclick: {
-                let rig = rig.clone();
-                move |_| rig.say("Setup isn't in this Signal yet")
-            } }
         }
     }
 }

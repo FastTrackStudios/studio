@@ -16,15 +16,16 @@ pub enum Touching {
     LetGo,
 }
 
-/// Where a held control's moves go: answers whether they're being written
-/// to envelopes, when letting go writes no new level of its own. Without a
-/// host (a test, a web page) a control is heard once it's let go.
+/// Where a held control's moves go: answers the strips on which they're
+/// being written to envelopes, where letting go writes no new level of
+/// their own. Without a host (a test, a web page) a control is heard once
+/// it's let go.
 #[derive(Clone, Copy, PartialEq)]
-pub struct TouchHost(pub Callback<Touching, bool>);
+pub struct TouchHost(pub Callback<Touching, Vec<StripId>>);
 
-/// `what` told to the host, if there is one: whether it's being written.
-pub(super) fn touch(host: Option<TouchHost>, what: Touching) -> bool {
-    host.is_some_and(|host| host.0.call(what))
+/// `what` told to the host, if there is one: the strips it's written on.
+pub(super) fn touch(host: Option<TouchHost>, what: Touching) -> Vec<StripId> {
+    host.map(|host| host.0.call(what)).unwrap_or_default()
 }
 
 /// Where the envelopes play the strips' controls now, kept by the host as

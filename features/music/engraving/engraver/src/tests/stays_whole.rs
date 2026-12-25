@@ -348,3 +348,115 @@ fn a_twelve_eight_count_in_has_a_number_for_each_beat() {
     });
     assert!(numbers >= 2, "each bar's fourth beat: {numbers}");
 }
+
+#[test]
+fn a_last_line_has_company() {
+    for lines in 9..=22 {
+        let page = laid_out(&format!("Song - Band\n#C 100bpm 4/4\n\nVS\n{}", "C | F | G | C\n".repeat(lines)));
+        assert!(page.pages.last().expect("a page").systems.len() > 1, "{lines} lines");
+        assert_eq!(page.pages.iter().map(|page| page.systems.len()).sum::<usize>(), lines);
+    }
+}
+
+#[test]
+fn stacked_marks_stay_off_the_staff_above() {
+    let page = laid_out("Song - Band\n#C 100bpm 4/4\n\nVS 8\nC | F | G | C\n^\"One\" ^\"Two\" ^\"Three\" ->80bpm a tempo C | F | G | C\n");
+    let (size, at) = text(&page, "a tempo");
+    let upper = page.beat_positions.iter().find(|beat| beat.system == 0).expect("line one");
+    assert!(at.y - size > upper.staff_y + upper.staff_height, "{at:?}");
+}
+
+#[test]
+fn words_side_by_side_take_one_row() {
+    let second_line = |bar: &str| {
+        let page = laid_out(&format!("Song - Band\n#C 100bpm 4/4\n\nVS 8\nC | F | G | C\n{bar} | F | G\n"));
+        page.beat_positions.iter().find(|beat| beat.system == 1).expect("line two").staff_y
+    };
+    let beside = second_line("^\"A\" C / ^\"B\" F / | ^\"C\" G ^\"D\" Am ^\"E\" F ^\"F\" C");
+    assert_eq!(beside, second_line("^\"A\" C / F / | ^\"C\" G Am F C"));
+}
+
+#[test]
+fn long_words_round_the_page_are_set_smaller() {
+    use crate::engraver::layout::chart::lyric_lane::upright;
+    let part = "Acoustic guitar and backing vocals, capo two, standard tuning, second and third verses only";
+    let foot = "Copyright of nobody at all, made up for a test, ".repeat(5);
+    let title = "千本桜".repeat(8);
+    let page = laid_out(&format!(
+        "{title} - The Band\n#C 100bpm 4/4\n\\part \"{part}\"\n\\footer = \"{foot}\"\n\nVS 1\nC\n"
+    ));
+    let sheet = page.pages[0].width;
+    let (size, _) = text(&page, "\u{201c}千");
+    assert!(size * 26.0 <= sheet, "a character is as wide as it is high: {size}");
+    let (size, at) = text(&page, "ACOUSTIC");
+    let (writer, band) = text(&page, "The Band");
+    let end = at.x + upright().horizontal_advance(&part.to_uppercase(), size);
+    assert!(end < band.x - 40.0 && writer > 8.0, "{end} {band:?} {writer}");
+    let (size, _) = text(&page, "Copyright");
+    assert!(upright().horizontal_advance(foot.trim(), size) < sheet, "{size}");
+}
+
+const LONG_NOTE: &str = "\"Drums out and bass on the root while keys swell into the chorus with guitars muted until the end\"";
+
+/// The section labels' ink, in order.
+fn labels(page: &ChartLayoutResult) -> Vec<Rect> {
+    use crate::engraver::scene::id::ElementType;
+    let mut found = Vec::new();
+    visit(&page.scene, Affine::IDENTITY, &mut |node, at| {
+        if node.id.as_ref().is_some_and(|id| id.element_type == ElementType::RehearsalMark) {
+            found.extend(scene_ink_bounds(node, at * node.transform.inverse()));
+        }
+    });
+    found
+}
+
+#[test]
+fn a_long_section_note_stays_off_the_next_label_and_on_the_page() {
+    let bars = "C | F | G | C\n";
+    for lines in 1..=12 {
+        let source = format!(
+            "S - B\n#C 100bpm 4/4\n\nIN {}\n{}\nVS 4 {LONG_NOTE}\n{bars}\nCH 4\n{bars}",
+            lines * 4,
+            bars.repeat(lines)
+        );
+        let page = laid_out(&source);
+        let labels = labels(&page);
+        assert_eq!(labels.len(), 3);
+        let sheet = &page.pages[0];
+        assert!(
+            labels[1].y1 <= sheet.y_offset + sheet.height - sheet.margins.bottom + 5.0,
+            "{lines}: {labels:?}"
+        );
+        let same_page = (labels[1].x0 - labels[2].x0).abs() < 100.0;
+        assert!(!same_page || labels[2].y0 >= labels[1].y1, "{lines}: {labels:?}");
+    }
+}
+
+#[test]
+fn a_section_longer_than_its_note_keeps_its_spacing() {
+    let staves = |note: &str| {
+        let page = laid_out(&format!(
+            "S - B\n#C 100bpm 4/4\n\nVS 12 {note}\n{}\nCH 4\nC | F | G | C\n",
+            "C | F | G | C\n".repeat(3)
+        ));
+        page.beat_positions.iter().map(|beat| beat.staff_y).collect::<Vec<_>>()
+    };
+    assert_eq!(staves(LONG_NOTE), staves(""));
+}
+
+#[test]
+fn a_folded_charts_footer_stays_at_the_foot() {
+    use crate::api::pipeline::ChartMode;
+    let source = format!(
+        "S - B\n#C 100bpm 4/4\n\n{}",
+        "VS 4\nC | F | G | C\n\nCH 4\nF | G | C | C\n\n".repeat(3)
+    );
+    let chart = keyflow_lang::text::chart::parse_chart(&source).expect("parses");
+    let options = PresetOptions::for_export().with_paper(Paper::A4).with_mode(ChartMode::Folded);
+    let page = ChartPipeline::shared()
+        .expect("builds")
+        .layout_preset(&chart, Preset::Page, options);
+    let (_, foot) = text(&page, "Created with");
+    let sheet = &page.pages[0];
+    assert!((foot.y - (sheet.y_offset + sheet.height - 15.0)).abs() < 0.01, "{foot:?}");
+}

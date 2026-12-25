@@ -29,6 +29,11 @@ struct Place {
     _claim: Option<Claim>,
 }
 
+/// Where a change at `key` that a page couldn't read is set aside.
+fn unread(key: &str) -> String {
+    format!("{key}/unread")
+}
+
 impl<S: Device> Unwritten<S> {
     pub fn new(device: S, org: &OrgId, who: Option<&str>) -> Unwritten<S> {
         Unwritten {
@@ -86,7 +91,18 @@ impl<S: Device> Unwritten<S> {
     }
 
     async fn keep(&self, place: &str, at: &str, json: Vec<u8>) -> bool {
-        if !self.device.put(&format!("{place}/{at}"), json).await {
+        let key = format!("{place}/{at}");
+        // A newer page's change to the song, that this one can't read, is set
+        // aside for one that can.
+        if let Some(there) = self.device.get(&key).await
+            && serde_json::from_slice::<Waiting>(&there).is_err()
+        {
+            let aside = self.device.get(&unread(&key)).await;
+            if aside.is_some_and(|aside| aside != there) || !self.device.put(&unread(&key), there).await {
+                return false;
+            }
+        }
+        if !self.device.put(&key, json).await {
             return false;
         }
         let mut songs = self.songs(place).await;
@@ -97,11 +113,35 @@ impl<S: Device> Unwritten<S> {
         self.list(place, &songs).await
     }
 
+    /// The change to `at` put away in `place` goes: it's written. One this
+    /// page can't read isn't that one, and stays.
     async fn forget(&self, place: &str, at: &str) {
-        let mut songs = self.songs(place).await;
-        songs.retain(|song| song != at);
-        self.list(place, &songs).await;
-        self.device.remove(&format!("{place}/{at}")).await;
+        let key = format!("{place}/{at}");
+        let there = self.device.get(&key).await;
+        if there.is_some_and(|there| serde_json::from_slice::<Waiting>(&there).is_err()) {
+            return;
+        }
+        if self.device.get(&unread(&key)).await.is_none() {
+            let mut songs = self.songs(place).await;
+            songs.retain(|song| song != at);
+            self.list(place, &songs).await;
+        }
+        self.device.remove(&key).await;
+    }
+
+    /// The change to `at` left in `place`: one set aside by a page that
+    /// couldn't read it, when it's the only one, is in its place again.
+    async fn left(&self, place: &str, at: &str) -> Option<Vec<u8>> {
+        let key = format!("{place}/{at}");
+        if let Some(json) = self.device.get(&key).await {
+            return Some(json);
+        }
+        let aside = self.device.get(&unread(&key)).await?;
+        serde_json::from_slice::<Waiting>(&aside).ok()?;
+        if self.device.put(&key, aside.clone()).await {
+            self.device.remove(&unread(&key)).await;
+        }
+        Some(aside)
     }
 
     /// `chart`, about to be written to the song at `at`, put away until it
@@ -143,7 +183,7 @@ impl<S: Device> Unwritten<S> {
                 if charts.iter().any(|chart| chart.from == at) {
                     continue;
                 }
-                let Some(json) = self.device.get(&format!("{place}/{at}")).await else {
+                let Some(json) = self.left(&place, &at).await else {
                     continue;
                 };
                 let Ok(waiting) = serde_json::from_slice::<Waiting>(&json) else {

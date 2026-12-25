@@ -3,10 +3,10 @@
 //! written among the chart's own (`\frets = "C x32010, G 320033"`).
 
 use chart::{ChartAction, ChartPage, HeaderField, SlotKind};
-use chord_chart::Chart;
 use chord_chart::chord::fretboard::{Fretted, Shape, shape_of};
 
 use crate::gesture::{Entry, Selected, Typing};
+use crate::modes::Model;
 use crate::tools::Context;
 
 /// The chord symbol on the beat selected, its marks left off.
@@ -25,22 +25,25 @@ fn chord_on(page: &ChartPage, selected: Selected) -> Option<&str> {
     })
 }
 
-/// The shape `chord`'s diagram has on `chart`: its own, else the one found.
-fn shape_on(chart: &Chart, chord: &str, on: Fretted) -> Option<Shape> {
-    let own = chart
-        .settings
-        .frets()
-        .into_iter()
-        .find(|(name, shape)| name == chord && shape.frets.len() == on.strings().len());
-    own.map(|(_, shape)| shape).or_else(|| {
-        let mut chords = chart
-            .sections
-            .iter()
-            .flat_map(|section| section.measures())
-            .flat_map(|bar| &bar.chords);
-        let played = chords.find(|played| played.full_symbol == chord)?;
-        shape_of(&played.parsed, chart.initial_key.as_ref(), on)
-    })
+/// The shape `chord`'s diagram has in bar `bar`: its own, else the one found.
+fn shape_on(model: &Model, bar: u32, chord: &str, on: Fretted) -> Option<Shape> {
+    let chart = &model.chart;
+    let key = chart_editing::key_at(&model.text, bar).and_then(|key| chord_chart::Key::parse(&key).ok());
+    let key = key.as_ref().or(chart.initial_key.as_ref());
+    let mut chords = chart
+        .sections
+        .iter()
+        .flat_map(|section| section.measures())
+        .flat_map(|bar| &bar.chords);
+    let played = chords.find(|played| played.full_symbol == chord);
+    let own = chart.settings.frets().into_iter().find(|(name, shape)| {
+        let here = |played: &chord_chart::chart::types::ChordInstance| {
+            !played.parsed.root.is_key_relative() || shape.sounds(&played.parsed, key, on)
+        };
+        name == chord && shape.frets.len() == on.strings().len() && played.is_none_or(here)
+    });
+    own.map(|(_, shape)| shape)
+        .or_else(|| played.and_then(|played| shape_of(&played.parsed, key, on)))
 }
 
 impl Context {
@@ -50,9 +53,13 @@ impl Context {
         let shape = self.model.as_deref().zip(chord_on(&self.page, self.editing.selected));
         self.editing.typing = shape.map(|(model, chord)| {
             let on = model.chart.settings.fretboards().unwrap_or(Fretted::Guitar);
+            let bar = match self.editing.selected {
+                Selected::Beat { bar, .. } | Selected::Bar(bar) => bar,
+                _ => 1,
+            };
             Typing {
                 entry: Entry::Frets,
-                text: shape_on(&model.chart, chord, on).map(|shape| shape.to_string()).unwrap_or_default(),
+                text: shape_on(model, bar, chord, on).map(|shape| shape.to_string()).unwrap_or_default(),
                 selected: true,
             }
         });

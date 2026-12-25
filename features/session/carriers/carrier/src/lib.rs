@@ -150,6 +150,34 @@ pub trait Carrier {
     fn receive(&self) -> Vec<Event>;
 }
 
+/// What a peer may do, as whatever carries its messages vouches for it: never
+/// its own word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Standing {
+    /// One of the document's own people.
+    #[default]
+    Member,
+    /// Let in to edit, by a link: the document's file isn't theirs to write.
+    Edits,
+    /// Let in to look on.
+    Looks,
+}
+
+impl PeerId {
+    /// How many authors' numbers, from its own on, are one device's: each copy
+    /// it makes of a document is by the next.
+    pub const AUTHORS: u64 = 1024;
+
+    /// Whether `author`, of a document's changes, is this device.
+    #[must_use]
+    pub fn is_author(self, author: u64) -> bool {
+        author.wrapping_sub(self.0) < Self::AUTHORS
+    }
+}
+
+/// Tells what a peer may do.
+pub type Standings = alloc::sync::Arc<dyn Fn(PeerId) -> Standing + Send + Sync>;
+
 /// Where a device's carriers come from: sharing its session (a place others
 /// join, and this device's carrier into it) or joining someone's by invite.
 /// The assembly names one (a relay on 127.0.0.1); a session host asks it

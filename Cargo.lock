@@ -14593,11 +14593,16 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comp",
  "curve",
+ "deesser",
  "effect-chains",
+ "eq",
  "gain-staging",
+ "gate",
  "group",
  "key-bindings",
+ "mix-snapshot",
  "mixer",
  "parameters",
  "plugin-host",
@@ -15287,6 +15292,7 @@ dependencies = [
  "fontique 0.12.0",
  "frame",
  "futures-timer",
+ "js-sys",
  "keyflow-lang",
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -17920,6 +17926,8 @@ dependencies = [
 name = "processor-conformance"
 version = "26.12.3"
 dependencies = [
+ "audio",
+ "parameters",
  "processor",
  "time 26.12.3",
 ]
@@ -19410,6 +19418,7 @@ dependencies = [
  "effect-chains",
  "eq",
  "eq-dsp",
+ "gate",
  "group",
  "hound",
  "item",
@@ -20597,6 +20606,7 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
+ "session-text",
  "setlist",
  "song",
  "text-files",

@@ -246,6 +246,12 @@ fn edge_text(text: &str, at: kurbo::Point, anchor: TextAnchor, font_size: f64, c
     }
 }
 
+/// `size`, or what sets `text` between the page's edges.
+fn fits(text: &str, size: f64, page_width: f64) -> f64 {
+    let width = super::lyric_lane::upright().horizontal_advance(text, size);
+    size * ((page_width - 40.0) / width.max(1.0)).clamp(0.05, 1.0)
+}
+
 /// The title and the page's number, in the top margin of every page after
 /// the first: over the music, which stays where it is.
 pub fn add_running_head(
@@ -286,7 +292,7 @@ pub fn add_own_footer(root: &mut SceneNode, page_x: f64, page_y: f64, page_width
         words,
         at,
         TextAnchor::Middle,
-        8.0,
+        fits(words, 8.0, page_width),
         FOOT_GRAY,
     )]));
 }
@@ -338,10 +344,11 @@ pub fn add_transcriber_credit(root: &mut SceneNode, page_x: f64, page_y: f64, pa
     let font_size = 8.0;
     // The footer's baseline is 15pt up; one line above it.
     let y = page_y + page_height - 15.0 - font_size * 1.35;
+    let text = format!("Transcribed by {transcriber}");
     root.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::Text {
-        text: format!("Transcribed by {transcriber}"),
+        font_size: fits(&text, font_size, page_width),
+        text,
         font_family: "sans-serif".to_string(),
-        font_size,
         position: kurbo::Point::new(page_x + page_width / 2.0, y),
         color: Color::from_rgb8(160, 160, 160),
         anchor: TextAnchor::Middle,
@@ -481,6 +488,12 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     };
 
     let small_font_size = 11.0;
+    // A part's name too long for its half of the line is set smaller.
+    let part_width = part_name_lines
+        .iter()
+        .map(|line| super::lyric_lane::upright().horizontal_advance(line, small_font_size) * 1.08)
+        .fold(1.0_f64, f64::max);
+    let part_font_size = small_font_size * ((right_x - left_x) * 0.55 / part_width).min(1.0);
     let composer_text = metadata.composer.as_ref().or(metadata.artist.as_ref());
 
     // Detect overlap between centered title and the left part-name / right
@@ -502,7 +515,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let version_x = if compact {
         let name = part_name_lines
             .first()
-            .map_or(0.0, |name| super::lyric_lane::upright().horizontal_advance(name, small_font_size));
+            .map_or(0.0, |name| super::lyric_lane::upright().horizontal_advance(name, part_font_size));
         left_x + name + small_font_size * 0.5
     } else {
         left_x
@@ -512,7 +525,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     } else {
         part_name_lines
             .iter()
-            .map(|l| approx_text_width(l, small_font_size))
+            .map(|l| approx_text_width(l, part_font_size))
             .fold(0.0_f64, f64::max)
     };
     let right_text_width_est = composer_text.map(|c| approx_text_width(c, small_font_size)).unwrap_or(0.0);
@@ -590,7 +603,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         commands.push(PaintCommand::Text {
             text: line.clone(),
             font_family: "FreeSans".to_string(),
-            font_size: small_font_size,
+            font_size: part_font_size,
             position: kurbo::Point::new(left_x, line_y),
             color: Color::BLACK,
             anchor: TextAnchor::Start,
@@ -631,7 +644,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     // "V{version}" so the snippet always starts to the right of that block.
     let part_name_width = part_name_lines
         .iter()
-        .map(|l| approx_text_width(l, small_font_size))
+        .map(|l| approx_text_width(l, part_font_size))
         .fold(0.0_f64, f64::max);
     let part_name_block_width = part_name_width.max(approx_text_width(&version_text, small_font_size));
     let mut tempo_end_x = left_x + part_name_block_width + 16.0;

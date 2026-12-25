@@ -35,8 +35,10 @@ use routing::RoutingAction;
 use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 
+pub mod effect_rides;
 pub mod entry;
 pub mod fader;
+pub mod faders;
 pub mod gang;
 pub mod gesture;
 pub mod groups;
@@ -44,9 +46,11 @@ pub mod hit;
 pub mod input;
 pub mod inserts;
 mod keying;
+pub use keying::{loaded, sources_gone};
 pub mod list;
 pub mod loudness;
 pub mod meters;
+pub mod mixes;
 pub mod modes;
 pub mod output;
 pub mod pointer;
@@ -456,6 +460,9 @@ pub enum Refusal {
     Project(#[from] project::ProjectError),
     #[error(transparent)]
     Timeline(#[from] timeline::TimelineError),
+    /// Refused by what ran it, in its words.
+    #[error("{0}")]
+    Said(String),
 }
 
 /// One effect in a chain, as the strip's FX stack lists it: old

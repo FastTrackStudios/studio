@@ -55,7 +55,7 @@ fn into_the_rig_at(root: &Path, size: (u32, u32)) -> Run {
     faces_folder();
     let library = library(root);
     let (host, _) = desktop(root, &library, Mode::Standalone, None);
-    let mut run = Run::open(host, size);
+    let mut run = Run::with_faces(host, size);
     // Signal opens into the rig screen; a rig not yet playing is loaded
     // from the profile.
     run.until("the rig screen", Duration::from_secs(30), |run| {

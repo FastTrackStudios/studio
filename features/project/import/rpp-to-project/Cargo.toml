@@ -12,8 +12,9 @@ kind = "library"
 [dependencies]
 curve.workspace = true
 eq.workspace = true
-# What ReaComp and ReaVerbate are converted to.
+# What ReaComp, ReaGate and ReaVerbate are converted to.
 comp.workspace = true
+gate.workspace = true
 reverb.workspace = true
 # The reader every importer shares: what a `.RPP` holds, typed.
 rpp.workspace = true

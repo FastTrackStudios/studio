@@ -100,7 +100,14 @@ impl<'a> ChartParser<'a> {
         }
 
         // Split by | to get segments
-        let segments: Vec<&str> = line.split('|').collect();
+        // (A `|` in quoted words is no separator.)
+        let mut quoted = false;
+        let segments: Vec<&str> = line
+            .split(|c| {
+                quoted ^= c == '"';
+                c == '|' && !quoted
+            })
+            .collect();
         // The repeat signs are markers beside a barline by now
         // (`normalize_repeat_barlines`).
         let only_repeats = segments.windows(2).all(|sides| {

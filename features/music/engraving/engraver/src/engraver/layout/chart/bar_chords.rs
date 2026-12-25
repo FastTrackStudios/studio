@@ -2,9 +2,9 @@
 //! pushes back onto its last beat.
 
 use super::{ChartLayoutEngine, MeasureMeasurements, PushSpillback, chord_renderer};
-use crate::chart::Measure;
 use crate::chart::notations::RepeatMark;
 use crate::chart::types::ChartSection;
+use crate::chart::{Chart, Measure};
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::tlayout::HarmonyStyle;
 use crate::engraver::scene::node::SceneNode;
@@ -12,6 +12,7 @@ use kurbo::Rect;
 
 /// One laid-out bar, and where its chord symbols go.
 pub(super) struct BarChordFrame<'a> {
+    pub(super) chart: &'a Chart,
     pub(super) measure: &'a Measure,
     pub(super) section: &'a ChartSection,
     pub(super) measure_idx: usize,
@@ -53,6 +54,29 @@ pub(super) struct BarChords {
 /// the page is then not the one they are playing, so the bar names its own.
 fn reached_by_a_jump(measure: &Measure) -> bool {
     measure.volta_start.is_some() || matches!(measure.start_repeat, RepeatMark::Forward)
+}
+
+/// The chords of the bar that are numbers in another key than the chord
+/// before them: `1` after `#G` is no longer the `1` that was named.
+fn in_a_new_key(bar: &BarChordFrame<'_>) -> Vec<usize> {
+    let chart = bar.chart;
+    let Some(section) = chart.sections.iter().position(|section| std::ptr::eq(section, bar.section)) else {
+        return Vec::new();
+    };
+    // A section's first bar names its chord anyway.
+    let mut key = match bar.measure_idx.checked_sub(1) {
+        Some(before) => chart.key_at(section, before, f64::MAX),
+        None => chart.key_at(section, 0, 0.0),
+    };
+    let mut found = Vec::new();
+    for (at, chord) in bar.measure.chords.iter().enumerate() {
+        let own = chart.key_of(section, bar.measure_idx, chord);
+        if own != key && chord.root.is_key_relative() {
+            found.push(at);
+        }
+        key = own;
+    }
+    found
 }
 
 impl ChartLayoutEngine {
@@ -111,6 +135,7 @@ impl ChartLayoutEngine {
             spatium: self.config.spatium,
             measure_measurements: bar.measure_measurements,
             spillback_positions: bar.spillback_positions,
+            in_a_new_key: in_a_new_key(bar),
         };
 
         // A simile bar prints no chord symbol. The mark says

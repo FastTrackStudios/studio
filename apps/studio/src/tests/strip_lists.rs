@@ -176,6 +176,98 @@ fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
     assert!(window.find("[data-effect-window]").is_none(), "closed by Escape");
 }
 
+/// The kick through an EQ with a cut in it and a compressor, the EQ's window
+/// open.
+fn an_effects_window() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    let (room, cody, mut window, screen) = mixing();
+    for (n, effect) in ["EQ", "Compressor"].into_iter().enumerate() {
+        let at = 200.0 + n as f64 * 400.0;
+        click(&mut window, "[data-fx-add=Track(TrackId(2))]", at);
+        click(&mut window, &format!("[data-menu-item={effect}]"), at + 100.0);
+        settle(&mut window, at + 200.0);
+        click(&mut window, "[data-float-close]", at + 300.0);
+        settle(&mut window, at + 350.0);
+    }
+    let cut = signal::ChainAction::EditBlock {
+        layer: signal::MAIN.into(),
+        block: "1".into(),
+        changes: vec![("gain_1".into(), -6.0)],
+        editor: None,
+    };
+    window.in_runtime(|| {
+        screen.run_action(actions::Action::Effects(effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(KICK),
+            action: cut,
+        }))
+    });
+    click(&mut window, "[data-fx-slot-named=EQ]", 1_100.0);
+    settle(&mut window, 1_150.0);
+    (room, cody, window, screen)
+}
+
+/// The other of the EQ's two settings isn't the compressor's, shown next in
+/// the same window.
+#[test]
+fn an_effects_other_setting_isnt_the_next_ones() {
+    let (_room, cody, mut window, _screen) = an_effects_window();
+    let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
+    let before = comp();
+    click(&mut window, "[data-effect-compare]", 1_300.0);
+    settle(&mut window, 1_350.0);
+    click(&mut window, "[data-effect-after]", 1_500.0);
+    settle(&mut window, 1_550.0);
+    assert!(window.find("[data-effect-window=2]").is_some(), "the compressor's");
+    for at in [1_700.0, 1_900.0] {
+        click(&mut window, "[data-effect-compare]", at);
+        settle(&mut window, at + 50.0);
+        assert_eq!(comp(), before, "its own settings");
+    }
+}
+
+/// Where the control of `address` is on the effect's face drawn in `window`:
+/// the drawing is fitted in the middle of its box.
+fn on_the_face(window: &Headless, address: &str) -> (f32, f32) {
+    let tree = window.tree();
+    let id = tree
+        .elements
+        .iter()
+        .find_map(|element| element.attr("data-package"))
+        .expect("a face");
+    let library = crate::faces::library();
+    let panel = effect_panel::PanelSurface::new(library.find(id).expect("its package").clone());
+    let (cx, cy) = panel.centre_of(address).expect("a control of it");
+    let (w, h) = panel.size();
+    let (left, top, width, height) = window.find("[data-package]").expect("in sight");
+    let (width, height) = (f64::from(width), f64::from(height));
+    let fit = (width / w).min(height / h);
+    let x = (width - w * fit) / 2.0 + cx * fit;
+    let y = (height - h * fit) / 2.0 + cy * fit;
+    (left + x as f32, top + y as f32)
+}
+
+/// A knob dragged on an effect's face is one undo, however many values it
+/// went through.
+#[test]
+fn a_knob_dragged_on_an_effects_face_is_one_undo() {
+    let (_room, cody, mut window, _screen) = an_effects_window();
+    click(&mut window, "[data-effect-after]", 1_300.0);
+    settle(&mut window, 1_350.0);
+    let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
+    let before = comp();
+    let (x, y) = on_the_face(&window, "comp/attack");
+    window.down((x, y), 2_000.0);
+    for n in 1..=6_u8 {
+        let at = 2_000.0 + f64::from(n) * 60.0;
+        window.move_to((x, y - f32::from(n) * 6.0), true, at);
+        settle(&mut window, at);
+    }
+    window.up((x, y - 36.0), 2_500.0);
+    settle(&mut window, 2_520.0);
+    assert_ne!(comp().params, before.params, "the knob turned");
+    super::common::run(&cody, project::HistoryAction::Undo).expect("one step back");
+    assert_eq!(comp(), before, "the drag taken back whole");
+}
+
 /// The master's panel is one strip wide: its insert list opens beside it,
 /// whole, and an effect is picked there with the pointer.
 #[test]
@@ -197,6 +289,25 @@ fn the_masters_lists_open_whole_over_the_tracks() {
     assert_eq!(owners, [effect_chains::Owner::Master]);
 }
 
+/// A track with a finished mix on it, whatever it's called, can be made the
+/// reference from its strip.
+#[test]
+fn a_strips_own_list_offers_its_track_as_the_reference() {
+    let (_room, _cody, mut window, screen) = mixing();
+    let input = PointerInput::Press {
+        at: Target::parse("mixer.name[track=Verb]").expect("a target"),
+        held: Held::NONE,
+        button: Button::Right,
+        clicks: 1,
+    };
+    window
+        .in_runtime(|| crate::control::point_in(&screen, input))
+        .expect("the mixer took it");
+    settle(&mut window, 200.0);
+    picture(&mut window, "reference.png");
+    assert!(window.find("[data-menu-item=Reference]").is_some());
+}
+
 /// A menu takes the keys as it opens and gives them back as it goes: after
 /// a pick, with nothing clicked, the keyboard is the window's again.
 #[test]
@@ -214,15 +325,15 @@ fn the_keys_are_the_windows_again_after_a_pick_from_a_menu() {
     );
 }
 
-/// The strip at the right edge of a small window, over thirty tracks beside
-/// each other: its lists open to the left and up, whole, and the last track
+/// The last strip shown in a small window, over thirty tracks beside each
+/// other, the master and its loudness at their right: its lists open to the left and up, whole, and the last track
 /// is picked there with the pointer.
 #[test]
 fn the_last_track_is_reached_from_the_rightmost_strip_of_a_small_window() {
     let tracks = (1..=30).map(|n| Track::new(TrackId(n), format!("T{n}")));
     let (_room, cody, mut window, screen) = mixing_over(ProjectState::from_parts(tracks, []), (900, 620));
-    // Strips are 86 wide: the tenth is the last wholly shown.
-    press(&mut window, &screen, "mixer.sends[track=T10]", 200.0);
+    // Strips are 86 wide: the eighth is the last beside the master.
+    press(&mut window, &screen, "mixer.sends[track=T8]", 200.0);
     hover(&mut window, "Send to", 300.0);
     hover(&mut window, "T22 … T30", 400.0);
     picture(&mut window, "at-the-edge.png");
@@ -244,7 +355,7 @@ fn the_last_track_is_reached_from_the_rightmost_strip_of_a_small_window() {
     let sends = cody.borrow().project().routing.sends().to_vec();
     assert_eq!(
         sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(),
-        [(TrackId(10), Some(TrackId(30)))]
+        [(TrackId(8), Some(TrackId(30)))]
     );
 }
 
@@ -317,6 +428,71 @@ fn the_routing_matrix_sends_from_a_cell() {
     assert_eq!(
         ends(&room.engine.project.state()),
         [(SNARE, Some(VERB)), (KICK, Some(VERB))],
+        "and in the engine"
+    );
+}
+
+/// The sends to the reverb put on the faders from a send's list: a fader
+/// dragged moves the send, not the track, one raised from nothing makes a
+/// send, and the line over the strips puts the tracks' levels back.
+#[test]
+fn the_faders_are_the_sends_to_a_reverb() {
+    let (mut room, cody, mut window, screen) = mixing();
+    let sent = mixer_view_model::sends::add(&cody.borrow().project(), KICK, VERB);
+    window.in_runtime(|| screen.run(sent.into()));
+    settle(&mut window, 100.0);
+    let bar = "[data-sends-on-faders=Verb]";
+    let to_verb = |window: &mut Headless, at_ms: f64| {
+        press(window, &screen, "mixer.sends[track=Kick]", at_ms);
+        hover(window, "On the faders", at_ms + 100.0);
+        pick(window, "On the faders", "Sends to Verb", at_ms + 200.0);
+        settle(window, at_ms + 300.0);
+        assert!(window.find(bar).is_some(), "said over the strips");
+    };
+    let drag = |window: &mut Headless, track: &str, by: f64, at_ms: f64| {
+        let at = Target::parse(&format!("mixer.fader[track={track}]")).expect("a target");
+        let (held, button) = (Held::NONE, Button::Left);
+        let input = PointerInput::Press {
+            at,
+            held,
+            button,
+            clicks: 1,
+        };
+        let pressed = window.in_runtime(|| crate::control::point_in(&screen, input)).expect("pressed");
+        let (x, y) = (pressed["at"][0].as_f64().expect("x"), pressed["at"][1].as_f64().expect("y"));
+        let to = |by: f64| Target::parse(&format!("{x},{}", y + by)).expect("a point");
+        for input in [
+            PointerInput::Move { to: to(by), held },
+            PointerInput::Release { at: Some(to(by)), held },
+        ] {
+            window.in_runtime(|| crate::control::point_in(&screen, input)).expect("dragged");
+        }
+        settle(window, at_ms);
+    };
+    let level = |from| mixer_view_model::faders::send(&cody.borrow().project(), VERB, from).map(|send| send.gain);
+    let own = |track| cody.borrow().project().mixer.strip(track).gain;
+
+    to_verb(&mut window, 200.0);
+    drag(&mut window, "Kick", 20.0, 600.0);
+    picture(&mut window, "sends-on-the-faders.png");
+    let down = level(KICK).expect("a send");
+    assert!(down < 1.0 && own(KICK) == 1.0, "the send turned down, not the track: {down}");
+    // Back to the tracks: the kick's fader is where its own level is.
+    click(&mut window, bar, 700.0);
+    settle(&mut window, 800.0);
+    assert!(window.find(bar).is_none());
+    drag(&mut window, "Kick", 20.0, 900.0);
+    assert_eq!((own(KICK), level(KICK)), (down, Some(down)), "as far down, from the same place");
+
+    to_verb(&mut window, 1000.0);
+    assert_eq!(level(SNARE), None);
+    drag(&mut window, "Snare", -20.0, 1400.0);
+    assert!(level(SNARE).is_some_and(|gain| gain > 0.0), "sent there now: {:?}", level(SNARE));
+    assert_eq!(own(SNARE), 1.0);
+    room.pump();
+    assert_eq!(
+        room.engine.project.state().routing,
+        cody.borrow().project().routing,
         "and in the engine"
     );
 }

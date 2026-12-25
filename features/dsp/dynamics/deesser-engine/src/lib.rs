@@ -3,7 +3,7 @@ use audio::Audio;
 use deesser_dsp::{Band, Config, Mode, Monitor};
 use dynamics_dsp::comp::{OversampleFactor, StereoLinkMode};
 use dynamics_dsp::history::{History, Pace, Point};
-use parameters::{Normalized, Parameter};
+use parameters::{Automated, Normalized, Parameter};
 use processor::{Inputs, Outputs, Port, Processor};
 use std::sync::{
     Arc,
@@ -107,10 +107,10 @@ impl Meters {
 #[architect::processor(name = "de-esser")]
 pub struct Deesser {
     #[value]
-    #[init(Config::default())]
-    settings: Config,
+    #[init(defaults())]
+    settings: [f64; deesser::COUNT],
     #[control]
-    held: (Config, Vec<Parameter>),
+    held: ([f64; deesser::COUNT], Vec<Parameter>),
     #[control]
     control_rate: f64,
     #[control]
@@ -122,7 +122,20 @@ pub struct Deesser {
     playing: Config,
     granted: Option<u32>,
     dsp: Box<deesser_dsp::Processor>,
+    /// The settings with what its envelopes hold.
+    plain: [f64; deesser::COUNT],
+    automated: Automated,
 }
+
+/// Every parameter at its default.
+fn defaults() -> [f64; deesser::COUNT] {
+    let mut plain = [0.0; deesser::COUNT];
+    for (value, parameter) in plain.iter_mut().zip(deesser::parameters()) {
+        *value = parameter.default;
+    }
+    plain
+}
+
 impl Deesser {
     #[expect(clippy::new_ret_no_self, reason = "architect returns a controller and processor")]
     pub fn new(rate: SampleRate) -> (DeesserController, DeesserProcessor) {
@@ -130,7 +143,7 @@ impl Deesser {
         let c = Config::default();
         let meters = Arc::new(Meters::new());
         Self::pair(
-            (c, deesser::parameters()),
+            (defaults(), deesser::parameters()),
             hz,
             meters.clone(),
             meters,
@@ -140,6 +153,8 @@ impl Deesser {
             c,
             None,
             Box::new(c.prepare(hz).processor()),
+            defaults(),
+            Automated::new(deesser::parameters()),
         )
     }
 }
@@ -152,14 +167,13 @@ impl DeesserController {
                 plain[i as usize] = p.plain(value);
             }
         }
-        let next = config(plain);
-        if next != held.0 {
-            held.0 = next;
-            self.set_settings(next);
+        if plain != held.0 {
+            held.0 = plain;
+            self.set_settings(plain);
         }
     }
     pub fn latency(&self) -> u32 {
-        self.held.lock().0.prepare(*self.control_rate.lock()).latency() as u32
+        config(self.held.lock().0).prepare(*self.control_rate.lock()).latency() as u32
     }
     pub fn most_latency(&self) -> u32 {
         (*self.control_rate.lock() * 0.015).ceil() as u32 + OversampleFactor::X8.latency_samples() as u32
@@ -206,9 +220,20 @@ impl Processor for DeesserProcessor {
         self.granted = Some(frames);
         self.follow();
     }
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        self.automated.hold(index, value);
+    }
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.settings.updated() {
-            self.wanted = *self.settings.read();
+        if self.settings.updated() | self.automated.moved() {
+            self.plain = *self.settings.read();
+            // One that moves the latency waits for the graph: not from an envelope.
+            let latency = |plain: &[f64; deesser::COUNT]| config(*plain).prepare(self.rate).latency();
+            let set = latency(&self.plain);
+            self.automated.over(&mut self.plain, |next| latency(next) == set);
+            self.wanted = config(self.plain);
             self.follow();
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {

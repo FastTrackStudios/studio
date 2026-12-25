@@ -469,12 +469,48 @@ fn a_cell_of_two_bars_gives_each_its_own_text() {
     assert_eq!(texts("| C | G | x2"), ["C", "G", "", ""]);
     assert_eq!(texts("\\duration /\nC // F // | G | x2"), ["C // F //", "G", "", ""]);
     assert_eq!(texts("C | x2"), ["C", ""]);
+    assert_eq!(texts("\"it's | here\" C F | G"), ["\"it's | here\" C F", "G"]);
+    assert_eq!(texts("\\duration /\n\"Segno\" |: C // F // | G :|"), ["C // F //", "G"]);
+    // Words before a repeat's sign, or a `%`, are its first bar's.
+    assert_eq!(texts("C | \"Tracks\" % | F"), ["C", "\"Tracks\" %", "F"]);
+    assert_eq!(texts("\"Segno\" |: C | G :| F"), ["C", "G", "F"]);
+    assert_eq!(texts("| \"Drums\" |: G | F :|"), ["\"Drums\"", "G", "F"]);
     // A line that sets something is no bar either.
     assert_eq!(texts(&format!("\\octave 4\n\"Hit\" {block} | D % | G")), ["", "", "", ""]);
     assert_eq!(texts("\\duration /\n|: C // F // | G :|"), ["C // F //", "G"]);
     // Rewritten to be read, a line's bars have no text rather than another's.
     assert_eq!(texts(&format!("\"Hit\" {block} | D % | G")), ["", "", "", ""]);
     assert_eq!(texts("|: C % | G :|"), ["", "", ""]);
+}
+
+/// A bar of notes alone after `|:` is where the repeat starts, not the bar
+/// after it too.
+#[test]
+fn a_repeat_starts_on_its_first_bar_of_notes() {
+    let text = "T\n#D 72bpm 4/4 treble\n\nVS\n|: m{ D:41 } | C | G :|\n";
+    let chart = crate::text::chart::parse_chart(text).expect("it reads");
+    let starts: Vec<bool> = chart.sections[0]
+        .measures()
+        .iter()
+        .map(|bar| bar.start_repeat == chord_chart::chart::RepeatMark::Forward)
+        .collect();
+    assert_eq!(starts, [true, false, false]);
+}
+
+/// A repeat's signs are read under a default length too, with their count.
+#[test]
+fn a_repeat_under_a_default_length_is_one() {
+    let text = "T\n#D 72bpm 4/4 treble\n\nVS\n\\duration /\n\"Segno\" |: C // F // | G :|x3: A\n";
+    let chart = crate::text::chart::parse_chart(text).expect("it reads");
+    let bars = chart.sections[0].measures();
+    let signs: Vec<(bool, usize, usize)> = bars
+        .iter()
+        .map(|bar| {
+            let starts = bar.start_repeat == chord_chart::chart::RepeatMark::Forward;
+            (starts, bar.repeat_count, bar.staff_text.len())
+        })
+        .collect();
+    assert_eq!(signs, [(true, 1, 1), (false, 3, 0), (true, 1, 0)]);
 }
 
 /// `x2` plays the whole line again, whatever is on it.
