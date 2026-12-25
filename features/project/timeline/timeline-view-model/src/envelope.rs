@@ -52,9 +52,8 @@ pub fn point_at(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
 /// it up or down, the lane `height` pixels tall.
 pub fn on_curve(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64, height: f64) -> bool {
     let Some(envelope) = project.automation.get(id) else { return false };
-    let value = envelope
-        .value_at(counted(project, envelope, seconds))
-        .unwrap_or_else(|| automation::neutral(&envelope.target));
+    let points = envelope.points_in_seconds(&project.tempo);
+    let value = curve::value_at(&points, seconds).unwrap_or_else(|| automation::neutral(&envelope.target));
     (lane_value(&envelope.target, value) - lane).abs() * height <= POINT_PX
 }
 

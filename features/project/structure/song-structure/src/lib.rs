@@ -29,6 +29,7 @@
 //! envelopes of an item or a take (their times count from the item, so
 //! they go with it).
 
+mod edges;
 mod layout;
 mod tempo;
 
@@ -517,103 +518,62 @@ fn regions(project: &ProjectState, layout: &Layout) -> Vec<ProjectAction> {
 
 /// Each automation point moved, or deleted with the span it was in, and a
 /// point at each edge where the curve would else be another than it was
-/// there: what a section set holds in what follows it, and only there. An
-/// envelope counted in beats keeps beats, read through the old map and
-/// written through the new.
+/// there ([`edges`]). An envelope counted in beats is laid in seconds, as
+/// it's played: read through the old map and written through the new.
 fn automation(project: &ProjectState, layout: &Layout, tempo: &TempoMap) -> Vec<ProjectAction> {
     let follows_its_item = |envelope: &&Envelope| matches!(envelope.target.holder, Holder::Item(_) | Holder::Take { .. });
     let mut actions = Vec::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| !follows_its_item(envelope)) {
-        let seconds = |at: f64| match envelope.time {
-            EnvelopeTime::Seconds => at,
-            EnvelopeTime::Beats => project.tempo.seconds_at(Beats(at)).0,
-        };
+        let id = envelope.id;
         let counted = |at: f64| match envelope.time {
             EnvelopeTime::Seconds => at,
             EnvelopeTime::Beats => tempo.beats_at(Seconds(at)).0,
         };
-        let was_counted = |at: f64| match envelope.time {
-            EnvelopeTime::Seconds => at,
-            EnvelopeTime::Beats => project.tempo.beats_at(Seconds(at)).0,
-        };
-        let id = envelope.id;
-        let mut kept: Vec<(PointId, curve::Point, bool)> = Vec::new();
-        for (point_id, point) in envelope.identified() {
-            match layout.start(seconds(point.at)).map(counted) {
-                None => actions.push(AutomationAction::DeletePoint { id, point: point_id }),
-                Some(at) if (at - point.at).abs() > SAME_TIME => kept.push((point_id, curve::Point { at, ..*point }, true)),
-                Some(_) => kept.push((point_id, *point, false)),
+        let played = envelope.points_in_seconds(&project.tempo);
+        let laid = edges::laid(&played, &layout.blocks);
+        let ids: Vec<PointId> = envelope.identified().map(|(id, _)| id).collect();
+        let stays: BTreeSet<usize> = laid.iter().filter_map(|laid| laid.was).collect();
+        let gone = ids.iter().enumerate().filter(|(n, _)| !stays.contains(n));
+        actions.extend(gone.map(|(_, point)| AutomationAction::DeletePoint { id, point: *point }));
+
+        // Past every one there was, so none is taken for one deleted.
+        let mut fresh = ids.iter().map(|id| id.0).max().unwrap_or(0);
+        let mut put = false;
+        for (n, now) in laid.iter().enumerate() {
+            let at_ones_time = |other: Option<&edges::Laid>| other.is_some_and(|other| other.point.at == now.point.at);
+            let after_one = n.checked_sub(1).is_some_and(|before| at_ones_time(laid.get(before)));
+            let was = now.was.and_then(|n| Some((*ids.get(n)?, *envelope.points.get(n)?)));
+            let mut to = curve::Point {
+                at: counted(now.point.at),
+                ..now.point
+            };
+            // Not a rounding off where it was, but at the very time of
+            // another there: they're in the order they're put in.
+            if let Some((_, was)) = was.filter(|(_, was)| (was.at - to.at).abs() <= SAME_TIME)
+                && !after_one
+                && !at_ones_time(laid.get(n + 1))
+            {
+                to.at = was.at;
             }
+            put = match was {
+                Some((_, was)) if was == to && !(after_one && put) => false,
+                Some((point, _)) => {
+                    actions.push(AutomationAction::MovePoint { id, point, to });
+                    true
+                }
+                None => {
+                    fresh += 1;
+                    actions.push(AutomationAction::PlacePoint {
+                        id,
+                        point_id: PointId(fresh),
+                        point: to,
+                    });
+                    true
+                }
+            };
         }
-        kept.sort_by(|a, b| a.1.at.total_cmp(&b.1.at));
-        let points: Vec<curve::Point> = kept.iter().map(|(_, point, _)| *point).collect();
-        let edges = edges(&envelope.points, layout, was_counted, counted);
-        let moved = |(point, to, _): (PointId, curve::Point, bool)| AutomationAction::MovePoint { id, point, to };
-        if edges.iter().all(|edge| edge.fits(&points)) {
-            actions.extend(kept.into_iter().filter(|(.., moves)| *moves).map(moved));
-            continue;
-        }
-        // One at a time where another is goes after it: an edge's end, the
-        // next one's start, then what was there, each put in in its order.
-        let lands_on_one = |edge: &Edge| edge.starts && points.iter().any(|point| (point.at - edge.point.at).abs() <= SAME_TIME);
-        let mut laid: Vec<(f64, u8, bool, AutomationAction)> = edges
-            .into_iter()
-            .filter(|edge| !lands_on_one(edge))
-            .map(|Edge { point, starts }| (point.at, u8::from(starts), true, AutomationAction::AddPoint { id, point }))
-            .collect();
-        laid.extend(kept.into_iter().map(|kept| (kept.1.at, 2, kept.2, moved(kept))));
-        laid.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let changed = laid.into_iter().skip_while(|(_, _, changes, _)| !changes);
-        actions.extend(changed.map(|(.., action)| action));
     }
     actions.into_iter().map(ProjectAction::Automation).collect()
-}
-
-/// How near an edge its value is read, on the side it's of.
-const BESIDE: f64 = 1e-9;
-
-/// Where a block of the song starts or ends now, and the curve's value on
-/// its side of there, as it was.
-struct Edge {
-    point: curve::Point,
-    starts: bool,
-}
-
-impl Edge {
-    /// Whether `points` play its value there.
-    fn fits(&self, points: &[curve::Point]) -> bool {
-        let beside = if self.starts { BESIDE } else { -BESIDE };
-        curve::value_at(points, self.point.at + beside).is_some_and(|value| (value - self.point.value).abs() <= 1e-6)
-    }
-}
-
-/// The edges of `layout`'s blocks for the curve through `points`: `was`
-/// counts an old time as they do, `now` a new one.
-fn edges(points: &[curve::Point], layout: &Layout, was: impl Fn(f64) -> f64, now: impl Fn(f64) -> f64) -> Vec<Edge> {
-    let mut edges = Vec::new();
-    for block in &layout.blocks {
-        // The song starts where it did.
-        if block.from > SAME_TIME || block.at > SAME_TIME {
-            let from = was(block.from) + BESIDE;
-            // In the shape of the stretch it cuts.
-            let cut = points[..points.partition_point(|point| point.at <= from)].last();
-            if let Some(value) = curve::value_at(points, from) {
-                let at = now(block.at);
-                let point = cut.map_or(curve::Point::new(at, value), |cut| curve::Point { at, value, ..*cut });
-                edges.push(Edge { point, starts: true });
-            }
-        }
-        if block.to.is_finite()
-            && let Some(value) = curve::value_at(points, was(block.to) - BESIDE)
-        {
-            // Just where the next one starts, not a rounding off it.
-            let end = block.place(block.to);
-            let next = layout.blocks.iter().map(|next| next.at).find(|at| (at - end).abs() <= SAME_TIME);
-            let point = curve::Point::new(now(next.unwrap_or(end)), value);
-            edges.push(Edge { point, starts: false });
-        }
-    }
-    edges
 }
 
 #[cfg(test)]
