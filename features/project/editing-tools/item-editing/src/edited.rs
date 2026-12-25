@@ -370,6 +370,14 @@ impl Edited {
         let actions: Vec<_> = self.actions.iter().cloned().map(project::ProjectAction::from).collect();
         let after = self.project.apply_all(&actions).unwrap_or_else(|_| self.project.clone());
         self.carried.extend(copies(&after, self.source(), &kept));
+        // An edit of time has said where a kit's hits are by now.
+        if !self
+            .carried
+            .iter()
+            .any(|action| matches!(action, project::ProjectAction::Editing(_)))
+        {
+            self.carried.extend(crate::hits_go_along(&self.project, &self.items));
+        }
         self.report.spots.sort_by(|a, b| a.start.total_cmp(&b.start));
         Outcome {
             items: self.actions,

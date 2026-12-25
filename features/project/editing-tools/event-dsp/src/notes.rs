@@ -31,21 +31,22 @@ fn measured(event: &Event) -> bool {
     event.peak_db < 0.0
 }
 
-/// Every event that plays as a note on `track`, earliest first — each
-/// where `plays` says it does (nowhere: no note), on the note `note_of` gives
+/// Every event that plays as a note on `track`, earliest first — one at
+/// each place `plays` says it does (nowhere: no note), on the note `note_of` gives
 /// its class (none: no note), at the velocity its level gives. A bleed
 /// nobody checked plays no note.
 #[must_use]
-pub fn events_to_notes(
+pub fn events_to_notes<P: IntoIterator<Item = f64>>(
     events: &[Event],
     track: TrackId,
     note_of: impl Fn(&ClassLabel) -> Option<u8>,
-    plays: impl Fn(&Event) -> Option<f64>,
+    plays: impl Fn(&Event) -> P,
 ) -> Vec<GeneratedNote> {
     let kept: Vec<(&Event, u8, f64)> = events
         .iter()
         .filter(|e| !(e.has(Flag::Bleed) && e.origin == Origin::Auto))
-        .filter_map(|e| Some((e, note_of(&e.class)?, plays(e)?)))
+        .filter_map(|e| Some((e, note_of(&e.class)?)))
+        .flat_map(|(e, pitch)| plays(e).into_iter().map(move |at| (e, pitch, at)))
         .collect();
     let mut loudest: BTreeMap<&ClassLabel, f64> = BTreeMap::new();
     for (e, ..) in kept.iter().filter(|(e, ..)| measured(e)) {

@@ -308,6 +308,17 @@ pub fn snapped(
     Ok(loudest.map_or(at, |i| heard.time(hits_dsp::attack::attack_start(&heard.samples, heard.rate, i))))
 }
 
+/// How loud a stroke of `class` at `at` (recorded time) is on its first
+/// source, dB, as a detector measures it; 0, not measured, where nothing
+/// can be heard.
+#[must_use]
+pub fn peak_at(media: &MediaStoreRef, song: &Song, group: &EditGroup, class: &ClassLabel, at: f64) -> f64 {
+    let track = group.sources(class).find(|t| !t.key).or_else(|| group.sources(class).next());
+    let heard = track.and_then(|track| audio::hear(media, &song.source_items(track), (at, at + SNAP_REACH)).ok());
+    let peak = heard.map_or(0.0, |heard| heard.samples.iter().fold(0.0_f32, |peak, s| peak.max(s.abs())));
+    if peak > 0.0 { 20.0 * f64::from(peak).log10() } else { 0.0 }
+}
+
 /// An event made by a hand: its own, kept by every detection.
 #[must_use]
 pub fn by_hand(class: &ClassLabel, at: f64, note: &str) -> Event {

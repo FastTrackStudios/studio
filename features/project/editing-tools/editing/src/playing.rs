@@ -134,6 +134,42 @@ impl Playing {
         out
     }
 
+    /// Every place `event` is heard, in order: a bar copied plays its
+    /// strokes again, a muted slice plays none. Over a crossfade it's one
+    /// place, as the item it is deeper inside plays it.
+    #[must_use]
+    pub fn heard(&self, event: &Event) -> Vec<f64> {
+        if self.tracks.is_empty() {
+            return alloc::vec![event.at];
+        }
+        let places = |at: f64, by: f64| -> Vec<(f64, f64)> {
+            let found = self.found(at, &event.class).unwrap_or_default().into_iter();
+            let mut found: Vec<(f64, f64)> = found
+                .filter(|(_, item)| !item.muted)
+                .map(|(t, item)| (t + by, (t - item.position).min(item.end() - t)))
+                .collect();
+            found.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+            found
+        };
+        let mut found = places(event.at, 0.0);
+        // As in [`Playing::plays`]: a marker moved before its slice.
+        if let (true, Some(first)) = (found.is_empty(), event.found_at.filter(|first| *first > event.at)) {
+            found = places(first, event.at - first);
+        }
+        let mut out: Vec<(f64, f64)> = Vec::with_capacity(found.len());
+        for (t, depth) in found {
+            match out.last_mut() {
+                Some(last) if t - last.0 < ONE_PLACE => {
+                    if depth > last.1 {
+                        *last = (t, depth);
+                    }
+                }
+                _ => out.push((t, depth)),
+            }
+        }
+        out.into_iter().map(|(t, _)| t).collect()
+    }
+
     /// Where `event` plays now: the place nearest where it was recorded
     /// (the same take may be laid out twice); over a crossfade, as the item
     /// it is deeper inside plays it. None when its sound has gone.

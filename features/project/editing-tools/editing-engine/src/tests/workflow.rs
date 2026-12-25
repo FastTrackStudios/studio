@@ -689,7 +689,16 @@ fn an_event_placed_by_hand_snaps_to_the_attack_it_is_near() {
     let (snapped, origin) = at(engine.edit(song.clone(), add(true)).unwrap());
     assert!((snapped - kick[0].1).abs() < 0.001, "snapped to {snapped}, struck at {}", kick[0].1);
     assert_eq!(origin, editing::Origin::Manual);
-    assert_eq!(at(engine.edit(song, add(false)).unwrap()).0, kick[0].1 + 0.008);
+    assert_eq!(at(engine.edit(song.clone(), add(false)).unwrap()).0, kick[0].1 + 0.008);
+    let loud = |outcome: EditOutcome| match &outcome.editing[0] {
+        EditingAction::AddEvent { event, .. } => event.peak_db,
+        other => panic!("{other:?}"),
+    };
+    let (by_hand, heard) = (loud(engine.edit(song.clone(), add(true)).unwrap()), first_kick(&song).peak_db);
+    assert!(
+        (by_hand - heard).abs() < 1.5,
+        "as loud as the detector hears it: {by_hand}, {heard}"
+    );
 }
 
 #[test]

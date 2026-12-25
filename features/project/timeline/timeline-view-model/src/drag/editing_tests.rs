@@ -835,3 +835,22 @@ fn an_item_dragged_along_as_a_copy_keeps_its_volume_ride() {
     copied(&alone, &[]);
     copied(&alone, &[A, B]);
 }
+
+/// Percussion on one mic, its hits found and never cut: dragged, they go
+/// with it, though it's one item and one action.
+#[test]
+fn a_recording_dragged_before_its_first_cut_takes_its_hits_along() {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, Event, EventId, GroupTrack, Preset};
+    let mut group = EditGroup::new(EditGroupId(1), "Shaker", Preset::plain());
+    group.tracks = vec![GroupTrack::new(VOX, [ClassLabel::new("Shaker")])];
+    group.events = vec![Event::new(EventId::new("s"), ClassLabel::new("Shaker"), 2.25)];
+    let song = song([audio(A, VOX, 2.0, 1.0)])
+        .apply(&EditingAction::AddEditGroup { group }.into())
+        .expect("builds");
+    let found = |song: &ProjectState| song.editing.group(EditGroupId(1)).unwrap().events[0].at;
+    let none = selecting(&[]);
+    let moved = after(&song, &none, (at(2.5, VOX), at(4.5, VOX)), Held::NONE);
+    assert!((found(&moved) - 4.25).abs() < 1e-9, "{}", found(&moved));
+    let copied = after(&song, &none, (at(2.5, VOX), at(4.5, VOX)), Held::ALT);
+    assert_eq!(found(&copied), 2.25, "the one that stays keeps its hits");
+}

@@ -6,7 +6,7 @@ extern crate std;
 use alloc::{format, string::ToString, vec, vec::Vec};
 
 use comping::LaneId;
-use item::{Item, ItemId, Items, KindData, KindValue};
+use item::{Item, ItemAction, ItemId, Items, KindData, KindValue};
 use track::TrackId;
 
 use crate::{
@@ -58,6 +58,30 @@ fn an_event_plays_where_the_edit_lane_plays_its_recorded_moment() {
     assert!((later - 1.51).abs() < 1e-9, "{later}");
     // The moment the cut skipped (0.99..1.0 of the take) plays twice.
     assert_eq!(song.plays_all(&group, 0.995, &ClassLabel::new("Hit")).len(), 2);
+}
+
+#[test]
+fn an_event_is_heard_at_every_copy_of_its_slice_and_not_where_it_is_muted() {
+    let (mut song, group) = song();
+    let copy = ItemAction::AddItem {
+        item: audio(4, 2, 5.0, 1.0, 1.0),
+    };
+    song.items = song.items.apply(&copy).unwrap();
+    let heard = |song: &Song, at: f64| song.playing(&group).heard(&hit(at));
+    let places = heard(&song, 1.5);
+    assert!(
+        places.len() == 2 && (places[0] - 1.51).abs() < 1e-9 && (places[1] - 5.5).abs() < 1e-9,
+        "{places:?}"
+    );
+    // Under a cut that plays it twice, a few ms apart, it is one stroke.
+    assert_eq!(heard(&song, 0.995).len(), 1);
+    let mute = ItemAction::SetItemMute {
+        id: ItemId(3),
+        muted: true,
+    };
+    song.items = song.items.apply(&mute).unwrap();
+    assert_eq!(heard(&song, 1.5).len(), 1);
+    assert!(heard(&song, 2.5).is_empty());
 }
 
 #[test]

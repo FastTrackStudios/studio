@@ -603,7 +603,7 @@ pub fn groove(song: &Song, group: &EditGroup, place: &Where, triplets: bool) -> 
 pub fn notes_in_step(song: &Song, group: &EditGroup, track: TrackId, span: Option<Span>) -> EditAnswer {
     let inside = |t: f64| span.is_none_or(|s| s.contains(t));
     let playing = song.playing(group);
-    let shown: Vec<(f64, u8, u8)> = event_dsp::notes::events_to_notes(&group.events, track, |c| group.note_of(c), |e| playing.plays(e))
+    let shown: Vec<(f64, u8, u8)> = event_dsp::notes::events_to_notes(&group.events, track, |c| group.note_of(c), |e| playing.heard(e))
         .into_iter()
         .map(|n| (n.at, n.pitch, n.velocity))
         .filter(|n| inside(n.0))

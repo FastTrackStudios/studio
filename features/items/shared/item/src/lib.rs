@@ -1434,7 +1434,8 @@ pub enum ItemAction {
     AddItem { item: Item },
     /// Remove an item.
     RemoveItem { id: ItemId },
-    /// Move an item to a track and a position, in seconds.
+    /// Move an item to a track and a position, in seconds: that one item. A
+    /// drum kit's mics are moved together by `arrange.nudge_items`.
     MoveItem { id: ItemId, track: TrackId, position: f64 },
     /// Put an item on a track at a position, in seconds, crossfaded with
     /// each item it then overlaps there: what dragging it does. With
@@ -1447,8 +1448,10 @@ pub enum ItemAction {
         copy: Option<ItemId>,
     },
     /// Move an item's edges to `start` and `end`, in seconds; its content stays where it was on the timeline.
+    /// That one item: a kit's mics together are `arrange.trim_items`.
     TrimItem { id: ItemId, start: f64, end: f64 },
     /// Cut an item in two at `at` seconds, outside its fades. The second part gets `new_id`.
+    /// That one item: a kit's mics together are `arrange.split_items`.
     SplitItem { id: ItemId, at: f64, new_id: ItemId },
     /// Set how fast an item plays (1 as recorded); its length changes to keep its content.
     SetRate { id: ItemId, rate: f64 },
@@ -1456,6 +1459,7 @@ pub enum ItemAction {
     SetFades { id: ItemId, fade_in: f64, fade_out: f64 },
     /// Slide an item's content under its edges by `by` seconds of the
     /// timeline: later content shows when `by` is positive. Its edges stay.
+    /// That one item: a kit's mics together are `arrange.slip_items`.
     SlipItem { id: ItemId, by: f64 },
     /// Mute or unmute an item.
     SetItemMute { id: ItemId, muted: bool },

@@ -1222,6 +1222,124 @@ mod kits {
             .collect()
     }
 
+    /// Two mics found hits on and never cut, the second set up 0.2 s later
+    /// and left running longer: two passes, 1 to 4 s and 6 to 9 s.
+    fn uncut() -> ProjectState {
+        let mut group = EditGroup::new(KIT, "Kit", Preset::plain());
+        group.tracks = [AMP, DI].map(|track| GroupTrack::new(track, [ClassLabel::new("A")])).to_vec();
+        let hit = |(n, at): (usize, &f64)| Event::new(EventId::new(alloc::format!("e{n}")), ClassLabel::new("A"), *at);
+        group.events = [2.0, 7.0, 8.5].iter().enumerate().map(hit).collect();
+        let items = [
+            piece(1, AMP, 1.0, 3.0, 1.0),
+            piece(2, DI, 1.2, 2.8, 1.2),
+            piece(3, AMP, 6.0, 3.0, 6.0),
+            piece(4, DI, 6.0, 3.4, 6.0),
+        ];
+        with(items).apply(&EditingAction::AddEditGroup { group }.into()).unwrap()
+    }
+
+    fn found(project: &ProjectState) -> Vec<f64> {
+        let events = &project.editing.group(KIT).unwrap().events;
+        events.iter().map(|event| (event.at * 1e6 + 0.5) as i64 as f64 / 1e6).collect()
+    }
+
+    #[test]
+    fn hits_go_where_a_kit_not_cut_yet_is_moved() {
+        let nudge = R::NudgeItems { on: on(&[3]), by: 0.5 };
+        let (moved, _) = after(&uncut(), &nudge);
+        assert_eq!(found(&moved), [2.0, 7.5, 9.0]);
+        let slip = R::SlipItems { on: on(&[3]), by: 0.25 };
+        assert_eq!(found(&after(&uncut(), &slip).0), [2.0, 6.75, 8.25]);
+        let split = R::SplitItems {
+            on: on(&[3]),
+            at: vec![7.5],
+        };
+        let (cut, outcome) = after(&uncut(), &split);
+        assert!(outcome.carried.is_empty(), "nothing went anywhere: {:?}", outcome.carried);
+        let later = lane_none(&cut, AMP)[2].id.0;
+        let (moved, _) = after(&cut, &R::NudgeItems { on: on(&[later]), by: 1.0 });
+        assert_eq!(found(&moved), [2.0, 7.0, 9.5], "only what is in the piece that went");
+        assert_eq!(moved.editing.groups().len(), 1);
+    }
+
+    fn lane_none(project: &ProjectState, track: TrackId) -> Vec<Item> {
+        let mut items: Vec<Item> = project.items.on(track).cloned().collect();
+        items.sort_by(|a, b| a.position.total_cmp(&b.position));
+        items
+    }
+
+    #[test]
+    fn a_pass_deleted_and_closed_up_takes_every_mic_as_far_and_the_hits_along() {
+        let first = R::RemoveItems { on: on(&[1]), close: true };
+        let (closed, _) = after(&uncut(), &first);
+        assert_eq!(places(&closed), [(1, 3.0, 3.0, 6.0), (2, 3.0, 3.4, 6.0)]);
+        assert_eq!(found(&closed), [4.0, 5.5], "the first went with its pass");
+        let bars = On {
+            tracks: vec![AMP],
+            from: Some(1.5),
+            to: Some(2.5),
+            ..On::default()
+        };
+        let (closed, _) = after(&uncut(), &R::RemoveItems { on: bars, close: true });
+        assert_eq!(found(&closed), [6.0, 7.5]);
+        assert_eq!(lane_none(&closed, AMP)[2].position, 5.0);
+        assert_eq!(lane_none(&closed, DI)[2].position, 5.0);
+        let mut locked = uncut().items.get(ItemId(4)).unwrap().clone();
+        locked.locked = true;
+        let held = uncut()
+            .apply_all(&[
+                ItemAction::RemoveItem { id: ItemId(4) }.into(),
+                ItemAction::AddItem { item: locked }.into(),
+            ])
+            .unwrap();
+        assert!(plan(&held, &first).is_err(), "one mic can't stay behind");
+    }
+
+    #[test]
+    fn a_kits_gaps_are_closed_as_one() {
+        let close = R::CloseGaps {
+            on: on(&[1, 2, 3, 4]),
+            gap: 0.0,
+        };
+        let mut longer = uncut().items.get(ItemId(2)).unwrap().clone();
+        longer.length = 3.8;
+        let ringing = uncut()
+            .apply_all(&[
+                ItemAction::RemoveItem { id: ItemId(2) }.into(),
+                ItemAction::AddItem { item: longer }.into(),
+            ])
+            .unwrap();
+        let (closed, _) = after(&ringing, &close);
+        let starts = |track| lane_none(&closed, track).iter().map(|item| item.position).collect::<Vec<_>>();
+        assert_eq!((starts(AMP), starts(DI)), (vec![1.0, 5.0], vec![1.2, 5.0]));
+        assert_eq!(found(&closed), [2.0, 6.0, 7.5]);
+    }
+
+    #[test]
+    fn pieces_of_a_kit_join_on_every_mic_or_on_none() {
+        let split = R::SplitItems {
+            on: on(&[3]),
+            at: vec![7.0, 8.0],
+        };
+        let (cut, _) = after(&uncut(), &split);
+        let last = lane_none(&cut, DI)[3].id;
+        let muted = cut.apply(&ItemAction::SetItemMute { id: last, muted: true }.into()).unwrap();
+        let all: Vec<u64> = muted.items.all().iter().map(|item| item.id.0).collect();
+        let (joined, _) = after(
+            &muted,
+            &R::JoinPieces {
+                on: on(&all),
+                across: 0.002,
+            },
+        );
+        let spans = |track| {
+            let items = lane_none(&joined, track);
+            items.iter().map(|item| (item.position, item.end())).collect::<Vec<_>>()
+        };
+        assert_eq!(spans(AMP), [(1.0, 4.0), (6.0, 8.0), (8.0, 9.0)]);
+        assert_eq!(spans(DI), [(1.2, 4.0), (6.0, 8.0), (8.0, 9.4)]);
+    }
+
     fn named(hits: &[(&str, f64)]) -> Vec<(String, f64)> {
         hits.iter().map(|(name, at)| ((*name).into(), *at)).collect()
     }

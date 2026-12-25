@@ -368,11 +368,13 @@ impl EditingEngine {
             } => {
                 let recorded = if *now { detect::recorded_at(song, &group, class, *at) } else { *at };
                 let heard = comps::as_cut(song, &group);
-                let at = detect::snapped(&self.media, &heard, heard.group(group.id)?, class, recorded, *snap)?;
-                editing_only(vec![EditingAction::AddEvent {
-                    id: group.id,
-                    event: detect::by_hand(class, at, note),
-                }])
+                let cut = heard.group(group.id)?;
+                let at = detect::snapped(&self.media, &heard, cut, class, recorded, *snap)?;
+                let event = editing::Event {
+                    peak_db: detect::peak_at(&self.media, &heard, cut, class, at),
+                    ..detect::by_hand(class, at, note)
+                };
+                editing_only(vec![EditingAction::AddEvent { id: group.id, event }])
             }
             EditRequest::Apply { decisions, list, .. } => {
                 let mut edit = Edit::from_decisions(decisions);
@@ -582,7 +584,7 @@ impl EditingEngine {
                 let playing = song.playing(&group);
                 rewritten = Some((*track, pitches_of(&group, classes)));
                 EditOutcome {
-                    notes: event_dsp::notes::events_to_notes(&events, *track, |c| group.note_of(c), |e| playing.plays(e)),
+                    notes: event_dsp::notes::events_to_notes(&events, *track, |c| group.note_of(c), |e| playing.heard(e)),
                     ..EditOutcome::default()
                 }
             }

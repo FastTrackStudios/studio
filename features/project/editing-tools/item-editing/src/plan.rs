@@ -9,7 +9,7 @@ use alloc::{
 };
 
 use comping::{Choice, LaneId};
-use editing::EditGroup;
+use editing::{EditGroup, EditGroupId};
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, KindValue};
 use project::{InBeats, ProjectState, lanes::Owner};
 use track::TrackId;
@@ -50,7 +50,7 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
         } => fade(project, to, on, (*fade_in, *fade_out), *shape, *curve)?,
         R::JoinPieces { on, across } => {
             let items = reached(project, on)?;
-            if join(to, items.iter().map(|item| item.id), *across)? == 0 {
+            if join(project, to, items.iter().map(|item| item.id), *across)? == 0 {
                 return Err(nothing("no two of these are pieces of one recording that still line up"));
             }
         }
@@ -383,7 +383,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         });
         match gone {
             Some((kit, gone)) => {
-                unlocked(project, &kit, spans.first().map_or(span.0, |first| first.0))?;
+                unlocked(project, kit.group, spans.first().map_or(span.0, |first| first.0))?;
                 // Slices alone are taken out from the start of one to the
                 // start of the next, not to where they have faded out under it.
                 if !asked {
@@ -402,8 +402,16 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     let rows: BTreeSet<Row> = items.iter().map(|item| (item.track, item.lane)).collect();
     let on_comped = |item: &Item| item.lane.is_some() && comped.contains(&item.track);
     // Time goes from every lane, or a take that doesn't play would be late.
+    // A kit before its first cut closes up as one, its hits with it.
+    let uncut: Vec<&EditGroup> = {
+        let groups = project.editing.groups().iter();
+        groups
+            .filter(|group| items.iter().any(|item| kits::is_uncut(group, item)))
+            .collect()
+    };
     let closes = |item: &Item| {
         rows.contains(&(item.track, item.lane))
+            || uncut.iter().any(|group| kits::is_uncut(group, item))
             || (on_comped(item) && !on_apart(item))
             || (asked && tracks.contains(&item.track) && !on_apart(item))
     };
@@ -416,6 +424,15 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         for item in out.iter().filter(|item| !on_apart(item)) {
             taken.entry(item.track).or_default().push((item.position, item.end()));
         }
+    }
+    let mut hits = kits.clone();
+    for group in uncut.iter().copied() {
+        let mics = || group.tracks.iter().map(|member| member.track);
+        let lost = merged(mics().filter_map(|track| taken.get(&track)).flatten().copied().collect());
+        let Some((from, _)) = lost.first() else { continue };
+        unlocked(project, group, *from)?;
+        taken.extend(mics().map(|track| (track, lost.clone())));
+        hits.push((group, lost.into_iter().map(kits::Gone::alike).collect()));
     }
     let taken: Taken = taken.into_iter().map(|(track, spans)| (track, merged(spans))).collect();
     let of = |track: TrackId| taken.get(&track).map_or(&[][..], Vec::as_slice);
@@ -444,7 +461,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     let whole = |item: &&Item| item.position >= span.0 - SHORTEST && item.end() <= span.1 + SHORTEST;
     let let_go: Vec<Landed> = loose.iter().filter(whole).map(Landed::gone).collect();
     to.carried = closed(project, &taken);
-    to.carried.extend(kits::closed(project, &kits));
+    to.carried.extend(kits::closed(project, &hits));
     to.carried.extend(comped::retimed(project, &comped, &let_go, |track, lane, at| {
         let of_track = || of(track).iter().map(|(start, end)| (*start, *end, end - start)).collect();
         let stays = apart.iter().any(|group| kits::has_lane(group, track, lane)) && !rows.contains(&(track, Some(lane)));
@@ -595,8 +612,8 @@ fn is_locked(track: &str) -> ArrangeError {
 
 /// Refused where an item of `kit` after `at` is locked: it would stay while
 /// what is cut from it moves.
-fn unlocked(project: &ProjectState, kit: &kits::Kit<'_>, at: f64) -> Done {
-    match kit.locked(project, at) {
+fn unlocked(project: &ProjectState, kit: &EditGroup, at: f64) -> Done {
+    match kits::locked(project, kit, at) {
         Some(track) => Err(is_locked(&track)),
         None => Ok(()),
     }
@@ -631,7 +648,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
         // Where what plays was recorded elsewhere there's no moment to go
         // by: both lanes open there, and the hits with them.
         let seam = kit.seam(at).unwrap_or(kits::Seam { played: at, recorded: at });
-        unlocked(project, &kit, at)?;
+        unlocked(project, kit.group, at)?;
         seams.push((kit.group, seam));
     }
     let comped: Vec<TrackId> = comped::with_comps(project, &tracks).collect();
@@ -759,16 +776,30 @@ fn goes_on(song: InBeats<'_>, a: &Item, b: &Item) -> bool {
 }
 
 /// Neighbours among `ids` that go on from each other made one, over gaps
-/// up to `across`: how many went.
-fn join(to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Result<u32, ArrangeError> {
+/// up to `across`: how many went. On the mics of a kit all of them there or
+/// none: one joined alone wouldn't be cut with the others any more.
+fn join(project: &ProjectState, to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Result<u32, ArrangeError> {
+    let rows = to.rows(ids);
+    let kit = |item: &Item| project.editing.group_of(item.track).map(|kit| kit.id);
+    let is_one =
+        |to: &Edited, a: &Item, b: &Item| b.position - a.end() <= across && goes_on(to.in_beats(), a, b) && gain_of(a) == gain_of(b);
+    let mut apart: BTreeMap<EditGroupId, Vec<f64>> = BTreeMap::new();
+    for pair in rows.iter().flat_map(|row| row.windows(2)) {
+        if let (Some(kit), false) = (kit(&pair[1]), is_one(to, &pair[0], &pair[1])) {
+            apart.entry(kit).or_default().push(pair[1].position);
+        }
+    }
+    apart.values_mut().for_each(|cuts| cuts.sort_by(f64::total_cmp));
+    let stays = |item: &Item| {
+        let cuts = kit(item).and_then(|kit| apart.get(&kit)).map_or(&[][..], Vec::as_slice);
+        let near = cuts.partition_point(|at| *at < item.position - SHORTEST);
+        cuts.get(near).is_some_and(|at| *at <= item.position + SHORTEST)
+    };
     let mut joined = 0;
-    for row in to.rows(ids) {
+    for row in rows {
         let mut kept: Option<Item> = None;
         for item in row {
-            let Some(a) = kept
-                .take()
-                .filter(|a| item.position - a.end() <= across && goes_on(to.in_beats(), a, &item) && gain_of(a) == gain_of(&item))
-            else {
+            let Some(a) = kept.take().filter(|a| !stays(&item) && is_one(to, a, &item)) else {
                 kept = Some(item);
                 continue;
             };
@@ -788,7 +819,8 @@ fn join(to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Resu
 fn close_gaps(project: &ProjectState, to: &mut Edited, on: &On, gap: f64) -> Done {
     let gap = finite("a gap", gap)?.max(0.0);
     let items = reached(project, on)?;
-    for row in to.rows(items.iter().map(|item| item.id)) {
+    // A kit's gaps are where none of its mics has anything.
+    for row in kits::as_one(project, to.rows(items.iter().map(|item| item.id))) {
         // Where what's before ended, and where it ends now.
         let mut ends: Option<(f64, f64)> = None;
         for item in row {
@@ -868,7 +900,7 @@ fn restore(project: &ProjectState, to: &mut Edited, on: &On, across: f64) -> Don
             to.make(ItemAction::SetItemData { id: item.id, data })?;
         }
     }
-    join(to, items.iter().map(|item| item.id), across)?;
+    join(project, to, items.iter().map(|item| item.id), across)?;
     if to.actions.is_empty() {
         Err(nothing("nothing here was cut or turned down"))
     } else {

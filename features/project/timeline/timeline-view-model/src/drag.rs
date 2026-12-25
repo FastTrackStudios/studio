@@ -35,7 +35,7 @@ pub mod neighbours;
 mod pull;
 
 use joins::{Join, Part};
-use lanes::TakeLanes;
+pub(crate) use lanes::TakeLanes;
 
 /// How close to an item's edge a press trims it instead of moving it, in pixels.
 pub const EDGE_PX: f64 = 6.0;
@@ -820,8 +820,30 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             .into())
         }
         Grab::MoveRazor { from } => move_razor(project, timeline, at.seconds - from, bindings.copies(held)),
-        _ => land::edit(land::land(project, timeline, grab, at, held, bindings)),
+        _ => with_hits(project, land::edit(land::land(project, timeline, grab, at, held, bindings))),
     }
+}
+
+/// `edits` of items, and with them the hits of a kit whose recordings they
+/// take somewhere else.
+fn with_hits(project: &ProjectState, edits: Vec<Edit>) -> Vec<Edit> {
+    let actions = match edits.as_slice() {
+        [Edit::Project(action)] => vec![action.clone()],
+        [Edit::Together(actions)] => actions.clone(),
+        _ => return edits,
+    };
+    let moves_items = |action: &ProjectAction| matches!(action, ProjectAction::Item(_));
+    if project.editing.groups().is_empty() || !actions.iter().any(moves_items) {
+        return edits;
+    }
+    let Ok(after) = project.apply_all(&actions) else {
+        return edits;
+    };
+    let hits = item_editing::hits_go_along(project, &after.items);
+    if hits.is_empty() {
+        return edits;
+    }
+    vec![Edit::Together(actions.into_iter().chain(hits).collect())]
 }
 
 /// This person's razor areas let go of, as something else is selected in
