@@ -365,11 +365,62 @@ fn an_item_waits_for_its_guide_and_starts_as_it_always_does() {
 
 /// The note sung `seconds` later than it was.
 fn moved(seconds: f64) -> Arc<Plan> {
-    let mut tuning = TUNING.clone();
-    for note in &mut tuning.notes {
-        (note.edit.start, note.edit.end) = (seconds, seconds);
+    moved_in(&SUNG, seconds)
+}
+
+fn moved_in(sung: &Decoded, seconds: f64) -> Arc<Plan> {
+    let heard = Heard::listen(sung.channel(0), f64::from(HZ));
+    let mut notes = heard.notes();
+    for note in &mut notes {
+        note.edit = NoteEdit {
+            shift: 1.5,
+            start: seconds,
+            end: seconds,
+            ..NoteEdit::NONE
+        };
     }
-    Arc::new(Plan::new(&Heard::listen(SUNG.channel(0), f64::from(HZ)), &tuning))
+    Arc::new(Plan::new(&heard, &Tuning { notes, bypass: false }))
+}
+
+/// Locate `item`, of `sung` played as `plan`, to `from` and play on: nothing
+/// is missed once it has landed, and it's what the decoded take plays.
+fn plays_on_streamed(item: &Item, sung: &Arc<Decoded>, plan: &Arc<Plan>, from: i64) {
+    let playing = |source: Source| {
+        let mut clip = tuned(item, source);
+        clip.tuned.as_mut().expect("tuned").take = plan.clone();
+        clip
+    };
+    let info = MediaInfo {
+        source_rate: HZ,
+        rate: HZ,
+        channels: 1,
+        frames: sung.frames() as u64,
+    };
+    let shape = Shape {
+        head: 4_800,
+        ring: 24_000,
+        behind: 4_800,
+    };
+    let way = media::Way {
+        reversed: item.reversed,
+        looped: item.loop_source,
+    };
+    let first = if item.reversed { info.frames - 1 } else { 0 };
+    let window = Arc::new(Window::open_way(info, &mut File(sung.clone()), first, shape, way));
+    let (controller, mut processor) = AudioItemPlayer::pair();
+    controller.play([playing(Source::Streamed(window.clone()))]);
+    let mut scratch = Vec::new();
+    let mut fill = || while window.fill(&mut File(sung.clone()), &mut scratch, 4_800) > 0 {};
+    // Landed: the reader comes to it.
+    play(&mut processor, from, from + i64::from(BLOCK), &mut fill);
+    let landing = window.underruns();
+    let heard = play(&mut processor, from, from + 24_000, &mut fill);
+    assert_eq!(window.underruns(), landing, "{way:?} from {from}");
+    assert!(
+        heard == heard_of(playing(sung.clone().into()), from, from + 24_000),
+        "{way:?} from {from}"
+    );
+    assert!(heard.iter().any(|sample| sample.abs() > 0.05), "it's the note");
 }
 
 /// What's read to play a frame of a note moved in time is somewhere else in
@@ -389,38 +440,36 @@ fn a_streamed_item_backwards_or_looped_plays_on_in_a_moved_note() {
         (&looped, moved(0.05), 112_000),
         (&looped, moved(-0.05), 112_000),
     ] {
-        let playing = |source: Source| {
-            let mut clip = tuned(item, source);
-            clip.tuned.as_mut().expect("tuned").take = plan.clone();
-            clip
-        };
-        let info = MediaInfo {
-            source_rate: HZ,
-            rate: HZ,
-            channels: 1,
-            frames: 72_000,
-        };
-        let shape = Shape {
-            head: 4_800,
-            ring: 24_000,
-            behind: 4_800,
-        };
-        let way = media::Way {
-            reversed: item.reversed,
-            looped: item.loop_source,
-        };
-        let first = if item.reversed { 71_999 } else { 0 };
-        let window = Arc::new(Window::open_way(info, &mut File(SUNG.clone()), first, shape, way));
-        let (controller, mut processor) = AudioItemPlayer::pair();
-        controller.play([playing(Source::Streamed(window.clone()))]);
-        let mut scratch = Vec::new();
-        let mut fill = || while window.fill(&mut File(SUNG.clone()), &mut scratch, 4_800) > 0 {};
-        // Landed: the reader comes to it.
-        play(&mut processor, from, from + i64::from(BLOCK), &mut fill);
-        let landing = window.underruns();
-        let heard = play(&mut processor, from, from + 16_000, &mut fill);
-        assert_eq!(window.underruns(), landing, "{way:?}");
-        assert!(heard == heard_of(playing(SUNG.clone().into()), from, from + 16_000), "{way:?}");
-        assert!(heard.iter().any(|sample| sample.abs() > 0.05), "it's the note");
+        plays_on_streamed(item, &SUNG, &plan, from);
     }
+}
+
+/// A locate to just before a note that's heard later than it was sung (and,
+/// backwards, to just after one heard earlier) misses none of it: what's
+/// read for it is on the other side of where playing started.
+#[test]
+fn a_streamed_item_started_just_before_a_moved_note_misses_none_of_it() {
+    let quiet = [0.0; 24_000];
+    let sung = Arc::new(Decoded::new(HZ, HZ, vec![[&quiet, SUNG.channel(0), &quiet].concat()]));
+    let frames = sung.frames() as i64;
+    let forwards = Item { length: 2.5, ..item() };
+    let backwards = Item {
+        reversed: true,
+        ..forwards.clone()
+    };
+    // Where a frame of the plan starts being read from elsewhere.
+    let read = |plan: &Plan, at: i64| {
+        let mut from = at;
+        plan.render(at, &mut [0.0], &mut [0.0; 9_000], |first, _| from = first);
+        from
+    };
+    let later = moved_in(&sung, 0.05);
+    let turn = (0..frames).find(|at| at - read(&later, *at) > 2_000).expect("it's moved");
+    assert!(turn > 10_000, "past what's read as it opens: {turn}");
+    plays_on_streamed(&forwards, &sung, &later, turn - 480);
+
+    let sooner = moved_in(&sung, -0.05);
+    let turn = (0..frames).rev().find(|at| read(&sooner, *at) - at > 2_000).expect("it's moved");
+    assert!(turn < frames - 10_000, "past what's read as it opens: {turn}");
+    plays_on_streamed(&backwards, &sung, &sooner, frames - 1 - (turn + 480));
 }
