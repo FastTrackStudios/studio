@@ -5,6 +5,8 @@
 //! `config.json`), the examples alone, changes to them not kept.
 
 use std::collections::BTreeSet;
+use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
 
 use dioxus::prelude::WritableExt as _;
@@ -19,9 +21,13 @@ use web_drive_access::{WebDrive, sign_in};
 
 use crate::here::{self, Here};
 use crate::library::{self, Keeper};
+use crate::own::{OpenSets, Own};
 use crate::playback::Resolver;
 use crate::rooms::Rooms;
 use crate::unwritten::Unwritten;
+
+/// What Home says to somebody not signed in, before they've made anything.
+const EXAMPLES: &str = "These are examples. What you make here is kept in this browser only. Sign in to open your own charts.";
 
 /// What the page opens on.
 pub enum Start {
@@ -44,6 +50,10 @@ pub struct Ready {
     /// The setlists, read when they're first looked at: the account's, or
     /// with nobody signed in those kept on this device. None: no Drive here.
     pub sets: Option<crate::sets::Reads>,
+    /// The page's own setlists, once they're read, with nobody signed in.
+    pub open_sets: OpenSets,
+    /// What's in this browser and nowhere else; none with somebody signed in.
+    pub own: Option<Own>,
     /// Nobody is signed in: how to.
     pub sign_in: Option<Offer>,
     /// Where the account's open charts are shared; none with nobody signed in.
@@ -106,6 +116,7 @@ pub async fn start(base: &str, home: &str) -> Start {
         Browser {
             name: "kept-drive",
             signed_in: sign_in::signed_in,
+            work: false,
         },
     );
     let reload = || Offer {
@@ -130,14 +141,9 @@ pub async fn start(base: &str, home: &str) -> Start {
             label: "Sign in".to_owned(),
             press: Rc::new(move || sign_in::begin(&issuer, &callback, &home)),
         });
-        let mut ready = kept_here(examples(
-            "These are examples. What you make here is kept in this browser only. Sign in to open your own charts.",
-            offer.clone(),
-            true,
-        ))
-        .await;
+        let mut ready = kept_here(examples(EXAMPLES, offer.clone(), true)).await;
         ready.sign_in = offer;
-        ready.sets = Some(crate::sets::reads_here(drive, unwritten_device()));
+        ready.sets = Some(crate::sets::reads_here(drive, unwritten_device(), ready.open_sets.clone()));
         return Start::Ready(ready);
     }
     let Some(org) = session.default.clone().or_else(|| session.orgs.first().cloned()) else {
@@ -158,7 +164,8 @@ pub async fn start(base: &str, home: &str) -> Start {
     if !charts.is_empty() {
         let made: BTreeSet<String> = charts.iter().map(|chart| chart.from.clone()).collect();
         ready.library.extend(charts);
-        ready.keeps = apart(made, ready.keeps, here);
+        let was = ready.supply.banner.as_ref().map(|banner| banner.text.clone()).unwrap_or_default();
+        ready.keeps = apart(made, ready.keeps, here, was);
     }
     Start::Ready(Box::new(ready))
 }
@@ -170,6 +177,7 @@ fn unwritten_device() -> Browser {
         name: "keyflow-unwritten",
         // What isn't written outlasts a sign-in.
         signed_in: || None,
+        work: true,
     }
 }
 
@@ -178,21 +186,46 @@ fn here_device() -> Browser {
     Browser {
         name: "keyflow-here",
         signed_in: || None,
+        work: true,
     }
+}
+
+/// A person's work in this browser and nowhere else; `open`: the setlists the page reads.
+fn own_of(here: &Here<Browser>, open: OpenSets, signed_in: bool) -> Own {
+    let lasting = || -> Pin<Box<dyn Future<Output = bool>>> { Box::pin(kept_drive_access::browser::lasting()) };
+    Own::new(here.clone(), unwritten_device(), open, marks_device(), Rc::new(lasting), signed_in)
 }
 
 /// `ready`, its charts kept on this device as they change, with those kept before.
 async fn kept_here(mut ready: Box<Ready>) -> Box<Ready> {
-    let here = Here::new(here_device());
-    ready.library = here::joined(ready.library, here.charts().await);
-    ready.keeps = Keeps(Rc::new(move |keyflow: Keyflow| Rc::new(here::keeps(here.clone(), keyflow))));
+    let (here, open) = (Here::new(here_device()), OpenSets::default());
+    let charts = here.charts().await;
+    // Asked at once when there is something: this browser may clear it.
+    let some = !charts.is_empty() || setlist_drive::on_device::left_here(&unwritten_device()).await;
+    ready.library = here::joined(ready.library, charts);
+    let own = own_of(&here, open.clone(), false);
+    // That these are examples goes without saying once there is something else.
+    let was = ready.supply.banner.as_ref().map(|banner| banner.text.clone());
+    let was = was.filter(|was| was != EXAMPLES).unwrap_or_default();
+    ready.own = Some(own.clone());
+    ready.open_sets = open;
+    ready.keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
+        if some {
+            own.say(keyflow, &was);
+        }
+        Rc::new(here::keeps(here.clone(), own.clone(), was.clone(), keyflow))
+    }));
     ready
 }
 
-/// Changes to the charts `made` here kept here, any other's as `account` keeps them.
-fn apart(made: BTreeSet<String>, account: Keeps, here: Here<Browser>) -> Keeps {
+/// Changes to the charts `made` here kept here, any other's as `account`
+/// keeps them. `was`: what Home says of the account.
+fn apart(made: BTreeSet<String>, account: Keeps, here: Here<Browser>, was: String) -> Keeps {
+    let own = own_of(&here, OpenSets::default(), true);
     Keeps(Rc::new(move |keyflow: Keyflow| {
-        let (theirs, ours, made) = ((account.0)(keyflow), here::keeps(here.clone(), keyflow), made.clone());
+        own.say(keyflow, &was);
+        let ours = here::keeps(here.clone(), own.clone(), was.clone(), keyflow);
+        let (theirs, made) = ((account.0)(keyflow), made.clone());
         Rc::new(move |chart: OpenChart| if made.contains(&chart.from) { ours(chart) } else { theirs(chart) })
     }))
 }
@@ -202,6 +235,7 @@ fn marks_device() -> Browser {
     Browser {
         name: "keyflow-marks",
         signed_in: || None,
+        work: true,
     }
 }
 
@@ -230,6 +264,8 @@ fn examples(why: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
         keeps,
         media: None,
         sets: None,
+        open_sets: OpenSets::default(),
+        own: None,
         sign_in: None,
         rooms: None,
     })
@@ -335,6 +371,8 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         media: Some(media),
         sets: Some(sets),
         sign_in: None,
+        open_sets: OpenSets::default(),
+        own: None,
         rooms: Some(rooms),
     }
 }

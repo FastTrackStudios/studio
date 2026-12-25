@@ -54,12 +54,17 @@ pub(crate) struct Writing {
     /// The transport as the writer last heard it, and on which frame of the
     /// engine's clock.
     heard: Mutex<Option<(transport::TransportState, u64)>>,
+    /// The clock a controller with no touch sense goes quiet by.
+    started: std::time::Instant,
     /// Whose hand last touched each parameter.
     hands: Mutex<Vec<(Address, session::Author)>>,
     /// The windows that write their own passes, and when each last looked.
     collecting: Mutex<Vec<(session::Author, std::time::Instant)>>,
     /// The passes waiting for theirs, and since when.
     passes: Mutex<Vec<Pass>>,
+    /// Held from a pass being taken from the writer, or from those waiting,
+    /// till it's in the document: a song isn't left in between.
+    delivering: Mutex<()>,
     /// The project's version the modes were last read at while something
     /// is written ([`Engine::follow_modes`]).
     modes_seen: Mutex<Option<sync::Version>>,
@@ -123,9 +128,11 @@ impl Default for Writing {
             settings,
             made: Mutex::default(),
             heard: Mutex::default(),
+            started: std::time::Instant::now(),
             hands: Mutex::default(),
             collecting: Mutex::default(),
             passes: Mutex::default(),
+            delivering: Mutex::default(),
             modes_seen: Mutex::default(),
             own_windows: Mutex::default(),
             held: Mutex::default(),
@@ -287,6 +294,343 @@ impl Writing {
         due
     }
 
+    /// The song is left, the playhead at `at`: every ride still going ends
+    /// here and is written in it, and so is every one its window hasn't
+    /// collected. None is the next song's.
+    pub(crate) fn end_rides(&self, project: &ProjectRef, mix: &Mutex<Mix>, at: f64) {
+        self.writer.close(at);
+        // Those waiting first: the ones ended now may go on an envelope of theirs.
+        self.write_passes(project, None);
+        // A refused write is the project's own refusal, reported there.
+        let _ = self.deliver(project, mix);
+        self.write_passes(project, None);
+        self.let_go(project, mix);
+        self.clear(mix);
+    }
+
+    /// The passes no window came for by `now` written here; every one, with none.
+    fn write_passes(&self, project: &ProjectRef, now: Option<std::time::Instant>) {
+        let _one = self.delivering.lock().unwrap_or_else(PoisonError::into_inner);
+        let (late, rest): (Vec<Pass>, Vec<Pass>) = std::mem::take(&mut *self.passes.lock().unwrap_or_else(PoisonError::into_inner))
+            .into_iter()
+            .partition(|pass| now.is_none_or(|now| now.duration_since(pass.since) >= COLLECTED_WITHIN));
+        self.passes.lock().unwrap_or_else(PoisonError::into_inner).extend(rest);
+        for step in Self::as_one(project, late.into_iter().map(|pass| pass.step).collect()) {
+            // A refused write is the project's own refusal, reported there.
+            let _ = project.execute_all(step);
+        }
+    }
+
+    /// What the writer has for the engine and the document, done: all of
+    /// it, and the first refusal answered. (One track's pass refused, the
+    /// next one's was lost and its fader stayed held.)
+    fn deliver(&self, project: &ProjectRef, mix: &Mutex<Mix>) -> Result<(), actions::Refusal> {
+        let _one = self.delivering.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut first, mut steps) = (Ok(()), Vec::new());
+        for written in self.writer.take() {
+            match written {
+                Written::Action(action) => {
+                    let step = self.kept_pass(project, action, &steps);
+                    steps.extend(step);
+                }
+                Written::Engine { address, effect } => first = first.and(self.held(project, mix, &address, effect)),
+            }
+        }
+        for step in Self::as_one(project, steps) {
+            first = first.and(project.execute_all(step).map_err(Into::into));
+        }
+        self.let_go(project, mix);
+        first
+    }
+
+    /// A finished pass, as the step that puts it in the document: with the
+    /// envelope it's the first of, when that isn't there yet. None when
+    /// it's left for the window whose hand it was. `before` are those worked
+    /// out with it, not run yet: an envelope of theirs has its number.
+    fn kept_pass(
+        &self,
+        project: &ProjectRef,
+        action: automation::AutomationAction,
+        before: &[Vec<project::ProjectAction>],
+    ) -> Option<Vec<project::ProjectAction>> {
+        let automation::AutomationAction::WritePoints { id, points } = action else {
+            return Some(vec![action.into()]);
+        };
+        let made = self.made.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+        let state = project.state();
+        let target = made
+            .as_ref()
+            .map(|envelope| envelope.target.clone())
+            .or_else(|| Some(state.automation.get(id)?.target.clone()));
+        let write = |id, points| -> project::ProjectAction { automation::AutomationAction::WritePoints { id, points }.into() };
+        let step = match made {
+            None => vec![write(id, points)],
+            Some(mut envelope) => match state.automation.on(&envelope.target) {
+                // Someone automated it in the meantime: the pass goes on theirs.
+                Some(there) if !nothing_on(&state, there) => vec![write(there.id, points)],
+                there => {
+                    // The strip's own level is in the envelope now, which is
+                    // played times the strip (or added, a pan in trim/read):
+                    // the strip goes back to neutral, as REAPER's does.
+                    let neutral = neutral(&envelope.target);
+                    let ready: Vec<project::ProjectAction> = match there {
+                        Some(there) => vec![
+                            automation::AutomationAction::SetEnvelopeArmed { id: there.id, armed: true }.into(),
+                            write(there.id, envelope.points.clone()),
+                        ],
+                        None => {
+                            let there = state.automation.envelopes().iter().map(|envelope| envelope.id);
+                            let taken: std::collections::BTreeSet<automation::EnvelopeId> =
+                                there.chain(self.numbers_given(before)).collect();
+                            if taken.contains(&id) {
+                                let last = taken.last().map_or(0, |last| last.0);
+                                envelope.id = automation::EnvelopeId(last + 1);
+                            }
+                            vec![
+                                automation::AutomationAction::AddEnvelope {
+                                    envelope: envelope.clone(),
+                                }
+                                .into(),
+                            ]
+                        }
+                    };
+                    let id = there.map_or(envelope.id, |there| there.id);
+                    ready.into_iter().chain([write(id, points)]).chain(neutral).collect()
+                }
+            },
+        };
+        let now = std::time::Instant::now();
+        match target.and_then(|target| Some((self.writes(&target, now)?, target))) {
+            Some((by, target)) => {
+                self.passes.lock().unwrap_or_else(PoisonError::into_inner).push(Pass {
+                    by,
+                    of: Of::Ride(target),
+                    step,
+                    since: now,
+                });
+                None
+            }
+            None => Some(step),
+        }
+    }
+
+    /// The numbers of the envelopes on their way into the document: made for
+    /// a pass still being written, or by one of `steps` or of those left for
+    /// a window.
+    fn numbers_given(&self, steps: &[Vec<project::ProjectAction>]) -> Vec<automation::EnvelopeId> {
+        let added = |action: &project::ProjectAction| match action {
+            project::ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) => Some(envelope.id),
+            _ => None,
+        };
+        let made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut given: Vec<automation::EnvelopeId> = made.keys().copied().collect();
+        drop(made);
+        let left = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
+        given.extend(left.iter().flat_map(|pass| &pass.step).filter_map(added));
+        given.extend(steps.iter().flatten().filter_map(added));
+        given
+    }
+
+    /// `steps` finished together (the faders of a group let go of, a stop
+    /// under several latched) as one: one ride is one undo. Where they
+    /// can't all go together, each alone, so one refused loses no other.
+    fn as_one(project: &ProjectRef, steps: Vec<Vec<project::ProjectAction>>) -> Vec<Vec<project::ProjectAction>> {
+        if steps.len() < 2 {
+            return steps;
+        }
+        let all = steps.concat();
+        match project.state().apply_all(&all) {
+            Ok(_) => vec![all],
+            Err(_) => steps,
+        }
+    }
+
+    /// One engine effect on an effect's parameter: held in its slot. What
+    /// it's trimmed or set to with nothing written is the block's own edit,
+    /// not the writer's.
+    fn hold_effect(&self, project: &ProjectRef, mix: &Mutex<Mix>, address: &Address, effect: Effect) {
+        let Holder::Slot(block) = address.holder else { return };
+        let mut going = self.letting_go.lock().unwrap_or_else(PoisonError::into_inner);
+        let value = match effect {
+            Effect::Hold(value) => value,
+            Effect::Release => {
+                if !going.iter().any(|each| each.address == *address) {
+                    going.push(LettingGo {
+                        address: address.clone(),
+                        since: std::time::Instant::now(),
+                        waited: false,
+                    });
+                }
+                return;
+            }
+            _ => return,
+        };
+        going.retain(|each| each.address != *address);
+        drop(going);
+        let own = self.own_windows.lock().unwrap_or_else(PoisonError::into_inner).contains(address);
+        if !own {
+            let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+            held.insert(address.clone(), value);
+        }
+        // The project is read before the mix is held.
+        let state = project.state();
+        let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.hold_parameter(&state, block, &address.parameter, Some((!own).then_some(value)));
+    }
+
+    /// The effect parameters let go of, freed once what was written of them
+    /// plays: a first pass on its way through a window would leave the
+    /// parameter at its own value for a moment.
+    fn let_go(&self, project: &ProjectRef, mix: &Mutex<Mix>) {
+        let mut going = self.letting_go.lock().unwrap_or_else(PoisonError::into_inner);
+        if going.is_empty() {
+            return;
+        }
+        let left: Vec<Address> = {
+            let passes = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
+            passes
+                .iter()
+                .filter_map(|pass| match &pass.of {
+                    Of::Ride(address) => Some(address.clone()),
+                    Of::Window(..) => None,
+                })
+                .collect()
+        };
+        let state = project.state();
+        let now = std::time::Instant::now();
+        let mut free = Vec::new();
+        going.retain_mut(|each| {
+            if left.contains(&each.address) {
+                each.waited = true;
+                return true;
+            }
+            let plays = state.automation.on(&each.address).is_some_and(|envelope| state.plays(envelope));
+            let wait = each.waited && !plays && now.duration_since(each.since) < COLLECTED_WITHIN;
+            if !wait {
+                free.push(each.address.clone());
+            }
+            wait
+        });
+        drop(going);
+        if free.is_empty() {
+            return;
+        }
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|address, _| !free.contains(address));
+        drop(held);
+        let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+        for address in free {
+            if let Holder::Slot(block) = address.holder {
+                mix.hold_parameter(&state, block, &address.parameter, None);
+            }
+        }
+    }
+
+    /// One engine effect on the parameter at `address`.
+    fn held(&self, project: &ProjectRef, mix: &Mutex<Mix>, address: &Address, effect: Effect) -> Result<(), actions::Refusal> {
+        let Some((fader, which)) = fader_of(address) else {
+            self.hold_effect(project, mix, address, effect);
+            return Ok(());
+        };
+        if let Effect::SetControl(value) = effect {
+            // Not playing an envelope: the strip's own value is set.
+            let strip = match fader {
+                FaderOf::Track(track) => mixer::StripId::Track(track),
+                FaderOf::Master => mixer::StripId::MASTER,
+                FaderOf::Send(_) => return Ok(()),
+            };
+            let action = if which == 0 {
+                mixer::MixerAction::SetVolume { id: strip, gain: value }
+            } else {
+                mixer::MixerAction::SetPan { id: strip, pan: value }
+            };
+            return Ok(project.execute(project::ProjectAction::Mixer(action))?);
+        }
+        // The project is read before the mix is held.
+        let effect = match effect {
+            // The hand says the fader's value; the engine trims by the
+            // difference from the strip's own, which it plays already.
+            Effect::Trim(value) => match own_value(&project.state(), address) {
+                Some(own) if which == 1 => Effect::Trim(value - own),
+                Some(own) if own > 0.0 => Effect::Trim(value / own),
+                _ => Effect::Hold(value),
+            },
+            // Over an envelope the hand says the envelope's value, played
+            // times the strip's own: held at what will be heard of it.
+            Effect::Hold(value) if which == 0 => {
+                let state = project.state();
+                let over = state.automation.on(address).is_some_and(|envelope| state.plays(envelope));
+                Effect::Hold(value * if over { own_value(&state, address).unwrap_or(1.0) } else { 1.0 })
+            }
+            other => other,
+        };
+        let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        let hold = holds.entry(fader).or_default();
+        hold.return_frames = (self.settings.return_seconds * f64::from(mix.rate.hz())).round() as u32;
+        let slot = if which == 0 { &mut hold.volume } else { &mut hold.pan };
+        *slot = match effect {
+            Effect::Hold(value) => Held::Value(value),
+            Effect::Trim(by) => Held::Trim(by),
+            Effect::Release => Held::Free,
+            Effect::SetControl(_)
+            | Effect::StartPass
+            | Effect::Record(_)
+            | Effect::RecordHeld
+            | Effect::RecordReturn
+            | Effect::EndPass { .. }
+            | Effect::Punch(_) => {
+                return Ok(());
+            }
+        };
+        let hold = *hold;
+        let controller = match fader {
+            FaderOf::Track(track) => mix.faders.get(&track).map(|fader| &fader.controller),
+            FaderOf::Master => Some(&mix.master.controller),
+            FaderOf::Send(send) => mix.sends.get(&send).map(|fader| &fader.controller),
+        };
+        if let Some(controller) = controller {
+            controller.hold(hold);
+        }
+        Ok(())
+    }
+
+    /// Seconds on a clock that always runs.
+    fn clock(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    /// What was held or half written is no song's any more.
+    fn clear(&self, mix: &Mutex<Mix>) {
+        self.made.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.editors.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.hands.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.letting_go.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.own_windows.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.openers.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.handed.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        let holds = std::mem::take(&mut *self.holds.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.hands = automate::Hands::default();
+        // The next song's track of that number has this one's fader: at its
+        // own level from the first block, not gliding there from the hand's.
+        let free = Hold {
+            return_frames: 1,
+            ..Hold::default()
+        };
+        for fader in holds.into_keys() {
+            let controller = match fader {
+                FaderOf::Track(track) => mix.faders.get(&track).map(|fader| &fader.controller),
+                FaderOf::Master => Some(&mix.master.controller),
+                FaderOf::Send(send) => mix.sends.get(&send).map(|fader| &fader.controller),
+            };
+            if let Some(controller) = controller {
+                controller.hold(free);
+            }
+        }
+    }
+
     /// `by`'s hand is on `address`.
     fn touched_by(&self, address: &Address, by: session::Author) {
         self.own_windows.lock().unwrap_or_else(PoisonError::into_inner).remove(address);
@@ -367,6 +711,7 @@ fn editor_changes(
     block: u64,
     changes: Vec<plugin_host::ParameterChange>,
     at: f64,
+    clock: f64,
 ) -> bool {
     use plugin_host::ParameterChange;
     let ended = changes.iter().any(|change| matches!(change, ParameterChange::End { .. }));
@@ -382,7 +727,7 @@ fn editor_changes(
                 let address = Address::new(Holder::Slot(block), parameter);
                 match editing.get(&address) {
                     Some(touch) => writer.value(*touch, value.get(), at),
-                    None => writer.untouched(address, value.get(), at),
+                    None => writer.untouched(address, value.get(), at, clock),
                 }
             }
             ParameterChange::End { parameter } => match editing.remove(&Address::new(Holder::Slot(block), parameter)) {
@@ -477,7 +822,7 @@ impl Engine {
                 self.writing.touched_by(address, asked.by);
                 self.make_ready(address);
                 self.follow_writer();
-                writer.untouched(address.clone(), *value, now(*at))?;
+                writer.untouched(address.clone(), *value, now(*at), self.writing.clock())?;
                 None
             }
             WritingAction::EndTouch { touch, at } => {
@@ -517,6 +862,7 @@ impl Engine {
             self.follow_writer();
         }
         let writer = &self.writing.writer;
+        let clock = self.writing.clock();
         let mut editing = self.writing.editors.lock().unwrap_or_else(PoisonError::into_inner);
         let mut ended = Vec::new();
         // A value set in a window with no envelope written: the plug-in's
@@ -576,7 +922,7 @@ impl Engine {
                 })
             }));
         for (block, changes) in changed {
-            if editor_changes(writer, &mut editing, block, changes, at) {
+            if editor_changes(writer, &mut editing, block, changes, at, clock) {
                 ended.push(block);
             }
         }
@@ -588,8 +934,8 @@ impl Engine {
             })
             .collect();
         drop(editing);
-        writer.expire(at);
-        self.write_uncollected(now);
+        writer.expire(at, clock);
+        self.writing.write_passes(&self.project, Some(now));
         // A refused write is the project's own refusal, reported there.
         let _ = self.deliver_writing();
         // What a window set as the plug-in's own, kept in the document.
@@ -757,107 +1103,6 @@ impl Engine {
         );
     }
 
-    /// A finished pass, as the step that puts it in the document: with the
-    /// envelope it's the first of, when that isn't there yet. None when
-    /// it's left for the window whose hand it was. `before` are those worked
-    /// out with it, not run yet: an envelope of theirs has its number.
-    fn kept_pass(
-        &self,
-        action: automation::AutomationAction,
-        before: &[Vec<project::ProjectAction>],
-    ) -> Option<Vec<project::ProjectAction>> {
-        let automation::AutomationAction::WritePoints { id, points } = action else {
-            return Some(vec![action.into()]);
-        };
-        let made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-        let state = self.project.state();
-        let target = made
-            .as_ref()
-            .map(|envelope| envelope.target.clone())
-            .or_else(|| Some(state.automation.get(id)?.target.clone()));
-        let write = |id, points| -> project::ProjectAction { automation::AutomationAction::WritePoints { id, points }.into() };
-        let step = match made {
-            None => vec![write(id, points)],
-            Some(mut envelope) => match state.automation.on(&envelope.target) {
-                // Someone automated it in the meantime: the pass goes on theirs.
-                Some(there) if !nothing_on(&state, there) => vec![write(there.id, points)],
-                there => {
-                    // The strip's own level is in the envelope now, which is
-                    // played times the strip (or added, a pan in trim/read):
-                    // the strip goes back to neutral, as REAPER's does.
-                    let neutral = neutral(&envelope.target);
-                    let ready: Vec<project::ProjectAction> = match there {
-                        Some(there) => vec![
-                            automation::AutomationAction::SetEnvelopeArmed { id: there.id, armed: true }.into(),
-                            write(there.id, envelope.points.clone()),
-                        ],
-                        None => {
-                            let there = state.automation.envelopes().iter().map(|envelope| envelope.id);
-                            let taken: std::collections::BTreeSet<automation::EnvelopeId> =
-                                there.chain(self.numbers_given(before)).collect();
-                            if taken.contains(&id) {
-                                let last = taken.last().map_or(0, |last| last.0);
-                                envelope.id = automation::EnvelopeId(last + 1);
-                            }
-                            vec![
-                                automation::AutomationAction::AddEnvelope {
-                                    envelope: envelope.clone(),
-                                }
-                                .into(),
-                            ]
-                        }
-                    };
-                    let id = there.map_or(envelope.id, |there| there.id);
-                    ready.into_iter().chain([write(id, points)]).chain(neutral).collect()
-                }
-            },
-        };
-        let now = std::time::Instant::now();
-        match target.and_then(|target| Some((self.writing.writes(&target, now)?, target))) {
-            Some((by, target)) => {
-                self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner).push(Pass {
-                    by,
-                    of: Of::Ride(target),
-                    step,
-                    since: now,
-                });
-                None
-            }
-            None => Some(step),
-        }
-    }
-
-    /// The numbers of the envelopes on their way into the document: made for
-    /// a pass still being written, or by one of `steps` or of those left for
-    /// a window.
-    fn numbers_given(&self, steps: &[Vec<project::ProjectAction>]) -> Vec<automation::EnvelopeId> {
-        let added = |action: &project::ProjectAction| match action {
-            project::ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) => Some(envelope.id),
-            _ => None,
-        };
-        let made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut given: Vec<automation::EnvelopeId> = made.keys().copied().collect();
-        drop(made);
-        let left = self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner);
-        given.extend(left.iter().flat_map(|pass| &pass.step).filter_map(added));
-        given.extend(steps.iter().flatten().filter_map(added));
-        given
-    }
-
-    /// `steps` finished together (the faders of a group let go of, a stop
-    /// under several latched) as one: one ride is one undo. Where they
-    /// can't all go together, each alone, so one refused loses no other.
-    fn as_one(&self, steps: Vec<Vec<project::ProjectAction>>) -> Vec<Vec<project::ProjectAction>> {
-        if steps.len() < 2 {
-            return steps;
-        }
-        let all = steps.concat();
-        match self.project.state().apply_all(&all) {
-            Ok(_) => vec![all],
-            Err(_) => steps,
-        }
-    }
-
     /// The passes `by`'s hands finished since they last looked, one step
     /// for their own copy of the project to run: theirs to undo. Asked
     /// each frame by a window; one that stops asking has them written here.
@@ -879,78 +1124,7 @@ impl Engine {
                 Of::Ride(_) => None,
             }));
         }
-        self.as_one(theirs.into_iter().map(|pass: Pass| pass.step).collect())
-    }
-
-    /// The passes left for a window that stopped asking, written here.
-    fn write_uncollected(&self, now: std::time::Instant) {
-        let (late, rest): (Vec<Pass>, Vec<Pass>) = std::mem::take(&mut *self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner))
-            .into_iter()
-            .partition(|pass| now.duration_since(pass.since) >= COLLECTED_WITHIN);
-        self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner).extend(rest);
-        for step in self.as_one(late.into_iter().map(|pass| pass.step).collect()) {
-            // A refused write is the project's own refusal, reported there.
-            let _ = self.project.execute_all(step);
-        }
-    }
-
-    /// What the writer has for the engine and the document, done: all of
-    /// it, and the first refusal answered. (One track's pass refused, the
-    /// next one's was lost and its fader stayed held.)
-    fn deliver_writing(&self) -> Result<(), actions::Refusal> {
-        let (mut first, mut steps) = (Ok(()), Vec::new());
-        for written in self.writing.writer.take() {
-            match written {
-                Written::Action(action) => {
-                    let step = self.kept_pass(action, &steps);
-                    steps.extend(step);
-                }
-                Written::Engine { address, effect } => first = first.and(self.held(&address, effect)),
-            }
-        }
-        for step in self.as_one(steps) {
-            first = first.and(self.project.execute_all(step).map_err(Into::into));
-        }
-        self.let_go();
-        first
-    }
-
-    /// One engine effect on an effect's parameter: held in its slot. What
-    /// it's trimmed or set to with nothing written is the block's own edit,
-    /// not the writer's.
-    fn hold_effect(&self, address: &Address, effect: Effect) {
-        let Holder::Slot(block) = address.holder else { return };
-        let mut going = self.writing.letting_go.lock().unwrap_or_else(PoisonError::into_inner);
-        let value = match effect {
-            Effect::Hold(value) => value,
-            Effect::Release => {
-                if !going.iter().any(|each| each.address == *address) {
-                    going.push(LettingGo {
-                        address: address.clone(),
-                        since: std::time::Instant::now(),
-                        waited: false,
-                    });
-                }
-                return;
-            }
-            _ => return,
-        };
-        going.retain(|each| each.address != *address);
-        drop(going);
-        let own = self
-            .writing
-            .own_windows
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(address);
-        if !own {
-            let mut held = self.writing.held.lock().unwrap_or_else(PoisonError::into_inner);
-            held.insert(address.clone(), value);
-        }
-        // The project is read before the mix is held.
-        let state = self.project.state();
-        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.hold_parameter(&state, block, &address.parameter, Some((!own).then_some(value)));
+        Writing::as_one(&self.project, theirs.into_iter().map(|pass: Pass| pass.step).collect())
     }
 
     /// Whether a value of the effect parameter at `address`, turned now, is
@@ -1005,121 +1179,31 @@ impl Engine {
             .collect()
     }
 
-    /// The effect parameters let go of, freed once what was written of them
-    /// plays: a first pass on its way through a window would leave the
-    /// parameter at its own value for a moment.
-    fn let_go(&self) {
-        let mut going = self.writing.letting_go.lock().unwrap_or_else(PoisonError::into_inner);
-        if going.is_empty() {
-            return;
-        }
-        let left: Vec<Address> = {
-            let passes = self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner);
-            passes
-                .iter()
-                .filter_map(|pass| match &pass.of {
-                    Of::Ride(address) => Some(address.clone()),
-                    Of::Window(..) => None,
-                })
-                .collect()
-        };
-        let state = self.project.state();
-        let now = std::time::Instant::now();
-        let mut free = Vec::new();
-        going.retain_mut(|each| {
-            if left.contains(&each.address) {
-                each.waited = true;
-                return true;
-            }
-            let plays = state.automation.on(&each.address).is_some_and(|envelope| state.plays(envelope));
-            let wait = each.waited && !plays && now.duration_since(each.since) < COLLECTED_WITHIN;
-            if !wait {
-                free.push(each.address.clone());
-            }
-            wait
-        });
-        drop(going);
-        if free.is_empty() {
-            return;
-        }
-        let mut held = self.writing.held.lock().unwrap_or_else(PoisonError::into_inner);
-        held.retain(|address, _| !free.contains(address));
-        drop(held);
-        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        for address in free {
-            if let Holder::Slot(block) = address.holder {
-                mix.hold_parameter(&state, block, &address.parameter, None);
-            }
-        }
+    /// This song is left ([`Writing::end_rides`]).
+    pub(crate) fn end_rides(&self) {
+        self.hear_transport();
+        self.writing.end_rides(&self.project, &self.mix, self.playhead());
     }
 
-    /// One engine effect on the parameter at `address`.
-    fn held(&self, address: &Address, effect: Effect) -> Result<(), actions::Refusal> {
-        let Some((fader, which)) = fader_of(address) else {
-            self.hold_effect(address, effect);
-            return Ok(());
-        };
-        if let Effect::SetControl(value) = effect {
-            // Not playing an envelope: the strip's own value is set.
-            let strip = match fader {
-                FaderOf::Track(track) => mixer::StripId::Track(track),
-                FaderOf::Master => mixer::StripId::MASTER,
-                FaderOf::Send(_) => return Ok(()),
-            };
-            let action = if which == 0 {
-                mixer::MixerAction::SetVolume { id: strip, gain: value }
-            } else {
-                mixer::MixerAction::SetPan { id: strip, pan: value }
-            };
-            return Ok(self.project.execute(project::ProjectAction::Mixer(action))?);
+    fn deliver_writing(&self) -> Result<(), actions::Refusal> {
+        self.writing.deliver(&self.project, &self.mix)
+    }
+
+    /// Another song is open, and nothing left the one before it (a set
+    /// going on by itself): a ride that was going was of that one.
+    pub(crate) fn forget_rides(&self) {
+        self.writing.writer.close(self.playhead());
+        let going = self
+            .writing
+            .writer
+            .take()
+            .iter()
+            .any(|written| matches!(written, Written::Action(_)));
+        let waiting = std::mem::take(&mut *self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner));
+        self.writing.clear(&self.mix);
+        if going || !waiting.is_empty() {
+            self.tell("The song changed while automation was being written: that ride wasn't kept.".into());
         }
-        // The project is read before the mix is held.
-        let effect = match effect {
-            // The hand says the fader's value; the engine trims by the
-            // difference from the strip's own, which it plays already.
-            Effect::Trim(value) => match own_value(&self.project.state(), address) {
-                Some(own) if which == 1 => Effect::Trim(value - own),
-                Some(own) if own > 0.0 => Effect::Trim(value / own),
-                _ => Effect::Hold(value),
-            },
-            // Over an envelope the hand says the envelope's value, played
-            // times the strip's own: held at what will be heard of it.
-            Effect::Hold(value) if which == 0 => {
-                let state = self.project.state();
-                let over = state.automation.on(address).is_some_and(|envelope| state.plays(envelope));
-                Effect::Hold(value * if over { own_value(&state, address).unwrap_or(1.0) } else { 1.0 })
-            }
-            other => other,
-        };
-        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut holds = self.writing.holds.lock().unwrap_or_else(PoisonError::into_inner);
-        let hold = holds.entry(fader).or_default();
-        hold.return_frames = (self.writing.settings.return_seconds * f64::from(mix.rate.hz())).round() as u32;
-        let slot = if which == 0 { &mut hold.volume } else { &mut hold.pan };
-        *slot = match effect {
-            Effect::Hold(value) => Held::Value(value),
-            Effect::Trim(by) => Held::Trim(by),
-            Effect::Release => Held::Free,
-            Effect::SetControl(_)
-            | Effect::StartPass
-            | Effect::Record(_)
-            | Effect::RecordHeld
-            | Effect::RecordReturn
-            | Effect::EndPass { .. }
-            | Effect::Punch(_) => {
-                return Ok(());
-            }
-        };
-        let hold = *hold;
-        let controller = match fader {
-            FaderOf::Track(track) => mix.faders.get(&track).map(|fader| &fader.controller),
-            FaderOf::Master => Some(&mix.master.controller),
-            FaderOf::Send(send) => mix.sends.get(&send).map(|fader| &fader.controller),
-        };
-        if let Some(controller) = controller {
-            controller.hold(hold);
-        }
-        Ok(())
     }
 }
 
@@ -1169,8 +1253,9 @@ mod tests {
                 value(0.6),
             ],
             1.0,
+            20.0,
         );
-        editor_changes(&writer, &mut editing, 10, vec![value(0.8)], 1.5);
+        editor_changes(&writer, &mut editing, 10, vec![value(0.8)], 1.5, 20.5);
         assert_eq!(writer.writing(), std::slice::from_ref(&gain), "held at its editor");
         editor_changes(
             &writer,
@@ -1180,6 +1265,7 @@ mod tests {
                 parameter: ParameterId::Number(0),
             }],
             2.0,
+            21.0,
         );
         let actions: Vec<AutomationAction> = writer
             .take()
@@ -1213,9 +1299,10 @@ mod tests {
                 value: Normalized::new(0.3),
             }],
             1.0,
+            20.0,
         );
         assert_eq!(writer.writing(), [gain]);
-        writer.expire(1.6);
+        writer.expire(1.6, 20.6);
         assert!(writer.writing().is_empty());
     }
 }

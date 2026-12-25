@@ -425,6 +425,8 @@ fn scheduled_edits_and_learned_cc_land_on_the_exact_sample_without_allocating() 
     assert_eq!(controller.schedule(1016, output, minus_six), Err(EqError::OutOfOrder));
     controller.schedule(1256, output, params[output].normalize(0.)).unwrap();
     assert!(controller.learn_midi(Some(output)));
+    // Each change starts on its sample, and glides there.
+    let mut level = dsp_core::Glide::new(f64::from(RATE.hz()));
     for start in [1000, 1256] {
         rig.clear_inputs(FRAMES);
         rig.input::<Audio>(0).unwrap().channel_mut(0).fill(1.);
@@ -451,7 +453,7 @@ fn scheduled_edits_and_learned_cc_land_on_the_exact_sample_without_allocating() 
                 (1000, 145..) => params[output].max,
                 _ => 0.,
             };
-            let expected = eq_dsp::stage::output_gain(db) as f32;
+            let expected = level.next(eq_dsp::stage::output_gain(db)) as f32;
             assert!((sample - expected).abs() < 1e-5, "{start} + {i}: {sample}, expected {expected}");
         }
     }
@@ -562,9 +564,10 @@ fn merging_host_lanes_in_frame_order_does_not_allocate() {
         processor.automate(630, u32::MAX, 0.);
         rig.run(&mut processor, &Block::new(500, FRAMES, RATE));
     });
+    let mut level = dsp_core::Glide::new(f64::from(RATE.hz()));
     for (i, &v) in rig.output::<Audio>(0).unwrap().channel(0).iter().enumerate() {
         let sign = if (37..124).contains(&i) { -1. } else { 1. };
-        let expected = sign * eq_dsp::stage::output_gain(-(i as f64) / 32.) as f32;
+        let expected = sign * level.next(eq_dsp::stage::output_gain(-(i as f64) / 32.)) as f32;
         assert!((v - expected).abs() < 1e-6, "{i}: {v} != {expected}");
     }
 }

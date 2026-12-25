@@ -113,14 +113,15 @@ fn files_of(block: &Block) -> Vec<String> {
     paths
 }
 
-/// The registry as a patch makes its blocks, its files from `assets`: a
-/// capture not handed over passes its input through, so the rest of the
-/// rig still plays (studio-engine's `rig::make_block`).
+/// The registry as a patch makes its blocks, its files from `assets`: one
+/// whose file (a capture, a cab, an amp's rig) wasn't handed over or can't
+/// be read passes its input through, so the rest of the rig still plays
+/// (studio-engine's `rig::make_block`).
 #[must_use]
 pub fn make_block(assets: Arc<Assets>) -> MakeBlock {
     Arc::new(move |block: &Block, making: Making| match make(block, &assets, making) {
         Ok(made) => Ok(made),
-        Err(_) if missing_capture(block, &assets) => Ok(MadeBlock {
+        Err(_) if misses_its_file(block) => Ok(MadeBlock {
             processor: Box::new(effect_slot::Unavailable::new(true, false)),
             parameters: Box::new(|_: &Values| {}),
             collect: Box::new(|| {}),
@@ -129,8 +130,11 @@ pub fn make_block(assets: Arc<Assets>) -> MakeBlock {
     })
 }
 
-fn missing_capture(block: &Block, assets: &Assets) -> bool {
-    block.kind == signal::BlockKind::Signal("nam".into()) && block.state.as_deref().is_none_or(|path| assets.get(path).is_none())
+/// Whether `block`, which can't be made, plays from a file: a missing or
+/// damaged one is no reason for the rest of the rig to be silent. A NAM
+/// block is one with no file picked, too.
+fn misses_its_file(block: &Block) -> bool {
+    block.kind == signal::BlockKind::Signal("nam".into()) || !files_of(block).is_empty()
 }
 
 /// Make `block`, or say why not: by its processor, its named values put at

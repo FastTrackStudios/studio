@@ -396,6 +396,12 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     if crate::menu::key_down(keyflow, &name) {
         return true;
     }
+    // The list of keys is over the page: Escape closes it, and only that.
+    let mut help = keyflow.help;
+    if name == "Escape" && *help.peek() {
+        help.set(false);
+        return true;
+    }
     if keyflow.length_key(&event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt }) {
         return true;
     }
@@ -429,7 +435,7 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     let keyflow = keyflow.0;
     let on = keyflow.space();
     let charts = keyflow.open_tabs();
-    let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
+    let has_sets = keyflow.has_sets();
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
             TabFace { title: "Home", colour: None, open: on == SpaceId::Home, onpress: move |()| keyflow.run(Action::Space(SpaceId::Home)) }

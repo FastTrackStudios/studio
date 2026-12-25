@@ -224,6 +224,27 @@ fn an_effects_other_setting_isnt_the_next_ones() {
     }
 }
 
+/// Where the control of `address` is on the effect's face drawn in `window`:
+/// the drawing is fitted in the middle of its box.
+fn on_the_face(window: &Headless, address: &str) -> (f32, f32) {
+    let tree = window.tree();
+    let id = tree
+        .elements
+        .iter()
+        .find_map(|element| element.attr("data-package"))
+        .expect("a face");
+    let library = crate::faces::library();
+    let panel = effect_panel::PanelSurface::new(library.find(id).expect("its package").clone());
+    let (cx, cy) = panel.centre_of(address).expect("a control of it");
+    let (w, h) = panel.size();
+    let (left, top, width, height) = window.find("[data-package]").expect("in sight");
+    let (width, height) = (f64::from(width), f64::from(height));
+    let fit = (width / w).min(height / h);
+    let x = (width - w * fit) / 2.0 + cx * fit;
+    let y = (height - h * fit) / 2.0 + cy * fit;
+    (left + x as f32, top + y as f32)
+}
+
 /// A knob dragged on an effect's face is one undo, however many values it
 /// went through.
 #[test]
@@ -232,24 +253,17 @@ fn a_knob_dragged_on_an_effects_face_is_one_undo() {
     click(&mut window, "[data-effect-after]", 1_300.0);
     settle(&mut window, 1_350.0);
     let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
-    let mut before = comp();
-    let (left, top, width, height) = window.find("[data-effect-window=2]").expect("open");
-    // Wherever its face has a knob: the first spot a drag up changes a value.
-    let spots = (1..8).flat_map(|row| (1..16).map(move |column| (row, column)));
-    let turned = spots.into_iter().any(|(row, column)| {
-        let (x, y) = (left + width * column as f32 / 16.0, top + 40.0 + (height - 40.0) * row as f32 / 8.0);
-        let at = 2_000.0 + f64::from(row * 16 + column) * 1_000.0;
-        before = comp();
-        window.down((x, y), at);
-        for n in 1..=6_u8 {
-            window.move_to((x, y - f32::from(n) * 6.0), true, at + f64::from(n) * 60.0);
-            settle(&mut window, at + f64::from(n) * 60.0);
-        }
-        window.up((x, y - 36.0), at + 500.0);
-        settle(&mut window, at + 520.0);
-        comp().params != before.params
-    });
-    assert!(turned, "a knob on its face");
+    let before = comp();
+    let (x, y) = on_the_face(&window, "threshold");
+    window.down((x, y), 2_000.0);
+    for n in 1..=6_u8 {
+        let at = 2_000.0 + f64::from(n) * 60.0;
+        window.move_to((x, y - f32::from(n) * 6.0), true, at);
+        settle(&mut window, at);
+    }
+    window.up((x, y - 36.0), 2_500.0);
+    settle(&mut window, 2_520.0);
+    assert_ne!(comp().params, before.params, "the knob turned");
     super::common::run(&cody, project::HistoryAction::Undo).expect("one step back");
     assert_eq!(comp(), before, "the drag taken back whole");
 }

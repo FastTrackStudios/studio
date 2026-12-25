@@ -188,6 +188,23 @@ fn a_macro_on_a_block_that_is_gone_doesnt_take_the_chain_with_it() {
     assert_eq!(chain.macros, [knob("Half", &["1"]), knob("Empty", &[])]);
 }
 
+/// One person takes a module apart while another puts an effect in it.
+#[test]
+fn a_block_in_a_module_that_is_gone_doesnt_take_the_chain_with_it() {
+    let mut chain = Chain::serial(owner_name(T1), vec![eq("1"), eq("2")]);
+    chain.lanes[0].modules = vec![signal::Module {
+        id: "drive".into(),
+        name: "Drive".into(),
+        bypass: false,
+    }];
+    chain.lanes[0].blocks[0].module = Some("drive".into());
+    chain.lanes[0].blocks[1].module = Some("gone".into());
+    let kept = EffectChains::from_parts([OwnedChain { owner: T1, chain }], there);
+    let layer = &kept.chain(T1).expect("the chain is still there").lanes[0];
+    let modules: vec::Vec<Option<&str>> = layer.blocks.iter().map(|block| block.module.as_deref()).collect();
+    assert_eq!(modules, [Some("drive"), None]);
+}
+
 #[test]
 fn an_action_reads_as_written() {
     let json = serde_json::to_value(add(T1, "4")).unwrap();

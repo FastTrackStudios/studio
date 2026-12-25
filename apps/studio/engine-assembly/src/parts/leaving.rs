@@ -347,6 +347,7 @@ impl Engine {
     /// It couldn't be given one: it isn't to be left.
     pub(crate) fn leave_song(&self) -> Result<(), Unkept> {
         self.stop_before_leaving();
+        self.end_rides();
         self.keep_windows_changes(Windows::All);
         self.keep_if_untitled()
     }
@@ -355,11 +356,14 @@ impl Engine {
     /// going on: that song may be a part of what's recorded. Into a song
     /// with no folder it can't go on: stopped, and then it's given one.
     /// While playing no plug-in's window is waited for that said nothing.
+    /// The rides end as the next song is loaded: it may be this one still.
     pub(crate) fn leave_for_set(&self) -> Result<(), Unkept> {
         use transport::Transport as _;
         if self.session.folder().is_none() {
             self.stop_before_leaving();
+            self.end_rides();
         }
+        self.settle_before_leaving();
         self.keep_windows_changes(if self.transport.sent().playing {
             Windows::Changed
         } else {
@@ -400,6 +404,7 @@ impl Engine {
     pub fn finish(&self) {
         self.session_host.receive(now_seconds() as f64 * 1_000.0);
         self.stop_before_leaving();
+        self.end_rides();
         self.finish_files();
         self.keep_windows_changes(Windows::All);
         self.finish_files();

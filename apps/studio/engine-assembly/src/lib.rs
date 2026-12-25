@@ -409,7 +409,7 @@ pub struct Engine {
     /// How it renders: what its plug-in host is made for.
     rendering: effect_making::Rendering,
     /// Automation written by hand: the writer, and what faders hold.
-    writing: parts::writing::Writing,
+    writing: Arc<parts::writing::Writing>,
     /// Every strip's levels, as readers read them.
     meters: Meters,
     device: Mutex<Device>,
@@ -478,10 +478,12 @@ pub struct Engine {
     pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
     /// Who started the recording under way: its stop by the post-roll is theirs.
-    pub(crate) recording_by: Mutex<Option<session::Author>>,
+    pub(crate) recording_by: Mutex<Option<parts::recording::RecordingBy>>,
+    /// Takes a window is putting in its copy, till they're seen in this one.
+    pub(crate) handed: Mutex<Option<parts::recording::Handed>>,
     /// The song being recorded into: its folder, and which document it was
     /// (`SessionHistory::which`): another since, or not.
-    pub(crate) recording_in: Mutex<Option<(Option<PathBuf>, u64)>>,
+    pub(crate) recording_in: Mutex<Option<parts::recording::SongOf>>,
     /// See [`Engine::recording_step`].
     pub(crate) recording_step: Arc<Mutex<()>>,
     /// The computer's MIDI ports once opened, and the settings asked for
@@ -978,9 +980,12 @@ fn start_shared(
     // followed to the song they open, once what's recorded into this one is
     // in it.
     let recording_step: Arc<Mutex<()>> = Arc::default();
+    let writing: Arc<parts::writing::Writing> = Arc::default();
     let session_host = {
         let (tagged, taking, following) = (session.clone(), session.clone(), session.clone());
         let (step, recorder) = (recording_step.clone(), recorder.clone());
+        let (writing, mix, transport) = (writing.clone(), Arc::clone(&mix), transport.clone());
+        let project: ProjectRef = Arc::new(session.clone());
         session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0)
             .with_document(move || tagged.which().1)
             .with_documents(
@@ -991,7 +996,14 @@ fn start_shared(
                         Err(TryLockError::Poisoned(step)) => step.into_inner(),
                         Err(TryLockError::WouldBlock) => return false,
                     };
-                    !recorder.state().recording() && following.follow(document)
+                    if recorder.state().recording() {
+                        return false;
+                    }
+                    // What's in the hand here is this song's.
+                    if following.which().1 != Some(document) {
+                        writing.end_rides(&project, &mix, parts::transport::playhead_of(&transport));
+                    }
+                    following.follow(document)
                 },
             )
     };
@@ -1078,7 +1090,7 @@ fn start_shared(
         audio_priority,
         guard,
         mix,
-        writing: parts::writing::Writing::default(),
+        writing,
         meters,
         device: warmed(device),
         setlists: warmed(None),
@@ -1094,6 +1106,7 @@ fn start_shared(
         switch_to: Arc::new(Mutex::new(None)),
         land_on: Arc::new(Mutex::new(None)),
         recording_by: Mutex::new(None),
+        handed: Mutex::new(None),
         recording_in: Mutex::new(None),
         recording_step,
         midi: Mutex::new(MidiHost::default()),

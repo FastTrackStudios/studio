@@ -258,7 +258,7 @@ fn resizing_at(tempo: &TempoMap, region: &Region, bars: i32, bar: u32) -> Result
     let at = start_of(bar).ok_or(out_of_range.clone())?;
     let name = called(region);
     let number = bar + 1;
-    if bars >= 0 && bar == count {
+    if bars >= 0 && at == region.end {
         // After its last bar: at its end.
         return resizing(tempo, region, bars);
     }
@@ -289,12 +289,18 @@ fn resizing_at(tempo: &TempoMap, region: &Region, bars: i32, bar: u32) -> Result
     ))
 }
 
+/// The most bars a section is taken to have (55 hours of 4/4 at 120): one
+/// longer than that was given an end by mistake, and its bars would fill
+/// the memory.
+const MOST_BARS: usize = 100_000;
+
 /// Where each of `region`'s bars starts, on the tempo map, from its start,
-/// and last its end: a bar's length is its meter's, where it starts.
+/// and last its end: a bar's length is its meter's, where it starts. Of a
+/// section longer than [`MOST_BARS`], the first of them.
 fn bar_starts(tempo: &TempoMap, region: &Region) -> Vec<f64> {
     let mut starts = vec![region.start];
     let mut at = region.start;
-    loop {
+    while starts.len() <= MOST_BARS {
         let quarters = tempo.signature_at(Seconds(at)).bar_length();
         at = tempo.seconds_at(Beats(tempo.beats_at(Seconds(at)).0 + quarters)).0;
         if at >= region.end - SAME_TIME {
@@ -303,6 +309,7 @@ fn bar_starts(tempo: &TempoMap, region: &Region) -> Vec<f64> {
         }
         starts.push(at);
     }
+    starts
 }
 
 /// The section `region` moved to before `before`; none when it's there.

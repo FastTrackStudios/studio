@@ -79,7 +79,8 @@ fn parse_line(text: &str, line_start: usize) -> Option<LineKind> {
         return None;
     }
     let indent = text.len() - trimmed.len();
-    let rest = &trimmed[1..];
+    // None after a letter of more than one byte, which marks no kind of line.
+    let rest = trimmed.get(1..).unwrap_or_default();
 
     let kind = match trimmed.as_bytes()[0] {
         b'#' => LineKind::Comment(rest.trim().to_string()),
@@ -168,10 +169,9 @@ fn parse_diagram_defs(rest: &str) -> Vec<DiagramDef> {
     let mut words = rest.split_whitespace();
     let mut out = Vec::new();
     while let (Some(chord), Some(shape)) = (words.next(), words.next()) {
-        let (frets, fingering) = if shape.len() > 6 {
-            (shape[..6].to_string(), Some(shape[6..].to_string()))
-        } else {
-            (shape.to_string(), None)
+        let (frets, fingering) = match shape.split_at_checked(6) {
+            Some((frets, fingering)) if !fingering.is_empty() => (frets.to_string(), Some(fingering.to_string())),
+            _ => (shape.to_string(), None),
         };
         out.push(DiagramDef {
             chord: chord.to_string(),
@@ -328,9 +328,9 @@ fn scan_bars(text: &str, base: usize) -> Vec<Item> {
                     let before = s.pos;
                     let bar = scan_bar(&mut s);
                     if s.pos == before {
-                        // Nothing consumed — an unrecognized byte. Skip it
-                        // rather than spin.
-                        s.pos += 1;
+                        // Nothing consumed — an unrecognized letter. Skip it
+                        // whole rather than spin.
+                        s.pos += s.text[s.pos..].chars().next().map_or(1, char::len_utf8);
                         continue;
                     }
                     items.push(Item::Bar(bar));
@@ -448,9 +448,7 @@ fn scan_ending(s: &mut Scanner<'_>) -> Option<Vec<u8>> {
                     && s.eat(b'.')
                     && let Ok(end) = u8::try_from(end)
                 {
-                    for v in (n + 1)..=end {
-                        numbers.push(v);
-                    }
+                    numbers.extend((n..=end).skip(1));
                     match s.peek() {
                         Some(b'+') => {
                             s.pos += 1;
@@ -528,7 +526,7 @@ fn scan_repeat_bar(s: &mut Scanner<'_>) -> Bar {
     } else {
         let mut count = 1u8;
         while s.eat(b'%') {
-            count += 1;
+            count = count.saturating_add(1);
         }
         (Some(count), None)
     };

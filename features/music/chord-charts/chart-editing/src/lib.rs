@@ -43,7 +43,7 @@ pub use part::{Part, part_of};
 pub use snippet::{bars_text, snippet_of};
 pub use spelled::{Spelled, spelled};
 pub use text::{articulations_at, edit_text, long_rest_at, reads, rests_over};
-pub use transpose::{key_at, transpose};
+pub use transpose::{in_key, key_at, transpose};
 
 use chart::{ChartAction, ChartPage, ChartRefusal};
 use item::{Item, ItemAction, ItemId};

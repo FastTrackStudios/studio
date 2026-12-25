@@ -481,11 +481,11 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// What was copied or cut last, for the next paste.
+    held_items: Rc<RefCell<crate::held::Held>>,
     /// What the engine was asked apart from the frames (hits, a comp's
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
-    /// What was copied or cut last, for the next paste.
-    held_items: Rc<RefCell<Vec<item::Item>>>,
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -1242,6 +1242,11 @@ impl Screen {
         if let Action::Arrangement(timeline::ArrangementAction::ArmTool { tool }) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            // Its key held or let go of with no arrangement to arm it in (the
+            // mixer shown meanwhile): nothing to say.
+            if source == crate::studio::Source::Key && !self.agent_pointer.is_drawn() {
+                return Ok(None);
+            }
             return self.agent_pointer.arm(tool).map(|()| None).map_err(|why| {
                 actions::Refusal::Action(actions::ActionError::BadArguments {
                     name: action.name().to_string(),
@@ -1913,14 +1918,22 @@ impl Screen {
             return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
         }
         let actions = {
+            use key_bindings::Command::{CopyItems, CutItems, PasteItems};
+            let here = matches!(command, CopyItems | CutItems | PasteItems)
+                .then(|| self.media_folder())
+                .flatten();
             let studio = self.platform.studio.borrow();
             let project = studio.project();
             let timeline = studio.timeline();
             let shown = *self.transport.peek();
             let state = studio.transport().state();
-            let mut held = self.held_items.borrow_mut();
+            let pasted = if command == PasteItems {
+                self.held_items.borrow().items_in(here.as_deref())
+            } else {
+                Vec::new()
+            };
             let now = timeline_view_model::commands::Now {
-                held: &held.clone(),
+                held: &pasted,
                 project: &project,
                 timeline,
                 playing: shown.playing,
@@ -1931,12 +1944,12 @@ impl Screen {
                     .loop_range
                     .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
-            let copied = matches!(command, key_bindings::Command::CopyItems | key_bindings::Command::CutItems)
+            let copied = matches!(command, CopyItems | CutItems)
                 .then(|| timeline_view_model::by_hand::held(&now))
                 .filter(|copied| !copied.is_empty());
             let asked = timeline_view_model::commands::resolve(command, &now);
             if let Some(copied) = copied {
-                *held = copied;
+                *self.held_items.borrow_mut() = crate::held::Held::new(copied, here);
             }
             crate::keys::actions(asked)
         };
@@ -2753,6 +2766,14 @@ impl Screen {
                 engine.tell(format!("This song has no folder of its own, and couldn't be saved in one: {why}"));
             }
         }
+    }
+
+    /// The folder the open song names its media from: its own, or the one
+    /// of the project file it was opened from.
+    fn media_folder(&self) -> Option<std::path::PathBuf> {
+        let hub = self.platform.hub.as_ref()?.borrow();
+        hub.session_folder()
+            .or_else(|| Some(hub.engine().imported_from()?.parent()?.to_path_buf()))
     }
 
     /// The open song's name, as its tab shows it.

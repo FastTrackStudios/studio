@@ -584,7 +584,7 @@ The transport (not the document) is heard too: `engine.rs: it_plays_a_click_on_e
 | `chart_view.extend_chart_to_last` | changes | a window's own (never leaves it) |
 | `chart_view.select_whole_chart` | changes | a window's own (never leaves it) |
 | `chart_view.select_whole_chord` | changes | a window's own (never leaves it) |
-| `chart_view.select_similar` | changes | a window's own (never leaves it) |
+| `chart_view.select_similar_notes` | changes | a window's own (never leaves it) |
 | `chart_view.select_similar_in_range` | changes | a window's own (never leaves it) |
 | `chart_view.chart_to_first` | changes | a window's own (never leaves it) |
 | `chart_view.chart_to_last` | changes | a window's own (never leaves it) |
