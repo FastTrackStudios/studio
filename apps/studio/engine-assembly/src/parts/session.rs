@@ -219,6 +219,7 @@ impl Engine {
 
     /// [`open`](Self::open)'s work, reported into the load going on.
     fn open_reported(&self, path: &Path) -> Result<Open, OpenError> {
+        self.leave_recording();
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
             let folder = if path.is_dir() {
@@ -266,6 +267,7 @@ impl Engine {
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
         self.refuse_old(folder)?;
+        self.leave_recording();
         let (how, _) = SessionOpened::of(self.session.create(folder)?);
         // Opened as every song is (nothing to move in an empty one): what
         // is put in it later isn't taken for a song just opened.

@@ -1121,6 +1121,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         let _ = (titles, first_frame);
         Ok(())
     };
+    // Closed while recording: its takes are the song's, as a stop's are.
+    engine.leave_recording();
     // The host closing closes the session: sharing stops (the relay closes
     // every joined window and its socket and ticket go), then the lock goes.
     if joining.is_none() {

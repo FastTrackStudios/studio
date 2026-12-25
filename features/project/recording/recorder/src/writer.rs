@@ -6,7 +6,8 @@
 //! (its header brought up to date) at least every [`FLUSH_FRAMES`], so a
 //! crash mid-take leaves a file readable up to the last flush. A write that
 //! fails (a full disk, a folder gone) stops the recording: the capture
-//! stops writing, and the stop says why.
+//! stops writing, and the stop says why, with what every file holds (up to
+//! its last flush) still the recording's.
 
 use std::{
     collections::BTreeMap,
@@ -73,7 +74,7 @@ pub(crate) enum ToWriter {
     /// written.
     Finish {
         epoch: u64,
-        reply: Sender<Result<Written, WriteFailed>>,
+        reply: Sender<Written>,
     },
 }
 
@@ -91,10 +92,35 @@ pub struct Written {
     /// The passes, in order: each a run of frames, the files holding them
     /// one after the other.
     pub passes: Vec<Run>,
-    /// The MIDI that came, on its timeline frames, with its input slot.
+    /// The MIDI that came, with its input slot, each by how many frames had
+    /// been recorded when it did (its place in the files, had it any).
     pub midi: Vec<(i64, u16, [u8; 3])>,
     /// Frames written as silence because the ring had no room.
     pub dropped: u64,
+    /// Why writing stopped before the recording did; the passes are what
+    /// the files hold.
+    pub failed: Option<WriteFailed>,
+}
+
+impl Written {
+    /// How many frames were recorded before the one on timeline frame `at`,
+    /// in the last pass over it.
+    fn into_file(&self, at: i64) -> Option<i64> {
+        let mut starts = self.passes.iter().map(|pass| pass.frames as i64).sum::<i64>();
+        self.passes.iter().rev().find_map(|pass| {
+            starts -= pass.frames as i64;
+            (pass.at..pass.at + pass.frames as i64).contains(&at).then(|| starts + at - pass.at)
+        })
+    }
+
+    /// Only the first `frames` frames of it.
+    fn cut_to(&mut self, mut frames: u64) {
+        for pass in &mut self.passes {
+            pass.frames = pass.frames.min(frames);
+            frames -= pass.frames;
+        }
+        self.passes.retain(|pass| pass.frames > 0);
+    }
 }
 
 /// Why writing failed.
@@ -108,8 +134,12 @@ pub struct WriteFailed {
 struct Session {
     files: Vec<Track>,
     written: Written,
+    /// Where the timeline goes on from the last frame, if it goes on.
+    next: i64,
     since_flush: u64,
-    failed: Option<WriteFailed>,
+    /// Frames in every file as of the last flush: what can be read back
+    /// whatever fails after it.
+    flushed: u64,
 }
 
 impl Session {
@@ -117,14 +147,15 @@ impl Session {
         Session {
             files,
             written: Written::default(),
+            next: 0,
             since_flush: 0,
-            failed: None,
+            flushed: 0,
         }
     }
 
     fn fail(&mut self, path: &Path, why: impl ToString, shared: &Shared) {
-        if self.failed.is_none() {
-            self.failed = Some(WriteFailed {
+        if self.written.failed.is_none() {
+            self.written.failed = Some(WriteFailed {
                 path: path.display().to_string(),
                 why: why.to_string(),
             });
@@ -132,17 +163,23 @@ impl Session {
         }
     }
 
-    fn frames(&mut self, at: i64, frames: u32, samples: &[f32], channels: usize, shared: &Shared) {
+    /// `frames` frames from timeline frame `at`, after which it goes on at
+    /// `next`.
+    fn frames(&mut self, (at, next): (i64, i64), frames: u32, samples: &[f32], channels: usize, shared: &Shared) {
+        if self.written.failed.is_some() {
+            return;
+        }
+        // Following a clock a hair off ours, the timeline goes on within a
+        // frame of where it was.
+        let goes_on = (at - self.next).abs() <= 1;
         match self.written.passes.last_mut() {
-            Some(pass) if pass.at + pass.frames as i64 == at => pass.frames += u64::from(frames),
+            Some(pass) if goes_on => pass.frames += u64::from(frames),
             _ => self.written.passes.push(Run {
                 at,
                 frames: u64::from(frames),
             }),
         }
-        if self.failed.is_some() {
-            return;
-        }
+        self.next = next;
         let mut failure = None;
         for track in &mut self.files {
             'frames: for frame in 0..frames as usize {
@@ -160,7 +197,6 @@ impl Session {
         }
         self.since_flush += u64::from(frames);
         if failure.is_none() && self.since_flush >= FLUSH_FRAMES {
-            self.since_flush = 0;
             failure = self.flush();
         }
         if let Some((path, why)) = failure {
@@ -169,13 +205,19 @@ impl Session {
     }
 
     fn flush(&mut self) -> Option<(PathBuf, hound::Error)> {
-        self.files
+        let failed = self
+            .files
             .iter_mut()
-            .find_map(|track| track.wav.flush().err().map(|why| (track.path.clone(), why)))
+            .find_map(|track| track.wav.flush().err().map(|why| (track.path.clone(), why)));
+        if failed.is_none() {
+            self.since_flush = 0;
+            self.flushed = self.written.passes.iter().map(|pass| pass.frames).sum();
+        }
+        failed
     }
 
-    fn finish(mut self, shared: &Shared) -> Result<Written, WriteFailed> {
-        if self.failed.is_none()
+    fn finish(mut self, shared: &Shared) -> Written {
+        if self.written.failed.is_none()
             && let Some((path, why)) = self.flush()
         {
             self.fail(&path, why, shared);
@@ -186,13 +228,13 @@ impl Session {
                 closing.get_or_insert((track.path, why));
             }
         }
-        if let (None, Some((path, why))) = (&self.failed, closing) {
+        if let (None, Some((path, why))) = (&self.written.failed, closing) {
             self.fail(&path, why, shared);
         }
-        match self.failed {
-            Some(failed) => Err(failed),
-            None => Ok(self.written),
+        if self.written.failed.is_some() {
+            self.written.cut_to(self.flushed);
         }
+        self.written
     }
 }
 
@@ -227,6 +269,7 @@ fn drain(
             Piece::Frames {
                 epoch,
                 at,
+                next,
                 frames,
                 channels,
                 dropped,
@@ -244,11 +287,13 @@ fn drain(
                     if dropped {
                         session.written.dropped += u64::from(frames);
                     }
-                    session.frames(at, frames, scratch, channels, shared);
+                    session.frames((at, next), frames, scratch, channels, shared);
                 }
             }
             Piece::Midi { epoch, at, slot, bytes } => {
-                if let Some(session) = sessions.get_mut(&epoch) {
+                if let Some(session) = sessions.get_mut(&epoch)
+                    && let Some(at) = session.written.into_file(at)
+                {
                     session.written.midi.push((at, slot, bytes));
                 }
             }
@@ -280,7 +325,7 @@ pub(crate) fn run(told: Receiver<ToWriter>, mut samples: rtrb::Consumer<f32>, mu
                 drain(&mut samples, &mut pieces, &mut sessions, &mut scratch, &shared, &told, &mut later);
                 let result = sessions
                     .remove(&epoch)
-                    .map_or(Ok(Written::default()), |session| session.finish(&shared));
+                    .map_or_else(Written::default, |session| session.finish(&shared));
                 shared.failed.store(false, Ordering::Release);
                 let _ = reply.send(result);
             }

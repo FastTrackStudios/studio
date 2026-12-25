@@ -122,6 +122,7 @@ impl Engine {
         if same_folder(from, to) {
             keep_old_in_backups(importing.as_ref(), to)?;
         }
+        self.leave_recording();
         self.session.create(to)?;
         self.media_in(to);
         let actions = opened.actions.len();

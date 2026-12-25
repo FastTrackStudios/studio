@@ -2967,6 +2967,10 @@ impl Screen {
             let _span = tracing::info_span!("session.receive").entered();
             self.platform.studio.borrow_mut().receive(now)
         };
+        if let Some(said) = self.platform.studio.borrow_mut().take_said() {
+            let mut refused = self.refused;
+            refused.set(Some(said));
+        }
         self.meter.borrow_mut().took_in(arrived.frames);
         if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             let _span = tracing::info_span!("ui.presence").entered();

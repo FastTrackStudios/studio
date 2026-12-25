@@ -275,9 +275,21 @@ pub enum RecordingError {
     /// what was written stays on disk, readable to its last flush.
     #[error("recording stopped: {path} couldn't be written: {why}")]
     Write { path: String, why: String },
+    /// A take plays at the song's speed, so it is recorded at it.
+    #[error("recording is at the song's own speed: the play rate is {rate}, set it to 1")]
+    PlayRate { rate: f64 },
+    /// An armed track listens to an input the open device hasn't got.
+    #[error("{track} listens to input {input}, and the open device has {there}")]
+    NoSuchInput { track: String, input: u32, there: u32 },
     /// No device input can be recorded (the recorder isn't running).
     #[error("nothing can record here: {why}")]
     NoRecorder { why: String },
+}
+
+/// Whether a take recorded at play rate `rate` plays back in time: at the
+/// song's own speed, or following a clock a hair off ours.
+pub fn records_at(rate: f64) -> bool {
+    (rate - 1.0).abs() <= 0.005
 }
 
 fn check_range(start: f64, end: f64) -> Result<(), RecordingError> {

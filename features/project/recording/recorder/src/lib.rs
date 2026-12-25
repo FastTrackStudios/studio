@@ -53,7 +53,7 @@ pub use crate::{
     writer::{Disk, Files, Sink, WriteFailed, Written},
 };
 use crate::{
-    capture::{Command, Monitor, Plan, Shared, tap},
+    capture::{Command, Monitor, Plan, Seek, Shared, tap},
     writer::{ToWriter, Track},
 };
 
@@ -143,8 +143,10 @@ pub struct StartContext<'a> {
     pub settings: &'a RecordingSettings,
     /// The armed tracks, in track order.
     pub armed: Vec<Armed>,
-    /// Where the transport is, in seconds.
+    /// Where the transport is, in seconds…
     pub at: f64,
+    /// …and whether it's playing.
+    pub playing: bool,
     /// How long a measure is there, for the pre-roll.
     pub measure_seconds: f64,
     /// Where the files go: the media folder, which their names are relative to.
@@ -198,6 +200,9 @@ pub struct Done {
     pub lost: u64,
     /// The most frames that waited for the writer at once.
     pub high_water: u64,
+    /// Why writing stopped before the recording did: the takes are what
+    /// was written by then.
+    pub failed: Option<WriteFailed>,
 }
 
 impl From<RecorderError> for RecordingError {
@@ -403,6 +408,10 @@ impl Recorder {
             channels: [0; MAX_CHANNELS],
             count: channels.len() as u8,
             midi: !midi.is_empty(),
+            after_seek: (context.playing && start.play_from < context.at).then(|| Seek {
+                before: frames(f64::midpoint(start.play_from, context.at), self.setup.rate),
+                wait: self.setup.rate / 2,
+            }),
         };
         plan.channels[..channels.len()].copy_from_slice(&channels);
         self.shared.failed.store(false, Ordering::Release);
@@ -416,15 +425,20 @@ impl Recorder {
         Ok(start)
     }
 
+    /// The frames a second it records.
+    pub fn rate(&self) -> u32 {
+        self.setup.rate
+    }
+
     /// Whether the writer has failed: the recording should be stopped (its
     /// stop says why).
     pub fn failed(&self) -> bool {
         self.shared.failed.load(Ordering::Acquire)
     }
 
-    /// Stop: the takes placed, or why not. A failed write is an error and
-    /// leaves nothing to place (its files stay on disk, readable up to the
-    /// last flush).
+    /// Stop: the takes placed, or why not. After a failed write they are
+    /// what every file holds ([`Done::failed`]); with nothing written it is
+    /// an error.
     pub fn stop(&self, context: StopContext<'_>) -> Result<Done, RecorderError> {
         let mut state = lock(&self.state);
         let State::Recording { epoch, audio, midi, .. } = std::mem::replace(&mut *state, State::Idle) else {
@@ -443,7 +457,10 @@ impl Recorder {
         self.writer
             .send(ToWriter::Finish { epoch, reply })
             .map_err(|_| RecorderError::WriterGone)?;
-        let written = written.recv().map_err(|_| RecorderError::WriterGone)??;
+        let written = written.recv().map_err(|_| RecorderError::WriterGone)?;
+        if let Some(failed) = written.failed.clone().filter(|_| written.passes.is_empty()) {
+            return Err(failed.into());
+        }
         Ok(self.place(written, audio, midi, context))
     }
 
@@ -523,10 +540,7 @@ impl Recorder {
             };
             let (kind, data) = match media.get(&take.track) {
                 Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
-                None => (
-                    midi_item::KIND,
-                    midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot),
-                ),
+                None => (midi_item::KIND, midi_data(&written, take, &context, rate, &midi)),
             };
             let (id, new_lane) = ((context.next_item)(), (context.next_lane)());
             let name = (take.pass as usize).checked_sub(1).and_then(|n| names.get(n));
@@ -585,6 +599,7 @@ impl Recorder {
             actions,
             media: audio.into_iter().map(|(_, file)| file).collect(),
             dropped: written.dropped,
+            failed: written.failed,
             lost: self.shared.lost.swap(0, Ordering::Relaxed),
             high_water: self.shared.high_water.swap(0, Ordering::Relaxed),
         }
@@ -605,16 +620,12 @@ fn frames(seconds: f64, rate: u32) -> i64 {
 }
 
 /// A MIDI take's notes: each note-on in the pass, ended by its note-off
-/// (or the pass's end), from the device and on the channel (1 to 16) its
-/// track listens to, in ticks from the take's start.
-fn midi_data(
-    events: &[(i64, u16, [u8; 3])],
-    take: &Take,
-    rate: u32,
-    midi: &[Armed],
-    ticks: &dyn Fn(f64) -> i64,
-    midi_slot: &dyn Fn(u8, Option<&MidiPort>) -> Option<u16>,
-) -> KindData {
+/// (or the pass's end, or the same key struck again), from the device and on
+/// the channel (1 to 16) its track listens to, in ticks from the take's
+/// start. Played to what was heard, they are moved earlier by how late that
+/// came out, as audio is.
+fn midi_data(written: &Written, take: &Take, context: &StopContext<'_>, rate: u32, midi: &[Armed]) -> KindData {
+    let (ticks, midi_slot) = (context.ticks, context.midi_slot);
     let listens = midi.iter().find(|armed| armed.track == take.track);
     let (device, channel) = match listens.map(|armed| armed.input) {
         Some(Input::Midi { device, channel }) => (device, channel),
@@ -631,6 +642,17 @@ fn midi_data(
     let seconds = |frame: i64| frame as f64 / f64::from(rate.max(1));
     let (from, to) = (take.position, take.position + take.length);
     let origin = ticks(from);
+    // The pass's frames among all that were recorded.
+    let pass = (take.pass as usize).saturating_sub(1);
+    let before: u64 = written.passes.iter().take(pass).map(|run| run.frames).sum();
+    let lasts = written.passes.get(pass).map_or(0, |run| run.frames) as i64;
+    let late = i64::from(context.compensation.output_frames) + i64::from(context.compensation.manual_frames);
+    let into = |frame: i64| {
+        let into = frame - late - before as i64;
+        // Struck a little before the first pass began, for its first beat.
+        let into = if pass == 0 { into.max(0) } else { into };
+        (0..lasts).contains(&into).then_some(into)
+    };
     let mut content = MidiItem::new();
     let mut held: BTreeMap<(u8, u8), (i64, u8)> = BTreeMap::new();
     let mut next = 0;
@@ -640,16 +662,17 @@ fn midi_data(
         content.notes.insert(NoteId(*next), note);
         *next += 1;
     };
-    for (frame, slot, [status, pitch, velocity]) in events.iter().copied() {
-        let at = seconds(frame);
-        if !(from..to).contains(&at) || !wanted(slot, status) {
+    for (frame, slot, [status, pitch, velocity]) in written.midi.iter().copied() {
+        let Some(into) = into(frame).filter(|_| wanted(slot, status)) else {
             continue;
-        }
-        let tick = ticks(at) - origin;
+        };
+        let tick = ticks(from + seconds(into)) - origin;
         let key = (status & 0x0f, pitch);
         match status & 0xf0 {
             0x90 if velocity > 0 => {
-                held.insert(key, (tick, velocity));
+                if let Some(started) = held.insert(key, (tick, velocity)) {
+                    close(&mut content, key, started, tick, &mut next);
+                }
             }
             0x80 | 0x90 => {
                 if let Some(started) = held.remove(&key) {

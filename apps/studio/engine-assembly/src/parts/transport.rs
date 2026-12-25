@@ -25,6 +25,11 @@ impl Engine {
             Action::Transport(TransportAction::Stop) if self.recorder.state().recording() => self
                 .run_recorder(recording::RecorderAction::StopRecording, request.by)
                 .map_err(Refusal::Recording),
+            Action::Transport(TransportAction::SetPlayRate { rate })
+                if self.recorder.state().recording() && !recording::records_at(*rate) =>
+            {
+                Err(Refusal::Recording(recording::RecordingError::PlayRate { rate: *rate }))
+            }
             Action::Transport(action) => {
                 // Studio a remote: the outside player moves, and the engine
                 // as it's heard to.
@@ -288,7 +293,7 @@ impl Engine {
             tracing::info!(lighting.freeze = "let go", "the transport started: the stage's freeze let go");
         }
         self.roll_on();
-        self.post_roll();
+        self.end_recording_over();
         let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             let Mode::Follow {

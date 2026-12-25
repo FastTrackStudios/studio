@@ -113,6 +113,19 @@ pub(crate) struct Plan {
     pub channels: [u16; MAX_CHANNELS],
     pub count: u8,
     pub midi: bool,
+    /// It was playing when recording was asked for, and plays from
+    /// elsewhere first (a pre-roll, a loop's start): nothing is recorded
+    /// till the playhead is there.
+    pub after_seek: Option<Seek>,
+}
+
+/// A seek on its way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Seek {
+    /// It has landed once the playhead is before this timeline frame.
+    pub before: i64,
+    /// How many frames of the device to wait for it at most.
+    pub wait: u32,
 }
 
 /// How one input is heard, as the audio thread takes it.
@@ -139,6 +152,8 @@ pub(crate) enum Piece {
     Frames {
         epoch: u64,
         at: i64,
+        /// Where the timeline goes on after them.
+        next: i64,
         frames: u32,
         channels: u8,
         dropped: bool,
@@ -206,6 +221,24 @@ impl Capture {
         }
     }
 
+    /// The first of the block's `runs` the plan records: the one a seek it
+    /// waits for lands in. None while that is on its way.
+    fn landed(&mut self, count: usize, frames: u32) -> Option<usize> {
+        let Some(seek) = self.plan.as_mut().and_then(|plan| plan.after_seek.as_mut()) else {
+            return Some(0);
+        };
+        let there = |run: &Option<Run>| run.is_some_and(|run| run.playing && run.position.0 < seek.before);
+        let landed = self.runs[..count].iter().position(there);
+        if landed.is_none() && seek.wait > frames {
+            seek.wait -= frames;
+            return None;
+        }
+        if let Some(plan) = &mut self.plan {
+            plan.after_seek = None;
+        }
+        Some(landed.unwrap_or(0))
+    }
+
     /// The frames of `run` inside `plan`'s window: (first frame in the
     /// block, timeline frame, how many).
     fn window(plan: &Plan, run: &Run) -> Option<(u32, i64, u32)> {
@@ -218,7 +251,7 @@ impl Capture {
         (start < end).then(|| ((start - first) as u32 + run.offset, start, (end - start) as u32))
     }
 
-    fn write(&mut self, plan: &Plan, offset: u32, at: i64, frames: u32) {
+    fn write(&mut self, plan: &Plan, offset: u32, (at, next): (i64, i64), frames: u32) {
         let channels = usize::from(plan.count);
         let room = self.samples.slots() >= frames as usize * channels;
         if room {
@@ -238,6 +271,7 @@ impl Capture {
         let piece = Piece::Frames {
             epoch: plan.epoch,
             at,
+            next,
             frames,
             channels: plan.count,
             dropped: !room,
@@ -279,12 +313,21 @@ impl Processor for Capture {
             });
         }
 
-        let capturing = self.plan.filter(|_| !self.shared.failed.load(Ordering::Acquire));
+        let first = self.landed(count, frames);
+        let capturing = self.plan.filter(|_| first.is_some() && !self.shared.failed.load(Ordering::Acquire));
+        let first = first.unwrap_or(count);
         if let Some(plan) = capturing {
-            for n in 0..count {
+            for n in first..count {
                 let Some(run) = self.runs[n] else { continue };
                 if let Some((offset, at, length)) = Capture::window(&plan, &run) {
-                    self.write(&plan, offset, at, length);
+                    // At the song's own speed frame by frame; following
+                    // another clock, as far as that has gone.
+                    let next = if run.on_samples() {
+                        at + i64::from(length)
+                    } else {
+                        run.exact(offset - run.offset + length).round() as i64
+                    };
+                    self.write(&plan, offset, (at, next), length);
                 }
             }
         }
@@ -298,7 +341,7 @@ impl Processor for Capture {
             let _ = self.midi.pop();
             let Some(plan) = capturing.filter(|plan| plan.midi) else { continue };
             let offset = frame.saturating_sub(block.start).min(u64::from(frames.saturating_sub(1))) as u32;
-            let run = self.runs[..count]
+            let run = self.runs[first..count]
                 .iter()
                 .flatten()
                 .find(|run| (run.offset..run.offset + run.frames).contains(&offset));

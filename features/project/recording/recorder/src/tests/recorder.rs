@@ -120,6 +120,7 @@ impl Bench {
             settings,
             armed,
             at,
+            playing: false,
             measure_seconds: 2.0,
             folder: self.folder.path(),
         })
@@ -356,13 +357,13 @@ fn loop_recording_three_passes_makes_three_takes_on_three_lanes_and_the_last_pla
         [Some(LaneId(501)), Some(LaneId(502)), Some(LaneId(503)), Some(LaneId(504))],
         "a lane each: they overlap"
     );
-    assert!(matches!(
-        done.actions.last(),
-        Some(TakeAction::Lanes {
-            action: CompingAction::PlayLane { lane: LaneId(504) },
-            ..
-        })
-    ));
+    // Stopped a block into the fourth: that plays, and the third after it.
+    let after = lanes_after(&done);
+    let Some(comping::Choice::Comp(comp)) = after.active() else {
+        panic!("{:?}", done.actions)
+    };
+    let plays: Vec<LaneId> = after.comp(comp).unwrap().areas.iter().map(|area| area.lane).collect();
+    assert_eq!(plays, [LaneId(504), LaneId(503)]);
     assert_eq!(bench.file("Vocal-01.wav").len(), 3 * 768 + 256);
 }
 
@@ -523,6 +524,14 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
     )));
 }
 
+/// The recorded track's lanes once the project has the takes.
+fn lanes_after(done: &Done) -> Comping {
+    done.actions.iter().fold(Comping::default(), |lanes, action| match action {
+        TakeAction::Lanes { action, .. } => lanes.apply(action).expect("every action is taken"),
+        TakeAction::Item(_) => lanes,
+    })
+}
+
 fn items_of(done: &Done) -> Vec<Option<LaneId>> {
     items(done).iter().map(|item| item.lane).collect()
 }
@@ -663,6 +672,53 @@ fn a_full_disk_stops_the_recording_with_a_typed_error_and_places_nothing() {
         recording::Recorder::Idle,
         "stopped cleanly: ready for the next"
     );
+}
+
+#[test]
+fn a_disk_that_fills_leaves_a_take_of_what_was_written() {
+    // Room for one flush (48 kB of samples) and not for the next.
+    let mut bench = Bench::with(SETUP, Arc::new(Small { room: 60_000 }));
+    bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
+    for n in 0..118 {
+        bench.block(i64::from(n * BLOCK), true, None);
+    }
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert!(
+        done.failed.as_ref().is_some_and(|failed| failed.why.contains("no space")),
+        "{done:?}"
+    );
+    // The first 47 blocks are past 12,000 frames: flushed, and readable.
+    let [take] = items(&done)[..] else { panic!("{:?}", done.actions) };
+    assert_eq!((frames(take.position), frames(take.length)), (0, 47 * i64::from(BLOCK)));
+}
+
+#[test]
+fn recording_that_starts_with_a_pre_roll_while_playing_has_no_take_of_where_it_was() {
+    let mut bench = Bench::new();
+    bench.play(96_000, 2);
+    let settings = RecordingSettings {
+        mode: RecordMode::Loop {
+            start: seconds(512),
+            end: seconds(1_280),
+        },
+        ..RecordingSettings::default()
+    };
+    let context = StartContext {
+        settings: &settings,
+        armed: vec![vocal(0)],
+        at: seconds(96_512),
+        playing: true,
+        measure_seconds: 2.0,
+        folder: bench.folder.path(),
+    };
+    bench.recorder.start(context).unwrap();
+    // It plays on where it was for a block and a half, then from the loop.
+    bench.block(96_512, true, None);
+    bench.block(96_768, true, Some((128, 512)));
+    bench.play(640, 2);
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    let [take] = items(&done)[..] else { panic!("{:?}", done.actions) };
+    assert_eq!((frames(take.position), frames(take.length)), (512, 640));
 }
 
 /// A disk that holds every write until let go: a writer running late.
@@ -818,6 +874,72 @@ fn midi_is_recorded_into_a_midi_item_on_its_frames() {
         .collect();
     // 300 frames is 0.00625 s, 12 ticks.
     assert_eq!(notes, [(12, 480, 60, 100)]);
+}
+
+/// Pitch, start and length in ticks of each note of each take.
+fn notes(done: &Done) -> Vec<Vec<(u8, i64, i64)>> {
+    let of = |item: &&Item| {
+        let content = midi_item::MidiItem::of(item).unwrap();
+        content.notes.values().map(|note| (note.pitch, note.start, note.length)).collect()
+    };
+    items(done).iter().map(of).collect()
+}
+
+fn pads() -> Armed {
+    Armed {
+        track: TrackId(2),
+        name: "Pads".into(),
+        input: Input::Midi {
+            device: None,
+            channel: None,
+        },
+        port: None,
+        midi_slot: None,
+    }
+}
+
+#[test]
+fn each_pass_of_a_midi_loop_has_its_own_notes() {
+    let mut bench = Bench::new();
+    let settings = RecordingSettings {
+        mode: RecordMode::Loop {
+            start: 0.0,
+            end: seconds(512),
+        },
+        ..RecordingSettings::default()
+    };
+    bench.start(&settings, vec![pads()], 0.0).unwrap();
+    // Twice round 0..512, a hit in each at the same place: 25 frames a tick.
+    bench.midi.push(100, 0, [0x90, 36, 100]);
+    bench.midi.push(200, 0, [0x80, 36, 0]);
+    // Held over the end of the first pass.
+    bench.midi.push(462, 0, [0x90, 42, 100]);
+    bench.midi.push(562, 0, [0x80, 42, 0]);
+    bench.midi.push(612, 0, [0x90, 38, 100]);
+    bench.midi.push(712, 0, [0x80, 38, 0]);
+    for _ in 0..2 {
+        bench.play(0, 2);
+    }
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert_eq!(notes(&done), [vec![(36, 4, 4), (42, 18, 2)], vec![(38, 4, 4)]]);
+}
+
+#[test]
+fn midi_is_moved_earlier_by_how_late_it_was_heard_and_a_key_struck_again_is_two_notes() {
+    let mut bench = Bench::new();
+    bench.start(&RecordingSettings::default(), vec![pads()], 0.0).unwrap();
+    // Played to what came out 250 frames late, the first a little early.
+    bench.midi.push(200, 0, [0x90, 38, 100]);
+    bench.midi.push(1_250, 0, [0x90, 38, 90]);
+    bench.midi.push(1_500, 0, [0x80, 38, 0]);
+    bench.play(0, 8);
+    let late = Compensation {
+        input_frames: 100,
+        output_frames: 250,
+        manual_frames: 0,
+    };
+    let done = bench.stop(late, LanePolicy::LowestFree).unwrap();
+    assert_eq!(notes(&done), [[(38, 0, 40), (38, 40, 10)]]);
 }
 
 /// A MIDI take is of the device its track had as it started, by its slot,

@@ -287,6 +287,25 @@ fn a_punch_started_from_the_window_ends_as_a_step_of_the_windows() {
 }
 
 #[test]
+fn a_track_deleted_while_it_records_is_said_and_the_other_take_is_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut here = ready_to_record(folder.path());
+    here.engine.project.execute_all(armed(TrackId(2))).expect("another");
+    here.hub.announce();
+    run(&mut [&mut here]);
+    does(&mut here, RecorderAction::StartRecording);
+    here.engine.render_wav(24_000).unwrap();
+    does(&mut here, TrackAction::RemoveTrack { id: TrackId(2) });
+    does(&mut here, RecorderAction::StopRecording);
+    assert_eq!(takes(&here).len(), 1);
+    let said = here.person.borrow_mut().take_said();
+    assert!(said.is_some_and(|said| said.contains("deleted while it recorded")));
+    // One undo for the takes, one for the track.
+    does(&mut here, project::HistoryAction::Undo);
+    assert_eq!(takes(&here), []);
+}
+
+#[test]
 fn a_punch_whose_window_draws_no_more_is_ended_by_the_engine() {
     let folder = tempfile::tempdir().unwrap();
     let mut here = ready_to_record(folder.path());

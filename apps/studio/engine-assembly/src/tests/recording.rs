@@ -217,10 +217,14 @@ fn loop_recording_through_the_engine_goes_round_and_leaves_a_take_a_pass() {
     );
     let lanes = state.compings.get(Owner::Track(TrackId(2))).unwrap();
     assert_eq!(lanes.lanes().len(), 4, "a lane a pass: they overlap");
+    let Some(comping::Choice::Comp(comp)) = lanes.active() else {
+        panic!("{lanes:?}")
+    };
+    let plays: Vec<_> = lanes.comp(comp).unwrap().areas.iter().map(|area| Some(area.lane)).collect();
     assert_eq!(
-        lanes.active(),
-        Some(comping::Choice::Lane(takes[3].lane.unwrap())),
-        "the last pass plays"
+        plays,
+        [takes[3].lane, takes[2].lane],
+        "the last pass plays, then the whole one before it"
     );
     // One step: undone, every take and lane goes.
     run(&engine, "history.undo", json!({})).unwrap();
@@ -323,6 +327,60 @@ fn a_punch_stops_by_itself_once_its_post_roll_has_played() {
     let takes: Vec<&item::Item> = state.items.on(TrackId(2)).collect();
     assert_eq!(takes.len(), 1, "the punch's take is in");
     assert_eq!((frames(takes[0].position), frames(takes[0].length)), (12_000, 12_000));
+}
+
+#[test]
+fn a_track_deleted_while_it_records_costs_the_others_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    let track = Track::new(TrackId(3), "Room");
+    let armed = MixerAction::SetRecordArm {
+        id: TrackId(3),
+        armed: true,
+    };
+    engine
+        .project
+        .execute_all(vec![TrackAction::AddTrack { track }.into(), ProjectAction::Mixer(armed)])
+        .unwrap();
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(24_000).unwrap();
+    engine.project.execute(TrackAction::RemoveTrack { id: TrackId(3) }.into()).unwrap();
+    let answer = run(&engine, "recorder.stop_recording", json!({})).unwrap().unwrap();
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1);
+    let problem = answer["problem"].as_str().unwrap_or_default();
+    assert!(problem.contains("Room-01.wav"), "{answer}");
+}
+
+#[test]
+fn another_song_opened_while_recording_leaves_the_take_in_its_own() {
+    let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let engine = engine(here.path());
+    click_and_mic(&engine);
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(24_000).unwrap();
+    engine.new_session(there.path()).unwrap();
+    assert!(!engine.recorder_state().recording());
+    assert_eq!(engine.project.state().items.all().len(), 0, "nothing of it in the new song");
+    engine.open(here.path()).unwrap();
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1);
+}
+
+#[test]
+fn recording_is_at_the_songs_own_speed() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    let rate = |rate: f64| run(&engine, "transport.set_play_rate", json!({"rate": rate}));
+    let refused =
+        |done: Result<Option<Value>, Refusal>| matches!(done, Err(Refusal::Recording(recording::RecordingError::PlayRate { .. })));
+    rate(0.8).unwrap();
+    assert!(refused(run(&engine, "recorder.start_recording", json!({}))));
+    rate(1.0).unwrap();
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    assert!(refused(rate(1.2)));
+    run(&engine, "recorder.stop_recording", json!({})).unwrap();
+    rate(1.2).unwrap();
 }
 
 /// Arming is enough: a track armed with no input chosen records the sound

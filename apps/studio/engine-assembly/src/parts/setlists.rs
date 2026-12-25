@@ -253,6 +253,13 @@ impl Engine {
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
         use setlist::SetPerformer as _;
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
+        // A recording is of the song it started in.
+        if !matches!(
+            action,
+            setlist::PerformAction::StopSetlist | setlist::PerformAction::SetLive { .. } | setlist::PerformAction::Hear { .. }
+        ) {
+            self.leave_recording();
+        }
         let done = performer.perform(action);
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click

@@ -203,27 +203,27 @@ pub struct Studio {
     /// The engine's recorder, where this window can record
     /// ([`Studio::set_recorder`]); none, and recording is refused as not served.
     recorder: Option<std::sync::Arc<dyn Recording + Send + Sync>>,
+    /// What went wrong with a recording that ended, not shown yet.
+    said: Option<String>,
 }
 
 /// Recording, as a window drives it: the engine's recorder
 /// (`studio_engine::Engine::run_recorder`), in this process.
 pub trait Recording {
-    /// Start a recording (the window ends it with [`finish`](Self::finish)).
-    fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError>;
+    /// Start a recording in `mode`, whatever the project is set to: where
+    /// playback goes. The window ends it with [`finish`](Self::finish).
+    fn start(&self, mode: recording::RecordMode, by: Author) -> Result<f64, recording::RecordingError>;
     /// Whether a recording is under way.
     fn recording(&self) -> bool;
-    /// Whether the recording's post-roll has played out: it is to be ended.
-    fn over(&self) -> bool;
+    /// Whether the recording `by` started is over (its post-roll played
+    /// out, its disk full): it is to be ended.
+    fn over(&self, by: Author) -> bool;
     /// End the recording: what its takes come to on `project`, for the
     /// window to make on its own copy (its undo's then).
     fn finish(&self, project: ProjectState) -> Result<studio_engine::WorkedOut, recording::RecordingError>;
     /// Write takes on the engine's own copy, the window's having refused
     /// them: a take is never lost.
     fn keep(&self, by: Author, takes: Vec<ProjectAction>) -> Result<(), recording::RecordingError>;
-    /// How the next recording goes (normal, punch, loop): set on the
-    /// recorder's own copy of the project, so the recording that starts
-    /// next reads it.
-    fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal>;
     /// What only the engine serves (it listens to the audio: hits, comp
     /// analysis, quantising), run on its own copy; its answer, if any.
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
@@ -245,14 +245,14 @@ pub trait Recording {
 }
 
 impl Recording for studio_engine::Engine {
-    fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError> {
-        let answer = self.run_recorder(action, by)?;
+    fn start(&self, mode: recording::RecordMode, by: Author) -> Result<f64, recording::RecordingError> {
+        let from = self.start_recording(mode, by)?;
         self.window_records();
-        Ok(answer)
+        Ok(from)
     }
 
-    fn over(&self) -> bool {
-        self.post_roll_done()
+    fn over(&self, by: Author) -> bool {
+        self.recording_over(by)
     }
 
     fn finish(&self, project: ProjectState) -> Result<studio_engine::WorkedOut, recording::RecordingError> {
@@ -277,14 +277,6 @@ impl Recording for studio_engine::Engine {
 
     fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal> {
         studio_engine::Engine::read_edit(self, project, query)
-    }
-
-    fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
-        self.project
-            .execute(project::ProjectAction::Recording(recording::RecordingAction::SetRecordMode {
-                mode,
-            }))?;
-        Ok(())
     }
 
     fn input_names(&self) -> Vec<String> {
@@ -458,6 +450,7 @@ impl Studio {
             host,
             transport: parts.transport,
             recorder: None,
+            said: None,
             timeline: Timeline::default(),
             pointer: None,
             tool: timeline::Tool::Pointer,
@@ -807,6 +800,9 @@ impl Studio {
             Action::Transport(transport::TransportAction::Stop) if self.recording() => {
                 self.record(recording::RecorderAction::StopRecording, by)
             }
+            Action::Transport(transport::TransportAction::SetPlayRate { rate }) if !recording::records_at(rate) && self.recording() => {
+                Err(Refusal::Recording(recording::RecordingError::PlayRate { rate }))
+            }
             Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
             Action::Recorder(step) => self.record(step, by),
             // The window's own: not the project's, not sent to anyone.
@@ -894,8 +890,8 @@ impl Studio {
             self.transport.state().looping,
             self.timeline.presence.time_selection,
         );
-        recorder.set_mode(mode)?;
-        recorder.run(step, by).map_err(Refusal::Recording)
+        let from = recorder.start(mode, by).map_err(Refusal::Recording)?;
+        Ok(Some(from.into()))
     }
 
     /// End the recording, its takes in as one step on this window's own
@@ -904,6 +900,7 @@ impl Studio {
     /// leaves them to the engine's.
     fn end_recording(&mut self, recorder: &(dyn Recording + Send + Sync), by: Author) -> Result<Option<Value>, Refusal> {
         let studio_engine::WorkedOut { actions, answer } = recorder.finish(self.project.state()).map_err(Refusal::Recording)?;
+        self.said = answer["problem"].as_str().map(str::to_string);
         if actions.is_empty() {
             return Ok(Some(answer));
         }
@@ -1056,7 +1053,7 @@ impl Studio {
     /// others' presence. Someone new is told who we are.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
         let arrived = self.host.receive(now_ms);
-        self.end_punch();
+        self.end_recording_over();
         self.heard += (arrived.frames + arrived.joined.len()) as u64;
         if arrived.changed || self.prune_behind {
             self.prune();
@@ -1064,14 +1061,21 @@ impl Studio {
         arrived
     }
 
-    /// A punch whose post-roll has played out ends here, as a stop would.
-    fn end_punch(&mut self) {
-        let Some(recorder) = self.recorder.clone().filter(|recorder| recorder.over()) else {
+    /// This window's recording once it's over by itself (a punch's
+    /// post-roll played out, a disk full) ends here, as a stop would.
+    fn end_recording_over(&mut self) {
+        let by = self.who.author;
+        let Some(recorder) = self.recorder.clone().filter(|recorder| recorder.over(by)) else {
             return;
         };
-        if let Err(why) = self.end_recording(&*recorder, self.who.author) {
-            tracing::warn!(%why, "the post-roll played out, and ending the recording was refused");
+        if let Err(why) = self.end_recording(&*recorder, by) {
+            self.said = Some(why.to_string());
         }
+    }
+
+    /// What this window is to say of a recording that ended, once.
+    pub fn take_said(&mut self) -> Option<String> {
+        self.said.take()
     }
 
     /// Send our presence if it changed. Called at a steady rate (30 times a

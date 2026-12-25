@@ -2,7 +2,8 @@
 //! plays where it was recorded; everything that was heard around it goes
 //! on playing. A pass over all there was is its lane alone; a punch into
 //! the middle of a song is a comp of what played before with the new pass
-//! in it.
+//! in it, and so is a loop stopped part of the way round, over the pass
+//! before it.
 
 use alloc::{format, string::String, vec, vec::Vec};
 
@@ -130,14 +131,21 @@ pub fn plays_after(
     let Some(last) = recorded.last() else { return Vec::new() };
     let newest = vec![CompingAction::PlayLane { lane: last.lane }];
     let heard: Vec<Area> = match lanes.choice() {
-        None => return newest,
+        None => Vec::new(),
         Some(Choice::Lane(lane)) if lane == last.lane => return newest,
         Some(Choice::Lane(lane)) => whole(before, lane).into_iter().collect(),
         Some(Choice::Comp(id)) => lanes.comp(id).map_or_else(Vec::new, |comp| comp.areas.clone()),
     };
-    if !heard.iter().any(|area| goes_on(area, before, recorded)) {
+    let heard = if heard.iter().any(|area| goes_on(area, before, recorded)) {
+        heard
+    } else if recorded
+        .iter()
+        .all(|pass| pass.start >= last.start - NOTHING && pass.end <= last.end + NOTHING)
+    {
         return newest;
-    }
+    } else {
+        Vec::new()
+    };
     let mut actions = Vec::new();
     let mut after = lanes.clone();
     let mut run = |after: &mut Comping, action: CompingAction| {
