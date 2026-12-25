@@ -1254,7 +1254,11 @@ impl<'t> Reader<'t> {
             tap: Tap::PostFader,
             audio: Some(Channels::STEREO),
             midi: None,
+            output: false,
         };
+        if let Some(v) = fields.take("output") {
+            send.output = self.flag(v)?;
+        }
         if let Some(v) = fields.take("gain") {
             send.gain = self.gain(v)?;
         }

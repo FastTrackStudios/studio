@@ -843,6 +843,7 @@ fn send(send: &Send) -> String {
         tap,
         audio,
         midi,
+        output,
     } = send;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("from", from.0.to_string());
@@ -854,7 +855,8 @@ fn send(send: &Send) -> String {
             Destination::Hardware { outputs } => format!("@hardware{}", channels(outputs)),
         },
     );
-    line.unless("gain", *level, 1.0, gain)
+    line.unless("output", *output, false, flag)
+        .unless("gain", *level, 1.0, gain)
         .unless("pan", *pan, 0.0, number)
         .unless("mute", *muted, false, flag)
         .unless("mono", *mono, false, flag)

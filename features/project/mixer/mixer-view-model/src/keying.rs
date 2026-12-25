@@ -302,7 +302,7 @@ pub(crate) fn rekeyed(
     // An effect there that hears its key without saying which: said now, or
     // the one placed would hear it too.
     let mut onto: Vec<TrackId> = Vec::new();
-    for (block, from, to, _) in placed {
+    for (block, _, to, _) in placed {
         if let Owner::Track(track) = to
             && is_keyed(block)
             && !onto.contains(track)

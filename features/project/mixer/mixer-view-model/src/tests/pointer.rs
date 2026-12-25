@@ -8,6 +8,7 @@ use tool::{Held, Input, Out, Point, Tool};
 use track::TrackId;
 
 use crate::Edit;
+use crate::fader;
 use crate::hit::{Control, Drag, Entry, Menu};
 use crate::pointer::{Act, MixerTool, Scene, Spot, spot};
 

@@ -12,7 +12,7 @@
 //! - The gestures are one action each, as the contract has them
 //!   (`routing.*`): the same an agent sends.
 
-use project::ProjectState;
+use project::{ProjectAction, ProjectState};
 use routing::{Channels, Destination, RoutingAction, RoutingError, Send, SendId, Tap};
 use track::TrackId;
 
