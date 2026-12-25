@@ -472,13 +472,26 @@ pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> R
     let new: Vec<(usize, String)> = cells[..fit].iter().enumerate().map(|(k, cell)| (from + k, cell.clone())).collect();
     let prefixes = prefixes(source, chart);
     let written: Vec<usize> = (from..from + cells.len()).collect();
-    let (mut text, _) = drawn_alike(|between| {
-        let mut edits = placed(source, &measures, &prefixes, new.clone(), between)?;
-        edits.extend(appended(source, chart, &measures, &cells[fit..]));
-        let text = splice(source, edits);
-        let (reads, alike) = check(&text, &measures, &replays(chart), &written, |_| Ok(()))?;
-        Ok(((text, reads), alike))
-    })?;
+    let with_added = |added: Added| {
+        drawn_alike(|between| {
+            let mut edits = placed(source, &measures, &prefixes, new.clone(), between)?;
+            edits.extend(appended(source, chart, &measures, &cells[fit..], added));
+            let text = splice(source, edits);
+            let (reads, alike) = check(&text, &measures, &replays(chart), &written, |_| Ok(()))?;
+            Ok(((text, reads), alike))
+        })
+    };
+    // As the chart's own last bar is written: `F` alone is a bar of beats,
+    // and `| F |` one long note.
+    let is_barlined = measures.last().and_then(|last| last.source_span.as_ref()).is_none_or(|last| {
+        let (start, end) = line_of(source, last.start);
+        source[start..end].contains('|')
+    });
+    let (mut text, _) = if fit == cells.len() || is_barlined {
+        with_added(Added::Barlined)?
+    } else {
+        with_added(Added::Lines).or_else(|_| with_added(Added::Barlined))?
+    };
     for rest in long_rests {
         let (first, last) = (from + rest.start, from + rest.end - 1);
         text = super::long_rests::joined(&text, first..last + 1)?;
@@ -529,15 +542,27 @@ fn has_repeat_sign(typed: &str) -> bool {
     false
 }
 
-/// The text edits that add `extra` bars after the chart's last: on a line
-/// of their own after the last bar's, the last section's bar count (`vs
+/// How bars added after the chart's last are written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Added {
+    /// On one line, between barlines.
+    Barlined,
+    /// A line each, as the bars of a chart with no barlines.
+    Lines,
+}
+
+/// The text edits that add `extra` bars after the chart's last, written as
+/// `added` says: after the last bar's line, the last section's bar count (`vs
 /// 8`) raised to take them; or, in a chart with no bars, a section of
 /// their own.
-fn appended(source: &str, chart: &Chart, measures: &[&Measure], extra: &[String]) -> Vec<(usize, usize, String)> {
+fn appended(source: &str, chart: &Chart, measures: &[&Measure], extra: &[String], added: Added) -> Vec<(usize, usize, String)> {
     if extra.is_empty() {
         return Vec::new();
     }
-    let line = format!("| {} |", extra.join(" | "));
+    let line = match added {
+        Added::Barlined => format!("| {} |", extra.join(" | ")),
+        Added::Lines => extra.iter().map(|bar| bar.trim()).collect::<Vec<_>>().join("\n"),
+    };
     let Some(last) = measures.last().and_then(|m| m.source_span.as_ref()) else {
         let end = source.trim_end().len();
         return vec![(end, source.len(), format!("\n\nvs\n{line}\n"))];
@@ -1548,6 +1573,27 @@ mod tests {
             text2.contains("| << Dm / / / ; m{ a:44 r2. } >> | G / / / |\n| C / / / | E7 / / / |"),
             "{text2}"
         );
+    }
+
+    #[test]
+    fn bars_added_are_written_as_the_charts_own_are() {
+        let written = |text: &str, from: usize, typed: &str| {
+            let chart = parse_chart(text).unwrap();
+            splice_syntax(text, &chart, from, typed).unwrap().0
+        };
+        let lines = "Edit - Test\n#C 120bpm 4/4\n\nVS 4\nC\nF\nG\nAm\n";
+        // Bars 1 and 2 pasted over the last one: the second is past the end.
+        assert_eq!(
+            written(lines, 3, "C | F"),
+            "Edit - Test\n#C 120bpm 4/4\n\nVS 5\nC\nF\nG\nC\nF\n",
+            "beats, as the bars they were"
+        );
+        assert!(written(lines, 4, "Dm / G / | E").ends_with("Am\nDm / G /\nE\n"));
+        // Alone on a line it would be two bars.
+        let shared = written(lines, 4, "Dm G");
+        assert!(shared.contains("VS 5") && shared.ends_with("| Dm G |\n"), "{shared}");
+        let barlined = "Edit - Test\n#C 120bpm 4/4\n\nVS 2\n| C | F |\n";
+        assert!(written(barlined, 2, "G").ends_with("| C | F |\n| G |\n"));
     }
 
     #[test]
