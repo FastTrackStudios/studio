@@ -153,7 +153,7 @@ fn in_a_set(screen: &Screen) -> bool {
     let Some(hub) = &screen.platform.hub else { return false };
     // Asked while the hub is at work: as when there's none.
     hub.try_borrow()
-        .is_ok_and(|hub| hub.engine.performer().is_some_and(|performer| performer.performance().is_some()))
+        .is_ok_and(|hub| hub.engine().performer().is_some_and(|performer| performer.performance().is_some()))
 }
 
 /// `path` opened by the system: its player for a file, its file browser
