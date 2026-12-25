@@ -71,9 +71,27 @@ struct Kept {
     /// The file is ours since the other one closed, and what the document
     /// holds hasn't been written by us yet.
     owed: bool,
+    /// What's entered here is told to be kept all the same, whoever writes the file.
+    told: bool,
 }
 
 impl Keeper {
+    /// This copy's, which is told of everything entered here even while
+    /// someone else writes the file: it looks after that until they have it.
+    #[must_use]
+    pub fn told() -> Keeper {
+        let keeper = Keeper::default();
+        keeper.held().told = true;
+        keeper
+    }
+
+    /// Whether what's entered here is to be told to whoever keeps charts.
+    #[must_use]
+    pub fn is_told(&self) -> bool {
+        let kept = self.held();
+        kept.told || kept.joined.is_none()
+    }
+
     /// The file is kept by the program `with`.
     #[must_use]
     pub fn joined(with: String) -> Keeper {
@@ -100,15 +118,16 @@ impl Keeper {
 
     /// The file is `with`'s to keep from now on.
     pub fn join(&self, with: String) {
-        *self.held() = Kept {
-            joined: Some(with),
-            owed: false,
-        };
+        let mut kept = self.held();
+        kept.joined = Some(with);
+        kept.owed = false;
     }
 
     /// The file is ours from now on, and owed what the document holds.
     pub fn take_over(&self) {
-        *self.held() = Kept { joined: None, owed: true };
+        let mut kept = self.held();
+        kept.joined = None;
+        kept.owed = true;
     }
 
     /// Whether the file is owed what the document holds, asked once.

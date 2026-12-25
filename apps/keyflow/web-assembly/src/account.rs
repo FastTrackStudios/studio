@@ -20,6 +20,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use crate::library::{self, Keeper, Unsaved};
+use crate::rooms::Rooms;
 use crate::unwritten::Unwritten;
 use annotations::Annotations;
 use dioxus::prelude::*;
@@ -28,6 +29,7 @@ use futures_util::FutureExt as _;
 use kept_drive_access::{Device, Kept};
 use keyflow_drive::{Account, Listed, Waiting, session_path};
 use keyflow_pages::chart::OpenChart;
+use keyflow_pages::live::Live;
 use keyflow_pages::naming::filed;
 use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_pages::supply::{Banner, MarksKept, Offer, Reader, Reading, Shelf};
@@ -71,6 +73,8 @@ pub struct Place<D, S> {
     pub signs: Rc<dyn Signs>,
     /// Drive, for whoever is signed in now.
     pub drive: fn() -> D,
+    /// The rooms `who`'s songs are shared in, over that Drive; none: they aren't.
+    pub rooms: fn(&D, &OrgId, &str, &Account<Kept<D, S>>) -> Option<Rooms>,
     /// `orgs` let go of on it, before they're forgotten here.
     pub leave: fn(&D, &[OrgId]),
     /// What was read of Drive, for when it can't be reached.
@@ -99,6 +103,7 @@ struct Open<D, S> {
     unwritten: Unwritten<S>,
     keeper: Rc<Keeper<Kept<D, S>, S>>,
     marks: MarksKept,
+    rooms: Option<Rooms>,
 }
 
 /// The window's account: nobody's until someone signs in.
@@ -351,8 +356,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         for chart in &resumed {
             unsaved.changed(&chart.from, chart.clone());
         }
-        // No rooms yet: a song others have open is brought together when it's written.
-        let keeper = Keeper::new(account.clone(), self.keyflow, unsaved.clone(), unwritten.clone(), None);
+        let rooms = (self.place.rooms)(&drive, &org, &who, &account);
+        let keeper = Keeper::new(account.clone(), self.keyflow, unsaved.clone(), unwritten.clone(), rooms.clone());
         let marks = self.marks(&account, &who);
         let open = Open {
             drive,
@@ -364,6 +369,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             unwritten,
             keeper,
             marks,
+            rooms,
         };
         (Rc::new(open), resumed)
     }
@@ -514,6 +520,13 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         }
     }
 
+    /// `entry`, one of the account's songs, opened in the window: shared with
+    /// whoever else has it open. None: it can't be, and is the window's alone.
+    pub fn live(&self, entry: &Entry) -> Option<Live> {
+        let rooms = self.open.borrow().as_ref()?.rooms.clone()?;
+        rooms.live(entry)
+    }
+
     /// `chart`, one of the account's, changed in the window: put away on this
     /// device and written to Drive.
     pub fn changed(&self, chart: OpenChart) {
@@ -609,6 +622,12 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             };
             let song = || {
                 let waiting = open.unsaved.latest(&entry.from).and_then(|chart| chart.song);
+                // Another device with it open writes it, and has all that was entered here:
+                // until it does, that is waiting.
+                let together = open.rooms.as_ref().and_then(|rooms| rooms.of(&entry.from));
+                if waiting.is_none() && together.is_some_and(|together| together.room().keeper().is_some()) {
+                    return None;
+                }
                 // One Drive refused isn't waiting: it is only in its tab. Its document
                 // has what a merge just brought in, before the page has read it.
                 let in_tab = || {
@@ -700,6 +719,9 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         songs.extend(keyflow.open_charts().into_iter().map(|chart| chart.from));
         for from in songs.iter().filter(|from| is_theirs(from)) {
             keyflow.close_at(from);
+        }
+        if let Some(rooms) = self.open.borrow().as_ref().and_then(|open| open.rooms.as_ref()) {
+            rooms.stop();
         }
         let mut library = keyflow.library;
         if library.peek().iter().any(|entry| is_theirs(&entry.from)) {
