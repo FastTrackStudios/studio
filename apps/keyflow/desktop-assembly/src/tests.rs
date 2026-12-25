@@ -9,7 +9,8 @@ mod live {
     use project::{HistoryAction, Project as _, ProjectAction};
     use song_chart::SongChartAction;
 
-    use crate::live::{Person, live, live_here};
+    use crate::live::{Between, Person, document, host_folder, live, live_here};
+    use keyflow_pages::live::Start;
 
     fn set(text: &str) -> ProjectAction {
         ProjectAction::SongChart(SongChartAction::SetChart { text: text.into() })
@@ -33,8 +34,8 @@ mod live {
         let dir = tempfile::tempdir().expect("a folder");
         let chart = dir.path().join("song.kf");
         let folder = dir.path().join("host");
-        let ann = live(&chart, &folder, || vec![set("VS 2\nG\nC\n")], &Person { name: "Ann".into() }).expect("Ann hosts");
-        let bob = live(&chart, &folder, Vec::new, &Person { name: "Bob".into() }).expect("Bob joins");
+        let ann = live(&chart, &folder, &|| Ok(vec![set("VS 2\nG\nC\n")]), &Person { name: "Ann".into() }).expect("Ann hosts");
+        let bob = live(&chart, &folder, &|| Ok(Vec::new()), &Person { name: "Bob".into() }).expect("Bob joins");
         assert!(ann.keeper.is_here(), "the first hosts and saves");
         assert!(!bob.keeper.is_here(), "the second joins: {:?}", bob.keeper.with());
 
@@ -76,12 +77,75 @@ mod live {
     }
 
     #[test]
+    fn two_new_charts_at_once_are_two_and_each_is_shared_where_it_is_kept() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let (one, two) = (dir.path().join("untitled.kf"), dir.path().join("untitled-2.kf"));
+        let place = |path: &std::path::Path| path.display().to_string();
+        let begins = || Ok(vec![set("VS 1\nr1\n")]);
+        let person = |name: &str| Person { name: name.into() };
+        let new = |name: &str| document(&one, false, Start::New, &begins, &person(name), Between::Programs).expect("a document");
+        let (ann, bob) = (new("Ann"), new("Bob"));
+        assert_eq!(
+            (ann.unshared.clone(), ann.keeper.is_here(), bob.keeper.is_here()),
+            (None, true, true)
+        );
+        ann.project.execute(set("VS 1\nG\n")).expect("Ann types");
+        assert_eq!(text_once(&bob, |_| true), "VS 1\nr1\n", "Bob's is another chart");
+        assert!(ann.keep_at(&place(&one)), "Ann's is kept there");
+        assert!(ann.keep_at(&place(&one)), "and there still");
+        bob.project.execute(set("VS 1\nC\n")).expect("Bob types");
+        assert!(!bob.keep_at(&place(&one)), "the place is taken, though no file is there yet");
+        assert!(bob.keep_at(&place(&two)));
+
+        // Another program opens Ann's, its file written: hers, joined, her steps hers.
+        std::fs::write(&one, "VS 1\nG\n").expect("saved");
+        let cat = live(&one, &host_folder(&one, false), &|| Ok(Vec::new()), &person("Cat")).expect("Cat joins");
+        assert!(!cat.keeper.is_here(), "joined to Ann");
+        assert_eq!(text_once(&cat, |text| text.contains('G')), "VS 1\nG\n");
+        cat.project.execute(set("VS 1\nG Em\n")).expect("Cat types");
+        assert_eq!(text_once(&ann, |text| text.contains("Em")), "VS 1\nG Em\n");
+        ann.project
+            .execute(ProjectAction::History(HistoryAction::Undo))
+            .expect("Ann's first step");
+
+        // Moved on: where it was is free, and this program has it at its new place.
+        let three = dir.path().join("three.kf");
+        assert!(bob.keep_at(&place(&three)));
+        let again = document(&three, false, Start::Kept, &begins, &person("Bob"), Between::Programs).expect("open already");
+        assert!(again == bob && again.open_already);
+        let other = document(&two, false, Start::Kept, &begins, &person("Dan"), Between::Programs).expect("hosted afresh");
+        assert!(other != bob && other.keeper.is_here());
+    }
+
+    #[test]
+    fn with_no_one_to_share_with_a_chart_has_a_document_and_one_that_doesnt_read_says_why() {
+        let path = std::path::Path::new("/no-such-folder-keyflow/a.kf");
+        let me = Person { name: "Ann".into() };
+        for start in [Start::New, Start::Kept] {
+            let live = document(path, false, start, &|| Ok(vec![set("VS 1\nr1\n")]), &me, Between::NoOne).expect("a document");
+            assert_eq!((live.unshared.clone(), live.keeper.is_here()), (None, true));
+            assert!(
+                live.project.execute(ProjectAction::History(HistoryAction::Undo)).is_err(),
+                "it opened so"
+            );
+            live.project.execute(set("VS 1\nG\n")).expect("typed");
+            assert!(live.keep_at("/anywhere.kf"));
+            live.project.execute(ProjectAction::History(HistoryAction::Undo)).expect("undone");
+            assert_eq!(text_once(&live, |_| true), "VS 1\nr1\n");
+        }
+        for between in [Between::NoOne, Between::Programs] {
+            let refused = document(path, false, Start::New, &|| Err("not a song".into()), &me, between);
+            assert_eq!(refused.err().as_deref(), Some("not a song"));
+        }
+    }
+
+    #[test]
     fn a_joined_chart_is_kept_by_us_once_the_one_who_kept_it_closes() {
         let dir = tempfile::tempdir().expect("a folder");
         let (chart, folder) = (dir.path().join("song.kf"), dir.path().join("host"));
         let person = |name: &str| Person { name: name.into() };
-        let ann = live(&chart, &folder, || vec![set("VS 2\nG\nC\n")], &person("Ann")).expect("Ann hosts");
-        let bob = live(&chart, &folder, Vec::new, &person("Bob")).expect("Bob joins");
+        let ann = live(&chart, &folder, &|| Ok(vec![set("VS 2\nG\nC\n")]), &person("Ann")).expect("Ann hosts");
+        let bob = live(&chart, &folder, &|| Ok(Vec::new()), &person("Bob")).expect("Bob joins");
         text_once(&bob, |text| text == "VS 2\nG\nC\n");
         drop(ann);
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -93,7 +157,7 @@ mod live {
 
         // And he hosts: the next to open it joins him, with all of it.
         bob.project.execute(set("VS 2\nG\nC Em\n")).expect("Bob types");
-        let cat = live(&chart, &folder, Vec::new, &person("Cat")).expect("Cat joins");
+        let cat = live(&chart, &folder, &|| Ok(Vec::new()), &person("Cat")).expect("Cat joins");
         assert!(!cat.keeper.is_here(), "joined to Bob");
         assert_eq!(text_once(&cat, |text| text.contains("Em")), "VS 2\nG\nC Em\n");
     }
@@ -104,8 +168,8 @@ mod live {
         use session::{Playhead, Presence, SessionAction, SessionHost as _};
         let dir = tempfile::tempdir().expect("a folder");
         let (chart, folder) = (dir.path().join("song.kf"), dir.path().join("host"));
-        let ann = live(&chart, &folder, || vec![set("VS 2\nG\nC\n")], &Person { name: "Ann".into() }).expect("Ann hosts");
-        let bob = live(&chart, &folder, Vec::new, &Person { name: "Bob".into() }).expect("Bob joins");
+        let ann = live(&chart, &folder, &|| Ok(vec![set("VS 2\nG\nC\n")]), &Person { name: "Ann".into() }).expect("Ann hosts");
+        let bob = live(&chart, &folder, &|| Ok(Vec::new()), &Person { name: "Bob".into() }).expect("Bob joins");
         let mut heard = keyflow_pages::live::HeardAt::default();
         let mut once = |copy: &keyflow_pages::live::Live, until: &dyn Fn(Option<f64>) -> bool| {
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -153,10 +217,10 @@ mod live {
         let chart = dir.path().join("song.kf");
         let folder = dir.path().join("host");
         let me = Person { name: "Ann".into() };
-        let first = live_here(&chart, &folder, || vec![set("VS 2\nG\n")], &me).expect("hosted");
+        let first = live_here(&chart, &folder, &|| Ok(vec![set("VS 2\nG\n")]), &me).expect("hosted");
         assert!(first.keeper.is_here() && !first.open_already);
         first.project.execute(set("VS 2\nG D\n")).expect("typed");
-        let again = live_here(&chart, &folder, || vec![set("VS 2\nG\n")], &me).expect("the same");
+        let again = live_here(&chart, &folder, &|| Ok(vec![set("VS 2\nG\n")]), &me).expect("the same");
         assert!(
             again.keeper.is_here() && again.open_already,
             "not its own guest: {:?}",
@@ -167,7 +231,7 @@ mod live {
         again.project.execute(set("VS 2\nG D Em\n")).expect("typed");
         assert!(again.changed() > 0);
         drop(again);
-        let afresh = live_here(&chart, &folder, || vec![set("VS 2\nC\n")], &me).expect("hosted afresh");
+        let afresh = live_here(&chart, &folder, &|| Ok(vec![set("VS 2\nC\n")]), &me).expect("hosted afresh");
         assert!(!afresh.open_already, "closed, it's kept no longer");
         assert_eq!(text_once(&afresh, |text| text == "VS 2\nC\n"), "VS 2\nC\n");
     }

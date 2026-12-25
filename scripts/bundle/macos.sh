@@ -76,7 +76,7 @@ echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==
 # ── What dx bundles but doesn't make ───────────────────────────────────────
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
 [ "$APP" = session ] || [ "$APP" = signal ] || [ "$APP" = keyflow ] || build_visualizer_3d "$PROFILE" "$triple" --config "$libs"
-[ "$APP" != studio ] && [ "$APP" != session ] || build_plugin_helpers "$PROFILE" "$triple" --config "$libs"
+[ "$APP" != studio ] && [ "$APP" != session ] && [ "$APP" != keyflow ] || build_plugin_helpers "$PROFILE" "$triple" --config "$libs"
 # Signal draws its blocks with frame faces: generated here, bundled as resources.
 [ "$APP" != signal ] || build_signal_faces
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/$APP/bundle/Info.plist.in > target/bundle/Info.plist

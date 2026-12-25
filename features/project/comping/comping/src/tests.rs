@@ -876,3 +876,46 @@ fn an_unused_comp_name_counts_up_past_the_names_taken() {
         .unwrap();
     assert_eq!(two.unused_comp_name("Auto"), "Auto 3");
 }
+
+#[test]
+fn areas_go_where_their_lanes_went_and_keep_the_edges_they_share() {
+    // Lane 1 plays at half speed; lane 2's take starts 1 s late.
+    let moved = comping().retimed(|lane, at| if lane == l(1) { at * 2.0 } else { at + 1.0 });
+    let areas: Vec<(f64, f64)> = moved.comps()[0].areas.iter().map(|area| (area.start, area.end)).collect();
+    assert_eq!(areas, [(0.0, 5.0), (5.0, 9.0)]);
+    assert_eq!(moved.active(), comping().active());
+    // One left with nothing goes.
+    let squeezed = comping().retimed(|lane, at| if lane == l(1) { at } else { 0.0 });
+    assert_eq!(spans(&squeezed, 10), [(0.0, 4.0, 1)]);
+}
+
+#[test]
+fn a_punch_whose_lane_moved_further_than_the_take_is_still_heard() {
+    let area = |start, end, lane| AddCompArea {
+        comp: c(10),
+        area: Area::new(start, end, l(lane)),
+    };
+    let actions = [ClearComp { id: c(10) }, area(0.0, 61.0, 1), area(10.0, 12.0, 2)];
+    let punched = actions.iter().try_fold(comping(), |comping, action| comping.apply(action)).unwrap();
+    // Half the tempo: the take starts at 0 still, the punch on its beat.
+    let slower = punched.retimed(|lane, at| if lane == l(2) { at + 10.0 } else { at });
+    assert_eq!(spans(&slower, 10), [(0.0, 20.0, 1), (20.0, 22.0, 2), (22.0, 61.0, 1)]);
+    // It moves into the take's later part, not all the way through it.
+    let near = punched.retimed(|lane, at| if lane == l(2) { at + 1.0 } else { at });
+    assert_eq!(spans(&near, 10), [(0.0, 11.0, 1), (11.0, 13.0, 2), (13.0, 61.0, 1)]);
+    // Past the end of the comp, nothing is stretched to it.
+    let past = punched.retimed(|lane, at| if lane == l(2) { at + 60.0 } else { at });
+    assert_eq!(spans(&past, 10), [(0.0, 61.0, 1), (70.0, 72.0, 2)]);
+    // A few ms between two lanes is one edge.
+    let mics = punched.retimed(|lane, at| if lane == l(2) { at + 0.004 } else { at });
+    let areas = &mics.comps()[0].areas;
+    assert_eq!((areas[0].end, areas[1].end), (areas[1].start, areas[2].start));
+}
+
+#[test]
+fn uncrossed_is_the_same_areas_with_hard_edges() {
+    let hard = comping().uncrossed();
+    let areas = &hard.comps()[0].areas;
+    assert!(areas.iter().all(|area| area.fade_in == 0.0 && area.fade_out == 0.0));
+    assert_eq!((areas[0].end, areas[1].start), (4.0, 4.0));
+}

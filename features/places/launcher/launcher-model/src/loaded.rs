@@ -5,7 +5,7 @@
 //! says play or open: the set played ([`play`]), or a project opened.
 //! Looking at another setlist's chart, another song's lyrics or a project's
 //! page is browsing ([`browse`]): read from the files, the loaded set left
-//! as it is. With nothing loaded, the first set looked at is opened, as
+//! as it is. A song pressed into the app's own view is opened ([`open`]). With nothing loaded, the first set looked at is opened, as
 //! opening a setlist puts you straight in.
 
 use setlist::{EntryId, SetlistId};
@@ -93,6 +93,23 @@ pub fn play(loaded: &Loaded, setlist: &SetlistId, entry: EntryId) -> Play {
     }
 }
 
+/// What pressing song `entry` of `setlist` into an app's own view (its
+/// arrangement, its rig, its lights) does, with `loaded` loaded and the
+/// transport running or not. The view shows what the engine has, so the
+/// song is opened, in place of a project or another set. While anything
+/// plays it's only looked at ([`browse`]): what's heard is never cut off.
+#[must_use]
+pub fn open(loaded: &Loaded, playing: bool, setlist: &SetlistId, entry: EntryId) -> Browse {
+    if playing {
+        return browse(loaded, setlist, entry);
+    }
+    match play(loaded, setlist, entry) {
+        Play::Here => Browse::Live,
+        Play::GoTo(entry) => Browse::GoTo(entry),
+        Play::Open(entry) => Browse::Open(entry),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +175,27 @@ mod tests {
     fn the_setlist_loaded() {
         assert_eq!(on(sunday(), 1, false).setlist(), Some(&sunday()));
         assert_eq!(Loaded::Project.setlist(), None);
+    }
+
+    /// The one press with one meaning in every app: its own view has the
+    /// song pressed, whatever stood open, stopped.
+    #[test]
+    fn a_song_pressed_into_the_app_s_view_is_opened_in_place_of_what_stood_there() {
+        let two = EntryId(2);
+        assert_eq!(open(&Loaded::Nothing, false, &sunday(), two), Browse::Open(two));
+        assert_eq!(open(&Loaded::Project, false, &sunday(), two), Browse::Open(two));
+        assert_eq!(open(&on(friday(), 1, false), false, &sunday(), two), Browse::Open(two));
+        assert_eq!(open(&on(sunday(), 1, false), false, &sunday(), two), Browse::GoTo(two));
+        assert_eq!(open(&on(sunday(), 2, false), false, &sunday(), two), Browse::Live);
+    }
+
+    #[test]
+    fn what_plays_is_never_cut_off_by_a_song_pressed() {
+        let two = EntryId(2);
+        assert_eq!(open(&Loaded::Project, true, &sunday(), two), Browse::Read);
+        assert_eq!(open(&on(friday(), 1, true), true, &sunday(), two), Browse::Read);
+        assert_eq!(open(&on(sunday(), 1, true), true, &sunday(), two), Browse::Read);
+        // Busking, only the clock runs: the set opens, waiting for Play.
+        assert_eq!(open(&Loaded::Nothing, true, &sunday(), two), Browse::Open(two));
     }
 }
