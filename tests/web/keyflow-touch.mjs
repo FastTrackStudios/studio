@@ -98,9 +98,13 @@ const run = async ([name, width, height]) => {
       check("a handle draws the selection to bar 3", /\b3\b/.test(await status()), await status());
       const far = await bar(4); await key("extend"); check("extend is lit", await lit("extend")); await tap(far.x + far.w * 0.6, far.cy);
       check("a tap extends to bar 4", /\b4\b/.test(await status()), await status()); await key("extend");
-      const before = await scroll(); await touch("touchStart", [[width / 2, height * 0.5]]);
-      for (let i = 1; i <= 10; i++) { await touch("touchMove", [[width / 2, height * 0.5 - i * 12]]); await wait(16); }
-      await touch("touchEnd", []); await wait(500); const said = await status();
+      // The finger's own pace: waiting for the page to answer each touch, a busy
+      // page would make it rest first, and a finger that rested doesn't scroll.
+      const before = await scroll(), sent = [touch("touchStart", [[width / 2, height * 0.5]])];
+      for (let i = 1; i <= 10; i++) { sent.push(touch("touchMove", [[width / 2, height * 0.5 - i * 12]])); await wait(16); }
+      sent.push(touch("touchEnd", [])); await Promise.all(sent);
+      for (const end = Date.now() + 5000; Date.now() < end && (await scroll())[1] === before[1]; ) await wait(60);
+      await wait(500); const said = await status();
       check("a swipe scrolls and selects nothing", (await scroll())[1] !== before[1] && /4/.test(said), `${before} ${await scroll()} ${said}`);
       await touch("touchStart", [[width / 2, height * 0.5]]); for (let i = 1; i <= 10; i++) { await touch("touchMove", [[width / 2, height * 0.5 + i * 14]]); await wait(16); } await touch("touchEnd", []); await wait(500);
     });
@@ -120,8 +124,9 @@ const run = async ([name, width, height]) => {
       check("a chord held shows where it goes", seen); const moved = await names("chord"); check("and is moved there", moved !== now, moved.slice(0, 200));
       const low = Math.min(330, (await rect("[data-touch-bar]")).y - 14);
       const two = async (n) => { await touch("touchStart", [[width - 280, low], [width - 200, low], [width - 120, low]].slice(0, n)); await wait(40); await touch("touchEnd", []); await wait(400); await drawn(); };
-      await two(2); check("two fingers undo the move in one step", (await names("chord")) === now, (await names("chord")).slice(0, 200));
-      await two(3); check("three fingers redo it", (await names("chord")) === moved);
+      const chords = (want) => until(`[...document.querySelectorAll('[data-anchor][data-kind="chord"]')].map((e) => e.getAttribute("aria-label")).join("|") === ${JSON.stringify(want)}`, 5000);
+      await two(2); check("two fingers undo the move in one step", await chords(now), (await names("chord")).slice(0, 200));
+      await two(3); check("three fingers redo it", await chords(moved));
       for (let i = 0; i < 8 && (await names("chord")) !== was; i++) await two(2);
       check("and undo goes all the way back", (await names("chord")) === was);
     });
@@ -177,10 +182,10 @@ const run = async ([name, width, height]) => {
       const b = await bar(17), dyn = await rect('[data-anchor][data-kind="dynamic"][data-bar="17"]');
       check("there is a dynamic", !!dyn && !!b); await ev(`document.querySelector('[data-anchor][data-kind="dynamic"][data-bar="17"]').scrollIntoView({ block: "center" })`); await wait(300);
       const d = await rect('[data-anchor][data-kind="dynamic"][data-bar="17"]'); await tap(d.cx, d.y + d.h + 6); await wait(200); await shot("17-mark");
-      check("a tap by a dynamic selects it", /on beat 1 of bar 17/.test(await ev("document.body.innerText"))); check("it can be changed", !!(await rect('[data-touch-key="mark-change"]')));
+      check("a tap by a dynamic selects it", await until("/on beat 1 of bar 17/.test(document.body.innerText)", 5000)); check("it can be changed", !!(await rect('[data-touch-key="mark-change"]')));
       await key("mark-change"); await wait(400); await ev(`document.querySelector("[data-touch-typing] input").select()`); await page("Input.insertText", { text: "p" }); await wait(100); await key("typing-write"); await drawn(); await wait(300);
       const p = await rect('[data-anchor][data-kind="dynamic"][data-bar="17"]'), left = await count("dynamic"); await tap(p.cx, p.cy); await wait(200);
-      check("typed again", /\bp on beat 1 of bar 17/.test(await ev("document.body.innerText"))); await key("erase"); await drawn(); await wait(300);
+      check("typed again", await until("/\\bp on beat 1 of bar 17/.test(document.body.innerText)", 5000)); await key("erase"); await drawn(); await wait(300);
       check("and taken off, its bar left", (await count("dynamic")) < left && !!(await bar(17)), `${left} ${await count("dynamic")}`);
       const bars = await count("bar"), c = await bar(18); await tap(c.x + c.w * 0.7, c.cy); await wait(200); await key("bars.copy"); await key("more"); await wait(200); await shot("18-more-bar");
       await ev(`document.querySelector('[data-menu-row="bars.paste-new"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="bars.paste-new"]'); await drawn(); await wait(300);

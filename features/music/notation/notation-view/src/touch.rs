@@ -86,12 +86,13 @@ pub enum End {
 enum Doing {
     #[default]
     Nothing,
-    /// One down, not moved yet.
-    Waiting(Point),
+    /// One down, not moved yet; since.
+    Waiting(Point, f64),
     /// The browser's: a scroll.
     Scrolling,
-    /// One holding what it edits.
-    Holding(Point),
+    /// One holding what it edits. Since when, while only the wait says that
+    /// it rests: a busy page hears late that it lifted long before.
+    Holding(Point, Option<f64>),
     /// Two or more down, not moved yet; since.
     Several {
         count: usize,
@@ -140,14 +141,14 @@ impl Fingers {
             [] => Said::Nothing,
             [one] => {
                 if let Some(end) = handle {
-                    self.doing = Doing::Holding(*one);
+                    self.doing = Doing::Holding(*one, None);
                     return Said::Grabbed(end, *one);
                 }
-                self.doing = Doing::Waiting(*one);
+                self.doing = Doing::Waiting(*one, now);
                 Said::Wait(self.turn)
             }
             several => {
-                let held = matches!(self.doing, Doing::Holding(_));
+                let held = matches!(self.doing, Doing::Holding(..));
                 let since = match self.doing {
                     Doing::Several { since, .. } => since,
                     _ => now,
@@ -166,27 +167,36 @@ impl Fingers {
     /// [`HOLD`] after [`Said::Wait`] of `turn`: whether it still rests.
     pub fn rested(&mut self, turn: u32) -> Said {
         match self.doing {
-            Doing::Waiting(at) if turn == self.turn => {
-                self.doing = Doing::Holding(at);
+            Doing::Waiting(at, since) if turn == self.turn => {
+                self.doing = Doing::Holding(at, Some(since));
                 Said::Rested(at)
             }
             _ => Said::Nothing,
         }
     }
 
-    pub fn moved(&mut self, fingers: &[Point]) -> Said {
+    /// They moved, at `now` as the browser saw it.
+    pub fn moved(&mut self, fingers: &[Point], now: f64) -> Said {
         let Some(first) = fingers.first().copied() else {
             return Said::Nothing;
         };
         match self.doing {
-            Doing::Waiting(from) if far(from, first) => {
+            Doing::Waiting(from, _) if far(from, first) => {
                 self.doing = Doing::Scrolling;
                 Said::Nothing
             }
-            Doing::Holding(from) => Said::Moved(Point {
-                x: first.x - from.x,
-                y: first.y - from.y,
-            }),
+            // It never rested: a scroll heard of late.
+            Doing::Holding(from, Some(since)) if far(from, first) && now - since < HOLD as f64 => {
+                self.doing = Doing::Scrolling;
+                Said::Dropped
+            }
+            Doing::Holding(from, since) => {
+                self.doing = Doing::Holding(from, since.filter(|_| !far(from, first)));
+                Said::Moved(Point {
+                    x: first.x - from.x,
+                    y: first.y - from.y,
+                })
+            }
             Doing::Several {
                 apart: was, middle: from, ..
             } if fingers.len() > 1 && (far(from, middle(fingers)) || (was - apart(fingers)).abs() > STILL) => {
@@ -206,14 +216,19 @@ impl Fingers {
         }
     }
 
-    /// One lifted, `left` still down.
+    /// One lifted at `now` as the browser saw it, `left` still down.
     pub fn up(&mut self, left: usize, now: f64) -> Said {
         match self.doing {
-            Doing::Waiting(at) => {
+            Doing::Waiting(at, _) => {
                 self.doing = Doing::Nothing;
                 Said::Tapped(at)
             }
-            Doing::Holding(_) => {
+            // It never rested: a tap heard of late.
+            Doing::Holding(at, Some(since)) if now - since < HOLD as f64 => {
+                self.doing = Doing::Nothing;
+                Said::Tapped(at)
+            }
+            Doing::Holding(..) => {
                 self.doing = Doing::Nothing;
                 Said::Lifted
             }
@@ -237,7 +252,7 @@ impl Fingers {
     /// The browser took them (a scroll, a call).
     pub fn cancelled(&mut self) -> Said {
         match std::mem::take(&mut self.doing) {
-            Doing::Holding(_) => Said::Dropped,
+            Doing::Holding(..) => Said::Dropped,
             Doing::Pinching { .. } => Said::PinchEnded,
             _ => Said::Nothing,
         }
@@ -247,7 +262,7 @@ impl Fingers {
     /// makes a click of it.
     #[must_use]
     pub fn are_ours(&self) -> bool {
-        matches!(self.doing, Doing::Holding(_) | Doing::Several { .. } | Doing::Pinching { .. })
+        matches!(self.doing, Doing::Holding(..) | Doing::Several { .. } | Doing::Pinching { .. })
     }
 }
 
@@ -377,6 +392,17 @@ fn chord_under(context: &mut Context, geometry: &Geometry, at: Point) -> Option<
 }
 
 impl Held {
+    /// Whether it rested and lifted where it was with one bar selected by
+    /// it: a slow tap, which means what a quick one does (a mark by the
+    /// finger, not its bar).
+    #[must_use]
+    pub fn only_tapped(&self, context: &Context, by: (f64, f64)) -> bool {
+        by.0.hypot(by.1) <= STILL
+            && matches!(self, Held::Selecting { .. })
+            && matches!(context.editing.selected, Selected::Bar(_))
+            && !context.has_notes()
+    }
+
     /// What a finger resting at `at` begins (`reach`: how near it takes
     /// something, on the page).
     #[must_use]
@@ -901,6 +927,46 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
         state.put(score, state.cursor, pitch.step(), Put::Replace)
     });
     context.take(step)
+}
+
+/// How long a page that was busy is given to hear what its fingers did
+/// meanwhile, milliseconds: a few frames, as moves are told once a frame.
+const CATCH_UP: u64 = 48;
+
+/// Whether a wait of `asked` milliseconds that took `took` says the page was
+/// busy: a finger may have moved or lifted, and it isn't told yet.
+fn was_busy(asked: u64, took: u128) -> bool {
+    took > u128::from(asked) + 24
+}
+
+/// Waits [`HOLD`] for a finger to have rested, and longer on a busy page: a
+/// swipe it hasn't heard of yet is no rest.
+pub async fn rest() {
+    let mut asked = HOLD;
+    // A page that is always busy still comes to a rest.
+    for _ in 0..6 {
+        let from = web_time::Instant::now();
+        futures_timer::Delay::new(std::time::Duration::from_millis(asked)).await;
+        if !was_busy(asked, from.elapsed().as_millis()) {
+            return;
+        }
+        asked = CATCH_UP;
+    }
+}
+
+/// When the event being handled was made, in the browser's own time: a busy
+/// page is told of a finger long after it came or went. None: not told by a
+/// browser.
+#[must_use]
+pub fn made_at() -> Option<f64> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use js_sys::Reflect;
+        let event = Reflect::get(&js_sys::global(), &"event".into()).ok()?;
+        Reflect::get(&event, &"timeStamp".into()).ok()?.as_f64().filter(|at| *at > 0.0)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    None
 }
 
 /// Where the fingers of `event` are in the window, the one that came first first.

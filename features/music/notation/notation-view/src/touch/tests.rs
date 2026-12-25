@@ -12,7 +12,7 @@ fn a_finger_that_moves_before_it_rests_scrolls_and_edits_nothing() {
     let Said::Wait(turn) = fingers.down(&[HERE], 0.0, None) else {
         panic!("waits")
     };
-    assert_eq!(fingers.moved(&[at(100.0, 130.0)]), Said::Nothing);
+    assert_eq!(fingers.moved(&[at(100.0, 130.0)], 100.0), Said::Nothing);
     assert!(!fingers.are_ours(), "the browser scrolls");
     assert_eq!(fingers.rested(turn), Said::Nothing);
     assert_eq!(fingers.up(0, 300.0), Said::Nothing);
@@ -25,10 +25,10 @@ fn a_finger_that_rests_holds_until_it_lifts() {
         panic!("waits")
     };
     // A tremble is still a rest.
-    assert_eq!(fingers.moved(&[at(103.0, 98.0)]), Said::Nothing);
+    assert_eq!(fingers.moved(&[at(103.0, 98.0)], 100.0), Said::Nothing);
     assert_eq!(fingers.rested(turn), Said::Rested(HERE));
     assert!(fingers.are_ours());
-    assert_eq!(fingers.moved(&[at(100.0, 70.0)]), Said::Moved(at(0.0, -30.0)));
+    assert_eq!(fingers.moved(&[at(100.0, 70.0)], 400.0), Said::Moved(at(0.0, -30.0)));
     assert_eq!(fingers.up(0, 900.0), Said::Lifted);
 }
 
@@ -41,6 +41,34 @@ fn a_tap_is_a_tap_and_an_old_wait_holds_nothing() {
     assert_eq!(fingers.up(0, 50.0), Said::Tapped(HERE));
     fingers.down(&[HERE], 100.0, None);
     assert_eq!(fingers.rested(old), Said::Nothing);
+}
+
+/// The page was busy: the wait ended before it heard that the finger lifted,
+/// or scrolled, long before.
+#[test]
+fn a_tap_and_a_scroll_heard_of_late_are_what_they_were() {
+    let rested = || {
+        let mut fingers = Fingers::default();
+        let Said::Wait(turn) = fingers.down(&[HERE], 0.0, None) else {
+            panic!("waits")
+        };
+        assert_eq!(fingers.rested(turn), Said::Rested(HERE));
+        fingers
+    };
+    assert_eq!(rested().up(0, 40.0), Said::Tapped(HERE));
+    assert_eq!(rested().up(0, 200.0), Said::Lifted, "a real rest");
+    let mut scrolled = rested();
+    assert_eq!(scrolled.moved(&[at(100.0, 160.0)], 60.0), Said::Dropped);
+    assert!(!scrolled.are_ours(), "the browser scrolls");
+    assert_eq!(scrolled.up(0, 90.0), Said::Nothing);
+    // Drawn along and back, however soon it is heard of: held.
+    let mut held = rested();
+    held.moved(&[at(100.0, 60.0)], 300.0);
+    assert_eq!(held.up(0, 310.0), Said::Lifted);
+    // A handle taken hold of is held at once.
+    let mut handle = Fingers::default();
+    handle.down(&[HERE], 0.0, Some(End::Last));
+    assert_eq!(handle.up(0, 40.0), Said::Lifted);
 }
 
 #[test]
@@ -63,7 +91,7 @@ fn two_fingers_that_move_pinch_and_undo_nothing() {
     let mut fingers = Fingers::default();
     fingers.down(&[HERE], 0.0, None);
     fingers.down(&[HERE, at(200.0, 100.0)], 10.0, None);
-    let said = fingers.moved(&[at(50.0, 100.0), at(250.0, 100.0)]);
+    let said = fingers.moved(&[at(50.0, 100.0), at(250.0, 100.0)], 100.0);
     assert_eq!(
         said,
         Said::Pinched {
@@ -73,7 +101,11 @@ fn two_fingers_that_move_pinch_and_undo_nothing() {
         }
     );
     assert_eq!(fingers.up(1, 100.0), Said::PinchEnded);
-    assert_eq!(fingers.moved(&[at(90.0, 180.0)]), Said::Nothing, "the finger left does nothing");
+    assert_eq!(
+        fingers.moved(&[at(90.0, 180.0)], 100.0),
+        Said::Nothing,
+        "the finger left does nothing"
+    );
     assert_eq!(fingers.up(0, 120.0), Said::Nothing);
 }
 
@@ -245,6 +277,29 @@ fn reading() -> Context {
 }
 
 #[test]
+fn a_slow_tap_is_a_tap_and_a_rest_that_reaches_further_isnt() {
+    let geometry = anchors();
+    let (mut context, reach) = (reading(), 22.0);
+    // In bar 2, clear of its chord.
+    let held = Held::begin(&mut context, &geometry, at(160.0, 108.0), reach).expect("it holds the bar");
+    assert!(
+        matches!(context.editing.selected, Selected::Bar(_)),
+        "{:?}",
+        context.editing.selected
+    );
+    assert!(held.only_tapped(&context, (2.0, 1.0)));
+    assert!(!held.only_tapped(&context, (40.0, 0.0)), "drawn along");
+    // Rested elsewhere with a bar selected: to there from it.
+    let far = Held::begin(&mut context, &geometry, at(360.0, 108.0), reach).expect("it holds");
+    assert!(
+        matches!(context.editing.selected, Selected::Bars { .. }),
+        "{:?}",
+        context.editing.selected
+    );
+    assert!(!far.only_tapped(&context, (0.0, 0.0)));
+}
+
+#[test]
 fn a_chord_held_is_carried_to_the_beat_under_the_finger() {
     let (mut context, geometry) = (reading(), anchors());
     let mut held = Held::begin(&mut context, &geometry, at(10.0, 90.0), 20.0).expect("holds the chord");
@@ -372,4 +427,12 @@ fn a_page_let_go_of_is_seen_from_its_top_again() {
     assert!((gone_back(4000.0, 500.0, 2.0, 1.0) - 1875.0).abs() < 0.01);
     // Nearer: from the corner it was at.
     assert!((gone_back(60.0, 500.0, 1.0, 2.0) - 60.0).abs() < 0.01);
+}
+
+#[test]
+fn a_wait_that_took_far_longer_says_the_page_was_busy() {
+    assert!(!was_busy(HOLD, 181));
+    assert!(!was_busy(HOLD, 200));
+    assert!(was_busy(HOLD, 260));
+    assert!(was_busy(CATCH_UP, 300));
 }
