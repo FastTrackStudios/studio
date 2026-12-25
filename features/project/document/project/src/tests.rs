@@ -884,6 +884,47 @@ mod lane_rules {
         assert_eq!(back, exploded);
     }
 
+    /// Across lanes, a comp of an item that plays backwards is heard as it was.
+    #[test]
+    fn exploding_a_backwards_item_keeps_each_part_of_its_comp_where_it_is_heard() {
+        let (item, lane) = (ItemId(10), Owner::Item(ItemId(10)));
+        let best = Area {
+            fade_in: 0.1,
+            ..Area::new(1.0, 3.0, l(7))
+        };
+        let start = with_takes()
+            .apply_all(&[
+                on(
+                    lane,
+                    C::CreateComp {
+                        id: CompId(3),
+                        name: "best".to_string(),
+                    },
+                ),
+                on(
+                    lane,
+                    C::AddCompArea {
+                        comp: CompId(3),
+                        area: best,
+                    },
+                ),
+                ItemAction::SetReverse { id: item, reversed: true }.into(),
+            ])
+            .unwrap();
+        let exploded = start
+            .apply(
+                &TakesAction::ExplodeTakes {
+                    item,
+                    new_ids: vec![ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
+            .unwrap();
+        // 1 to 3 s of the content of an item that ends at 10 s.
+        let area = exploded.comping(TRACK).comp(CompId(3)).unwrap().areas[0];
+        assert_eq!((area.start, area.end, area.fade_in, area.fade_out), (7.0, 9.0, 0.0, 0.1));
+    }
+
     #[test]
     fn explode_turns_a_comp_of_takes_into_a_comp_across_lanes() {
         let comped = with_takes()
@@ -1207,6 +1248,94 @@ fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
     assert_eq!((time.position, time.length, time.rate), (1.0, 2.0, 1.0));
     let back = slower.apply(&TempoAction::SetSongTempo { bpm: 120.0 }.into()).unwrap();
     assert_eq!(back, project, "and back again");
+}
+
+#[test]
+fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
+    use comping::{CompingAction, LaneId};
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction, Event, EventId, GroupTrack, Preset};
+    let (source, edit) = (LaneId(1), LaneId(2));
+    let owner = lanes::Owner::Track(TrackId(1));
+    let mut actions: Vec<ProjectAction> = [(source, "Source"), (edit, "Edit")]
+        .map(|(id, name)| {
+            let lane = comping::Lane::new(id, name);
+            ProjectAction::Lanes(lanes::LaneAction {
+                owner,
+                action: CompingAction::AddLane { lane, at: None },
+            })
+        })
+        .to_vec();
+    // The recording from 1 s to 3 s, and on the edit lane its second half
+    // 20 ms earlier than it was played.
+    actions.push(
+        ItemAction::SetItemLane {
+            id: ItemId(10),
+            lane: Some(source),
+        }
+        .into(),
+    );
+    let slice = Item {
+        lane: Some(edit),
+        ..Item::new(ItemId(12), TrackId(1), "audio", 1.98, 1.0)
+    };
+    actions.push(ItemAction::AddItem { item: slice }.into());
+    let mut group = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack {
+        lanes: Some(EditLanes { source, edit }),
+        ..GroupTrack::new(TrackId(1), [ClassLabel::new("A")])
+    }];
+    group.events = vec![Event {
+        placed: Some(2.0),
+        ..Event::new(EventId::new("e1"), ClassLabel::new("A"), 2.02)
+    }];
+    actions.push(EditingAction::AddEditGroup { group }.into());
+    // And a comp of the two: the slice up to 2.5 s, then the recording.
+    let id = comping::CompId(1);
+    let area = |start, end, lane| CompingAction::AddCompArea {
+        comp: id,
+        area: comping::Area::new(start, end, lane),
+    };
+    let comp = [
+        CompingAction::CreateComp { id, name: "Best".into() },
+        area(1.98, 2.5, edit),
+        area(2.5, 3.0, source),
+    ];
+    actions.extend(comp.map(|action| ProjectAction::Lanes(lanes::LaneAction { owner, action })));
+    let project = timed().apply_all(&actions).unwrap();
+    let areas = |project: &ProjectState| -> Vec<(f64, f64)> {
+        let comping = project.compings.get(owner).unwrap();
+        comping.comps()[0].areas.iter().map(|area| (area.start, area.end)).collect()
+    };
+    let heard = |project: &ProjectState| {
+        let event = &project.editing.groups()[0].events[0];
+        (event.at, event.placed.unwrap())
+    };
+    let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    // Both items play at half speed, from twice as late.
+    let (at, placed) = heard(&slower);
+    assert!((at - 4.04).abs() < 1e-9 && (placed - 4.0).abs() < 1e-9, "{at}, {placed}");
+    let [(from, cut), (on, till)] = areas(&slower)[..] else { panic!() };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    assert!(
+        near(from, 3.96) && near(cut, 5.0) && cut == on && near(till, 6.0),
+        "{:?}",
+        areas(&slower)
+    );
+    let (at, placed) = heard(&slower.apply(&TempoAction::SetSongTempo { bpm: 120.0 }.into()).unwrap());
+    assert!((at - 2.02).abs() < 1e-9 && (placed - 2.0).abs() < 1e-9, "{at}, {placed}");
+    // One whose items keep their time stays.
+    let still = project
+        .apply(
+            &TimebaseAction::SetTrackTimebase {
+                track: TrackId(1),
+                timebase: Some(Timebase::Time),
+            }
+            .into(),
+        )
+        .unwrap();
+    let still = still.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    assert_eq!(heard(&still), (2.02, 2.0));
+    assert_eq!(areas(&still), [(1.98, 2.5), (2.5, 3.0)]);
 }
 
 #[test]
@@ -2510,4 +2639,354 @@ fn a_run_of_removals_is_each_of_them() {
     assert_eq!(full().apply_all(&run).unwrap(), one_by_one);
     let twice = [ItemId(10), ItemId(10)].map(|id| ProjectAction::from(ItemAction::RemoveItem { id }));
     assert_eq!(full().apply_all(&twice), Err(item::ItemError::NoSuchItem { id: ItemId(10) }.into()));
+}
+
+/// An item's envelopes count from its start: cut there, each part keeps the
+/// ride that was under its sound.
+mod rides {
+    use automation::{AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, EnvelopeTime, Pool, PoolId, Target};
+    use comping::LaneId;
+    use curve::Point;
+    use item::{Item, ItemAction, ItemId, Take};
+    use std::{vec, vec::Vec};
+    use tempo_map::{TempoAction, TempoPoint};
+    use track::{Track, TrackId};
+
+    use super::*;
+
+    /// 8 s at 2 s, its volume, its pan in beats (the tempo changing under
+    /// it), and one of its takes' volume.
+    fn ridden() -> ProjectState {
+        let id = ItemId(10);
+        let envelope = |n: u64, target: Target, points: &[(f64, f64)]| automation::Envelope {
+            points: points.iter().map(|(at, value)| Point::new(*at, *value)).collect(),
+            ..automation::Envelope::new(EnvelopeId(n), target)
+        };
+        let lane = lanes::Owner::Item(id);
+        let mut actions: Vec<ProjectAction> = vec![
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(2.5, 90.0),
+            }
+            .into(),
+            ProjectAction::Lanes(lanes::LaneAction {
+                owner: lane,
+                action: comping::CompingAction::AddLane {
+                    lane: comping::Lane::new(LaneId(3), "1"),
+                    at: None,
+                },
+            }),
+        ];
+        let rides = [
+            envelope(1, Target::ItemVolume(id), &[(0.0, 0.0), (8.0, 1.0)]),
+            automation::Envelope {
+                time: EnvelopeTime::Beats,
+                ..envelope(2, Target::ItemPan(id), &[(0.0, -1.0), (4.0, 0.0), (12.0, 1.0)])
+            },
+            envelope(3, Target::TakeVolume { item: id, lane: LaneId(3) }, &[(2.0, 1.0), (6.0, 0.5)]),
+        ];
+        actions.extend(rides.map(|envelope| AutomationAction::AddEnvelope { envelope }.into()));
+        let item = Item {
+            takes: vec![Take::new(LaneId(3), 0.0, item::KindData::new())],
+            ..Item::new(id, TrackId(1), "audio", 2.0, 8.0)
+        };
+        ProjectState::from_parts([Track::new(TrackId(1), "Vox")], [item])
+            .apply_all(&actions)
+            .unwrap()
+    }
+
+    /// Every ride of `id` as heard at `t` in the song.
+    fn heard(project: &ProjectState, id: u64, t: f64) -> Vec<f64> {
+        let id = ItemId(id);
+        let into = t - project.items.get(id).unwrap().position;
+        [
+            Target::ItemVolume(id),
+            Target::ItemPan(id),
+            Target::TakeVolume { item: id, lane: LaneId(3) },
+        ]
+        .iter()
+        .map(|target| {
+            let envelope = project.automation.on(&target.address()).unwrap_or_else(|| panic!("no {target:?}"));
+            let points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
+            curve::value_at(&points, into).unwrap()
+        })
+        .collect()
+    }
+
+    fn alike(now: &ProjectState, id: u64, before: &ProjectState, at: &[f64]) {
+        for t in at {
+            for (is, was) in heard(now, id, *t).into_iter().zip(heard(before, 10, *t)) {
+                assert!((is - was).abs() < 1e-9, "item {id} at {t}: {is}, was {was}");
+            }
+        }
+    }
+
+    #[test]
+    fn both_halves_of_a_split_keep_the_rides_under_them() {
+        let before = ridden();
+        let split = ItemAction::SplitItem {
+            id: ItemId(10),
+            at: 5.5,
+            new_id: ItemId(11),
+        };
+        let after = before.apply(&split.into()).unwrap();
+        alike(&after, 10, &before, &[2.0, 3.0, 4.4, 5.5]);
+        alike(&after, 11, &before, &[5.5, 6.0, 7.3, 10.0]);
+    }
+
+    #[test]
+    fn a_trim_leaves_the_rides_where_they_were_and_pulled_back_out_they_are_all_there() {
+        let before = ridden();
+        let trim = |state: &ProjectState, start: f64, end: f64| {
+            state.apply(
+                &ItemAction::TrimItem {
+                    id: ItemId(10),
+                    start,
+                    end,
+                }
+                .into(),
+            )
+        };
+        // Its end alone moves nothing.
+        assert_eq!(trim(&before, 2.0, 7.0).unwrap().automation, before.automation);
+        let inside = trim(&before, 4.5, 9.0).unwrap();
+        alike(&inside, 10, &before, &[4.5, 5.0, 8.2, 9.0]);
+        alike(&trim(&inside, 2.0, 10.0).unwrap(), 10, &before, &[2.0, 2.2, 3.7, 10.0]);
+    }
+
+    #[test]
+    fn automation_items_on_a_ride_go_with_it() {
+        let pool = Pool {
+            id: PoolId(1),
+            length: 1.0,
+            points: vec![Point::new(0.0, 1.0), Point::new(1.0, 0.2)],
+        };
+        let before = ridden()
+            .apply_all(&[
+                AutomationItemAction::AddPool { pool }.into(),
+                AutomationItemAction::AddAutomationItem {
+                    item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(1), 4.0, 1.0),
+                }
+                .into(),
+            ])
+            .unwrap();
+        let id = ItemId(10);
+        let trimmed = before.apply(&ItemAction::TrimItem { id, start: 4.0, end: 10.0 }.into()).unwrap();
+        alike(&trimmed, 10, &before, &[4.0, 6.1, 6.9, 8.0]);
+        assert_eq!(trimmed.automation_items.items()[0].at, 2.0);
+        let split = ItemAction::SplitItem {
+            id,
+            at: 6.5,
+            new_id: ItemId(11),
+        };
+        alike(&before.apply(&split.into()).unwrap(), 11, &before, &[6.5, 6.9, 7.5]);
+    }
+}
+
+/// Notes from 1 to 9 s, a beat a beat, in a song at 120 that goes to 60 at 5 s.
+fn notes_through_a_slower_part() -> ProjectState {
+    let mut notes = item(10, 1);
+    (notes.length, notes.ruler) = (8.0, timebase::Ruler::Project);
+    ProjectState::from_parts([track(1), track(2)], [])
+        .apply_all(&[
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(0.0, 120.0),
+            }
+            .into(),
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(5.0, 60.0),
+            }
+            .into(),
+            TimebaseAction::SetProjectTimebase { timebase: Timebase::Beats }.into(),
+            ItemAction::AddItem { item: notes }.into(),
+        ])
+        .unwrap()
+}
+
+/// The beat of its content that plays at `at` seconds, from whichever item is there.
+fn beat_heard(project: &ProjectState, at: f64) -> f64 {
+    let item = project
+        .items
+        .all()
+        .iter()
+        .find(|item| (item.position..item.end()).contains(&at))
+        .expect("an item there");
+    let placed = item.placed(project.timebases.resolve(item.timebase, item.track));
+    placed
+        .content_beats_at(&project.tempo, time::Seconds(at))
+        .expect("counted in beats")
+        .0
+}
+
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-6
+}
+
+#[test]
+fn notes_cut_after_a_tempo_change_play_on_as_they_did() {
+    let whole = notes_through_a_slower_part();
+    let split = |project: &ProjectState, at, new_id| {
+        let split = ItemAction::SplitItem {
+            id: ItemId(10),
+            at,
+            new_id: ItemId(new_id),
+        };
+        project.apply(&split.into()).unwrap()
+    };
+    let cut = split(&split(&whole, 7.0, 20), 3.0, 21);
+    for at in [1.5, 3.5, 4.5, 6.5, 7.5, 8.5] {
+        assert!(same(beat_heard(&cut, at), beat_heard(&whole, at)), "at {at}");
+    }
+
+    let trim = |project: &ProjectState, start| {
+        project.apply(
+            &ItemAction::TrimItem {
+                id: ItemId(10),
+                start,
+                end: 9.0,
+            }
+            .into(),
+        )
+    };
+    let trimmed = trim(&whole, 6.0).unwrap();
+    assert!(same(beat_heard(&trimmed, 8.0), beat_heard(&whole, 8.0)));
+    // Pulled out again it's all there, and no further than it goes.
+    let back = trim(&trimmed, 1.0).unwrap();
+    assert!(same(beat_heard(&back, 2.0), beat_heard(&whole, 2.0)));
+    assert!(same(back.items.get(ItemId(10)).unwrap().offset, 0.0));
+    let too_far = trim(&trimmed, 0.5);
+    assert_eq!(too_far, Err(ProjectError::Item(ItemError::BeforeItsContent { id: ItemId(10) })));
+}
+
+/// The other way: a slow part first, whose beats are more seconds than the
+/// offset is where the piece starts.
+#[test]
+fn notes_cut_in_a_faster_part_are_pulled_out_again() {
+    let whole = notes_through_a_slower_part()
+        .apply_all(&[
+            TempoAction::SetTempoAt { at: 0.0, bpm: 60.0 }.into(),
+            TempoAction::SetTempoAt { at: 10.0, bpm: 120.0 }.into(),
+        ])
+        .unwrap();
+    let item = whole.items.get(ItemId(10)).unwrap().clone();
+    let trim = |project: &ProjectState, start| {
+        let trim = ItemAction::TrimItem {
+            id: item.id,
+            start,
+            end: item.end(),
+        };
+        project.apply(&trim.into()).unwrap()
+    };
+    let near_its_end = item.end() - 0.25;
+    let trimmed = trim(&whole, item.end() - 0.5);
+    assert!(same(beat_heard(&trimmed, near_its_end), beat_heard(&whole, near_its_end)));
+    let back = trim(&trimmed, item.position);
+    assert!(same(beat_heard(&back, near_its_end), beat_heard(&whole, near_its_end)));
+}
+
+#[test]
+fn cut_notes_keep_their_place_through_a_tempo_change_and_a_move() {
+    let split = ItemAction::SplitItem {
+        id: ItemId(10),
+        at: 7.0,
+        new_id: ItemId(20),
+    };
+    let cut = notes_through_a_slower_part().apply(&split.into()).unwrap();
+    let first_beat = beat_heard(&cut, 7.0);
+    let start = |project: &ProjectState, id: u64| project.items.get(ItemId(id)).unwrap().position;
+
+    // The song made slower: the piece still starts with the same note.
+    let slower = TempoAction::SetTempoAt { at: 5.0, bpm: 45.0 };
+    let slower = cut.apply(&slower.into()).unwrap();
+    assert!(start(&slower, 20) > 7.1);
+    assert!(same(beat_heard(&slower, start(&slower, 20)), first_beat));
+
+    // Moved to the part at 120, and copied there.
+    let moved = ItemAction::MoveItem {
+        id: ItemId(20),
+        track: TrackId(2),
+        position: 0.25,
+    };
+    let moved = cut.apply(&moved.into()).unwrap();
+    assert!(same(beat_heard(&moved, 0.25), first_beat));
+    let copied = ItemAction::PlaceItem {
+        id: ItemId(20),
+        track: TrackId(2),
+        position: 0.25,
+        copy: Some(ItemId(21)),
+    };
+    let copied = cut.apply(&copied.into()).unwrap();
+    assert!(same(beat_heard(&copied, 0.25), first_beat));
+    // And back again it's what it was.
+    let back = ItemAction::MoveItem {
+        id: ItemId(20),
+        track: TrackId(1),
+        position: 7.0,
+    };
+    let (back, was) = (moved.apply(&back.into()).unwrap(), &cut);
+    assert!(same(
+        back.items.get(ItemId(20)).unwrap().offset,
+        was.items.get(ItemId(20)).unwrap().offset
+    ));
+}
+
+/// A MIDI item's own takes: what a comp plays of them goes on through a cut
+/// and a slower song, as its notes do.
+#[test]
+fn a_comp_of_an_items_own_takes_stays_on_its_notes() {
+    use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
+    let mut project = notes_through_a_slower_part();
+    let area = Area::new(6.0, 7.0, LaneId(1));
+    let comp = Comp {
+        areas: vec![area],
+        ..Comp::new(CompId(1), "Comp")
+    };
+    let takes = Comping::from_parts([Lane::new(LaneId(1), "1")], None, [comp], Some(Choice::Comp(CompId(1))));
+    project.compings.set(Owner::Item(ItemId(10)), takes);
+    let heard = |project: &ProjectState, id: u64| {
+        let item = project.items.get(ItemId(id)).unwrap();
+        let area = project.compings.get(Owner::Item(ItemId(id))).unwrap().comps()[0].areas[0];
+        (item.timeline_time(area.start), item.timeline_time(area.end))
+    };
+    assert_eq!(heard(&project, 10), (7.0, 8.0));
+    let split = ItemAction::SplitItem {
+        id: ItemId(10),
+        at: 6.5,
+        new_id: ItemId(20),
+    };
+    let cut = project.apply(&split.into()).unwrap();
+    let (start, end) = heard(&cut, 20);
+    assert!(same(start, 7.0) && same(end, 8.0), "{start} to {end}");
+}
+
+#[test]
+fn an_items_edge_goes_out_as_far_as_its_notes_do() {
+    let whole = notes_through_a_slower_part();
+    let trim = ItemAction::TrimItem {
+        id: ItemId(10),
+        start: 7.0,
+        end: 9.0,
+    };
+    let cut = whole.apply(&trim.into()).unwrap();
+    let (before, _) = cut.in_beats().room(cut.items.get(ItemId(10)).unwrap());
+    assert!(same(before, 6.0), "{before}");
+}
+
+/// At one tempo a cut is the seconds it was cut at, to the last bit.
+#[test]
+fn notes_cut_where_the_tempo_stays_are_cut_by_the_second() {
+    let mut notes = item(10, 1);
+    (notes.length, notes.ruler) = (8.0, timebase::Ruler::Project);
+    let split = ItemAction::SplitItem {
+        id: ItemId(10),
+        at: 3.5,
+        new_id: ItemId(20),
+    };
+    let cut = ProjectState::from_parts([track(1)], [])
+        .apply_all(&[
+            TempoAction::SetSongTempo { bpm: 100.0 }.into(),
+            ItemAction::AddItem { item: notes }.into(),
+            split.into(),
+        ])
+        .unwrap();
+    assert_eq!(cut.items.get(ItemId(20)).unwrap().offset, 2.5);
 }

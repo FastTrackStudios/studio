@@ -16,6 +16,8 @@ drive-access-fake.workspace = true
 # The setlist store, over the org's folders held in memory.
 setlist-files.workspace = true
 text-files.workspace = true
+# Setlist changes Drive doesn't have yet, kept in the browser.
+kept-drive-access.workspace = true
 # Signal's rig in the page's AudioWorklet, reached by messages.
 signal-rig-link.workspace = true
 # Live mode: the rig on a machine running Signal, reached through its gateway.
@@ -26,4 +28,6 @@ web-carrier.workspace = true
 # The contract's promises, run over AnyDrive (tests/conformance.rs).
 drive-access-conformance.workspace = true
 setlist.workspace = true
+setlist-conformance.workspace = true
+setlist-drive.workspace = true
 pollster.workspace = true

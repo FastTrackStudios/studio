@@ -1304,3 +1304,135 @@ fn a_fades_curve_bends_it_as_reaper_does() {
     );
     assert!(!FadeShape::FastStart.bends(-0.5) && FadeShape::FastStart.bends(0.5));
 }
+
+/// What `item` plays at `t`, by where each of its stretch markers and its
+/// content's start are: as a player reads it, backwards from its end.
+fn media_at(item: &Item, offset: f64, t: f64) -> f64 {
+    let into = if item.reversed { item.end() - t } else { t - item.position };
+    offset + into * item.rate
+}
+
+#[test]
+fn a_cut_leaves_what_it_plays_where_it_was_whichever_way_it_plays() {
+    for reversed in [false, true] {
+        let whole = Item {
+            reversed,
+            rate: 2.0,
+            takes: vec![Take::new(LaneId(2), 7.0, KindData::new())],
+            stretch_markers: vec![StretchMarker::new(1.0, 3.0), StretchMarker::new(5.0, 7.5)],
+            snap_offset: 1.5,
+            fade_in: Fade::NONE,
+            fade_out: Fade::NONE,
+            ..faded()
+        };
+        let all = Items::from_items([whole.clone()]);
+        let trim = |start, end| all.apply(&TrimItem { id: id(1), start, end }).expect("trims");
+        let cuts = [
+            trim(11.0, 14.0),
+            trim(10.0, 12.5),
+            trim(10.5, 13.5),
+            all.apply(&SplitItem {
+                id: id(1),
+                at: 11.25,
+                new_id: id(2),
+            })
+            .expect("splits"),
+        ];
+        for piece in cuts.iter().flat_map(|cut| cut.all()) {
+            for t in [piece.position, (piece.position + piece.end()) / 2.0, piece.end()] {
+                let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "reversed {reversed}, at {t}: {a}, was {b}");
+                near(media_at(piece, piece.offset, t), media_at(&whole, whole.offset, t));
+                near(media_at(piece, piece.takes[0].offset, t), media_at(&whole, 7.0, t));
+                // A marker is as far from what plays at `t` as it was.
+                let played = |item: &Item| media_at(item, 0.0, t) - item.stretch_markers[1].position;
+                near(played(piece), played(&whole));
+                near(piece.content_time(t), media_at(piece, piece.offset, t));
+                near(piece.timeline_time(piece.content_time(t)), t);
+            }
+        }
+        // Where it snaps is a place in the song.
+        assert_eq!(cuts[0].all()[0].snap_offset, 0.5);
+        assert_eq!(cuts[1].all()[0].snap_offset, 1.5);
+    }
+}
+
+#[test]
+fn an_item_is_pulled_out_as_far_as_its_content_starts_at_its_end_when_backwards() {
+    // 2 s of content before what it plays.
+    assert_eq!(faded().room(), (2.0, f64::INFINITY));
+    let backwards = Item { reversed: true, ..faded() };
+    assert_eq!(backwards.room(), (f64::INFINITY, 2.0));
+    let all = Items::from_items([backwards]);
+    let trim = |start, end| all.apply(&TrimItem { id: id(1), start, end });
+    assert_eq!(trim(10.0, 16.0).expect("to its content's start").all()[0].offset, 0.0);
+    assert_eq!(trim(10.0, 16.5), Err(ItemError::BeforeItsContent { id: id(1) }));
+    assert_eq!(trim(5.0, 14.0).expect("no start there").all()[0].offset, 2.0);
+}
+
+#[test]
+fn notes_and_pictures_are_cut_forwards_whatever_they_say() {
+    let notes = Item {
+        kind: "midi".to_string(),
+        reversed: true,
+        ..faded()
+    };
+    assert!(!notes.backwards());
+    let all = Items::from_items([notes]);
+    let split = all
+        .apply(&SplitItem {
+            id: id(1),
+            at: 11.0,
+            new_id: id(2),
+        })
+        .expect("splits");
+    assert_eq!([split.all()[0].offset, split.all()[1].offset], [2.0, 3.0]);
+}
+
+#[test]
+fn a_slice_cut_right_where_a_fade_ends_is_there_when_the_song_opens_again() {
+    let mut cuts = 0;
+    for step in 0..400 {
+        let position = 100.0 + f64::from(step) * 0.317_3;
+        let (fade, length) = (0.002 + f64::from(step % 7) * 0.001_3, 0.21 + f64::from(step % 11) * 0.013);
+        let item = Item {
+            offset: position,
+            fade_in: Fade::linear(fade),
+            fade_out: Fade::linear(fade),
+            ..Item::new(id(1), TrackId(1), "audio", position, length)
+        };
+        for at in [position + fade, item.end() - fade] {
+            let action = SplitItem {
+                id: id(1),
+                at,
+                new_id: id(2),
+            };
+            let Ok(split) = Items::from_items([item.clone()]).apply(&action) else {
+                continue;
+            };
+            cuts += 1;
+            assert!(split.all().iter().all(Item::is_valid), "cut at {at}: {split:?}");
+            assert_eq!(Items::from_items(split.all().iter().cloned()), split, "cut at {at}, opened again");
+        }
+    }
+    assert!(cuts > 500, "{cuts} cuts made");
+}
+
+#[test]
+fn an_item_one_person_shortens_while_another_draws_its_fade_out_is_kept() {
+    let merged = Item {
+        fade_in: Fade::linear(1.0),
+        fade_out: Fade::linear(3.0),
+        snap_offset: 3.0,
+        ..Item::new(id(1), TrackId(1), "audio", 10.0, 2.0)
+    };
+    let kept = Items::from_items([merged]).get(id(1)).cloned().expect("the item");
+    assert!(kept.is_valid());
+    assert_eq!((kept.fade_in.seconds, kept.fade_out.seconds, kept.snap_offset), (0.5, 1.5, 2.0));
+}
+
+#[test]
+fn a_new_rate_keeps_the_snap_point_on_its_place_in_the_content() {
+    let snapping = items().apply(&SetSnapOffset { id: id(1), seconds: 3.0 }).unwrap();
+    let faster = snapping.apply(&SetRate { id: id(1), rate: 2.0 }).unwrap();
+    assert_eq!(faster.get(id(1)).unwrap().snap_offset, 1.5);
+}

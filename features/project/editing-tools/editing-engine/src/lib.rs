@@ -53,6 +53,7 @@ use editing::{
     request::{BenchFrom, Fix, FixTo},
     service::read_document,
 };
+use item::KindValue;
 use jobs::{JobId, Jobs as _, JobsRef};
 use media::MediaStoreRef;
 use slip_dsp::{
@@ -154,8 +155,57 @@ fn set_up_kit(song: &Song, id: editing::EditGroupId, folder: Option<track::Track
         return Err(RequestError::EmptyFolder { folder });
     }
     let mut outcome = comps::set_up_lanes(song, &song.takes, &made, false, &mut Ids::of(song))?;
+    outcome.report.notes.extend(who_is_in(song, &made, folder, &holds));
     outcome.editing.insert(0, EditingAction::AddEditGroup { group: made });
     Ok(outcome)
+}
+
+/// The mics of `group` that play another lane than the one its edits are
+/// made on: what is cut there isn't heard.
+fn unheard_edits(song: &Song, group: &EditGroup) -> Vec<String> {
+    let other = |t: &editing::GroupTrack| {
+        let lanes = t.lanes?;
+        let comping = song.lanes.get(&t.track)?;
+        let comping::Choice::Lane(playing) = comping.active()? else {
+            return None;
+        };
+        let lane = comping.lane(playing).filter(|_| playing != lanes.edit && playing != lanes.source)?;
+        let name = song.tracks.get(t.track).map_or("a mic", |t| t.name.as_str());
+        Some(format!("{name} plays lane {}, not its edit: this isn't heard there", lane.name))
+    };
+    group.tracks.iter().filter_map(other).collect()
+}
+
+/// Which tracks `made` has, each with its drum, and which of `folder` it
+/// left out.
+fn who_is_in(song: &Song, made: &EditGroup, folder: track::TrackId, holds: &dyn Fn(track::TrackId) -> bool) -> Vec<String> {
+    let name = |id: track::TrackId| song.tracks.get(id).map_or_else(|| format!("track {}", id.0), |t| t.name.clone());
+    let member = |t: &editing::GroupTrack| match t.classes.iter().next() {
+        Some(class) => format!("{} ({})", name(t.track), class.0),
+        None => format!("{} (no drum of its own)", name(t.track)),
+    };
+    let inside = |id: track::TrackId| {
+        std::iter::successors(song.tracks.get(id), |t| song.tracks.get(t.parent?))
+            .skip(1)
+            .take(song.tracks.all().len())
+            .any(|t| t.id == folder)
+    };
+    let left: Vec<String> = song
+        .tracks
+        .all()
+        .iter()
+        .filter(|t| inside(t.id) && holds(t.id) && !made.has(t.id))
+        .map(|t| t.name.clone())
+        .collect();
+    let members: Vec<String> = made.tracks.iter().map(member).collect();
+    let mut notes = vec![format!("cut together: {}", members.join(", "))];
+    if !left.is_empty() {
+        notes.push(format!(
+            "left out, not this kit's: {} (set their folder up as a group of its own)",
+            left.join(", ")
+        ));
+    }
+    notes
 }
 
 fn editing_only(actions: Vec<EditingAction>) -> EditOutcome {
@@ -179,8 +229,10 @@ impl EditingEngine {
         classes: &[ClassLabel],
         patch: &editing::DetectPatch,
     ) -> Result<EditOutcome, RequestError> {
-        let found = detect::detect(&self.media, song, group, span, classes, patch)?;
+        let song = comps::as_cut(song, group);
+        let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch)?;
         let mut outcome = editing_only(vec![found]);
+        outcome.report.notes = unheard;
         if let Some(EditingAction::ReplaceFound { events, .. }) = outcome.editing.first() {
             outcome.report.events = events.len() as u32;
         }
@@ -188,14 +240,8 @@ impl EditingEngine {
     }
 
     /// Quantize: targets, then the cut.
-    fn quantize(
-        &self,
-        song: &Song,
-        group: &EditGroup,
-        asked: &quantize::Asked<'_>,
-        base: Base,
-        ids: &mut Ids,
-    ) -> Result<EditOutcome, RequestError> {
+    fn quantize(&self, song: &Song, group: &EditGroup, asked: &quantize::Asked<'_>, ids: &mut Ids) -> Result<EditOutcome, RequestError> {
+        let base = asked.base;
         let strokes = cut::strokes(song, group, base);
         let targets = quantize::targets(song, group, &strokes, asked)?;
         let settings = group.settings.with(asked.patch);
@@ -214,7 +260,7 @@ impl EditingEngine {
                 .events
                 .iter()
                 .filter(|e| reach.as_ref().is_none_or(|spans| spans.iter().any(|s| s.contains(e.at))))
-                .filter(|e| !(hand_kept && e.placed.is_some()))
+                .filter(|e| !(asked.leaves(e) || (hand_kept && e.placed.is_some())))
                 .map(|e| e.id.0.as_str())
                 .collect();
             let ours = |id: &String| asked_for.contains(id.as_str());
@@ -227,8 +273,26 @@ impl EditingEngine {
                 .filter(|(rider, lead)| ours(rider) && edit.targets.contains_key(lead))
                 .collect();
         }
-        let (edit, kept) = cut::settled(song, group, &settings, edit, base);
+        let mut said = unheard_edits(song, group);
+        if settings.target == Target::Planned && asked.patch.swing.is_some_and(|swing| swing != editing::STRAIGHT) {
+            said.push("swing isn't used: the lines are the planner's (target Grid with a grid takes it)".into());
+        }
+        let (edit, kept) = cut::settled(song, group, &settings, edit, base, &targets.staying);
         let mut outcome = cut::cut_with(song, group, &settings, &edit, base, stretching, ids)?;
+        // On its line now (or, started again without them, where the
+        // recording has it), it is no longer where a hand put it.
+        let let_go = |e: &&editing::Event| base == Base::Recorded || edit.targets.contains_key(&e.id.0);
+        let placed: BTreeMap<EventId, Option<f64>> = group
+            .events
+            .iter()
+            .filter(|e| e.placed.is_some() && !asked.keep_manual)
+            .filter(let_go)
+            .map(|e| (e.id.clone(), None))
+            .collect();
+        if !placed.is_empty() {
+            outcome.editing.push(EditingAction::SetPlaced { id: group.id, placed });
+        }
+        outcome.report.notes.extend(said);
         outcome.report.notes.extend(targets.notes);
         outcome.report.notes.extend(kept);
         Ok(outcome)
@@ -276,6 +340,8 @@ impl EditingEngine {
         let group = group(song, request)?;
         let mut ids = Ids::of(song);
         let started = Instant::now();
+        // The track hits are written on again, and the pitches that are theirs.
+        let mut rewritten = None;
         let mut outcome = match request {
             EditRequest::SetUpKit { .. } => unreachable!("answered above: its group isn't there yet"),
             EditRequest::SetUpLanes { reset, .. } => comps::set_up_lanes(song, &song.takes, &group, *reset, &mut ids)?,
@@ -301,7 +367,8 @@ impl EditingEngine {
                 ..
             } => {
                 let recorded = if *now { detect::recorded_at(song, &group, class, *at) } else { *at };
-                let at = detect::snapped(&self.media, song, &group, class, recorded, *snap)?;
+                let heard = comps::as_cut(song, &group);
+                let at = detect::snapped(&self.media, &heard, heard.group(group.id)?, class, recorded, *snap)?;
                 editing_only(vec![EditingAction::AddEvent {
                     id: group.id,
                     event: detect::by_hand(class, at, note),
@@ -314,11 +381,36 @@ impl EditingEngine {
                     let matched = slip_dsp::list::match_list(&slip_dsp::list::EditList::from_contract(list), &strokes);
                     edit.targets.extend(matched.targets);
                 }
-                cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
+                let mut outcome = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                outcome.editing.extend(markers_gone(&group, &edit));
+                outcome
             }
             EditRequest::Fix { fixes, .. } => {
-                let edit = Self::fix(song, &group, fixes)?;
-                cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
+                let mut edit = Self::fix(song, &group, fixes)?;
+                // The quieter stroke of a flam goes where the other goes.
+                let playing = song.playing(&group);
+                for event in &group.events {
+                    let Some(leader) = rides(&group, &playing, event).filter(|_| edit.targets.contains_key(&event.id.0)) else {
+                        continue;
+                    };
+                    if !edit.targets.contains_key(&leader.0) {
+                        return Err(RequestError::Refused {
+                            why: format!("{} goes where {} goes: move that one", event.id.0, leader.0),
+                        });
+                    }
+                    edit.targets.remove(&event.id.0);
+                }
+                let mut outcome = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                // A hand's word, as a place and a removal are: the next
+                // quantize leaves the one and finds no other.
+                if !edit.targets.is_empty() {
+                    outcome.editing.push(EditingAction::SetPlaced {
+                        id: group.id,
+                        placed: edit.targets.iter().map(|(id, at)| (EventId(id.clone()), Some(*at))).collect(),
+                    });
+                }
+                outcome.editing.extend(markers_gone(&group, &edit));
+                outcome
             }
             EditRequest::QuantizeEvents {
                 place,
@@ -334,9 +426,10 @@ impl EditingEngine {
                     patch: settings,
                     lock: lock.as_ref(),
                     plan,
+                    base: Base::Now,
                     keep_manual: false,
                 };
-                self.quantize(song, &group, &asked, Base::Now, &mut ids)?
+                self.quantize(song, &group, &asked, &mut ids)?
             }
             EditRequest::Requantize { plan, keep_manual, .. } => {
                 let steps = plan.clone().unwrap_or_else(|| group.plan.clone());
@@ -347,9 +440,10 @@ impl EditingEngine {
                     patch: &editing::Patch::default(),
                     lock: None,
                     plan: &steps,
+                    base: Base::Recorded,
                     keep_manual: *keep_manual,
                 };
-                let mut outcome = self.quantize(song, &group, &asked, Base::Recorded, &mut ids)?;
+                let mut outcome = self.quantize(song, &group, &asked, &mut ids)?;
                 if let Some(steps) = plan {
                     outcome.editing.push(EditingAction::SetPlan {
                         id: group.id,
@@ -361,7 +455,12 @@ impl EditingEngine {
             EditRequest::Revert {
                 place, hold, keep_manual, ..
             } => {
-                let spans = song.spans(place)?;
+                cut::forwards(song, &group)?;
+                let spans: Vec<Span> = song
+                    .spans(place)?
+                    .into_iter()
+                    .map(|span| cut::between_hits(song, &group, span))
+                    .collect();
                 let mut outcome = EditOutcome {
                     items: cut::revert(song, &group, &spans, group.settings.xfade_ms / 1000.0, &mut ids),
                     ..EditOutcome::default()
@@ -412,16 +511,30 @@ impl EditingEngine {
             EditRequest::Place { ids: named, to, snap, .. } => {
                 let mut edit = Edit::default();
                 let playing = song.playing(&group);
+                let mut left = Vec::new();
                 for id in named {
                     let event = group
                         .event(id)
                         .ok_or_else(|| editing::EditingError::NoSuchEvent { id: id.clone() })?;
-                    let Some(now) = playing.plays(event) else { continue };
+                    let Some(now) = playing.plays(event) else {
+                        left.push(format!("{} plays nowhere: left", id.0));
+                        continue;
+                    };
+                    if let Some(leader) = rides(&group, &playing, event) {
+                        if !named.contains(leader) {
+                            left.push(format!("{} goes where {} goes: move that one", id.0, leader.0));
+                        }
+                        continue;
+                    }
                     let goes = to.from(now);
                     edit.targets
                         .insert(id.0.clone(), if *snap { quantize::snap(song, goes) } else { goes });
                 }
+                if edit.targets.is_empty() && !left.is_empty() {
+                    return Err(RequestError::Refused { why: left.join("; ") });
+                }
                 let mut outcome = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                outcome.report.notes.extend(left);
                 outcome.editing.push(EditingAction::SetPlaced {
                     id: group.id,
                     placed: edit.targets.iter().map(|(id, at)| (EventId(id.clone()), Some(*at))).collect(),
@@ -467,16 +580,9 @@ impl EditingEngine {
                     .cloned()
                     .collect();
                 let playing = song.playing(&group);
-                let plays = |at: f64| {
-                    group
-                        .events
-                        .iter()
-                        .find(|e| (e.at - at).abs() < 1e-9)
-                        .and_then(|e| playing.plays(e))
-                        .unwrap_or(at)
-                };
+                rewritten = Some((*track, pitches_of(&group, classes)));
                 EditOutcome {
-                    notes: event_dsp::notes::events_to_notes(&events, *track, |c| group.note_of(c), plays),
+                    notes: event_dsp::notes::events_to_notes(&events, *track, |c| group.note_of(c), |e| playing.plays(e)),
                     ..EditOutcome::default()
                 }
             }
@@ -574,7 +680,14 @@ impl EditingEngine {
                 let (request, plan) = written::plan(song, &group, place, settings, Base::Now)?;
                 work.step()?;
                 let mut outcome = if *apply {
-                    let (edit, kept) = cut::settled(song, &group, &group.settings, written::decisions(&plan), Base::Now);
+                    let (edit, kept) = cut::settled(
+                        song,
+                        &group,
+                        &group.settings,
+                        written::decisions(&plan),
+                        Base::Now,
+                        &BTreeSet::new(),
+                    );
                     let mut made = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
                     made.report.notes.extend(kept);
                     made
@@ -591,9 +704,15 @@ impl EditingEngine {
                 let event = group
                     .event(id)
                     .ok_or_else(|| editing::EditingError::NoSuchEvent { id: id.clone() })?;
-                let Some(now) = song.plays(&group, event) else {
+                let playing = song.playing(&group);
+                let Some(now) = playing.plays(event) else {
                     return Err(editing::EditingError::NoSuchEvent { id: id.clone() }.into());
                 };
+                if let Some(leader) = rides(&group, &playing, event) {
+                    return Err(RequestError::Refused {
+                        why: format!("{} goes where {} goes: stretch to that one", id.0, leader.0),
+                    });
+                }
                 let mut edit = Edit::default();
                 edit.targets.insert(id.0.clone(), to.from(now));
                 let mut outcome = cut::cut_with(song, &group, &group.settings, &edit, Base::Now, true, &mut ids)?;
@@ -609,12 +728,14 @@ impl EditingEngine {
                 outcome
             }
         };
-        if !outcome.notes.is_empty() {
-            outcome.items.extend(written(song, &outcome.notes, &mut ids));
-            outcome.report.notes.push(format!(
-                "{} notes written as a new MIDI item on each track named",
-                outcome.notes.len()
-            ));
+        if !outcome.notes.is_empty() || rewritten.is_some() {
+            outcome
+                .items
+                .extend(written(song, &group, &outcome.notes, rewritten.as_ref(), &mut ids));
+            outcome
+                .report
+                .notes
+                .push(format!("{} notes written as a MIDI item on each track named", outcome.notes.len()));
         }
         work.step()?;
         timed(&mut outcome.report, "total", started);
@@ -622,32 +743,150 @@ impl EditingEngine {
     }
 }
 
-/// Generated notes as a new MIDI item on each track they're for, from the
+/// Says on a MIDI item which edit group's hits it was written from.
+const WRITTEN_FROM: &str = "written_from";
+
+/// The markers `edit` takes away gone from the group, so the next quantize
+/// finds none there.
+fn markers_gone(group: &EditGroup, edit: &Edit) -> Option<EditingAction> {
+    let ids: Vec<EventId> = edit.remove.iter().cloned().map(EventId).collect();
+    (!ids.is_empty()).then_some(EditingAction::RemoveEditEvents { id: group.id, ids })
+}
+
+/// What `event` rides, when that plays and is no quieter: it moves with that
+/// alone (the solve's rule).
+fn rides<'e>(group: &EditGroup, playing: &editing::Playing, event: &'e editing::Event) -> Option<&'e EventId> {
+    let leader = &event.ride.as_ref()?.leader;
+    group
+        .event(leader)
+        .filter(|leads| leads.peak_db >= event.peak_db && playing.plays(leads).is_some())?;
+    Some(leader)
+}
+
+/// The pitches `classes` (every class of the group's hits and mics when
+/// none) are written on, now or by the preset before a hand mapped them
+/// elsewhere, but for those another class is written on.
+fn pitches_of(group: &EditGroup, classes: &[ClassLabel]) -> BTreeSet<u8> {
+    let events = group.events.iter().map(|e| &e.class);
+    let all: BTreeSet<&ClassLabel> = events.chain(group.tracks.iter().flat_map(|t| &t.classes)).collect();
+    let asked = |class: &&ClassLabel| classes.is_empty() || classes.contains(class);
+    let others: BTreeSet<u8> = all
+        .iter()
+        .filter(|class| !asked(class))
+        .filter_map(|class| group.note_of(class))
+        .collect();
+    all.iter()
+        .copied()
+        .chain(classes)
+        .filter(asked)
+        .flat_map(|class| [group.note_of(class), group.preset.class(class).and_then(|spec| spec.note)])
+        .flatten()
+        .map(|pitch| pitch.min(127))
+        .filter(|pitch| !others.contains(pitch))
+        .collect()
+}
+
+/// Generated notes as a MIDI item on each track they're for, from the
 /// song's start (positions in the project's beats, 960 ticks a quarter).
-fn written(song: &Song, notes: &[editing::GeneratedNote], ids: &mut Ids) -> Vec<item::ItemAction> {
+/// What was written there from this group before is written again: the notes
+/// of these pitches (and, on the track `rewritten` names, of its pitches)
+/// are replaced, and everything else about its items (other notes, name,
+/// colour, lane) stays.
+fn written(
+    song: &Song,
+    group: &EditGroup,
+    notes: &[editing::GeneratedNote],
+    rewritten: Option<&(track::TrackId, BTreeSet<u8>)>,
+    ids: &mut Ids,
+) -> Vec<item::ItemAction> {
     let ticks = |at: f64| (song.tempo.beats_at(time::Seconds(at)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+    let mark = KindValue::Number(group.id.0 as f64);
     let mut by_track: BTreeMap<track::TrackId, Vec<&editing::GeneratedNote>> = BTreeMap::new();
     for note in notes {
         by_track.entry(note.track).or_default().push(note);
     }
-    by_track
-        .into_iter()
-        .map(|(track, notes)| {
-            let mut content = midi_item::MidiItem::new();
-            for (n, note) in notes.iter().enumerate() {
+    if let Some((track, _)) = rewritten {
+        by_track.entry(*track).or_default();
+    }
+    let mut out = Vec::new();
+    for (track, notes) in by_track {
+        let asked = rewritten
+            .filter(|(on, _)| *on == track)
+            .into_iter()
+            .flat_map(|(_, pitches)| pitches.iter().copied());
+        let again: BTreeSet<u8> = notes.iter().map(|note| note.pitch.min(127)).chain(asked).collect();
+        let mut before: Vec<(&item::Item, midi_item::MidiItem)> = song
+            .items
+            .on(track)
+            .filter(|item| item.data.get(WRITTEN_FROM) == Some(&mark))
+            .filter_map(|item| Some((item, midi_item::MidiItem::of(item)?)))
+            .collect();
+        for (_, content) in &mut before {
+            content.notes.retain(|_, note| !again.contains(&note.pitch));
+            let kept: BTreeSet<midi_item::NoteId> = content.notes.keys().copied().collect();
+            content.notation.retain(|id, _| kept.contains(id));
+            content.events.retain(|_, event| match event.body {
+                midi_item::Body::Expression { note, .. } => kept.contains(&note),
+                _ => true,
+            });
+        }
+        // The one whose beats are the song's is written into. One that was
+        // moved or cut since keeps what else it holds.
+        let in_place =
+            |item: &item::Item| (item.position, item.offset, item.rate) == (0.0, 0.0, 1.0) && item.ruler == timebase::Ruler::Project;
+        let at = before.iter().position(|(item, _)| in_place(item)).filter(|_| !notes.is_empty());
+        let into = at.map(|at| before.remove(at));
+        for (item, content) in before {
+            let id = item.id;
+            out.push(if content.notes.is_empty() && content.events.is_empty() {
+                item::ItemAction::RemoveItem { id }
+            } else {
+                let data = content.write_into(&item.data);
+                item::ItemAction::SetItemData { id, data }
+            });
+        }
+        if notes.is_empty() {
+            continue;
+        }
+        let end = notes.iter().map(|n| n.at + n.length).fold(0.0, f64::max) + 1.0;
+        let add = |content: &mut midi_item::MidiItem| {
+            let next = content.notes.keys().map(|id| id.0 + 1).max().unwrap_or(0);
+            for (id, note) in (next..).zip(&notes) {
                 let start = ticks(note.at).max(0);
                 let length = (ticks(note.at + note.length.max(0.001)) - start).max(1);
                 content.notes.insert(
-                    midi_item::NoteId(n as u64 + 1),
+                    midi_item::NoteId(id),
                     midi_item::Note::new(start, length, note.pitch.min(127), note.velocity.clamp(1, 127)),
                 );
             }
-            let end = notes.iter().map(|n| n.at + n.length).fold(0.0, f64::max) + 1.0;
-            item::ItemAction::AddItem {
-                item: content.item(ids.take(), track, 0.0, end),
+        };
+        if let Some((item, mut content)) = into {
+            let longer = end > item.end();
+            if longer {
+                // What it was cut before stays unheard.
+                let cut = ticks(item.end());
+                content.notes.retain(|_, note| note.start < cut);
+                content.events.retain(|_, event| event.at < cut);
             }
-        })
-        .collect()
+            add(&mut content);
+            let (id, data) = (item.id, content.write_into(&item.data));
+            out.push(item::ItemAction::SetItemData { id, data });
+            let lock = |locked| item::ItemAction::SetItemLock { id, locked };
+            let trim = item::ItemAction::TrimItem { id, start: 0.0, end };
+            match (longer, item.locked) {
+                (false, _) => {}
+                (true, false) => out.push(trim),
+                (true, true) => out.extend([lock(false), trim, lock(true)]),
+            }
+        } else {
+            let mut content = midi_item::MidiItem::default();
+            add(&mut content);
+            let mut item = content.item(ids.take(), track, 0.0, end);
+            item.data.insert(WRITTEN_FROM.to_string(), mark.clone());
+            out.push(item::ItemAction::AddItem { item });
+        }
+    }
+    out
 }
 
 /// Each class's events evened out toward their median, as gain changes on
@@ -724,10 +963,11 @@ impl Editor for EditingEngine {
                     (None, Some(at)) => class.as_ref().map_or(at, |c| detect::recorded_at(&song, &group, c, at)),
                     (None, None) => return Err(RequestError::NothingNamed),
                 };
+                let heard = comps::as_cut(&song, &group);
                 Ok(EditAnswer::Explain(detect::explain(
                     &self.media,
-                    &song,
-                    &group,
+                    &heard,
+                    heard.group(id)?,
                     event,
                     at,
                     window_ms.unwrap_or(40.0),
@@ -740,14 +980,17 @@ impl Editor for EditingEngine {
                 sources,
                 band_hz,
                 ..
-            } => Ok(EditAnswer::Fundamental(detect::fundamental(
-                &self.media,
-                &song,
-                &group(id)?,
-                &class,
-                &sources,
-                band_hz,
-            )?)),
+            } => {
+                let heard = comps::as_cut(&song, &group(id)?);
+                Ok(EditAnswer::Fundamental(detect::fundamental(
+                    &self.media,
+                    &heard,
+                    heard.group(id)?,
+                    &class,
+                    &sources,
+                    band_hz,
+                )?))
+            }
             EditQuery::Judge {
                 group: id,
                 place,

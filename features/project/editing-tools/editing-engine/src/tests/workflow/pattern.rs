@@ -168,3 +168,131 @@ fn too_few_bars_are_quantized_as_guided_and_said() {
     let said = outcome.report.notes.iter().filter(|n| n.starts_with("Tag: too few bars")).count();
     assert_eq!(said, 1, "{:?}", outcome.report.notes);
 }
+
+#[test]
+fn every_section_of_a_name_is_quantized() {
+    let strokes: Vec<(&'static str, f64)> = (0..32).map(|n| ("Kick", 1.0 + f64::from(n) * 0.5 + 0.012)).collect();
+    let (mut song, engine) = played(&strokes, None);
+    let chorus = |from, to| editing::Section {
+        name: "Chorus".into(),
+        span: editing::Span { from, to },
+    };
+    song.sections = vec![chorus(2.9, 4.9), chorus(8.9, 10.9)];
+    let EditRequest::QuantizeEvents { settings, .. } = to(Target::Grid) else {
+        unreachable!()
+    };
+    let (after, ..) = run(
+        &engine,
+        &song,
+        EditRequest::QuantizeEvents {
+            group: GROUP,
+            place: Where {
+                spans: Vec::new(),
+                sections: vec!["Chorus".into()],
+            },
+            settings,
+            lock: None,
+            plan: Vec::new(),
+        },
+    );
+    for (_, at) in &strokes {
+        let line = at - 0.012;
+        let inside = (2.9..4.9).contains(at) || (8.9..10.9).contains(at);
+        let expected = if inside { line } else { *at };
+        assert!((now(&after, *at) - expected).abs() < 0.002, "{at}: {}", now(&after, *at));
+    }
+}
+
+/// A shaker on sixteenths, every fourth accented, and a tambourine twice as
+/// loud on the same ones, each on its own track: every stroke of both found.
+#[test]
+fn overdubbed_percussion_keeps_its_soft_strokes_beside_a_louder_part() {
+    let length = 10.0;
+    let (mut shaker, mut tambourine) = (silence(length, 1), silence(length, 2));
+    let strokes = 64;
+    for n in 0..strokes {
+        let at = 1.0 + f64::from(n) * 0.125;
+        let soft = if n % 4 == 0 { 0.25 } else { 0.09 };
+        strike(&mut shaker, at, 5000.0, soft, 0.06, 10 + n as u64);
+        strike(&mut tambourine, at + 0.004, 3000.0, 0.5, 0.06, 200 + n as u64);
+    }
+    let folder = |id, name: &str, parent: Option<u64>| Track {
+        parent: parent.map(TrackId),
+        ..Track::new(TrackId(id), name)
+    };
+    let song = Song {
+        tracks: Tracks::from_tracks([
+            folder(1, "Percussion", None),
+            folder(2, "Shaker", Some(1)),
+            folder(3, "Tambourine", Some(1)),
+        ]),
+        items: Items::from_items([audio_item(1, 2, "shaker.wav", length), audio_item(2, 3, "tambourine.wav", length)]),
+        ..Song::default()
+    };
+    let engine = EditingEngine::new(Memory::with([("shaker.wav", shaker), ("tambourine.wav", tambourine)]));
+    let set_up = EditRequest::SetUpKit {
+        group: GROUP,
+        folder: Some(TrackId(1)),
+    };
+    let (song, outcome, _) = run(&engine, &song, set_up);
+    assert!(
+        outcome
+            .report
+            .notes
+            .iter()
+            .any(|note| note.contains("Shaker (Shaker), Tambourine (Tambourine)")),
+        "{:?}",
+        outcome.report.notes
+    );
+    let detect = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    };
+    let (song, ..) = run(&engine, &song, detect);
+    for class in ["Shaker", "Tambourine"] {
+        let found = group(&song).events.iter().filter(|e| e.class.0 == class).count();
+        assert_eq!(found, strokes as usize, "{class}");
+    }
+}
+
+/// A kit's own folder set up with percussion and a second kit inside it:
+/// they are left out, and said.
+#[test]
+fn a_kit_is_set_up_without_the_percussion_and_the_other_kit_in_its_folder() {
+    let track = |id, name: &str, parent: Option<u64>| Track {
+        parent: parent.map(TrackId),
+        ..Track::new(TrackId(id), name)
+    };
+    let tracks = [
+        track(1, "Drums", None),
+        track(2, "Drum Kit", Some(1)),
+        track(3, "Kick", Some(2)),
+        track(4, "Snare", Some(2)),
+        track(5, "Rooms", Some(1)),
+        track(6, "Electronic Kit", Some(1)),
+        track(7, "Kick 808", Some(6)),
+        track(8, "Percussion", Some(1)),
+        track(9, "Shaker", Some(8)),
+    ];
+    let song = Song {
+        tracks: Tracks::from_tracks(tracks),
+        items: Items::from_items([3, 4, 5, 7, 9].map(|id| audio_item(id, id, "a.wav", 10.0))),
+        ..Song::default()
+    };
+    let engine = EditingEngine::new(Memory::with([]));
+    let (after, outcome, _) = run(
+        &engine,
+        &song,
+        EditRequest::SetUpKit {
+            group: GROUP,
+            folder: None,
+        },
+    );
+    let mics: Vec<u64> = group(&after).tracks.iter().map(|t| t.track.0).collect();
+    assert_eq!(mics, [3, 4, 5]);
+    let left = outcome.report.notes.iter().find(|note| note.starts_with("left out")).expect("said");
+    assert!(left.contains("Kick 808, Shaker"), "{left}");
+}

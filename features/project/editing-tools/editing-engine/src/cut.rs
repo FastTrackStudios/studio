@@ -22,13 +22,14 @@
 //! Also here: a stretch put back as recorded, a stretch taken out, and a
 //! group's lanes set up.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use comping::{Choice, CompingAction, Lane, LaneId};
 use editing::{
     EditGroup, EditLanes, EditOutcome, EditingAction, GroupTrack, Report, RequestError, Settings, Song, Span,
     placement::{Cut, Fill, Hit, Piece},
     render::{Joins, TrackLanes, Warp},
+    service::source_of,
 };
 use item::{ItemAction, ItemId};
 use slip_dsp::solve::{self, Edit, Limits, Stroke};
@@ -97,14 +98,39 @@ fn cut_tracks(group: &EditGroup) -> Vec<(&GroupTrack, EditLanes)> {
     group.tracks.iter().filter_map(|t| Some((t, t.lanes?))).collect()
 }
 
-/// The stretch every track's lanes cover, together.
+/// The slices of an edit lane that lay the recording out: all but a copy, a
+/// stretch of recording that a slice before it plays already (one pasted
+/// past the end, say), which no cut is to lay over.
+fn laying(slices: Vec<item::Item>) -> Vec<item::Item> {
+    let plays = |i: &item::Item| {
+        let (a, b) = (i.content_time(i.position), i.content_time(i.end()));
+        (a.min(b), a.max(b))
+    };
+    let mut played: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+    slices
+        .into_iter()
+        .filter(|slice| {
+            let Some(file) = source_of(slice) else { return true };
+            let (from, to) = plays(slice);
+            let before = played.entry(file.to_string()).or_default();
+            let again: f64 = before.iter().map(|(a, b)| (b.min(to) - a.max(from)).max(0.0)).sum();
+            before.push((from, to));
+            again <= (to - from) / 2.0
+        })
+        .collect()
+}
+
+/// The stretch every track's lanes cover, together, copies aside.
 fn whole(song: &Song, tracks: &[(&GroupTrack, EditLanes)]) -> Option<(f64, f64)> {
     tracks
         .iter()
         .flat_map(|(t, lanes)| {
-            song.on_lane(t.track, Some(lanes.source))
-                .into_iter()
-                .chain(song.on_lane(t.track, Some(lanes.edit)))
+            let source = song.on_lane(t.track, Some(lanes.source));
+            // Only a slice past the recording's end can carry it further.
+            let end = source.iter().map(item::Item::end).fold(0.0, f64::max);
+            let edit = song.on_lane(t.track, Some(lanes.edit));
+            let further = edit.iter().any(|i| i.end() > end);
+            source.into_iter().chain(if further { laying(edit) } else { edit })
         })
         .map(|i| (i.position, i.end()))
         .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
@@ -128,10 +154,17 @@ const AS_PLAYED: f64 = 0.003;
 /// `edit` with what can't be done for the pairs it asks too much of
 /// settled: two strokes sent to one place, or past each other, or pulled
 /// apart where no cut fits between them, keep the distance they were
-/// played at, the lesser of the two riding the other. With what was
-/// settled, to say.
+/// played at, the lesser of the two riding the other; one of `staying` is
+/// never the one that gives way. With what was settled, to say.
 #[must_use]
-pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Edit, base: Base) -> (Edit, Vec<String>) {
+pub fn settled(
+    song: &Song,
+    group: &EditGroup,
+    settings: &Settings,
+    mut edit: Edit,
+    base: Base,
+    staying: &BTreeSet<String>,
+) -> (Edit, Vec<String>) {
     let strokes = strokes(song, group, base);
     let of = |id: &str| strokes.iter().find(|s| s.id == id);
     let mut notes = Vec::new();
@@ -148,13 +181,24 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
             if (a.now - b.now).abs() > LOOSE {
                 continue;
             }
-            // The lead class leads, then the louder.
-            let rank = |s: &Stroke| (settings.lead.as_ref().is_some_and(|c| c.0 == s.class), s.peak_db);
-            let (lead, rider) = if rank(b) > rank(a) { (b, a) } else { (a, b) };
             // Whole groups are joined, first stroke to first, so a chain
             // never comes back round on itself.
-            let (first, second) = (led_by(&strokes, &edit, &lead.id), led_by(&strokes, &edit, &rider.id));
-            if first == second {
+            let heads = [a, b].map(|s| led_by(&strokes, &edit, &s.id));
+            // One that stays leads, then the lead class, then the louder.
+            let rank = |s: &Stroke, head: &String| {
+                (
+                    staying.contains(head),
+                    settings.lead.as_ref().is_some_and(|c| c.0 == s.class),
+                    s.peak_db,
+                )
+            };
+            let [of_a, of_b] = heads;
+            let (lead, first, rider, second) = if rank(b, &of_b) > rank(a, &of_a) {
+                (b, of_b, a, of_a)
+            } else {
+                (a, of_a, b, of_b)
+            };
+            if first == second || staying.contains(&second) {
                 continue;
             }
             edit.targets.remove(&second);
@@ -322,9 +366,14 @@ pub fn cut_with(
             .collect(),
     );
     let reference = tracks.iter().find(|(t, _)| t.reference).or(tracks.first());
-    let takes = reference.map_or_else(Vec::new, |(t, lanes)| {
+    let mut takes = reference.map_or_else(Vec::new, |(t, lanes)| {
         slicing_dsp::takes::takes_of(&song.on_lane(t.track, Some(lanes.source)))
     });
+    // The last stroke rings for as long as any mic holds it.
+    if let Some(last) = takes.iter_mut().max_by(|a, b| a.to.total_cmp(&b.to)) {
+        let sources = tracks.iter().flat_map(|(t, lanes)| song.on_lane(t.track, Some(lanes.source)));
+        last.to = sources.map(|i| i.end()).fold(last.to, f64::max);
+    }
     let fill = Fill {
         crossfade: xfade,
         stretch_only: stretching,
@@ -557,6 +606,35 @@ pub fn forwards(song: &Song, group: &EditGroup) -> Result<(), RequestError> {
         .try_for_each(|(track, lanes)| crate::judge::forwards(track.track, &song.on_lane(track.track, Some(lanes.source))))
 }
 
+/// How long before a hit an end of a stretch may be and still mean to be at
+/// it, and how much of a hit before the stretch stays out of it, seconds.
+const AT_A_HIT: f64 = 0.015;
+const HEAD: f64 = 0.010;
+
+/// `span` with each end between two hits, wherever the hits play and were
+/// recorded: a stretch asked for from a bar line has the hit on it whole,
+/// though it was recorded before the line, and none of the one it ends at.
+#[must_use]
+pub fn between_hits(song: &Song, group: &EditGroup, span: Span) -> Span {
+    let playing = song.playing(group);
+    let hits: Vec<(f64, f64)> = group
+        .events
+        .iter()
+        .filter_map(|event| Some((event.at, playing.plays(event)?)))
+        .collect();
+    let lead = group.settings.lead_ms / 1000.0;
+    let seam = |at: f64| {
+        let (later, earlier): (Vec<_>, Vec<_>) = hits.iter().partition(|(_, plays)| *plays >= at - AT_A_HIT);
+        let before = earlier.iter().map(|(a, b)| a.max(*b) + HEAD).fold(at, f64::max);
+        later.iter().map(|(a, b)| a.min(*b) - lead).fold(before, f64::min).max(0.0)
+    };
+    let from = seam(span.from);
+    Span {
+        from,
+        to: seam(span.to).max(from),
+    }
+}
+
 /// `span` taken out of some tracks' edit lanes (all the group's when
 /// none): cut at both ends, the ends faded over 2 ms.
 #[must_use]
@@ -599,13 +677,40 @@ pub fn remove_span(song: &Song, group: &EditGroup, span: Span, only: &[track::Tr
     out
 }
 
+/// How a kit is cut now, by one of its tracks (every track is cut alike).
+struct AsCut {
+    slices: Vec<item::Item>,
+    /// What they are cut from.
+    whole: Vec<item::Item>,
+    /// What each mic keeps in phase with where it is drawn out.
+    guide: Vec<item::Item>,
+}
+
+impl AsCut {
+    fn of(song: &Song, group: &EditGroup) -> Option<AsCut> {
+        let tracks = cut_tracks(group);
+        let on = |track: &GroupTrack, lane| song.on_lane(track.track, Some(lane));
+        // The mic that holds the most of the song says it for all: one
+        // recorded for a verse knows nothing of how the rest was cut.
+        let held = |whole: &[item::Item]| whole.iter().map(|i| i.length).sum::<f64>();
+        let (slices, whole) = tracks
+            .iter()
+            .map(|(track, lanes)| (on(track, lanes.edit), on(track, lanes.source)))
+            .filter(|(slices, whole)| !slices.is_empty() && !whole.is_empty())
+            .reduce(|most, next| if held(&next.1) > held(&most.1) + 1e-3 { next } else { most })?;
+        let guide = guide(&tracks).map_or_else(|| whole.clone(), |(track, lanes)| on(track, lanes.source));
+        Some(AsCut { slices, whole, guide })
+    }
+}
+
 /// Every track of the group given a source lane (the comp that plays,
 /// or a new lane holding what it has) and an edit lane holding a copy of
-/// it, playing; with `reset`, a group already set up has its source
+/// it, playing (cut as the others are, where they are cut already); with `reset`, a group already set up has its source
 /// copied onto its edit lane again (old `DRUMS_EDIT_LANES`).
 #[must_use]
 pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) -> EditOutcome {
     let mut out = EditOutcome::default();
+    let cut_already = AsCut::of(song, group);
     for track in &group.tracks {
         let copy_onto = |lane: LaneId, from: &[item::Item], ids: &mut Ids| -> Vec<ItemAction> {
             from.iter()
@@ -694,7 +799,18 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
             held.sort_by(|a, b| a.position.total_cmp(&b.position));
         }
         let edit = fresh("Edit", &mut out);
-        out.items.extend(copy_onto(edit, &held, ids));
+        // A mic that joins a kit already cut is cut as the kit is.
+        match cut_already.as_ref().filter(|_| !reset) {
+            Some(kit) => out.items.extend(slicing_dsp::items::alike(
+                &kit.slices,
+                &kit.whole,
+                &held,
+                edit,
+                &kit.guide,
+                &mut || ids.take(),
+            )),
+            None => out.items.extend(copy_onto(edit, &held, ids)),
+        }
         out.comping.push((track.track, CompingAction::PlayLane { lane: edit }));
         out.editing.push(EditingAction::SetTrackLanes {
             id: group.id,

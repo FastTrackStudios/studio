@@ -6,7 +6,7 @@
 # built from the main workspace.
 [workspace]
 resolver = "3"
-members = ["module", "keyflow-module"]
+members = ["module", "decoder-module"]
 
 [workspace.package]
 edition = "2024"
@@ -18,6 +18,115 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 debug = false
+
+# Most of the module is not sound but the project read from JSON: small, and
+# only what a block runs through fast.
+[profile.release.package."*"]
+opt-level = "s"
+[profile.release.package.audio]
+opt-level = 3
+[profile.release.package.audio-item-player]
+opt-level = 3
+[profile.release.package.comp-engine]
+opt-level = 3
+[profile.release.package.curve]
+opt-level = 3
+[profile.release.package.delay-dsp]
+opt-level = 3
+[profile.release.package.delay-engine]
+opt-level = 3
+[profile.release.package.device-input]
+opt-level = 3
+[profile.release.package.dsp-core]
+opt-level = 3
+[profile.release.package.dynamics-dsp]
+opt-level = 3
+[profile.release.package.eq-dsp]
+opt-level = 3
+[profile.release.package.eq-engine]
+opt-level = 3
+[profile.release.package.effect-slot]
+opt-level = 3
+[profile.release.package.fast-interleave]
+opt-level = 3
+[profile.release.package.fixed-resample]
+opt-level = 3
+[profile.release.package.gate-engine]
+opt-level = 3
+[profile.release.package.graph-engine]
+opt-level = 3
+[profile.release.package.limiter-engine]
+opt-level = 3
+[profile.release.package.libm]
+opt-level = 3
+[profile.release.package.metronome]
+opt-level = 3
+[profile.release.package.midi-item-player]
+opt-level = 3
+[profile.release.package.modulation-dsp]
+opt-level = 3
+[profile.release.package.modulation-engine]
+opt-level = 3
+[profile.release.package.multiband-dsp]
+opt-level = 3
+[profile.release.package.num-complex]
+opt-level = 3
+[profile.release.package.pitch-dsp]
+opt-level = 3
+[profile.release.package.pitch-detection-dsp]
+opt-level = 3
+[profile.release.package.processor]
+opt-level = 3
+[profile.release.package.realfft]
+opt-level = 3
+[profile.release.package.reverb-dsp]
+opt-level = 3
+[profile.release.package.reverb-engine]
+opt-level = 3
+[profile.release.package.render-ahead]
+opt-level = 3
+[profile.release.package.rubato]
+opt-level = 3
+[profile.release.package.rustfft]
+opt-level = 3
+[profile.release.package.sample-stream]
+opt-level = 3
+[profile.release.package.sampler-bank]
+opt-level = 3
+[profile.release.package.sampler-dsp]
+opt-level = 3
+[profile.release.package.sampler-engine]
+opt-level = 3
+[profile.release.package.saturation-dsp]
+opt-level = 3
+[profile.release.package.saturation-engine]
+opt-level = 3
+[profile.release.package.stretch-dsp]
+opt-level = 3
+[profile.release.package.strip-fader]
+opt-level = 3
+[profile.release.package.strip-meter]
+opt-level = 3
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.release.package.symphonia-codec-aac]
+opt-level = 3
+[profile.release.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.release.package.symphonia-bundle-flac]
+opt-level = 3
+[profile.release.package.symphonia-core]
+opt-level = 3
+[profile.release.package.symphonia-format-ogg]
+opt-level = 3
+[profile.release.package.transpose]
+opt-level = 3
+[profile.release.package.transport-engine]
+opt-level = 3
+[profile.release.package.vocal-tuning-dsp]
+opt-level = 3
+[profile.release.package.vocal-tuning-engine]
+opt-level = 3
 
 [patch."https://github.com/FastTrackStudios/architect"]
 architect = { path = "target/architect-wasm/architect" }

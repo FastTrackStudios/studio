@@ -18,10 +18,13 @@ text-files.workspace = true
 futures-util.workspace = true
 # What was changed here, done again on another device's change.
 setlist.workspace = true
+# A chart of this device's played by a set made here.
+song.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# What was kept and doesn't read is said.
+tracing.workspace = true
 
 [dev-dependencies]
 drive-access-fake.workspace = true
 pollster.workspace = true
-song.workspace = true

@@ -1,4 +1,8 @@
-use alloc::{string::ToString, vec, vec::Vec};
+use alloc::{
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 
 use audio_item::AudioItem;
 use comping::{CompingAction, Lane, LaneId};
@@ -436,4 +440,627 @@ fn automation_closes_up_with_its_track_and_markers_only_with_the_whole_song() {
         },
     );
     assert_eq!((last(&wide, 0), wide.marks.markers()[0].at), (5.0, 6.0));
+}
+
+#[test]
+fn a_reversed_item_is_trimmed_no_further_than_its_content_and_only_recordings_are_reversed() {
+    let project = with([Item {
+        reversed: true,
+        ..piece(1, AMP, 5.0, 1.0, 0.5)
+    }]);
+    let trimmed = |start, end| {
+        let asked = R::TrimItems { on: on(&[1]), start, end };
+        places(&after(&project, &asked).0)[0]
+    };
+    // Its recording starts at its end: half a second is left there.
+    assert_eq!(trimmed(None, Some(9.0)), (1, 5.0, 1.5, 0.0));
+    assert_eq!(trimmed(Some(5.25), None), (1, 5.25, 0.75, 0.5));
+    let notes = with([Item::new(ItemId(1), AMP, "midi", 0.0, 1.0)]);
+    let refused = plan(&notes, &R::ReverseItems { on: on(&[1]) });
+    assert!(matches!(refused, Err(ArrangeError::NothingToDo { .. })), "{refused:?}");
+}
+
+#[test]
+fn what_ends_where_a_stretch_starts_stays() {
+    let project = with([piece(1, AMP, 0.0, 2.0005, 0.0), piece(2, AMP, 2.0005, 2.0, 5.0)]);
+    let bar = On {
+        tracks: vec![AMP],
+        from: Some(2.0),
+        to: Some(3.0),
+        ..On::default()
+    };
+    let (cut, _) = after(&project, &R::RemoveItems { on: bar, close: true });
+    assert_eq!(places(&cut), [(1, 0.0, 2.0005, 0.0), (1, 2.0, 1.0005, 5.9995)]);
+}
+
+// ── a track with a comp ─────────────────────────────────────────────────
+
+mod comps {
+    use comping::{Area, Choice, Comp, CompId, Comping};
+
+    use super::*;
+
+    const TAKE: LaneId = LaneId(1);
+    const PUNCH: LaneId = LaneId(2);
+    const COMP: CompId = CompId(1);
+
+    fn on_lane(lane: LaneId, item: Item) -> Item {
+        Item { lane: Some(lane), ..item }
+    }
+
+    /// The amp: a take from 0 to 10 with a punch over it from 4 to 6, comped.
+    /// The DI has no lanes.
+    fn punched() -> ProjectState {
+        let mut comping = vec![TAKE, PUNCH]
+            .into_iter()
+            .map(|lane| CompingAction::AddLane {
+                lane: Lane::new(lane, "take"),
+                at: None,
+            })
+            .collect::<Vec<_>>();
+        comping.push(CompingAction::CreateComp {
+            id: COMP,
+            name: "Comp".to_string(),
+        });
+        for area in [Area::new(-1.0, 4.0, TAKE), Area::new(4.0, 6.0, PUNCH), Area::new(6.0, 11.0, TAKE)] {
+            comping.push(CompingAction::AddCompArea { comp: COMP, area });
+        }
+        comping.push(CompingAction::SetActiveComp { id: Some(COMP) });
+        let owner = Owner::Track(AMP);
+        let lanes: Vec<ProjectAction> = comping.into_iter().map(|action| LaneAction { owner, action }.into()).collect();
+        let items = [
+            on_lane(TAKE, piece(1, AMP, 0.0, 10.0, 0.0)),
+            on_lane(PUNCH, piece(2, AMP, 4.0, 2.0, 100.0)),
+        ];
+        let items: Vec<ProjectAction> = items.into_iter().map(|item| ItemAction::AddItem { item }.into()).collect();
+        song().apply_all(&lanes).unwrap().apply_all(&items).unwrap()
+    }
+
+    fn areas(project: &ProjectState) -> Vec<(f64, f64, u64)> {
+        let comping: Comping = project.comping(Owner::Track(AMP));
+        let comp: &Comp = comping.comp(COMP).unwrap();
+        comp.areas.iter().map(|area| (area.start, area.end, area.lane.0)).collect()
+    }
+
+    fn all() -> On {
+        On {
+            tracks: vec![AMP],
+            ..On::default()
+        }
+    }
+
+    #[test]
+    fn a_punch_nudged_or_copied_is_heard_where_it_is() {
+        let (moved, _) = after(&punched(), &R::NudgeItems { on: on(&[2]), by: 1.0 });
+        assert_eq!(areas(&moved), [(-1.0, 5.0, 1), (5.0, 7.0, 2), (7.0, 11.0, 1)]);
+        let (moved, _) = after(&punched(), &R::NudgeItems { on: all(), by: 1.0 });
+        assert_eq!(areas(&moved), [(0.0, 5.0, 1), (5.0, 7.0, 2), (7.0, 12.0, 1)]);
+        let copy = R::CopyItems {
+            on: on(&[2]),
+            to: 20.0,
+            track: None,
+        };
+        let (copied, _) = after(&punched(), &copy);
+        assert_eq!(areas(&copied), [(-1.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 11.0, 1), (20.0, 22.0, 2)]);
+        let (twice, _) = after(&punched(), &R::DuplicateItems { on: all(), times: 1 });
+        assert_eq!(areas(&twice)[2..], [(6.0, 14.0, 1), (14.0, 16.0, 2), (16.0, 20.0, 1)]);
+    }
+
+    #[test]
+    fn what_was_cut_and_what_comes_from_another_track_is_heard_where_its_pasted() {
+        let paste = |items| R::PasteItems {
+            items,
+            to: 2.0,
+            track: Some(AMP),
+        };
+        let (pasted, _) = after(&punched(), &paste(vec![piece(90, DI, 0.0, 1.0, 0.0)]));
+        assert_eq!(
+            areas(&pasted),
+            [(-1.0, 2.0, 1), (2.0, 3.0, 1), (3.0, 4.0, 1), (4.0, 6.0, 2), (6.0, 11.0, 1)]
+        );
+        let cut = punched().items.get(ItemId(2)).unwrap().clone();
+        let (without, _) = after(
+            &punched(),
+            &R::RemoveItems {
+                on: on(&[2]),
+                close: false,
+            },
+        );
+        let (back, _) = after(&without, &paste(vec![cut]));
+        assert_eq!(areas(&back), [(-1.0, 2.0, 1), (2.0, 4.0, 2), (4.0, 11.0, 1)]);
+    }
+
+    #[test]
+    fn a_punch_deleted_brings_back_the_take_and_a_stretch_deleted_is_quiet() {
+        let (gone, _) = after(
+            &punched(),
+            &R::RemoveItems {
+                on: on(&[2]),
+                close: false,
+            },
+        );
+        assert_eq!(areas(&gone), [(-1.0, 11.0, 1)]);
+        let stretch = On {
+            from: Some(4.5),
+            to: Some(5.5),
+            ..all()
+        };
+        let (quiet, outcome) = after(&punched(), &R::RemoveItems { on: stretch, close: false });
+        assert_eq!(areas(&quiet), areas(&punched()));
+        assert_eq!(
+            quiet.items.get(ItemId(1)).unwrap().length,
+            10.0,
+            "the take under it is whole: {outcome:?}"
+        );
+        assert_eq!(places(&quiet), [(1, 0.0, 10.0, 0.0), (1, 4.0, 0.5, 100.0), (1, 5.5, 0.5, 101.5)]);
+    }
+
+    #[test]
+    fn a_take_locked_in_place_refuses_time_and_a_hidden_piece_of_the_lane_heard_closes_up() {
+        let lock = ItemAction::SetItemLock {
+            id: ItemId(1),
+            locked: true,
+        };
+        let locked = punched().apply(&lock.into()).unwrap();
+        let open = R::InsertTime {
+            at: 5.0,
+            seconds: 2.0,
+            tracks: vec![AMP],
+        };
+        assert!(matches!(plan(&locked, &open), Err(ArrangeError::NothingToDo { .. })));
+        // The take in two pieces: the later one isn't heard where the bar is.
+        let split = ItemAction::SplitItem {
+            id: ItemId(1),
+            at: 5.0,
+            new_id: ItemId(9),
+        };
+        let cut = punched().apply(&split.into()).unwrap();
+        let bar = On {
+            from: Some(4.5),
+            to: Some(5.5),
+            ..all()
+        };
+        let (closed, _) = after(&cut, &R::RemoveItems { on: bar, close: true });
+        assert_eq!(
+            places(&closed)[1..],
+            [(1, 4.0, 0.5, 100.0), (1, 4.5, 0.5, 101.5), (1, 4.5, 4.5, 5.5)]
+        );
+        assert_eq!(areas(&closed), [(-1.0, 4.0, 1), (4.0, 5.0, 2), (5.0, 10.0, 1)]);
+    }
+
+    #[test]
+    fn time_goes_from_and_into_every_lane_and_the_comp_with_it() {
+        let bar = On {
+            from: Some(5.0),
+            to: Some(7.0),
+            ..all()
+        };
+        let (closed, _) = after(&punched(), &R::RemoveItems { on: bar, close: true });
+        assert_eq!(areas(&closed), [(-1.0, 4.0, 1), (4.0, 5.0, 2), (5.0, 9.0, 1)]);
+        assert_eq!(places(&closed), [(1, 0.0, 5.0, 0.0), (1, 4.0, 1.0, 100.0), (1, 5.0, 3.0, 7.0)]);
+        // A punch closed up: the take after it is still that take's time.
+        let (closed, _) = after(&punched(), &R::RemoveItems { on: on(&[2]), close: true });
+        assert_eq!(areas(&closed), [(-1.0, 9.0, 1)]);
+        assert_eq!(places(&closed), [(1, 0.0, 4.0, 0.0), (1, 4.0, 4.0, 6.0)]);
+        let open = R::InsertTime {
+            at: 5.0,
+            seconds: 2.0,
+            tracks: vec![AMP],
+        };
+        let (opened, _) = after(&punched(), &open);
+        assert_eq!(areas(&opened), [(-1.0, 4.0, 1), (4.0, 8.0, 2), (8.0, 13.0, 1)]);
+        assert_eq!(opened.comping(Owner::Track(AMP)).active(), Some(Choice::Comp(COMP)));
+        assert_eq!(
+            places(&opened),
+            [(1, 0.0, 5.0, 0.0), (1, 4.0, 1.0, 100.0), (1, 7.0, 5.0, 5.0), (1, 7.0, 1.0, 101.0)]
+        );
+    }
+}
+
+// ── an edited kit ───────────────────────────────────────────────────────
+
+mod kits {
+    use editing::{Accepted, ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction, Event, EventId, GroupTrack, Preset, SpotKind};
+
+    use super::*;
+
+    const SOURCE: LaneId = LaneId(1);
+    const EDIT: LaneId = LaneId(2);
+    const KIT: EditGroupId = EditGroupId(2);
+
+    /// Hits recorded at these places, played on the beat: a slice starts
+    /// 4 ms before its hit and fades out for 5 ms under the next.
+    const RECORDED: [f64; 6] = [0.990, 2.012, 2.985, 4.020, 5.000, 6.011];
+
+    /// The mics' recordings on their source lanes and the slices on their
+    /// edit lanes; the group after one of another instrument.
+    fn kit() -> ProjectState {
+        let mut actions: Vec<ProjectAction> = Vec::new();
+        let mut items = 0;
+        for track in [AMP, DI] {
+            for (lane, name) in [(SOURCE, "Source"), (EDIT, "Edit")] {
+                let action = CompingAction::AddLane {
+                    lane: Lane::new(lane, name),
+                    at: None,
+                };
+                actions.push(
+                    LaneAction {
+                        owner: Owner::Track(track),
+                        action,
+                    }
+                    .into(),
+                );
+            }
+            let action = CompingAction::PlayLane { lane: EDIT };
+            actions.push(
+                LaneAction {
+                    owner: Owner::Track(track),
+                    action,
+                }
+                .into(),
+            );
+            let mut add = |lane, position: f64, length: f64, offset: f64| {
+                items += 1;
+                let item = Item {
+                    lane: Some(lane),
+                    ..piece(items, track, position, length, offset)
+                };
+                actions.push(ItemAction::AddItem { item }.into());
+                if lane == EDIT {
+                    let fades = ItemAction::SetFades {
+                        id: ItemId(items),
+                        fade_in: 0.005,
+                        fade_out: 0.005,
+                    };
+                    actions.push(fades.into());
+                }
+            };
+            add(SOURCE, 0.5, 7.5, 0.5);
+            for (n, recorded) in RECORDED.iter().enumerate() {
+                add(EDIT, (n + 1) as f64 - 0.004, 1.005, recorded - 0.004);
+            }
+        }
+        let mut group = EditGroup::new(KIT, "Kit", Preset::plain());
+        group.tracks = [AMP, DI]
+            .map(|track| GroupTrack {
+                lanes: Some(EditLanes {
+                    source: SOURCE,
+                    edit: EDIT,
+                }),
+                ..GroupTrack::new(track, [ClassLabel::new("A")])
+            })
+            .to_vec();
+        group.events = RECORDED
+            .iter()
+            .enumerate()
+            .map(|(n, at)| Event {
+                placed: Some((n + 1) as f64),
+                ..Event::new(EventId::new(alloc::format!("e{n}")), ClassLabel::new("A"), *at)
+            })
+            .collect();
+        group.accepted = vec![Accepted {
+            kind: SpotKind::Gap,
+            at: 5.5,
+        }];
+        let other = EditGroup::new(EditGroupId(9), "Keys", Preset::plain());
+        actions.extend([group, other].map(|group| EditingAction::AddEditGroup { group }.into()));
+        song().apply_all(&actions).unwrap()
+    }
+
+    fn lane(project: &ProjectState, track: TrackId, lane: LaneId) -> Vec<Item> {
+        let mut items: Vec<Item> = project.items.on(track).filter(|item| item.lane == Some(lane)).cloned().collect();
+        items.sort_by(|a, b| a.position.total_cmp(&b.position));
+        items
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    /// Every hit the group keeps is where its lanes have it: its place in
+    /// the recording is under its event on the source lane, and at its
+    /// placed time on the edit lane, on every mic; the hits, by name.
+    fn hits(project: &ProjectState) -> Vec<(String, f64)> {
+        let group = project.editing.group(KIT).unwrap();
+        for event in &group.events {
+            let n: usize = event.id.0[1..].parse().unwrap();
+            for (on, at) in [(SOURCE, event.at), (EDIT, event.placed.unwrap())] {
+                for track in [AMP, DI] {
+                    let items = lane(project, track, on);
+                    let item = items.iter().rev().find(|item| item.position <= at).unwrap();
+                    assert!(at < item.end(), "nothing plays at {at}");
+                    assert!(
+                        close(item.content_time(at), RECORDED[n]),
+                        "{n} on {on:?} at {at}: {}",
+                        item.content_time(at)
+                    );
+                }
+            }
+        }
+        group
+            .events
+            .iter()
+            .map(|event| (event.id.0.clone(), event.placed.unwrap()))
+            .collect()
+    }
+
+    fn named(hits: &[(&str, f64)]) -> Vec<(String, f64)> {
+        hits.iter().map(|(name, at)| ((*name).into(), *at)).collect()
+    }
+
+    fn same(a: &[(String, f64)], b: &[(&str, f64)]) {
+        let b = named(b);
+        assert!(
+            a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a.0 == b.0 && close(a.1, b.1)),
+            "{a:?}, not {b:?}"
+        );
+    }
+
+    #[test]
+    fn time_put_in_at_a_bar_line_moves_a_kits_recording_its_slices_and_its_hits() {
+        let before = kit();
+        same(
+            &hits(&before),
+            &[("e0", 1.0), ("e1", 2.0), ("e2", 3.0), ("e3", 4.0), ("e4", 5.0), ("e5", 6.0)],
+        );
+        let insert = R::InsertTime {
+            at: 3.0,
+            seconds: 2.0,
+            tracks: vec![],
+        };
+        let (wide, _) = after(&before, &insert);
+        same(
+            &hits(&wide),
+            &[("e0", 1.0), ("e1", 2.0), ("e2", 5.0), ("e3", 6.0), ("e4", 7.0), ("e5", 8.0)],
+        );
+        // No slice was cut: the hit's own moved whole, the one before it
+        // fades out where it did.
+        let slices = lane(&wide, AMP, EDIT);
+        assert_eq!(slices.len(), 6);
+        assert!(close(slices[1].end(), 3.001) && close(slices[2].position, 4.996));
+        let group = wide.editing.group(KIT).unwrap();
+        assert!(close(group.accepted[0].at, 7.5));
+        let order: Vec<_> = wide.editing.groups().iter().map(|group| group.id.0).collect();
+        assert_eq!(order, [2, 9]);
+    }
+
+    #[test]
+    fn time_put_in_on_one_mic_is_put_in_on_its_whole_kit() {
+        let insert = |tracks| R::InsertTime {
+            at: 3.0,
+            seconds: 2.0,
+            tracks,
+        };
+        let (one, _) = after(&kit(), &insert(vec![DI]));
+        let (all, _) = after(&kit(), &insert(vec![AMP, DI]));
+        assert_eq!(hits(&one), hits(&all));
+    }
+
+    /// Slices recorded early in the song played late in it: time put in
+    /// there moves the recording after it, and its hits with it.
+    #[test]
+    fn time_put_in_where_what_plays_was_recorded_elsewhere_moves_the_hits_too() {
+        let mut before = kit();
+        for track in [AMP, DI] {
+            for slice in lane(&before, track, EDIT).into_iter().skip(3) {
+                before = before.apply(&ItemAction::RemoveItem { id: slice.id }.into()).unwrap();
+            }
+            let mut early = lane(&before, track, EDIT)[0].clone();
+            early.id = ItemId(900 + track.0);
+            early.position += 4.0;
+            before = before.apply(&ItemAction::AddItem { item: early }.into()).unwrap();
+        }
+        let insert = R::InsertTime {
+            at: 5.5,
+            seconds: 2.0,
+            tracks: vec![],
+        };
+        let (wide, _) = after(&before, &insert);
+        let at = |project: &ProjectState| project.editing.group(KIT).unwrap().events[5].at;
+        assert!(close(at(&wide), at(&before) + 2.0), "the last hit's recording, and its event");
+        let source = lane(&wide, AMP, SOURCE);
+        assert!(close(source.last().unwrap().content_time(at(&wide)), RECORDED[5]));
+    }
+
+    #[test]
+    fn bars_taken_out_of_a_kit_are_gone_from_its_recording_too() {
+        let bars = On {
+            tracks: vec![AMP, DI],
+            from: Some(2.0),
+            to: Some(4.0),
+            ..On::default()
+        };
+        let (cut, _) = after(&kit(), &R::RemoveItems { on: bars, close: true });
+        same(&hits(&cut), &[("e0", 1.0), ("e3", 2.0), ("e4", 3.0), ("e5", 4.0)]);
+        let slices = lane(&cut, DI, EDIT);
+        assert_eq!(slices.len(), 4);
+        assert!(
+            close(slices[0].end(), 2.001) && close(slices[1].position, 1.996),
+            "one fades into the other"
+        );
+        assert!(close(cut.editing.group(KIT).unwrap().accepted[0].at, 3.5));
+    }
+
+    #[test]
+    fn a_slice_removed_and_closed_up_takes_its_hit_with_it() {
+        let before = kit();
+        let second = lane(&before, AMP, EDIT)[1].id.0;
+        let (cut, _) = after(
+            &before,
+            &R::RemoveItems {
+                on: on(&[second]),
+                close: true,
+            },
+        );
+        same(&hits(&cut), &[("e0", 1.0), ("e2", 2.0), ("e3", 3.0), ("e4", 4.0), ("e5", 5.0)]);
+    }
+
+    #[test]
+    fn a_stretch_removed_and_left_open_leaves_the_recording_and_the_hits() {
+        let before = kit();
+        let bar = On {
+            tracks: vec![AMP, DI],
+            from: Some(2.0),
+            to: Some(3.0),
+            ..On::default()
+        };
+        let (cut, _) = after(&before, &R::RemoveItems { on: bar, close: false });
+        assert_eq!(cut.editing, before.editing);
+        assert_eq!(lane(&cut, AMP, SOURCE), lane(&before, AMP, SOURCE));
+    }
+
+    fn bars(from: f64, to: f64) -> R {
+        let on = On {
+            tracks: vec![AMP, DI],
+            from: Some(from),
+            to: Some(to),
+            ..On::default()
+        };
+        R::RemoveItems { on, close: true }
+    }
+
+    /// `project` after `change` to its items.
+    fn but(project: &ProjectState, change: &[ItemAction]) -> ProjectState {
+        let change: Vec<ProjectAction> = change.iter().cloned().map(Into::into).collect();
+        project.apply_all(&change).unwrap()
+    }
+
+    #[test]
+    fn a_count_in_taken_off_the_front_leaves_the_first_hit_whole() {
+        // The third hit is recorded 15 ms before its line: there is no room
+        // for that before the song's start, and it is kept all the same.
+        let (cut, _) = after(&kit(), &bars(0.0, 3.0));
+        same(&hits(&cut), &[("e2", 0.0), ("e3", 1.0), ("e4", 2.0), ("e5", 3.0)]);
+        assert!(close(cut.editing.group(KIT).unwrap().events[0].at, 0.004));
+    }
+
+    #[test]
+    fn slices_pasted_elsewhere_are_closed_up_without_the_recording() {
+        // The last two slices, put where the second and third were.
+        let before = kit();
+        let mut moved = Vec::new();
+        for track in [AMP, DI] {
+            let slices = lane(&before, track, EDIT);
+            moved.extend([1, 2].map(|n| ItemAction::RemoveItem { id: slices[n].id }));
+            moved.extend([4, 5].map(|n| ItemAction::MoveItem {
+                id: slices[n].id,
+                track,
+                position: slices[n].position - 3.0,
+            }));
+        }
+        let before = but(&before, &moved);
+        let (cut, _) = after(&before, &bars(2.0, 4.0));
+        assert_eq!(cut.editing, before.editing);
+        assert_eq!(lane(&cut, AMP, SOURCE), lane(&before, AMP, SOURCE));
+        let slices = lane(&cut, AMP, EDIT);
+        assert_eq!(slices.len(), 3, "the first, the 4 ms of the next before the line, what came after");
+        assert!(close(slices[0].position, 0.996) && close(slices[2].position, 2.0));
+    }
+
+    #[test]
+    fn slices_closed_up_take_a_mic_with_nothing_there_along() {
+        let before = kit();
+        let quiet = lane(&before, DI, EDIT)[1].id;
+        let before = but(&before, &[ItemAction::RemoveItem { id: quiet }]);
+        let second = lane(&before, AMP, EDIT)[1].id.0;
+        let request = R::RemoveItems {
+            on: on(&[second]),
+            close: true,
+        };
+        let (cut, _) = after(&before, &request);
+        same(&hits(&cut), &[("e0", 1.0), ("e2", 2.0), ("e3", 3.0), ("e4", 4.0), ("e5", 5.0)]);
+    }
+
+    #[test]
+    fn time_taken_from_the_last_slices_long_fade_is_taken_from_the_slice_too() {
+        let mut before = kit();
+        for track in [AMP, DI] {
+            let last = lane(&before, track, EDIT)[5].clone();
+            let end = ItemAction::TrimItem {
+                id: last.id,
+                start: last.position,
+                end: last.position + 1.9,
+            };
+            let fade = ItemAction::SetFades {
+                id: last.id,
+                fade_in: 0.005,
+                fade_out: 1.5,
+            };
+            before = but(&before, &[end, fade]);
+        }
+        let (cut, _) = after(&before, &bars(6.8, 7.2));
+        let length = |project: &ProjectState| lane(project, AMP, EDIT)[5..].iter().map(|slice| slice.length).sum::<f64>();
+        assert!(
+            (length(&before) - length(&cut) - 0.4).abs() < 0.03,
+            "{} then {}",
+            length(&before),
+            length(&cut)
+        );
+    }
+
+    #[test]
+    fn a_locked_recording_keeps_its_kits_time() {
+        let before = kit();
+        let id = lane(&before, AMP, SOURCE)[0].id;
+        let held = but(&before, &[ItemAction::SetItemLock { id, locked: true }]);
+        let insert = R::InsertTime {
+            at: 3.0,
+            seconds: 2.0,
+            tracks: vec![],
+        };
+        for request in [insert, bars(2.0, 4.0)] {
+            let refused = plan(&held, &request);
+            assert!(
+                matches!(&refused, Err(ArrangeError::NothingToDo { why }) if why.contains("Amp")),
+                "{refused:?}"
+            );
+        }
+    }
+}
+
+/// Notes from 1 to 9 s in a song at 120 that goes to 60 at 5 s: cut and
+/// joined they are what they were, and a copied part starts with its own
+/// first note.
+#[test]
+fn notes_over_a_tempo_change_are_cut_joined_and_copied_by_the_beat() {
+    let mut notes = piece(1, AMP, 1.0, 8.0, 0.0);
+    notes.ruler = timebase::Ruler::Project;
+    let slower = tempo_map::TempoAction::SetTempoAt { at: 5.0, bpm: 60.0 };
+    let whole = with([notes]).apply(&slower.into()).unwrap();
+    let split = R::SplitItems {
+        on: on(&[1]),
+        at: vec![7.0],
+    };
+    let (cut, _) = after(&whole, &split);
+    // Beat 10 of it, where a beat is a second.
+    assert_eq!(places(&cut), [(1, 1.0, 6.0, 0.0), (1, 7.0, 2.0, 10.0)]);
+    let join = R::JoinPieces {
+        on: On {
+            tracks: vec![AMP],
+            ..On::default()
+        },
+        across: 0.002,
+    };
+    let (joined, _) = after(&cut, &join);
+    assert_eq!(places(&joined), places(&whole));
+    // The last two seconds copied to the start, where a beat is half one.
+    let copy = R::CopyItems {
+        on: On {
+            from: Some(7.0),
+            to: Some(9.0),
+            ..on(&[1])
+        },
+        to: 0.0,
+        track: Some(DI),
+    };
+    let (copied, _) = after(&whole, &copy);
+    assert_eq!(places(&copied)[1], (2, 0.0, 2.0, 5.0));
+    // Pulled out it stops where its notes do.
+    let out = R::TrimItems {
+        on: On::items(vec![ItemId(2)]),
+        start: Some(0.0),
+        end: None,
+    };
+    let (out, _) = after(&cut, &out);
+    assert_eq!(places(&out)[1], (1, 1.0, 8.0, 0.0));
 }

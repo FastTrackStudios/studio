@@ -1908,3 +1908,142 @@ fn a_place_accepted_stays_accepted_until_its_listed_again() {
         Err(EditingError::NotATime { .. })
     ));
 }
+
+#[test]
+fn what_a_group_keeps_goes_with_the_songs_time() {
+    let mut kept = group();
+    kept.events = vec![ev("e1", "A", 1.0), ev("e2", "A", 3.0), ev("e3", "B", 6.0)];
+    kept.events[1].placed = Some(3.1);
+    kept.events[2].placed = Some(6.1);
+    kept.events[2].found_at = Some(6.02);
+    kept.events[2].ride = Some(Ride {
+        leader: id("e2"),
+        kind: RideKind::Pair,
+    });
+    let zone = |id, start, end| Zone {
+        id: ZoneId(id),
+        start,
+        end,
+        kind: ZoneKind::Fill,
+        origin: ZoneOrigin::Approved,
+        note: String::new(),
+        grid: None,
+    };
+    kept.zones = vec![zone(1, 1.5, 3.0), zone(2, 2.5, 3.5), zone(3, 3.0, 7.0)];
+    let refused = |at| Refused {
+        class: ClassLabel::new("A"),
+        at,
+    };
+    kept.refused = vec![refused(2.5), refused(8.0)];
+    kept.accepted = vec![
+        Accepted {
+            kind: SpotKind::Gap,
+            at: 3.0,
+        },
+        Accepted {
+            kind: SpotKind::Gap,
+            at: 5.0,
+        },
+    ];
+    let step = |spans: &[(f64, f64)]| PlanStep {
+        place: Where {
+            spans: spans.iter().map(|(from, to)| Span { from: *from, to: *to }).collect(),
+            sections: Vec::new(),
+        },
+        ..PlanStep::default()
+    };
+    kept.plan = vec![step(&[(2.5, 3.5)]), step(&[]), step(&[(0.0, 2.5), (5.0, 6.0)])];
+    // 2 s to 4 s goes.
+    let to = |at: f64| {
+        if at < 2.0 {
+            Moment::At(at)
+        } else if at < 4.0 {
+            Moment::Gone(2.0)
+        } else {
+            Moment::At(at - 2.0)
+        }
+    };
+    let now = kept.retimed(to, to);
+    let events: Vec<_> = now.events.iter().map(|e| (e.id.0.as_str(), e.at, e.placed, e.found_at)).collect();
+    assert_eq!(events, [("e1", 1.0, None, None), ("e3", 4.0, Some(6.1 - 2.0), Some(6.02 - 2.0))]);
+    assert_eq!(now.events[1].ride, None, "what it rode is gone");
+    let zones: Vec<_> = now.zones.iter().map(|z| (z.id.0, z.start, z.end)).collect();
+    assert_eq!(zones, [(1, 1.5, 2.0), (3, 2.0, 5.0)]);
+    assert_eq!(now.refused, [refused(6.0)]);
+    assert_eq!(
+        now.accepted,
+        [Accepted {
+            kind: SpotKind::Gap,
+            at: 3.0
+        }]
+    );
+    // The step whose stretch went goes: with none it would be everywhere.
+    assert_eq!(now.plan, [step(&[]), step(&[(0.0, 2.0), (3.0, 4.0)])]);
+    assert_eq!(kept.retimed(Moment::At, Moment::At), kept);
+}
+
+#[test]
+fn what_a_hand_did_to_a_found_event_or_zone_outlives_the_next_search() {
+    let mut e = with_events(vec![ev("a@1000.0", "A", 1.0)]);
+    e.groups[0].events[0].velocity = Some(90);
+    e.groups[0].events[0].note = "rim".into();
+    e.groups[0].zones = vec![Zone {
+        origin: ZoneOrigin::Auto,
+        ..zone(1, 2.0, 3.0, ZoneKind::Fill)
+    }];
+    let found = e
+        .apply(&EditingAction::ReplaceFound {
+            id: G,
+            span: None,
+            classes: Vec::new(),
+            events: vec![ev("a@1001.0", "A", 1.001), ev("a@5000.0", "A", 5.0)],
+        })
+        .expect("found");
+    let of = |id: usize| (g(&found).events[id].velocity, g(&found).events[id].note.as_str());
+    assert_eq!((of(0), of(1)), ((Some(90), "rim"), (None, "")));
+    let longer = ZoneChange {
+        end: Some(3.5),
+        ..ZoneChange::default()
+    };
+    let searched = found
+        .apply(&EditingAction::EditZone {
+            id: G,
+            zone: ZoneId(1),
+            change: longer,
+        })
+        .and_then(|e| {
+            e.apply(&EditingAction::ReplaceFoundZones {
+                id: G,
+                kind: ZoneKind::Fill,
+                span: None,
+                zones: vec![zone(2, 2.0, 3.0, ZoneKind::Fill)],
+            })
+        })
+        .expect("searched");
+    let zones: Vec<(u64, f64)> = g(&searched).zones.iter().map(|z| (z.id.0, z.end)).collect();
+    assert_eq!(zones, [(1, 3.5)], "the one a hand drew out");
+}
+
+#[test]
+fn a_hand_s_own_event_moved_is_found_there_once() {
+    let mine = Event {
+        origin: Origin::Manual,
+        ..ev("a@1000.0", "A", 1.0)
+    };
+    let e = with_events(vec![mine])
+        .apply(&EditingAction::MoveEvent {
+            id: G,
+            event: id("a@1000.0"),
+            to: Shift::By { ms: 40.0 },
+        })
+        .expect("moved");
+    let found = e
+        .apply(&EditingAction::ReplaceFound {
+            id: G,
+            span: None,
+            classes: Vec::new(),
+            events: vec![ev("a@1000.0", "A", 1.0)],
+        })
+        .expect("found again");
+    assert_eq!(g(&found).events.iter().map(|e| e.at).collect::<Vec<_>>(), [1.04]);
+}

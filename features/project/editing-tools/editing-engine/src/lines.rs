@@ -107,7 +107,7 @@ fn plays(media: &MediaStoreRef, song: &Song, track: TrackId) -> Result<Vec<f64>,
     let Some(end) = items.iter().map(item::Item::end).max_by(f64::total_cmp) else {
         return Ok(Vec::new());
     };
-    let heard = audio::hear(media, &items, (0.0, end))?;
+    let heard = audio::hear(media, &audio::chosen(song, &items), (0.0, end))?;
     let scan = hits_dsp::gate::Scan::of(&heard.samples, heard.rate);
     let (attacks, _) = hits_dsp::bleed::confident(&heard.samples, &scan, 5.0, 0.0);
     let mut times: Vec<f64> = attacks

@@ -188,30 +188,34 @@ pub fn Hub(ready: Ready) -> Element {
         let (library, reread) = (library.clone(), reread.clone());
         move || Rc::new(crate::library::watch(&library, reread))
     });
+    use_hook({
+        let (library, reread) = (library.clone(), reread.clone());
+        move || spawn(crate::library::keep_up(library, reread))
+    });
+    let save = {
+        let (library, runtime) = (library.clone(), runtime.clone());
+        move || {
+            let (kept, runtime) = (library.clone(), runtime.clone());
+            crate::library::save_soon(&library, move |saved| {
+                let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+                let mut said = said;
+                said.set(crate::set_editing::wrong(saved, kept.is_kept()));
+            });
+        }
+    };
+    // What a page closed too soon left.
+    use_hook(|| {
+        if ready.writes && library.waits() {
+            save();
+        }
+    });
     let act = {
         let (library, store) = (library.clone(), store.clone());
         move |action: SetlistAction| match library.change(action) {
             Ok(()) => {
                 said.set(None);
                 setlists.set(store.setlists());
-                let runtime = runtime.clone();
-                crate::library::save_soon(&library, move |saved| {
-                    let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
-                    let mut said = said;
-                    match saved {
-                        Ok(saved) if saved.lost > 0 => {
-                            said.set(Some(
-                                "Changed elsewhere first, and part of what you changed is no longer there.".to_owned(),
-                            ));
-                        }
-                        Ok(saved) if saved.conflicts.is_empty() => {}
-                        Ok(saved) => said.set(Some(format!(
-                            "{} changed elsewhere first: it's shown as it is now.",
-                            saved.conflicts.len()
-                        ))),
-                        Err(why) => said.set(Some(format!("Not saved: {why}"))),
-                    }
-                });
+                save();
             }
             Err(why) => said.set(Some(why.to_string())),
         }

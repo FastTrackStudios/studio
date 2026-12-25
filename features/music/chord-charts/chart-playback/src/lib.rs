@@ -6,6 +6,8 @@
 //! only. The project itself, what a person sees of it and what is saved never
 //! hold it, and with no [`ChartPiano`] asked for nothing is made at all.
 
+use std::borrow::Cow;
+
 use effect_chains::{EffectsAction, Owner};
 use item::{Item, ItemAction, ItemId};
 use midi_item::MidiItem;
@@ -152,6 +154,33 @@ pub fn with_piano(project: &ProjectState, piano: &ChartPiano) -> Option<ProjectS
         ]);
     }
     made.iter().try_fold(project.clone(), |heard, action| heard.apply(action).ok())
+}
+
+/// Whether the song plays a click of its own: the click as MIDI
+/// (`midi_conventions::Role::Click`), or a track named for the click with
+/// something on it.
+#[must_use]
+pub fn has_its_own_click(project: &ProjectState) -> bool {
+    project.tracks.all().iter().any(|track| {
+        let mut items = project.items.on(track.id);
+        let named = track.name.to_lowercase().contains("click");
+        if named {
+            return items.next().is_some();
+        }
+        items.any(|item| item.kind == midi_item::KIND && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Click))
+    })
+}
+
+/// `song` with no track of its own listening to the keyboard: the notes
+/// struck are the piano's, and nothing is recorded here.
+#[must_use]
+pub fn played_only(song: &ProjectState) -> Cow<'_, ProjectState> {
+    let armed = song.mixer.strips().filter(|(_, strip)| strip.armed);
+    let disarm: Vec<ProjectAction> = armed.map(|(id, _)| MixerAction::SetRecordArm { id, armed: false }.into()).collect();
+    match song.apply_all(&disarm) {
+        Ok(song) if !disarm.is_empty() => Cow::Owned(song),
+        _ => Cow::Borrowed(song),
+    }
 }
 
 /// What the piano plays of `chart`, a chart's notation: its chords voiced and

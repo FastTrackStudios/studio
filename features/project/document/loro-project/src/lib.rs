@@ -47,6 +47,7 @@ use group::{Group, Groups};
 use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
 use marker::{Marker, Marks, Region};
+use midi_conventions::chart;
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
 use mixer::{Look, MidiPort, Strip, TrackPorts};
 use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry, Undo};
@@ -483,6 +484,25 @@ impl LoroProject {
         self.doc.oplog_vv().encode()
     }
 
+    /// Whether this copy has all that a copy at `their_version` has; bytes
+    /// that aren't a version, it hasn't.
+    pub fn includes(&self, their_version: &[u8]) -> bool {
+        VersionVector::decode(their_version).is_ok_and(|theirs| self.doc.oplog_vv().includes_vv(&theirs))
+    }
+
+    /// All that was ever done here, as text that is the same wherever the
+    /// same was done. The bytes of a change aren't: a map in it is written in
+    /// whatever order it happened to be held.
+    pub fn history(&self) -> String {
+        let all = self
+            .doc
+            .export_json_updates(&VersionVector::default(), &self.doc.oplog_vv())
+            .expect("our own history");
+        let mut text = String::new();
+        by_name(&serde_json::to_value(&all).expect("our own history serializes"), &mut text);
+        text
+    }
+
     /// What this copy has that a copy at `their_version` lacks.
     pub fn missing_from(&self, their_version: &[u8]) -> Vec<u8> {
         let theirs = VersionVector::decode(their_version).unwrap_or_default();
@@ -613,6 +633,30 @@ fn nothing_to(history: HistoryAction) -> ProjectError {
         HistoryAction::Undo => ProjectRefusal::NothingToUndo,
         HistoryAction::Redo => ProjectRefusal::NothingToRedo,
     })
+}
+
+/// `value` as JSON, each object's fields by name.
+fn by_name(value: &serde_json::Value, text: &mut String) {
+    match value {
+        serde_json::Value::Array(values) => {
+            text.push('[');
+            for value in values {
+                by_name(value, text);
+                text.push(',');
+            }
+            text.push(']');
+        }
+        serde_json::Value::Object(fields) => {
+            text.push('{');
+            for (name, value) in fields.iter().collect::<BTreeMap<_, _>>() {
+                text.push_str(&format!("{name:?}:"));
+                by_name(value, text);
+                text.push(',');
+            }
+            text.push('}');
+        }
+        plain => text.push_str(&plain.to_string()),
+    }
 }
 
 fn changes_since(doc: &LoroDoc, version: &VersionVector) -> Vec<u8> {
@@ -1887,14 +1931,16 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
 /// so is each stroke refused, place accepted and class's own detection
 /// (`group/list/what`).
 fn read_editing(doc: &LoroDoc) -> editing::Editing {
-    let mut events: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    for (key, event) in read_records::<serde_json::Value>(doc, EDIT_EVENTS) {
+    // Read one at a time: one that isn't a hit (a merge's leftover, a later
+    // version's) is left out alone, never the group with it.
+    let mut events: BTreeMap<String, Vec<editing::Event>> = BTreeMap::new();
+    for (key, event) in read_records(doc, EDIT_EVENTS) {
         if let Some((group, _)) = key.split_once('/') {
             events.entry(group.into()).or_default().push(event);
         }
     }
-    let mut zones: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    for (key, zone) in read_records::<serde_json::Value>(doc, EDIT_ZONES) {
+    let mut zones: BTreeMap<String, Vec<editing::Zone>> = BTreeMap::new();
+    for (key, zone) in read_records(doc, EDIT_ZONES) {
         if let Some((group, _)) = key.split_once('/') {
             zones.entry(group.into()).or_default().push(zone);
         }
@@ -1913,14 +1959,32 @@ fn read_editing(doc: &LoroDoc) -> editing::Editing {
     );
     editing::Editing::from_groups(groups.into_iter().filter_map(|(key, mut group)| {
         let fields = group.as_object_mut()?;
-        fields.insert("events".into(), serde_json::Value::Array(events.remove(&key).unwrap_or_default()));
-        fields.insert("zones".into(), serde_json::Value::Array(zones.remove(&key).unwrap_or_default()));
+        fields.remove("events");
+        fields.remove("zones");
         judged.remove(&key).unwrap_or_default().join(fields);
-        // A record a merge left unreadable is left out.
-        let mut group = serde_json::from_value::<editing::EditGroup>(group).ok()?;
+        let mut group = edit_group_of(fields)?;
+        group.events = events.remove(&key).unwrap_or_default();
+        group.zones = zones.remove(&key).unwrap_or_default();
         group.sort_judged();
         Some(group)
     }))
+}
+
+/// The group its `fields` say. A field that can't be read is left out alone
+/// (it's as in a new group, and stays in the document); none with no id.
+fn edit_group_of(fields: &serde_json::Map<String, serde_json::Value>) -> Option<editing::EditGroup> {
+    let group = |fields| serde_json::from_value(serde_json::Value::Object(fields)).ok();
+    group(fields.clone()).or_else(|| {
+        let mut kept = serde_json::Map::from_iter([("id".to_owned(), fields.get("id")?.clone())]);
+        for (name, value) in fields {
+            let mut with = kept.clone();
+            with.insert(name.clone(), value.clone());
+            if group(with.clone()).is_some() {
+                kept = with;
+            }
+        }
+        group(kept)
+    })
 }
 
 /// A group's fields with a record an entry in [`EDIT_JUDGED`]. A document
@@ -1938,10 +2002,12 @@ struct Judged {
 impl Judged {
     fn take(&mut self, list: &str, what: &str, entry: serde_json::Value) {
         match list {
-            "refused" => self.refused.push(entry),
-            "accepted" => self.accepted.push(entry),
-            "class_detect" => drop(self.class_detect.insert(what.into(), entry)),
-            // A list a later version writes: left as it is.
+            "refused" if editing::Refused::deserialize(&entry).is_ok() => self.refused.push(entry),
+            "accepted" if editing::Accepted::deserialize(&entry).is_ok() => self.accepted.push(entry),
+            "class_detect" if editing::DetectPatch::deserialize(&entry).is_ok() => {
+                self.class_detect.insert(what.into(), entry);
+            }
+            // A list or an entry a later version writes: left as it is.
             _ => {}
         }
     }
@@ -2072,10 +2138,7 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
 fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
     let LoroValue::Map(fields) = fields else { return None };
     let data = match fields.get(DATA) {
-        Some(LoroValue::Map(data)) => data
-            .iter()
-            .filter_map(|(name, value)| Some((name.clone(), kind_value(value)?)))
-            .collect(),
+        Some(LoroValue::Map(data)) => kind_data(data),
         _ => KindData::new(),
     };
     Some(Item {
@@ -2120,6 +2183,79 @@ fn item_of(key: &str, fields: &LoroValue) -> Option<Item> {
 /// `None` when it's missing or a merge left it unreadable.
 fn field<T: DeserializeOwned>(fields: &loro::LoroMapValue, name: &str) -> Option<T> {
     read_record(fields.get(name)?)
+}
+
+/// An item's data: its chart's words put together, and said to be
+/// [`MERGED`](chart::MERGED) when they and its MIDI aren't what anyone wrote.
+fn kind_data(data: &loro::LoroMapValue) -> KindData {
+    let mut read: KindData = data
+        .iter()
+        .filter(|(name, _)| *name != CHART_WRITTEN)
+        .filter_map(|(name, value)| Some((name.clone(), kind_value(value)?)))
+        .collect();
+    if let Some(LoroValue::List(words)) = data.get(chart::SOURCE) {
+        let text: String = words
+            .iter()
+            .filter_map(|word| match word {
+                LoroValue::String(word) => Some(word.as_str()),
+                _ => None,
+            })
+            .collect();
+        read.insert(chart::SOURCE.into(), KindValue::Text(text));
+        if data.get(CHART_WRITTEN) != Some(&written(&read)) {
+            read.insert(chart::MERGED.into(), KindValue::Flag(true));
+        }
+    }
+    read
+}
+
+/// Beside a chart's words: a number for the item's data as someone last wrote
+/// it, all of it. Another once two people's writing has been joined.
+const CHART_WRITTEN: &str = "chart:written";
+
+fn written(data: &KindData) -> LoroValue {
+    let number = data
+        .iter()
+        .flat_map(|(name, value)| {
+            let value = match value {
+                KindValue::Flag(flag) => vec![u8::from(*flag)],
+                KindValue::Number(number) => number.to_bits().to_le_bytes().to_vec(),
+                KindValue::Text(text) => text.clone().into_bytes(),
+            };
+            name.bytes().chain([0]).chain(value).chain([0])
+        })
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    LoroValue::I64(number.cast_signed())
+}
+
+/// A chart's text kept word by word, so two people writing in two places of
+/// it both keep their change, and in one place one of them does.
+fn write_words(data: &LoroMap, text: &str) -> LoroResult<()> {
+    let list = match data
+        .get(chart::SOURCE)
+        .and_then(|value| value.into_container().ok()?.into_movable_list().ok())
+    {
+        Some(list) => list,
+        None => data.insert_container(chart::SOURCE, LoroMovableList::new())?,
+    };
+    let old: Vec<String> = list
+        .to_vec()
+        .into_iter()
+        .map(|word| word.into_string().map(|word| word.to_string()).unwrap_or_default())
+        .collect();
+    for change in word_merge::changes(&old, &word_merge::words(text)).into_iter().rev() {
+        let both = change.at.len().min(change.new.len());
+        if change.at.len() > both {
+            list.delete(change.at.start + both, change.at.len() - both)?;
+        }
+        for (n, word) in change.new.iter().enumerate().skip(both) {
+            list.insert(change.at.start + n, *word)?;
+        }
+        for (n, word) in change.new[..both].iter().enumerate() {
+            list.set(change.at.start + n, *word)?;
+        }
+    }
+    Ok(())
 }
 
 fn kind_value(value: &LoroValue) -> Option<KindValue> {
@@ -2423,21 +2559,39 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Lo
         if was == Some(item) {
             continue;
         }
-        let record = write_record(&items, &item.id.0.to_string(), was.map(item_fields), item_fields(item))?;
+        let key = item.id.0.to_string();
+        // What the record itself says: read, an item whose fades don't fit it
+        // is made to ([`Items::from_items`]), and what that changed is
+        // written with whatever else does.
+        let raw = was
+            .and_then(|_| items.get(&key))
+            .and_then(|value| item_of(&key, &value.get_deep_value()));
+        let record = write_record(&items, &key, raw.as_ref().or(was).map(item_fields), item_fields(item))?;
         let data = match (was, record.get(DATA).and_then(|value| value.into_container().ok()?.into_map().ok())) {
             (Some(_), Some(data)) => data,
             _ => record.insert_container(DATA, LoroMap::new())?,
         };
         let old = was.map(|was| &was.data);
         for (name, value) in &item.data {
-            if old.is_none_or(|old| old.get(name) != Some(value)) {
-                data.insert(name, loro_value(value))?;
+            if old.is_some_and(|old| old.get(name) == Some(value)) || name == chart::MERGED {
+                continue;
             }
+            match value {
+                KindValue::Text(text) if name == chart::SOURCE => write_words(&data, text)?,
+                _ => data.insert(name, loro_value(value))?,
+            }
+        }
+        // The chart written whole, its MIDI with its words.
+        if matches!(item.data.get(chart::SOURCE), Some(KindValue::Text(_)))
+            && !item.data.contains_key(chart::MERGED)
+            && old != Some(&item.data)
+        {
+            data.insert(CHART_WRITTEN, written(&item.data))?;
         }
         for name in old
             .into_iter()
             .flat_map(|old| old.keys())
-            .filter(|name| !item.data.contains_key(*name))
+            .filter(|name| !item.data.contains_key(*name) && *name != chart::MERGED)
         {
             data.delete(name)?;
         }
@@ -3213,6 +3367,37 @@ mod items_kept {
         let mut data = KindData::new();
         data.insert("source".into(), KindValue::Text(text.into()));
         data
+    }
+
+    #[test]
+    fn an_item_shortened_by_one_and_faded_by_another_is_kept_and_edits_to_it_are_too() {
+        const ID: ItemId = ItemId(1);
+        let mut ours = LoroProject::new(1);
+        let track = Track::new(TrackId(1), "Kick");
+        let item = Item::new(ID, TrackId(1), "audio", 0.0, 4.0);
+        ours.execute_all(&[TrackAction::AddTrack { track }.into(), ItemAction::AddItem { item }.into()])
+            .expect("a song");
+        let mut theirs = LoroProject::new(2);
+        theirs.import_all(&[ours.snapshot()]).expect("the song");
+        let trim = |end| ItemAction::TrimItem { id: ID, start: 0.0, end };
+        let fades = |fade_in, fade_out| ItemAction::SetFades { id: ID, fade_in, fade_out };
+        let short = ours.execute_all(&[trim(2.0).into()]).expect("shortened");
+        let faded = theirs.execute_all(&[fades(1.0, 3.0).into()]).expect("faded");
+        ours.receive(&[faded]).expect("theirs, here");
+        theirs.receive(&[short]).expect("ours, there");
+        assert_eq!(ours.state(), theirs.state());
+        let now = |copy: &LoroProject| {
+            let item = copy.state().items.get(ID).cloned().expect("the item");
+            (item.length, item.fade_in.seconds, item.fade_out.seconds)
+        };
+        assert_eq!(now(&ours), (2.0, 0.5, 1.5));
+        // What it was made to is written with the next edit of it.
+        for (edit, then) in [(fades(0.5, 0.0), (2.0, 0.5, 0.0)), (trim(4.0), (4.0, 0.5, 0.0))] {
+            let change = ours.execute_all(&[edit.into()]).expect("an edit");
+            theirs.receive(&[change]).expect("taken in");
+            assert_eq!((now(&ours), now(&theirs)), (then, then));
+            read_whole(&ours);
+        }
     }
 
     #[test]

@@ -582,3 +582,58 @@ fn pictures() {
         shot(&mut person, "details");
     }
 }
+
+thread_local! {
+    static SIGNED_IN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The pages with nobody signed in: nothing to list, and nothing changed here.
+#[component]
+fn SignedOut(at: Where, wide: f64) -> Element {
+    use_context_provider(|| crate::editing::SignIn(Callback::new(|()| SIGNED_IN.set(SIGNED_IN.get() + 1))));
+    let home = use_signal(|| Launcher {
+        today: Some(TODAY),
+        ..Launcher::default()
+    });
+    let mut at = use_signal(|| at.clone());
+    let (order, session, song, width) = (use_signal(|| None), use_signal(|| None), use_signal(|| None), use_signal(|| wide));
+    rsx! {
+        div { style: "position:absolute; inset:0;",
+            LauncherPage {
+                home, at, order, session, song, width,
+                page: VNode::empty(),
+                on_does: move |does| {
+                    if let Does::Go(next) = does {
+                        at.set(next);
+                    }
+                },
+            }
+        }
+    }
+}
+
+#[test]
+fn signed_out_the_setlists_are_in_their_place_and_say_how_to_keep_them() {
+    for app in [App::Session, App::Ignition, App::Signal] {
+        for size in [PHONE, LAPTOP] {
+            for place in [Place::Home, Place::Setlists] {
+                SIGNED_IN.set(0);
+                let props = SignedOutProps {
+                    at: Where::at(place).within(app),
+                    wide: f64::from(size.0),
+                };
+                let window = Headless::new(VirtualDom::new_with_props(SignedOut, props), size, 0.0);
+                let store = Rc::new(MemoryStore::new());
+                let mut person = Person { window, store, at: 0.0 };
+                person.settle();
+                // Its view alone, with no places in front: its list of sets.
+                if app == App::Ignition {
+                    person.press("[data-home-press=sets]");
+                }
+                person.shot(&format!("signed-out-{app:?}-{place:?}-{}", size.0));
+                person.press("[data-home-press=sign-in]");
+                assert_eq!(SIGNED_IN.get(), 1, "{app:?} {place:?} {size:?}");
+            }
+        }
+    }
+}

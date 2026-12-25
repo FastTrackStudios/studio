@@ -472,8 +472,8 @@ pub(crate) type Players = BTreeMap<(TrackId, &'static str), (NodeId, Box<dyn Ite
 
 /// What `track`'s player of `kind` follows in `project`: nothing when the
 /// track is muted with its fader; else each item through its takes and the
-/// track's lanes, cut by the kind's own rule (only audio has one yet), the
-/// ones that play.
+/// track's lanes, cut by the kind's own rule (audio crossfades, notes are cut
+/// at the edge; the others play whatever is chosen), the ones that play.
 fn followed(
     project: &ProjectState,
     track: TrackId,
@@ -490,11 +490,21 @@ fn followed(
         return Vec::new();
     }
     let on_track = project.items.on(track).filter(|item| item.kind == kind);
-    let sounding: Vec<item::Item> = if kind == audio_item::KIND {
-        let lanes = project.compings.get(Owner::Track(track));
-        audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(Owner::Item(item)))
-    } else {
-        on_track.cloned().collect()
+    let lanes = project.compings.get(Owner::Track(track));
+    let takes = |item| project.compings.get(Owner::Item(item));
+    let sounding: Vec<item::Item> = match kind {
+        audio_item::KIND => audio_item::comp::pieces(on_track, lanes, takes),
+        midi_item::KIND => {
+            let song = item::Song::new(&project.tempo, &project.timebases);
+            let pieces = |whole| audio_item::comp::pieces_uncrossed([whole], lanes, takes);
+            on_track
+                .flat_map(|whole| {
+                    let cut = pieces(whole).into_iter();
+                    cut.map(|piece| midi_item_player::piece_of(whole, piece, &song)).collect::<Vec<_>>()
+                })
+                .collect()
+        }
+        _ => on_track.cloned().collect(),
     };
     sounding.into_iter().filter(|item| item_plays(checked, kinds, item)).collect()
 }

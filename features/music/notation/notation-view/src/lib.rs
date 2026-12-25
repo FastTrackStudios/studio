@@ -256,6 +256,11 @@ pub struct PageState {
     pub hovered: gesture::Selected,
     /// Whether the page was last pressed by a finger or a pencil.
     pub touched: bool,
+    /// The scale where the input is: what duration mode's degrees are.
+    pub scale: keyflow_lang::edit::Scale,
+    /// What the note in hand is called, in note input
+    /// ([`keyflow_lang::edit::InputState::hand_name`]).
+    pub hand: Option<String>,
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -441,6 +446,10 @@ pub fn EngravedPage(
     /// near as note input needs.
     #[props(default)]
     aim: Option<touch::Aim>,
+    /// Counts the charts opened here: a new one is shown as it's read, its
+    /// whole line across the view, however near the last one was pinched.
+    #[props(default)]
+    opened: u64,
     /// Told what the chart opens with (its title, tempo, key, meter) as it's
     /// pressed on the page, reading or selecting; none: a press there is any
     /// other.
@@ -638,14 +647,21 @@ pub fn EngravedPage(
     // As near as it was pinched, else near enough to put notes by finger
     // where a phone's page is too small to aim at, and back after.
     let entering = input.is_input() && input != Mode::Syntax && touched();
-    let wanted = aim.map(|aim| aim.space).or(entering.then_some(touch::SPACE));
+    let wanted = aim.map_or_else(|| entering.then_some(touch::SPACE), |aim| aim.space);
     let unpinched = wanted.and_then(|space| touch::near_enough(&geometry, space)).unwrap_or(1.0);
-    // A pinch is for the editing it was made in: into it and out of it the
-    // page is as near as it's held.
+    // The bar notes go in and the one before it, together in the view.
+    let writing = input.is_input().then(|| modes::place(tools.context.borrow().input.state.cursor).0);
+    let unpinched = match (writing, pane().map(|(across, _)| across).or(width.map(f64::from))) {
+        (Some(bar), Some(across)) if unpinched > 1.0 => {
+            touch::two_bars_near(&geometry, bar, across).map_or(unpinched, |most| unpinched.min(most))
+        }
+        _ => unpinched,
+    };
+    // How near it was pinched is kept until another chart is opened: that
+    // one shows its whole line.
     let mut unpinch = pinched;
-    let editing_near = wanted.is_some();
-    use_effect(use_reactive!(|editing_near| {
-        let _ = editing_near;
+    use_effect(use_reactive!(|opened| {
+        let _ = opened;
         unpinch.set(None);
     }));
     let near = pinched().unwrap_or(unpinched);
@@ -668,6 +684,8 @@ pub fn EngravedPage(
         hovered: tools.context.borrow().hovered,
         touched: touched() && lifted(),
         typing: tools.context.borrow().editing.typing.clone(),
+        scale: tools.context.borrow().scale(),
+        hand: tools.context.borrow().hand(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -955,14 +973,18 @@ pub fn EngravedPage(
         _ => None,
     }
     .map_or(0, |bar| (bar.w * near * 1.12) as i64);
+    let written = writing
+        .and_then(|bar| touch::being_written(&geometry, bar))
+        .map(|(left, right)| [left, right].map(|edge| (edge * near) as i64));
     // The view's own size too: a sheet that opens over the page's foot
     // (a phone's palette) must not leave the selection under it.
     let view_size = pane().map(|(width, height)| (width.round() as i64, height.round() as i64));
     let still = held_down.clone();
     let nearness = (near * 1000.0).round() as i64;
+    let page_wide = size.0.round() as i64;
     let had_near = use_hook(|| Rc::new(std::cell::Cell::new(1000_i64)));
     let pinching = hand.clone();
-    use_effect(use_reactive!(|(editing_at, view_size, nearness, behind)| {
+    use_effect(use_reactive!(|(editing_at, view_size, nearness, behind, written, page_wide)| {
         let _ = view_size;
         let was = had_near.replace(nearness);
         // The fingers hold the page: it goes where they do.
@@ -981,7 +1003,14 @@ pub fn EngravedPage(
             let near = nearness as f64 / 1000.0;
             let to = editing_at.map(|at| {
                 let [left, top, bottom] = at.map(|edge| edge as f64);
-                let across = if near > 1.0 {
+                // The page stands in the middle of a view wider than it is.
+                let beside = ((view.size.width - page_wide as f64) / 2.0).max(0.0);
+                let left = left + beside;
+                let whole = written
+                    .and_then(|[from, to]| touch::brought_whole((from as f64 + beside, to as f64 + beside), offset.x, view.size.width));
+                let across = if let (true, Some(whole)) = (near > 1.0, whole) {
+                    whole
+                } else if near > 1.0 {
                     touch::brought_across(left, offset.x, view.size.width, nearer, behind as f64)
                 } else {
                     0.0
@@ -1002,7 +1031,11 @@ pub fn EngravedPage(
             #[cfg(target_arch = "wasm32")]
             let _ = document::eval(&touch::glide(to, was as f64 / 1000.0, near)).await;
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some((x, y)) = to {
+            {
+                let (x, y) = to.unwrap_or_else(|| {
+                    let back = |at, view| touch::gone_back(at, view, was as f64 / 1000.0, near);
+                    (back(offset.x, view.size.width), back(offset.y, view.size.height))
+                });
                 let to = dioxus::html::geometry::PixelsVector2D::new(x, y);
                 let _ = data.scroll(to, ScrollBehavior::Instant).await;
             }
@@ -1336,6 +1369,7 @@ pub fn EngravedPage(
                 }
                 div {
                     "data-engraved-sheets": "",
+                    "data-engraved-near": "{near:.2}",
                     style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px; transform-origin:0 0;{scaled}",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {

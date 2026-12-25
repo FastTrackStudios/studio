@@ -17,6 +17,8 @@
 // without it.
 
 export const CHUNK = 16384;
+/** How many failures are kept, to be looked at. */
+const FAILURES = 50;
 
 /** Media read by HTTP range requests under `base`. */
 /** The engine's input channels (`INPUT_CHANNELS` in the crate). */
@@ -90,11 +92,14 @@ export class StudioEngine {
   /**
    * Start the engine on `context` (an AudioContext, or an
    * OfflineAudioContext for a render). `dist` is where the module and
-   * these scripts are served from.
+   * these scripts are served from. `instrument` answers a sampled
+   * instrument's name with its `.signalpack`'s bytes (a Uint8Array), or null;
+   * `brought` is told each one's name when it's in, or its name and why not.
+   * `module` is the engine's, when it's served by another name.
    */
-  static async open({ context, media, dist = new URL('.', import.meta.url), workers = 2, reportEvery = 8 }) {
+  static async open({ context, media, instrument = null, brought = null, dist = new URL('.', import.meta.url), module: served = new URL('studio-web-engine.wasm', dist), workers = 2, reportEvery = 8 }) {
     const [module] = await Promise.all([
-      WebAssembly.compileStreaming(fetch(new URL('studio-web-engine.wasm', dist))),
+      WebAssembly.compileStreaming(fetch(served)),
       context.audioWorklet.addModule(new URL('engine-processor.js', dist)),
     ]);
     const state = globalThis.crossOriginIsolated ? new SharedArrayBuffer(6 * 8) : null;
@@ -109,13 +114,15 @@ export class StudioEngine {
       processorOptions: { module, state, reportEvery },
     });
     node.connect(context.destination);
-    return new StudioEngine(context, node, media, dist, workers, state);
+    return new StudioEngine(context, node, media, dist, workers, state, { instrument, brought });
   }
 
-  constructor(context, node, media, dist, workers, state) {
+  constructor(context, node, media, dist, workers, state, { instrument = null, brought = null } = {}) {
     this.context = context;
     this.node = node;
     this.media = media;
+    this.instrument = instrument;
+    this.brought = brought;
     this.state = state ? new Float64Array(state) : null;
     this.report = null;
     this.listeners = new Set();
@@ -123,6 +130,8 @@ export class StudioEngine {
     this.ref = 0;
     this.inFlight = 0;
     this.failures = [];
+    // The files whose chunks fail, how many times running.
+    this.failing = new Map();
     this.described = new Map();
     this.decoders = Array.from({ length: workers }, () => {
       const worker = new Worker(new URL('decoder-worker.js', dist), { type: 'module' });
@@ -148,6 +157,8 @@ export class StudioEngine {
     } else if (m.type === 'report') {
       this.report = m.report;
       this.listeners.forEach((listener) => listener(m.report));
+    } else if (m.type === 'instruments') {
+      m.list.forEach((name) => this.bring(name));
     } else if (m.type === 'done' || m.type === 'tapped') {
       const resolve = this.pending.get(m.ref);
       this.pending.delete(m.ref);
@@ -158,27 +169,68 @@ export class StudioEngine {
   fromDecoder(m) {
     if (m.type === 'chunk') {
       this.inFlight -= 1;
+      if (this.failing.delete(m.id)) this.media.trouble?.(m.id, null);
       this.node.port.postMessage({ type: 'land', id: m.id, chunk: m.chunk, samples: m.samples }, [m.samples.buffer]);
     } else if (m.type === 'described') {
       this.described.get(m.id)?.resolve(m);
     } else if (m.type === 'failed') {
       this.failures.push(m);
+      if (this.failures.length > FAILURES) this.failures.shift();
       if (m.chunk !== undefined) {
         this.inFlight -= 1;
-        // Landed empty: the engine asks for it again when it next misses it.
-        this.node.port.postMessage({ type: 'land', id: m.id, chunk: m.chunk, samples: new Float32Array(0) });
+        this.again(m);
       } else {
         this.described.get(m.id)?.reject(new Error(m.why));
       }
     }
   }
 
-  ask(message) {
+  /**
+   * A chunk that couldn't be had: `media` says anew where its file is (a
+   * signed URL runs out), and the engine asks for it again, each time a
+   * while later.
+   */
+  async again({ id, chunk, why }) {
+    const times = (this.failing.get(id) ?? 0) + 1;
+    this.failing.set(id, times);
+    if (times > 1) this.media.trouble?.(id, why);
+    await new Promise((later) => setTimeout(later, Math.min(8000, 250 * 2 ** (times - 1))));
+    try {
+      await this.media.renew?.(id);
+      this.access();
+    } catch {
+      // Not to be had now: said by the next chunk that fails.
+    }
+    // Landed empty, it is asked for again when it's next missed.
+    this.node.port.postMessage({ type: 'land', id, chunk, samples: new Float32Array(0) });
+  }
+
+  /** The workers told how media is read now. */
+  access() {
+    const access = this.media.access();
+    for (const worker of this.decoders) worker.postMessage({ type: 'access', access });
+  }
+
+  ask(message, transfer = []) {
     const ref = ++this.ref;
     return new Promise((resolve) => {
       this.pending.set(ref, resolve);
-      this.node.port.postMessage({ ...message, ref });
+      this.node.port.postMessage({ ...message, ref }, transfer);
     });
+  }
+
+  /** The instrument `name` fetched and handed over: silent until it's in. */
+  async bring(name) {
+    try {
+      const pack = await this.instrument?.(name);
+      if (!pack) throw new Error('nobody has it');
+      const { refused } = await this.ask({ type: 'instrument', name, pack }, [pack.buffer]);
+      if (refused) throw new Error(refused.why);
+      this.brought?.(name, null);
+    } catch (why) {
+      this.failures.push({ instrument: name, why: String(why) });
+      this.brought?.(name, (why && why.message) || String(why));
+    }
   }
 
   /** Run a command; resolves with null, or the refusal. */
@@ -194,16 +246,35 @@ export class StudioEngine {
       const promise = new Promise((yes, no) => ((resolve = yes), (reject = no)));
       this.described.set(id, { promise, resolve, reject });
       this.decoder().postMessage({ type: 'probe', id });
-      promise.then((m) => this.node.port.postMessage({ type: 'describe', id, channels: m.channels, frames: m.frames, sourceRate: m.sourceRate }));
+      promise.then((m) => this.node.port.postMessage({ type: 'describe', id, channels: m.channels, frames: m.frames, sourceRate: m.sourceRate }), () => {});
     }
     return this.described.get(id).promise;
+  }
+
+  /** `id` described from where `media` says it is now; one that failed is probed again. */
+  async found(id) {
+    this.access();
+    try {
+      return await this.describe(id);
+    } catch (why) {
+      this.described.delete(id);
+      throw why;
+    }
+  }
+
+  /** Let go of `id`, here, in the workers and in the engine: nothing plays it any more. */
+  forget(id) {
+    this.described.delete(id);
+    this.failing.delete(id);
+    for (const worker of this.decoders) worker.postMessage({ type: 'forget', id });
+    this.node.port.postMessage({ type: 'forget', id });
   }
 
   /** Play `project` (a ProjectState as JSON): its media described first. */
   async load(project) {
     if (this.media.prepare) {
       await this.media.prepare(mediaOf(project));
-      for (const worker of this.decoders) worker.postMessage({ type: 'access', access: this.media.access() });
+      this.access();
     }
     await Promise.all(mediaOf(project).map((id) => this.describe(id).catch((why) => this.failures.push({ id, why: String(why) }))));
     await this.settled();
@@ -229,7 +300,7 @@ export class StudioEngine {
   /** Resolves once no chunk is being fetched. */
   async settled() {
     // A round trip through the worklet first, so its last asks are out.
-    await this.command({ transport: { action: 'cancel_seek' } });
+    await this.ask({ type: 'ping' });
     while (this.inFlight > 0) await new Promise((resolve) => setTimeout(resolve, 5));
   }
 

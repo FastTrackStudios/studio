@@ -1,5 +1,4 @@
 ---
-"keyflow-web-engine-assembly" = "patch"
 "sample-stream" = "minor"
 "sampler-dsp" = "minor"
 "sampler-bank" = "minor"

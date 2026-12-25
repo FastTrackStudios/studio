@@ -29,7 +29,7 @@
 //! parameter's with its effect (`effects`). Not yet: one timed in beats
 //! that plays automation items; it is listed.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use automation::{AutomationAction, Envelope, EnvelopeTime, Target};
 use parameters::{Address, Holder, strip};
@@ -115,6 +115,19 @@ pub(crate) fn item_chunk_of(envelope: &Envelope) -> Option<(item::ItemId, &'stat
         Target::ItemMute(item) => Some((item, "MUTEENV")),
         _ => None,
     }
+}
+
+/// Each item's envelopes that can be written, by their chunks.
+pub(crate) type ItemChunks<'p> = BTreeMap<item::ItemId, Vec<(&'static str, &'p Envelope)>>;
+
+pub(crate) fn item_chunks(project: &ProjectState) -> ItemChunks<'_> {
+    let mut chunks = ItemChunks::new();
+    for envelope in project.automation.envelopes() {
+        if let Some((item, name)) = item_chunk_of(envelope) {
+            chunks.entry(item).or_default().push((name, envelope));
+        }
+    }
+    chunks
 }
 
 /// A point's value as REAPER's chunk `chunk` holds it: the import's

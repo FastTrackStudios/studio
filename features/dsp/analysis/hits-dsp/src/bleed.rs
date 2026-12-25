@@ -49,13 +49,42 @@ pub fn attack_level(samples: &[f32], rate: f64, at: usize) -> f64 {
     f64::from(attack_peak(samples, rate, from).max(attack_peak(samples, rate, at.saturating_add(crate::samples(0.002, rate)))))
 }
 
+/// Levels nearer each other than this, dB, are one cluster: a clean or a
+/// programmed track's strokes, with no bleed under them.
+const ONE_CLUSTER_DB: f64 = 6.0;
+
+/// On a mic nothing else reaches, a player's own soft and loud strokes are
+/// two clusters too: only one this much, dB, under the other's middle is
+/// something else (a rustle between the strokes).
+const NOT_A_STROKE_DB: f64 = 20.0;
+
+/// The level, dB, under which a moment of a mic nothing else reaches is no
+/// stroke: the valley between two clusters far apart, else none; with a
+/// sensitivity under 0, at least that much over the quietest.
+#[must_use]
+pub fn floor_alone(levels: &[f64], sensitivity_db: f64) -> f64 {
+    let middle = |of: &[f64]| of.iter().sum::<f64>() / crate::seconds(of.len().max(1), 1.0);
+    let valley = otsu_db(levels).filter(|valley| {
+        let (above, below): (Vec<f64>, Vec<f64>) = levels.iter().partition(|level| *level >= valley);
+        middle(&above) - middle(&below) >= NOT_A_STROKE_DB
+    });
+    let floor = valley.map_or(f64::NEG_INFINITY, |valley| valley - sensitivity_db);
+    if sensitivity_db < 0.0 {
+        let quietest = levels.iter().copied().fold(f64::INFINITY, f64::min);
+        floor.max(quietest - sensitivity_db)
+    } else {
+        floor
+    }
+}
+
 /// The valley between two clusters of levels (dB): Otsu's split on a
-/// half-decibel histogram. `None` for fewer than two levels.
+/// half-decibel histogram. `None` for fewer than two levels, or for one
+/// cluster of them.
 #[must_use]
 pub fn otsu_db(levels: &[f64]) -> Option<f64> {
     let lo = levels.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = levels.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    if levels.len() < 2 || !lo.is_finite() || !hi.is_finite() {
+    if levels.len() < 2 || !lo.is_finite() || !hi.is_finite() || hi - lo < ONE_CLUSTER_DB {
         return None;
     }
     let bins = num_traits::ToPrimitive::to_usize(&((hi - lo) / 0.5).ceil())?.saturating_add(1);
@@ -93,20 +122,25 @@ pub fn otsu_db(levels: &[f64]) -> Option<f64> {
 /// of their levels, `sensitivity_db` under it. With that floor, in dBFS.
 #[must_use]
 pub fn confident(samples: &[f32], scan: &Scan, crest_db: f64, sensitivity_db: f64) -> (Vec<usize>, f64) {
-    let rate = scan.rate();
-    let propose = Gate { crest_db, ..PROPOSE };
-    let moments = scan.gate_at(&propose).unwrap_or_else(|| gate(samples, rate, &propose));
-    let levels: Vec<f64> = moments.iter().map(|&t| crate::db(attack_level(samples, rate, t))).collect();
+    let (moments, levels) = proposed(samples, scan, crest_db);
     let Some(valley) = otsu_db(&levels).map(|valley| valley - sensitivity_db) else {
         return (moments, f64::NEG_INFINITY);
     };
-    let kept = moments
-        .into_iter()
-        .zip(levels)
-        .filter(|(_, l)| *l >= valley)
-        .map(|(t, _)| t)
-        .collect();
-    (kept, valley)
+    (at_least(moments, &levels, valley), valley)
+}
+
+/// The loose gate's moments, and how loud each is, dB.
+fn proposed(samples: &[f32], scan: &Scan, crest_db: f64) -> (Vec<usize>, Vec<f64>) {
+    let rate = scan.rate();
+    let propose = Gate { crest_db, ..PROPOSE };
+    let moments = scan.gate_at(&propose).unwrap_or_else(|| gate(samples, rate, &propose));
+    let levels = moments.iter().map(|&t| crate::db(attack_level(samples, rate, t))).collect();
+    (moments, levels)
+}
+
+fn at_least(moments: Vec<usize>, levels: &[f64], floor: f64) -> Vec<usize> {
+    let loud = moments.into_iter().zip(levels).filter(|(_, level)| **level >= floor);
+    loud.map(|(t, _)| t).collect()
 }
 
 /// How loud `other`'s strokes arrive on `own`, as a gain: the median,
@@ -148,11 +182,20 @@ pub struct Other<'a> {
 
 /// The piece's hits from its close mic `own` alone, refusing the bleed
 /// `others` (the other close mics, same clock and rate) would put there.
-/// A sensitivity asks half as much more or less over that bleed.
+/// A sensitivity asks half as much more or less over that bleed. With
+/// `None`, nothing else is heard on it, and every stroke is its own
+/// ([`floor_alone`]); no others with a mic of their own is `Some(&[])`.
 #[must_use]
-pub fn without_trigger(own: &[f32], scan: &Scan, others: &[Other<'_>], crest_db: f64, sensitivity_db: f64) -> Vec<Hit> {
+pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, crest_db: f64, sensitivity_db: f64) -> Vec<Hit> {
     let rate = scan.rate();
-    let (moments, _) = confident(own, scan, crest_db, sensitivity_db);
+    let moments = if others.is_none() {
+        let (moments, levels) = proposed(own, scan, crest_db);
+        let floor = floor_alone(&levels, sensitivity_db);
+        at_least(moments, &levels, floor)
+    } else {
+        confident(own, scan, crest_db, sensitivity_db).0
+    };
+    let others = others.unwrap_or_default();
     let margin = (MARGIN * crate::gain(-sensitivity_db / 2.0)).max(1.1);
     let gains: Vec<(usize, f64)> = others
         .iter()
@@ -198,5 +241,23 @@ mod tests {
         levels.extend([-12.0, -10.0, -11.5, -9.0]);
         let v = otsu_db(&levels).unwrap();
         assert!(v > -48.5 && v < -12.0, "{v}");
+    }
+
+    #[test]
+    fn a_part_alone_keeps_its_soft_strokes_beside_its_accents() {
+        let accents = [-12.0, -21.0, -20.5, -22.0].repeat(16);
+        assert!(otsu_db(&accents).is_some());
+        assert_eq!(floor_alone(&accents, 0.0), f64::NEG_INFINITY);
+        assert!(floor_alone(&accents, -3.0) > -21.0, "fewer asked: the softest go");
+        let mut rustle = accents;
+        rustle.extend([-52.0; 20]);
+        let floor = floor_alone(&rustle, 0.0);
+        assert!(floor > -52.0 && floor < -22.0, "{floor}");
+    }
+
+    #[test]
+    fn strokes_as_loud_as_each_other_are_all_kept() {
+        assert_eq!(otsu_db(&[-3.1, -3.0, -3.2, -3.1]), None);
+        assert_eq!(otsu_db(&[-8.0, -5.0, -3.0]), None);
     }
 }
