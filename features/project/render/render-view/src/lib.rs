@@ -21,7 +21,7 @@ use render::{FileReport, Phase, RenderReport, RenderRequest};
 use track::TrackId;
 
 use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
-use crate::setup::{HEARD, LEVELS, OVER, SAMPLES, Setup};
+use crate::setup::{HEARD, Heard, LEVELS, OVER, SAMPLES, Setup};
 
 /// What a press in the window asks of its host.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +30,8 @@ pub enum Ask {
     Render(RenderRequest),
     /// Stop the render under way.
     Cancel,
+    /// Let go of every solo: the master is the whole mix again.
+    ClearSolo,
     /// Show file `n`.
     Select(usize),
     /// Back to the setup.
@@ -66,10 +68,12 @@ const PANEL: &str = "#111113";
 const RIM: &str = "#2e2e33";
 const ACCENT: &str = "#3b82f6";
 const CLIP: &str = "#e02424";
+const SOLO: &str = "#facc15";
 
 /// The window: the setup, or the render as it goes (`report`, file
 /// `selected` shown). `tracks` are a stem render's; `past` the renders
-/// from before the setup offers to open; `close_when_done` and
+/// from before the setup offers to open; `soloed` the names of what's
+/// soloed now, all a master render has; `close_when_done` and
 /// `back_when_done` its two checkboxes.
 #[component]
 pub fn RenderWindow(
@@ -78,6 +82,7 @@ pub fn RenderWindow(
     #[props(default)] past: Vec<RenderReport>,
     selected: usize,
     tracks: Vec<TrackId>,
+    #[props(default)] soloed: Vec<String>,
     close_when_done: bool,
     back_when_done: bool,
     on: EventHandler<Ask>,
@@ -97,7 +102,7 @@ pub fn RenderWindow(
             onkeyup: move |event: KeyboardEvent| event.stop_propagation(),
             match (page, report) {
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { tracks, past, on } },
+                _ => rsx! { SetupPage { tracks, soloed, past, on } },
             }
         }
     }
@@ -142,7 +147,7 @@ fn choices<T: Copy + PartialEq + 'static>(label: &str, options: &[(T, &str)], no
 
 /// The setup: what's rendered and how, then Render.
 #[component]
-fn SetupPage(tracks: Vec<TrackId>, past: Vec<RenderReport>, on: EventHandler<Ask>) -> Element {
+fn SetupPage(tracks: Vec<TrackId>, soloed: Vec<String>, past: Vec<RenderReport>, on: EventHandler<Ask>) -> Element {
     let mut setup = use_signal(Setup::default);
     let now = setup();
     let rates: [(u32, &str); 4] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (88_200, "88.2 kHz"), (96_000, "96 kHz")];
@@ -152,6 +157,13 @@ fn SetupPage(tracks: Vec<TrackId>, past: Vec<RenderReport>, on: EventHandler<Ask
         div { style: "font-size:16px; font-weight:600;", "Render" }
         div { style: "display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid {RIM}; border-radius:8px; background:{PANEL};",
             {choices("Source", &HEARD, now.heard, move |heard| setup.write().heard = heard)}
+            if now.heard == Heard::Master && !soloed.is_empty() {
+                div { "data-render-soloed": "{soloed.len()}", style: "display:flex; align-items:center; gap:8px;",
+                    span { style: "width:96px;" }
+                    span { style: "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 10px; border-radius:6px; background:{SOLO}; color:#1c1917; font-weight:600;", {solo_line(&soloed)} }
+                    {button("Whole mix", "clear-solo", false, move |_| on.call(Ask::ClearSolo))}
+                }
+            }
             {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
             {choices("Format", &SAMPLES, now.sample, move |sample| setup.write().sample = sample)}
             {choices("Rate", &rates, now.rate, move |rate| setup.write().rate = rate)}
@@ -202,6 +214,16 @@ fn SetupPage(tracks: Vec<TrackId>, past: Vec<RenderReport>, on: EventHandler<Ask
             {button("Close", "close", false, move |_| on.call(Ask::Close))}
             {button("Render", "render", true, move |_| on.call(Ask::Render(request.clone())))}
         }
+    }
+}
+
+/// What's soloed in a line: "Solo: Kick, Snare and 3 more".
+#[must_use]
+pub fn solo_line(soloed: &[String]) -> String {
+    let named = soloed.iter().take(2).map(String::as_str).collect::<Vec<_>>().join(", ");
+    match soloed.len().saturating_sub(2) {
+        0 => format!("Solo: {named}"),
+        more => format!("Solo: {named} and {more} more"),
     }
 }
 

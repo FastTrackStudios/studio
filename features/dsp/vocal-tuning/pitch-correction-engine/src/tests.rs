@@ -224,3 +224,13 @@ fn a_note_switched_off_is_never_gone_to() {
     bench.sing(hz(57.2), 60);
     assert_eq!(note(&control), 56.0);
 }
+
+#[test]
+fn its_envelopes_are_heard() {
+    processor_conformance::its_envelopes_are_heard(
+        || crate::PitchCorrection::new(time::SampleRate::constant(48_000)),
+        |controller, index, value| controller.set_all([(index, value)]),
+        &pitch_correction::parameters(),
+        &[("output", 0.2), ("mix", 0.0)],
+    );
+}

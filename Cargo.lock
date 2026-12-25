@@ -14591,11 +14591,16 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comp",
  "curve",
+ "deesser",
  "effect-chains",
+ "eq",
  "gain-staging",
+ "gate",
  "group",
  "key-bindings",
+ "mix-snapshot",
  "mixer",
  "parameters",
  "plugin-host",
@@ -17918,6 +17923,8 @@ dependencies = [
 name = "processor-conformance"
 version = "26.12.3"
 dependencies = [
+ "audio",
+ "parameters",
  "processor",
  "time 26.12.3",
 ]
@@ -19408,6 +19415,7 @@ dependencies = [
  "effect-chains",
  "eq",
  "eq-dsp",
+ "gate",
  "group",
  "hound",
  "item",

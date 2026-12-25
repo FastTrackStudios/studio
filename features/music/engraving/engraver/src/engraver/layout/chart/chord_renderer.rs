@@ -124,6 +124,8 @@ pub struct ChordRenderContext<'a> {
     /// Maps (rhythm_index, chord_symbol) for chords from next measure pushing back.
     /// Used to place spillback chords at correct triplet positions.
     pub spillback_positions: &'a [(usize, String)],
+    /// Chords named again, for the key has changed since the last one.
+    pub in_a_new_key: Vec<usize>,
 }
 
 /// Result of chord symbol rendering.
@@ -1033,6 +1035,11 @@ pub fn render_chord_symbols(
             continue;
         }
 
+        if ctx.in_a_new_key.contains(&chord_idx) {
+            last_chord_symbol = None;
+            same_bar_symbol = None;
+        }
+
         let is_first_real = is_first_real_chord(&measure.chords, chord_idx);
 
         // Skip pushed chords that spill back (except at boundaries)
@@ -1802,6 +1809,7 @@ mod tests {
             prev_bar_held_one_chord: false,
             measure_measurements: None,
             spillback_positions: &[],
+            in_a_new_key: Vec::new(),
         };
 
         // Beat 1 → local onset 0; beat 4 in 6/8 → local onset 3 (half the bar).

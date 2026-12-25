@@ -1,6 +1,11 @@
 //! What a strip's fader and pan show where an envelope plays them: they
-//! move with the song, as a console's do. In trim/read the fader is its
-//! own (it trims what the envelope plays), so it stays where it's put.
+//! move with the song, as a console's do. A fader is played times its
+//! envelope, so it shows both together, what's heard; a pan's envelope is
+//! the pan. In trim/read the fader is its own (it trims what the envelope
+//! plays), so it stays where it's put.
+//!
+//! A hand moves what's shown: [`own`] is the strip's own value that shows
+//! there ([`crate::gang::held_riding`] moves a group so).
 
 use automation::Mode;
 use curve::{Point, Scaling};
@@ -16,6 +21,8 @@ struct Lane {
     on: (StripId, Drag),
     points: Vec<Point>,
     scaling: Scaling,
+    /// The strip's own level, under a fader's envelope.
+    level: f64,
 }
 
 /// Every strip's fader and pan an envelope moves.
@@ -26,7 +33,73 @@ pub struct Rides(Vec<Lane>);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ride {
     pub on: (StripId, Drag),
+    /// What's heard, and shown.
     pub value: f64,
+    /// What the envelope says there.
+    pub envelope: f64,
+}
+
+fn riding(rides: &[Ride], id: StripId, drag: Drag) -> Option<f64> {
+    rides.iter().find(|ride| ride.on == (id, drag)).map(|ride| ride.envelope)
+}
+
+/// The strip's own value that shows `seen` where `rides` play now: a fader's
+/// is what its envelope leaves of it. None where none does: an envelope at
+/// silence, or a pan its envelope places.
+#[must_use]
+pub fn own(rides: &[Ride], id: StripId, drag: Drag, seen: f64) -> Option<f64> {
+    match (riding(rides, id, drag), drag) {
+        (None, _) => Some(seen),
+        (Some(envelope), Drag::Volume) => (envelope > 0.0).then(|| seen / envelope),
+        (Some(_), _) => None,
+    }
+}
+
+/// A level typed on a fader, as its strip's own that shows it.
+#[must_use]
+pub fn typed(rides: &[Ride], edit: crate::Edit) -> crate::Edit {
+    use mixer::MixerAction;
+    use project::ProjectAction;
+    match edit {
+        crate::Edit::Project(ProjectAction::Mixer(MixerAction::SetVolume { id, gain })) => {
+            let gain = own(rides, id, Drag::Volume, gain).unwrap_or(gain).min(mixer::MAX_GAIN);
+            MixerAction::SetVolume { id, gain }.into()
+        }
+        other => other,
+    }
+}
+
+/// What a strip's `own` value shows where `rides` play now.
+#[must_use]
+pub fn shown(rides: &[Ride], id: StripId, drag: Drag, own: f64) -> f64 {
+    match (riding(rides, id, drag), drag) {
+        (Some(envelope), Drag::Volume) => own * envelope,
+        (Some(envelope), _) => envelope,
+        (None, _) => own,
+    }
+}
+
+/// The control `address` is on the faders `to` says ([`crate::faders`]).
+fn shown_on(project: &ProjectState, to: Option<track::TrackId>, address: &Address) -> Option<((StripId, Drag), f64)> {
+    let own = |(id, drag): (StripId, Drag)| {
+        let level = match id {
+            StripId::Track(track) => project.mixer.strip(track).gain,
+            StripId::Master(_) => project.mixer.master.gain,
+        };
+        ((id, drag), level)
+    };
+    let Some(to) = to else { return control(address).map(own) };
+    if let Holder::Send(send) = address.holder {
+        let send = project.routing.send(routing::SendId(send))?;
+        if crate::faders::send(project, to, send.from)?.id != send.id || send.from == to {
+            return None;
+        }
+        let drag = [(strip::VOLUME, Drag::Volume), (strip::PAN, Drag::Pan)];
+        let (_, drag) = drag.into_iter().find(|(name, _)| address.parameter == (*name).into())?;
+        return Some(((send.from.into(), drag), send.gain));
+    }
+    let on = control(address)?;
+    (matches!(on.0, StripId::Master(_)) || on.0 == to.into()).then(|| own(on))
 }
 
 fn control(address: &Address) -> Option<(StripId, Drag)> {
@@ -49,13 +122,19 @@ impl Rides {
     /// The controls `project`'s envelopes move.
     #[must_use]
     pub fn of(project: &ProjectState) -> Rides {
+        Rides::on(project, None)
+    }
+
+    /// Those of the faders `to` says: the sends to it, or the tracks' own.
+    #[must_use]
+    pub fn on(project: &ProjectState, to: Option<track::TrackId>) -> Rides {
         let moves = project
             .automation
             .envelopes()
             .iter()
             .filter(|envelope| project.plays(envelope) && project.mode_for(&envelope.target) != Mode::TrimRead);
         let lanes = moves.filter_map(|envelope| {
-            let on = control(&envelope.target)?;
+            let (on, level) = shown_on(project, to, &envelope.target)?;
             let mut points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
             for point in &mut points {
                 point.value = envelope.scaling.to_curve(point.value);
@@ -64,6 +143,7 @@ impl Rides {
                 on,
                 points,
                 scaling: envelope.scaling,
+                level,
             })
         });
         Rides(lanes.collect())
@@ -75,9 +155,15 @@ impl Rides {
         self.0
             .iter()
             .filter_map(|lane| {
+                let envelope = lane.scaling.gain(curve::value_at(&lane.points, seconds)?);
                 Some(Ride {
                     on: lane.on,
-                    value: lane.scaling.gain(curve::value_at(&lane.points, seconds)?),
+                    value: if lane.on.1 == Drag::Volume {
+                        envelope * lane.level
+                    } else {
+                        envelope
+                    },
+                    envelope,
                 })
             })
             .collect()
@@ -91,6 +177,36 @@ mod tests {
     use track::{Track, TrackId};
 
     const KICK: TrackId = TrackId(1);
+
+    /// A fader at half under an envelope is a quarter where that's at half:
+    /// shown so, moved from there, and its own level is what the envelope
+    /// leaves of it. A click on it changed its level to the envelope's.
+    #[test]
+    fn a_fader_under_an_envelope_is_moved_from_where_it_shows() {
+        let kick = StripId::Track(KICK);
+        let half = mixer::MixerAction::SetVolume { id: kick, gain: 0.5 }.into();
+        let song = song(Mode::Read).apply(&half).expect("allowed");
+        let rides = Rides::of(&song).at(2.0);
+        assert_eq!((rides[0].value, rides[0].envelope), (0.25, 0.5));
+        assert_eq!(own(&rides, kick, Drag::Volume, 0.25), Some(0.5), "held where it was: as it was");
+        assert_eq!(own(&rides, kick, Drag::Volume, 0.125), Some(0.25), "half as loud");
+        assert_eq!(shown(&rides, kick, Drag::Volume, 0.25), 0.125);
+
+        let silent = [Ride {
+            envelope: 0.0,
+            value: 0.0,
+            ..rides[0]
+        }];
+        assert_eq!(own(&silent, kick, Drag::Volume, 0.5), None, "no level is heard through silence");
+        // With none on it, as it is.
+        assert_eq!(own(&[], kick, Drag::Volume, 0.3), Some(0.3));
+        let panned = [Ride {
+            on: (kick, Drag::Pan),
+            value: -0.5,
+            envelope: -0.5,
+        }];
+        assert_eq!(own(&panned, kick, Drag::Pan, 0.2), None, "the envelope is the pan");
+    }
 
     fn song(mode: Mode) -> ProjectState {
         let song = ProjectState::from_parts([Track::new(KICK, "Kick")], []);
@@ -112,6 +228,40 @@ mod tests {
         .expect("allowed")
     }
 
+    /// With the sends to the reverb on the faders, a send's envelope moves
+    /// them and the track's own doesn't.
+    #[test]
+    fn a_send_on_a_fader_is_where_its_envelope_plays_it() {
+        let verb = TrackId(2);
+        let send = routing::Send {
+            gain: 0.5,
+            ..routing::Send::to_track(routing::SendId(9), KICK, verb)
+        };
+        let rides = Envelope {
+            points: vec![Point::new(0.0, 1.0), Point::new(2.0, 0.5)],
+            scaling: Scaling::Amplitude,
+            ..Envelope::new(EnvelopeId(2), Address::new(Holder::Send(9), strip::VOLUME))
+        };
+        let song = song(Mode::Read)
+            .apply_all(&[
+                track::TrackAction::AddTrack {
+                    track: Track::new(verb, "Verb"),
+                }
+                .into(),
+                routing::RoutingAction::AddSend { send }.into(),
+                AutomationAction::AddEnvelope { envelope: rides }.into(),
+            ])
+            .expect("allowed");
+        let at = Rides::on(&song, Some(verb)).at(2.0);
+        let half = Ride {
+            on: (KICK.into(), Drag::Volume),
+            value: 0.25,
+            envelope: 0.5,
+        };
+        assert_eq!(at, [half]);
+        assert_eq!(Rides::of(&song).at(2.0).len(), 1, "the track's own");
+    }
+
     #[test]
     fn a_fader_is_where_its_envelope_plays_it() {
         for mode in [Mode::Read, Mode::Touch, Mode::Latch] {
@@ -120,7 +270,8 @@ mod tests {
                 rides.at(1.0),
                 [Ride {
                     on: (StripId::Track(KICK), Drag::Volume),
-                    value: 0.75
+                    value: 0.75,
+                    envelope: 0.75
                 }],
                 "{mode:?}"
             );

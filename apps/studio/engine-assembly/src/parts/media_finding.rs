@@ -143,4 +143,13 @@ impl Engine {
         }
         self.imported_from.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
+
+    /// What the file imported, while that is what's open, holds that the
+    /// project doesn't: a line each.
+    pub fn not_imported(&self) -> Arc<Vec<String>> {
+        if self.imported_from().is_none() {
+            return Arc::default();
+        }
+        self.not_imported.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
 }

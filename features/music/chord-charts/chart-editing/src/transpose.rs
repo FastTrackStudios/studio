@@ -829,9 +829,17 @@ fn heard(chart: &Chart) -> Vec<Vec<i16>> {
     let mut out = Vec::new();
     for (at, section) in chart.sections.iter().enumerate() {
         for (bar, measure) in section.measures().iter().enumerate() {
-            let key = crate::spelled::key_of(chart, at, bar);
-            let notes = measure.melodies.iter().flat_map(|melody| &melody.notes);
-            out.extend(notes.map(|note| key.map_or_else(|| sounding(note), |key| sounding(&note.sounded_in(key)))));
+            let per_quarter = f64::from(measure.time_signature.1.max(1)) / 4.0;
+            // Melodies one after another in a bar are one voice that runs on.
+            let mut reached: BTreeMap<u8, f64> = BTreeMap::new();
+            for melody in &measure.melodies {
+                let beat = reached.entry(melody.voice).or_default();
+                for note in &melody.notes {
+                    let key = chart.key_at(at, bar, *beat * per_quarter);
+                    out.push(key.map_or_else(|| sounding(note), |key| sounding(&note.sounded_in(key))));
+                    *beat += note.duration_beats();
+                }
+            }
         }
     }
     out

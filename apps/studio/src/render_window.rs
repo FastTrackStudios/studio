@@ -71,7 +71,7 @@ impl RenderSheet {
                     (next.page, next.id, next.selected) = (Page::Status, started, 0);
                 }
             }
-            Ask::Cancel | Ask::Launch | Ask::OpenFolder | Ask::MediaExplorer | Ask::ExportPage => {}
+            Ask::Cancel | Ask::ClearSolo | Ask::Launch | Ask::OpenFolder | Ask::MediaExplorer | Ask::ExportPage => {}
         }
         next
     }
@@ -207,6 +207,12 @@ pub fn RenderHere() -> Element {
         return rsx! {};
     }
     let tracks = stem_tracks(&screen);
+    // What a master render would have alone.
+    let soloed: Vec<String> = {
+        let project = screen.project.read();
+        let its = project.tracks.all().iter().filter(|track| project.mixer.strip(track.id).soloed);
+        its.map(|track| track.name.clone()).collect()
+    };
     let shown = report();
     let on = {
         let screen = screen.clone();
@@ -239,6 +245,10 @@ pub fn RenderHere() -> Element {
                         listen(&screen, ListenAction::CancelRender { id });
                     }
                     None
+                }
+                Ask::ClearSolo => {
+                    screen.run_action(actions::Action::Mixer(mixer::MixerAction::ClearSolo));
+                    return;
                 }
                 Ask::Launch => {
                     if let Some(path) = shown.as_ref().and_then(|report| folder_of(report, now.selected)) {
@@ -297,7 +307,7 @@ pub fn RenderHere() -> Element {
             div {
                 "data-render-sheet": "",
                 style: "width:min(980px, calc(100% - 32px)); height:min(720px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);",
-                RenderWindow { page: now.page, report: shown, past: past(), selected: now.selected, tracks, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { page: now.page, report: shown, past: past(), selected: now.selected, tracks, soloed, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
             }
         }
     }

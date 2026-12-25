@@ -769,6 +769,58 @@ fn a_track_heard_through_a_send_into_a_bus_is_heard_on_both_sides() {
     );
 }
 
+/// What the person solos, or keeps safe from a solo, is for their own
+/// listening: a stem has its track alone in it, and a point is written
+/// whatever else is soloed.
+#[test]
+fn a_stem_and_a_point_are_the_same_whatever_is_soloed_or_kept_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let stem = |into: &str| {
+        let request = render::RenderRequest {
+            source: render::Source::Stems {
+                tracks: [TrackId(1)].into(),
+            },
+            naming: render::Naming {
+                folder: into.into(),
+                pattern: "$track".into(),
+            },
+            ..render::RenderRequest::default()
+        };
+        samples(&dir.path().join("Song").join(&render_mix(&engine, request)[0].path))
+    };
+    let point = |into: &str| {
+        let files = engine.listening.render_points(render::RenderPoints {
+            points: vec![render::Point::post_fader(TrackId(1))],
+            span: render::Span::new(0.0, 1.0),
+            folder: Some(dir.path().join(into).display().to_string()),
+            exact: true,
+            master: None,
+        });
+        samples(Path::new(&files.unwrap()[0].path))
+    };
+    let (alone, tapped) = (stem("Alone"), point("Tapped"));
+    assert!(tapped.iter().any(|sample| sample.abs() > 0.01));
+    for action in [
+        MixerAction::SetSoloSafe {
+            id: TrackId(2),
+            safe: true,
+        },
+        MixerAction::SetSolo {
+            id: TrackId(2),
+            soloed: true,
+        },
+        MixerAction::SetSoloMode {
+            mode: mixer::SoloMode::IgnoreRouting,
+        },
+        MixerAction::SetExclusiveSolo { on: true },
+    ] {
+        run(&engine, ProjectAction::Mixer(action));
+    }
+    assert!(stem("Again") == alone, "the stem has the other track in it");
+    assert!(point("Again") == tapped, "the point isn't what it was");
+}
+
 /// A listen to a track in a muted folder reads as a muted track's does:
 /// nothing after its fader, itself before it; the same in one pass of the
 /// mix as made alone.

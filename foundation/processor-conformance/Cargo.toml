@@ -10,5 +10,7 @@ description = "What every processor promises: the tests each implementation of p
 kind = "conformance"
 
 [dependencies]
+audio.workspace = true
+parameters.workspace = true
 processor.workspace = true
 time.workspace = true
