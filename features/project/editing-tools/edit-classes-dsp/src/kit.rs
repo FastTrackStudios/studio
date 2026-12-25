@@ -69,37 +69,52 @@ fn is_overdubbed(name: &str) -> bool {
     is_percussion_folder(name) || (class && !is_a_drums(&presets::drums(), name) && !made_of_a_kit(name))
 }
 
-/// `track` and the folders it's in, nearest first, as far as the kit's.
-fn within_kit(tracks: &Tracks, track: TrackId) -> impl Iterator<Item = &Track> {
-    let mut seen = Vec::new();
-    let up = move |at: &&Track| {
-        tracks
-            .get(at.parent?)
-            .filter(|up| !seen.contains(&up.id))
-            .inspect(|up| seen.push(up.id))
+/// The folders `track` is in, nearest first.
+fn above(tracks: &Tracks, track: TrackId) -> Vec<&Track> {
+    let up = |t: &&Track| tracks.get(t.parent?);
+    std::iter::successors(tracks.get(track), up)
+        .skip(1)
+        .take(tracks.all().len())
+        .collect()
+}
+
+/// Whether `track` is a part of one of a kit's drums (a snare's clap) or of
+/// what is made of them, by the folders between it and the kit's. In no
+/// kit, a folder's name (the song's, say) tells nothing.
+fn is_of_a_drum(tracks: &Tracks, track: TrackId) -> bool {
+    let drums = presets::drums();
+    let above = above(tracks, track);
+    let is_kit = |t: &&Track| {
+        let last = t.name.split_whitespace().next_back().map(str::to_ascii_lowercase);
+        last.is_some_and(|word| ["kit", "drumkit", "drums"].contains(&word.as_str()))
     };
-    let is_kit = |t: &Track| is_group_folder(&presets::drums(), &t.name) && tracks.all().iter().any(|child| child.parent == Some(t.id));
-    std::iter::successors(tracks.get(track), up).take_while(move |t| !is_kit(t))
+    let kit = above.iter().position(|t| is_group_folder(&drums, &t.name));
+    let within = &above[..kit.or_else(|| above.iter().rposition(is_kit)).unwrap_or(0)];
+    let is_drum = |t: &&Track| !is_percussion_folder(&t.name) && (is_a_drums(&drums, &t.name) || made_of_a_kit(&t.name));
+    within.iter().any(is_drum)
 }
 
 /// Whether `track` (or a folder) was played over a kit whose folder it may
-/// be in: by its own name, unless it's a part of one of the kit's drums (a
-/// snare's clap) or of what is made of them.
-#[must_use]
-pub fn is_overdub(tracks: &Tracks, track: TrackId) -> bool {
-    let drums = presets::drums();
-    let of_a_drum = |t: &Track| is_a_drums(&drums, &t.name) || made_of_a_kit(&t.name);
-    tracks.get(track).is_some_and(|t| is_overdubbed(&t.name)) && !within_kit(tracks, track).skip(1).any(of_a_drum)
+/// be in: by its own name, unless it's a part of one of the kit's drums.
+fn is_overdub(tracks: &Tracks, track: TrackId) -> bool {
+    tracks.get(track).is_some_and(|t| is_overdubbed(&t.name)) && !is_of_a_drum(tracks, track)
 }
 
-/// Whether `track` is percussion by its own name or a folder it's in.
+/// Whether `track` was played over a kit, not in it, by its name or a
+/// folder's it's in.
+#[must_use]
+pub fn is_played_over(tracks: &Tracks, track: TrackId) -> bool {
+    is_overdub(tracks, track) || above(tracks, track).iter().any(|t| is_overdub(tracks, t.id))
+}
+
+/// Whether `track` is percussion by its own name or a folder it's in: also
+/// what may be on a kit, a cowbell.
 #[must_use]
 pub fn is_percussion(tracks: &Tracks, track: TrackId) -> bool {
-    let drums = presets::drums();
-    let of_a_drum = |t: &Track| is_a_drums(&drums, &t.name) || made_of_a_kit(&t.name);
-    let named = |t: &Track| class_of_name(&presets::percussion(), &t.name).is_some();
-    let itself = tracks.get(track).is_some_and(named) && !within_kit(tracks, track).any(of_a_drum);
-    itself || within_kit(tracks, track).any(|t| is_overdub(tracks, t.id))
+    let named = |t: &Track| {
+        class_of_name(&presets::percussion(), &t.name).is_some() && !is_a_drums(&presets::drums(), &t.name) && !made_of_a_kit(&t.name)
+    };
+    is_played_over(tracks, track) || (tracks.get(track).is_some_and(named) && !is_of_a_drum(tracks, track))
 }
 
 /// Whether a name says it's made of a kit's performance (its samples, its
@@ -237,11 +252,11 @@ pub fn joining(group: &EditGroup, tracks: &Tracks, folder: TrackId, holds: &dyn 
     apart.retain(|other| {
         // One in it already, or a part beside percussion that is.
         let in_it = |member: &GroupTrack| member.track == *other || is_under(tracks, member.track, *other);
-        let beside = |member: &GroupTrack| parent(member.track) == parent(*other) && is_percussion(tracks, member.track);
+        let beside = |member: &GroupTrack| parent(member.track) == parent(*other) && is_played_over(tracks, member.track);
         !group
             .tracks
             .iter()
-            .any(|member| in_it(member) || (is_percussion(tracks, *other) && beside(member)))
+            .any(|member| in_it(member) || (is_played_over(tracks, *other) && beside(member)))
     });
     mics(&group.preset, tracks, folder, &apart, holds)
 }

@@ -116,8 +116,9 @@ fn laid(
             // The piece's own ends crossfade; where a source item starts or
             // ends inside it (a join between two, one laid over another) the
             // source lane's own fades are kept.
-            let first = source.position <= from + reach_back + EDGE;
-            let last = source.end() >= to - EDGE;
+            // A mic whose take ends a hair before the others' ends with them.
+            let first = source.position <= from + reach_back + fade_in + EDGE;
+            let last = source.end() >= to - fade_out - EDGE;
             let fin = if first { fade_in } else { source.fade_in.seconds };
             let fout = if last { fade_out } else { source.fade_out.seconds };
             let mut placed = Placed {
@@ -496,7 +497,7 @@ fn carried(new: &Item, held: &Item) -> Item {
     item.muted = held.muted;
     item.color = held.color;
     item.notes.clone_from(&held.notes);
-    if (held.rate - new.rate).abs() < 1e-9 {
+    if (held.rate - new.rate).abs() < 1e-9 || !(held.preserve_pitch || new.preserve_pitch) {
         (item.pitch, item.preserve_pitch) = (held.pitch, held.preserve_pitch);
     } else {
         // One of them drawn out, the other not: as high as it sounded.

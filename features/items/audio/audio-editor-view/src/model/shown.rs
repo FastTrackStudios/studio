@@ -74,7 +74,7 @@ pub fn kit_of(project: &ProjectState, track: TrackId) -> Option<TrackId> {
         if classes::kit::is_percussion_folder(name) {
             break;
         }
-        played_over |= classes::kit::is_overdub(&project.tracks, at);
+        played_over |= classes::kit::is_played_over(&project.tracks, at);
         if !is_folder(at) {
             continue;
         }
@@ -106,6 +106,16 @@ pub fn audio_in(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
         .map(|track| track.id)
         .filter(|track| audio.contains(track) && inside(*track))
         .collect()
+}
+
+/// The kit `track` is in with its mics: the one its folder makes, or, left
+/// out of that (an electronic kit beside the played one), the largest folder
+/// inside it that makes one with it.
+fn kit_with(project: &ProjectState, track: TrackId) -> Option<TrackId> {
+    let kit = kit_of(project, track)?;
+    let within = folders(project, track).into_iter().take_while(|folder| *folder != kit);
+    let folders: Vec<TrackId> = within.chain([kit]).collect();
+    folders.into_iter().rev().find(|folder| own(project, *folder).contains(&track))
 }
 
 /// The tracks a kit made of `folder` would have: not what was played over it.
@@ -214,11 +224,9 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
     let parts = opened.filter(|folder| in_parts(project, *folder));
     let track = track.or_else(|| audio_in(project, parts?).first().copied());
     let opened = opened.filter(|_| parts.is_none());
-    let folder = opened.or_else(|| track.and_then(|track| kit_of(project, track)));
+    let folder = opened.or_else(|| track.and_then(|track| kit_with(project, track)));
     let mut tracks = folder.map(|folder| audio_in(project, folder)).unwrap_or_default();
-    if opened.is_none()
-        && let Some(folder) = folder
-    {
+    if let (None, Some(folder)) = (opened, folder) {
         let own = own(project, folder);
         tracks.retain(|track| own.contains(track));
     }

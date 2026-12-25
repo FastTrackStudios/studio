@@ -254,6 +254,35 @@ fn what_was_played_over_a_kit_stays_out_of_it() {
     assert!(!kit::is_percussion_folder("Drums and Percussion"));
 }
 
+/// A song's folder isn't a drum's for having "hat" or "tom" in its name,
+/// nor is a cowbell on the kit a reason to take a shaker in.
+#[test]
+fn a_folders_name_makes_no_drum_of_percussion() {
+    let track = |id, name: &str, parent: Option<u64>| track::Track {
+        parent: parent.map(TrackId),
+        ..track::Track::new(TrackId(id), name)
+    };
+    let tracks = Tracks::from_tracks([
+        track(1, "What a Beautiful Name", None),
+        track(2, "Shaker", Some(1)),
+        track(3, "Custom Kit", Some(1)),
+        track(4, "Kick", Some(3)),
+        track(5, "Shaker", Some(3)),
+        track(6, "Snare", Some(3)),
+        track(7, "Clap", Some(6)),
+        track(8, "Cowbell", Some(3)),
+        track(9, "Tambourine", Some(3)),
+    ]);
+    let over = |id| kit::is_played_over(&tracks, TrackId(id));
+    assert_eq!([2, 5, 9].map(over), [true; 3]);
+    assert_eq!([4, 7, 8].map(over), [false; 3]);
+    assert!(kit::is_percussion(&tracks, TrackId(8)));
+    let made = kit::group_of_folder(editing::EditGroupId(1), presets::drums(), &tracks, TrackId(3), &|_| true);
+    assert_eq!(made.tracks.iter().map(|t| t.track.0).collect::<Vec<_>>(), [4, 7, 8]);
+    let new = |id: TrackId| id.0 == 9;
+    assert_eq!(kit::joining(&made, &tracks, TrackId(3), &new), []);
+}
+
 #[test]
 fn tracks_recorded_in_one_pass_are_one_performance() {
     let mic = |id| editing::GroupTrack::new(TrackId(id), None);

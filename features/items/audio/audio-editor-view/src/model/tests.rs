@@ -115,6 +115,26 @@ fn percussion_opens_apart_from_the_kit_whose_folder_its_in() {
 }
 
 #[test]
+fn a_second_kits_hit_opens_that_kit() {
+    let project = ProjectState::from_parts(
+        [
+            Track::new(TrackId(1), "Drums"),
+            inside(2, "Drum Kit", 1),
+            inside(3, "Kick", 2),
+            inside(4, "Snare", 2),
+            inside(5, "Electronic Kit", 1),
+            inside(6, "Kick 808", 5),
+        ],
+        [3, 4, 6].map(|track| audio(track * 10, track, 0.0, 10.0)),
+    );
+    let opens = |item| {
+        let open = shown(&project, &[ItemId(item)], &AudioView::default()).expect("something");
+        open.mics.iter().map(|mic| mic.track.0).collect::<Vec<_>>()
+    };
+    assert_eq!((opens(30), opens(60)), (vec![3, 4], vec![6]));
+}
+
+#[test]
 fn a_percussion_folder_opened_shows_the_part_thats_picked() {
     let project = played_over();
     let view = AudioView {

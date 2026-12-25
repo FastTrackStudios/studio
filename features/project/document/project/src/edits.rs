@@ -84,6 +84,13 @@ impl Played {
         Played(played)
     }
 
+    /// How much of the song it plays, seconds.
+    fn held(&self) -> f64 {
+        let within = |start: f64, end: f64, item: &Move| (item.until.min(end) - item.was.max(start)).max(0.0);
+        let of = |(start, end, went): &(f64, f64, Went)| went.0.iter().map(|item| within(*start, *end, item)).sum::<f64>();
+        self.0.iter().map(of).sum()
+    }
+
     fn to(&self, at: f64) -> f64 {
         let here = || self.0.iter().filter(|(start, end, _)| *start <= at && at < *end);
         let there = here()
@@ -153,12 +160,7 @@ impl ProjectState {
                     let heard = || Played::of(before, &self.items, member.track, &self.comping(Owner::Track(member.track)));
                     (heard(), heard())
                 };
-                let held: f64 = recorded
-                    .0
-                    .iter()
-                    .flat_map(|(.., went)| &went.0)
-                    .map(|item| item.until - item.was)
-                    .sum();
+                let held = recorded.held();
                 (held > 0.0).then_some((held, recorded, played))
             };
             let most = group.tracks.iter().filter_map(went);
