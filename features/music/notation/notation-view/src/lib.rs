@@ -284,6 +284,8 @@ pub struct PageState {
     /// What the note in hand is called, in note input
     /// ([`keyflow_lang::edit::InputState::hand_name`]).
     pub hand: Option<String>,
+    /// Keyflow's text typed and not yet written, in its mode.
+    pub typed: String,
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -709,6 +711,7 @@ pub fn EngravedPage(
         typing: tools.context.borrow().editing.typing.clone(),
         scale: tools.context.borrow().scale(),
         hand: tools.context.borrow().hand(),
+        typed: tools.context.borrow().input.typed.clone(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
