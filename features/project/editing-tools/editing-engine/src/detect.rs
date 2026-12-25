@@ -57,7 +57,7 @@ fn only_bleeds(group: &EditGroup, track: &GroupTrack) -> bool {
 }
 
 /// The kit detector's settings for these.
-fn kit_settings(settings: &DetectSettings) -> KitSettings {
+fn kit_settings(group: &EditGroup, settings: &DetectSettings) -> KitSettings {
     let retrig_secs = settings.retrig_ms / 1000.0;
     KitSettings {
         retrig_secs,
@@ -69,16 +69,15 @@ fn kit_settings(settings: &DetectSettings) -> KitSettings {
         }),
         crest_db: settings.crest_db,
         trust: trust(settings.trust),
+        // Percussion is played over: what sounds with it is no bleed.
+        alone: group.preset.name == "percussion",
         sensitivity_db: settings.sensitivity_db,
     }
 }
 
-/// The classes a group detects: those asked, else every class one of its
-/// tracks is a source for that its preset detects.
-fn classes(group: &EditGroup, asked: &[ClassLabel]) -> Vec<ClassLabel> {
-    if !asked.is_empty() {
-        return asked.to_vec();
-    }
+/// The classes a group detects: every class one of its tracks is a source
+/// for that its preset detects.
+fn classes(group: &EditGroup) -> Vec<ClassLabel> {
     let mut seen = BTreeSet::new();
     group
         .tracks
@@ -116,7 +115,18 @@ pub fn detect(
         return Ok((nothing, Vec::new()));
     };
     let (from, to) = span.map_or(whole, |s| (s.from, s.to));
-    let classes = classes(group, asked);
+    let wanted = |class: &ClassLabel| asked.is_empty() || asked.contains(class);
+    // Every drum is heard, whichever is asked for: what the others bleed
+    // onto its mic is known by them.
+    let mut classes = classes(group);
+    classes.retain(|class| wanted(class) || group.preset.name != "percussion");
+    let others = asked.iter().filter(|class| !classes.contains(class)).cloned().collect::<Vec<_>>();
+    classes.extend(others);
+    if classes.is_empty() {
+        return Err(RequestError::Refused {
+            why: "none of the group's tracks is on a drum: set the folder up as a kit, or give its tracks their classes".into(),
+        });
+    }
     // Each mic that can't be heard, once, with why.
     let mut unheard: BTreeMap<track::TrackId, RequestError> = BTreeMap::new();
     let mut hear = |t: &GroupTrack| match audio::hear(media, &song.source_items(t), (from, to)) {
@@ -144,7 +154,7 @@ pub fn detect(
             (Some((on, mic)), key) => (on, mic, key.map(|(_, heard)| heard)),
             (None, Some((on, key))) => (on, key, None),
             (None, None) => {
-                silent = true;
+                silent |= wanted(class);
                 continue;
             }
         };
@@ -156,7 +166,7 @@ pub fn detect(
         .filter(|t| !t.key && only_bleeds(group, t))
         .filter_map(hear)
         .collect();
-    if signals.is_empty()
+    if !signals.iter().any(|(class, ..)| wanted(class))
         && let Some((_, why)) = unheard.pop_first()
     {
         return Err(why);
@@ -171,23 +181,27 @@ pub fn detect(
     let notes: Vec<String> = notes.collect();
     // Only what was heard is found again.
     let found_of = if silent {
-        signals.iter().map(|(class, ..)| (*class).clone()).collect()
+        signals.iter().map(|(class, ..)| (*class).clone()).filter(wanted).collect()
     } else {
         asked.to_vec()
     };
     let rate = signals.first().map_or(audio::SILENT_RATE, |(_, _, mic, _)| mic.rate);
+    let as_kept = DetectPatch::default();
     let pieces: Vec<Piece<'_>> = signals
         .iter()
         .map(|(class, _, mic, trigger)| Piece {
             mic: &mic.samples,
             trigger: trigger.as_ref().map(|t| t.samples.as_slice()),
-            settings: Some(kit_settings(&group.detect_for(class, patch))),
+            settings: Some(kit_settings(
+                group,
+                &group.detect_for(class, if wanted(class) { patch } else { &as_kept }),
+            )),
         })
         .collect();
     let extra: Vec<&[f32]> = extra.iter().map(|h| h.samples.as_slice()).collect();
-    let found = detect_kit(&pieces, &extra, rate, &kit_settings(&group.detect.with(patch)));
+    let found = detect_kit(&pieces, &extra, rate, &kit_settings(group, &group.detect.with(patch)));
     let mut events = Vec::new();
-    for ((class, heard_on, _, _), found) in signals.iter().zip(found) {
+    for ((class, heard_on, _, _), found) in signals.iter().zip(found).filter(|((class, ..), _)| wanted(class)) {
         let source = song.source_items(heard_on);
         let at_of = |sample: usize| from + sample as f64 / rate;
         let ids: Vec<EventId> = found.hits.iter().map(|h| id_of(class, at_of(h.at))).collect();

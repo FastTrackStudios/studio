@@ -130,8 +130,8 @@ fn own_folder(documents: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathB
     }
 }
 
-/// The charts `asked` names: each file, and each folder's `.kf` files in
-/// name order. The first file named is the one to open.
+/// The charts `asked` names: each file, and each folder's charts, the last
+/// changed first. The first file named is the one to open.
 fn library(asked: &[PathBuf]) -> (Vec<Entry>, Option<Entry>) {
     let mut library = Vec::new();
     let mut open = None;
@@ -151,7 +151,7 @@ fn library(asked: &[PathBuf]) -> (Vec<Entry>, Option<Entry>) {
                 })
                 .filter(|path| path.extension().is_some_and(|ext| ext == "kf" || ext == "session"))
                 .collect();
-            charts.sort();
+            charts.sort_by_cached_key(|chart| (std::cmp::Reverse(changed(chart)), chart.clone()));
             library.extend(charts.iter().filter_map(|chart| entry(chart)));
         } else if let Some(chart) = entry(path) {
             open.get_or_insert_with(|| chart.clone());
@@ -181,6 +181,11 @@ fn read_text(entry: &Entry) -> String {
         Some(song) => session_text::to_text(song),
         None => entry.text.clone(),
     }
+}
+
+/// When the file at `path` was last written; none, which is before any: it can't be told.
+fn changed(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|file| file.modified()).ok()
 }
 
 fn entry(path: &Path) -> Option<Entry> {
@@ -650,6 +655,34 @@ mod tests {
     #[test]
     fn a_new_chart_is_one_document_all_its_life_on_an_iphone() {
         a_new_charts_life(Between::NoOne);
+    }
+
+    #[test]
+    fn after_a_restart_the_chart_changed_last_is_first() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let day = |n: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(n * 86_400);
+        for (name, title, changed) in [
+            ("a.kf", "Oldest", 1),
+            ("untitled-9.kf", "Just made", 3),
+            ("c.kf", "Also then", 2),
+            ("b.kf", "Then", 2),
+        ] {
+            let path = folder.path().join(name);
+            std::fs::write(&path, format!("{title} - Nobody\n")).expect("written");
+            let file = std::fs::File::options().write(true).open(&path).expect("there");
+            file.set_modified(day(changed)).expect("dated");
+        }
+        let listed = || -> Vec<String> {
+            let (charts, _) = library(&[folder.path().to_path_buf()]);
+            charts.into_iter().map(|chart| chart.title).collect()
+        };
+        assert_eq!(
+            listed(),
+            ["Just made", "Then", "Also then", "Oldest"],
+            "by name where they're as old"
+        );
+        std::fs::write(folder.path().join("a.kf"), "Oldest - Nobody\n").expect("written");
+        assert_eq!(listed()[0], "Oldest", "changed again");
     }
 
     #[test]

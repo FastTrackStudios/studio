@@ -81,17 +81,21 @@ struct Beats<'a> {
     bars: &'a [BarLine],
     /// Each bar's first beat, counted from the first bar's start.
     first: Vec<f64>,
+    /// When each beat is, where they aren't even ([`PlanRequest::beats`]).
+    times: &'a [f64],
 }
 
 impl<'a> Beats<'a> {
-    fn new(bars: &'a [BarLine]) -> Self {
+    fn new(bars: &'a [BarLine], times: &'a [f64]) -> Self {
         let mut first = Vec::with_capacity(bars.len());
         let mut n = 0.0;
         for b in bars {
             first.push(n);
             n += f64::from(b.beats.max(1));
         }
-        Self { bars, first }
+        // One for each beat and the end of the last, or none.
+        let times = if times.len() as f64 == n + 1.0 { times } else { &[] };
+        Self { bars, first, times }
     }
 
     /// The bar `t` is in (the first or last when outside them).
@@ -103,12 +107,25 @@ impl<'a> Beats<'a> {
     }
 
     fn beat_of(&self, t: f64) -> f64 {
+        if let Some((k, from, to)) = self.around(self.times.partition_point(|at| *at <= t)) {
+            return k as f64 + (t - from) / (to - from);
+        }
         let i = self.bar_index(t);
         let (b, f) = (&self.bars[i], self.first[i]);
         f + (t - b.at) / b.beat
     }
 
+    /// The beat before the `after`th and its time, and the time of that:
+    /// the first or last pair outside them.
+    fn around(&self, after: usize) -> Option<(usize, f64, f64)> {
+        let k = after.saturating_sub(1).min(self.times.len().checked_sub(2)?);
+        Some((k, self.times[k], self.times[k + 1]))
+    }
+
     fn time_of(&self, beat: f64) -> f64 {
+        if let Some((k, from, to)) = self.around(beat.max(0.0) as usize + 1) {
+            return from + (beat - k as f64) * (to - from);
+        }
         let i = self
             .first
             .partition_point(|f| *f <= beat)
@@ -179,7 +196,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
     }
     let mut hits: Vec<&PlayedEvent> = request.hits.iter().collect();
     hits.sort_by(|a, b| a.time.total_cmp(&b.time));
-    let beats = Beats::new(&request.bars);
+    let beats = Beats::new(&request.bars, &request.beats);
 
     let mut fate: Vec<Fate> = vec![Fate::Lead; hits.len()];
     {

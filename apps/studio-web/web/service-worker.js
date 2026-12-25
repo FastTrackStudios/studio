@@ -12,6 +12,9 @@ const CACHE = "app-page";
 // How long the network has to answer before what's kept is given, ms.
 const PATIENCE = 4000;
 const APP = "/home";
+// A newer page of the app whose parts aren't all here yet. Until they are, with
+// no network the version before opens, whole.
+const NEXT = "/home?next";
 const STAGE = "/stage/index.html";
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -59,7 +62,15 @@ async function newest(event, request, key) {
   return (await cache.match(key)) ?? network;
 }
 
+// The files under /assets a page names.
+const named = (text) => text.match(/\/assets\/[\w.\/-]+/g) ?? [];
+
 async function keep(cache, key, answer) {
+  const before = key === APP && (await cache.match(APP));
+  if (before) {
+    const same = (await before.text()) === (await answer.clone().text());
+    return same ? cache.delete(NEXT) : cache.put(NEXT, answer);
+  }
   // Another version of the stage: the last one's parts go, before it asks for its own.
   if (key === STAGE) {
     const [was, is] = await Promise.all([cache.match(key).then((page) => page?.text()), answer.clone().text()]);
@@ -87,5 +98,15 @@ async function keepParts(parts) {
   await Promise.all([...files, ...assets].map(async (file) => (await cache.match(file)) || cache.add(file).catch(() => {})));
   // Only once every part of this page is kept: until then the last version's stay.
   const all = await Promise.all([...assets].map((href) => cache.match(href)));
-  if (assets.size && all.every(Boolean)) await letGo(cache, (url) => own(url) && !assets.has(url.href));
+  if (!assets.size || !all.every(Boolean)) return;
+  // Is the newer page the one that is open? Then it's whole now, and the one to open from here on.
+  const next = await cache.match(NEXT);
+  if (next) {
+    const before = named(await (await cache.match(APP)).text());
+    const added = named(await next.clone().text()).filter((path) => !before.includes(path));
+    if (added.length && !added.some((path) => assets.has(new URL(path, self.location.origin).href))) return;
+    await cache.put(APP, next);
+    await cache.delete(NEXT);
+  }
+  await letGo(cache, (url) => own(url) && !assets.has(url.href));
 }

@@ -106,7 +106,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
     };
     match (c, ctrl, alt) {
         ('n', false, false) => Some(A::NoteInputByName),
-        ('N' | 'm' | 'M', false, false) => Some(A::NoteInputByDuration),
+        ('N' | 'm', false, false) => Some(A::NoteInputByDuration),
         // Shift held too: Ctrl+I is the window's.
         ('I', true, false) => Some(A::ToggleRepitch),
         ('r' | 'R', false, false) => Some(A::RepeatNote),

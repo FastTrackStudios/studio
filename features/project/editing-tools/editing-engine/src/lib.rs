@@ -155,8 +155,57 @@ fn set_up_kit(song: &Song, id: editing::EditGroupId, folder: Option<track::Track
         return Err(RequestError::EmptyFolder { folder });
     }
     let mut outcome = comps::set_up_lanes(song, &song.takes, &made, false, &mut Ids::of(song))?;
+    outcome.report.notes.extend(who_is_in(song, &made, folder, &holds));
     outcome.editing.insert(0, EditingAction::AddEditGroup { group: made });
     Ok(outcome)
+}
+
+/// The mics of `group` that play another lane than the one its edits are
+/// made on: what is cut there isn't heard.
+fn unheard_edits(song: &Song, group: &EditGroup) -> Vec<String> {
+    let other = |t: &editing::GroupTrack| {
+        let lanes = t.lanes?;
+        let comping = song.lanes.get(&t.track)?;
+        let comping::Choice::Lane(playing) = comping.active()? else {
+            return None;
+        };
+        let lane = comping.lane(playing).filter(|_| playing != lanes.edit && playing != lanes.source)?;
+        let name = song.tracks.get(t.track).map_or("a mic", |t| t.name.as_str());
+        Some(format!("{name} plays lane {}, not its edit: this isn't heard there", lane.name))
+    };
+    group.tracks.iter().filter_map(other).collect()
+}
+
+/// Which tracks `made` has, each with its drum, and which of `folder` it
+/// left out.
+fn who_is_in(song: &Song, made: &EditGroup, folder: track::TrackId, holds: &dyn Fn(track::TrackId) -> bool) -> Vec<String> {
+    let name = |id: track::TrackId| song.tracks.get(id).map_or_else(|| format!("track {}", id.0), |t| t.name.clone());
+    let member = |t: &editing::GroupTrack| match t.classes.iter().next() {
+        Some(class) => format!("{} ({})", name(t.track), class.0),
+        None => format!("{} (no drum of its own)", name(t.track)),
+    };
+    let inside = |id: track::TrackId| {
+        std::iter::successors(song.tracks.get(id), |t| song.tracks.get(t.parent?))
+            .skip(1)
+            .take(song.tracks.all().len())
+            .any(|t| t.id == folder)
+    };
+    let left: Vec<String> = song
+        .tracks
+        .all()
+        .iter()
+        .filter(|t| inside(t.id) && holds(t.id) && !made.has(t.id))
+        .map(|t| t.name.clone())
+        .collect();
+    let members: Vec<String> = made.tracks.iter().map(member).collect();
+    let mut notes = vec![format!("cut together: {}", members.join(", "))];
+    if !left.is_empty() {
+        notes.push(format!(
+            "left out, not this kit's: {} (set their folder up as a group of its own)",
+            left.join(", ")
+        ));
+    }
+    notes
 }
 
 fn editing_only(actions: Vec<EditingAction>) -> EditOutcome {
@@ -224,6 +273,10 @@ impl EditingEngine {
                 .filter(|(rider, lead)| ours(rider) && edit.targets.contains_key(lead))
                 .collect();
         }
+        let mut said = unheard_edits(song, group);
+        if settings.target == Target::Planned && asked.patch.swing.is_some_and(|swing| swing != editing::STRAIGHT) {
+            said.push("swing isn't used: the lines are the planner's (target Grid with a grid takes it)".into());
+        }
         let (edit, kept) = cut::settled(song, group, &settings, edit, base, &targets.staying);
         let mut outcome = cut::cut_with(song, group, &settings, &edit, base, stretching, ids)?;
         // On its line now (or, started again without them, where the
@@ -239,6 +292,7 @@ impl EditingEngine {
         if !placed.is_empty() {
             outcome.editing.push(EditingAction::SetPlaced { id: group.id, placed });
         }
+        outcome.report.notes.extend(said);
         outcome.report.notes.extend(targets.notes);
         outcome.report.notes.extend(kept);
         Ok(outcome)
@@ -327,11 +381,36 @@ impl EditingEngine {
                     let matched = slip_dsp::list::match_list(&slip_dsp::list::EditList::from_contract(list), &strokes);
                     edit.targets.extend(matched.targets);
                 }
-                cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
+                let mut outcome = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                outcome.editing.extend(markers_gone(&group, &edit));
+                outcome
             }
             EditRequest::Fix { fixes, .. } => {
-                let edit = Self::fix(song, &group, fixes)?;
-                cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
+                let mut edit = Self::fix(song, &group, fixes)?;
+                // The quieter stroke of a flam goes where the other goes.
+                let playing = song.playing(&group);
+                for event in &group.events {
+                    let Some(leader) = rides(&group, &playing, event).filter(|_| edit.targets.contains_key(&event.id.0)) else {
+                        continue;
+                    };
+                    if !edit.targets.contains_key(&leader.0) {
+                        return Err(RequestError::Refused {
+                            why: format!("{} goes where {} goes: move that one", event.id.0, leader.0),
+                        });
+                    }
+                    edit.targets.remove(&event.id.0);
+                }
+                let mut outcome = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                // A hand's word, as a place and a removal are: the next
+                // quantize leaves the one and finds no other.
+                if !edit.targets.is_empty() {
+                    outcome.editing.push(EditingAction::SetPlaced {
+                        id: group.id,
+                        placed: edit.targets.iter().map(|(id, at)| (EventId(id.clone()), Some(*at))).collect(),
+                    });
+                }
+                outcome.editing.extend(markers_gone(&group, &edit));
+                outcome
             }
             EditRequest::QuantizeEvents {
                 place,
@@ -666,6 +745,13 @@ impl EditingEngine {
 
 /// Says on a MIDI item which edit group's hits it was written from.
 const WRITTEN_FROM: &str = "written_from";
+
+/// The markers `edit` takes away gone from the group, so the next quantize
+/// finds none there.
+fn markers_gone(group: &EditGroup, edit: &Edit) -> Option<EditingAction> {
+    let ids: Vec<EventId> = edit.remove.iter().cloned().map(EventId).collect();
+    (!ids.is_empty()).then_some(EditingAction::RemoveEditEvents { id: group.id, ids })
+}
 
 /// What `event` rides, when that plays and is no quieter: it moves with that
 /// alone (the solve's rule).

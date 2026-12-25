@@ -26,5 +26,10 @@ song-room.workspace = true
 keyflow-drive.workspace = true
 
 [dev-dependencies]
+# `examples/together.rs`: a device in a room over a real node.
+drive-carrier.workspace = true
+drive-client.workspace = true
+futures-util.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 session-chart.workspace = true
 chart.workspace = true

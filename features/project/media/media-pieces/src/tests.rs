@@ -99,8 +99,8 @@ fn a_piece_that_runs_over_the_one_before_reads_nothing_again() {
     let all = whole(&mut Pieces::open(Cursor::new(wav()), Some("wav")).unwrap());
     let mut piece = vec![0.0; 4_000];
     for n in 0..40_u64 {
-        // Three frames of the last one again, as a resampled piece asks.
-        let from = n * 1_997;
+        // Three hundred frames of the last one again, as a resampled piece asks.
+        let from = n * 1_700;
         pieces.read(from, &mut piece).unwrap();
         assert_eq!(piece[..], all[from as usize * 2..][..4_000]);
     }

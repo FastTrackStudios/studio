@@ -300,6 +300,12 @@ impl<'s, 'c> Played<'s, 'c> {
                     let first = item.notes.len() as u64;
                     item.notes
                         .extend((first..).map(NoteId).zip(tones.map(|note| Note { velocity, ..note })));
+                    // A bass that is a number isn't named in the symbol.
+                    let numbered = chord.parsed.bass.as_ref().filter(|bass| bass.resolved_note().is_none());
+                    if let Some(bass) = numbered.and_then(|bass| bass.resolve(bar.key)) {
+                        let bass = midi_item::Notation::custom(chart_midi::names::BASS, [(bass.semitone % 12).to_string()]);
+                        item.notation.insert(NoteId(first), vec![bass]);
+                    }
                     let symbol = convention::symbol(start, &name);
                     item.events.insert(midi_item::EventId(item.events.len() as u64), symbol);
                     track.say(start, Text::Plain, &name);
@@ -335,7 +341,11 @@ impl<'s, 'c> Played<'s, 'c> {
                     let marked = |name: &str| tone.marks.iter().any(|mark| mark == name);
                     // The tune over its chords.
                     let velocity = self.velocity(bar, tone.start, 10.0 + louder(marked("marcato"), marked("accent")));
+                    // A cue is another player's.
                     let Head::Pitches(pitches) = &tone.head else { continue };
+                    if tone.cue {
+                        continue;
+                    }
                     for &(name, octave) in pitches {
                         let Some(pitch) = pitch(name, octave) else { continue };
                         let (from, velocity) = match held.remove(&pitch) {

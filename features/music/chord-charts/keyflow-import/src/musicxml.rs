@@ -77,7 +77,7 @@ pub(crate) fn import(stem: &str, bytes: &[u8]) -> Result<Imported, Refused> {
 /// else the first time is written with more care the second.
 fn written(part: &read::Part, sections: &[Section], heading: &Heading) -> Result<(String, Chart), String> {
     let mut care = Care::default();
-    for _ in 0..3 {
+    for _ in 0..4 {
         let text = write::chart(part, sections, heading, &care, &mut BTreeMap::new());
         let again = parse_chart(&text);
         let mut more = care.clone();
@@ -103,6 +103,11 @@ fn written(part: &read::Part, sections: &[Section], heading: &Heading) -> Result
                     bracketed: (0..sections.len()).collect(),
                 }
             }
+        }
+        // The title may be what made a section too many: the names are looked
+        // at once it's out of the way.
+        if more.title_apart != care.title_apart {
+            more.bracketed.clone_from(&care.bracketed);
         }
         more.bracketed.sort_unstable();
         more.bracketed.dedup();
