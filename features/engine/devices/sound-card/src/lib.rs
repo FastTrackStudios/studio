@@ -160,13 +160,21 @@ pub struct SoundCard {
     /// The streams open now, each lost by its device or not: new ones for
     /// every opening, so a stream closed says nothing of the next.
     lost: Lost,
+    /// The input wanted, last looked for: when, and whether it was away.
+    input_looked: Option<(Instant, bool)>,
 }
+
+/// How often an input that's away is looked for: listing the devices asks
+/// the system about each.
+const INPUT_LOOKED_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Whether each stream's device has gone from under it.
 #[derive(Debug, Clone, Default)]
 struct Lost {
     output: Arc<AtomicBool>,
     input: Arc<AtomicBool>,
+    /// The input asked for that didn't open with the output.
+    no_input: Arc<AtomicBool>,
 }
 
 /// What a driver's error while running means.
@@ -222,10 +230,23 @@ impl SoundCard {
         self.config.is_some() && self.lost.output.load(Relaxed)
     }
 
-    /// Whether the input's device alone went.
-    #[must_use]
-    pub fn input_lost(&self) -> bool {
-        self.config.is_some() && self.lost.input.load(Relaxed)
+    /// Whether an input that went, or wasn't there when the output opened,
+    /// is there now: [`wake`](Self::wake) opens it. Said once each time it
+    /// comes, so one that's there and won't open isn't tried for ever.
+    /// Looked for every few seconds at most, however often it's asked.
+    pub fn input_is_back(&mut self) -> bool {
+        let went = self.lost.input.load(Relaxed);
+        if self.config.is_none() || !(went || self.lost.no_input.load(Relaxed)) {
+            self.input_looked = None;
+            return false;
+        }
+        if self.input_looked.is_some_and(|(at, _)| at.elapsed() < INPUT_LOOKED_EVERY) {
+            return false;
+        }
+        let there = input_device(&self.choice).is_some();
+        let was_away = self.input_looked.is_some_and(|(_, away)| away);
+        self.input_looked = Some((Instant::now(), !there));
+        there && (went || was_away)
     }
 
     /// Whether the output `choice` names is there to open.
@@ -334,6 +355,7 @@ impl SoundCard {
         self.lost = Lost::default();
         let error = on_error(self.lost.output.clone(), self.xruns.clone());
         let input_error = on_error(self.lost.input.clone(), self.xruns.clone());
+        let no_input = self.lost.no_input.clone();
         let choice = self.choice.clone();
         let output_at = usize::from(choice.output_at);
         let input_opened = self.input.clone();
@@ -394,6 +416,7 @@ impl SoundCard {
                             0 => None,
                             _ => open_input(config, buffer, &choice, into_ring, measured, input_error).ok(),
                         };
+                        no_input.store(config.inputs > 0 && input.is_none(), Relaxed);
                         if let Some((_, name, channels)) = &input {
                             *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
                         }

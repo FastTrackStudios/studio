@@ -248,6 +248,36 @@ fn a_ramp_is_clicked_on_the_song_s_own_beats() {
     assert_eq!(clicks.len(), 8, "six beats in the ramp, two after");
 }
 
+/// A ramp from the song's start to its very end, and a song after another
+/// at its own tempo: the first is clicked down the ramp, the second counted
+/// and clicked as it would be alone.
+#[test]
+fn a_ramp_to_the_end_is_followed_and_a_tempo_before_the_song_is_not() {
+    let song = |start: f64, end: f64| Song {
+        sections: vec![Section::named(start, end, "Verse")],
+        start,
+        end,
+        count_in: None,
+    };
+    let mut ramp = TempoPoint::new(0.0, 120.0);
+    ramp.shape = tempo_map::TempoShape::Linear;
+    let tempo = TempoMap::from_points(120.0, TimeSignature::COMMON, [ramp, TempoPoint::new(8.0, 60.0)]);
+    let clicks = on(&notes(&song(0.0, 8.0), &tempo, &Options::default()), Role::Click);
+    assert!(
+        (tempo.beats_at(time::Seconds(clicks[4].0)).0 - 4.0).abs() < 1e-6 && clicks[4].0 > 2.05,
+        "{clicks:?}"
+    );
+
+    let tempo = TempoMap::from_points(
+        120.0,
+        TimeSignature::COMMON,
+        [TempoPoint::new(0.0, 120.0), TempoPoint::new(8.0, 80.0)],
+    );
+    let alone = TempoMap::constant(80.0, TimeSignature::COMMON);
+    let heard = notes(&song(8.0, 20.0), &tempo, &Options::default());
+    assert_eq!(heard, notes(&song(8.0, 20.0), &alone, &Options::default()));
+}
+
 fn kind() -> impl Strategy<Value = &'static str> {
     prop::sample::select(vec![
         "Intro",

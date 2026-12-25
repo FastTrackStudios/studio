@@ -398,6 +398,8 @@ fn a_clock_heard_again_after_it_was_lost_is_where_the_sender_got_to() {
     let (mut follower, at) = clock(120.0, 48, |_| false);
     let tick = tick_us(120.0);
     let gone = (10_000_000.0 / tick).round() as u64;
+    // Something else of the cable's first: no clock, and no tick counted.
+    follower.message(at + 9_990_000, &[0xfe]);
     for k in gone..gone + 48 {
         follower.message(at + (k as f64 * tick) as u64, &[0xf8]);
     }

@@ -1915,7 +1915,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     rig.run(50);
     assert_eq!(current(&rig.engine), 2, "Live heard at song 2: Studio follows it there");
     rig.engine
-        .played
+        .played()
         .execute(transport::TransportAction::Seek { seconds: 4.0 })
         .unwrap();
     assert!(
@@ -1963,7 +1963,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     );
     rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
     rig.engine
-        .played
+        .played()
         .execute(transport::TransportAction::Seek { seconds: 1.0 })
         .unwrap();
     rig.run(200);
@@ -2030,7 +2030,7 @@ fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
     assert_eq!(mode(&rig), transport_link::LinkMode::Detached);
     rig.engine.played().execute(transport::TransportAction::Stop).unwrap();
     rig.engine
-        .played
+        .played()
         .execute(transport::TransportAction::Seek { seconds: 1.0 })
         .unwrap();
     rig.run(200);

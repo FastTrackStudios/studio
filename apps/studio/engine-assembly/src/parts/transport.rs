@@ -878,8 +878,13 @@ pub(crate) struct Preroll {
 }
 
 impl Preroll {
+    /// Whether one is waiting to play.
+    pub(crate) fn under_way(&self) -> bool {
+        self.cancel.is_some()
+    }
+
     /// Takes back the pre-roll under way: whether there was one.
-    fn cancel(&mut self) -> bool {
+    pub(crate) fn cancel(&mut self) -> bool {
         self.number += 1;
         // Dropping the sender wakes the thread, which then finds its number gone.
         self.cancel.take().is_some()

@@ -95,9 +95,19 @@ impl Processor for TransportProcessor {
             .locating
             .filter(|locate| Some(*locate) != before && !locate.on_block && locate.at == block.start + transport::DECLICK_FRAMES);
 
-        // The song's tempo from a frame of the block to the block's end.
+        // The playhead's next jump in the block: a loop going round, a
+        // locate landing.
+        let jump = |from: u64| match (state.loop_jump_in(from, block.end()), state.locate_in(from + 1, block.end())) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        // The song's tempo from a frame of the block to where it jumps, or
+        // to the block's end.
         let song = self.song.read();
-        let tempo = |at: u64| tempo_from(song.as_ref(), &state, state.exact_at(at), block.end() - at);
+        let tempo = |at: u64| {
+            let until = jump(at).unwrap_or(block.end());
+            tempo_from(song.as_ref(), &state, state.exact_at(at), until.saturating_sub(at))
+        };
         if let Some(timeline) = outputs.get_mut::<Timeline>(0) {
             let event = |at: u64| {
                 let position = state.position_at(at);
@@ -119,17 +129,9 @@ impl Processor for TransportProcessor {
                 }
             };
             timeline.push(event(block.start));
-            // The playhead's jumps in the block, in order: a loop going
-            // round, a locate landing.
+            // Its jumps, in order.
             let mut from = block.start;
-            loop {
-                let next = match (state.loop_jump_in(from, block.end()), state.locate_in(from + 1, block.end())) {
-                    (Some(a), Some(b)) => a.min(b),
-                    (a, b) => match a.or(b) {
-                        Some(at) => at,
-                        None => break,
-                    },
-                };
+            while let Some(next) = jump(from) {
                 timeline.push(event(next));
                 from = next;
             }

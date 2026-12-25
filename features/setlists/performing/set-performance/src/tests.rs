@@ -529,6 +529,13 @@ fn next_goes_past_a_song_that_wont_open() {
     assert_eq!(loaded(&engine), "/One", "said once, the song open stays");
     performer.perform(PerformAction::NextSong).unwrap();
     assert_eq!(loaded(&engine), "/Three");
+
+    // Opened again, its session there now: nothing is held against it.
+    performer.perform(PerformAction::PreviousSong).unwrap_err();
+    engine.room().sessions.insert("/Two".into(), session(1.0, None));
+    open(&performer);
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/Two");
 }
 
 #[test]

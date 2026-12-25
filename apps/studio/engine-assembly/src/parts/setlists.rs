@@ -156,6 +156,7 @@ impl Engine {
             switch_to: self.switch_to.clone(),
             land_on: self.land_on.clone(),
             play_started: self.play_started.clone(),
+            preroll: self.preroll.clone(),
             lead: if matches!(self.config.output, Output::Offline) {
                 0
             } else {
@@ -705,6 +706,8 @@ pub(crate) struct SetStage {
     /// Where play started ([`Engine::play_started`]): in the song come to,
     /// its landing place, so a stop never goes to a place of the one before.
     pub(crate) play_started: Arc<Mutex<Option<f64>>>,
+    /// A seek's pre-roll under way: the set's own moves take it back.
+    pub(crate) preroll: Arc<Mutex<super::transport::Preroll>>,
     /// How far ahead of the clock a song's landing is put, frames: two
     /// blocks on a real-time output (the audio thread may start a block
     /// while the landing is being sent), none offline (nothing renders
@@ -774,6 +777,7 @@ impl set_performance::Engine for SetStage {
         // Where an outside player says, when it's what went to the song.
         let outside = self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
         let land_on = self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
+        self.preroll.lock().unwrap_or_else(PoisonError::into_inner).cancel();
         *self.play_started.lock().unwrap_or_else(PoisonError::into_inner) = Some(outside.unwrap_or(seconds));
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         // Rolled into while playing: the song starts on the frame after the
@@ -821,13 +825,15 @@ impl set_performance::Engine for SetStage {
     }
 
     fn stop(&self) {
+        self.preroll.lock().unwrap_or_else(PoisonError::into_inner).cancel();
         // Not playing is stopped.
         let _ = self.transport.execute(TransportAction::Stop);
     }
 
     fn playing(&self) -> bool {
         use transport::Transport as _;
-        self.transport.sent().playing
+        // During a seek's pre-roll it's as good as playing.
+        self.transport.sent().playing || self.preroll.lock().unwrap_or_else(PoisonError::into_inner).under_way()
     }
 
     fn is_open(&self, folder: &Path) -> bool {
@@ -838,10 +844,13 @@ impl set_performance::Engine for SetStage {
 
     fn leave_song(&self) {
         use transport::Transport as _;
-        // Its loop is a stretch of its own timeline. The players hear of it
-        // with the follow every song come to gets.
+        // Its loop is a stretch of its own timeline. The players are told
+        // here: another part of the same session is no change of project.
         if self.transport.sent().looping && self.transport.execute(TransportAction::SetLooping { on: false }).is_ok() {
-            self.mix.lock().unwrap_or_else(PoisonError::into_inner).set_looping(None);
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            if mix.set_looping(None) {
+                mix.follow(&self.project.state());
+            }
         }
     }
 

@@ -40,7 +40,7 @@ pub mod sections;
 use item::{Item, ItemId};
 use midi_conventions::{Cue, Role, click, count, trigger_length};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER};
-use tempo_map::TempoMap;
+use tempo_map::{TempoMap, TempoShape};
 use time::{Beats, Seconds};
 use track::TrackId;
 
@@ -196,7 +196,19 @@ pub fn segments(tempo: &TempoMap, start: f64, end: f64) -> Vec<Segment> {
         out.insert(0, segment(start, tempo.tempo_at(Seconds(start))));
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    // Of the points before `start`, the last is the tempo there.
+    let last = out.iter().rposition(|s| s.start <= start).unwrap_or(0);
+    out.drain(..last);
     out
+}
+
+/// Whether the tempo or the meter moves between `start` and `end`.
+fn changes(tempo: &TempoMap, start: f64, end: f64) -> bool {
+    let points = tempo.points();
+    let ramps = points
+        .windows(2)
+        .any(|pair| pair[0].shape != TempoShape::Hold && pair[0].bpm != pair[1].bpm && pair[0].at < end && pair[1].at > start);
+    ramps || segments(tempo, start, end).len() > 1
 }
 
 /// The click over `start..end` on a tempo that changes there: every beat
@@ -309,9 +321,8 @@ struct Timing<'a> {
 
 impl<'a> Timing<'a> {
     fn of(song: &Song, tempo: &'a TempoMap) -> Timing<'a> {
-        let changes = segments(tempo, song.start, song.end).len() > 1;
         Timing {
-            map: changes.then_some(tempo),
+            map: changes(tempo, song.start, song.end).then_some(tempo),
             ..Timing::at(tempo, song.start)
         }
     }
@@ -326,9 +337,13 @@ impl<'a> Timing<'a> {
         }
     }
 
-    /// For what's counted and said into `place`.
-    fn into(self, place: f64) -> Timing<'a> {
-        self.map.map_or(self, |tempo| Timing::at(tempo, (place - 1e-6).max(0.0)))
+    /// For what's counted and said into `place`. Into the song's own start:
+    /// at the tempo it starts at, whatever comes before it on the timeline.
+    fn into(self, song: &Song, place: f64) -> Timing<'a> {
+        match self.map {
+            Some(tempo) if place > song.start + 1e-6 => Timing::at(tempo, place - 1e-6),
+            _ => Timing { map: None, ..self },
+        }
     }
 
     fn beat(&self) -> f64 {
@@ -407,7 +422,7 @@ fn schedule(song: &Song, song_timing: Timing<'_>, options: &Options) -> Vec<(f64
     for (i, section) in song.sections.iter().enumerate() {
         let name = section.spoken_name();
         let change = previous.as_deref() != Some(name.as_str());
-        let timing = &song_timing.into(section.start);
+        let timing = &song_timing.into(song, section.start);
         let count_in = song.count_in.filter(|_| Some(i) == first_musical);
         // The count into it.
         if let Some(from) = count_in {
@@ -435,7 +450,7 @@ fn schedule(song: &Song, song_timing: Timing<'_>, options: &Options) -> Vec<(f64
         previous = Some(name);
         // The count out, after the last section (`schedule.rs:461`).
         if options.count_out && i + 1 == song.sections.len() {
-            let timing = &song_timing.into(song.end);
+            let timing = &song_timing.into(song, song.end);
             let start = song.end - timing.before(song.end, 2.0);
             count_pattern(&mut out, start, 2, timing, options, false);
             out.push((start.max(0.0), Spoken::Cue(Some(Cue::Ending))));
@@ -450,10 +465,9 @@ fn schedule(song: &Song, song_timing: Timing<'_>, options: &Options) -> Vec<(f64
 pub fn notes(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<GuideNote> {
     let mut notes = Vec::new();
     if options.click {
-        let segments = segments(tempo, song.start, song.end);
-        notes.extend(match segments.len() {
-            1 => click_notes(&segments, song.end, options.subdivision),
-            _ => click_through(tempo, song.start, song.end, options.subdivision),
+        notes.extend(match changes(tempo, song.start, song.end) {
+            true => click_through(tempo, song.start, song.end, options.subdivision),
+            false => click_notes(&segments(tempo, song.start, song.end), song.end, options.subdivision),
         });
     }
     if options.count || options.cues {

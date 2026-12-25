@@ -54,7 +54,7 @@ use strip_fader::StripFader;
 use strip_meter::{StripMeter, StripMeterController};
 use time::{Block, SampleRate};
 use track::TrackId;
-use transport::{TransportAction, TransportError, TransportState};
+use transport::{MAX_BPM, MIN_BPM, TransportAction, TransportError, TransportState};
 use transport_engine::TransportController;
 
 pub use follow::{Exchange, Leader};
@@ -336,6 +336,15 @@ impl WebEngine {
     ///
     /// The graph refused what the project describes.
     pub fn load(&mut self, project: ProjectState) -> Result<(), Refused> {
+        // The song's tempo is the transport's, as on the desktop: what
+        // follows its changes goes from there.
+        let opening = |project: &ProjectState| project.tempo.tempo_at(time::Seconds(0.0)).clamp(MIN_BPM, MAX_BPM);
+        let bpm = opening(&project);
+        if bpm != self.transport.state().bpm && bpm != opening(&self.project) {
+            self.transport
+                .execute(TransportAction::SetTempo { bpm })
+                .map_err(|why| Refused::Transport { why })?;
+        }
         self.project = project;
         self.follow().map_err(|why| Refused::Graph { why: why.to_string() })
     }

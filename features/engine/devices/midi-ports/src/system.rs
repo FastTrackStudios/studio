@@ -60,7 +60,9 @@ fn plugged_in(handle: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Elsewhere the system gives a port plugged in again a handle of its own.
+/// Elsewhere a port is known by the system's own handle alone: one that
+/// gives a device plugged in again the same handle (Windows, in the same
+/// socket) has it opened again only when a listing saw it gone.
 #[cfg(not(target_os = "linux"))]
 fn plugged_in(_handle: &str) -> String {
     String::new()

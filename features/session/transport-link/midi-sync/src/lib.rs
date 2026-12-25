@@ -169,7 +169,8 @@ impl ClockFollower {
     /// note is ignored.
     pub fn message(&mut self, at_us: u64, bytes: &[u8]) {
         self.notes.message(bytes, self.playing);
-        if self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US) {
+        let clock = matches!(bytes.first(), Some(0xf2 | 0xf8 | 0xfa..=0xfc));
+        if clock && self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US) {
             // Heard again after going quiet: locked again by a start,
             // continue or pointer, or once it's steady. The one sending went
             // on counting meanwhile: the gap is counted at the tempo it had.

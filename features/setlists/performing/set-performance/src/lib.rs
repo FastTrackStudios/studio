@@ -526,6 +526,10 @@ impl<E: Engine> Performer<E> {
     /// the ones that wouldn't open, once.
     fn step(inner: &mut Inner, stage: Stage, action: &PerformAction, resolved: Option<&Resolved>) -> Result<Stage, PerformError> {
         let mut next = stage.apply(action, resolved)?;
+        // An entry is numbered within its set: another set's say nothing.
+        if matches!(action, PerformAction::OpenSetlist { .. } | PerformAction::CloseSetlist) {
+            inner.refused.clear();
+        }
         if matches!(action, PerformAction::NextSong | PerformAction::PreviousSong) {
             while next.performance.as_ref().is_some_and(|at| inner.refused.contains(&at.current)) {
                 next = next.apply(action, resolved).inspect_err(|_| inner.refused.clear())?;

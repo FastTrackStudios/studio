@@ -1103,7 +1103,10 @@ impl ItemPlayer for Follower {
     /// window keeps: read once, for as long as it's looped.
     fn land_loop(&self, seconds: f64) {
         self.land_each(seconds, |window, file, frame| {
-            if !window.loops_from(frame)
+            let sounds = window.way().looped || frame < window.info().frames;
+            if sounds
+                && !window.waits()
+                && !window.loops_from(frame)
                 && let Some(mut file) = file()
             {
                 window.land_loop(file.as_mut(), frame);

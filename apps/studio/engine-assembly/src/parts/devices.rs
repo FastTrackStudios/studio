@@ -111,6 +111,8 @@ impl Engine {
         let next = named_by(chosen, card.choice());
         // The same choice, its device gone meanwhile, is that one again.
         if next == *card.choice() && !card.lost() {
+            // Chosen: one waited for is no longer wanted.
+            self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).take();
             return Ok(());
         }
         tracing::info!(device = %next.output, input = %next.input, buffer = next.buffer, "the sound card opened again");
@@ -149,32 +151,21 @@ impl Engine {
         use transport::Transport as _;
         let playing = self.transport.sent().playing;
         let idle = !playing && !self.recorder.state().recording();
+        let lost = {
+            let device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+            let Device::SoundCard(card) = &*device else { return };
+            card.lost().then(|| card.choice().clone())
+        };
+        if let Some(choice) = lost {
+            return self.bring_back(&choice, playing);
+        }
+        self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if idle
+            && let Device::SoundCard(card) = &mut *self.device.lock().unwrap_or_else(PoisonError::into_inner)
+            && card.input_is_back()
+            && let Err(why) = card.wake()
         {
-            let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
-            let Device::SoundCard(card) = &mut *device else { return };
-            let mut lost_at = self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner);
-            if card.lost() {
-                if lost_at.is_none() {
-                    tracing::warn!(device = %card.choice().output, "the sound card is gone: opened again once it's back");
-                }
-                let since = *lost_at.get_or_insert_with(std::time::Instant::now);
-                if playing && since.elapsed() > GOES_ON_WITHIN {
-                    // Applied on the first block of the device that comes back.
-                    let _ = self.transport.execute(TransportAction::Stop);
-                }
-                if card.wake().is_ok() {
-                    tracing::info!(device = %card.choice().output, "the sound card is back");
-                    lost_at.take();
-                }
-                return;
-            }
-            lost_at.take();
-            if idle
-                && card.input_lost()
-                && let Err(why) = card.wake()
-            {
-                tracing::warn!(%why, "the sound card didn't open again with its input");
-            }
+            tracing::warn!(%why, "the sound card didn't open again with its input");
         }
         // Waited for only while nothing plays: taking it up moves the sound.
         let absent = self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -184,6 +175,49 @@ impl Engine {
         {
             tracing::warn!(%why, "the output chosen last time is there and didn't open");
             self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
+    }
+
+    /// The card of `choice`, lost, opened again if it's back.
+    fn bring_back(&self, choice: &sound_card::Choice, playing: bool) {
+        let (since, first) = {
+            let mut lost_at = self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner);
+            let first = lost_at.is_none();
+            (lost_at.get_or_insert_with(std::time::Instant::now).elapsed(), first)
+        };
+        if first {
+            tracing::warn!(device = %choice.output, "the sound card is gone: opened again once it's back");
+        }
+        if since > GOES_ON_WITHIN {
+            // Applied on the first block of the device that comes back. A
+            // stop ends a recording with it, as any does.
+            if self.recorder.state().recording() {
+                let by = self
+                    .recording_by
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .unwrap_or(session::Author::LOCAL);
+                if let Err(why) = self.run_recorder(recording::RecorderAction::StopRecording, by) {
+                    tracing::warn!(%why, "the recording the sound card went from under didn't end");
+                }
+            } else if playing {
+                let _ = self.transport.execute(TransportAction::Stop);
+            }
+        }
+        // Tried at once (its streams closed, whatever comes of it), then
+        // only while it's listed: looked for without the device's lock, which
+        // a window reads its name through. One that's there and refuses (a
+        // rate it can't do) is asked less and less often.
+        let due = first || since < TRIED_EACH_SECOND || since.as_secs().is_multiple_of(5);
+        if !due || !(first || SoundCard::is_there(choice)) {
+            return;
+        }
+        if let Device::SoundCard(card) = &mut *self.device.lock().unwrap_or_else(PoisonError::into_inner)
+            && card.lost()
+            && card.wake().is_ok()
+        {
+            tracing::info!(device = %card.choice().output, "the sound card is back");
+            self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner).take();
         }
     }
 
@@ -264,6 +298,10 @@ impl Engine {
 
 /// How long a device may be gone and playback still go on with it.
 const GOES_ON_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long a lost sound card that's listed is tried every second: a
+/// system takes a few to have one ready.
+const TRIED_EACH_SECOND: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// The devices `chosen` names, over the ones `open`.
 fn named_by(chosen: &audio_device::OutputChoice, open: &sound_card::Choice) -> sound_card::Choice {
