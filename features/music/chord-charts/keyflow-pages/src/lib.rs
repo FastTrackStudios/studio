@@ -51,6 +51,7 @@ pub mod practise;
 pub mod remote;
 pub mod retime;
 pub mod setlists;
+pub mod sharing;
 pub mod shown;
 pub mod state;
 pub mod strike;
@@ -63,7 +64,7 @@ pub mod touch_edit;
 pub mod transposing;
 pub mod turning;
 mod typing_line;
-mod unread;
+pub mod unread;
 pub mod window;
 
 #[cfg(test)]

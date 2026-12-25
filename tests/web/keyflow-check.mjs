@@ -2071,12 +2071,94 @@ async function typedOver(origin) {
   }
 }
 
+// The account's song shared by a link: made in Info, opened by somebody with no
+// account in a browser of their own, edited on both sides, and taken back. The
+// node has to know links' guests (its /orgs says `meets`); one that doesn't
+// has none offered, which is checked instead.
+async function sharing(root, node) {
+  const site = await accountSite(root, node);
+  const at = (what) => `sharing: ${what}`;
+  const knows = (await (await fetch(`${node}/orgs`)).json()).meets === true;
+  const [ann, ben, cal] = await Promise.all([person(site.origin, sized("desktop"), "owner"), person(site.origin, sized("desktop"), "guest"), person(site.origin, sized("phone"), "looks")]);
+  // Links are made signed in; this node has no issuer and takes any token.
+  const tokens = JSON.stringify({ issuer: "http://127.0.0.1:9", client_id: "fixture", access_token: "fixture", refresh_token: null, expires_at: 1e15, sign_in: "fixture" });
+  const info = `document.querySelector('[data-share]')`;
+  const showsInfo = async (who) => {
+    const open = `document.querySelector('[data-panel="inspector"]')`;
+    if (!(await who.evaluate(`!!${open}`))) await pressed(who, "i", "KeyI", 2);
+    check(at("Info opens"), await who.until(open, 5000));
+    return who.until(info, 5000);
+  };
+  const visits = async (who, address) => {
+    await who.page("Page.navigate", { url: address });
+    return who.until(who.engraved, 40000);
+  };
+  const has = (who, chord) => who.until(`[...document.querySelectorAll('[data-anchor][data-kind="chord"]')].some((e) => e.getAttribute("aria-label")?.includes("Chord ${chord},"))`, 15000);
+  try {
+    await ann.page("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("drive:auth", ${JSON.stringify(tokens)})` });
+    check(at("the page opens"), await ann.open());
+    await ann.click('[data-library-chart="Harbor Lights"]');
+    check(at("the song opens engraved"), await ann.until(ann.engraved));
+    if (!knows) {
+      check(at("a Drive that can't yet has no links offered"), !(await showsInfo(ann)));
+      await ann.shot("not-yet");
+      return;
+    }
+    check(at("Info offers links"), await showsInfo(ann));
+    const link = async (kind) => {
+      await ann.click(`[data-share="${kind}"]`);
+      await ann.until(`document.querySelector('[data-share-link="${kind}"] input')`);
+      return ann.evaluate(`document.querySelector('[data-share-link="${kind}"] input')?.value ?? null`);
+    };
+    const edit = await link("edit");
+    const view = await link("view");
+    check(at("both links are there"), edit?.includes("/editor#share=") && view?.includes("/editor#share="));
+    await ann.evaluate(`document.querySelector("[data-share-link]").scrollIntoView({ block: "center" })`);
+    await ann.shot("links");
+    const opened = await Promise.all([visits(ben, edit), visits(cal, view)]);
+    check(at("each opens the chart, with no account"), opened.every(Boolean));
+    await nowait(4000);
+    await ben.shot("opened");
+    await cal.shot("opened");
+    await ann.edit("Am");
+    check(at("the owner's edit reaches who may edit"), await has(ben, "Am"));
+    check(at("and who may look"), await has(cal, "Am"));
+    await ben.edit("Dm");
+    check(at("the guest's edit reaches the owner"), await has(ann, "Dm"));
+    check(at("and is said to be saved"), await ben.saved());
+    check(at("and is in the song on Drive"), await (async () => {
+      for (let n = 0; n < 60; n += 1) {
+        if ((await stored(node, SONG))?.includes("Dm")) return true;
+        await nowait(250);
+      }
+      return false;
+    })());
+    await ann.shot("together");
+    await cal.shot("together");
+    // Taken back: whoever is in is put out, and it opens nothing any more.
+    await ann.click('[data-share-link="edit"] [data-share-remove]');
+    check(at("a link taken back is off the list"), await ann.until(`!document.querySelector('[data-share-link="edit"]')`));
+    await nowait(6000);
+    await ann.edit("Em");
+    await nowait(2000);
+    check(at("whoever came by it hears nothing more"), !(await ben.evaluate(`(document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')?.getAttribute("aria-label") ?? "").includes("Em")`)));
+    check(at("who came by the other still does"), await has(cal, "Em"));
+    await ben.page("Page.reload", {});
+    check(at("and it opens nothing"), await ben.until(`document.querySelector("[data-library-banner]")?.textContent.includes("doesn't open a chart")`));
+    await ben.shot("gone");
+    for (const [who, name] of [[ann, "the owner's"], [cal, "the guest's"]]) check(at(`${name} console has no errors`), who.errors.length === 0, who.errors.slice(0, 3).join(" | "));
+  } finally {
+    await Promise.all([ann.close(), ben.close(), cal.close()]);
+    site.server.close();
+  }
+}
+
 await mkdir(shots, { recursive: true });
 const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,marks,written,new-text,typed-over,reload,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
+// PARTS=walks,marks,written,new-text,typed-over,reload,stops,account,editing,recording,imports,sharing,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
@@ -2098,6 +2180,7 @@ if (process.env.DRIVE_NODE) {
   if (part("recording") && process.env.KEYFLOW_SONGS && process.env.TAKE_MP3) await playsARecording(root, process.env.DRIVE_NODE, put);
   if (part("imports")) await imports(root, process.env.DRIVE_NODE, sized("desktop"), "i");
   if (part("imports")) await importsOnAPhone(root, process.env.DRIVE_NODE);
+  if (part("sharing")) await sharing(root, process.env.DRIVE_NODE);
   if (part("signed-out")) await signedOut(root, process.env.DRIVE_NODE);
   if (part("no-network")) await noNetwork(root, process.env.DRIVE_NODE, sized("desktop"));
   if (part("no-network")) await noNetwork(root, process.env.DRIVE_NODE, sized("phone"));

@@ -4,6 +4,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod account;
+pub mod guest;
 pub mod here;
 pub mod leaving;
 pub mod library;
@@ -18,6 +19,7 @@ pub mod place;
 pub mod playback;
 pub mod rooms;
 pub mod sets;
+pub mod sharing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod signing;
 pub mod site;
@@ -46,3 +48,6 @@ pub fn made_up() -> Vec<Entry> {
 mod tests;
 #[cfg(test)]
 mod walk;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod guest_tests;
