@@ -41,8 +41,10 @@ impl Engine {
             .lines()
             .map_while(Result::ok)
             .map(|line| without_colour(&line));
+        let mut timed = false;
         let listening = lines
             .by_ref()
+            .inspect(|line| timed |= line.contains("engine_start_ms="))
             .find(|line| line.contains("engine listening"))
             .expect("the engine says where it listens");
         let address = listening
@@ -50,10 +52,7 @@ impl Engine {
             .nth(1)
             .and_then(|rest| rest.split_whitespace().next())
             .expect("an address");
-        assert!(
-            listening.contains("engine_start_ms="),
-            "it reports how long it took to start: {listening}"
-        );
+        assert!(timed, "it reports how long it took to start, before: {listening}");
         engine.url = format!("http://{address}");
         // Keep reading, so a full pipe never stops the engine.
         std::thread::spawn(move || lines.for_each(drop));

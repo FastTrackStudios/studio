@@ -131,6 +131,25 @@ fn read(screen: &Screen, id: RenderId, file: usize) -> Option<RenderReport> {
     serde_json::from_value(answer).ok()
 }
 
+/// Whether the system plays `path` rather than starting it: a report kept
+/// in a song's folder may be someone else's, and name any file.
+pub(crate) fn is_played(path: &std::path::Path) -> bool {
+    let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase());
+    let is_render = |extension: &str| {
+        [
+            "wav", "w64", "rf64", "flac", "ogg", "opus", "mp3", "m4a", "aac", "aif", "aiff", "caf", "mp4", "mov", "mkv", "webm",
+        ]
+        .contains(&extension)
+    };
+    extension.is_some_and(|extension| is_render(&extension))
+}
+
+/// Whether opening the folder `path` starts it (a Mac's app is a folder).
+pub(crate) fn is_program(path: &std::path::Path) -> bool {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+}
+
 /// `path` opened by the system: its player for a file, its file browser
 /// for a folder. Nothing where there's no desktop to open it on.
 fn open_with_system(path: &std::path::Path) {
@@ -251,7 +270,8 @@ pub fn RenderHere() -> Element {
                     return;
                 }
                 Ask::Launch => {
-                    if let Some(path) = shown.as_ref().and_then(|report| folder_of(report, now.selected)) {
+                    let path = shown.as_ref().and_then(|report| folder_of(report, now.selected));
+                    if let Some(path) = path.filter(|path| is_played(path)) {
                         open_with_system(&path);
                     }
                     None
@@ -261,6 +281,7 @@ pub fn RenderHere() -> Element {
                         .as_ref()
                         .and_then(|report| folder_of(report, now.selected))
                         .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+                        .filter(|folder| !is_program(folder))
                     {
                         open_with_system(&folder);
                     }

@@ -3529,7 +3529,7 @@ impl Screen {
             .chain(value_unapplied.into_iter().map(|u| (u.change, u.why)))
             .chain(midi_unapplied.into_iter().map(|u| (u.change, u.why)));
         for (change, why) in unapplied {
-            tracing::warn!(place = %change.place, does = %change.does, why, "keys: a mouse binding of yours didn't apply");
+            tracing::warn!(place = %change.place, asked = %change.does, why, "keys: a mouse binding of yours didn't apply");
         }
         {
             let mut map = self.mouse.0.borrow_mut();

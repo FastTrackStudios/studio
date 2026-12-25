@@ -128,6 +128,8 @@ impl Engine {
             .importing()
             .ok_or_else(|| unread("this app doesn't import old Studio's songs".into()))?;
         let opened = importing.import_old(from, to).map_err(unread)?;
+        // All of it goes in, or nothing is moved.
+        project::ProjectState::default().apply_all(&opened.actions)?;
         self.leave_song()?;
         if same_folder(from, to) {
             keep_old_in_backups(importing.as_ref(), to)?;
