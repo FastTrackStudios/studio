@@ -358,13 +358,13 @@ fn the_account_holds_the_version_of_each_song_it_opened_and_writes_over_it() {
     let account = account(&drive);
     let song = pollster::block_on(account.open(&held.path)).expect("it opens");
     let mine = edited(&song, &chord(1, "Am"));
-    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |_| None));
+    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |_, _| None));
     assert_eq!(saved, Ok(Saved::Written));
     assert_eq!(chart_text(&stored(&drive, &held.path)), chart_text(&mine));
     // A song it never opened is not its to write.
     let other = path("Studio/Songs/Other/Other.session");
     assert!(matches!(
-        pollster::block_on(account.write(&other, mine, &mut |_| None)),
+        pollster::block_on(account.write(&other, mine, &mut |_, _| None)),
         Err(DriveError::Unexpected { .. })
     ));
 }
@@ -379,7 +379,7 @@ fn the_account_merges_a_change_made_elsewhere_through_the_pages_copy_and_writes_
     let mine = edited(&song, &chord(1, "Am"));
     let page = std::cell::RefCell::new(mine.clone());
     let mut done = 0;
-    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |actions| {
+    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |actions, _| {
         done += 1;
         // The page's copy does theirs, and is then what's written.
         let next = page.borrow().apply_all(&actions).ok()?;
@@ -401,7 +401,7 @@ fn a_merge_the_page_cannot_do_keeps_its_version_as_a_copy_and_holds_that_from_th
     let song = pollster::block_on(account.open(&held.path)).expect("it opens");
     drive.put(&org(), &held.path, session_text::to_text(&with_a_track(&song)));
     let mine = edited(&song, &chord(1, "Am"));
-    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |_| None)).expect("saved");
+    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |_, _| None)).expect("saved");
     let Saved::Copied { path: copy, .. } = saved else {
         panic!("{saved:?}")
     };
@@ -414,11 +414,11 @@ fn a_merge_the_page_cannot_do_keeps_its_version_as_a_copy_and_holds_that_from_th
     // The page's next edit is the copy's.
     let more = edited(&mine, &chord(2, "Em"));
     assert_eq!(
-        pollster::block_on(account.write(&copy, more.clone(), &mut |_| None)),
+        pollster::block_on(account.write(&copy, more.clone(), &mut |_, _| None)),
         Ok(Saved::Written)
     );
     assert!(
-        pollster::block_on(account.write(&held.path, more, &mut |_| None)).is_err(),
+        pollster::block_on(account.write(&held.path, more, &mut |_, _| None)).is_err(),
         "the original is no longer held"
     );
 }
@@ -432,11 +432,11 @@ fn a_song_it_may_not_change_stays_as_it_was_and_the_edit_stays_with_the_page() {
     let created = account
         .create("Untitled", |title| format!("{title}\n#C 120bpm 4/4\n\nVS 1\nr1\n"), |_| false)
         .expect("made");
-    let saved = pollster::block_on(account.write(&created.held.path, created.held.state.clone(), &mut |_| None));
+    let saved = pollster::block_on(account.write(&created.held.path, created.held.state.clone(), &mut |_, _| None));
     assert_eq!(saved, Err(DriveError::Denied));
     // Still held: the next try writes over the same (not yet written) version.
     assert_eq!(
-        pollster::block_on(account.write(&created.held.path, created.held.state, &mut |_| None)),
+        pollster::block_on(account.write(&created.held.path, created.held.state, &mut |_, _| None)),
         Err(DriveError::Denied)
     );
     assert_eq!(chart_text(&stored(&drive, &held.path)), chart_text(&held.state));
@@ -454,7 +454,7 @@ fn a_change_made_while_a_song_is_being_read_is_a_conflict_not_written_over() {
     assert_eq!(song.tracks.len(), held.state.tracks.len(), "read before their change");
     let mine = edited(&song, &chord(1, "Am"));
     let page = mine.clone();
-    let saved = pollster::block_on(account.write(&held.path, mine, &mut |actions| page.apply_all(&actions).ok()));
+    let saved = pollster::block_on(account.write(&held.path, mine, &mut |actions, _| page.apply_all(&actions).ok()));
     assert_eq!(saved, Ok(Saved::Merged { actions: Vec::new() }));
     assert_eq!(stored(&drive, &held.path).tracks.len(), theirs.tracks.len(), "their track is kept");
 }
@@ -468,7 +468,7 @@ fn a_song_changed_elsewhere_at_every_try_ends_as_a_copy() {
     let mine = edited(&song, &chord(1, "Am"));
     let (mut page, mut theirs, mut tries) = (mine.clone(), with_a_track(&song), 0_u64);
     drive.put(&org(), &held.path, session_text::to_text(&theirs));
-    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |actions| {
+    let saved = pollster::block_on(account.write(&held.path, mine.clone(), &mut |actions, _| {
         tries += 1;
         assert!(tries < 50, "it gives up");
         page = page.apply_all(&actions).ok()?;
