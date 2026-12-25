@@ -2383,6 +2383,100 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
     }
 }
 
+/// A song paired with a venue (its palettes laid over the show's) comes in
+/// with the lights built ahead for it, and builds none; not with those built
+/// before the venue was edited.
+#[test]
+fn a_paired_song_comes_in_with_its_lights_built_ahead() {
+    use crate::{Config, Output};
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    let root = tempfile::tempdir().unwrap();
+    let venue = root.path().join("room138");
+    std::fs::create_dir_all(&venue).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+    {
+        std::fs::copy(entry.path(), venue.join(entry.file_name())).unwrap();
+    }
+    let folders = setlist_files::Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
+    let left = LaneId(1);
+    let item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(left, "Left")
+        }],
+        clips: BTreeMap::new(),
+    };
+    for n in 1..=2 {
+        let folder = folders.songs.join(format!("Song {n}"));
+        engine.new_session(&folder).unwrap();
+        let description = folder.join("song.json");
+        std::fs::write(&description, serde_json::to_string(&project_of(&item)).unwrap()).unwrap();
+        engine.open(&description).unwrap();
+        press(
+            &engine,
+            serde_json::json!({ "action": "patch_import.import_venue", "venue": venue }),
+        );
+        engine.save().unwrap();
+        std::fs::remove_file(description).unwrap();
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("show".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Show".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for n in 1..=2 {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(song::SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !engine.setlist_ready().unwrap().done {
+        assert!(std::time::Instant::now() < deadline, "made ready within a minute");
+        std::thread::yield_now();
+    }
+    let state = engine.project.state();
+    assert_ne!(
+        show_import::pairing::rig(&state).show.palettes,
+        state.show.palettes,
+        "the venue has palettes of its own"
+    );
+    let taken = || engine.mix.lock().unwrap().lighting.offers_taken();
+    let before = taken();
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert_eq!(taken(), before + 1);
+
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 }),
+    );
+    let before = taken();
+    performer.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
+    assert_eq!(taken(), before, "song 1's were built on the venue as it was");
+}
+
 /// A frame effect hears the song live (the show designer's finding): one
 /// that lights the Left pars with `ctx.hits.kick.level` and turns them red
 /// while `ctx.section.name` is the chorus flashes on each kick of the

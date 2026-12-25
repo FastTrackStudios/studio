@@ -678,8 +678,12 @@ impl Engine {
         use transport::Transport as _;
         let Ok(mix) = self.mix.try_lock() else { return };
         let lighting = mix.lighting.clone();
-        drop(mix);
         lighting.landed(self.transport.now());
+        // Under the mix's lock: no song comes in between the two.
+        if lighting.landing() == 0 {
+            mix.lights.landed();
+        }
+        drop(mix);
         let (live, now) = (lighting.live(), self.playhead());
         let ahead = |at: Option<f64>| at.is_some_and(|at| at > now);
         let looks = now_us % 50_000 < 5_000;
@@ -917,6 +921,18 @@ fn frozen_at(bytes: &[Frozen], level: f32) -> Vec<(u16, u16, u8)> {
             )
         })
         .collect()
+}
+
+/// The universes `rig`'s fixtures are patched on.
+pub(crate) fn universes(rig: &show_import::pairing::Rig<'_>) -> Vec<u16> {
+    let mut numbers: Vec<u16> = rig
+        .patch
+        .fixtures()
+        .flat_map(|patched| patched.addresses.iter().map(|a| a.universe))
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    numbers
 }
 
 /// Every intensity channel of the rig (universe, channel from 0): a

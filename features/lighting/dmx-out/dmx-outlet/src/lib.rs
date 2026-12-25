@@ -580,6 +580,8 @@ struct Outlet {
     /// What the last one had out when it went (a song with no lights came
     /// in), while there's none: the rig still has it, and is to go dark.
     left: Option<Box<Lights>>,
+    /// The current one goes when the song coming in lands ([`Source::leave`]).
+    leaving: bool,
     on_stop: OnStop,
     /// The move under way ([`DmxOutlet::moving`]), and the last one's number.
     moving: (u32, u32),
@@ -613,6 +615,10 @@ struct Held {
     frozen: Vec<(u16, u16, u8)>,
     /// What a panic leaves the rig's lights at, over the show's frame.
     dark: Vec<(u16, u16, u8)>,
+    /// The rig's universes, and those of rigs before it that it hasn't, dark
+    /// ([`Source::set_universes`]).
+    rig: Vec<u16>,
+    behind: Option<Box<Lights>>,
     no_strobes: bool,
     /// The grand master, and the channels it scales (the rig's intensities),
     /// under what's held.
@@ -638,6 +644,8 @@ impl Default for Held {
             song_coming: false,
             frozen: Vec::new(),
             dark: Vec::new(),
+            rig: Vec::new(),
+            behind: None,
             no_strobes: false,
             master: 1.0,
             intensities: Vec::new(),
@@ -699,7 +707,51 @@ impl Source {
             (_, Some(_)) => None,
         };
         source.current = outlet;
+        source.leaving = false;
         source.tell_hands();
+    }
+
+    /// The outlet isn't in the graph of the song coming in: it's read till
+    /// that song [`landed`](Self::landed), then none is.
+    pub fn leave(&self) {
+        self.0.write().unwrap_or_else(PoisonError::into_inner).leaving = true;
+    }
+
+    /// The song coming in has landed: an outlet [`leave`](Self::leave) named
+    /// is gone.
+    pub fn landed(&self) {
+        if self.0.read().unwrap_or_else(PoisonError::into_inner).leaving {
+            self.set(None);
+        }
+    }
+
+    /// The rig's universes from now on, told before its lights are
+    /// ([`set_dark`](Self::set_dark)). One the last rig lit and this one
+    /// hasn't is sent dark from the frame the show stops sending it: a node
+    /// keeps the last frame it was sent.
+    pub fn set_universes(&self, rig: Vec<u16>) {
+        if self.1.read().unwrap_or_else(PoisonError::into_inner).rig == rig {
+            return;
+        }
+        let sent = self.lights();
+        let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        let mut behind = Lights::default();
+        for (number, levels) in sent.iter().flat_map(|sent| sent.numbers.iter().zip(&sent.levels)) {
+            if *number == 0 || rig.contains(number) {
+                continue;
+            }
+            // Its lights dark, its heads left where they are; one behind
+            // already is dark as it is.
+            let dark: Vec<_> = held.dark.iter().copied().filter(|(universe, ..)| universe == number).collect();
+            let known = !dark.is_empty() || !held.rig.contains(number);
+            behind.hold(&[(*number, 0, 0)]);
+            if let Some(slot) = behind.numbers.iter().position(|n| n == number).filter(|_| known) {
+                behind.levels[slot] = *levels;
+                behind.hold(&dark);
+            }
+        }
+        held.behind = (behind.numbers != [0; MAX_UNIVERSES]).then(|| Box::new(behind));
+        held.rig = rig;
     }
 
     /// What hands have on the desk now: a hold `over` the show, and what's
@@ -794,6 +846,24 @@ impl Source {
     /// they are).
     #[must_use]
     pub fn lights(&self) -> Option<Lights> {
+        let lights = self.lit();
+        let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+        let Some(behind) = &held.behind else { return lights };
+        let mut lights = lights.unwrap_or_default();
+        for (number, levels) in behind.numbers.iter().zip(&behind.levels).filter(|(n, _)| **n != 0) {
+            if lights.numbers.contains(number) {
+                continue;
+            }
+            if let Some(free) = lights.numbers.iter().position(|n| *n == 0) {
+                lights.numbers[free] = *number;
+                lights.levels[free] = *levels;
+            }
+        }
+        Some(lights)
+    }
+
+    /// [`lights`](Self::lights) of the rig's own universes.
+    fn lit(&self) -> Option<Lights> {
         let published = self.published();
         let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
         let published = if held.frozen.is_empty() || held.panic {

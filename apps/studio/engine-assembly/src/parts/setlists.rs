@@ -426,6 +426,23 @@ pub(crate) struct Song {
     project: Arc<ProjectState>,
     /// The library's files it plays, as they were ([`library_stamp`]).
     stamp: u64,
+    /// The rig it was built on: the paired venue's, as it was.
+    rig: Arc<CookedRig>,
+}
+
+struct CookedRig {
+    patch: patch::Patch,
+    fixtures: fixture::FixtureLibrary,
+    show: show::ShowDocument,
+}
+
+impl CookedRig {
+    /// Whether `project` still plays on it: a venue's folder may be edited
+    /// while the song waits.
+    fn is(&self, project: &ProjectState) -> bool {
+        let now = show_import::pairing::rig(project);
+        self.patch == *now.patch && self.fixtures == *now.fixtures && self.show == *now.show
+    }
 }
 
 impl Cooking {
@@ -478,11 +495,21 @@ impl Cooking {
             timeline,
             tempo: &project.tempo,
             safety: &rig.safety,
-            desk: &project.show.desk,
-            palettes: &project.show.palettes,
+            desk: &rig.show.desk,
+            palettes: &rig.show.palettes,
         };
         let cooked = Some(self.source.cook(song, self.rate, show_player::DEFAULT_RATE_HZ));
-        Some(Song { cooked, project, stamp })
+        let rig = Arc::new(CookedRig {
+            patch: rig.patch.into_owned(),
+            fixtures: rig.fixtures.into_owned(),
+            show: rig.show.into_owned(),
+        });
+        Some(Song {
+            cooked,
+            project,
+            stamp,
+            rig,
+        })
     }
 
     fn library(&self) -> Option<Arc<Traced<effect_library_folder::FolderLibrary>>> {
@@ -525,7 +552,9 @@ impl Cooking {
         let song = songs.get_mut(&key)?;
         let taken = song.cooked.take()?;
         let project = song.project.clone();
+        let rig = song.rig.clone();
         drop(songs);
+        let taken = rig.is(&project).then_some(taken);
         let again = self.clone();
         let spawned = std::thread::Builder::new()
             .name("setlist lights again".into())
@@ -533,7 +562,7 @@ impl Cooking {
         if let Err(why) = spawned {
             tracing::warn!(%why, "no thread to build the song's lights again: its next coming in builds them");
         }
-        Some(taken)
+        taken
     }
 
     fn forget(&self) {

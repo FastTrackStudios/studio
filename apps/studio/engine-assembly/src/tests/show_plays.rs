@@ -355,3 +355,37 @@ fn a_panic_lasts_through_a_song_change() {
     engine.open(&first).unwrap();
     assert_eq!(on(), (false, false), "and not back with the first");
 }
+
+/// Going on to a song with no lights while playing: the stage stays as it is
+/// till that song lands, then goes dark.
+#[test]
+fn the_stage_stays_lit_till_a_song_with_no_lights_lands() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine(Output::Offline);
+    engine.new_session(&root.path().join("Songs/Plain")).unwrap();
+    engine.save().unwrap();
+    lit_setlist(&engine, root.path());
+    engine
+        .setlist_store()
+        .unwrap()
+        .execute(SetlistAction::AddEntry {
+            setlist: SetlistId("rehearsal".into()),
+            piece: Piece::song(song::SongId("plain".into()), ""),
+            at: None,
+        })
+        .unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    engine.link_tick(engine.midi_now_us());
+    let mut at = 0.0;
+    assert!(render_to(&engine, &mut at, 2.5)[LEFT_DIMMER] > 250);
+    engine
+        .performer()
+        .unwrap()
+        .perform(PerformAction::GoToSong { entry: EntryId(2) })
+        .unwrap();
+    engine.link_tick(engine.midi_now_us());
+    assert!(universe(&engine)[LEFT_DIMMER] > 250, "not landed yet");
+    render_to(&engine, &mut at, 3.5);
+    engine.link_tick(engine.midi_now_us());
+    assert_eq!(universe(&engine)[LEFT_DIMMER], 0, "landed");
+}

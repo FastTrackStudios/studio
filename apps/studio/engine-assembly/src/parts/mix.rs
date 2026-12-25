@@ -1002,6 +1002,8 @@ impl Mix {
             let stage = self.lighting.get().stage.clone();
             let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
             self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
+            // Before what's dark: the last rig's, for the universes it leaves.
+            self.lights.set_universes(super::lighting::universes(&rig));
             self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
             self.lights.set_ceiling(
                 show_cook::live_items::lamps(&stage, &rig.safety),
@@ -1559,6 +1561,9 @@ impl Mix {
                         let _ = hosting.host.release(instance);
                     }
                 }
+                // The song on its way has no lights: the one playing keeps its
+                // own till it lands.
+                Role::LightingOutlet if self.lighting.landing() != 0 => self.lights.leave(),
                 Role::LightingOutlet => self.lights.set(None),
                 Role::Send(send) => {
                     self.sends.remove(&send);

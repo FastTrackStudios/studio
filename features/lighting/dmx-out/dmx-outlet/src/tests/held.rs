@@ -146,3 +146,49 @@ fn blind_again_on_the_way_back_parks_what_the_room_has() {
     target.blind(target.going_out(Some(level(0))));
     assert_eq!(first(target.kept(&source, Some(level(0)), 11.3)), 100);
 }
+
+/// A universe only the last rig had is sent dark, its heads left where they
+/// were: a node keeps the last frame it's sent. Back in the rig it's the
+/// show's again.
+#[test]
+fn a_universe_the_next_rig_hasnt_goes_dark() {
+    let (source, _processor) = showing(&[200, 90]);
+    source.set_universes(vec![1]);
+    source.set_dark(vec![(1, 0, 0)]);
+    let (next, _next_processor) = DmxOutlet::pair();
+    source.set_universes(vec![2]);
+    assert_eq!(
+        source.lights().unwrap().universe(1).unwrap()[0],
+        200,
+        "till the show stops sending it"
+    );
+    source.set_dark(vec![(2, 0, 0)]);
+    source.set(Some(next));
+    let dark = |source: &Source| source.lights().unwrap().universe(1).unwrap()[..2].to_vec();
+    assert_eq!(dark(&source), [0, 90]);
+    source.set_universes(vec![2, 3]);
+    assert_eq!(dark(&source), [0, 90], "and at the song after");
+    source.set_universes(vec![1]);
+    assert!(source.lights().unwrap().universe(1).is_none(), "the show's to send");
+}
+
+/// A song with no lights on its way: the one playing keeps its own till it
+/// lands.
+#[test]
+fn an_outlet_leaving_is_read_till_the_song_lands() {
+    let (source, _processor) = showing(&[200]);
+    source.set_dark(vec![(1, 0, 0)]);
+    let first = || source.lights().unwrap().universe(1).unwrap()[0];
+    source.leave();
+    assert_eq!(first(), 200);
+    source.landed();
+    assert_eq!(first(), 0);
+    source.landed();
+    let (next, _next_processor) = DmxOutlet::pair();
+    source.set(Some(next));
+    source.leave();
+    let (again, _again_processor) = DmxOutlet::pair();
+    source.set(Some(again));
+    source.landed();
+    assert!(source.0.read().unwrap().current.is_some(), "one made since stays");
+}

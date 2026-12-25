@@ -766,6 +766,12 @@ impl LightingSource {
         }
     }
 
+    /// The engine sample the song on its way lands on; 0: none is.
+    #[must_use]
+    pub fn landing(&self) -> u64 {
+        self.lock().landing
+    }
+
     /// The next build takes `cooked` (made for the song coming in) instead
     /// of building, when it would build from the same; it's dropped either way.
     pub fn offer(&self, cooked: Cooked) {
