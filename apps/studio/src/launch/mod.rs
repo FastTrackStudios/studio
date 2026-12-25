@@ -753,7 +753,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     // The MIDI ports open, and the surfaces and the transport link ticked,
     // for as long as the app runs.
-    let _devices = crate::devices::start(&engine);
+    let _devices = crate::devices::start(&engine, wanted);
     // Following Live, asked for: Studio Link told to send its transport
     // here, again every few seconds until it's heard (Live may open later).
     // Following the Session app instead, asked for: its song and place.

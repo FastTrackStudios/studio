@@ -20,6 +20,8 @@ use std::{
 
 use studio_engine::Engine;
 
+mod sound_taken;
+
 /// How often the surfaces and the link are ticked.
 pub const EVERY_US: u64 = 4_000;
 
@@ -66,7 +68,7 @@ const KEEP_EVERY: Duration = Duration::from_secs(1);
 const REPORT_EVERY: u32 = 5;
 
 impl Driving {
-    pub fn start(engine: Arc<Engine>) -> Driving {
+    pub fn start(engine: Arc<Engine>, wanted: audio_session::Use) -> Driving {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let keeping = engine.clone();
@@ -89,8 +91,14 @@ impl Driving {
             .name("studio keeper".into())
             .spawn(move || {
                 let mut looks = 0_u32;
+                let mut sound = sound_taken::Sound::default();
                 while !stopping.load(Ordering::Acquire) {
-                    keeping.keep_device();
+                    if cfg!(target_os = "ios") && matches!(keeping.config.output, studio_engine::Output::SoundCard) {
+                        keep_sound(&keeping, &mut sound, wanted);
+                    }
+                    if !sound.is_taken() {
+                        keeping.keep_device();
+                    }
                     keeping.keep_links();
                     looks = looks.wrapping_add(1);
                     if looks.is_multiple_of(REPORT_EVERY) {
@@ -118,14 +126,43 @@ impl Drop for Driving {
     }
 }
 
+/// The phone's sound taken and given back ([`sound_taken`]): the card opened
+/// again only once the audio session is this app's again.
+fn keep_sound(engine: &Engine, sound: &mut sound_taken::Sound, wanted: audio_session::Use) {
+    use transport::Transport as _;
+    let session = studio_assembly::audio_session();
+    let (stop, card) = sound.look(
+        session.news(),
+        engine.transport.sent().playing,
+        engine.device_status().frames,
+        std::time::Instant::now(),
+    );
+    if stop {
+        engine.stop_silenced();
+    }
+    let done = match card {
+        sound_taken::Card::Leave => return,
+        sound_taken::Card::Rest => engine.rest_output(),
+        sound_taken::Card::Open => {
+            if let Err(why) = session.activate(wanted) {
+                tracing::warn!(error = %why, "the phone's sound isn't back");
+            }
+            engine.wake_output()
+        }
+    };
+    if let Err(why) = done {
+        tracing::warn!(%why, ?card, "the sound card, the phone's sound taken or given back");
+    }
+}
+
 /// Open the MIDI ports and drive the devices: what the app does at start.
 /// Keep what it returns for as long as the app runs.
-pub fn start(engine: &Arc<Engine>) -> Driving {
+pub fn start(engine: &Arc<Engine>, sound: audio_session::Use) -> Driving {
     if let Err(why) = engine.open_system_midi() {
         // The app runs without MIDI.
         eprintln!("studio: no MIDI ({why})");
     }
-    Driving::start(engine.clone())
+    Driving::start(engine.clone(), sound)
 }
 
 #[cfg(test)]

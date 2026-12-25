@@ -192,7 +192,7 @@ impl Engine {
     /// What played stopped: silent too long to go on by itself. Applied on
     /// the first block of a device that comes back. A stop ends a recording
     /// with it, as any does.
-    fn stop_silenced(&self) {
+    pub fn stop_silenced(&self) {
         use transport::Transport as _;
         if self.recorder.state().recording() {
             let by = self

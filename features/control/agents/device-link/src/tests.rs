@@ -282,6 +282,43 @@ mod linked {
         assert!(fault.message.contains("offline"), "{}", fault.message);
     }
 
+    /// A relay that hangs up once it has read `Next`: the agent hears so, and
+    /// it isn't pressed twice. What only reads is asked again.
+    #[test]
+    fn a_change_the_connection_dropped_under_is_not_sent_again() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("ws://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let heard = asked.clone();
+        std::thread::spawn(move || {
+            // Connections: the change's, then two of the reading's.
+            for connection in listener.incoming().flatten() {
+                let mut socket = tungstenite::accept(connection).unwrap();
+                socket.read().unwrap();
+                socket.send(tungstenite::Message::text(r#"{"welcome":{}}"#)).unwrap();
+                let Ok(frame) = socket.read() else { continue };
+                let frame: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                let mut heard = heard.lock().unwrap();
+                heard.push(frame["request"]["op"]["name"].as_str().unwrap().to_owned());
+                if heard.len() == 3 {
+                    let answer = json!({ "id": frame["id"], "ok": 1 });
+                    socket.send(tungstenite::Message::text(answer.to_string())).unwrap();
+                }
+            }
+        });
+        let client = Arc::new(RelayClient::connect(&at, "token", "agent").unwrap());
+        let ops = vec![
+            Op::new("perform.next_song", Effect::Changes, "Next.", json!({ "type": "object" })),
+            Op::new("transport.state", Effect::Reads, "Where.", json!({ "type": "object" })),
+        ];
+        let far = RemoteSurface::new(client, "stage", ops);
+        let fault = far.call("perform.next_song", json!({})).unwrap_err();
+        assert_eq!(fault.class, Class::Unavailable);
+        assert_eq!(*asked.lock().unwrap(), ["perform.next_song"]);
+        assert_eq!(far.call("transport.state", json!({})).unwrap(), 1);
+        assert_eq!(asked.lock().unwrap().len(), 3);
+    }
+
     #[test]
     fn a_device_whose_access_is_off_never_links() {
         let running = relay();
