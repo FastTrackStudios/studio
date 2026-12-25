@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use drive_access::{DocPath, DriveAccess, DriveError, OrgId};
+use drive_access::{Change, DocPath, DriveAccess, DriveError, OrgId, Subscription};
 use project::{ProjectAction, ProjectState};
 
 use crate::save::{Saved, keep_copy, save_over, told};
@@ -89,6 +89,25 @@ impl<D: DriveAccess> Account<D> {
     #[must_use]
     pub fn base(&self, path: &DocPath) -> Option<ProjectState> {
         self.held.borrow().get(path).map(|held| held.state.clone())
+    }
+
+    /// Whether `hash` is the version of `path` last read or written here.
+    #[must_use]
+    pub fn is_at(&self, path: &DocPath, hash: &str) -> bool {
+        self.held.borrow().get(path).is_some_and(|held| held.hash.as_deref() == Some(hash))
+    }
+
+    /// `told` each new version of the song at `path` that Drive has, whoever
+    /// wrote it, until dropped.
+    pub fn watch(&self, path: &DocPath, mut told: impl FnMut(String) + 'static) -> Option<Subscription> {
+        let at = path.clone();
+        let changed = move |change: Change| {
+            if let Some(hash) = change.hash.filter(|_| change.path == at && !change.gone) {
+                told(hash);
+            }
+        };
+        let folder = DocPath::new(path.as_str().rsplit_once('/')?.0)?;
+        Some(self.drive.subscribe(&self.org, &folder, Box::new(changed)))
     }
 
     /// Whether the song at `path`, opened or made here, is on Drive.

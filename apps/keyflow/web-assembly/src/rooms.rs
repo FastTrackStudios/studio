@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
-use drive_access::{DocPath, DriveAccess, OrgId};
+use drive_access::{DocPath, DriveAccess, OrgId, Subscription};
 use drive_carrier::DriveCarrier;
 use keyflow_drive::Account;
 use keyflow_live_assembly::{Person, Together};
@@ -26,12 +26,23 @@ const ALONE_MS: u32 = 250;
 /// began from, ms.
 const LOOK_AGAIN_MS: f64 = 5_000.0;
 
+/// How long a new version of the file is left before it's looked at, ms: one
+/// written here is told of as it is written, and is no news a moment later.
+const NEWS_MS: f64 = 2_000.0;
+
+/// The newest version of a file Drive told of, by its hash.
+type News = Rc<RefCell<Option<String>>>;
+
 /// What a room asks of the account its song is kept in.
 trait Files {
     /// The version of the song the page read or last wrote; none: it isn't this account's.
     fn base(&self, at: &DocPath) -> Option<ProjectState>;
     /// Whether the song is on Drive: until then its name isn't its own.
     fn is_kept(&self, at: &DocPath) -> bool;
+    /// Whether `hash` is the version the page read or last wrote.
+    fn is_at(&self, at: &DocPath, hash: &str) -> bool;
+    /// Keeps the file's newest version on Drive in `news`, until dropped.
+    fn watch(&self, at: &DocPath, news: News) -> Option<Subscription>;
     /// Read the song again, and take in what someone outside the room changed.
     fn look(&self, at: DocPath, together: Together);
 }
@@ -43,6 +54,14 @@ impl<D: DriveAccess + Clone + 'static> Files for Account<D> {
 
     fn is_kept(&self, at: &DocPath) -> bool {
         Account::is_kept(self, at)
+    }
+
+    fn is_at(&self, at: &DocPath, hash: &str) -> bool {
+        Account::is_at(self, at, hash)
+    }
+
+    fn watch(&self, at: &DocPath, news: News) -> Option<Subscription> {
+        Account::watch(self, at, move |hash| *news.borrow_mut() = Some(hash))
     }
 
     fn look(&self, at: DocPath, together: Together) {
@@ -103,6 +122,23 @@ type Meets = dyn Fn(&str, Box<dyn FnMut(Met)>) -> Say;
 pub struct Place {
     room: Option<(String, DriveCarrier, Say)>,
     looked: Option<f64>,
+    news: News,
+    /// When what's in `news` was first found to be none of ours.
+    news_since: Option<f64>,
+    watched: Option<Subscription>,
+}
+
+impl Place {
+    /// Whether the file at `path` was changed outside the room a while ago,
+    /// and hasn't been read since.
+    fn is_behind(&mut self, files: &dyn Files, path: &DocPath, now: f64) -> bool {
+        let is_news = self.news.borrow().as_ref().is_some_and(|hash| !files.is_at(path, hash));
+        if !is_news {
+            self.news_since = None;
+            return false;
+        }
+        now - *self.news_since.get_or_insert(now) >= NEWS_MS
+    }
 }
 
 /// The page's rooms.
@@ -275,6 +311,8 @@ impl Rooms {
             let vouched = carrier.clone();
             together.enter(Arc::new(carrier.clone()), Arc::new(move |peer| vouched.standing(peer)), now);
             place.room = Some((at.to_owned(), carrier, say));
+            place.news = News::default();
+            place.watched = self.files.watch(path, place.news.clone());
         }
         let tick = together.step(now);
         let mut alone = true;
@@ -282,7 +320,10 @@ impl Rooms {
             carrier.take_outgoing().into_iter().for_each(say);
             alone = carrier::Carrier::peers(carrier).is_empty();
         }
-        if let (true, Some(path)) = (tick.look && place.looked.is_none_or(|looked| now - looked >= LOOK_AGAIN_MS), path) {
+        let Some(path) = path else { return alone };
+        // Only whoever writes the file takes in what changed outside: two would do it twice.
+        let is_behind = place.is_behind(&*self.files, &path, now) && together.room().is_settled() && together.room().keeps();
+        if (tick.look || is_behind) && place.looked.is_none_or(|looked| now - looked >= LOOK_AGAIN_MS) {
             place.looked = Some(now);
             self.files.look(path, together.clone());
         }
