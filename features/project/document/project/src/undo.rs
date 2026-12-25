@@ -84,6 +84,7 @@ impl ProjectAction {
                 R::SetSendMono { .. } => "Send mono",
                 R::SetSendPolarity { .. } => "Send polarity",
                 R::SetSendTap { .. } => "Send tap",
+                R::SetSendOutput { .. } => "Track output",
                 R::SetSendChannels { .. } => "Send channels",
                 R::SetSendMidi { .. } => "Send MIDI",
                 R::SetParentSend { .. } => "Parent send",

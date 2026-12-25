@@ -1299,6 +1299,7 @@ actions! {
         SetSendMono "set_send_mono" Changes,
         SetSendPolarity "set_send_polarity" Changes,
         SetSendTap "set_send_tap" Changes,
+        SetSendOutput "set_send_output" Changes,
         SetSendChannels "set_send_channels" Changes,
         SetSendMidi "set_send_midi" Changes,
         SetParentSend "set_parent_send" Changes,

@@ -254,6 +254,7 @@ fn set_mute_mono_polarity_and_tap() {
     assert!(send(SetSendMute { id: s(10), muted: true }).muted);
     assert!(send(SetSendMono { id: s(10), mono: true }).mono);
     assert!(send(SetSendPolarity { id: s(10), inverted: true }).inverted);
+    assert!(send(SetSendOutput { id: s(10), output: true }).output);
     assert_eq!(
         send(SetSendTap {
             id: s(10),
@@ -270,6 +271,7 @@ fn set_mute_mono_polarity_and_tap() {
             id: s(99),
             tap: Tap::PreFader,
         },
+        SetSendOutput { id: s(99), output: true },
     ] {
         assert_eq!(apply(action.clone()), Err(RoutingError::NoSuchSend { id: s(99) }), "{action:?}");
     }

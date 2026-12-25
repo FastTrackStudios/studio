@@ -588,6 +588,7 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
             },
         );
         set(is.tap != want.tap, RoutingAction::SetSendTap { id, tap: want.tap });
+        set(is.output != want.output, RoutingAction::SetSendOutput { id, output: want.output });
         set(
             is.audio != want.audio,
             RoutingAction::SetSendChannels {

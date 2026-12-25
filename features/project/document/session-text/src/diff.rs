@@ -1762,6 +1762,9 @@ fn send_edits(now: &Send, to: &Send) -> Vec<ProjectAction> {
     if now.tap != to.tap {
         edits.push(RoutingAction::SetSendTap { id, tap: to.tap });
     }
+    if now.output != to.output {
+        edits.push(RoutingAction::SetSendOutput { id, output: to.output });
+    }
     if now.audio != to.audio || now.to != to.to {
         edits.push(RoutingAction::SetSendChannels {
             id,

@@ -351,7 +351,7 @@ pub fn MixerPanel(
                         // set: the strips' own levels stay.
                         let kept = |moved: &gang::Moved| edit.is_none() || written.contains(&moved.id);
                         let mut drafts = drafts;
-                        let (kept, set): (Vec<_>, Vec<_>) = moved.iter().partition(|moved| kept(moved));
+                        let (kept, set): (Vec<&gang::Moved>, Vec<&gang::Moved>) = moved.iter().partition(|moved| kept(moved));
                         for moved in kept {
                             drafts.forget(&mixer_view_model::guid_of(moved.id), what);
                         }

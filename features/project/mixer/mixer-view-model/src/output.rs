@@ -101,21 +101,11 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
             _ => false,
         };
         let there = project.routing.sends_from(from).filter(goes_there).min_by_key(|send| !send.output);
-        // One that isn't said to be the way out is, from now on: made again
-        // as it was, if nothing moves it (its envelopes would go with it).
-        let moved = |send: &Send| {
-            let mut envelopes = project.automation.envelopes().iter();
-            envelopes.any(|envelope| envelope.target.holder == parameters::Holder::Send(send.id.0))
-        };
-        if let Some(send) = there.filter(|send| !send.output && !moved(send)) {
-            actions.push(RoutingAction::RemoveSend { id: send.id }.into());
-            let send = Send {
-                output: true,
-                muted: false,
-                ..send.clone()
-            };
-            actions.push(RoutingAction::AddSend { send }.into());
-        } else if let Some(muted) = there.filter(|send| send.muted) {
+        // One that isn't said to be the way out is, from now on.
+        if let Some(send) = there.filter(|send| !send.output) {
+            actions.push(RoutingAction::SetSendOutput { id: send.id, output: true }.into());
+        }
+        if let Some(muted) = there.filter(|send| send.muted) {
             actions.push(
                 RoutingAction::SetSendMute {
                     id: muted.id,
