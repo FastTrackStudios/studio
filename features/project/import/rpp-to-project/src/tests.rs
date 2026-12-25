@@ -1110,7 +1110,7 @@ fn an_offset_track_another_rate_and_an_unread_line_are_said() {
 /// (a copy of it would play on when the item is changed), and it's said.
 #[test]
 fn a_takes_rating_comes_with_it() {
-    let rated = one_item("      LANE 0\n      TKM 0 :) 0 2").replace(
+    let rated = one_item("      YPOS 0 1 2\n      TKM 0 :) 0 2").replace(
         "    NAME \"T\"\n",
         "    NAME \"T\"\n    FREEMODE 2\n    LANESOLO 1 0 0 0 0 0 0 0\n    ITEMLANES 1\n",
     );

@@ -94,6 +94,7 @@ fn its_envelopes_are_heard() {
         || crate::Deesser::new(time::SampleRate::constant(48_000)),
         |controller, index, value| controller.set_all([(index, value)]),
         &deesser::parameters(),
-        &[("threshold", 0.1), ("output", 0.2)],
+        // The tone has no sibilance: its level alone is heard.
+        &[("output", 0.2)],
     );
 }

@@ -7,6 +7,7 @@ fn its_envelopes_are_heard() {
         || crate::Gate::new(time::SampleRate::constant(48_000)),
         |controller, index, value| controller.set_all([(index, value)]),
         &gate::parameters(),
-        &[("threshold", 0.9), ("range", 0.1), ("release", 0.9)],
+        // The tone never falls below its default threshold.
+        &[("threshold", 0.9)],
     );
 }
