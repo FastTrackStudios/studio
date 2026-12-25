@@ -2519,8 +2519,9 @@ mod tests {
             assert_eq!(own(rig).map(|own| own.params["mix"]), Some(0.8));
             assert!(rig.undo());
         });
-        let heard = told.told().set.into_iter().rev().find(|set| set.1 == "delay" && set.2 == "mix");
-        assert_eq!(heard.map(|set| set.3), Some(0.3), "and is heard");
+        let playing = shown.playing_id();
+        let heard = &told.told().values[&(playing, "delay".to_owned())];
+        assert_eq!(heard["mix"], 0.3, "and is heard");
         let mix = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]);
         assert_eq!(mix, Some(0.3), "the profile's own stays");
     }
