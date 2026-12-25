@@ -2051,6 +2051,11 @@ mod import {
             let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
             window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
             window.settle(20.0);
+            assert_eq!(
+                window.in_runtime(|| keyflow.note.peek().clone()),
+                None,
+                "nothing left to say under the chart"
+            );
             for pane in [crate::touch_edit::Pane::Select, crate::touch_edit::Pane::Chords] {
                 window.in_runtime(|| keyflow.choose_pane(pane));
                 window.settle(40.0);

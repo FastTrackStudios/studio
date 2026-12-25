@@ -1537,7 +1537,8 @@ impl Keyflow {
         bare.set(false);
         // Its first beat selected: a letter is its first chord, N its notes.
         self.select(notation_view::gesture::Selected::Beat { bar: 1, beat: 1 });
-        note.set(Some("New chart".to_owned()));
+        // A phone goes straight into it, and would say so once its keys are away.
+        note.set((!self.phone()).then(|| "New chart".to_owned()));
         // By thumb, its chords are written first.
         if self.phone() {
             self.edit_by_touch(crate::touch_edit::Pane::Chords);
