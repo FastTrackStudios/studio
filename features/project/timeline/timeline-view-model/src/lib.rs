@@ -573,6 +573,7 @@ fn drawn_curve(project: &ProjectState, envelope: &Envelope) -> Vec<(f32, f32)> {
     let points = automation::flatten(envelope, &project.automation_items);
     let lane = |value: f64| lane_value(&envelope.target, value);
     let place = |at: f64, value: f64| (envelope::seconds_of(project, envelope, at) as f32, lane(value) as f32);
+    let gain = automation::edits::is_gain(&envelope.target);
     let mut out = Vec::with_capacity(points.len());
     for (n, point) in points.iter().enumerate() {
         out.push(place(point.at, point.value));
@@ -583,15 +584,23 @@ fn drawn_curve(project: &ProjectState, envelope: &Envelope) -> Vec<(f32, f32)> {
             out.push(place(next.at, point.value));
             continue;
         }
-        let tall = (lane(next.value) - lane(point.value)).abs();
-        let straight = point.shape == curve::Shape::Linear && !automation::edits::is_gain(&envelope.target);
-        let pieces = if straight {
+        let up = lane(next.value) - lane(point.value);
+        let linear = point.shape == curve::Shape::Linear;
+        let pieces = if linear && !gain {
             1
         } else {
-            (tall * PIECES).ceil().clamp(1.0, PIECES) as u32
+            (up.abs() * PIECES).ceil().clamp(1.0, PIECES) as u32
         };
         for piece in 1..pieces {
-            let at = point.at + (next.at - point.at) * f64::from(piece) / f64::from(pieces);
+            let part = f64::from(piece) / f64::from(pieces);
+            // A gain's line gets steep near silence: its pieces are as tall
+            // as each other, not as long.
+            let along = if linear && envelope.scaling == curve::Scaling::Amplitude {
+                (value_at_lane(&envelope.target, lane(point.value) + up * part) - point.value) / (next.value - point.value)
+            } else {
+                part
+            };
+            let at = point.at + (next.at - point.at) * along.clamp(0.0, 1.0);
             if let Some(value) = automation::value_between(envelope.scaling, point, next, at) {
                 out.push(place(at, value));
             }
@@ -611,22 +620,23 @@ fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<Aut
         .on(envelope.id)
         .map(|item| {
             let end = item.at + item.length;
+            let seconds = |at: f64| envelope::seconds_of(project, envelope, at);
             let mut points: Vec<(f32, f32)> = played
                 .iter()
                 .filter(|point| point.at >= item.at && point.at <= end)
-                .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
+                .map(|point| (seconds(point.at) as f32, lane_value(&envelope.target, point.value) as f32))
                 .collect();
             for at in [item.at, end] {
-                if !points.iter().any(|(t, _)| f64::from(*t) == at) {
+                if !played.iter().any(|point| point.at == at) {
                     let value = curve::value_at(&played, at).unwrap_or_else(|| automation::neutral(&envelope.target));
-                    points.push((at as f32, lane_value(&envelope.target, value) as f32));
+                    points.push((seconds(at) as f32, lane_value(&envelope.target, value) as f32));
                 }
             }
             points.sort_by(|a, b| a.0.total_cmp(&b.0));
             AutomationItemView {
                 name: format!("Pool {}", item.pool.0),
-                start: item.at as f32,
-                length: item.length as f32,
+                start: seconds(item.at) as f32,
+                length: (seconds(end) - seconds(item.at)) as f32,
                 pooled: items.items().iter().filter(|other| other.pool == item.pool).count() > 1,
                 points,
             }
@@ -644,21 +654,72 @@ pub fn envelope_lanes(project: &ProjectState, draft: Option<&envelope::Draft>) -
             continue;
         };
         let drafted = draft.filter(|draft| draft.envelope.id == envelope.id);
-        let envelope = drafted.map_or(envelope, |draft| &draft.envelope);
         lanes
             .entry(mixer_view_model::guid_of(track.into()))
             .or_default()
-            .push(EnvelopeLaneView {
-                id: envelope.id,
-                envelope: envelope_preview(project, envelope),
-                readout: drafted.map(|draft| draft.readout.clone()).unwrap_or_default(),
-                armed: envelope.armed,
-                bypassed: envelope.bypassed,
-                height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
-                automation_items: automation_item_views(project, envelope),
-            });
+            .push(drafted.map_or_else(|| lane_view(project, envelope, ""), |draft| drafted_lane(project, draft)));
     }
     lanes
+}
+
+fn drafted_lane(project: &ProjectState, draft: &envelope::Draft) -> EnvelopeLaneView {
+    lane_view(project, &draft.envelope, &draft.readout)
+}
+
+fn lane_view(project: &ProjectState, envelope: &Envelope, readout: &str) -> EnvelopeLaneView {
+    EnvelopeLaneView {
+        id: envelope.id,
+        envelope: envelope_preview(project, envelope),
+        readout: readout.to_owned(),
+        armed: envelope.armed,
+        bypassed: envelope.bypassed,
+        height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
+        automation_items: automation_item_views(project, envelope),
+    }
+}
+
+/// [`envelope_lanes`], kept while what they're made from is unchanged: a
+/// scroll, a fader or a drag on one lane works no other lane out again.
+#[derive(Default)]
+pub struct LanesMemo {
+    kept: Option<(ProjectState, HashMap<String, Vec<EnvelopeLaneView>>)>,
+    made: u64,
+}
+
+impl LanesMemo {
+    /// The lanes, `draft`'s as it has it, and the number of the last time
+    /// they were made (the same number, the same lanes but for the draft's).
+    pub fn lanes(&mut self, project: &ProjectState, draft: Option<&envelope::Draft>) -> (HashMap<String, Vec<EnvelopeLaneView>>, u64) {
+        let same = |was: &ProjectState| {
+            was.automation == project.automation
+                && was.automation_items == project.automation_items
+                && was.tempo == project.tempo
+                && was.tracks == project.tracks
+                && was.routing == project.routing
+                && was.effects == project.effects
+        };
+        if !self.kept.as_ref().is_some_and(|(was, _)| same(was)) {
+            let from = ProjectState {
+                automation: project.automation.clone(),
+                automation_items: project.automation_items.clone(),
+                tempo: project.tempo.clone(),
+                tracks: project.tracks.clone(),
+                routing: project.routing.clone(),
+                effects: project.effects.clone(),
+                ..ProjectState::default()
+            };
+            self.kept = Some((from, envelope_lanes(project, None)));
+            self.made += 1;
+        }
+        let mut lanes = self.kept.as_ref().map(|(_, lanes)| lanes.clone()).unwrap_or_default();
+        if let Some(draft) = draft {
+            let held = lanes.values_mut().flatten().find(|lane| lane.id == draft.envelope.id);
+            if let Some(lane) = held {
+                *lane = drafted_lane(project, draft);
+            }
+        }
+        (lanes, self.made)
+    }
 }
 
 /// What the ruler is spaced by: the song's tempo (the tempo map's first),

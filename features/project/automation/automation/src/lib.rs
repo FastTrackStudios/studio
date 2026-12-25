@@ -577,14 +577,9 @@ impl Envelope {
     }
 
     fn retain_points(&mut self, keep: impl Fn(&Point) -> bool) {
-        let mut n = 0;
-        while n < self.points.len() {
-            if keep(&self.points[n]) {
-                n += 1;
-            } else {
-                self.remove(n);
-            }
-        }
+        let mut kept = self.points.iter().map(&keep);
+        self.point_ids.retain(|_| kept.next().unwrap_or(true));
+        self.points.retain(keep);
     }
 }
 

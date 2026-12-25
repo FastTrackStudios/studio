@@ -64,8 +64,16 @@ pub fn point_at(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
 }
 
 /// Whether the pointer is on envelope `id`'s curve: within [`POINT_PX`] of
-/// it up or down, the lane `height` pixels tall.
+/// it up or down, the lane `height` pixels tall. Never where an automation
+/// item plays: the line there is the item's.
 pub fn on_curve(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64, height: f64) -> bool {
+    let Some(envelope) = project.automation.get(id) else {
+        return false;
+    };
+    let at = time_of(project, envelope, seconds);
+    if project.automation_items.on(id).any(|item| !item.muted && item.contains(at)) {
+        return false;
+    }
     curve_lane(project, id, seconds).is_some_and(|curve| (curve - lane).abs() * height <= POINT_PX)
 }
 
@@ -237,7 +245,12 @@ pub fn draw_line(project: &ProjectState, id: EnvelopeId, from: (f64, f64), to: (
         return None;
     }
     let point = |at: f64, lane: f64| Point::new(time_of(project, envelope, at.max(0.0)), value_at_lane(&envelope.target, lane));
-    let points = vec![point(a, a_lane), point(b, b_lane)];
+    let mut points = vec![point(a, a_lane), point(b, b_lane)];
+    // Ended inside a step, the lane holds from there on.
+    let within = envelope.points.iter().rev().find(|point| point.at <= points[1].at);
+    if within.is_some_and(|point| point.shape == Shape::Square) {
+        points[1].shape = Shape::Square;
+    }
     Some(Edit::Project(AutomationAction::WritePoints { id, points }.into()))
 }
 

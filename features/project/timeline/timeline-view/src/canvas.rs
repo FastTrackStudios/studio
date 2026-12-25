@@ -742,7 +742,8 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .color("track.color", look.track(own))
         .flag("track.has_color", own.is_some());
     let points = view.envelope.curve.clone();
-    let key = key_of((values.key(), format!("{points:?}")));
+    let drawn: Vec<(u32, u32)> = points.iter().map(|(at, value)| (at.to_bits(), value.to_bits())).collect();
+    let key = key_of((values.key(), drawn));
     let follow: Follow = Arc::new(
         move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>, camera: &arrangement_canvas::Camera| {
             if slot.name == "curve" {
@@ -753,7 +754,11 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
                     ..slot.rect
                 };
                 let moved = ::theme::pages::SlotAt { rect, ..*slot };
-                timeline_lanes::slots::curve(canvas, &moved, &points, camera.zoom as f32);
+                // What the view has of it, and a point past each edge.
+                let (from, to) = (camera.scroll, camera.scroll + slot.rect.width() / camera.zoom.max(f64::EPSILON));
+                let first = points.partition_point(|point| f64::from(point.0) < from).saturating_sub(1);
+                let last = (points.partition_point(|point| f64::from(point.0) <= to) + 1).min(points.len());
+                timeline_lanes::slots::curve(canvas, &moved, &points[first..last], camera.zoom as f32);
             }
         },
     );

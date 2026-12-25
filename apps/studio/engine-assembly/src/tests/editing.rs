@@ -477,7 +477,8 @@ fn slices_are_as_loud_as_the_recording_was_there_whatever_its_rides() {
                 shaped(0.0, 0.2, Shape::FastStart),
                 shaped(7.0, 1.6, Shape::Square),
                 shaped(9.0, 0.4, Shape::SlowStartEnd),
-                shaped(18.0, 1.0, Shape::Linear),
+                shaped(12.0, 1.0, Shape::Linear),
+                shaped(18.0, 0.1, Shape::Linear),
             ],
             ..Envelope::new(EnvelopeId(1), Target::ItemVolume(item::ItemId(1)))
         },

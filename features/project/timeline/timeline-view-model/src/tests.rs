@@ -802,6 +802,9 @@ fn an_automation_item_is_drawn_on_its_envelopes_lane() {
             .into(),
         ])
         .expect("a pan envelope with an item");
+    let pan = |at: f64, lane: f64| crate::envelope::on_curve(&project, EnvelopeId(1), at, lane, 60.0);
+    assert!(pan(1.0, 0.5), "the envelope's own line is taken hold of");
+    assert!(!pan(2.5, 0.5), "not the one an item plays over");
     let lanes = crate::envelope_lanes(&project, None);
     let lane = &lanes.values().next().expect("the track's lanes")[0];
     let [item] = lane.automation_items.as_slice() else {
@@ -836,6 +839,9 @@ fn a_volume_lane_is_drawn_as_it_is_heard_between_its_points() {
     let line = drawn(&project());
     let heard = mixer_view_model::fader::position(0.5) as f32;
     assert!((height_at(&line, 2.0) - heard).abs() < 0.03, "{line:?}");
+    // Close to the silence too, where the taper is steepest.
+    let near = mixer_view_model::fader::position(0.01) as f32;
+    assert!((height_at(&line, 3.96) - near).abs() < 0.03, "{line:?}");
     let straight = mixer_view_model::fader::position(1.0) as f32 / 2.0;
     assert!(heard > straight + 0.05, "not the straight line's middle");
 }
@@ -903,4 +909,30 @@ fn a_trim_lane_reaches_over_unity() {
     let height = crate::lane_value(&trim, up);
     assert!(height < 1.0 && height > crate::lane_value(&trim, 1.0));
     assert!((crate::value_at_lane(&trim, height) - up).abs() < 1e-3);
+}
+
+/// A lane is worked out once: a fader leaves them all as they were, and a
+/// drag on one is that one's alone.
+#[test]
+fn the_lanes_are_kept_until_what_they_show_changes() {
+    let song = project();
+    let mut memo = crate::LanesMemo::default();
+    let (lanes, made) = memo.lanes(&song, None);
+    assert_eq!(lanes, crate::envelope_lanes(&song, None));
+    let quieter = song
+        .apply(
+            &MixerAction::SetMute {
+                id: DRUMS.into(),
+                muted: true,
+            }
+            .into(),
+        )
+        .expect("a mute");
+    assert_eq!(memo.lanes(&quieter, None).1, made, "a mute draws no lane again");
+    let edit = crate::envelope::add_point(&song, VOLUME, 2.0, 1.0).expect("a point");
+    let draft = crate::envelope::draft(&song, VOLUME, &edit, 1.0).expect("drafted");
+    assert_eq!(memo.lanes(&song, Some(&draft)), (crate::envelope_lanes(&song, Some(&draft)), made));
+    let Edit::Project(add) = edit else { panic!("one action") };
+    let (lanes, again) = memo.lanes(&song.apply(&add).expect("added"), None);
+    assert_eq!((lanes["2"][0].envelope.points.len(), again), (3, made + 1));
 }

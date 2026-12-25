@@ -503,10 +503,11 @@ fn an_items_take_envelopes_are_the_items_own() {
         .automation
         .on(&Target::ItemVolume(item).address())
         .expect("the item's volume envelope");
-    assert_eq!(
-        (volume.value_at(0.0), volume.value_at(0.5), volume.value_at(1.0)),
-        (Some(1.0), Some(0.75), Some(0.5))
-    );
+    assert_eq!((volume.value_at(0.0), volume.value_at(1.0)), (Some(1.0), Some(0.5)));
+    // `VOLTYPE 1`: half way along REAPER's fader.
+    let taper = curve::Scaling::Fader;
+    let half = taper.gain((taper.to_curve(1.0) + taper.to_curve(0.5)) / 2.0);
+    assert!((volume.value_at(0.5).expect("a level") - half).abs() < 1e-9);
     let pan = state
         .automation
         .on(&Target::ItemPan(item).address())
