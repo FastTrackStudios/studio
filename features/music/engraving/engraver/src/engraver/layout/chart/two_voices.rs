@@ -17,6 +17,8 @@ const STEM: f64 = 0.12;
 const GAP: f64 = 0.15;
 /// More, past the dot of the upper voice's note.
 const DOT: f64 = 0.75;
+/// More, for the lower note's own accidental to stand between the two heads.
+const SIGN: f64 = 1.15;
 
 /// A note's head as printed: hollow, and if it has a stem.
 fn head(note: &MelodyNoteSegment) -> (bool, bool) {
@@ -25,25 +27,19 @@ fn head(note: &MelodyNoteSegment) -> (bool, bool) {
 }
 
 /// How far right of its beat `lower` stands, stems down, under (or over)
-/// `upper`, stems up, in staff spaces.
-fn beside(upper: &MelodyNoteSegment, lower: &MelodyNoteSegment, clef: ChartClef, key: i8) -> f64 {
+/// `upper`, stems up, in staff spaces. `signed`: `lower` prints an accidental.
+fn beside(upper: &MelodyNoteSegment, lower: &MelodyNoteSegment, signed: bool, clef: ChartClef, key: i8) -> f64 {
     let lines = |note: &MelodyNoteSegment| -> Vec<i32> {
-        let Some(octave) = note.octave.filter(|_| !note.is_rest && !note.is_space()) else {
-            return Vec::new();
-        };
-        std::iter::once((note.pitch.as_str(), octave))
-            .chain(
-                note.extra_pitches
-                    .iter()
-                    .map(|(pitch, own)| (pitch.as_str(), own.unwrap_or(octave))),
-            )
+        note.heads()
+            .into_iter()
             .map(|(pitch, octave)| melody_pitch_to_line_for_clef_and_key(pitch, octave, clef, key).0)
             .collect()
     };
     let (up, down) = (lines(upper), lines(lower));
     let steps = |apart: i32| up.iter().any(|line| down.iter().any(|other| (line - other).abs() == apart));
     let (second, unison) = (steps(1), steps(0));
-    let dot = if upper.dotted { DOT } else { 0.0 };
+    let sign = if signed { SIGN } else { 0.0 };
+    let dot = sign + if upper.dotted { DOT } else { 0.0 };
     // One head is both notes', stems either way: the same place on the
     // staff may be two pitches (C and C♯).
     let one_head = up.len() == 1
@@ -63,15 +59,23 @@ fn beside(upper: &MelodyNoteSegment, lower: &MelodyNoteSegment, clef: ChartClef,
 }
 
 /// The ticks of a bar where `lower`'s note stands beside one of `uppers`'
-/// voices', and how far right, in staff spaces.
-pub(super) fn aside(uppers: &[&[MelodyNoteSegment]], lower: &[MelodyNoteSegment], clef: ChartClef, key: i8) -> Vec<(i32, f64)> {
+/// voices', and how far right, in staff spaces. `signed`: which of `lower`'s
+/// notes print an accidental.
+pub(super) fn aside(
+    uppers: &[&[MelodyNoteSegment]],
+    lower: &[MelodyNoteSegment],
+    signed: &[bool],
+    clef: ChartClef,
+    key: i8,
+) -> Vec<(i32, f64)> {
     let mut aside = Vec::new();
-    for (tick, note) in placed(lower) {
+    for (idx, (tick, note)) in placed(lower).enumerate() {
+        let signed = signed.get(idx).copied().unwrap_or(false);
         let by = uppers
             .iter()
             .flat_map(|upper| placed(upper))
             .filter(|(at, _)| (at - tick).abs() <= 1)
-            .map(|(_, upper)| beside(upper, note, clef, key))
+            .map(|(_, upper)| beside(upper, note, signed, clef, key))
             .fold(0.0, f64::max);
         if by > 0.0 {
             aside.push((tick, by));
@@ -115,7 +119,9 @@ mod tests {
     }
 
     fn by(upper: MelodyNoteSegment, lower: MelodyNoteSegment) -> f64 {
-        aside(&[&[upper]], &[lower], ChartClef::Bass, 0).first().map_or(0.0, |(_, by)| *by)
+        aside(&[&[upper]], &[lower], &[], ChartClef::Bass, 0)
+            .first()
+            .map_or(0.0, |(_, by)| *by)
     }
 
     #[test]
@@ -146,7 +152,7 @@ mod tests {
     fn only_notes_that_start_together_stand_aside() {
         let upper = [note("E", 3, 1.0), note("F", 3, 1.0), note("G", 3, 2.0)];
         let lower = [note("C", 3, 1.0), note("E", 3, 1.5), note("G", 3, 1.5)];
-        let found = aside(&[&upper], &lower, ChartClef::Bass, 0);
+        let found = aside(&[&upper], &lower, &[], ChartClef::Bass, 0);
         assert_eq!(found.iter().map(|(tick, _)| *tick).collect::<Vec<_>>(), [480]);
     }
 }

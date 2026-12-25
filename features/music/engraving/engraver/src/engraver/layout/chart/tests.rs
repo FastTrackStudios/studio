@@ -400,7 +400,7 @@ fn lord_of_the_fight_long_endings_start_new_systems() {
                 .is_some_and(|name| name.contains("CH 1") && name.contains("CH 2"))
         })
         .expect("expected CH 1 / CH 2 repeat section");
-    let systems = engine.group_measures_into_systems(chorus_repeat.measures(), 700.0, &[]);
+    let systems = engine.group_measures_into_systems(chorus_repeat.measures(), 700.0, &[], &[]);
     let system_sources = systems
         .iter()
         .map(|system| {
@@ -2425,7 +2425,7 @@ fn a_system_stops_when_the_chord_symbols_run_out_of_room() {
         .sections
         .push(ChartSection::new(Section::new(SectionType::Verse)).with_measures(measures));
 
-    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[]);
+    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[], &[]);
     assert!(systems.len() > 1, "sixteen six-chord bars should not share one 500pt line");
     assert!(systems.iter().all(|s| !s.is_empty()), "a system always holds at least one measure");
     assert_eq!(
@@ -2456,7 +2456,7 @@ fn a_second_ending_stays_on_the_line_with_its_phrase() {
         }
     }
 
-    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[]);
+    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[], &[]);
     assert_eq!(
         systems.len(),
         1,
@@ -2471,7 +2471,7 @@ fn a_second_ending_stays_on_the_line_with_its_phrase() {
 fn five_ordinary_bars_are_two_lines_of_three_and_two() {
     let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
     let chart = long_chart(1, 5, "G");
-    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[]);
+    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[], &[]);
     assert_eq!(systems.len(), 2);
     assert_eq!(systems[0].len(), 3);
     assert_eq!(systems[1].len(), 2);
@@ -2484,7 +2484,7 @@ fn five_ordinary_bars_are_two_lines_of_three_and_two() {
 fn six_bars_keep_the_four_bar_grid() {
     let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
     let chart = long_chart(1, 6, "G");
-    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[]);
+    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[], &[]);
     assert_eq!(systems.len(), 2);
     assert_eq!(systems[0].len(), 4);
     assert_eq!(systems[1].len(), 2);
@@ -2496,7 +2496,7 @@ fn six_bars_keep_the_four_bar_grid() {
 fn seventeen_bars_fill_four_lines_and_leave_one() {
     let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
     let chart = long_chart(1, 17, "G");
-    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[]);
+    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[], &[]);
     let lens: Vec<usize> = systems.iter().map(Vec::len).collect();
     assert_eq!(lens, vec![4, 4, 4, 4, 1]);
 }
@@ -2908,13 +2908,13 @@ fn a_five_bar_section_fits_one_line_when_asked() {
     let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
     let chart = long_chart(1, 5, "G");
 
-    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[]);
+    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[], &[]);
     assert_eq!(systems.len(), 2, "by default the cap holds at four");
 
     let mut config = ChartLayoutConfig::master_rhythm();
     config.fit_whole_section_on_one_system = true;
     let engine = ChartLayoutEngine::with_config(config, test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
-    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[]);
+    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[], &[]);
     assert_eq!(systems.len(), 1);
     assert_eq!(systems[0].len(), 5);
 }
@@ -2928,7 +2928,7 @@ fn six_bars_are_still_two_lines_with_the_allowance_on() {
     config.fit_whole_section_on_one_system = true;
     let engine = ChartLayoutEngine::with_config(config, test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
     let chart = long_chart(1, 6, "G");
-    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[]);
+    let systems = engine.group_measures_into_systems(chart.sections[0].measures(), 500.0, &[], &[]);
     assert_eq!(systems.len(), 2);
 }
 
@@ -3287,7 +3287,7 @@ fn a_sign_for_two_bars_is_never_cut_by_a_line_s_end() {
         bar.simile_run = Some(crate::chart::RestRun { index, bars: 2 });
     }
     let bars = chart.sections[0].measures().to_vec();
-    let lines = engine.group_measures_into_systems(&bars, 500.0, &[]);
+    let lines = engine.group_measures_into_systems(&bars, 500.0, &[], &[]);
     assert_eq!(lines[0], [0, 1, 2], "{lines:?}");
     assert_eq!(lines[1][..2], [3, 4], "{lines:?}");
     assert_eq!(lines.concat(), (0..8).collect::<Vec<_>>());

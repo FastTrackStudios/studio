@@ -110,7 +110,8 @@ pub fn serialize_project_bytes(project: &DawProject) -> DawProjectResult<Vec<u8>
 /// Returns `None` if the entry does not exist.
 fn read_zip_entry(archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
     let mut entry = archive.by_name(name).ok()?;
-    let mut buf = Vec::with_capacity(entry.size() as usize);
+    // Not as long as the entry says it is: a broken file says anything.
+    let mut buf = Vec::new();
     entry.read_to_end(&mut buf).ok()?;
     Some(buf)
 }

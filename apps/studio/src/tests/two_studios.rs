@@ -250,6 +250,21 @@ fn a_window_stays_through_a_first_save_and_follows_a_song_read_again() {
     for tracks in studio.tracks() {
         assert_eq!(tracks, ["Drums", "Bass", "Keys"]);
     }
+
+    // The same in a batch still open: what it holds is in the song too, and
+    // the batch doesn't go on in the next.
+    let begin = |name: &str| history::HistoryAction::BeginHistoryStep {
+        name: name.into(),
+        timeout_s: None,
+    };
+    common::run(&studio.person, begin("Batch")).expect("a step");
+    studio.add(4, "Vocal");
+    studio.engine.open(&song).expect("opens again");
+    settle(&mut [&mut studio]);
+    for tracks in studio.tracks() {
+        assert_eq!(tracks, ["Drums", "Bass", "Keys", "Vocal"]);
+    }
+    common::run(&studio.person, begin("Another")).expect("no step is open in this song");
 }
 
 /// The host opens another song: the studio joined to it follows, window and

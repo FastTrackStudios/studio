@@ -1876,7 +1876,11 @@ fn step_section(screen: &Screen, by: isize) {
         end: project.end(),
     };
     let pressed = if by < 0 { Press::Back } else { Press::Forward };
-    if let presses::Does::Transport(action) = presses::press(pressed, &song) {
+    let does = presses::press(pressed, &song);
+    // Let go of before the seek runs, which may write it (an edit that has
+    // just come in from someone else).
+    drop(project);
+    if let presses::Does::Transport(action) = does {
         screen.run_action(action.into());
     }
 }

@@ -670,6 +670,65 @@ mod window {
         assert_eq!(window.in_runtime(|| keyflow.chart.peek().revision), was + 1, "one step");
     }
 
+    /// The chord pad's own steps, as its keys do them.
+    #[test]
+    fn the_chord_keys_go_by_the_pace_and_change_only_the_chord_meant() {
+        use crate::actions::Action;
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let mut at = 100.0;
+        let mut done = |window: &mut Headless, what: &dyn Fn()| {
+            window.in_runtime(what);
+            at += 50.0;
+            window.settle(at);
+        };
+        let beat = |bar, beat| Selected::Beat { bar, beat };
+        let place = |window: &mut Headless| window.in_runtime(|| keyflow.page.peek().selected);
+        let chord = |window: &mut Headless, bar: u32| {
+            window.in_runtime(|| {
+                let page = keyflow.last_page.peek();
+                page.bar(bar).and_then(|bar| notation_view::touch::chord_on(bar, 1))
+            })
+        };
+        done(&mut window, &|| keyflow.select(beat(2, 1)));
+        done(&mut window, &|| keyflow.put_chord("Dm".into()));
+        assert_eq!(place(&mut window), beat(3, 1));
+        done(&mut window, &|| keyflow.put_chord("F".into()));
+        // A bar a press, not a beat.
+        done(&mut window, &|| keyflow.step_chord(-1));
+        assert_eq!(place(&mut window), beat(3, 1));
+        done(&mut window, &|| keyflow.step_chord(-1));
+        assert_eq!(place(&mut window), beat(2, 1));
+        done(&mut window, &|| keyflow.step_chord(1));
+        // Pushed and shaped, the caret stays; Undo lets the chord just written go.
+        done(&mut window, &|| keyflow.put_chord("F".into()));
+        done(&mut window, &|| keyflow.push_chord());
+        assert_eq!(place(&mut window), beat(4, 1));
+        let early = |window: &mut Headless| window.in_runtime(|| crate::chord_pad::pushed_at(&keyflow.last_page.peek(), (3, 1)).is_some());
+        assert!(early(&mut window));
+        done(&mut window, &|| keyflow.push_chord());
+        assert!(!early(&mut window));
+        done(&mut window, &|| keyflow.run(Action::Undo));
+        assert!(window.in_runtime(|| keyflow.wrote()).is_none());
+        // Bars selected: only the chord the line names is taken.
+        done(&mut window, &|| keyflow.select(Selected::Bars { from: 2, to: 4 }));
+        done(&mut window, &|| keyflow.take_chord());
+        assert_eq!(window.in_runtime(|| keyflow.last_page.peek().bars().count()), 4, "every bar there");
+        assert_eq!(
+            [2, 3, 4].map(|bar| chord(&mut window, bar)),
+            [None, Some("F".into()), Some("D".into())]
+        );
+        // With no chord there, back to the one before it, and no more.
+        done(&mut window, &|| keyflow.take_chord());
+        assert_eq!((place(&mut window), chord(&mut window, 1).as_deref()), (beat(1, 1), Some("G")));
+        // A rest goes on as a chord does; Delete is back on its place.
+        done(&mut window, &|| keyflow.put_rest());
+        assert_eq!((place(&mut window), chord(&mut window, 1)), (beat(2, 1), None));
+        done(&mut window, &|| keyflow.take_chord());
+        assert_eq!(place(&mut window), beat(1, 1));
+    }
+
     #[test]
     fn erasing_among_the_marks_takes_marks_and_never_the_music() {
         use crate::actions::{Action, Mark};
@@ -1197,6 +1256,25 @@ mod window {
         window.in_runtime(|| state().page_takes_keys());
         settled(&mut window, &mut at);
         assert!(window.in_runtime(|| state().key_down("End", true, false, false)));
+    }
+
+    #[test]
+    fn escape_closes_the_list_of_keys_and_only_that() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        let selected = window.in_runtime(|| state().page.peek().selected);
+        assert_ne!(selected, notation_view::gesture::Selected::Nothing);
+        at += 50.0;
+        window.key("?", at);
+        settled(&mut window, &mut at);
+        assert!(window.find("[data-help]").is_some(), "the list of keys is open");
+        at += 50.0;
+        window.key("Escape", at);
+        settled(&mut window, &mut at);
+        assert!(window.find("[data-help]").is_none(), "Escape closes it");
+        assert_eq!(window.in_runtime(|| state().page.peek().selected), selected, "and only that");
     }
 
     #[test]
@@ -2426,7 +2504,7 @@ mod import {
         );
         let progress = window.middle("[data-phone=progress]").expect("its progress");
         pencil(&mut window, now);
-        let now = until(&mut window, "the palette", &|window| {
+        until(&mut window, "the palette", &|window| {
             drawn(window, palette) && !drawn(window, transport)
         });
         assert!(drawn(&window, "[data-phone=edit][data-lit=true]"), "the pencil is lit");
@@ -2582,6 +2660,17 @@ mod import {
         (window, keyflow, at)
     }
 
+    /// The text's buffer holds `text`, the caret at `caret`: typed.
+    fn write_text(keyflow: crate::state::Keyflow, text: &str, caret: usize) {
+        use chord_chart_view::view::editor_state::{Changes, Selection, TransactionSpec};
+        let mut editor = keyflow.editor;
+        let spec = TransactionSpec::new()
+            .changes(Changes::replace(0..editor.peek().doc.len(), text))
+            .selection(Selection::caret(caret));
+        let next = editor.peek().update(spec);
+        editor.set(next);
+    }
+
     #[test]
     fn the_way_of_writing_turns_keeps_the_place_and_loses_nothing_typed() {
         use crate::turning::Way;
@@ -2606,18 +2695,67 @@ mod import {
         done(&mut window, &|| keyflow.turn_way());
         assert_eq!(now(&mut window).0, (Way::Duration, true));
         // Text typed is written as the key turns, or stays with why.
-        let text = |window: &mut Headless, typed: &str| {
-            window.in_runtime(|| {
-                for key in typed.chars() {
-                    let _ = keyflow.keys().type_key(&key.to_string(), notation_view::keys::Held::default());
-                }
-            });
-        };
         done(&mut window, &|| keyflow.turn_way());
-        text(&mut window, "Am7");
+        window.in_runtime(|| {
+            let text = keyflow.chart.peek().text.clone() + "\n\nCH 4\nAm7 F G C\n";
+            write_text(keyflow, &text, 0);
+        });
         done(&mut window, &|| keyflow.turn_way());
         assert_eq!(now(&mut window).0, (Way::Notes, true));
         assert!(window.in_runtime(|| keyflow.chart.peek().text.contains("Am7")), "written");
+    }
+
+    /// Text mode: four lines of the chart's text over the keyboard, and the
+    /// chart in all the rest, without its transport and progress. The pencil
+    /// goes back to the chart.
+    #[test]
+    fn a_phone_s_text_is_four_lines_the_rest_the_chart_at_the_caret_s_section() {
+        use crate::turning::Way;
+        let (mut window, keyflow, mut at) = a_new_chart((402, 874));
+        let mut done = |window: &mut Headless, what: &dyn Fn()| {
+            window.in_runtime(what);
+            at += 50.0;
+            window.settle_until_quiet(at, std::time::Duration::from_millis(60), std::time::Duration::from_secs(10));
+        };
+        done(&mut window, &|| keyflow.write_in(Way::Text));
+        for gone in [
+            "[data-touch-bar]",
+            "[data-phone=progress]",
+            "[data-phone=transport-row]",
+            "[data-phone=practising]",
+        ] {
+            assert!(!drawn(&window, gone), "{gone}");
+        }
+        assert!(
+            drawn(&window, "[data-phone=chart-top] [data-tool=way][data-now=Text]"),
+            "the way turns there"
+        );
+        assert!(drawn(&window, "[data-phone=edit][data-lit=true]"), "the way back is seen");
+        let lines = window.find("[data-text-lines]").expect("its lines");
+        assert!((f64::from(lines.3) - 96.0).abs() < 0.5, "four of 24: {lines:?}");
+        assert!(f64::from(lines.1 + lines.3) > 873.0, "at the window's foot: {lines:?}");
+        // The caret in the chorus: it's what the chart has selected.
+        let text = "Song - Test\n#C 120bpm 4/4\n\nVS 4\nC F G C\n\nCH 4\nF G C F\n";
+        done(&mut window, &|| write_text(keyflow, text, 0));
+        done(&mut window, &|| keyflow.flush_typed());
+        let chorus = text.find("G C F\n").expect("in the chorus");
+        done(&mut window, &|| write_text(keyflow, text, chorus));
+        let bar = window.in_runtime(|| keyflow.page.peek().selected.bar());
+        assert_eq!(bar, Some(6), "the chorus's second bar");
+        // A word half typed doesn't read: the chart stays in the chorus.
+        window.in_runtime(|| {
+            let at = keyflow.written_at(None);
+            assert_eq!(at, Some(notation_view::gesture::Selected::Bar(6)));
+            write_text(keyflow, &text.replace("F G C F\n", "F Gzz{ C F\n"), chorus);
+            assert_eq!(keyflow.written_at(at), at, "it stays");
+            write_text(keyflow, text, chorus);
+        });
+        done(&mut window, &|| keyflow.touch_done());
+        assert!(!drawn(&window, "[data-text-entry]") && drawn(&window, "[data-phone=transport-row]"));
+        assert!(
+            window.in_runtime(|| keyflow.chart.peek().text.contains("CH 4")),
+            "what's typed is the chart's"
+        );
     }
 
     /// The keys drawn, each with its place: left, top, width, height.

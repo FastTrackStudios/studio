@@ -19,7 +19,18 @@ fn takes_no_beats(token: &str) -> bool {
     });
     let ending = token.starts_with('[') && token.ends_with(']');
     let key = looks_like_key(token) && Key::parse(token).is_ok();
-    token == "~" || token == "pickup" || token.starts_with("->") || meter || ending || key || rests::parse_rest_run(token).is_some()
+    // `<Build>`, `<Hit>:3`: words over the bar.
+    let words = token
+        .strip_prefix('<')
+        .is_some_and(|words| words.starts_with(char::is_alphabetic) && words.contains('>'));
+    words
+        || token == "~"
+        || token == "pickup"
+        || token.starts_with("->")
+        || meter
+        || ending
+        || key
+        || rests::parse_rest_run(token).is_some()
 }
 
 /// What a chord that takes `beats` of a bar of `bar` beats (each a
@@ -89,7 +100,14 @@ impl<'a> ChartParser<'a> {
         }
 
         // Split by | to get segments
-        let segments: Vec<&str> = line.split('|').collect();
+        // (A `|` in quoted words is no separator.)
+        let mut quoted = false;
+        let segments: Vec<&str> = line
+            .split(|c| {
+                quoted ^= c == '"';
+                c == '|' && !quoted
+            })
+            .collect();
         // The repeat signs are markers beside a barline by now
         // (`normalize_repeat_barlines`).
         let only_repeats = segments.windows(2).all(|sides| {

@@ -325,17 +325,37 @@ fn without_dangling_macros(mut chain: Chain) -> Chain {
     chain
 }
 
+/// `chain` with each block that names a module its layer hasn't got in none
+/// (one person took the module apart, or renamed it, while another put the
+/// block in it): the chain's effects don't go with it.
+fn without_missing_modules(mut chain: Chain) -> Chain {
+    for layer in &mut chain.lanes {
+        let modules = &layer.modules;
+        for block in &mut layer.blocks {
+            if block
+                .module
+                .as_ref()
+                .is_some_and(|named| !modules.iter().any(|module| module.id == *named))
+            {
+                block.module = None;
+            }
+        }
+    }
+    chain
+}
+
 impl EffectChains {
     /// The chains from whatever a merged document or an importer holds,
     /// kept as the actions would: an owner that's `there`, once (the first);
-    /// a macro's targets that are in its chain; a chain that passes
+    /// a macro's targets that are in its chain; a block's module that's in
+    /// its layer; a chain that passes
     /// [`Chain::check`] and whose block ids are numbers no earlier chain
     /// has; an owner left with its empty chain has none.
     pub fn from_parts(chains: impl IntoIterator<Item = OwnedChain>, there: impl Fn(Owner) -> bool) -> EffectChains {
         let mut out = EffectChains::default();
         let mut taken: BTreeSet<String> = BTreeSet::new();
         for mut owned in chains {
-            owned.chain = without_dangling_macros(owned.chain);
+            owned.chain = without_missing_modules(without_dangling_macros(owned.chain));
             if !there(owned.owner) || out.chain(owned.owner).is_some() || owned.chain.check().is_err() {
                 continue;
             }

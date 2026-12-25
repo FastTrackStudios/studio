@@ -470,6 +470,21 @@ fn track_of(project: &ProjectState, id: Effect) -> Option<TrackId> {
 /// A song's players made ready: each track's and kind's node and follower.
 pub(crate) type Players = BTreeMap<(TrackId, &'static str), (NodeId, Box<dyn ItemPlayer>)>;
 
+/// `items` of a song made ready, their media named from its own `folder`: the
+/// store finds a relative name from the song open's, which isn't this one yet.
+/// The folder as the setlist names it, as its media was loaded from: through
+/// a link, another path is another file to the store.
+fn from_folder(mut items: Vec<item::Item>, folder: &std::path::Path) -> Vec<item::Item> {
+    for item in items.iter_mut().filter(|item| item.kind == audio_item::KIND) {
+        audio_item::change_sources(&mut item.data, |source| {
+            std::path::Path::new(source)
+                .is_relative()
+                .then(|| folder.join(source).to_string_lossy().into_owned())
+        });
+    }
+    items
+}
+
 /// What `track`'s player of `kind` follows in `project`: nothing when the
 /// track is muted with its fader; else each item through its takes and the
 /// track's lanes, cut by the kind's own rule (audio crossfades, notes are cut
@@ -1176,18 +1191,7 @@ impl Mix {
         if self.open_song.as_ref() == Some(&song) || self.ready.contains_key(&song) {
             return;
         }
-        // Made ready as it will be heard: in reference mode, its references
-        // alone; otherwise with its chart, when charts are played.
-        let kinds = &self.kinds;
-        let heard = if self.hearing.is_reference() {
-            Some(reference_playback::reference_playback(
-                project,
-                |kind| Self::sounds(kinds, kind),
-                self.hearing.guide(),
-            ))
-        } else {
-            self.with_chart(project)
-        };
+        let heard = self.heard_ahead(project);
         let project = heard.as_ref().unwrap_or(project);
         let plays: Vec<Plays> = self
             .kinds
@@ -1221,20 +1225,16 @@ impl Mix {
             let Ok(node) = self.graph.add_boxed(processor) else { continue };
             // Parked from its first commit: made ready, never run until heard.
             let _ = self.graph.park(node, true);
-            let mut sounding = followed(project, track, kind, &plays, &self.kinds, &mut checked);
-            // Its media from its own folder: the store finds a relative name
-            // from the song open's, which isn't this one yet. The folder as
-            // the setlist names it, as its media was loaded from: through a
-            // link, another path is another file to the store.
-            for item in sounding.iter_mut().filter(|item| item.kind == audio_item::KIND) {
-                audio_item::change_sources(&mut item.data, |source| {
-                    std::path::Path::new(source)
-                        .is_relative()
-                        .then(|| folder.join(source).to_string_lossy().into_owned())
-                });
+            let mut sounding = from_folder(followed(project, track, kind, &plays, &self.kinds, &mut checked), folder);
+            // Its takes as recorded till they've been heard for it
+            // ([`follow_prepared`](Self::follow_prepared)): asked for here
+            // they'd be heard as the open song's, and kept in its folder.
+            for item in &mut sounding {
+                if let Some(tuning) = vocal_tuning::Tuning::from_data(&item.data).filter(vocal_tuning::Tuning::is_heard) {
+                    item.data = vocal_tuning::Tuning { bypass: true, ..tuning }.write_into(&item.data);
+                }
             }
-            let items: Vec<&item::Item> = sounding.iter().collect();
-            player.follow(&items, &tune);
+            player.follow(&sounding.iter().collect::<Vec<_>>(), &tune);
             set.insert((track, kind), (node, player));
         }
         self.checked = checked;
@@ -1242,6 +1242,48 @@ impl Mix {
         // Committed with the next change (the switch's, at the latest):
         // parked, nothing runs them before.
         self.uncommitted = true;
+    }
+
+    /// `project` made ready as it will be heard: in reference mode, its
+    /// references alone; otherwise with its chart, when charts are played.
+    fn heard_ahead(&self, project: &ProjectState) -> Option<ProjectState> {
+        if self.hearing.is_reference() {
+            Some(reference_playback::reference_playback(
+                project,
+                |kind| Self::sounds(&self.kinds, kind),
+                self.hearing.guide(),
+            ))
+        } else {
+            self.with_chart(project)
+        }
+    }
+
+    /// `song`'s audio players made ready told again what to play: its tuned
+    /// takes have been heard since. Nothing once it's come in.
+    pub(crate) fn follow_prepared(&mut self, song: &std::path::Path, folder: &std::path::Path, project: &ProjectState) {
+        let Some(set) = self.ready.get(song) else { return };
+        let heard = self.heard_ahead(project);
+        let project = heard.as_ref().unwrap_or(project);
+        let plays: Vec<Plays> = self
+            .kinds
+            .players()
+            .map(|part| Plays {
+                kind: part.kind(),
+                outputs: part.outputs(),
+            })
+            .collect();
+        let envelopes = automate::item_envelopes(project);
+        let tune = Song {
+            tempo: &project.tempo,
+            timebases: &project.timebases,
+            envelopes: &envelopes,
+        };
+        let mut checked = std::mem::take(&mut self.checked);
+        for ((track, kind), (_, player)) in set.iter().filter(|((_, kind), _)| *kind == audio_item::KIND) {
+            let sounding = from_folder(followed(project, *track, kind, &plays, &self.kinds, &mut checked), folder);
+            player.follow(&sounding.iter().collect::<Vec<_>>(), &tune);
+        }
+        self.checked = checked;
     }
 
     /// Every song's players made ready let go (another setlist opened).

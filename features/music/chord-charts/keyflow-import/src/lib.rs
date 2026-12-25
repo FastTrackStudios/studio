@@ -207,7 +207,12 @@ fn format_of(text: &str) -> Format {
             })
         })
     };
-    if lines.clone().any(|line| directive(line) || inside(line)) {
+    // `[Am] Hello [G] world`: one alone may be a letter to rehearse from (`[A] G D`).
+    let several = |line: &str| {
+        let named = line.split('[').skip(1).filter_map(|after| after.split_once(']'));
+        named.filter(|(chord, _)| symbols::is_chord(chord)).count() > 1
+    };
+    if lines.clone().any(|line| directive(line) || inside(line)) || (lines.clone().any(several) && !chordsheet::is_sung(text)) {
         return Format::ChordPro;
     }
     // Keyflow's header is its second line, or its first: a key, a tempo, a meter. A

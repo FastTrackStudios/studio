@@ -129,8 +129,10 @@ fn every_key_the_chart_reads_is_bound_in_its_context_to_the_same_action() {
                 // Shift+R repeats a note there.
                 let record = *key == "r" && !ctrl && !alt && !meta;
                 let window_set = meta && key.chars().all(|c| c.is_ascii_digit());
+                // The Mac's own: ⌘⇧Q logs out, ⌘⇧W closes the window.
+                let the_macs = meta && shift && matches!(*key, "W" | "Q");
                 let keymap = bound(&profile, chord.clone());
-                if window_set || record || (reads.is_some() && keymap.is_none() && ctrl && alt) {
+                if window_set || the_macs || record || (reads.is_some() && keymap.is_none() && ctrl && alt) {
                     continue;
                 }
                 if reads != keymap {

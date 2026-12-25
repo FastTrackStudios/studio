@@ -125,11 +125,11 @@ impl Before {
     }
 
     /// A change made: what was undone is gone. Those made elsewhere one
-    /// after another (a text typed) are one.
+    /// after another in one place (a text typed) are one.
     fn remember(&mut self, before: (Key, Place), after: (Key, Place), ours: bool) {
         self.changes.truncate(self.done);
         match self.changes.last_mut() {
-            Some(last) if !ours && !last.ours => last.after = after,
+            Some(last) if !ours && !last.ours && last.after.1.selected == before.1.selected => last.after = after,
             _ => self.changes.push(Change { before, after, ours }),
         }
         if self.changes.len() > MOST {

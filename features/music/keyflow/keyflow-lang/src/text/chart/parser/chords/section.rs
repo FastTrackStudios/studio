@@ -182,7 +182,9 @@ impl<'a> ChartParser<'a> {
 
             // Check if this is a text cue line
             // (one with chords after its words is read with them).
-            if trimmed.starts_with('@') && trimmed.splitn(3, '"').nth(2).is_none_or(|after| after.trim().is_empty()) {
+            if let Some(more) = only_cues(trimmed) {
+                pending_cues.extend(more);
+            } else if trimmed.starts_with('@') && trimmed.splitn(3, '"').nth(2).is_none_or(|after| after.trim().is_empty()) {
                 // Parse text cue - always keep it pending for the next chord line
                 match TextCue::parse(line) {
                     Ok(cue) => {
@@ -195,6 +197,8 @@ impl<'a> ChartParser<'a> {
             } else if trimmed.starts_with('<')
                 && !trimmed.starts_with("<<")
                 && trimmed.contains('>')
+                // With music after it, it is read with that.
+                && (tokenize_with_spans(trimmed).len() == 1 || trimmed.find('>') == Some(trimmed.len() - 1))
                 && !tokenize_with_spans(trimmed)
                     .first()
                     .and_then(|span| trimmed[span.as_range()].strip_prefix('<').and_then(|token| token.strip_suffix('>')))
@@ -227,6 +231,7 @@ impl<'a> ChartParser<'a> {
                 // section's count, which is what a reader of the chart means.
                 let tempo_changes_before = self.tempo_changes.len();
                 self.skipped.clear();
+                self.uneven_cells = false;
                 let mut line_measures = self.parse_chord_line_with_default_chord_length(
                     line,
                     section_type,
@@ -242,6 +247,15 @@ impl<'a> ChartParser<'a> {
                         line: line.to_owned(),
                         words,
                     });
+                }
+
+                if let Some(mut marks) = self.loose_marks.take() {
+                    pending_cues.append(&mut marks.text_cues);
+                    pending_dynamics.append(&mut marks.dynamics);
+                    pending_staff_text.append(&mut marks.staff_text);
+                    pending_classical_dynamics.append(&mut marks.classical_dynamics);
+                    pending_hairpins.append(&mut marks.hairpins);
+                    pending_pace.append(&mut marks.pace);
                 }
 
                 // If we have pending cues, attach them to the first new measure
@@ -274,6 +288,16 @@ impl<'a> ChartParser<'a> {
                 }
                 measures.extend(line_measures);
             }
+        }
+
+        // Marks no line of music came after are the last bar's.
+        if let Some(last) = measures.last_mut() {
+            last.text_cues.append(&mut pending_cues);
+            last.dynamics.append(&mut pending_dynamics);
+            last.staff_text.append(&mut pending_staff_text);
+            last.classical_dynamics.append(&mut pending_classical_dynamics);
+            last.hairpins.append(&mut pending_hairpins);
+            last.pace.append(&mut pending_pace);
         }
 
         self.melody_octave_memory = section_melody_octave;
@@ -317,7 +341,7 @@ impl<'a> ChartParser<'a> {
                 .iter()
                 .skip(cells.len())
                 .all(|m| m.source_span.is_none() && m.plays_back.is_some());
-            if cells.len() <= measures.len() && copies {
+            if cells.len() <= measures.len() && copies && !self.uneven_cells {
                 // `| A | B | x2`: the copies have no text of their own.
                 for (i, m) in measures.iter_mut().enumerate() {
                     m.source_span = cells
@@ -332,15 +356,7 @@ impl<'a> ChartParser<'a> {
         // (A cue may be written before the block: `"Stop groove" << … >>`.)
         // (Or how often it is played after it: `<< … >> x2`.)
         let trimmed = Self::extract_repeat_syntax(line).0.trim();
-        let mut block = trimmed;
-        while let Some(rest) = block
-            .strip_prefix("^\"")
-            .or_else(|| block.strip_prefix("_\""))
-            .or_else(|| block.strip_prefix('"'))
-        {
-            let Some(end) = rest.find('"') else { break };
-            block = rest[end + 1..].trim_start();
-        }
+        let block = crate::text::chart::parser::after_words(trimmed);
         if let [only, copies @ ..] = &mut *measures
             && only.source_span.is_none()
             && copies.iter().all(|copy| copy.plays_back.is_some())
@@ -447,4 +463,18 @@ impl<'a> ChartParser<'a> {
     ) -> Result<Vec<Measure>, String> {
         self.parse_chord_line_inner(line, section_type, section_measure_count, line_byte_offset, None, None, None)
     }
+}
+
+/// The cues of a line that is several of them and nothing else:
+/// `@drums "Fill" @bass "Out"`.
+fn only_cues(line: &str) -> Option<Vec<TextCue>> {
+    let mut cues = Vec::new();
+    let mut rest = line;
+    while !rest.is_empty() {
+        let open = rest.strip_prefix('@')?.find('"')? + 1;
+        let close = open + 1 + rest[open + 1..].find('"')? + 1;
+        cues.push(TextCue::parse(&rest[..close]).ok()?);
+        rest = rest[close..].trim_start();
+    }
+    (cues.len() > 1).then_some(cues)
 }

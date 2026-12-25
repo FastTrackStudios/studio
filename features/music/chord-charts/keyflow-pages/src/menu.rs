@@ -138,7 +138,10 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
                 true,
                 Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
             ),
-            (alone, Row::page("Select similar", V::SelectSimilar, "notes.select-similar", "")),
+            (
+                alone,
+                Row::page("Select similar", V::SelectSimilarNotes, "notes.select-similar", ""),
+            ),
             (
                 alone,
                 Row::page(

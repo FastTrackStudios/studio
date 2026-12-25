@@ -55,6 +55,7 @@ pub mod state;
 pub mod strike;
 pub mod supply;
 pub mod tabs;
+pub mod text_mode;
 pub mod theory;
 pub mod touch_bar;
 pub mod touch_edit;
