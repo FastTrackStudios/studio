@@ -421,8 +421,16 @@ fn a_time_reads_as_its_written_and_what_isnt_one_goes_back() {
     assert_eq!(starts(&person), Some((19, 30)));
     let tree = person.window.tree();
     let field = |(name, value): &(String, String)| name == "data-set-field" && value == "Starts";
-    let starts = tree.elements.iter().find(|element| element.attrs.iter().any(field)).expect("the field");
-    let value = starts.attrs.iter().find(|(name, _)| name == "value").map(|(_, value)| value.as_str());
+    let starts = tree
+        .elements
+        .iter()
+        .find(|element| element.attrs.iter().any(field))
+        .expect("the field");
+    let value = starts
+        .attrs
+        .iter()
+        .find(|(name, _)| name == "value")
+        .map(|(_, value)| value.as_str());
     assert_eq!(value, Some("19:30"), "said by going back");
 }
 

@@ -155,7 +155,10 @@ fn a_key_picked_for_a_set_keeps_the_songs_mode_and_says_how_far_it_moved() {
     assert_eq!(editing::semitones(moved.own_key.expect("its own"), moved.key.expect("a key")), -1);
     let back = pick(1, None);
     assert_eq!(back.key, Some(Key::major(7)), "the song's own again");
-    assert_eq!(editing::in_key(&sunday(&store), &store.library(), EntryId(1), Some("H"), None), None);
+    assert_eq!(
+        editing::in_key(&sunday(&store), &store.library(), EntryId(1), Some("H"), None),
+        None
+    );
     let open = editing::open_entry(&shelf(&store), &at(3)).expect("a song");
     assert_eq!((open.key, open.playing), (Some(key), Some(at(3))));
 }
@@ -251,8 +254,13 @@ fn a_time_is_read_as_people_write_it() {
 #[test]
 fn a_song_with_no_key_in_the_library_keeps_its_charts_mode() {
     let store = store();
-    let bare = Song { key: None, ..song(&store, "slow-tide") };
-    store.change_library(LibraryAction::PutSong { song: bare, folder: None }).expect("kept");
+    let bare = Song {
+        key: None,
+        ..song(&store, "slow-tide")
+    };
+    store
+        .change_library(LibraryAction::PutSong { song: bare, folder: None })
+        .expect("kept");
     let key = |shown| {
         let action = editing::in_key(&sunday(&store), &store.library(), EntryId(3), Some("C"), shown);
         store.execute(action.expect("a key")).expect("keyed");
