@@ -8,12 +8,20 @@ use project_graph::{
     Effect, Takes,
     effects::{Run, find, numbered},
 };
+use sampler_engine::SamplerController;
 use signal::{Block, BlockKind};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use time::SampleRate;
+
+/// The built-in that plays a sampled instrument.
+const SAMPLER: &str = "sampler";
 
 pub fn takes(block: &Block) -> Option<Takes> {
     let BlockKind::Signal(name) = &block.kind else { return None };
+    if name == SAMPLER {
+        return Some(Takes::Midi);
+    }
     matches!(
         name.as_str(),
         "saturation" | "eq" | "gate" | "comp" | "limiter" | "delay" | "reverb" | "modulation"
@@ -28,6 +36,8 @@ pub fn takes_key(block: &Block) -> bool {
 type Apply = Box<dyn Fn(&[(u32, Normalized)]) -> u32>;
 pub struct Insert {
     pub kind: BlockKind,
+    /// The instrument it plays, when it's a sampler, and what gives it one.
+    pub sampler: Option<(String, Arc<SamplerController>)>,
     contract: Vec<Parameter>,
     last: Option<BTreeMap<String, f64>>,
     slot: EffectSlotController,
@@ -36,6 +46,13 @@ pub struct Insert {
 }
 
 impl Insert {
+    /// Whether `run` is a sampler with another instrument than the one made:
+    /// it is made again.
+    pub fn plays_another(&self, run: &Run<'_>) -> bool {
+        let named = run.block.state.as_deref().unwrap_or_default();
+        self.sampler.as_ref().is_some_and(|(playing, _)| playing != named)
+    }
+
     pub fn follow(&mut self, project: &ProjectState, id: Effect) -> Option<u32> {
         let Effect::Block(number) = id else { return None };
         let run = find(&project.effects, id)?;
@@ -106,7 +123,20 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
             (Box::new(processor) as Box<dyn Processor>,latency,apply,$params)
         }};
     }
+    let mut playing = None;
     let (processor, max, apply, contract) = match name.as_str() {
+        SAMPLER => {
+            let (controller, processor) = sampler_engine::Sampler::new(MAX_FRAMES);
+            let controller = Arc::new(controller);
+            playing = Some((run.block.state.clone().unwrap_or_default(), controller.clone()));
+            let latency = processor.latency();
+            let apply: Apply = Box::new(move |values| {
+                controller.set_all(values.iter().copied());
+                controller.collect();
+                latency
+            });
+            (Box::new(processor) as Box<dyn Processor>, latency, apply, sampler::parameters())
+        }
         "saturation" => variable!(saturation_engine::Saturation::new(rate, MAX_FRAMES), saturation::parameters()),
         "eq" => variable!(eq_engine::Eq::new(rate, MAX_FRAMES), eq::parameters()),
         "comp" => variable!(comp_engine::Comp::new(rate, MAX_FRAMES), comp::parameters()),
@@ -125,6 +155,7 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
     (
         Insert {
             kind: run.block.kind.clone(),
+            sampler: playing,
             contract,
             slot,
             apply,

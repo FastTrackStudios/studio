@@ -159,7 +159,7 @@ fn laid(
 /// What makes one track's edit lane, which plays the layout `was`, play
 /// `pieces` instead: only where the two differ ([`changed`]). Every slice
 /// elsewhere is left as it is, whatever a hand did to it, and one the change
-/// reaches keeps its mute, its gain and its id. What a hand took out of the
+/// reaches keeps its mute, its gain, its pitch and its id. What a hand took out of the
 /// lane isn't brought back by a piece that moves over it.
 pub fn render_changed(
     lanes: &TrackLanes,
@@ -486,6 +486,7 @@ fn carried(new: &Item, held: &Item) -> Item {
     item.muted = held.muted;
     item.color = held.color;
     item.notes.clone_from(&held.notes);
+    (item.pitch, item.preserve_pitch) = (held.pitch, held.preserve_pitch);
     if let (Some(own), Some(set)) = (AudioItem::from_data(&new.data), AudioItem::from_data(&held.data))
         && (own.gain, own.channels, own.pan) != (set.gain, set.channels, set.pan)
     {

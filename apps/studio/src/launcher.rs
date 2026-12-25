@@ -451,29 +451,36 @@ fn loaded_now(screen: &Screen, hub: &Hub) -> Loaded {
     }
 }
 
-/// Song `entry` of setlist `setlist` looked at on Home's chart and lyrics:
-/// browsing, so the loaded set is never replaced
+/// Song `entry` of setlist `setlist` come to on Home. `opens`: in the app's
+/// own view, so it's opened, unless something plays
+/// ([`launcher_model::loaded::open`]). Else looked at on the chart and
+/// lyrics: browsing, so the loaded set is never replaced
 /// ([`launcher_model::loaded::browse`]). Nothing loaded: the set opened on
 /// it (heard by its references, unless it's heard so already); the loaded
 /// set, stopped: gone to it; else read from its file.
-fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId) {
+fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId, opens: bool) {
     let Some(hub) = screen.platform.hub.clone() else { return };
     let now = (screen.platform.now_ms)();
     let mut hub = hub.borrow_mut();
     let loaded = loaded_now(screen, &hub);
-    if let Err(why) = browse_song(&mut hub, &loaded, setlist, entry, now) {
+    let to = if opens {
+        launcher_model::loaded::open(&loaded, screen.transport.peek().playing, setlist, entry)
+    } else {
+        launcher_model::loaded::browse(&loaded, setlist, entry)
+    };
+    if let Err(why) = come_to_song(&mut hub, to, setlist, now) {
         let mut refused = screen.refused;
         refused.set(Some(why));
     }
 }
 
-/// [`load_for_home`]'s engine side, `loaded` what's loaded now.
+/// [`load_for_home`]'s engine side: `to` what the rule says to do.
 ///
 /// # Errors
 ///
 /// The performer's refusal (the words).
-pub fn browse_song(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, entry: EntryId, now_ms: f64) -> Result<(), String> {
-    match launcher_model::loaded::browse(loaded, setlist, entry) {
+pub fn come_to_song(hub: &mut Hub, to: Browse, setlist: &SetlistId, now_ms: f64) -> Result<(), String> {
+    match to {
         Browse::Read | Browse::Live => Ok(()),
         Browse::GoTo(entry) => hub
             .perform_apart(PerformAction::GoToSong { entry }, now_ms)
@@ -827,7 +834,7 @@ pub fn LauncherPanel() -> Element {
                 && let Some(row) = order.songs().get(next.song)
                 && row.what.is_here()
             {
-                load_for_home(&screen, &order.id, row.entry);
+                load_for_home(&screen, &order.id, row.entry, next.opens_from(&was));
             }
             at.set(next);
         }
@@ -847,8 +854,16 @@ pub fn LauncherPanel() -> Element {
                     }
                     if let Some(next) = editing.arrived(&loader) {
                         go(next);
-                    } else if editing.wrote() && !matches!(at.peek().top(), Some(Opened::Setlist(_))) {
-                        listed.set(listing());
+                    } else if editing.wrote() {
+                        // On a set's page the sidebar and Ignition's sheet
+                        // still list the sets: those alone, no file read.
+                        let on_a_set = matches!(at.peek().top(), Some(Opened::Setlist(_)));
+                        let now = if on_a_set {
+                            editing.relisted(listed.peek().clone())
+                        } else {
+                            listing()
+                        };
+                        listed.set(now);
                     }
                     let every = if loader.busy() || editing.busy() {
                         READ_EVERY
@@ -1212,7 +1227,23 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, window: f64, live: bool
         }
         (_, PhonePage::Launcher | PhonePage::Chart | PhonePage::Lyrics | PhonePage::Lights(_) | PhonePage::None) => {}
     }
-    let Some(read) = read else { return rsx! {} };
+    let Some(read) = read else {
+        return match tab {
+            // A set with no songs yet: Ignition's page all the same, its
+            // Home the way to change the set.
+            Some(tab) if tab.is_lights() => rsx! {
+                IgnitionHere {
+                    tab,
+                    shows: launcher_model::ignition::Shows::default(),
+                    feed: rsx! {
+                        div { class: "gn-no-stage", "data-home-stage": "none", "No songs" }
+                    },
+                    wide,
+                }
+            },
+            _ => rsx! {},
+        };
+    };
     let words = |why: &str| {
         rsx! {
             div { "data-home-sheet-none": "", style: "width:{width}px; height:420px; display:flex; align-items:center; justify-content:center; text-align:center; background:#0d0e11; border-radius:8px; color:#9aa0aa; font:14px system-ui, sans-serif; padding:24px; box-sizing:border-box;", "{why}" }

@@ -122,7 +122,7 @@ impl Apart {
     fn run_steps(&self, action: Action) -> Result<(Option<Value>, bool), Refusal> {
         match action {
             Action::Edit(_) | Action::Arrange(_) => {
-                let worked = self.engine.work_out(self.project.state(), &action)?;
+                let worked = studio_engine::worked_out(&action, || self.project.state(), |song| self.engine.work_out(song, &action))?;
                 let steps = !worked.actions.is_empty();
                 if steps {
                     self.project.execute_all(worked.actions)?;

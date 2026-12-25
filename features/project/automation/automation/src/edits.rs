@@ -187,6 +187,8 @@ fn straightened(envelope: &mut Envelope, at: f64) {
 #[must_use]
 pub fn pin_edges(envelope: &Envelope, span: Span) -> Envelope {
     let mut pinned = envelope.clone();
+    // A curve made on the way to something else has none yet.
+    pinned.number_points();
     for edge in [span.from, span.to] {
         if pinned.points.iter().any(|point| point.at == edge) {
             continue;

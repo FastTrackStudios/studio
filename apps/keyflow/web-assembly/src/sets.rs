@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId, Subscription};
-use kept_drive_access::{Claim, Device};
+use kept_drive_access::Device;
 use keyflow_pages::setlists::{Projects, Setlists, start};
 use keyflow_pages::state::Entry;
 use launcher_model::editing::{self, Open, Shelf};
@@ -18,7 +18,7 @@ use launcher_model::navigation::Opened;
 use launcher_model::{Launcher, RunningOrder};
 use launcher_view::editing::Change;
 use setlist::{Date, SetlistAction, SetlistId, SetlistStore as _};
-use setlist_drive::{Library, PutAway, Saved, Waiting, doc_path};
+use setlist_drive::{Library, Saved, doc_path};
 use setlist_files::FolderStore;
 use text_files::{InMemory as _, MemoryFiles};
 
@@ -69,63 +69,6 @@ impl PartialEq for Reads {
     }
 }
 
-/// How many pages on one device each keep what waits in a place of their own.
-const PLACES: usize = 8;
-
-/// The places under `key`, the first where it always was.
-fn places(key: &str) -> impl Iterator<Item = String> {
-    (0..PLACES).map(move |n| match n {
-        0 => key.to_owned(),
-        n => format!("{key}/{n}"),
-    })
-}
-
-/// What's kept that this build can't read, beside its place: never thrown away.
-fn unread(place: &str) -> String {
-    format!("{place}/unread")
-}
-
-/// What waits on this device and no open page has.
-struct Left {
-    /// This page's own place; none when as many pages as there are places are open.
-    own: Option<(String, Claim)>,
-    /// Those of closed pages.
-    others: Vec<(String, Claim)>,
-    waiting: Vec<Waiting>,
-}
-
-async fn left<S: Device>(device: &S, key: &str) -> Left {
-    let mut left = Left {
-        own: None,
-        others: Vec::new(),
-        waiting: Vec::new(),
-    };
-    for place in places(key) {
-        let Some(claim) = device.claim(&place).await else { continue };
-        let kept = device.get(&place).await;
-        let had = kept.is_some();
-        if let Some(kept) = kept {
-            match Waiting::from_json(&kept) {
-                Some(waiting) => left.waiting.push(waiting),
-                None if device.put(&unread(&place), kept).await => {
-                    tracing::warn!(
-                        keyflow.place = place,
-                        "setlist changes put away don't read, and are kept as they are"
-                    );
-                }
-                // Left where it is, and the place with it.
-                None => continue,
-            }
-        }
-        match had {
-            _ if left.own.is_none() => left.own = Some((place, claim)),
-            true => left.others.push((place, claim)),
-            false => {}
-        }
-    }
-    left
-}
-
 /// `org`'s setlists on `drive`; what isn't written there yet is kept on
 /// `device`, for `who`.
 pub fn reads<D, S>(drive: D, org: OrgId, device: S, who: Option<&str>) -> Reads
@@ -133,19 +76,12 @@ where
     D: DriveAccess + Clone + 'static,
     S: Device + Clone + 'static,
 {
-    let key = format!("setlists/{}/{}", org.0, who.unwrap_or_default());
+    let key = setlist_drive::on_device::key(&org, who);
     let waits = {
         let (device, key) = (device.clone(), key.clone());
         move || -> Pin<Box<dyn Future<Output = bool>>> {
             let (device, key) = (device.clone(), key.clone());
-            Box::pin(async move {
-                for place in places(&key) {
-                    if device.get(&place).await.is_some() {
-                        return true;
-                    }
-                }
-                false
-            })
+            Box::pin(async move { setlist_drive::on_device::left_something(&device, &key).await })
         }
     };
     let read = move || -> Reading {
@@ -154,26 +90,13 @@ where
             let opened = open(drive, org)
                 .await
                 .map_err(|why| format!("Your setlists couldn't be read: {why}"))?;
-            resume(&opened, device, &key).await;
+            setlist_drive::on_device::keep(&opened, device, &key).await;
             Ok(Rc::new(opened) as Rc<dyn Sets>)
         })
     };
     Reads {
         read: Rc::new(read),
         left: Rc::new(waits),
-    }
-}
-
-/// What closed pages left on `device` done here again, and from now on kept
-/// there in this page's own place.
-async fn resume<D: DriveAccess, S: Device + Clone + 'static>(sets: &Over<D>, device: S, key: &str) {
-    let Left { own, others, waiting } = left(&device, key).await;
-    sets.resume(waiting, put_away(device.clone(), own));
-    // Theirs goes once it's in this page's.
-    if sets.kept().await {
-        for (place, _claim) in others {
-            device.remove(&place).await;
-        }
     }
 }
 
@@ -186,22 +109,6 @@ pub async fn open<D: DriveAccess + Clone + 'static>(drive: D, org: OrgId) -> Res
         FolderStore::over(setlist_files::Folders { songs, setlists }, files)
     })
     .await
-}
-
-/// What waits put away on `device` in this page's `own` place.
-fn put_away<S: Device + Clone + 'static>(device: S, own: Option<(String, Claim)>) -> PutAway {
-    let own = Rc::new(own);
-    Rc::new(move |json| {
-        let (device, own) = (device.clone(), own.clone());
-        Box::pin(async move {
-            let Some((place, _claim)) = &*own else { return false };
-            if json.is_empty() {
-                device.remove(place).await;
-                return true;
-            }
-            device.put(place, json).await
-        })
-    })
 }
 
 /// `work` on the page's own executor: Drive tells of changes from outside Dioxus.
@@ -559,7 +466,7 @@ mod tests {
     fn page(drive: &FakeDrive, device: &Memory) -> Over<OnDevice> {
         pollster::block_on(async {
             let sets = open(OnDevice::new(drive.clone(), device.clone()), org()).await.unwrap();
-            resume(&sets, device.clone(), "setlists").await;
+            setlist_drive::on_device::keep(&sets, device.clone(), "setlists").await;
             sets
         })
     }

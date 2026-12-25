@@ -44,6 +44,10 @@ impl PartialEq for Ready {
     }
 }
 
+/// How a save that failed starts, until one goes through.
+#[cfg(feature = "session-pages")]
+const UNSAVED: &str = "Not saved to Drive";
+
 /// What a browser lays out unlike Blitz: Chart's engraved page scrolls
 /// itself (`flex: 1 1 0`, `height: 100%`), which Chrome sizes to nothing
 /// in an auto-height column; the song body's height is handed down to it.
@@ -132,6 +136,9 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
             Some("The made-up library: no Drive is configured here.".to_owned()),
         ),
     };
+    // Whose changes are kept on this device: nobody's in the demo, by a
+    // link, or on the made-up library.
+    let mut account = None;
     let (org, shared) = match (&sandbox, &link) {
         (Some(sandbox), _) => (OrgId(sandbox.space.clone()), None),
         (None, Some(link)) => {
@@ -161,10 +168,17 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
                 (Some(_), false) => "you're not in the organization this address names. Open the app without ?org= for your own",
                 (None, false) => "no organization to open",
             };
+            account = config.is_some().then_some(session.who);
             (org.ok_or(why)?, None)
         }
     };
     let library = library::open(drive, org, progress).await?;
+    #[cfg(target_arch = "wasm32")]
+    if let Some(who) = &account {
+        library::keep_here(&library, who.as_deref()).await;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _: Option<Option<String>> = account;
     let setlist = match (&shared, &opening.setlist) {
         (Some(shared), _) => Some(library::shared_setlist(&library.store, shared).ok_or("the link's setlist isn't there")?),
         (None, Some(name)) => library::setlist_named(&library.store, name),
@@ -509,8 +523,12 @@ pub fn Studio(ready: Ready) -> Element {
                             ));
                             refresh();
                         }
-                        (Ok(_), _, _inside) => {}
-                        (Err(why), mut said, _inside) => said.set(Some(format!("Not saved to Drive: {why}"))),
+                        (Ok(_), mut said, _inside) => {
+                            if said.peek().as_ref().is_some_and(|said| said.starts_with(UNSAVED)) {
+                                said.set(None);
+                            }
+                        }
+                        (Err(why), mut said, _inside) => said.set(Some(format!("{UNSAVED}: {why}"))),
                     }
                 });
             })
