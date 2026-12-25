@@ -436,12 +436,19 @@ fn slices_are_as_loud_as_the_recording_was_there_whatever_its_rides() {
         lane: own,
     };
     let mut steps: Vec<ProjectAction> = Vec::new();
-    for id in [2, 3] {
-        let owner = Owner::Item(item::ItemId(id));
+    for id in [2, 3].map(item::ItemId) {
+        let on = |action| {
+            ProjectAction::Lanes(LaneAction {
+                owner: Owner::Item(id),
+                action,
+            })
+        };
         let lane = Lane::new(own, "own");
-        for action in [CompingAction::AddLane { lane, at: None }, CompingAction::PlayLane { lane: own }] {
-            steps.push(ProjectAction::Lanes(LaneAction { owner, action }));
-        }
+        steps.push(on(CompingAction::AddLane { lane, at: None }));
+        let recording = engine.project.state().items.get(id).expect("the recording").clone();
+        let take = item::Take::new(own, recording.offset, recording.data);
+        steps.push(ItemAction::SetTake { id, take }.into());
+        steps.push(on(CompingAction::PlayLane { lane: own }));
     }
     let envelopes = [
         Envelope {

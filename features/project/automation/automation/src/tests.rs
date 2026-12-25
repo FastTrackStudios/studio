@@ -1819,3 +1819,15 @@ mod managing {
         );
     }
 }
+
+/// A curve made on the way to something else, its points with no ids.
+#[test]
+fn a_span_is_taken_of_a_curve_whose_points_have_no_ids() {
+    let ride = Envelope {
+        points: vec![Point::new(0.0, 0.0), Point::new(4.0, 1.0)],
+        ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+    };
+    let taken = edits::take_span(&ride, edits::Span { from: 1.0, to: 3.0 });
+    let taken: Vec<(f64, f64)> = taken.iter().map(|point| (point.at, point.value)).collect();
+    assert_eq!(taken, [(0.0, 0.25), (2.0, 0.75)]);
+}
