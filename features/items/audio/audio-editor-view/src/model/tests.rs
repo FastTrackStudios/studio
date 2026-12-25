@@ -920,3 +920,26 @@ fn filling_the_gaps_leaves_the_recordings_own_stops_silent() {
     assert!(filled(edit_of_two).is_empty(), "it stopped there itself");
     assert!(filled(Vec::new()).is_empty(), "cut from nothing known");
 }
+
+/// An edit made while the recording is heard would be missing once the edit
+/// is again.
+#[test]
+fn a_recording_heard_to_compare_is_not_for_editing() {
+    let edited = cut(LaneId(2));
+    let kit = edited.editing.group(editing::EditGroupId(1)).expect("the kit").clone();
+    let turned: Vec<_> = turned_to(&edited, &kit, Side::Recorded).into_iter().map(Into::into).collect();
+    let compared = edited.apply_all(&turned).expect("heard");
+    let split = |id| {
+        project::ProjectAction::from(ItemAction::SplitItem {
+            id: ItemId(id),
+            at: 2.0,
+            new_id: ItemId(99),
+        })
+    };
+    let remove = project::ProjectAction::from(ItemAction::RemoveItem { id: ItemId(10) });
+    assert!(compared.changes_compared(&split(10)) && compared.changes_compared(&remove));
+    assert!(!compared.changes_compared(&split(20)), "the edit, on its own lane");
+    assert!(!edited.changes_compared(&split(10)), "nothing is compared");
+    // The recording chosen in the song itself is what's being edited.
+    assert!(!cut(LaneId(1)).changes_compared(&split(10)));
+}

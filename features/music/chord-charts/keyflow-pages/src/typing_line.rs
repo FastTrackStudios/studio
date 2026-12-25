@@ -136,7 +136,7 @@ pub fn TypingLine(typing: Typing) -> Element {
     rsx! {
         div {
             "data-touch-typing": "{entry.name()}",
-            style: "flex:none; z-index:3; display:flex; flex-wrap:{wraps}; align-items:center; gap:4px; padding:4px 8px calc(4px + env(safe-area-inset-bottom, 0px)); box-sizing:border-box; background:#1b1c20; border-top:1px solid rgba(255,255,255,0.12); color:#EDEDEF;",
+            style: "flex:none; z-index:3; display:flex; flex-wrap:{wraps}; align-items:center; padding-bottom:env(safe-area-inset-bottom, 0px); box-sizing:border-box; background:#1b1c20; color:#EDEDEF;",
             if !keys.is_empty() {
                 div {
                     style: "{room} display:flex;",
@@ -163,7 +163,7 @@ pub fn TypingLine(typing: Typing) -> Element {
                 inputmode: if entry == Entry::Frets { "numeric" } else { "text" },
                 value: "{shown}",
                 // 16 px: smaller, Safari zooms the page to it.
-                style: "flex:1 1 0; min-width:0; height:44px; box-sizing:border-box; padding:0 12px; border-radius:9px; border:none; outline:none; background:rgba(255,255,255,0.09); color:inherit; font:600 17px system-ui, sans-serif;",
+                style: "flex:1 1 0; min-width:0; height:44px; box-sizing:border-box; padding:0 14px; border:none; border-top:1px solid {crate::touch_bar::HAIR}; outline:none; background:transparent; color:inherit; font:600 17px system-ui, sans-serif;",
                 onmounted: move |event: MountedEvent| field.set(Some(event.data())),
                 oninput: move |event: FormEvent| {
                     let mut now = event.value();

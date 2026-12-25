@@ -1494,6 +1494,17 @@ fn an_edited_kits_comp_that_no_lane_is_named_as_leaves_the_lane_that_plays_writt
     assert_eq!(said, [&What::Lanes], "the comp nothing plays is listed");
     assert!(written.text.contains("    LANESOLO 2 0 0 0 0 0 0 0\n"), "{}", written.text);
     assert_eq!(written.text.matches("      YPOS ").count(), 2);
+    // Heard as it was recorded, to compare: its edit is written all the same.
+    let mut kit = project.clone();
+    let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Kit", editing::Preset::plain());
+    let (source, edit) = (LaneId(1), LaneId(2));
+    group.tracks = vec![editing::GroupTrack {
+        lanes: Some(editing::EditLanes { source, edit }),
+        ..editing::GroupTrack::new(track, [])
+    }];
+    kit.editing = editing::Editing::from_groups([group]);
+    let compared = kit.apply(&on(CompingAction::AuditionLane { lane: Some(source) })).expect("heard");
+    assert!(write(&compared).text.contains("    LANESOLO 2 0 0 0 0 0 0 0\n"));
 }
 
 #[test]

@@ -296,3 +296,38 @@ fn a_kit_is_set_up_without_the_percussion_and_the_other_kit_in_its_folder() {
     let left = outcome.report.notes.iter().find(|note| note.starts_with("left out")).expect("said");
     assert!(left.contains("Kick 808, Shaker"), "{left}");
 }
+
+#[test]
+fn a_section_has_its_first_hit_played_early_and_not_the_next_ones() {
+    let strokes = [
+        ("Kick", at(0, 0.0) - 0.012),
+        ("Snare", at(0, 1.0) + 0.008),
+        ("Kick", at(2, 0.0) - 0.012),
+    ];
+    let (song, engine) = played(&strokes, Some(("Verse", 2)));
+    let verse = match to(Target::Grid) {
+        EditRequest::QuantizeEvents {
+            group,
+            settings,
+            lock,
+            plan,
+            ..
+        } => EditRequest::QuantizeEvents {
+            group,
+            place: Where {
+                sections: vec!["Verse".into()],
+                ..Where::everywhere()
+            },
+            settings,
+            lock,
+            plan,
+        },
+        _ => unreachable!(),
+    };
+    let (song, ..) = run(&engine, &song, verse);
+    assert!(
+        (now(&song, strokes[0].1) - at(0, 0.0)).abs() < 1e-3,
+        "its downbeat goes on the line"
+    );
+    assert!((now(&song, strokes[2].1) - strokes[2].1).abs() < 1e-6, "the next section's stays");
+}
