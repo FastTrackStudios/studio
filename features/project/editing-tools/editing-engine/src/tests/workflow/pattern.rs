@@ -296,3 +296,71 @@ fn a_kit_is_set_up_without_the_percussion_and_the_other_kit_in_its_folder() {
     let left = outcome.report.notes.iter().find(|note| note.starts_with("left out")).expect("said");
     assert!(left.contains("Kick 808, Shaker"), "{left}");
 }
+
+#[test]
+fn a_section_has_its_first_hit_played_early_and_not_the_next_ones() {
+    let strokes = [
+        ("Kick", at(0, 0.0) - 0.012),
+        ("Snare", at(0, 1.0) + 0.008),
+        ("Kick", at(2, 0.0) - 0.012),
+    ];
+    let (song, engine) = played(&strokes, Some(("Verse", 2)));
+    let verse = match to(Target::Grid) {
+        EditRequest::QuantizeEvents {
+            group,
+            settings,
+            lock,
+            plan,
+            ..
+        } => EditRequest::QuantizeEvents {
+            group,
+            place: Where {
+                sections: vec!["Verse".into()],
+                ..Where::everywhere()
+            },
+            settings,
+            lock,
+            plan,
+        },
+        _ => unreachable!(),
+    };
+    let (song, ..) = run(&engine, &song, verse);
+    assert!(
+        (now(&song, strokes[0].1) - at(0, 0.0)).abs() < 1e-3,
+        "its downbeat goes on the line"
+    );
+    assert!((now(&song, strokes[2].1) - strokes[2].1).abs() < 1e-6, "the next section's stays");
+}
+
+#[test]
+fn a_run_locked_through_an_odd_bar_goes_on_from_the_next_bar_s_start() {
+    // The bar at 10.05 s starts off the sixteenths before it.
+    let run_from = |start: f64| (0..8).map(move |n| start + f64::from(n) * 0.125);
+    let lines: Vec<f64> = run_from(9.0).chain(run_from(10.05)).collect();
+    let strokes: Vec<(&str, f64)> = lines.iter().map(|line| ("Kick", line + 0.006)).collect();
+    let (mut song, engine) = played(&strokes, None);
+    let common = tempo_map::TimeSignature {
+        numerator: 4,
+        denominator: 4,
+    };
+    let change = tempo_map::TempoPoint {
+        at: 10.05,
+        bpm: 120.0,
+        signature: Some(common),
+        shape: tempo_map::TempoShape::default(),
+        tension: 0.0,
+    };
+    song.tempo = tempo_map::TempoMap::from_points(120.0, common, vec![change]);
+    let mut locked = to(Target::Grid);
+    if let EditRequest::QuantizeEvents { lock, .. } = &mut locked {
+        *lock = Some(ClassLabel::new("Kick"));
+    }
+    let (song, ..) = run(&engine, &song, locked);
+    for line in lines {
+        assert!(
+            (now(&song, line + 0.006) - line).abs() < 1e-3,
+            "{line} s: {}",
+            now(&song, line + 0.006)
+        );
+    }
+}

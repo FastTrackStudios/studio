@@ -46,6 +46,9 @@ pub struct Supply {
     /// The window opens on a new chart, over whatever it would open on
     /// (the landing page's Open the editor).
     pub new_first: bool,
+    /// The window opens on the library's first chart, read then, on a phone
+    /// too (the one chart a link is for).
+    pub open_first: bool,
     /// Prints the chart and saves it as a file ([`crate::handout`]); none:
     /// the window doesn't offer to.
     pub hand_out: Option<crate::handout::HandsOut>,
@@ -66,6 +69,8 @@ pub struct Supply {
     pub sets: Option<crate::setlists::Setlists>,
     /// An account's setlists, on the same page as `sets`, one or the other shown.
     pub account_sets: Option<crate::setlists::AccountSets>,
+    /// Shares the open chart by a link ([`crate::sharing`]); none: the window doesn't offer to.
+    pub sharing: Option<crate::sharing::Sharing>,
     /// What is on this device and could be the account's: moved when the
     /// person says so. None: nobody is signed in, or there is nothing.
     pub made_here: Option<crate::made_here::MadeHere>,

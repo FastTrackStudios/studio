@@ -18,6 +18,7 @@ launcher-model.workspace = true
 launcher-home.workspace = true
 # The set and its songs, from their folders.
 setlist.workspace = true
+song-key.workspace = true
 setlist-files.workspace = true
 # The set's follow table: where each entry starts its song.
 transport-link.workspace = true

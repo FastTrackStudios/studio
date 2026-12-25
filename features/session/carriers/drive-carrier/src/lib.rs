@@ -51,6 +51,10 @@ fn overlap(a: PeerId, b: PeerId) -> bool {
     a.is_author(b.0) || b.is_author(a.0)
 }
 
+/// The most devices in a room at once, and the most a room has ever had: more are passed over.
+const MOST_DEVICES: usize = 128;
+const MOST_EVER: usize = 4_096;
+
 #[derive(Default)]
 struct Shared {
     online: bool,
@@ -72,6 +76,15 @@ struct Shared {
 impl Shared {
     fn peers(&self) -> BTreeSet<PeerId> {
         self.connections.values().flat_map(BTreeMap::keys).copied().collect()
+    }
+
+    /// Whether `peer`, behind `connection`, is there already or may still come:
+    /// anyone may say they are any number of devices.
+    fn has_room_for(&self, connection: u64, peer: PeerId) -> bool {
+        let there = self.connections.get(&connection).is_some_and(|behind| behind.contains_key(&peer));
+        there
+            || (self.connections.values().map(BTreeMap::len).sum::<usize>() < MOST_DEVICES
+                && (self.members.contains(&peer) || self.members.len() < MOST_EVER))
     }
 
     /// Whether whoever is behind `connection`, let in by a link, may go by
@@ -194,6 +207,9 @@ impl DriveCarrier {
             return;
         }
         let mut shared = self.shared();
+        if !shared.has_room_for(connection, piece.from) {
+            return;
+        }
         if standing == Standing::Member {
             shared.is_a_member(piece.from);
         } else if !overlap(self.me, piece.from) && shared.may_be(connection, piece.from) {

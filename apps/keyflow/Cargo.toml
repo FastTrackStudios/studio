@@ -42,6 +42,7 @@ song-chart.workspace = true
 mixer.workspace = true
 project.workspace = true
 session-chart.workspace = true
+chart-editing.workspace = true
 # The screens, in a window on screen.
 keyflow-pages = { workspace = true, features = ["window"] }
 # The window: app-shell on dioxus-native (Blitz); its control socket takes
@@ -86,6 +87,8 @@ song.workspace = true
 # The account, signed in to here: its songs on Drive, read, kept and merged as
 # the web app does it.
 keyflow-web-assembly.workspace = true
+# The recordings an account's song plays, brought here for the engine.
+audio-item.workspace = true
 # What the thread has done, looked for; a phone's file opened before the window is there waits for it.
 futures-timer.workspace = true
 # A person's own marks over a chart, in a file beside it.
@@ -120,6 +123,8 @@ web-sys = { version = "0.3", features = ["console", "Location", "Window"] }
 fontique.workspace = true
 
 [dev-dependencies]
+# src/player/tests.rs: the song every engine and app is heard on.
+song-fixture.workspace = true
 # src/account_tests.rs: signing in, sending and signing out, on a Drive in memory.
 drive-access.workspace = true
 keyflow-drive.workspace = true
@@ -132,7 +137,6 @@ setlist-conformance.workspace = true
 # tests/integration.rs: the first-run journeys (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
 item.workspace = true
-audio-item.workspace = true
 track.workspace = true
 midi-item.workspace = true
 hound.workspace = true

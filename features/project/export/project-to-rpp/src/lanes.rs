@@ -43,6 +43,21 @@ fn writable(project: &ProjectState, track: TrackId) -> Option<&Comping> {
 /// The most lanes REAPER's lines hold.
 const MOST_LANES: usize = 64;
 
+/// `project` with every kit playing its edit: one heard as it was recorded is
+/// only being compared.
+pub(crate) fn not_compared(project: &ProjectState) -> Cow<'_, ProjectState> {
+    let mut out = Cow::Borrowed(project);
+    run(
+        &mut out,
+        &project
+            .no_longer_compared()
+            .into_iter()
+            .map(ProjectAction::from)
+            .collect::<Vec<_>>(),
+    );
+    out
+}
+
 /// `project` as REAPER can play it: every item that plays another take than
 /// its own content, or a comp of them, made what it plays; every comp that
 /// plays a lane of its own with the items it comes to, playing; an item on

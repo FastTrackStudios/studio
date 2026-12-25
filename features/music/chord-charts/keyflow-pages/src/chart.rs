@@ -32,8 +32,8 @@ pub struct OpenChart {
     /// [`OpenChart::take_actions`] made, for the shared document (each
     /// edit is done here too, so the chart reads at once).
     pub actions: Vec<project::ProjectAction>,
-    /// A song's chart whose typed text doesn't read, so the song hasn't
-    /// taken it: the text as the song has it. The typed text is nowhere
+    /// A song's chart whose typed text doesn't read, or heads a section with
+    /// no bars yet, so the song hasn't taken it: the text as the song has it. The typed text is nowhere
     /// but here until it reads.
     pub untaken: Option<String>,
 }
@@ -43,6 +43,30 @@ fn text_of_song(song: &project::ProjectState) -> String {
     session_chart::open(song)
         .map(|document| session_chart::text_of(song, &document))
         .unwrap_or_default()
+}
+
+/// How many sections `text` heads with no name of their own. A song names
+/// a section by its region, and one with no bars has none: a heading typed
+/// before its first bar would come back as `[Section]`.
+fn nameless(text: &str) -> usize {
+    text.lines().filter(|line| line.starts_with("[Section]")).count()
+}
+
+/// The first section `text` heads and writes no bar under: its heading's
+/// line, and its name.
+fn barless(text: &str) -> Option<(u32, String)> {
+    let read = chart_document_text::read(text, &mut || 0).ok()?;
+    let at = read
+        .document
+        .sections
+        .iter()
+        .position(|section| read.document.bars_of(section).is_empty())?;
+    let number = u32::try_from(at + 1).ok()?;
+    let places = chart_document_text::places(text).ok()?;
+    let heading = places
+        .iter()
+        .find(|place| place.what == chart_document_text::Placed::Section { section: number })?;
+    Some((line_of(text, heading.start), read.names.get(at)?.clone()))
 }
 
 /// Why the page's edits wait: they're made on the song, and would put the
@@ -418,6 +442,7 @@ impl OpenChart {
                 if let Some((resized, mut actions)) = resized
                     && let Ok(edit) = session_chart::edit(&resized, &ChartAction::SetChartText { text: text.clone() })
                     && let Ok(after) = resized.apply_all(&edit)
+                    && nameless(&text_of_song(&after)) <= nameless(&text)
                 {
                     actions.extend(edit);
                     self.actions.extend(actions);
@@ -513,6 +538,17 @@ impl OpenChart {
             problems.push(Problem {
                 line: section_line(&self.text, &why),
                 message: why,
+                error: true,
+            });
+        }
+        // What the song waits for, when all of it reads.
+        if self.untaken.is_some()
+            && !problems.iter().any(|problem| problem.error)
+            && let Some((line, name)) = barless(&self.text)
+        {
+            problems.push(Problem {
+                line,
+                message: format!("{name} has no bars yet"),
                 error: true,
             });
         }

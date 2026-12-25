@@ -64,7 +64,7 @@ pub(crate) use parts::midi::MidiHost;
 pub use parts::mix::SilentPlugin;
 pub(crate) use parts::mix::{Live, Mix, wire};
 pub use parts::playing::NotPlayed;
-pub use parts::project::{WorkedOut, worked_out};
+pub use parts::project::{WorkedOut, unless_compared, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
 pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, window_host};
@@ -133,8 +133,8 @@ use vocal_tuning::{Tuner as _, TunerRef, TuningAction};
 pub fn output_rate(output: &str) -> Option<u32> {
     sound_card::output_rate(output)
 }
-use automate::Fader;
 use strip_fader::StripFader;
+use strip_fader::strips::{self, Fader};
 use time::{Block, ClockRef, SampleRate};
 use track::TrackId;
 use transport::{Transport, TransportAction, TransportError, TransportRef, TransportState};
