@@ -11,6 +11,7 @@ pub mod offline;
 pub mod paper;
 pub mod place;
 pub mod playback;
+pub mod sets;
 pub mod site;
 pub mod stopped;
 pub mod unwritten;

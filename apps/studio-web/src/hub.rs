@@ -190,7 +190,7 @@ pub fn Hub(ready: Ready) -> Element {
     });
     let act = {
         let (library, store) = (library.clone(), store.clone());
-        move |action: SetlistAction| match store.execute(action) {
+        move |action: SetlistAction| match library.change(action) {
             Ok(()) => {
                 said.set(None);
                 setlists.set(store.setlists());
@@ -199,6 +199,9 @@ pub fn Hub(ready: Ready) -> Element {
                     let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
                     let mut said = said;
                     match saved {
+                        Ok(saved) if saved.lost > 0 => {
+                            said.set(Some("Changed elsewhere first, and part of what you changed is no longer there.".to_owned()));
+                        }
                         Ok(saved) if saved.conflicts.is_empty() => {}
                         Ok(saved) => said.set(Some(format!(
                             "{} changed elsewhere first: it's shown as it is now.",
