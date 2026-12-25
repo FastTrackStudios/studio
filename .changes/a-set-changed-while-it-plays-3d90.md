@@ -6,7 +6,11 @@
 "setlist" = "patch"
 "transport" = "patch"
 "metronome" = "patch"
-"guide-instrument" = "patch"
+"media-store" = "patch"
+"follower" = "patch"
+"show-follow" = "patch"
+"midi-sync" = "patch"
+"signal-assembly" = "patch"
 "surface-host" = "patch"
 ---
 
