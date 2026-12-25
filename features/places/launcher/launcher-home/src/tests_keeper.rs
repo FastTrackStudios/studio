@@ -106,7 +106,7 @@ fn what_was_read_goes_with_its_song_and_one_changed_is_read_again() {
     let was = order();
     let reads: HashMap<usize, &str> = [(0, "one"), (1, "two"), (2, "three")].into();
     let moved = editing::move_before(&sunday(&store), EntryId(1), None).expect("moves");
-    let keyed = editing::in_key(&sunday(&store), &store.library(), EntryId(2), Some("D")).expect("a key");
+    let keyed = editing::in_key(&sunday(&store), &store.library(), EntryId(2), Some("D"), None).expect("a key");
     for action in [moved, keyed] {
         store.execute(action).expect("changed");
     }
@@ -138,7 +138,7 @@ fn a_set_amended_at_once_is_as_it_will_be_read() {
     let was = read();
     let actions = [
         editing::move_before(&sunday(&store), EntryId(3), Some(EntryId(1))).expect("moves"),
-        editing::in_key(&sunday(&store), &store.library(), EntryId(2), Some("Eb")).expect("a key"),
+        editing::in_key(&sunday(&store), &store.library(), EntryId(2), Some("Eb"), None).expect("a key"),
     ];
     let shelf = editing::Shelf {
         setlists: store.setlists(),

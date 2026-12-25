@@ -1026,6 +1026,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `create_setlist` | A new, empty setlist (old `STUDIO_SET_CREATE`). | changes | `details`?, `id`, `name` | 1.0 |
 | `rename_setlist` | Rename a setlist. | changes | `name`, `setlist` | 1.0 |
 | `set_details` | Every one of its details (old `STUDIO_SET_UPDATE`). | changes | `details`, `setlist` | 1.0 |
+| `change_details` | Those of its details that differ from `from` (as they were when it was changed) to `to`; the others stay as they are now, so what was changed elsewhere since is kept. | changes | `from`, `setlist`, `to` | 1.0 |
 | `delete_setlist` | Old `STUDIO_SET_DELETE`: its file goes, and its place in its event. | destroys | `setlist` | 1.0 |
 | `duplicate_setlist` | A copy, under a new id and name, started from it (in no event's show order: place it). | changes | `id`, `name`, `setlist` | 1.0 |
 | `add_entry` | Add `piece` at `at` (from 0; the end when not given). | changes | `at`?, `piece`, `setlist` | 1.0 |
