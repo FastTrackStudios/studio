@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use keyflow_pages::state::Keyflow;
+use keyflow_web_assembly::account::AccountSets;
 use keyflow_web_assembly::signing::{App, Page};
 
 /// Where the account's things are kept: this app's own folder, never the charts'.
@@ -20,7 +21,7 @@ fn folder() -> Option<PathBuf> {
 }
 
 /// The window is there: its account, opened if someone is signed in.
-pub fn open(keyflow: Keyflow) {
+pub fn open(keyflow: Keyflow, sets: AccountSets) {
     let Some(folder) = folder() else {
         tracing::warn!("keyflow: this computer names no folder to keep a sign-in in");
         return;
@@ -52,6 +53,7 @@ pub fn open(keyflow: Keyflow) {
         entry: crate::desktop::entry,
         settled,
         page,
+        sets,
     };
     keyflow_web_assembly::signing::open(keyflow, app);
 }

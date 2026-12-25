@@ -14,7 +14,7 @@ use keyflow_pages::live::Live;
 use keyflow_pages::state::{Entry, Keyflow};
 use web_drive_access::{WebDrive, native, sign_in};
 
-use crate::account::{Later, Place, Signs, Theirs};
+use crate::account::{AccountSets, Later, Place, Signs, Theirs};
 use crate::rooms::Rooms;
 
 /// Drive's API, where the web app reaches it too.
@@ -41,6 +41,8 @@ pub struct App {
     /// Resolves once every write to this device's charts has ended.
     pub settled: fn(&Path) -> Later<Result<(), String>>,
     pub page: Page,
+    /// The pages its setlists have ([`crate::account::use_account_sets`]).
+    pub sets: AccountSets,
 }
 
 /// How the page a person signs in on is shown.
@@ -106,6 +108,7 @@ pub fn open(keyflow: Keyflow, app: App) {
         entry,
         settled,
         page,
+        sets,
     } = app;
     #[cfg(target_os = "ios")]
     let safe = native::Keychain {
@@ -134,6 +137,7 @@ pub fn open(keyflow: Keyflow, app: App) {
         charts,
         entry,
         settled,
+        sets,
         signs: Rc::new(Here { folder, page }),
     };
     let theirs = Theirs::new(place, keyflow);
