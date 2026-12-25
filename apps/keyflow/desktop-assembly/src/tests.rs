@@ -59,7 +59,7 @@ fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
         followed: std::sync::Mutex::default(),
         rate,
         silent: std::sync::Arc::default(),
-        _card: None,
+        card: None,
     };
     keyflow_pages::playback::Playback::follow(&piano, &heard);
     assert!(played(&mut chain, 4).iter().all(Vec::is_empty), "stopped: nothing");
@@ -123,7 +123,7 @@ fn the_piano_plays_the_chart_out_loud() {
         followed: std::sync::Mutex::default(),
         rate,
         silent: std::sync::Arc::default(),
-        _card: None,
+        card: None,
     };
     piano.follow(&heard(&chart).expect("the chart is heard"));
     transport.execute(TransportAction::Play).expect("it plays");
@@ -202,7 +202,7 @@ fn a_note_struck_sounds_for_a_moment_and_the_transport_stays() {
         followed: std::sync::Mutex::default(),
         rate,
         silent: std::sync::Arc::default(),
-        _card: None,
+        card: None,
     };
     transport.execute(TransportAction::Seek { seconds: 3.0 }).expect("it seeks");
     let mut block = Block::new(0, BLOCK, rate);
