@@ -469,16 +469,23 @@ mod account {
 
     #[test]
     fn a_song_open_in_two_pages_is_edited_in_both_and_written_by_one() {
-        two_pages(false);
+        two_pages(None);
     }
 
     /// As the one who wrote it goes, the version the other opened is put back elsewhere.
     #[test]
     fn a_version_put_back_as_the_writer_leaves_is_kept_by_the_next() {
-        two_pages(true);
+        two_pages(Some(3));
     }
 
-    fn two_pages(put_back: bool) {
+    /// The same, and the next one changes a bar that putting it back changed too.
+    #[test]
+    fn a_version_put_back_and_an_edit_of_the_same_bar_are_both_kept() {
+        two_pages(Some(1));
+    }
+
+    /// `put_back`: whether it is, and the bar edited after.
+    fn two_pages(put_back: Option<u32>) {
         let (drive, _, entries) = account();
         let meeting = Meeting::default();
         let first = stored(&drive, HARBOR);
@@ -520,12 +527,15 @@ mod account {
                 song.execute_all(session_chart::edit(&song.state(), &edit).expect("the chart takes it"))
                     .expect("the song takes it");
             };
-            let written = |page: &Page| {
+            let written_or_copied = |page: &Page| {
                 let (_, together, _, unsaved, keeper, entry) = page;
                 let mut chart = entry.opened();
                 chart.song = Some(Box::new(together.room().song().state()));
                 unsaved.changed(HARBOR, chart);
                 pollster::block_on(keeper.flush());
+            };
+            let written = |page: &Page| {
+                written_or_copied(page);
                 assert_eq!(*keyflow.saving.peek(), Saving::Saved);
             };
             turns(&mut pages, 3_000);
@@ -553,18 +563,23 @@ mod account {
             // Whoever wrote it closes: the other writes from now on, and nothing is a copy.
             let writer = pages.iter().position(|page| page.1.room().keeps()).expect("a writer");
             drop(pages.remove(writer));
-            if put_back {
+            if put_back.is_some() {
                 drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&first));
             }
             turns(&mut pages, 9_000);
-            chord(&pages[0].1, 1, "Dm");
-            pages.iter().for_each(&written);
+            chord(&pages[0].1, put_back.unwrap_or(1), "Dm");
+            pages.iter().for_each(&written_or_copied);
             let text = text_of(&stored(&drive, HARBOR));
+            let songs = pollster::block_on(Account::new(drive.clone(), org()).songs(|_| {})).expect("listed");
+            if put_back == Some(1) {
+                assert_eq!(text, text_of(&first), "what was put back stays");
+                assert_eq!(songs.len(), entries.len() + 1, "the page's is a song of its own");
+                return;
+            }
             assert!(
-                text.contains("Dm") && text.contains("Bb") != put_back && !text.contains("Am"),
+                text.contains("Dm") && text.contains("Bb") != put_back.is_some() && !text.contains("Am"),
                 "{text}"
             );
-            let songs = pollster::block_on(Account::new(drive.clone(), org()).songs(|_| {})).expect("listed");
             assert_eq!(songs.len(), entries.len(), "no copy was made");
         });
     }

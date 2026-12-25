@@ -473,7 +473,7 @@ fn a_song_read_again_too_late_undoes_nothing() {
         assert_eq!(saved, Ok(Saved::Written));
     });
     let looked = pollster::block_on(account.look(&held.path, &mine, &|_| false, &mut |_, _| panic!("nothing is news")));
-    assert_eq!(looked.ok(), Some(false));
+    assert_eq!(looked.ok(), Some(crate::Looked::Nothing));
     assert_eq!(account.base(&held.path).map(|base| chart_text(&base)), Some(chart_text(&mine)));
 }
 

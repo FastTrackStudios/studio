@@ -33,6 +33,17 @@ pub struct Waiting {
 /// page's copy, and answers with the copy after it; none: it can't be done.
 pub type Merges<'a> = dyn FnMut(Vec<ProjectAction>, &ProjectState) -> Option<ProjectState> + 'a;
 
+/// What reading a song again came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Looked {
+    /// Nothing new in it.
+    Nothing,
+    /// What was new is merged in.
+    News,
+    /// What was new can't be: the page's copy changed the same thing.
+    Overlaps,
+}
+
 /// One signed-in account's songs on one Drive. Clones share what they hold.
 #[derive(Clone)]
 pub struct Account<D> {
@@ -233,8 +244,8 @@ impl<D: DriveAccess> Account<D> {
 
     /// The song at `path` read again: what someone outside changed in it, that
     /// the page's copy (`mine`) lacks and that can be done on it, is `merged`
-    /// in. Whether there was any. Changes that overlap are left to the next
-    /// [`Account::write`], which keeps both.
+    /// in. Changes that overlap aren't ([`Looked::Overlaps`]): both are kept by
+    /// [`Account::keep_apart`].
     ///
     /// # Errors
     ///
@@ -245,27 +256,28 @@ impl<D: DriveAccess> Account<D> {
         mine: &ProjectState,
         holds: &dyn Fn(&str) -> bool,
         merged: &mut Merges<'_>,
-    ) -> Result<bool, ReadError> {
+    ) -> Result<Looked, ReadError> {
         let before = self.held.borrow().get(path).map(|held| held.hash.clone());
         let fresh = read_through(&self.drive, &self.org, path).await?;
         let text = session_text::to_text(&fresh.state);
         let mut all = self.held.borrow_mut();
         // Written from here meanwhile, what was read may be from before that.
         let Some(held) = all.get_mut(path).filter(|held| before.as_ref() == Some(&held.hash)) else {
-            return Ok(false);
+            return Ok(Looked::Nothing);
         };
         // (The one held, which others wrote over since, may have been put back.)
         if held.hash == fresh.hash && holds(&text) {
-            return Ok(false);
+            return Ok(Looked::Nothing);
         }
         let Some((_, actions)) = told(&held.state, mine, &text, holds) else {
-            return Ok(false);
+            return Ok(Looked::Overlaps);
         };
         let news = !actions.is_empty();
-        if merged(actions, &fresh.state).is_some() {
-            *held = fresh;
+        if merged(actions, &fresh.state).is_none() {
+            return Ok(Looked::Overlaps);
         }
-        Ok(news)
+        *held = fresh;
+        Ok(if news { Looked::News } else { Looked::Nothing })
     }
 
     /// `mine`, the page's copy of the song at `path`, kept as a song of its own
