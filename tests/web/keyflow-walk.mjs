@@ -43,10 +43,26 @@ const KEYS = ["Enter", "Escape", "Tab", "Backspace", "Delete", "ArrowLeft", "Arr
 const CHORDS = [["z", 2], ["z", 10], ["k", 2], ["l", 2], ["c", 2], ["v", 2], ["x", 2], ["a", 2], ["ArrowRight", 8], ["ArrowUp", 1]];
 const SIZES = [[390, 844, 1], [844, 390, 1], [820, 1180, 1], [1440, 900, 0], [1024, 700, 0]];
 
+// Every other seed begins at New chart and ends undone to nothing and done
+// again; every fourth goes to the setlists first.
 function stepsOf(seed) {
   const { below, one } = dice(seed);
   // Opened at this size: a phone begins on Home, a desktop on a chart.
   const steps = [["size", ...one(SIZES)]];
+  if (seed % 2) {
+    steps.push(["key", "n", 9], ["empty"]);
+    for (let bar = 0; bar < 12; bar += 1) {
+      steps.push(["press", one(["beat", "bar", "beat", "section"]), below(60), 1]);
+      if (below(3)) steps.push(["key", "k", 2], ["type", one(WORDS)], ["key", "Enter", 0]);
+      else if (below(2)) steps.push(["key", "n", 0], ["type", one(["c", "4d", "cdef", "8gab"])], ["key", "Escape", 0]);
+      else steps.push(["key", ...one([["Delete", 0], ["ArrowRight", 0], ["ArrowUp", 0], ["ArrowDown", 0], ["z", 2], ["z", 10]])]);
+    }
+    return [...steps, ["back", 200]];
+  }
+  if (seed % 4 === 0) {
+    steps.push(["key", "o", 3]);
+    for (let row = 0; row < 12; row += 1) steps.push(["press", "beside", below(200), 1]);
+  }
   while (steps.length < STEPS) {
     const what = below(100);
     if (what < 20) {
@@ -87,6 +103,9 @@ const SPOT = (kind, at) => `(() => {
   const [one, x, y] = seen[${at} % seen.length];
   return { x, y, what: one.getAttribute("data-anchor") || one.getAttribute("aria-label") || one.title || one.textContent.slice(0, 40) };
 })()`;
+// The chart as drawn: everything on it and how wide each is.
+const DRAWN = `[...document.querySelectorAll("[data-anchor]")].map((one) => one.getAttribute("data-anchor") + "/" + Math.round(one.getBoundingClientRect().width)).join(" ")`;
+let undone = 0;
 const FOCUSED = `(() => { const on = document.activeElement; return !!on && on !== document.body && !!on.closest("[data-keyflow-window]"); })()`;
 
 async function walk(steps) {
@@ -98,12 +117,48 @@ async function walk(steps) {
     const letter = name.length === 1;
     const text = name === "Enter" ? "\r" : letter && !(held & 6) ? name : undefined;
     const codes = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageDown: 34 };
-    const event = { key: held & 8 && letter ? name.toUpperCase() : name, modifiers: held, windowsVirtualKeyCode: codes[name] ?? name.toUpperCase().charCodeAt(0) };
+    const event = { key: held & 8 && letter ? name.toUpperCase() : name, modifiers: held, code: /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : undefined, windowsVirtualKeyCode: codes[name] ?? name.toUpperCase().charCodeAt(0) };
     await page("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, ...event });
     await page("Input.dispatchKeyEvent", { type: "keyUp", ...event });
   };
+  // Drawn, and still the same a moment later.
+  const drawn = async () => {
+    let was = await evaluate(DRAWN);
+    for (let turn = 0; turn < 40; turn += 1) {
+      await wait(60);
+      const now = await evaluate(DRAWN);
+      if (now === was) return now;
+      was = now;
+    }
+    return was;
+  };
+  let empty = null;
+  let differs = null;
+  // Undone to the chart as it began, then done again as many times.
+  const back = async (most) => {
+    if (empty === null) return;
+    for (let more = 0; more < 3; more += 1) await key("Escape", 0);
+    const whole = await drawn();
+    let presses = 0;
+    while (presses < most && (await evaluate(DRAWN)) !== empty) {
+      for (let one = 0; one < 5; one += 1) await key("z", 2);
+      presses += 5;
+      await drawn();
+    }
+    if ((await drawn()) !== empty) differs = { key: "undo", said: `${presses} times undone, and not the empty chart:\n${await drawn()}\nEMPTY\n${empty}` };
+    if (presses) undone += 1;
+    if (file) console.log(`  undone ${presses} times, from\n${whole}\nto\n${await evaluate(DRAWN)}`);
+    for (let one = 0; one < presses; one += 1) await key("z", 10);
+    const again = await drawn();
+    if (!differs && again !== whole) differs = { key: "redo", said: `done again it is another chart:\n${again}\nWAS\n${whole}` };
+  };
   const take = async ([what, ...of]) => {
     if (what === "wait") return wait(of[0]);
+    if (what === "empty") {
+      empty = await drawn();
+      return;
+    }
+    if (what === "back") return back(of[0]);
     if (what === "key") return key(...of);
     if (what === "type") {
       for (const letter of of[0]) await key(letter, 0);
@@ -146,8 +201,9 @@ async function walk(steps) {
       const name = step.join(" ");
       const began = Date.now();
       try {
-        const allowed = SLOW + (step[0] === "wait" ? step[1] : 0);
-        await within(take(step), 15000);
+        const long = step[0] === "back" || step[0] === "empty";
+        const allowed = long ? 60000 : SLOW + (step[0] === "wait" ? step[1] : 0);
+        await within(take(step), long ? 60000 : 15000);
         await within(evaluate("new Promise((ok) => requestAnimationFrame(() => setTimeout(ok)))"), 15000);
         const took = Date.now() - began;
         if (!errors.length && took > allowed) return { key: "slow", said: `${name} took ${took} ms`, at };
@@ -159,6 +215,7 @@ async function walk(steps) {
         const place = errors.join("\n").match(/panicked at ([^\s]+?:\d+)/);
         return { key: place ? place[1] : errors[0].slice(0, 80), said: errors.join("\n").slice(0, 1500), at };
       }
+      if (differs) return { ...differs, at };
       let now = await evaluate(FOCUSED);
       // What gives it back may take a frame or two.
       for (let turn = 0; focused && !now && turn < 20; turn += 1) {
@@ -219,7 +276,7 @@ if (file) {
     seed += 1;
   } while (Date.now() < until);
   faults = found.size;
-  console.log(`walked ${walked} steps, to seed ${seed}: ${faults} faults`);
+  console.log(`walked ${walked} steps, to seed ${seed}: ${faults} faults (${undone} times back)`);
 }
 server?.close();
 process.exit(faults ? 1 : 0);
