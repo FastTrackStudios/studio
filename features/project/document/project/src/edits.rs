@@ -92,8 +92,9 @@ impl ProjectState {
         moved
     }
 
-    /// The edit groups, moved as their items were from `before`: by one
-    /// track that has items on both lanes, as they are cut and moved as one.
+    /// The edit groups, moved as their items were from `before`: by the
+    /// track that holds the most of the song on both lanes, as they are cut
+    /// and moved as one.
     pub(crate) fn edits_moved(&self, before: &Items) -> Editing {
         if self.items.shares(before) {
             return self.editing.clone();
@@ -101,10 +102,14 @@ impl ProjectState {
         Editing::from_groups(self.editing.groups().iter().map(|group| {
             let went = |member: &GroupTrack| {
                 let lanes = member.lanes?;
-                Some([lanes.source, lanes.edit].map(|lane| Went::of(before, &self.items, member.track, lane)))
+                let on = before.on(member.track).filter(|item| item.lane == Some(lanes.source));
+                let held: f64 = on.map(|item| item.length).sum();
+                let went = [lanes.source, lanes.edit].map(|lane| Went::of(before, &self.items, member.track, lane));
+                went.iter().all(|went| !went.0.is_empty()).then_some((held, went))
             };
-            let laid_out = |[source, edit]: &[Went; 2]| !source.0.is_empty() && !edit.0.is_empty();
-            let Some([recorded, played]) = group.tracks.iter().filter_map(went).find(laid_out) else {
+            let most = group.tracks.iter().filter_map(went);
+            let most = most.reduce(|most, next| if next.0 > most.0 + 1e-3 { next } else { most });
+            let Some((_, [recorded, played])) = most else {
                 return group.clone();
             };
             group.retimed(|at| Moment::At(recorded.to(at)), |at| Moment::At(played.to(at)))
