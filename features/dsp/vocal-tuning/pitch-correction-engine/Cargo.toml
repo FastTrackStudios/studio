@@ -12,6 +12,7 @@ kind = "impl"
 [dependencies]
 pitch-correction.workspace = true
 pitch-correction-dsp.workspace = true
+dsp-core.workspace = true
 parameters.workspace = true
 processor.workspace = true
 audio.workspace = true

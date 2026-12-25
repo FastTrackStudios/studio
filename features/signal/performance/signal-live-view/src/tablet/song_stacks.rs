@@ -66,9 +66,15 @@ pub fn profile_name() -> String {
         .unwrap_or_default()
 }
 
-/// Whether `patch` (a cue's: an id or a name, any case) is `name` or `id`.
-fn names(patch: &str, name: &str, id: &str) -> bool {
-    patch.eq_ignore_ascii_case(name) || patch.eq_ignore_ascii_case(id)
+/// Which of `stack`'s patches a cue saying `own` plays, if it's one of them.
+fn patch_of(profile: &Profile, stack: &Stack, own: &str) -> Option<usize> {
+    stack.patches.iter().position(|patch| {
+        let this = signal_performance::Playing {
+            stack: stack.id.clone(),
+            patch: patch.id.clone(),
+        };
+        signal_cues::is_played(profile, own, &this)
+    })
 }
 
 /// The patch playing, by name.
@@ -139,9 +145,7 @@ fn StackRow(
     let stack = view.stack.clone();
     let n = stack.patches.len();
     // The section's own patch, while something else plays by hand: home.
-    let saved = own
-        .as_ref()
-        .and_then(|o| stack.patches.iter().position(|patch| names(o, &patch.name, &patch.id.0)));
+    let saved = own.as_ref().and_then(|own| patch_of(&rig.profile.read(), &stack, own));
     let home = live && saved.is_some();
     let by_hand = on && live;
     let pos = if on {
@@ -199,9 +203,9 @@ fn StackRow(
     let back_home = {
         let (rig, stack, own) = (rig.clone(), stack.clone(), own.clone());
         move || {
-            if let Some(own) = own.as_deref()
-                && let Some(patch) = stack.patches.iter().find(|patch| names(own, &patch.name, &patch.id.0))
-            {
+            // Looked up first: playing it writes the profile.
+            let at = own.as_deref().and_then(|own| patch_of(&rig.profile.peek(), &stack, own));
+            if let Some(patch) = at.and_then(|at| stack.patches.get(at)) {
                 rig.play_patch(&stack.id, &patch.id);
             }
         }
@@ -309,13 +313,14 @@ fn RotationDot(lit: bool) -> Element {
 }
 
 /// What a section plays: "Keep what plays", then the profile's stacks, each
-/// with its patches. A pick is the patch's name (`None`: keep what plays).
+/// with its patches. A pick is what a cue calls the patch: its name, or its
+/// stack and patch where another has that name (`None`: keep what plays).
 /// `current`: the section's patch now.
 #[component]
 pub fn PatchList(current: Option<String>, default_label: &'static str, on_pick: EventHandler<Option<String>>) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
-    let stacks: Vec<(String, Vec<(String, String)>)> = song_stacks(&profile)
+    let stacks: Vec<(String, Vec<(String, String, bool)>)> = song_stacks(&profile)
         .into_iter()
         .map(|view| {
             (
@@ -323,12 +328,18 @@ pub fn PatchList(current: Option<String>, default_label: &'static str, on_pick: 
                 view.stack
                     .patches
                     .iter()
-                    .map(|patch| (patch.name.clone(), patch.id.0.clone()))
+                    .map(|patch| {
+                        let this = signal_performance::Playing {
+                            stack: view.stack.id.clone(),
+                            patch: patch.id.clone(),
+                        };
+                        let on = current.as_deref().is_some_and(|c| signal_cues::is_played(&profile, c, &this));
+                        (patch.name.clone(), signal_cues::picked(&profile, &this), on)
+                    })
                     .collect(),
             )
         })
         .collect();
-    let is = |name: &str, id: &str| current.as_deref().is_some_and(|c| names(c, name, id));
     let grid = "display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px;";
     rsx! {
         div { style: "padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 12px;",
@@ -339,14 +350,13 @@ pub fn PatchList(current: Option<String>, default_label: &'static str, on_pick: 
                         Tape { stack: st.clone() }
                     }
                     div { style: "{grid}",
-                        for (name, id) in patches {
+                        for (name, picked, on) in patches {
                             {
-                                let picked = name.clone();
                                 rsx! {
                                     Cell {
-                                        key: "{name}",
+                                        key: "{picked}",
                                         title: name.clone(),
-                                        on: is(&name, &id),
+                                        on,
                                         onclick: move |()| on_pick.call(Some(picked.clone())),
                                     }
                                 }

@@ -118,7 +118,7 @@ impl Reader {
                     let _ = copy.receive(&batch);
                     let project = {
                         let _span = tracing::info_span!("project.read.apart", changes = batch.len()).entered();
-                        copy.state()
+                        copy.raw()
                     };
                     *out.lock().unwrap_or_else(PoisonError::into_inner) = Some((copy.at(), project));
                 }

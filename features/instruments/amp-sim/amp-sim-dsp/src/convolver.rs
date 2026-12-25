@@ -41,19 +41,20 @@ pub struct Convolver {
     /// Display name (filename stem).
     pub display_name: String,
     /// Activation flag for the [`crate::nam::PluginInstance`] adapter. An IR is
-    /// sample-rate-agnostic, so a loaded convolver is ready immediately;
+    /// brought to the rig's rate as it loads, so a loaded convolver is ready immediately;
     /// `deactivate` clears it.
     prepared: bool,
 }
 
 impl Convolver {
     /// Load a cabinet IR from a `.wav` file. Uses channel 0, converts to `f32`,
-    /// and truncates to [`MAX_TAPS`].
+    /// brings it to `rate` Hz (a response measured at another rate would be a
+    /// cabinet of another size) and truncates to [`MAX_TAPS`].
     ///
     /// # Errors
     ///
     /// Returns an error if the file cannot be opened, loaded, or contains no samples.
-    pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
+    pub fn load(path: impl AsRef<Path>, rate: f64) -> Result<Self, String> {
         let path = crate::assets::on_disk(path.as_ref()).map_err(|e| format!("open IR {e}"))?;
         let path = path.as_path();
         let loaded =
@@ -66,33 +67,37 @@ impl Convolver {
         }
 
         let display_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Cab IR").to_string();
-        let mut conv = Self::from_ir(ir, display_name);
+        let mut conv = Self::kept(at_rate(ir, f64::from(loaded.sample_rate), rate), display_name);
         conv.ir_path = path.to_string_lossy().to_string();
         Ok(conv)
     }
 
     /// Load a cabinet IR from a file's bytes (any format the decoder takes;
-    /// `name` is the key the rig knows it by) — the browser path.
+    /// `name` is the key the rig knows it by), brought to `rate` Hz — the browser path.
     ///
     /// # Errors
     ///
     /// Returns an error if the bytes do not decode or hold no samples.
-    pub fn from_bytes(bytes: &[u8], name: &str) -> Result<Self, String> {
+    pub fn from_bytes(bytes: &[u8], name: &str, rate: f64) -> Result<Self, String> {
         let ext = name.rsplit_once('.').map(|(_, e)| e);
         let loaded = sample_stream::decode_bytes(bytes, ext).map_err(|e| format!("decode IR {name}: {e}"))?;
         let ir: Vec<f32> = loaded.channels.into_iter().next().unwrap_or_default();
         if ir.is_empty() {
             return Err(format!("IR {name} has no samples"));
         }
-        let mut conv = Self::from_ir(ir, crate::assets::stem(name));
+        let mut conv = Self::kept(at_rate(ir, f64::from(loaded.sample_rate), rate), crate::assets::stem(name));
         conv.ir_path = name.to_string();
         Ok(conv)
     }
 
     /// Build a convolver from an in-memory IR (testing / synthesized cabs).
-    pub fn from_ir(ir: Vec<f32>, name: impl Into<String>) -> Self {
-        let mut ir = if ir.is_empty() { vec![1.0] } else { ir };
+    pub fn from_ir(mut ir: Vec<f32>, name: impl Into<String>) -> Self {
         ir.truncate(MAX_TAPS);
+        Self::kept(ir, name)
+    }
+
+    fn kept(ir: Vec<f32>, name: impl Into<String>) -> Self {
+        let mut ir = if ir.is_empty() { vec![1.0] } else { ir };
         let taps = trim_tail(&ir);
         ir.truncate(taps);
         ir.reverse();
@@ -142,6 +147,19 @@ impl Convolver {
             inout[2 * i + 1] = y;
         }
     }
+}
+
+/// The taps kept at `rate` Hz: [`MAX_TAPS`] is as long at a higher rate.
+fn most_taps(rate: f64) -> usize {
+    dsp_core::f64_to_index(MAX_TAPS as f64 * (rate / 48_000.0).max(1.0))
+}
+
+/// `ir`, measured at `from` Hz, for a rig at `to`: no more of it than is kept.
+fn at_rate(mut ir: Vec<f32>, from: f64, to: f64) -> Vec<f32> {
+    ir.truncate(most_taps(from));
+    let mut ir = dsp_core::resample::resample_response(ir, from, to);
+    ir.truncate(most_taps(to));
+    ir
 }
 
 /// `a · b`, summed in 8 independent lanes so it vectorises.

@@ -921,14 +921,17 @@ fn self_played(specs: &[&LaneSpec], lanes: &[Lane], sample_rate: f32) -> crate::
 /// outputs' latency.
 fn compensate(lanes: &mut [Lane], order: &[usize]) -> u32 {
     let n = lanes.len();
+    // A block switched off, itself or with its phase, holds nothing back.
+    let runs = |l: &Lane, i: usize, b: &ChainBlock| !b.bypass && !l.phases.iter().any(|g| g.bypass && (g.first..=g.last).contains(&i));
     let chain: Vec<usize> = lanes
         .iter()
         .map(|l| {
             let frames = l
                 .blocks
                 .iter()
-                .filter(|b| !b.bypass)
-                .map(ChainBlock::latency)
+                .enumerate()
+                .filter(|(i, b)| runs(l, *i, b))
+                .map(|(_, b)| b.latency())
                 .fold(0_u32, u32::saturating_add);
             usize::try_from(frames).unwrap_or(0)
         })
@@ -939,9 +942,10 @@ fn compensate(lanes: &mut [Lane], order: &[usize]) -> u32 {
         let frames = l
             .blocks
             .iter()
+            .enumerate()
             .take(b.saturating_add(1))
-            .filter(|b| !b.bypass)
-            .map(ChainBlock::latency)
+            .filter(|(i, b)| runs(l, *i, b))
+            .map(|(_, b)| b.latency())
             .fold(0_u32, u32::saturating_add);
         usize::try_from(frames).unwrap_or(0)
     };
