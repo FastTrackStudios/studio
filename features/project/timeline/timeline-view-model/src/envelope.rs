@@ -3,14 +3,31 @@
 //! are. A lane's height is 0 at its foot and 1 at its top; values go
 //! through the lane's own scale (a volume lane is a fader's).
 
-use automation::{AutomationAction, Envelope, EnvelopeId};
+use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime};
 use curve::Point;
 use project::ProjectState;
+use time::{Beats, Seconds};
 
 use crate::{Edit, lane_value, value_at_lane};
 
 /// How close, in pixels, a press must be to a point to take hold of it.
 pub const POINT_PX: f64 = 6.0;
+
+/// When `at`, as `envelope` counts, is on the song's time line, in seconds.
+pub(crate) fn shown_at(project: &ProjectState, envelope: &Envelope, at: f64) -> f64 {
+    match envelope.time {
+        EnvelopeTime::Seconds => at,
+        EnvelopeTime::Beats => project.tempo.seconds_at(Beats(at)).0,
+    }
+}
+
+/// `seconds` on the song's time line as `envelope` counts it.
+fn counted(project: &ProjectState, envelope: &Envelope, seconds: f64) -> f64 {
+    match envelope.time {
+        EnvelopeTime::Seconds => seconds,
+        EnvelopeTime::Beats => project.tempo.beats_at(Seconds(seconds)).0,
+    }
+}
 
 /// The point of envelope `id` under the pointer at `seconds` and lane
 /// height `lane`, within [`POINT_PX`] across and down (the lane `height`
@@ -22,7 +39,7 @@ pub fn point_at(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
         .iter()
         .enumerate()
         .map(|(index, point)| {
-            let dx = (point.at - seconds) * pixels_per_second;
+            let dx = (shown_at(project, envelope, point.at) - seconds) * pixels_per_second;
             let dy = (lane_value(&envelope.target, point.value) - lane) * height;
             (index, dx.hypot(dy))
         })
@@ -35,7 +52,9 @@ pub fn point_at(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
 /// it up or down, the lane `height` pixels tall.
 pub fn on_curve(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64, height: f64) -> bool {
     let Some(envelope) = project.automation.get(id) else { return false };
-    let value = envelope.value_at(seconds).unwrap_or_else(|| automation::neutral(&envelope.target));
+    let value = envelope
+        .value_at(counted(project, envelope, seconds))
+        .unwrap_or_else(|| automation::neutral(&envelope.target));
     (lane_value(&envelope.target, value) - lane).abs() * height <= POINT_PX
 }
 
@@ -111,7 +130,7 @@ fn said(address: &parameters::Address, value: f64) -> String {
 /// A point added to envelope `id` at `seconds`, at the value lane height `lane` stands for.
 pub fn add_point(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64) -> Option<Edit> {
     let envelope = project.automation.get(id)?;
-    let point = Point::new(seconds.max(0.0), value_at_lane(&envelope.target, lane));
+    let point = Point::new(counted(project, envelope, seconds.max(0.0)), value_at_lane(&envelope.target, lane));
     Some(Edit::Project(AutomationAction::AddPoint { id, point }.into()))
 }
 
@@ -121,7 +140,7 @@ pub fn move_point(project: &ProjectState, id: EnvelopeId, index: usize, seconds:
     let envelope = project.automation.get(id)?;
     let old = envelope.points.get(index)?;
     let point = Point {
-        at: seconds.max(0.0),
+        at: counted(project, envelope, seconds.max(0.0)),
         value: value_at_lane(&envelope.target, lane),
         ..*old
     };
@@ -196,7 +215,7 @@ pub fn draw_line(project: &ProjectState, id: EnvelopeId, from: (f64, f64), to: (
     let point = |at: f64, lane: f64| {
         project::ProjectAction::Automation(AutomationAction::AddPoint {
             id,
-            point: Point::new(at.max(0.0), value_at_lane(&envelope.target, lane)),
+            point: Point::new(counted(project, envelope, at.max(0.0)), value_at_lane(&envelope.target, lane)),
         })
     };
     Some(Edit::Together(vec![point(a, a_lane), point(b, b_lane)]))
@@ -224,7 +243,12 @@ mod tests {
             panic!("made")
         };
         let shown = song.apply_all(&made).unwrap();
-        assert_eq!(shown.automation.envelopes().iter().filter(|envelope| envelope.visible).count(), 2);
+        let ready = shown
+            .automation
+            .envelopes()
+            .iter()
+            .filter(|envelope| envelope.visible && envelope.armed);
+        assert_eq!(ready.count(), 2, "shown, and a ride is written in them");
         let Some(Edit::Together(hidden)) = show_envelopes(&shown, TrackId(1)) else {
             panic!("both show already: put away")
         };
@@ -267,6 +291,38 @@ mod tests {
         assert_eq!(song.automation.get(EnvelopeId(7)).unwrap().points[1].at, 3.0, "nothing written");
         let gone = delete_point(&song, EnvelopeId(7), 0).expect("deleted");
         assert_eq!(super::draft(&song, EnvelopeId(7), &gone, 0.5).unwrap().envelope.points.len(), 1);
+    }
+
+    #[test]
+    fn a_lane_counted_in_beats_is_drawn_and_edited_where_it_plays() {
+        let mut song = with_pan();
+        let beats = AutomationAction::SetEnvelopeTime {
+            id: EnvelopeId(7),
+            time: EnvelopeTime::Beats,
+            tempo: song.tempo.clone(),
+        };
+        let played = |song: &ProjectState| -> Vec<f64> {
+            let points = song.automation.get(EnvelopeId(7)).unwrap().points_in_seconds(&song.tempo);
+            points.iter().map(|point| point.at).collect()
+        };
+        song.automation = song.automation.apply(&beats).unwrap();
+        assert_ne!(song.automation.get(EnvelopeId(7)).unwrap().points[1].at, 3.0, "counted in beats");
+        assert_eq!(point_at(&song, EnvelopeId(7), 3.0, 0.75, 100.0, 50.0), Some(1));
+        let drawn = crate::envelope_preview(&song, song.automation.get(EnvelopeId(7)).unwrap());
+        assert_eq!(drawn.points[1].0, 3.0);
+        for edit in [
+            add_point(&song, EnvelopeId(7), 4.0, 0.5),
+            move_point(&song, EnvelopeId(7), 1, 4.0, 0.5),
+            draw_line(&song, EnvelopeId(7), (3.5, 0.5), (4.0, 0.5)),
+        ] {
+            let actions = match edit.unwrap() {
+                Edit::Project(action) => vec![action],
+                Edit::Together(actions) => actions,
+                other => panic!("{other:?}"),
+            };
+            let last = *played(&song.apply_all(&actions).unwrap()).last().unwrap();
+            assert!((last - 4.0).abs() < 1e-9, "{last}");
+        }
     }
 
     #[test]

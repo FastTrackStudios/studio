@@ -1252,14 +1252,15 @@ impl Envelope {
             Holding::Point(id) => {
                 let point = scene.project.automation.get(held.id).and_then(|envelope| {
                     let index = envelope.index_of(id)?;
-                    Some((index, envelope.points.get(index)?))
+                    let at = envelope.points.get(index)?.at;
+                    Some((index, crate::envelope::shown_at(&scene.project, envelope, at)))
                 });
-                point.and_then(|(index, point)| {
+                point.and_then(|(index, there)| {
                     // Up and down alone, it stays at its own time.
                     let to = if (at.x - held.at.x).abs() < 1.0 {
-                        point.at
+                        there
                     } else {
-                        snapping.place(point.at, point.at + seconds - held.from.0)
+                        snapping.place(there, there + seconds - held.from.0)
                     };
                     crate::envelope::move_point(&scene.project, held.id, index, to, lane)
                 })

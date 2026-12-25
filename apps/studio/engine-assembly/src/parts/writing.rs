@@ -362,6 +362,11 @@ impl Writing {
             .as_ref()
             .map(|envelope| envelope.target.clone())
             .or_else(|| Some(state.automation.get(id)?.target.clone()));
+        // The writer counts seconds; the envelope it's for may count beats.
+        let points = match target.as_ref().and_then(|target| state.automation.on(target)) {
+            Some(there) => automation::timebase::convert(&points, automation::EnvelopeTime::Seconds, there.time, &state.tempo),
+            None => points,
+        };
         let write = |id, points| -> project::ProjectAction { automation::AutomationAction::WritePoints { id, points }.into() };
         let step = match made {
             None => vec![write(id, points)],
@@ -1031,6 +1036,21 @@ impl Engine {
             if let Ok(with) = automation.apply(&automation::AutomationAction::AddEnvelope {
                 envelope: envelope.clone(),
             }) {
+                automation = with;
+            }
+        }
+        // Written in the time it's played in, whatever each counts.
+        let beats = automation
+            .envelopes()
+            .iter()
+            .filter(|envelope| envelope.time == automation::EnvelopeTime::Beats);
+        for id in beats.map(|envelope| envelope.id).collect::<Vec<_>>() {
+            let seconds = automation::AutomationAction::SetEnvelopeTime {
+                id,
+                time: automation::EnvelopeTime::Seconds,
+                tempo: state.tempo.clone(),
+            };
+            if let Ok(with) = automation.apply(&seconds) {
                 automation = with;
             }
         }
