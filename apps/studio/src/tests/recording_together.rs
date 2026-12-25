@@ -280,6 +280,8 @@ fn a_punch_started_from_the_window_ends_as_a_step_of_the_windows() {
     assert!(here.engine.recorder_state().recording());
     run(&mut [&mut here]);
     assert!(!here.engine.recorder_state().recording());
+    // The takes go to the engine with the frame after it.
+    run(&mut [&mut here]);
     assert_eq!(takes(&here), [(0.25, 0.25)]);
     does(&mut here, project::HistoryAction::Undo);
     assert_eq!(takes(&here), []);
