@@ -225,8 +225,7 @@ fn same_music(before: &Chart, after: &Chart) -> Result<(), ChartRefusal> {
     let (before, after) = (bars(before), bars(after));
     let wrong = |bar: usize| ChartRefusal::CannotEdit {
         bar: u32::try_from(bar + 1).unwrap_or(u32::MAX),
-        why: "it would be other music: write its chords out first"
-            .to_owned(),
+        why: "it would be other music: write its chords out first".to_owned(),
     };
     if before.len() != after.len() {
         return Err(wrong(0));
