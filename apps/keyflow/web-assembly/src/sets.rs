@@ -164,9 +164,12 @@ pub async fn copied<S: Device>(device: S, open: Option<setlist_drive::Waiting>, 
     setlist_drive::on_device::copy(&into, open, &device, &|key| project_of(charts, key)).await;
     let files = into.store.in_memory();
     let listed = files.listed().into_iter().filter(|(_, here)| *here);
-    listed
+    let mut copied: Vec<(String, Vec<u8>)> = listed
         .filter_map(|(path, _)| Some((doc_path(&path)?.as_str().to_owned(), files.read(&path).ok()?.into_bytes())))
-        .collect()
+        .collect();
+    let unread = setlist_drive::on_device::unread_here(&device).await;
+    copied.extend((1..).zip(unread).map(|(n, bytes)| (format!("Unread/Setlists {n}.json"), bytes)));
+    copied
 }
 
 /// The text of a project made from a copy of the chart `key`: an empty one
@@ -205,7 +208,7 @@ fn wrong(saved: Result<Saved, DriveError>, kept: bool) -> Option<Wrong> {
             false,
         ),
         Ok(_) if !kept => (
-            "This browser keeps nothing: save a copy, or sign in, before you close this page".to_owned(),
+            "This browser keeps nothing: save a copy before you sign in or close this page".to_owned(),
             false,
         ),
         Ok(saved) if saved.conflicts.is_empty() => return None,
@@ -953,6 +956,14 @@ mod tests {
         };
         assert!(pollster::block_on(Here::new(device.clone()).put(&mine)));
         tuesday_of(&*page, "Harbor");
+        // What's done to its entry comes along, though the song is called otherwise there.
+        let (setlist, entry) = {
+            let shelf = page.shelf();
+            let set = shelf.setlists.setlists().next().unwrap();
+            (set.id.clone(), set.entries[0].id)
+        };
+        let notes = "Slow at the end".to_owned();
+        page.change(vec![SetlistAction::SetEntryNotes { setlist, entry, notes }]).unwrap();
         drop(page);
         let again = here();
         assert_eq!(named(&*again), [("Tuesday".to_owned(), 1)], "a page opened again has it");
@@ -964,6 +975,12 @@ mod tests {
         let both = [("Tuesday".to_owned(), 2), ("Tuesday 2".to_owned(), 1)];
         let in_account = sets(&account());
         assert_eq!(named(&*in_account), both);
+        let notes = |sets: &dyn Sets| {
+            let shelf = sets.shelf();
+            let set = shelf.setlists.setlists().find(|set| set.name == "Tuesday 2").unwrap();
+            set.entries[0].notes.clone()
+        };
+        assert_eq!(notes(&*in_account), "Slow at the end");
         drop(in_account);
         // Closed before it was written, and opened again: once, not twice.
         let opened = pollster::block_on(async {

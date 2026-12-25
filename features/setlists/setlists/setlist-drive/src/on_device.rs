@@ -131,11 +131,26 @@ where
         into.take_in(open, project);
     }
     for place in places(HERE) {
-        let kept = device.get(&place).await.filter(|kept| Some(kept) != own.as_ref());
-        if let Some(waiting) = kept.and_then(|kept| Waiting::from_json(&kept)) {
-            into.take_in(waiting, project);
+        for at in [unread(&place), place] {
+            let kept = device.get(&at).await.filter(|kept| Some(kept) != own.as_ref());
+            if let Some(waiting) = kept.and_then(|kept| Waiting::from_json(&kept)) {
+                into.take_in(waiting, project);
+            }
         }
     }
+}
+
+/// What [`copy`] can't take of the sets made with nobody signed in, as it is:
+/// it doesn't read.
+pub async fn unread_here<S: Device>(device: &S) -> Vec<Vec<u8>> {
+    let mut found = Vec::new();
+    for place in places(HERE) {
+        for at in [unread(&place), place] {
+            let kept = device.get(&at).await;
+            found.extend(kept.filter(|kept| Waiting::from_json(kept).is_none()));
+        }
+    }
+    found
 }
 
 /// How many pages on one device each keep what waits in a place of their own.

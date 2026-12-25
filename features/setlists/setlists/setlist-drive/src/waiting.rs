@@ -150,7 +150,11 @@ impl Waiting {
                 ids.songs.insert(chart.song.0, song.0);
             }
         }
-        self.made.retain_mut(|made| ids.renamed(&there, &mut made.action));
+        self.made.retain_mut(|made| {
+            // The song its entry plays is called as the entry has it.
+            made.about.iter_mut().for_each(|about| *about = called(&ids.songs, about));
+            ids.renamed(&there, &mut made.action)
+        });
     }
 
     /// Every file something waits to be written to.

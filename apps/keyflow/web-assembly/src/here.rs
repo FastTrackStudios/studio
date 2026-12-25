@@ -27,6 +27,10 @@ pub struct Here<S> {
     device: S,
     /// What was changed while this page is open: there whether the device took it or not.
     changed: Rc<RefCell<BTreeMap<String, Entry>>>,
+    /// Each place as this page last read or wrote it: anything else in it is another tab's.
+    seen: Rc<RefCell<BTreeMap<String, Vec<u8>>>>,
+    /// Where this page's charts go whose place another tab changed, and as what.
+    beside: Rc<RefCell<BTreeMap<String, (String, String)>>>,
 }
 
 impl<S: Device> Here<S> {
@@ -34,6 +38,8 @@ impl<S: Device> Here<S> {
         Here {
             device,
             changed: Rc::default(),
+            seen: Rc::default(),
+            beside: Rc::default(),
         }
     }
 
@@ -43,28 +49,70 @@ impl<S: Device> Here<S> {
     }
 
     /// `chart` put away. Whether it is there now: a browser may refuse
-    /// (a private window, a full device), and says so to no one.
+    /// (a private window, a full device), and says so to no one. Another
+    /// tab's chart in its place stays, and this goes beside it.
     pub async fn put(&self, chart: &OpenChart) -> bool {
-        let key = format!("{LIST}{}", chart.from);
-        let Ok(json) = serde_json::to_vec(&(&chart.title, &chart.text)) else {
-            return false;
+        let (from, json) = loop {
+            let beside = self.beside.borrow().get(&chart.from).cloned();
+            let (from, title) = beside.unwrap_or_else(|| (chart.from.clone(), chart.title.clone()));
+            let Ok(json) = serde_json::to_vec(&(&title, &chart.text)) else {
+                return false;
+            };
+            let there = self.device.get(&format!("{LIST}{from}")).await;
+            if there.is_none_or(|there| there == json || self.seen.borrow().get(&from) == Some(&there)) {
+                break (from, json);
+            }
+            let beside = self.free_beside(chart).await;
+            self.beside.borrow_mut().insert(chart.from.clone(), beside);
         };
+        let key = format!("{LIST}{from}");
         self.device.put(&key, json.clone()).await;
         if self.device.get(&key).await.as_ref() != Some(&json) {
             return false;
         }
+        self.seen.borrow_mut().insert(from.clone(), json);
         // A chart that isn't listed is never found again. Another tab may write
         // the list at the same moment, without this one.
         for _ in 0..4 {
             let mut list = self.list().await;
-            if list.contains(&chart.from) {
+            if list.contains(&from) {
                 return true;
             }
-            list.push(chart.from.clone());
+            list.push(from.clone());
             let Ok(json) = serde_json::to_vec(&list) else { return false };
             self.device.put(LIST, json).await;
         }
         false
+    }
+
+    /// A place beside `chart`'s that nothing is in, and what it is called there.
+    async fn free_beside(&self, chart: &OpenChart) -> (String, String) {
+        let stem = chart.from.strip_suffix(".kf").unwrap_or(&chart.from);
+        let mut number = 2;
+        loop {
+            let from = format!("{stem} {number}.kf");
+            let is_ours = self.changed.borrow().contains_key(&from);
+            if !is_ours && self.device.get(&format!("{LIST}{from}")).await.is_none() {
+                return (from, format!("{} {number}", chart.title));
+            }
+            number += 1;
+        }
+    }
+
+    /// What the chart this page has at `from` is called here, when it was put beside another tab's.
+    fn kept_as(&self, from: &str) -> Option<String> {
+        self.beside.borrow().get(from).map(|(_, title)| title.clone())
+    }
+
+    /// The charts here that don't read, as they are.
+    pub async fn unread(&self) -> Vec<(String, Vec<u8>)> {
+        let mut found = Vec::new();
+        for from in self.list().await {
+            let kept = self.device.get(&format!("{LIST}{from}")).await;
+            let unread = kept.filter(|json| serde_json::from_slice::<(String, String)>(json).is_err());
+            found.extend(unread.map(|json| (from, json)));
+        }
+        found
     }
 
     /// `chart` as this page has it now, wherever it can be put.
@@ -83,10 +131,14 @@ impl<S: Device> Here<S> {
     /// What's here, and what this page has that couldn't be put here.
     pub async fn all(&self) -> Vec<Entry> {
         let mut charts = self.charts().await;
-        for (from, changed) in &*self.changed.borrow() {
-            match charts.iter_mut().find(|chart| chart.from == *from) {
-                Some(chart) => *chart = changed.clone(),
-                None => charts.push(changed.clone()),
+        for changed in self.changed.borrow().values() {
+            let mut changed = changed.clone();
+            if let Some((from, title)) = self.beside.borrow().get(&changed.from).cloned() {
+                (changed.from, changed.title) = (from, title);
+            }
+            match charts.iter_mut().find(|chart| chart.from == changed.from) {
+                Some(chart) => *chart = changed,
+                None => charts.push(changed),
             }
         }
         charts
@@ -97,9 +149,11 @@ impl<S: Device> Here<S> {
         let mut charts = Vec::new();
         for from in self.list().await {
             let kept = self.device.get(&format!("{LIST}{from}")).await;
-            let Some((title, text)) = kept.and_then(|json| serde_json::from_slice(&json).ok()) else {
+            let Some(json) = kept else { continue };
+            let Ok((title, text)) = serde_json::from_slice(&json) else {
                 continue;
             };
+            self.seen.borrow_mut().insert(from.clone(), json);
             charts.push(Entry {
                 title,
                 from,
@@ -152,20 +206,22 @@ pub fn keeps<S: Device + Clone + 'static>(here: Here<S>, own: Own, was: String, 
                 return;
             }
             let mut kept = true;
+            let mut beside = None;
             while let Some((_, chart)) = next {
                 kept &= here.put(&chart).await;
+                beside = here.kept_as(&chart.from);
                 next = waiting.done();
             }
             if !kept {
                 saving.set(Saving::Failed(
-                    "this browser keeps nothing: save a copy, or sign in, before you close this page".to_owned(),
+                    "this browser keeps nothing: save a copy before you sign in or close this page".to_owned(),
                 ));
                 own.tell(keyflow, &was, How::Nothing);
                 return;
             }
             // Until the browser agrees to keep it, it's there for now: it may take its time.
             let how = answer.get().unwrap_or(How::ForNow);
-            saving.set(line(how));
+            saving.set(beside.map_or(line(how), Saving::KeptAs));
             own.tell(keyflow, &was, how);
             if answer.get().is_none() {
                 let how = own.how().await;

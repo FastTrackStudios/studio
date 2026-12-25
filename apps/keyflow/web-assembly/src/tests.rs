@@ -1214,6 +1214,51 @@ mod here {
     }
 
     #[test]
+    fn two_tabs_with_one_chart_each_keep_what_was_written_in_them() {
+        let device = Memory::default();
+        pollster::block_on(async {
+            let first = Here::new(device.clone());
+            assert!(first.put(&chart("tide.kf", "Tide", "VS 4\nG")).await);
+            assert!(first.put(&chart("tide 2.kf", "Tide 2", "VS 4\nE")).await);
+            let second = Here::new(device.clone());
+            assert_eq!(second.charts().await.len(), 2);
+            for text in ["VS 4\nA", "VS 4\nB"] {
+                assert!(first.put(&chart("tide.kf", "Tide", text)).await);
+            }
+            for text in ["VS 4\nC", "VS 4\nD"] {
+                assert!(second.put(&chart("tide.kf", "Tide", text)).await);
+            }
+            // Both press New chart.
+            assert!(first.put(&chart("untitled.kf", "Untitled", "VS 4\nF")).await);
+            assert!(second.put(&chart("untitled.kf", "Untitled", "VS 4\nG")).await);
+            let charts = Here::new(device).charts().await;
+            let kept: Vec<_> = charts.iter().map(|chart| (chart.title.as_str(), &chart.text[5..])).collect();
+            let expected = [
+                ("Tide", "B"),
+                ("Tide 2", "E"),
+                ("Tide 3", "D"),
+                ("Untitled", "F"),
+                ("Untitled 2", "G"),
+            ];
+            assert_eq!(kept, expected);
+        });
+    }
+
+    #[test]
+    fn a_chart_here_that_does_not_read_is_never_written_over() {
+        let device = Memory::default();
+        pollster::block_on(async {
+            assert!(Here::new(device.clone()).put(&chart("tide.kf", "Tide", "VS 4\nG")).await);
+            device.put("here/tide.kf", b"a newer page's".to_vec()).await;
+            let here = Here::new(device);
+            assert!(here.charts().await.is_empty());
+            assert!(here.put(&chart("tide.kf", "Tide", "VS 4\nC")).await);
+            assert_eq!(here.unread().await, [("tide.kf".to_owned(), b"a newer page's".to_vec())]);
+            assert_eq!(here.charts().await.len(), 1);
+        });
+    }
+
+    #[test]
     fn a_chart_there_was_no_room_to_list_is_not_said_to_be_kept() {
         let device = Memory::default();
         pollster::block_on(async {
