@@ -283,11 +283,15 @@ impl EditingEngine {
     ) -> Result<EditOutcome, RequestError> {
         let song = comps::as_cut(song, group);
         let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch)?;
-        let mut outcome = editing_only(vec![found]);
+        let count = if let EditingAction::ReplaceFound { events, .. } = &found { events.len() } else { 0 };
+        let others = detect::of_other_takes(&song, song.group(group.id)?, span);
+        let forgotten = (!others.is_empty()).then(|| EditingAction::ForgetEvents {
+            id: group.id,
+            spans: others,
+        });
+        let mut outcome = editing_only(forgotten.into_iter().chain([found]).collect());
         outcome.report.notes = unheard;
-        if let Some(EditingAction::ReplaceFound { events, .. }) = outcome.editing.first() {
-            outcome.report.events = events.len() as u32;
-        }
+        outcome.report.events = count as u32;
         Ok(outcome)
     }
 

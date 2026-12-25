@@ -285,6 +285,42 @@ pub fn detect(
     Ok((found, notes))
 }
 
+/// Where `group` keeps a stroke of another take than the one that plays
+/// there now: checked or marked by a hand, then another take comped over it.
+/// It is no stroke of what is heard. Only while its own recording is still
+/// on one of the group's tracks: a file renamed is the same take.
+pub(crate) fn of_other_takes(song: &Song, group: &EditGroup, span: Option<Span>) -> Vec<Span> {
+    /// As short as a stretch is, s: the stroke alone.
+    const ALONE: f64 = 1e-6;
+    let kept: Vec<&Event> = group
+        .events
+        .iter()
+        .filter(|event| !event.replaceable() && !event.take.0.is_empty() && span.is_none_or(|span| span.contains(event.at)))
+        .collect();
+    if kept.is_empty() {
+        return Vec::new();
+    }
+    let playing: Vec<item::Item> = group.tracks.iter().flat_map(|track| song.source_items(track)).collect();
+    let held: BTreeSet<&str> = group
+        .tracks
+        .iter()
+        .flat_map(|track| song.items.on(track.track))
+        .filter_map(source_of)
+        .collect();
+    let elsewhere = |event: &Event| {
+        let take = event.take.0.as_str();
+        let mut there = playing.iter().filter(|item| item.position <= event.at && event.at < item.end()).peekable();
+        held.contains(take) && there.peek().is_some() && there.all(|item| source_of(item) != Some(take))
+    };
+    kept.into_iter()
+        .filter(|event| elsewhere(event))
+        .map(|event| Span {
+            from: event.at - ALONE,
+            to: event.at + ALONE,
+        })
+        .collect()
+}
+
 /// Two mics' attacks this close, seconds, are one stroke heard on both.
 const ON_BOTH: f64 = 0.015;
 

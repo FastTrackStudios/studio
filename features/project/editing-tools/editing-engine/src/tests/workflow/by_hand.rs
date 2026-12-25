@@ -1099,3 +1099,71 @@ fn an_older_comp_chosen_again_leaves_the_edit_alone_and_says_so() {
         outcome.report.notes
     );
 }
+
+/// Hits checked on one take, then another take comped there before the kit
+/// is cut: they are no strokes of what plays now, and the next find drops
+/// them. Those where the first take still plays are kept.
+#[test]
+fn hits_checked_on_a_take_go_when_another_is_comped_there() {
+    use comping::{Area, CompId, Lane, LaneId};
+    let Kit { song, media, .. } = kit();
+    let silent = ["kick 2.wav", "snare 2.wav", "over 2.wav"];
+    let more = silent.into_iter().map(|name| (name, silence(9.0, 40)));
+    let engine = EditingEngine::new(Memory::beside(&media, &["kick.wav", "snare.wav", "overheads.wav"], more));
+    let find = || EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    };
+    let (mut song, ..) = run(&engine, &song, find());
+    let all: Vec<editing::EventId> = group(&song).events.iter().map(|event| event.id.clone()).collect();
+    let check = EditingAction::MarkEvents {
+        id: GROUP,
+        ids: all.clone(),
+        mark: editing::EventMark {
+            approve: Some(true),
+            ..editing::EventMark::default()
+        },
+    };
+    song.editing = song.editing.apply(&check).unwrap();
+    for (n, (track, name)) in (0_u64..).zip(group(&song).tracks.iter().zip(silent)) {
+        let (first, second, comp) = (LaneId(1), LaneId(2), CompId(1));
+        let id = song.items.on(track.track).next().unwrap().id;
+        change(&mut song, ItemAction::SetItemLane { id, lane: Some(first) });
+        let mut item = audio_item(900 + n, track.track.0, name, 9.0);
+        item.lane = Some(second);
+        change(&mut song, ItemAction::AddItem { item });
+        let lane = |id, name| CompingAction::AddLane {
+            lane: Lane::new(id, name),
+            at: None,
+        };
+        let comping = song.lanes.entry(track.track).or_default();
+        for action in [
+            lane(first, "Take 1"),
+            lane(second, "Take 2"),
+            CompingAction::CreateComp {
+                id: comp,
+                name: "Comp".into(),
+            },
+            CompingAction::CompWholeLane {
+                comp,
+                lane: first,
+                start: 0.0,
+                end: 9.0,
+            },
+            CompingAction::AddCompArea {
+                comp,
+                area: Area::new(3.2, 4.8, second),
+            },
+        ] {
+            *comping = comping.apply(&action).unwrap();
+        }
+    }
+    let (found, ..) = run(&engine, &song, find());
+    let there = |song: &Song, from: f64, to: f64| group(song).events.iter().filter(|event| (from..to).contains(&event.at)).count();
+    assert_eq!(there(&found, 3.2, 4.8), 0, "the second take is silent");
+    assert_eq!(there(&found, 0.0, 3.2), there(&song, 0.0, 3.2));
+    assert_eq!(there(&found, 4.8, 9.0), there(&song, 4.8, 9.0));
+}
