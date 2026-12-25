@@ -1,4 +1,4 @@
-//! What Keyflow plays through on a computer: Session's engine, playing the
+//! What Keyflow plays through on a computer or a phone: Session's engine, playing the
 //! song as Session does, with the chart on a piano beside it. The engine is
 //! on a thread of its own, so the window never waits for it; it is handed
 //! the song as a value and opens no session, so nothing is saved.
@@ -193,6 +193,13 @@ fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>)
     if !pack.is_file() {
         *lock(&shared.piano) = Some(format!("No piano: put the Salamander Grand pack at {}", pack.display()));
     }
+    // A phone's: heard with the ring switch on silent, as any player is.
+    // Nothing on a desktop.
+    if matches!(config.output, Output::SoundCard)
+        && let Err(why) = studio_assembly::audio_session().activate(audio_session::Use::Playing)
+    {
+        tracing::warn!(%why, "keyflow: the audio session wasn't set");
+    }
     let Some(engine) = start(config, pack, shared) else {
         // Nothing plays here: said (`silent`), and never shown as playing.
         while asked.recv().is_ok() {
@@ -355,7 +362,8 @@ impl Desk {
 
     fn follow(&mut self, heard: &Heard) {
         // The plug-ins its mix is made with, looked for when a song has some.
-        if !self.hosting && has_plugins(&heard.song) {
+        // A phone hosts none: they pass its sound through.
+        if !self.hosting && !cfg!(target_os = "ios") && has_plugins(&heard.song) {
             self.hosting = true;
             self.engine.host_plugins(plugin_folders());
         }
@@ -437,5 +445,7 @@ impl Desk {
     }
 }
 
+// Its path said: the phone's program takes this file by a path of its own.
 #[cfg(test)]
+#[path = "player/tests.rs"]
 mod tests;

@@ -56,6 +56,7 @@ pub fn KeyflowWindow(
 ) -> Element {
     let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone(), supply.clone()));
     crate::keyboard_in::use_keyboard(keyflow);
+    crate::setlists::use_leaving(keyflow);
     // The shared document, read at the screen's pace: someone else's edit
     // (or the song arriving) followed, who's here heard, a typing burst
     // ended by a pause.
@@ -154,7 +155,10 @@ pub fn KeyflowWindow(
                 said = now;
             }
             match player.0.position() {
-                Some(at) => playhead.set(at),
+                Some(at) => {
+                    playhead.set(at);
+                    keyflow.stop_at_the_end(at);
+                }
                 // Stopped by itself (the end): where it stopped is kept.
                 None => {
                     let mut resume = keyflow.resume;
@@ -195,6 +199,16 @@ pub fn KeyflowWindow(
         }
     });
     crate::tabs::use_chart_after_reload(keyflow);
+    // Asked to open on a new chart: once it's known whether this is a phone,
+    // which has gone Home by then, and the chart of before a reload is back.
+    let mut new_first = use_signal(|| keyflow.supply.peek().as_ref().is_some_and(|supply| supply.new_first));
+    use_effect(move || {
+        let measured = keyflow.viewport.read().is_some();
+        if measured && *new_first.peek() {
+            new_first.set(false);
+            keyflow.run(Action::NewChart);
+        }
+    });
     use_hook(move || {
         if let Some(ready) = ready {
             ready.call(keyflow);
@@ -211,6 +225,13 @@ pub fn KeyflowWindow(
     // Edited by finger, its own bar is at the foot.
     let editing = keyflow.touch_pane().is_some();
     use_keyboard_kept(keyflow, editing);
+    // Over the pill: the playing, else the set's next and previous song.
+    let accessory = if playing() {
+        Some(rsx! { Playing {} })
+    } else {
+        (space == SpaceId::Chart && keyflow.in_set().is_some())
+            .then(|| rsx! { div { style: "padding:4px 8px;", crate::setlists::SetStrip { touch: true } } })
+    };
     let foot = (phone && !only && !editing).then(|| Foot::of(keyflow, space, playing()));
     // A phone on its side: clear of the notch beside it.
     let sides = if phone {
@@ -255,7 +276,8 @@ pub fn KeyflowWindow(
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
-                phone_top_bar: phone.then(|| if only || editing { rsx! {} } else { rsx! { PhoneTop {} } }),
+                // The setlists' pages have their own bar.
+                phone_top_bar: phone.then(|| if only || editing || space == SpaceId::Setlists { rsx! {} } else { rsx! { PhoneTop {} } }),
                 theme: phone.then(phone_theme),
                 destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
                 destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),
@@ -265,7 +287,7 @@ pub fn KeyflowWindow(
                     }
                 })),
                 action: foot.and_then(|foot| foot.round),
-                accessory: playing().then(|| rsx! { Playing {} }).filter(|_| phone && !only),
+                accessory: accessory.filter(|_| phone && !only),
                 inside: rsx! { SpaceTabs {} },
                 control_bar: rsx! { ControlBar {} },
                 layout,
@@ -275,12 +297,14 @@ pub fn KeyflowWindow(
                     PhoneColumn {
                         match space {
                             SpaceId::Home => rsx! { PhoneHome {} },
+                            SpaceId::Setlists => rsx! { crate::setlists::SetlistsPage {} },
                             SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
                         }
                     }
                 } else {
                     match space {
                         SpaceId::Home => rsx! { Home {} },
+                        SpaceId::Setlists => rsx! { crate::setlists::SetlistsPage {} },
                         SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
                     }
                 }
@@ -403,9 +427,13 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     let keyflow = keyflow.0;
     let on = keyflow.space();
     let charts = keyflow.open_tabs();
+    let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
             TabFace { title: "Home", colour: None, open: on == SpaceId::Home, onpress: move |()| keyflow.run(Action::Space(SpaceId::Home)) }
+            if has_sets {
+                TabFace { title: "Setlists", colour: None, open: on == SpaceId::Setlists, onpress: move |()| keyflow.run(Action::Space(SpaceId::Setlists)) }
+            }
             // As many charts as are open: the strip scrolls when they don't fit.
             div { "data-tabs": "", style: "flex:0 1 auto; min-width:0; height:100%; display:flex; align-items:center; gap:2px; overflow-x:scroll; overflow-y:hidden; scrollbar-width:none;",
                 for tab in charts {
@@ -421,6 +449,9 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
             }
             NewTab { title: "New chart", onpress: move |_| keyflow.run(Action::NewChart) }
             TitleSpace {}
+            if on == SpaceId::Chart {
+                crate::setlists::SetStrip {}
+            }
             telemetry_view::SettingsButton {}
             span { style: "flex:none; padding:0 12px; font-size:12px; font-weight:700; letter-spacing:0.04em; color:{ACCENT_TEXT};", "Keyflow" }
         }

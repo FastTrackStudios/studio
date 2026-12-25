@@ -97,9 +97,16 @@ fn Field() -> Element {
     let keyflow: Keyflow = use_context();
     let mut pasting = keyflow.pasting;
     let mut typed = use_signal(String::new);
+    let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut bring = move || {
         let text = typed.peek().clone();
         if text.trim().is_empty() {
+            // Nothing to bring in yet: it's still typed there.
+            if let Some(field) = field.peek().clone() {
+                spawn(async move {
+                    let _ = field.set_focus(true).await;
+                });
+            }
             return;
         }
         pasting.set(false);
@@ -128,6 +135,7 @@ fn Field() -> Element {
                     value: "{typed}",
                     style: "flex:0 1 auto; width:100%; height:280px; min-height:60px; box-sizing:border-box; padding:10px 12px; border-radius:10px; border:1px solid {ACCENT}; outline:none; resize:none; background:#0D0E10; color:inherit; font:{font}px ui-monospace, monospace; white-space:pre; overflow:auto;",
                     onmounted: move |event: MountedEvent| async move {
+                        field.set(Some(event.data()));
                         let _ = event.set_focus(true).await;
                     },
                     oninput: move |event| typed.set(event.value()),

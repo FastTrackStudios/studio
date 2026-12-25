@@ -1,7 +1,10 @@
 //! The chart out of Keyflow on a computer: a file through the system's save
 //! dialog, which asks before it replaces one; and on paper: its pages as a
 //! PDF, saved the same way and opened in the system's viewer, to print from
-//! there.
+//! there. On a phone ([`Shared`]) both are iOS's share sheet's to do.
+
+// A phone has no dialog and no viewer to run: what is only theirs isn't used there.
+#![cfg_attr(target_os = "ios", allow(dead_code))]
 
 use std::ffi::OsString;
 use std::io::{self, Write as _};
@@ -22,9 +25,61 @@ const OPENING: Duration = Duration::from_secs(3);
 /// A dialog gone sooner than this wasn't closed by a person: it never opened.
 const NEVER_OPENED: Duration = Duration::from_millis(300);
 
+/// A phone's way: the file made whole in the app's temporary folder, then
+/// handed to the system's share sheet (this), which prints it, saves it
+/// where it's told or sends it.
+pub struct Shared(pub fn(&Path));
+
+impl Shared {
+    fn hand(&self, name: String, bytes: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) -> Handing {
+        let Shared(share) = *self;
+        let (tell, told) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let folder = std::env::temp_dir().join("shared");
+            let made = std::fs::create_dir_all(&folder).map_err(|why| why.to_string());
+            let path = made.and_then(|()| {
+                put(
+                    &Chosen {
+                        path: folder.join(name),
+                        asked_about: true,
+                    },
+                    &bytes()?,
+                )
+            });
+            // The window gone before its answer: nothing to tell.
+            let _ = tell.send(path);
+        });
+        Box::pin(async move {
+            match told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) {
+                Ok(path) => {
+                    share(&path);
+                    Handed::Over
+                }
+                Err(why) => {
+                    tracing::warn!(%why, "keyflow: the chart wasn't handed out");
+                    Handed::Not(format!("Not shared: {why}"))
+                }
+            }
+        })
+    }
+}
+
+impl HandOut for Shared {
+    fn print(&self, title: &str, pages: Vec<String>, _beside: &str) -> Handing {
+        self.hand(file_name(title, "pdf"), move || pdf(&pages))
+    }
+
+    fn save(&self, name: &str, _kind: &str, bytes: &[u8], _beside: &str) -> Handing {
+        let bytes = bytes.to_vec();
+        self.hand(name.to_owned(), move || Ok(bytes))
+    }
+}
+
 /// The system's save dialog, and its viewer.
+#[cfg(not(target_os = "ios"))]
 pub struct Files;
 
+#[cfg(not(target_os = "ios"))]
 impl HandOut for Files {
     fn print(&self, title: &str, pages: Vec<String>, beside: &str) -> Handing {
         let asked = ask(file_name(title, "pdf"), beside);
@@ -109,6 +164,7 @@ fn chosen(path: PathBuf, extension: &str) -> Chosen {
 /// Asks where `name` goes, starting in the folder of the chart at `beside`.
 /// Opened at once, on the window's thread, where a Mac wants it. Nothing
 /// chosen: why.
+#[cfg(not(target_os = "ios"))]
 fn ask(name: String, beside: &str) -> impl Future<Output = Result<Chosen, &'static str>> + 'static {
     let extension = Path::new(&name)
         .extension()
@@ -262,6 +318,30 @@ mod tests {
             assert!((size[2] - 595.0).abs() < 1.0 && (size[3] - 842.0).abs() < 1.0, "{size:?}");
         }
         assert!(pdf(&[]).is_err());
+    }
+
+    #[test]
+    fn a_phone_shares_the_file_made_whole() {
+        use std::sync::Mutex;
+
+        use keyflow_pages::handout::{HandOut as _, Handed};
+
+        static SHARED: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
+        let sheet = super::Shared(|path| {
+            let name = path.file_name().expect("a name").to_string_lossy().into_owned();
+            SHARED.lock().expect("one test").push((name, std::fs::read(path).expect("there")));
+        });
+        for bytes in [b"one".as_slice(), b"two"] {
+            assert_eq!(
+                futures_executor::block_on(sheet.save("Shared Boats.kf", "", bytes, "")),
+                Handed::Over
+            );
+        }
+        let pages = paper("Paper Boats\n#G 97bpm 4/4\n\nVS 4\nG D Em C\n").expect("it reads");
+        assert_eq!(futures_executor::block_on(sheet.print("Paper Boats", pages, "")), Handed::Over);
+        let shared = SHARED.lock().expect("one test");
+        assert_eq!(shared[1], ("Shared Boats.kf".to_owned(), b"two".to_vec()), "the last one's, whole");
+        assert!(shared[2].0.ends_with(".pdf") && shared[2].1.starts_with(b"%PDF"));
     }
 
     #[test]

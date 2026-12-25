@@ -12,7 +12,7 @@ const CHART: &str = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG C Em D\n";
 
 /// The window once `selector` is drawn. The page is engraved on a thread of
 /// its own, which a busy machine keeps waiting past any count of settles.
-fn drawn(window: &mut headless_window::Headless, selector: &str, now_ms: f64) {
+pub(crate) fn drawn(window: &mut headless_window::Headless, selector: &str, now_ms: f64) {
     let began = std::time::Instant::now();
     while window.find(selector).is_none() {
         assert!(began.elapsed().as_secs() < 10, "{selector} is drawn");
@@ -128,7 +128,12 @@ fn keyflows_spaces_start_as_the_owner_laid_them_out() {
         (None, None, None),
         "Home is the centre alone"
     );
-    let chart = spaces.all()[1].layout;
+    let chart = spaces
+        .all()
+        .iter()
+        .find(|space| space.id == crate::actions::SpaceId::Chart.id())
+        .expect("Chart")
+        .layout;
     assert_eq!(chart.toolbar.showing(), Some(parts::TOOLBAR));
     assert_eq!(chart.left.showing(), Some(parts::PALETTE));
     assert_eq!(chart.right.showing(), Some(parts::TEXT));
@@ -2155,6 +2160,51 @@ mod import {
     }
 
     #[test]
+    fn a_window_asked_for_a_new_chart_opens_on_it_on_a_phone_too() {
+        thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+        #[component]
+        fn Asked() -> Element {
+            let entry = Entry {
+                title: "Steady".into(),
+                from: "/charts/steady.kf".into(),
+                text: super::CHART.into(),
+                song: None,
+                snippet: false,
+                unread: false,
+            };
+            let supply = Supply {
+                home_first: true,
+                new_first: true,
+                ..Supply::default()
+            };
+            let (width, height) = WIDTH.with(std::cell::Cell::get);
+            rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry], open: None, supply: Some(supply), size: Some((f64::from(width), f64::from(height))), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        for size in [(402, 874), (1440, 900)] {
+            WIDTH.with(|width| width.set(size));
+            let mut window = Headless::new(VirtualDom::new(Asked), size, 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            let shown = window.in_runtime(|| (keyflow.space(), keyflow.chart.peek().from.clone()));
+            assert_eq!(
+                shown,
+                (crate::actions::SpaceId::Chart, "/charts/untitled.kf".to_owned()),
+                "{size:?}"
+            );
+            // Once: Home stays Home, and nothing entered, nothing is listed.
+            window.in_runtime(|| {
+                let mut keyflow = keyflow;
+                keyflow.go(crate::actions::SpaceId::Home);
+            });
+            window.settle(30.0);
+            window.settle(40.0);
+            let (space, listed) = window.in_runtime(|| (keyflow.space(), keyflow.library.peek().len()));
+            assert_eq!((space, listed), (crate::actions::SpaceId::Home, 1), "{size:?}");
+        }
+    }
+
+    #[test]
     fn a_window_that_is_told_to_opens_on_home_though_it_has_charts() {
         BLOCKED.with(|cell| *cell.borrow_mut() = None);
         #[component]
@@ -3120,6 +3170,17 @@ mod annotating {
         let (window, _) = super::annotating::window();
         assert!(window.find("[data-marks=1]").is_some(), "there when it's opened again");
     }
+}
+
+#[test]
+fn a_chart_is_over_once_its_last_chord_has_rung() {
+    let page = OpenChart::new("Short", "Short\n#C 120bpm 4/4\n\nVS 2\nC\nG\n")
+        .page()
+        .expect("a page");
+    let over = |at| crate::playback::is_over(&page, at);
+    assert!(!over(0.0) && !over(3.9) && !over(4.5), "to the end of bar 2, and while it rings");
+    assert!(over(6.0));
+    assert!(!crate::playback::is_over(&chart::ChartPage::default(), 9.0), "nothing to end");
 }
 
 #[test]

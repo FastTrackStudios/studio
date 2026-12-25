@@ -14,6 +14,16 @@ kind = "app"
 name = "keyflow"
 path = "src/main.rs"
 
+# The iPhone and iPad app (scripts/bundle/ios.sh with APP=keyflow).
+[[bin]]
+name = "keyflow-ios"
+path = "src/bin/keyflow-ios.rs"
+required-features = ["phone"]
+
+[features]
+# Charts in the app's Documents, files opened from outside, crashes sent at the next launch.
+phone = ["dep:crash-report"]
+
 [dependencies]
 dioxus.workspace = true
 
@@ -57,13 +67,31 @@ studio-assembly.workspace = true
 studio-config.workspace = true
 signal.workspace = true
 audio-device.workspace = true
+audio-session.workspace = true
 midi-device.workspace = true
 midi-ports.workspace = true
 transport.workspace = true
 time.workspace = true
+# The setlists every Studio app reads, on Studio's own pages: where the
+# folders are, and the thread that keeps a change.
+launcher-home.workspace = true
+launcher-model.workspace = true
+launcher-view.workspace = true
+setlist.workspace = true
+# What the thread has done, looked for; a phone's file opened before the window is there waits for it.
+futures-timer.workspace = true
 # A person's own marks over a chart, in a file beside it.
 annotations.workspace = true
 serde_json.workspace = true
+# The phone's: its crash files.
+crash-report = { workspace = true, optional = true }
+
+# iOS: the UIScene lifecycle iOS 27 requires, the file picker, the share
+# sheet and the keyboard's height (src/phone/ios.rs).
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSDictionary", "NSGeometry", "NSNotification", "NSSet", "NSString", "NSURL"] }
+objc2-ui-kit = { version = "0.3.2", features = ["UIActivity", "UIActivityViewController", "UIApplication", "UIDocumentPickerViewController", "UIGeometry", "UIOpenURLContext", "UIOrientation", "UIPopoverPresentationController", "UIPresentationController", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIScreen", "UIView", "UIViewController", "UIWindow", "UIWindowScene"] }
 
 # In a browser: the same screens, the charts from the account.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

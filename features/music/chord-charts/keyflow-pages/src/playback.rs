@@ -123,6 +123,16 @@ impl Heard {
     }
 }
 
+/// How long the last chord rings on, seconds.
+const RINGS: f64 = 1.5;
+
+/// Whether `at` is past the last bar of `page` that plays, its sound too.
+#[must_use]
+pub fn is_over(page: &chart::ChartPage, at: f64) -> bool {
+    let end = page.bars().flat_map(|bar| &bar.plays).map(|(_, end)| *end).fold(0.0_f64, f64::max);
+    end > 0.0 && at > end + RINGS
+}
+
 /// The song `chart` is of: its session's, else the chart laid out as one,
 /// as Session lays a chart over a new song.
 ///
