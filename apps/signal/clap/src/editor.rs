@@ -49,6 +49,9 @@ pub struct Status {
     /// The saved effect-tails setting (`on`, `off`, empty: the patch's),
     /// the plug-in's own persisted field, handed over when the editor opens.
     pub effect_tails: Mutex<Option<Arc<std::sync::RwLock<String>>>>,
+    /// The rig's patch chosen here, by name: the plug-in's own persisted
+    /// field. The loader opens the rig on it.
+    pub rig_patch: Arc<std::sync::RwLock<String>>,
     /// The saved live setting's word, handed over as `effect_tails` is.
     pub live_version: Mutex<Option<Arc<std::sync::RwLock<String>>>>,
     /// The live setting the audio thread plays by, packed
@@ -125,9 +128,13 @@ pub fn App() -> Element {
             if lit { "#141518" } else { "#e6e7ea" },
             if lit { "#ff9f40" } else { "#2a2c31" },
         );
-        let asked = Arc::clone(&status);
+        let (asked, chosen) = (Arc::clone(&status), name.clone());
+        let choose = move |_| {
+            asked.asked.store(i as i64, Ordering::Relaxed);
+            asked.rig_patch.write().unwrap_or_else(PoisonError::into_inner).clone_from(&chosen);
+        };
         rsx! {
-            div { key: "{i}", style, onclick: move |_| asked.asked.store(i as i64, Ordering::Relaxed), "{name}" }
+            div { key: "{i}", style, onclick: choose, "{name}" }
         }
     });
     let rig = if patches.is_empty() {

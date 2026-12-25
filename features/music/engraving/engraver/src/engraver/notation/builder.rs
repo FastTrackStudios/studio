@@ -148,6 +148,8 @@ pub struct MeasureBuilder {
     beat_slashes: Vec<bool>,
     /// Tuplet group specifications
     tuplet_groups: Vec<TupletSpec>,
+    /// See [`Self::opening_room`].
+    opening_room: f64,
     /// See [`Self::opens_altered`].
     opens_altered: bool,
     /// See [`Self::left_rooms`].
@@ -220,6 +222,7 @@ impl MeasureBuilder {
             written_rhythm: false,
             beat_slashes: Vec::new(),
             tuplet_groups: Vec::new(),
+            opening_room: 0.0,
             opens_altered: false,
             left_rooms: Vec::new(),
             compact: false,
@@ -747,7 +750,8 @@ impl MeasureBuilder {
         // 2. Add time signature segment
         if let Some(ts) = self.time_signature.filter(|_| self.show_time_signature) {
             let mut seg = Segment::time_sig(current_tick);
-            seg.min_width = spatium * 3.0; // Approximate time sig width (use min_width so spacing respects it)
+            let wider = crate::engraver::layout::tlayout::timesig::wider_than_one_digit(ts.numerator, ts.denominator);
+            seg.min_width = spatium * (3.0 + wider); // Approximate time sig width (use min_width so spacing respects it)
             segment_vec.push(seg);
 
             let (_, ts_node) = layout_timesig(
@@ -1073,6 +1077,9 @@ impl MeasureBuilder {
         if let Some(meter) = segments.iter_mut().next().filter(|s| s.seg_type.contains(SegmentType::TIME_SIG)) {
             meter.extra_leading_space = 0.6 * spatium;
         }
+        if let Some(first) = segments.iter_mut().next() {
+            first.extra_leading_space += self.opening_room;
+        }
 
         // 9. Apply horizontal spacing
         // Account for bar margins when justifying
@@ -1085,6 +1092,24 @@ impl MeasureBuilder {
                 if self.justify { full_width - note_bar_distance } else { full_width }
             })
             .unwrap_or(f64::MAX);
+        // An accidental stands off the head before it, as far as the bar has room.
+        let wanted: Vec<f64> = accidentals
+            .map(|altered| {
+                if altered {
+                    (HEAD_ROOM_SP + ACCIDENTAL_ROOM_SP) * spatium
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let taken: f64 = segments.iter_mut().map(|s| s.min_width + s.extra_leading_space).sum();
+        let mut left = (target_width - taken).max(0.0);
+        let notes = segments.iter_mut().filter(|s| s.seg_type.is_chord_rest());
+        for (before, want) in notes.zip(wanted) {
+            let more = (want - before.min_width).clamp(0.0, left);
+            before.min_width += more;
+            left -= more;
+        }
         let spacing_result = spacing.compute_spacing(&mut segments, target_width, self.justify);
         if !self.tick_x.is_empty() {
             for seg in segments.iter_mut() {
@@ -1154,6 +1179,14 @@ impl MeasureBuilder {
             spillback_positions: Vec::new(),     // Set by chart layout when needed
             open_arcs: Default::default(),       // Set by chart layout when needed
         }
+    }
+
+    /// Room the bar leaves before its first sign or note, in points: what
+    /// is drawn there by another (a key change).
+    #[must_use]
+    pub fn opening_room(mut self, room: f64) -> Self {
+        self.opening_room = room;
+        self
     }
 
     /// Whether another voice's first note has an accidental, which needs its

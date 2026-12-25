@@ -184,6 +184,29 @@ fn a_bypass_has_no_step() {
     assert!((heard[heard.len() - 1] - 0.5).abs() < 1e-6, "off");
 }
 
+/// A block that never goes quiet (a delay fed back for ever) switched off
+/// until it's given up on: on again, it comes up with no step.
+#[test]
+fn a_block_given_up_on_comes_back_with_no_step() {
+    let (control, mut rig) = rig(vec![("a/1", chain(&[("d", "drone")]))], "a/1");
+    // 31 s off.
+    let on_again = 31 * 48_000 / 128;
+    let heard = play_input(
+        &mut rig,
+        on_again + 20,
+        |_| 0.0,
+        |n| {
+            if n == 10 || n == on_again {
+                assert!(control.bypass("a/1", "d", n == 10));
+            }
+        },
+    );
+    let back = &heard[on_again as usize * 128 - 128..];
+    assert_eq!(back[0], 0.0, "silent while it's off");
+    assert!(largest_step(back) < 0.01, "a step of {}", largest_step(back));
+    assert!((back[back.len() - 1] - 0.25).abs() < 1e-6, "and on");
+}
+
 /// A delay switched off goes on repeating what was played into it, and
 /// nothing played after.
 #[test]

@@ -272,7 +272,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         // Normal mode's, whatever the mode: the selection's.
         A::SelectWholeChart
         | A::SelectWholeChord
-        | A::SelectSimilar
+        | A::SelectSimilarNotes
         | A::SelectSimilarInRange
         | A::ExchangeVoices
         | A::ChartCopy

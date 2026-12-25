@@ -277,6 +277,10 @@ impl ProjectState {
         if let Some(text) = &self.chart.text {
             actions.push(SongChartAction::SetChart { text: text.clone() }.into());
         }
+        if let Some(document) = &self.chart.document {
+            let document = document.clone();
+            actions.push(SongChartAction::SetDocument { document }.into());
+        }
         actions.extend(self.safety.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.declared.actions().into_iter().map(ProjectAction::from));
         actions.extend(
@@ -381,7 +385,7 @@ impl ProjectState {
                 .iter()
                 .map(|change| SongKeyAction::RemoveKeyChange { at: change.at }.into()),
         );
-        if self.chart.text.is_some() {
+        if self.chart.text.is_some() || self.chart.document.is_some() {
             actions.push(SongChartAction::ClearChart.into());
         }
         actions.extend(

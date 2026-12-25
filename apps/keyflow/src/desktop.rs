@@ -316,13 +316,13 @@ fn window() -> Element {
     let opener = use_hook(|| {
         let person = Person::here();
         keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry, start| {
-            // An account's song is no file here for another program to share.
-            let between = if keyflow_web_assembly::account::is_theirs(&entry.from) {
-                Between::NoOne
-            } else {
-                Between::here()
-            };
-            live(entry, start, &person, between)
+            // An account's song is shared with the account's devices: it's no file
+            // here for another program to.
+            if keyflow_web_assembly::account::is_theirs(&entry.from) {
+                let shared = keyflow_web_assembly::signing::live(entry);
+                return shared.map_or_else(|| live(entry, start, &person, Between::NoOne), Ok);
+            }
+            live(entry, start, &person, Between::here())
         }))
     });
     // The setlists every Studio app reads, on Studio's own pages.

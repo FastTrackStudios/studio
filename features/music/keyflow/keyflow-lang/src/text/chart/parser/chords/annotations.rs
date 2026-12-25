@@ -134,7 +134,7 @@ impl<'a> ChartParser<'a> {
             .map(|(level, beat)| (level, beat.parse::<u8>().ok().unwrap_or(1)))
             .unwrap_or((token, 1));
         let level = Self::parse_dynamic_level(level_token)?;
-        let placement = parts.next().and_then(Self::parse_placement).unwrap_or(Placement::Below);
+        let placement = Self::closing_placement(parts)?;
         Some(Dynamic { level, beat, placement })
     }
 
@@ -150,7 +150,7 @@ impl<'a> ChartParser<'a> {
         let (start, end) = span.split_once("..").or_else(|| span.split_once('-')).unwrap_or(("1", "1"));
         let start_beat = start.trim_start_matches('@').parse::<u8>().ok().unwrap_or(1);
         let (end_measure_offset, end_beat) = Self::parse_hairpin_end(end, start_beat);
-        let placement = parts.next().and_then(Self::parse_placement).unwrap_or(Placement::Below);
+        let placement = Self::closing_placement(parts)?;
         Some(Hairpin {
             kind,
             start_beat,
@@ -158,6 +158,28 @@ impl<'a> ChartParser<'a> {
             end_beat,
             placement,
         })
+    }
+
+    /// Where a mark's line puts it. None when more is on the line: that is
+    /// music, and the mark is read with it (`dyn mf C F G`).
+    fn closing_placement<'t>(parts: impl Iterator<Item = &'t str>) -> Option<Placement> {
+        let parts: Vec<&str> = parts.collect();
+        // A note on the mark, with nothing in it to play: `(keep it down)`.
+        let plays = |word: &&str| {
+            let word = word.trim_matches(['(', ')']);
+            super::line::is_chord(word)
+                || word.contains(['{', '|', '<', '"', '\\', '@'])
+                || matches!(word.as_bytes(), [b'r' | b's', b'0'..=b'9', ..])
+        };
+        if parts.first().is_some_and(|word| word.starts_with('(')) && !parts.iter().any(plays) {
+            return Some(Placement::Below);
+        }
+        let mut parts = parts.into_iter();
+        let placement = match parts.next() {
+            Some(word) => Self::parse_placement(word)?,
+            None => Placement::Below,
+        };
+        parts.next().is_none().then_some(placement)
     }
 
     /// A hairpin's end: `4` is beat 4 of its own bar; `+2:3` is beat 3 two
