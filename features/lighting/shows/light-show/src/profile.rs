@@ -290,7 +290,12 @@ impl AuthoredLooks {
         {
             std::fs::create_dir_all(dir).map_err(io)?;
         }
-        std::fs::write(path, raw).map_err(io)
+        // Beside it first: a full disk must not leave the looks empty.
+        let part = path.with_extension("part");
+        std::fs::write(&part, raw)
+            .and_then(|()| std::fs::rename(&part, path))
+            .inspect_err(|_| _ = std::fs::remove_file(&part))
+            .map_err(io)
     }
 
     /// Puts one look into the overlay on disk — read, insert, write —
