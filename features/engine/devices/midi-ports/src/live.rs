@@ -279,8 +279,14 @@ impl MidiIn {
             }
             return;
         };
-        for out in self.outs.iter_mut().flatten() {
-            while let Ok(ToPort { slot, event }) = out.from.pop() {
+        // The nodes' together in the order they leave: they're sent in turn,
+        // and one behind a later one would wait for it.
+        let first = |outs: &mut [Option<Out>; OUTS]| {
+            let next = |(at, out): (usize, &mut Option<Out>)| Some((out.as_mut()?.from.peek().ok()?.event.offset, at));
+            outs.iter_mut().enumerate().filter_map(next).min().map(|(_, at)| at)
+        };
+        while let Some(out) = first(&mut self.outs).and_then(|at| self.outs[at].as_mut()) {
+            if let Ok(ToPort { slot, event }) = out.from.pop() {
                 if writer.send(usize::from(slot), block_us, frames, rate, event) {
                     out.held.heard(&event);
                     out.slot = slot;
@@ -596,6 +602,24 @@ mod tests {
         assert_eq!(heard(), [(5, last, [0x82, 60, 0]), (5, last, [0xb2, 64, 0])]);
         audio.block(64, 48_000);
         assert!(heard().is_empty(), "once");
+    }
+
+    /// A clock beside a track's notes: neither holds the other up.
+    #[test]
+    fn what_two_nodes_send_leaves_in_the_order_it_sounds() {
+        let (mut audio, mut control) = midi_in();
+        let (writer, mut sent) = crate::queues::writer(Arc::default());
+        assert!(control.give_writer(writer));
+        let (_, mut notes) = control.out().unwrap();
+        let (_, mut clock) = control.out().unwrap();
+        audio.block(64, 48_000);
+        for (to, slot, offset) in [(&mut notes, 0, 40), (&mut clock, 1, 10), (&mut clock, 1, 50)] {
+            let event = MidiEvent::note_on(offset, 0, 60, 100);
+            to.push(ToPort { slot, event }).unwrap();
+        }
+        audio.after(64, 48_000);
+        let slots: Vec<_> = std::iter::from_fn(|| sent.pop().ok()).map(|out| out.slot).collect();
+        assert_eq!(slots, [1, 0, 1]);
     }
 
     #[test]
