@@ -267,7 +267,7 @@ pub fn song_end(project: &ProjectState) -> f64 {
 }
 
 /// Quick-swap on `tracks`: each one's active comp's area under `at` taken
-/// from the next lane (or, `back`, the one before), and the same on every
+/// from the next lane with a take there (or, `back`, the one before), and the same on every
 /// track of its edit group ([`ProjectState::comped_across_group`]): a
 /// group is swapped once, by its first track here. Where the group can't
 /// follow, each of `tracks` in it is swapped alone. A track with no comp
@@ -282,22 +282,18 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         }
         let owner = Owner::Track(*track);
         let comping = project.comping(owner);
-        // The one that plays, or the one behind the lane that does.
-        let Some(comp) = comping.active_comp().or_else(|| comping.comps().first()) else {
+        // The one chosen, or the one behind the lane that is.
+        let Some(comp) = comping.comp_to_edit() else {
             continue;
         };
         let Some(index) = comp.area_at(at).and_then(|index| u32::try_from(index).ok()) else {
             continue;
         };
-        let action = CompingAction::SwapCompArea {
-            comp: comp.id,
-            index,
-            back,
-        };
-        if comping.apply(&action).is_err() {
+        let swapped = crate::drag::swapped(project, *track, comp.id, index, at, back);
+        if swapped.is_empty() {
             continue;
         }
-        let actions = crate::drag::heard(project, *track, comp.id, vec![action]);
+        let actions = crate::drag::heard(project, *track, comp.id, swapped);
         let follows = !group.is_some_and(|group| apart.contains(&group));
         let spread = follows.then(|| project.comped_across_group(*track, &actions).ok()).flatten();
         if let Some(spread) = spread {
@@ -863,6 +859,14 @@ mod tests {
                 },
             ));
         }
+        let takes = [DRUMS, BASS].into_iter().flat_map(|track| [1, 2, 3].map(|lane| (track, lane)));
+        actions.extend(takes.zip(950..).map(|((track, lane), id)| {
+            let item = item::Item {
+                lane: Some(LaneId(lane)),
+                ..item::Item::new(item::ItemId(id), track, audio_item::KIND, 0.0, 6.0)
+            };
+            ItemAction::AddItem { item }.into()
+        }));
         let project = project().apply_all(&actions).expect("comps");
         let both = timeline(&[
             TimelineAction::SelectTracks {
@@ -871,10 +875,10 @@ mod tests {
             },
             TimelineAction::SetEditCursor { at: 3.0 },
         ]);
-        let swap = |back| CompingAction::SwapCompArea {
+        let swap = |back| CompingAction::SetCompAreaLane {
             comp: CompId(9),
             index: 1,
-            back,
+            lane: LaneId(if back { 1 } else { 3 }),
         };
         assert_eq!(
             asked(Command::SwapCompArea { back: false }, &project, &both),
@@ -902,6 +906,14 @@ mod tests {
         assert!(
             asked(Command::SwapCompArea { back: false }, &project, &past).is_empty(),
             "no area under the cursor"
+        );
+        // Nothing recorded on the next lane down: the one after it.
+        let short = project
+            .apply(&ItemAction::RemoveItem { id: item::ItemId(952) }.into())
+            .expect("removes");
+        assert_eq!(
+            asked(Command::SwapCompArea { back: false }, &short, &drums),
+            edit(on(DRUMS, swap(true)))
         );
         // Drums and Bass an edit group: Drums' swap is the group's, Bass not swapped twice.
         let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Band", editing::Preset::plain());

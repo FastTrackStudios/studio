@@ -17,7 +17,8 @@
 //! under its lane play mask, `render/node.rs:350` at `6985ad98f`; REAPER
 //! made their crossfades. There was no rule of its own to port, so this
 //! one is chosen and stated here.) Where a piece's end is the item's own
-//! end, the item's own fade is kept.
+//! end, the item's own fade is kept, or what is left there of the area's
+//! when that's longer: a take that begins on a seam doesn't start hard.
 
 use alloc::vec::Vec;
 
@@ -48,12 +49,22 @@ fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option
     piece.position = from;
     piece.length = to - from;
     piece.snap_offset = (item.snap_offset - later).clamp(0.0, piece.length);
+    // What's left of the fade where the item begins or ends inside it.
+    let (left_in, left_out) = (start + fade_in - item.position, item.end() - (end - fade_out));
     piece.fade_in = if start > item.position {
         Fade::linear(fade_in)
+    } else if left_in > item.fade_in.seconds && fade_in > 0.0 {
+        Fade::linear(left_in)
     } else {
         item.fade_in
     };
-    piece.fade_out = if end < item.end() { Fade::linear(fade_out) } else { item.fade_out };
+    piece.fade_out = if end < item.end() {
+        Fade::linear(fade_out)
+    } else if left_out > item.fade_out.seconds && fade_out > 0.0 {
+        Fade::linear(left_out)
+    } else {
+        item.fade_out
+    };
     // Both shortened alike when they don't fit what's left.
     let total = piece.fade_in.seconds + piece.fade_out.seconds;
     if total > piece.length {
@@ -344,6 +355,31 @@ mod tests {
                 "each shortened alike"
             );
         }
+    }
+
+    /// A punch comped from its first sample to its last: it comes in and goes
+    /// over what's left of the crossfade, never at once.
+    #[test]
+    fn a_take_that_begins_and_ends_on_its_seams_fades_there() {
+        let punch = Item {
+            position: 3.0,
+            length: 2.0,
+            ..take(2, 2, "b")
+        };
+        let segment = |start: f64, end: f64| {
+            let (start, end) = (start - 0.005, end + 0.005);
+            cut(&punch, start, end, 0.01, 0.01).expect("a piece")
+        };
+        let fades = |piece: &Item| [piece.fade_in.seconds, piece.fade_out.seconds].map(|fade| (fade * 1e6).round() / 1e6);
+        assert_eq!(fades(&segment(3.0, 5.0)), [0.005, 0.005]);
+        assert_eq!(fades(&segment(3.005, 4.995)), [0.01, 0.01]);
+        assert_eq!(fades(&segment(2.0, 6.0)), [0.0, 0.0], "well inside its area: as recorded");
+        let own = Item {
+            fade_in: Fade::linear(0.5),
+            ..punch.clone()
+        };
+        let piece = cut(&own, 2.995, 5.005, 0.01, 0.01).expect("a piece");
+        assert_eq!(piece.fade_in, own.fade_in, "its own, when longer");
     }
 
     /// A fade shortened to the whole of a piece, nothing at the other end:
