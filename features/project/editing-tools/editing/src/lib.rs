@@ -702,10 +702,16 @@ pub enum EditingAction {
     AddEvent { id: EditGroupId, event: Event },
     /// Forget events: their markers go, their sound stays.
     RemoveEditEvents { id: EditGroupId, ids: Vec<EventId> },
-    /// Forget all that is known of what was recorded in `spans`: another
-    /// recording is there now. Every event marked there goes, a hand's too,
-    /// with what was refused and accepted there, and none is refused for it.
-    ForgetEvents { id: EditGroupId, spans: Vec<Span> },
+    /// Forget all that is known of what was recorded in `spans`, of `classes`
+    /// (all when empty): another recording is there now. Every event marked
+    /// there goes, a hand's too, with what was refused there (and accepted,
+    /// for all classes), and none is refused for it.
+    ForgetEvents {
+        id: EditGroupId,
+        spans: Vec<Span>,
+        #[serde(default)]
+        classes: Vec<ClassLabel>,
+    },
     /// Move an event's recorded time; it becomes hand-placed.
     MoveEvent { id: EditGroupId, event: EventId, to: Shift },
     /// Set what is known about some events.
@@ -1154,15 +1160,16 @@ impl Editing {
                     }
                 }
             }
-            EditingAction::ForgetEvents { id, spans } => {
+            EditingAction::ForgetEvents { id, spans, classes } => {
                 for span in spans {
                     check_span(span.from, span.to)?;
                 }
                 let inside = |at: f64| spans.iter().any(|span| span.contains(at));
                 let group = next.group_mut(*id)?;
-                group.events.retain(|event| !inside(event.at));
-                group.refused.retain(|refused| !inside(refused.at));
-                group.accepted.retain(|place| !inside(place.at));
+                let of = |class: &ClassLabel| classes.is_empty() || classes.contains(class);
+                group.events.retain(|event| !(inside(event.at) && of(&event.class)));
+                group.refused.retain(|refused| !(inside(refused.at) && of(&refused.class)));
+                group.accepted.retain(|place| !(inside(place.at) && classes.is_empty()));
                 let left: BTreeSet<EventId> = group.events.iter().map(|event| event.id.clone()).collect();
                 for event in &mut group.events {
                     event.ride.take_if(|ride| !left.contains(&ride.leader));

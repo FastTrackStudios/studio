@@ -431,9 +431,9 @@ fn seam_fades(project: &ProjectState, track: TrackId, comp: CompId, index: u32, 
 
 /// A click on a take: the comp's area there comes from `lane`; where the
 /// comp has none, `lane`'s item there is put in, as far as the areas beside
-/// it. In a comp not made yet, over a finished edit, that is the area the
-/// comp behind it has there. Empty when it's this lane's already, or nothing
-/// of it is there.
+/// it. Over a finished edit, in a comp not made yet or where that comp still
+/// plays the edit, it is the phrase the comp behind it has there. Empty when
+/// it's this lane's already, or nothing of it is there.
 fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at: f64) -> Vec<CompingAction> {
     let comping = project.comping(Owner::Track(track));
     let made = comping.comp(comp);
@@ -443,10 +443,17 @@ fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at
         area: Area::new(start, end, lane),
     };
     if let Some((there, index)) = areas.iter().zip(0_u32..).find(|(area, _)| (area.start..area.end).contains(&at)) {
-        return match made {
-            None => first_comp(project, track, comp, area(there.start, there.end)),
-            Some(_) if there.lane == lane => Vec::new(),
-            Some(_) => vec![CompingAction::SetCompAreaLane { comp, index, lane }],
+        let phrase = phrase_behind(project, track, at).map(|(_, _, phrase)| phrase);
+        return match (made, phrase) {
+            (None, phrase) => {
+                let there = phrase.unwrap_or(*there);
+                first_comp(project, track, comp, area(there.start, there.end))
+            }
+            (Some(_), _) if there.lane == lane => Vec::new(),
+            (Some(_), Some(phrase)) if made_since(project, track, &comping, there.lane) => {
+                vec![area(phrase.start.max(there.start), phrase.end.min(there.end))]
+            }
+            (Some(_), _) => vec![CompingAction::SetCompAreaLane { comp, index, lane }],
         };
     }
     let Some(item) = project
@@ -491,12 +498,15 @@ pub(crate) fn first_comp(project: &ProjectState, track: TrackId, comp: CompId, a
         CompingAction::CreateComp { id: comp, name },
         CompingAction::SetActiveComp { id: Some(comp) },
     ];
-    if let Some(lane) = finished(project, track) {
-        // As far as the edit goes on any mic: each is cut a little apart.
-        let lanes = members()
-            .filter_map(|member| Some((member, finished(project, member)?)))
-            .chain([(track, lane)]);
-        let (start, end) = lanes
+    if let Some(lane) = over_a_finished(project, track) {
+        // As far as what plays goes on any mic: each is cut a little apart.
+        let playing = |track| match project.comping(Owner::Track(track)).active() {
+            Some(Choice::Lane(lane)) => Some((track, lane)),
+            Some(Choice::Comp(_)) | None => None,
+        };
+        let (start, end) = members()
+            .chain([track])
+            .filter_map(playing)
             .flat_map(|(track, lane)| project.items.on(track).filter(move |item| item.lane == Some(lane)))
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(start, end), item| {
                 (start.min(item.position), end.max(item.end()))
@@ -509,6 +519,46 @@ pub(crate) fn first_comp(project: &ProjectState, track: TrackId, comp: CompId, a
     actions
 }
 
+/// The lane `track` plays when it, or another track of its edit group, plays
+/// a finished edit no comp has ([`finished`]): a gesture on one mic is made
+/// on them all.
+pub(crate) fn over_a_finished(project: &ProjectState, track: TrackId) -> Option<LaneId> {
+    let Some(Choice::Lane(lane)) = project.comping(Owner::Track(track)).active() else {
+        return None;
+    };
+    let group = project.editing.group_of(track);
+    let mut members = group.into_iter().flat_map(|group| group.tracks.iter().map(|member| member.track));
+    (finished(project, track).is_some() || members.any(|member| finished(project, member).is_some())).then_some(lane)
+}
+
+/// The area `track`'s comps take from a take at `at`, the first that does:
+/// which comp's, which of its areas, and it. Behind a finished edit it is
+/// the phrase that was edited there.
+pub(crate) fn phrase_behind(project: &ProjectState, track: TrackId, at: f64) -> Option<(CompId, u32, Area)> {
+    let comping = project.comping(Owner::Track(track));
+    let of_a_take = |area: &Area| (area.start..area.end).contains(&at) && !made_since(project, track, &comping, area.lane);
+    comping.comps().iter().find_map(|comp| {
+        let (area, index) = comp.areas.iter().zip(0_u32..).find(|(area, _)| of_a_take(area))?;
+        Some((comp.id, index, *area))
+    })
+}
+
+/// Whether `lane` of `track` was made from its takes, none of them itself: a
+/// kit's cut and quantized lane, or a comp made items.
+pub(crate) fn made_since(project: &ProjectState, track: TrackId, comping: &comping::Comping, lane: LaneId) -> bool {
+    let group = project.editing.group_of(track);
+    let member = group.and_then(|group| group.tracks.iter().find(|member| member.track == track));
+    member.and_then(|member| member.lanes).is_some_and(|lanes| lanes.edit == lane) || made_items(comping, lane)
+}
+
+/// Whether `lane` has the name a comp made items gets.
+fn made_items(comping: &comping::Comping, lane: LaneId) -> bool {
+    comping
+        .lane(lane)
+        .and_then(|lane| lane.name.trim().strip_prefix(['C', 'c']))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The lane `track` plays when it is a finished edit of its takes that no
 /// comp has: a kit's cut and quantized lane, or a comp made items
 /// ([`crate::commands`]) that were edited since. A comp of the takes has
@@ -518,17 +568,11 @@ pub(crate) fn finished(project: &ProjectState, track: TrackId) -> Option<LaneId>
     let Some(Choice::Lane(lane)) = comping.active() else {
         return None;
     };
-    let group = project.editing.group_of(track);
-    let member = group.and_then(|group| group.tracks.iter().find(|member| member.track == track));
-    if member.and_then(|member| member.lanes).is_some_and(|lanes| lanes.edit == lane) {
-        return Some(lane);
+    if !made_since(project, track, &comping, lane) {
+        return None;
     }
-    let made_items = comping
-        .lane(lane)
-        .and_then(|lane| lane.name.trim().strip_prefix(['C', 'c']))
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    let comp = comping.comps().first().filter(|_| made_items)?;
-    (!same_sound(project, track, &comping, lane, comp.id)).then_some(lane)
+    let as_comped = |comp: &comping::Comp| made_items(&comping, lane) && same_sound(project, track, &comping, lane, comp.id);
+    (!comping.comps().first().is_some_and(as_comped)).then_some(lane)
 }
 
 /// Whether `lane` plays what `comp` does wherever the comp has anything,
@@ -748,7 +792,7 @@ pub fn grab(does: Does, under: &Under<'_>, at: PointerAt) -> Option<Grab> {
 #[must_use]
 pub fn swipe_comp(project: &ProjectState, track: TrackId) -> CompId {
     let comping = project.comping(Owner::Track(track));
-    let behind = || comping.comps().first().filter(|_| finished(project, track).is_none());
+    let behind = || comping.comps().first().filter(|_| over_a_finished(project, track).is_none());
     comping.active_comp().or_else(behind).map_or_else(
         || CompId(comping.comps().iter().map(|comp| comp.id.0).max().unwrap_or(0) + 1),
         |comp| comp.id,
@@ -2048,6 +2092,54 @@ mod tests {
             [Area::new(0.0, 12.0, TAKE_2), Area::new(12.0, 21.0, EDIT)],
             "the area the old comp has there"
         );
+        // And the next click takes no more than the old comp's area either.
+        let again = swiped(&swiped(&kit, 15.0, 16.0), 3.0, 3.0);
+        assert_eq!(
+            playing(&again, BASS),
+            [
+                Area::new(0.0, 12.0, TAKE_2),
+                Area::new(12.0, 15.0, EDIT),
+                Area::new(15.0, 16.0, TAKE_2),
+                Area::new(16.0, 21.0, EDIT)
+            ]
+        );
+    }
+
+    /// Swiped on a mic that has no edit (put up since the kit was cut), the
+    /// others keep theirs outside the swipe.
+    #[test]
+    fn a_take_swiped_on_a_mic_without_an_edit_keeps_the_others() {
+        use editing::{EditGroupId, EditingAction};
+        let kit = quantized();
+        let bare = kit
+            .apply_all(&[
+                EditingAction::SetTrackLanes {
+                    id: EditGroupId(1),
+                    track: GUITAR,
+                    lanes: None,
+                }
+                .into(),
+                LaneAction {
+                    owner: Owner::Track(GUITAR),
+                    action: CompingAction::PlayLane { lane: LaneId(1) },
+                }
+                .into(),
+            ])
+            .expect("builds");
+        let grab = Grab::Swipe {
+            track: GUITAR,
+            comp: swipe_comp(&bare, GUITAR),
+            lane: TAKE_2,
+            from: 6.0,
+        };
+        let edits = release(&bare, &Timeline::default(), grab, at(8.0, GUITAR), Held::NONE, &Bindings::default());
+        let Some(Edit::Together(actions)) = edits.first() else {
+            panic!("one step: {edits:?}")
+        };
+        let done = bare.apply_all(actions).expect("applies");
+        let swiped = |lane| [Area::new(0.0, 6.0, lane), Area::new(6.0, 8.0, TAKE_2), Area::new(8.0, 21.0, lane)];
+        assert_eq!(playing(&done, GUITAR), swiped(LaneId(1)));
+        assert_eq!(playing(&done, BASS), swiped(EDIT));
     }
 
     /// The quick-swap too, by its key.
@@ -2068,7 +2160,7 @@ mod tests {
             held: &[],
             held_from: None,
         };
-        let asked = crate::commands::resolve(crate::bindings::Command::SwapCompArea { back: false }, &now);
+        let asked = crate::commands::resolve(key_bindings::Command::SwapCompArea { back: false }, &now);
         let [crate::commands::Asked::Edit(Edit::Together(actions))] = &asked[..] else {
             panic!("one step: {asked:?}")
         };

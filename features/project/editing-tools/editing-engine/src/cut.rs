@@ -433,6 +433,7 @@ pub fn cut_with(
             .iter()
             .flat_map(|lanes| slicing_dsp::render::laid_by_hand(lanes, &now, span, joins));
         kept.extend(by_hand.filter(|(from, to)| silenced.replaced.iter().any(|at| from <= at && at < to)));
+        make_room(&mut kept, &hits_now, &hits, lead, xfade);
         report.notes.extend(left_by_hand(&kept));
     }
     for lanes in &lanes {
@@ -454,6 +455,26 @@ pub fn cut_with(
         report,
         ..EditOutcome::default()
     })
+}
+
+/// `kept` short of the strokes beside them that go into them (played as
+/// `was`, then as `now`): those keep their attacks.
+fn make_room(kept: &mut Vec<(f64, f64)>, was: &[Hit], now: &[Hit], lead: f64, crossfade: f64) {
+    for hit in now {
+        let near = was.partition_point(|h| h.at < hit.at - 1e-6);
+        let Some(before) = was.get(near).filter(|h| (h.at - hit.at).abs() < 1e-5) else {
+            continue;
+        };
+        let (from, to) = (before.at + before.shift, hit.at + hit.shift);
+        for (start, end) in kept.iter_mut() {
+            if from < *start + lead {
+                *start = start.max(to + INSEPARABLE);
+            } else if from - lead >= *end - crossfade - 1e-3 {
+                *end = end.min(to - lead - crossfade);
+            }
+        }
+    }
+    kept.retain(|(start, end)| end > start);
 }
 
 /// What is said of the stretches `kept` as a hand laid them: once each, for
@@ -510,20 +531,31 @@ fn silenced(song: &Song, group: &EditGroup, edit: &Edit, tracks: &[(&GroupTrack,
         .iter()
         .map(|(t, lanes)| (song.on_lane(t.track, Some(lanes.edit)), song.on_lane(t.track, Some(lanes.source))))
         .collect();
+    // Whether slice `k` of a lane goes on, slice by slice, from the one that
+    // plays at `from`: drawn on from it, not laid in after it.
+    let runs_on = |lane: &[item::Item], k: usize, from: f64| {
+        let begun = lane[..=k].iter().rposition(|slice| slice.position <= from).unwrap_or(0);
+        lane[begun..=k].windows(2).all(|pair| {
+            let seam = pair[1].position;
+            source_of(&pair[0]) == source_of(&pair[1]) && (pair[0].content_time(seam) - pair[1].content_time(seam)).abs() < LEEWAY / 2.0
+        })
+    };
     for recorded in gone {
         let at = recorded + shift_at(hits_now, recorded);
         let before = hits_now[..hits_now.partition_point(|h| h.at < recorded)]
             .last()
             .map_or(0.0, |h| h.at);
+        let plays_before = before + shift_at(hits_now, before);
         let (mut sounds, mut drawn_on) = (false, false);
         for (edit, source) in &lanes {
-            for slice in edit.iter().filter(|item| item.position <= at && at < item.end()) {
+            for (k, slice) in edit.iter().enumerate().filter(|(_, item)| item.position <= at && at < item.end()) {
                 sounds = true;
                 // The stretch of the recording from the stroke before to it.
-                drawn_on |= source.iter().any(|item| {
+                let of_it = source.iter().any(|item| {
                     let (from, to) = (item.content_time(before) - LEEWAY, item.content_time(recorded) + LEEWAY);
                     source_of(item) == source_of(slice) && (from..to).contains(&slice.content_time(at))
                 });
+                drawn_on |= of_it && runs_on(edit, k, plays_before);
             }
         }
         if drawn_on {

@@ -212,6 +212,9 @@ impl ProjectState {
     /// lanes: `actions` alone. Lanes, and renaming, moving or deleting a
     /// comp, stay the track's own.
     ///
+    /// A comp the gesture makes of the whole lane that plays is, on each
+    /// track, made of what that one plays.
+    ///
     /// A track without one of the takes (a mic put up later) keeps what it
     /// plays wherever the gesture takes from that one, and follows the rest;
     /// without any of them, it is left alone.
@@ -288,6 +291,42 @@ impl ProjectState {
                         else {
                             continue;
                         };
+                        for same in followed(action, before, after, there, &lane_for).unwrap_or_default() {
+                            follow(&mut now, same)?;
+                        }
+                    }
+                } else if let Some((lane, start, end)) = whole_of_what_plays(&steps[0], actions, *id) {
+                    // Each its own of what it plays, then the gesture on it.
+                    let mut from = actions.iter().filter_map(|action| match action {
+                        CompingAction::AddCompArea { comp, area } if comp == id => Some(area.lane),
+                        _ => None,
+                    });
+                    if from.clone().next().is_some() && from.all(|lane| lane_for(lane).is_none()) {
+                        continue;
+                    }
+                    let playing = playing_in(&was, start, end);
+                    let playing = match lane_for(lane) {
+                        Some(lane) if playing.is_empty() => alloc::vec![Area::new(start, end, lane)],
+                        _ => playing,
+                    };
+                    follow(
+                        &mut now,
+                        CompingAction::CreateComp {
+                            id: theirs,
+                            name: comp.name.clone(),
+                        },
+                    )?;
+                    for area in playing {
+                        follow(&mut now, CompingAction::AddCompArea { comp: theirs, area })?;
+                    }
+                    for (n, action) in actions.iter().enumerate().filter(|(_, action)| touched_comp(action) == Some(*id)) {
+                        let (Some(before), Some(after), Some(there)) = (steps[n].comp(*id), steps[n + 1].comp(*id), now.comp(theirs))
+                        else {
+                            continue;
+                        };
+                        if matches!(action, CompingAction::CompWholeLane { .. }) {
+                            continue;
+                        }
                         for same in followed(action, before, after, there, &lane_for).unwrap_or_default() {
                             follow(&mut now, same)?;
                         }
@@ -506,6 +545,20 @@ impl ProjectState {
         next.compings.set(Owner::Item(first.id), takes);
         Ok(next)
     }
+}
+
+/// Of `actions` that make the comp `id`, the lane that played before them
+/// laid whole in it, from where to where: a comp started from what plays.
+fn whole_of_what_plays(was: &Comping, actions: &[CompingAction], id: CompId) -> Option<(LaneId, f64, f64)> {
+    if was.comp(id).is_some() {
+        return None;
+    }
+    actions.iter().find_map(|action| match action {
+        CompingAction::CompWholeLane { comp, lane, start, end } if *comp == id && was.active() == Some(Choice::Lane(*lane)) => {
+            Some((*lane, *start, *end))
+        }
+        _ => None,
+    })
 }
 
 /// What `comping` plays from `start` to `end`, as areas of a comp.

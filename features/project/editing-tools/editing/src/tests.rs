@@ -2026,7 +2026,15 @@ fn a_stretch_recorded_again_forgets_what_was_marked_there() {
     let forget = |from, to| EditingAction::ForgetEvents {
         id: G,
         spans: vec![Span { from, to }],
+        classes: Vec::new(),
     };
+    let of_b = EditingAction::ForgetEvents {
+        id: G,
+        spans: vec![Span { from: 2.0, to: 7.0 }],
+        classes: vec![ClassLabel::new("B")],
+    };
+    let of_b = song.apply(&of_b).unwrap();
+    assert_eq!((g(&of_b).events.len(), g(&of_b).refused.len(), g(&of_b).accepted.len()), (2, 2, 2));
     let after = song.apply(&forget(2.0, 4.0)).unwrap();
     let left: Vec<&str> = g(&after).events.iter().map(|event| event.id.0.as_str()).collect();
     assert_eq!(left, ["e1", "e3"]);

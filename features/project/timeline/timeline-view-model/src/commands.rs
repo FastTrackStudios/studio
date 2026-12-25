@@ -5,7 +5,7 @@
 //! REAPER; here each is a pure function from what's shown to actions, as
 //! the gestures beside it ([`crate::gesture`]) are.
 
-use comping::CompingAction;
+use comping::{Area, CompingAction};
 use item::ItemAction;
 use key_bindings::Command;
 use marker::{MarkId, Marker, MarkerAction};
@@ -20,7 +20,7 @@ use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 use transport::TransportAction;
 
-use crate::drag::TakeLanes;
+use crate::drag::{self, TakeLanes};
 use crate::{Edit, gesture, ruler};
 
 /// What a command needs to know of the window: the document, this
@@ -339,30 +339,46 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         let Some(comp) = comping.active_comp().or_else(|| comping.comps().first()) else {
             continue;
         };
-        let Some(index) = comp.area_at(at).and_then(|index| u32::try_from(index).ok()) else {
-            continue;
-        };
-        let action = CompingAction::SwapCompArea {
-            comp: comp.id,
-            index,
-            back,
-        };
-        if comping.apply(&action).is_err() {
-            continue;
-        }
-        let actions = if crate::drag::finished(project, *track).is_some() {
-            // Swapped in a new comp of the edit, not in the one behind it.
+        let here = comp
+            .area_at(at)
+            .and_then(|index| Some((u32::try_from(index).ok()?, comp.areas[index])));
+        let new = drag::over_a_finished(project, *track).is_some();
+        let edited = new || here.is_some_and(|(_, area)| drag::made_since(project, *track, &comping, area.lane));
+        let behind = drag::phrase_behind(project, *track, at).filter(|_| edited);
+        let actions = if let Some((of, index, phrase)) = behind {
+            // Over a finished edit: the phrase it was made of there, from the
+            // next take, in the comp of the edit (or a new one).
+            let swap = CompingAction::SwapCompArea { comp: of, index, back };
             let Some(area) = comping
-                .apply(&action)
+                .apply(&swap)
                 .ok()
-                .and_then(|swapped| Some(swapped.comp(comp.id)?.areas[index as usize]))
+                .and_then(|swapped| Some(swapped.comp(of)?.areas[index as usize]))
+                .filter(|area| area.lane != phrase.lane)
             else {
                 continue;
             };
-            let comp = crate::drag::swipe_comp(project, *track);
-            crate::drag::first_comp(project, *track, comp, CompingAction::AddCompArea { comp, area })
+            let comp = if new { drag::swipe_comp(project, *track) } else { comp.id };
+            let area = match here.filter(|_| !new) {
+                Some((_, here)) => Area::new(area.start.max(here.start), area.end.min(here.end), area.lane),
+                None => Area::new(area.start, area.end, area.lane),
+            };
+            let swapped = CompingAction::AddCompArea { comp, area };
+            if new {
+                drag::first_comp(project, *track, comp, swapped)
+            } else {
+                vec![swapped]
+            }
         } else {
-            crate::drag::heard(project, *track, comp.id, vec![action])
+            let Some((index, _)) = here.filter(|_| !new) else { continue };
+            let swap = CompingAction::SwapCompArea {
+                comp: comp.id,
+                index,
+                back,
+            };
+            if comping.apply(&swap).is_err() {
+                continue;
+            }
+            drag::heard(project, *track, comp.id, vec![swap])
         };
         let follows = !group.is_some_and(|group| apart.contains(&group));
         let spread = follows.then(|| project.comped_across_group(*track, &actions).ok()).flatten();

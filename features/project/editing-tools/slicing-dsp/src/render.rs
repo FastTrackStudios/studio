@@ -263,15 +263,18 @@ pub fn laid_by_hand(lanes: &TrackLanes, was: &[Piece], span: (f64, f64), joins: 
             .any(|item| (item.content_time(at) - slice.content_time(at)).abs() < ELSEWHERE)
     };
     let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut reached = f64::NEG_INFINITY;
     for slice in &lanes.edit {
         if as_laid(slice, f64::midpoint(slice.position, slice.end())) {
             continue;
         }
         let (from, to) = (slice.position + slice.fade_in.seconds, slice.end() - slice.fade_out.seconds);
         match out.last_mut() {
-            Some((_, till)) if from - *till <= NEAR => *till = till.max(to),
+            // Side by side, however long they crossfade.
+            Some((_, till)) if slice.position - reached <= NEAR => *till = till.max(to),
             _ => out.push((from, to)),
         }
+        reached = reached.max(slice.end());
     }
     out
 }

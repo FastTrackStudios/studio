@@ -942,9 +942,10 @@ fn pasted_over(engine: &EditingEngine, song: &Song, (from, to): (f64, f64), by: 
 /// nor a refusal because there is too far to draw it.
 #[test]
 fn bars_pasted_over_others_stay_when_the_kit_is_moved_again() {
-    for (from, to) in [(2.95, 3.95), (2.95, 5.45)] {
+    // The second is one stroke's beat over the one after it.
+    for (from, to, by) in [(2.95, 3.95, 2.5), (3.45, 3.95, -0.5), (2.95, 5.45, 2.5)] {
         let (song, _, _, engine) = prepared();
-        let song = pasted_over(&engine, &song, (from, to), 2.5);
+        let song = pasted_over(&engine, &song, (from, to), by);
         let (quantized, outcome, _) = run(&engine, &song, quantize(16));
         assert!(outcome.report.moved > 4, "{:?}", outcome.report);
         assert!(
@@ -1082,6 +1083,40 @@ fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
         assert_eq!(take(&quantized), take(&song));
     }
     assert!(outcome.report.notes.iter().any(|note| note.starts_with("comped since it was cut")));
+}
+
+/// The strokes of the edit either side of a swiped take were recorded a
+/// little apart from where they play: they are kept whole, and those the
+/// take covers are gone, whichever side of the swipe they were recorded on.
+#[test]
+fn the_strokes_beside_a_swiped_take_keep_their_attacks() {
+    // From just before one stroke's line to just before another's.
+    let (song, engine) = with_a_take_swiped_in((2.99, 4.99));
+    let outside = |song: &Song| -> Vec<f64> {
+        let g = group(song);
+        let mut played: Vec<f64> = g.events.iter().filter_map(|event| song.plays(&g, event)).collect();
+        played.retain(|at| !(2.9..4.95).contains(at));
+        played.sort_by(f64::total_cmp);
+        played
+    };
+    let (quantized, ..) = run(&engine, &song, quantize(16));
+    let (was, now) = (outside(&song), outside(&quantized));
+    assert_eq!(was.len(), now.len(), "{was:?} {now:?}");
+    let next = stroke(&quantized, 5.0);
+    let recorded = group(&quantized).event(&next).unwrap().at;
+    for track in &group(&quantized).tracks {
+        let source = quantized.source_items(track);
+        let there = source
+            .iter()
+            .filter(|item| item.position <= recorded && recorded < item.end())
+            .last()
+            .unwrap();
+        assert_eq!(
+            editing::service::source_of(there).map(|file| file.contains('2')),
+            Some(false),
+            "its attack is in the recording"
+        );
+    }
 }
 
 /// An older comp chosen again has nothing of the edit: the edit stays as it

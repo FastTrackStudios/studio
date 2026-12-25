@@ -169,8 +169,14 @@ fn unheard_edits(song: &Song, group: &EditGroup) -> Vec<String> {
             comping::Choice::Lane(playing) => format!("lane {}", comping.lane(playing)?.name),
             comping::Choice::Comp(id) => {
                 let comp = comping.comp(id)?;
-                if comp.areas.iter().any(|area| area.lane == lanes.edit) {
+                if comp.areas.iter().all(|area| area.lane == lanes.edit) {
                     return None;
+                }
+                if comp.areas.iter().any(|area| area.lane == lanes.edit) {
+                    return Some(format!(
+                        "{name} plays comp {}: what that takes from other lanes isn't moved",
+                        comp.name
+                    ));
                 }
                 format!("comp {}", comp.name)
             }
@@ -260,20 +266,20 @@ impl EditingEngine {
         let Some(group) = song.group(request.group()).ok().filter(|_| hears) else {
             return Ok(None);
         };
-        let Some(taken_in::TakenIn { mut outcome, spans }) = taken_in::taken_in(song, group)? else {
+        let Some(taken_in::TakenIn { mut outcome, heard }) = taken_in::taken_in(song, group)? else {
             return Ok(None);
         };
         let mut song = song.after(&outcome)?;
-        for span in spans {
-            let found = self.detect(
-                &song,
-                song.group(request.group())?,
-                Some(span),
-                &[],
-                &editing::DetectPatch::default(),
-            )?;
-            song = song.after(&found)?;
-            outcome.editing.extend(found.editing);
+        for (span, classes) in heard {
+            let group = song.group(request.group())?;
+            // One that can't be heard is moved by what is marked, as before.
+            match self.detect(&song, group, Some(span), &classes, &editing::DetectPatch::default()) {
+                Ok(found) => {
+                    song = song.after(&found)?;
+                    outcome.editing.extend(found.editing);
+                }
+                Err(why) => outcome.report.notes.push(format!("no hits found in it: {why}")),
+            }
         }
         Ok(Some((outcome, song)))
     }
@@ -298,6 +304,7 @@ impl EditingEngine {
         let forgotten = (!others.is_empty()).then(|| EditingAction::ForgetEvents {
             id: group.id,
             spans: others,
+            classes: Vec::new(),
         });
         let mut outcome = editing_only(forgotten.into_iter().chain([found]).collect());
         outcome.report.notes = unheard;
