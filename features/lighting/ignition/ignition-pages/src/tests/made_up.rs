@@ -555,6 +555,14 @@ pub fn MadeUp(state: State) -> Element {
     // The set's songs, a wide window's tabs.
     let songs = use_signal(|| ["Steady Ground", "Paper Boats", "Harbor Lights"].map(str::to_owned).to_vec());
     let mut open_song = use_signal(|| Some(0));
+    let signing = asked.clone();
+    let signed_out = state.words.split(',').any(|word| word == "signed-out");
+    use_hook(move || {
+        if signed_out {
+            let press = move |()| signing.borrow_mut().push("SignIn".to_owned());
+            provide_context(launcher_view::editing::SignIn(Callback::new(press)));
+        }
+    });
     let pressed_song = asked.clone();
     let on_song = move |n: usize| {
         open_song.set(Some(n));
@@ -580,9 +588,11 @@ impl PartialEq for AskedHere {
 #[component]
 fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: AskedHere, width: f64) -> Element {
     let log = asked.0;
+    // Signed out there is no set to have open.
+    let signed_out = launcher_view::editing::use_sign_in().is_some();
     let mut at = use_signal(|| Where {
         app: App::Ignition,
-        stack: vec![Opened::Setlist(set_id())],
+        stack: vec![if signed_out { Opened::Realtime } else { Opened::Setlist(set_id()) }],
         tab: Some(tab),
         ..Where::default()
     });
@@ -598,7 +608,7 @@ fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: As
     });
     let mut manual = use_signal(|| !show);
     let launcher = use_signal(Launcher::default);
-    let running = use_signal(|| Some(order()));
+    let running = use_signal(|| (!signed_out).then(order));
     let (session, song) = (use_signal(|| None), use_signal(|| None));
     let width = use_signal(|| width);
     let shell = ignition_pages::shell::use_shell();

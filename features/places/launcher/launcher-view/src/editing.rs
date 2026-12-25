@@ -53,6 +53,27 @@ impl Editing {
     }
 }
 
+/// Nobody is signed in, and signing in is what this does (a page in a
+/// browser): where the setlists would be, the pages say so ([`AskSignIn`]).
+#[derive(Clone, Copy, PartialEq)]
+pub struct SignIn(pub Callback<()>);
+
+#[must_use]
+pub fn use_sign_in() -> Option<SignIn> {
+    try_use_context()
+}
+
+/// Why there are no setlists here, and the way to them.
+#[component]
+pub fn AskSignIn(sign_in: SignIn) -> Element {
+    rsx! {
+        div { class: "ln-empty", "data-sign-in": "",
+            p { "Sign in to keep your setlists." }
+            button { class: "ln-signin", "data-home-press": "sign-in", onclick: move |_| sign_in.0.call(()), "Sign in" }
+        }
+    }
+}
+
 /// A chart of the app's own that isn't a song of the library.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chart {

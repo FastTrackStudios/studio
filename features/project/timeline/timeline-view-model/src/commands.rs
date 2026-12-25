@@ -7,6 +7,7 @@
 
 use comping::CompingAction;
 use item::ItemAction;
+use item_editing::{Landed, go_along};
 use key_bindings::Command;
 use marker::{MarkId, Marker, MarkerAction};
 use mixer::MixerAction;
@@ -153,7 +154,11 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
             }
             asked
         }
-        Command::DeleteSelectedItems => together(presence.items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect()),
+        Command::DeleteSelectedItems => {
+            let going: Vec<Landed> = presence.items.iter().filter_map(|id| now.project.items.get(*id)).map(Landed::gone).collect();
+            let removed = presence.items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into());
+            together(removed.chain(go_along(now.project, &going)).collect())
+        }
         // `by_hand`'s, above.
         Command::SplitAtCursor
         | Command::CopyItems

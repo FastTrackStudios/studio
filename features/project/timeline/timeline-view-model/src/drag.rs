@@ -14,6 +14,7 @@
 
 use comping::{Area, Choice, CompId, CompingAction, Edge, LaneId};
 use item::{Item, ItemAction, ItemId};
+use item_editing::{Landed, go_along};
 use project::{ProjectState, lanes::LaneAction, lanes::Owner};
 use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, Range, RazorArea, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
@@ -911,6 +912,7 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
         id
     };
     let mut actions = Vec::new();
+    let mut landed = Vec::new();
     let lanes = TakeLanes::of(project, timeline);
     for area in areas {
         let Range { start, end } = area.range;
@@ -921,18 +923,23 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
             .filter(|item| item.track == area.track && item.position < end && item.end() > start && lanes.razored(item, area.range))
         {
             let (from, to) = (item.position.max(start), item.end().min(end));
+            let Some(part) = project.in_beats().part(item, from, to) else {
+                continue;
+            };
+            let was = Item {
+                fade_in: Default::default(),
+                fade_out: Default::default(),
+                ..part
+            };
+            let position = (from + by).max(0.0);
+            let now = project.in_beats().moved(&was, position);
             if copy {
-                let mut piece = Item {
-                    id: fresh(),
-                    fade_in: Default::default(),
-                    fade_out: Default::default(),
-                    ..item.clone()
-                };
-                piece.cut_to(from, to);
-                piece.position = (from + by).max(0.0);
+                landed.push(Landed::copied(&was, &now));
+                let piece = Item { id: fresh(), ..now };
                 actions.push(ItemAction::AddItem { item: piece }.into());
                 continue;
             }
+            landed.push(Landed::moved(&was, &now));
             let mut inside = item.id;
             if start > item.position {
                 let id = fresh();
@@ -960,12 +967,13 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
                 ItemAction::MoveItem {
                     id: inside,
                     track: area.track,
-                    position: (from + by).max(0.0),
+                    position,
                 }
                 .into(),
             );
         }
     }
+    actions.extend(go_along(project, &landed));
     let moved: Vec<RazorArea> = areas
         .iter()
         .map(|area| RazorArea {

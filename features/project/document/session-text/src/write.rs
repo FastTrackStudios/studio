@@ -694,7 +694,8 @@ fn area(area: &Area) -> String {
 }
 
 /// One owner's comping: its lanes in order, its record lane, its comps and
-/// what plays. Times are the owner's: project seconds on a track, content
+/// what plays (the choice: a lane auditioned over it is nobody's change to
+/// keep). Times are the owner's: project seconds on a track, content
 /// seconds in an item.
 fn comping(owned: &OwnedComping) -> String {
     let OwnedComping { owner: who, comping } = owned;
@@ -730,7 +731,7 @@ fn comping(owned: &OwnedComping) -> String {
             .collect();
         line.field("comps", format!("({})", comps.join(" ")));
     }
-    line.unless("play", comping.active(), None, |choice| match choice {
+    line.unless("play", comping.choice(), None, |choice| match choice {
         Some(Choice::Lane(lane)) => format!("@lane({})", lane.0),
         Some(Choice::Comp(comp)) => format!("@comp({})", comp.0),
         None => unreachable!("only written when something plays"),
