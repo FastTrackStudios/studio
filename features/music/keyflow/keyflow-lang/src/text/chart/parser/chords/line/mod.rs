@@ -125,8 +125,7 @@ impl<'a> ChartParser<'a> {
         if (trimmed_parallel.starts_with("<<") && trimmed_parallel.ends_with(">>"))
             || (line_to_parse.contains("<<")
                 && line_to_parse.contains(">>")
-                && !line_to_parse.contains("|:")
-                && !line_to_parse.contains(":|"))
+                && (!(line_to_parse.contains("|:") || line_to_parse.contains(":|")) || Self::blocks_are_bars(&line_to_parse)))
         {
             // Its bars' text is found by its cells (`bar_cells`), not here,
             // but when a cell holds more bars than one.
