@@ -1185,7 +1185,7 @@ impl ItemPlayer for Follower {
                             .borrow()
                             .get(&source)
                             .cloned()
-                            .or_else(|| old_shared.borrow_mut().remove(&source))
+                            .or_else(|| old_shared.borrow_mut().remove(&source).filter(|window| !window.is_outdated()))
                             .or_else(|| self.media.stream(source.clone(), 0, media::Way::FORWARD));
                         if let Some(window) = window.filter(|window| !way.looped || ends_inside(item, self.rate, window.info().frames)) {
                             kept_shared.borrow_mut().insert(source.clone(), window.clone());
@@ -1193,7 +1193,9 @@ impl ItemPlayer for Follower {
                         }
                     }
                     let window = match open.borrow_mut().remove(&item.id) {
-                        Some((id, at, window)) if id == source && at == from && window.way() == way => Some(window),
+                        Some((id, at, window)) if id == source && at == from && window.way() == way && !window.is_outdated() => {
+                            Some(window)
+                        }
                         _ => self.media.stream(source.clone(), from, way),
                     };
                     if let Some(window) = window {

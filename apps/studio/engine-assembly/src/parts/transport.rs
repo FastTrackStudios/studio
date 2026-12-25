@@ -585,10 +585,11 @@ impl Engine {
         // the set plays on. Every song of it tried, or the last played, the
         // end is left alone.
         let songs = set.performer.performance().map_or(1, |performance| performance.playable.len());
+        self.rolls_in_at.store(u64::MAX, Ordering::Release);
         let mut rolled = false;
         for _ in 0..songs.max(1) {
             *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);
-            match self.perform(PerformAction::NextSong) {
+            match self.go_on(PerformAction::NextSong) {
                 Ok(()) => rolled = true,
                 Err(PerformError::AtTheEnd) => {}
                 Err(why) => {
@@ -599,6 +600,8 @@ impl Engine {
             break;
         }
         self.roll_refused.store(!rolled, Ordering::Relaxed);
+        let lands = self.transport.sent().locating.filter(|locate| rolled && locate.on_block);
+        self.rolls_in_at.store(lands.map_or(0, |locate| locate.at), Ordering::Release);
         self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 

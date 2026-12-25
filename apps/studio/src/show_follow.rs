@@ -258,19 +258,33 @@ fn open_set(engine: &Engine) -> Option<String> {
     Some(performance.setlist.0)
 }
 
-/// Session's setlist opened here at its song. Whether it did.
-fn open_as_led(engine: &Engine, setlist: &str, from: u64) -> bool {
+/// Session's setlist opened here at its song.
+fn open_as_led(engine: &Engine, setlist: &str, from: u64) -> Opened {
     let action = Action::Perform(PerformAction::OpenSetlist {
         setlist: setlist::SetlistId(setlist.to_owned()),
         from: Some(setlist::EntryId(from)),
     });
     match engine.run(Request { by: Author::LOCAL, action }) {
-        Ok(_) => true,
+        Ok(_) => Opened::Yes,
         Err(why) => {
             tracing::warn!(setlist, from, ?why, "following the session: its setlist won't open here");
-            false
+            match why {
+                actions::Refusal::Perform(setlist::PerformError::Setlist(_)) => Opened::NotHere,
+                _ => Opened::Refused,
+            }
         }
     }
+}
+
+/// How opening Session's setlist here went.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Opened {
+    Yes,
+    /// It isn't on this device (yet): asking again costs nothing.
+    NotHere,
+    /// Its song doesn't open: trying stops what plays here, so it's tried
+    /// once for each song Session goes to.
+    Refused,
 }
 
 /// How long until a setlist that wouldn't open is tried again (its files
@@ -281,8 +295,8 @@ const SET_AGAIN_MS: f64 = 10_000.0;
 /// its set, so the same number in another set is another song.
 #[derive(Default)]
 struct SessionSet {
-    /// Session's setlist that wouldn't open here, and when.
-    refused: Option<(String, f64)>,
+    /// Session's setlist and song that wouldn't open here, when, and how.
+    refused: Option<(String, u64, f64, Opened)>,
 }
 
 impl SessionSet {
@@ -291,7 +305,7 @@ impl SessionSet {
     /// none. Not led, this device keeps what it's playing and its presses
     /// are its own: Session has no setlist open (started again in the
     /// middle of the show), or one that isn't here.
-    fn led(&mut self, ours: Option<&str>, followed: &Followed, now: f64, open: impl FnOnce(&str, u64) -> bool) -> bool {
+    fn led(&mut self, ours: Option<&str>, followed: &Followed, now: f64, open: impl FnOnce(&str, u64) -> Opened) -> bool {
         let (theirs, entry) = match (followed.setlist.as_deref(), followed.entry) {
             (Some(theirs), Some(entry)) if ours != Some(theirs) => (theirs, entry),
             // A project alone on both, or nothing said of the set.
@@ -301,16 +315,15 @@ impl SessionSet {
                 return true;
             }
         };
-        if self
-            .refused
-            .as_ref()
-            .is_some_and(|(set, at)| set == theirs && now - at < SET_AGAIN_MS)
-        {
+        if self.refused.as_ref().is_some_and(|(set, song, at, how)| match how {
+            Opened::NotHere => set == theirs && now - at < SET_AGAIN_MS,
+            _ => set == theirs && *song == entry,
+        }) {
             return false;
         }
         let opened = open(theirs, entry);
-        self.refused = (!opened).then(|| (theirs.to_owned(), now));
-        opened
+        self.refused = (opened != Opened::Yes).then(|| (theirs.to_owned(), entry, now, opened));
+        opened == Opened::Yes
     }
 }
 
@@ -385,6 +398,13 @@ impl studio_engine::Leader for SessionLeader {
     }
 
     fn perform(&self, action: &PerformAction) -> Option<Result<(), actions::Refusal>> {
+        // Another set chosen here with Session gone: not put back.
+        if matches!(action, PerformAction::OpenSetlist { .. } | PerformAction::CloseSetlist)
+            && !STEERING.with(Cell::get)
+            && !self.joined.load(Ordering::Relaxed)
+        {
+            self.by_hand.store(true, Ordering::Relaxed);
+        }
         self.send(ask_of_perform(action)).map(Ok)
     }
 }
@@ -461,19 +481,23 @@ mod tests {
     #[test]
     fn session_leads_only_in_its_own_setlist() {
         let mut set = SessionSet::default();
-        let never = |_: &str, _: u64| -> bool { panic!("nothing to open") };
+        let never = |_: &str, _: u64| -> Opened { panic!("nothing to open") };
         assert!(set.led(Some("sunday"), &at(Some("sunday"), Some(3)), 0.0, never));
         let mut asked = None;
         let monday = at(Some("monday"), Some(3));
         assert!(set.led(Some("sunday"), &monday, 0.0, |setlist, entry| {
             asked = Some((setlist.to_owned(), entry));
-            true
+            Opened::Yes
         }));
         assert_eq!(asked, Some(("monday".to_owned(), 3)));
         // Not here: this device goes on as it was, and it's tried again later.
-        assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| false));
+        assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| Opened::NotHere));
         assert!(!set.led(Some("sunday"), &monday, 100.0, never));
-        assert!(set.led(Some("sunday"), &monday, SET_AGAIN_MS, |_, _| true));
+        assert!(set.led(Some("sunday"), &monday, SET_AGAIN_MS, |_, _| Opened::Yes));
+        // Its song won't open: trying again would stop what plays here.
+        assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| Opened::Refused));
+        assert!(!set.led(Some("sunday"), &monday, 10.0 * SET_AGAIN_MS, never));
+        assert!(set.led(Some("sunday"), &at(Some("monday"), Some(4)), 0.0, |_, _| Opened::Yes));
         // Session started again with nothing open: the set here is this device's.
         assert!(!set.led(Some("sunday"), &at(None, None), 0.0, never));
         // A project alone on both: followed by its place.

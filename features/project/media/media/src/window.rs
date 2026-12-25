@@ -43,7 +43,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::{
     fmt,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering, fence},
+    sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence},
 };
 
 use crate::MediaInfo;
@@ -149,6 +149,8 @@ pub struct Window {
     landing: Landing,
     /// Where the loop played round starts ([`Window::land_loop`]).
     looping: Landing,
+    /// Its file was written over since: whoever plays it opens another.
+    outdated: AtomicBool,
     /// How a reader of a window rendered offline waits for frames its
     /// reader hasn't read yet ([`Window::waiting`], [`Window::read_waiting`]);
     /// `None` playing, where a read never waits.
@@ -278,6 +280,7 @@ impl Window {
             offered_distance: AtomicU64::new(u64::MAX),
             landing: Landing::new(LANDING, channels),
             looping: Landing::new(LANDING, channels),
+            outdated: AtomicBool::new(false),
             rest: None,
         }
     }
@@ -294,8 +297,19 @@ impl Window {
             rest: Some(rest),
             landing: Landing::new(0, 1),
             looping: Landing::new(0, 1),
+            outdated: AtomicBool::new(false),
             ..self
         }
+    }
+
+    /// Its file was written over: what it holds is the recording before.
+    pub fn outdate(&self) {
+        self.outdated.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether its file was written over since it was opened.
+    pub fn is_outdated(&self) -> bool {
+        self.outdated.load(Ordering::Relaxed)
     }
 
     /// Whether a read waits for its frames ([`Window::waiting`]).

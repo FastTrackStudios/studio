@@ -84,6 +84,9 @@ pub(crate) struct Watch {
     pub(crate) loaded: Weak<Mutex<HashMap<PathBuf, Arc<media::Decoded>>>>,
     pub(crate) ready: Weak<Mutex<HashMap<PathBuf, Arc<Window>>>>,
     pub(crate) whole: Weak<Mutex<HashSet<PathBuf>>>,
+    pub(crate) opened: Weak<Mutex<HashMap<PathBuf, Vec<Weak<Window>>>>>,
+    /// Files this long or longer are streamed, never held whole.
+    pub(crate) longer_than: Option<u64>,
     pub(crate) loads: Weak<Loads>,
     pub(crate) rate: u32,
 }
@@ -119,10 +122,11 @@ impl Watch {
         if news.is_empty() {
             return true;
         }
-        let (Some(loaded), Some(ready), Some(whole), Some(loads)) = (
+        let (Some(loaded), Some(ready), Some(whole), Some(opened), Some(loads)) = (
             self.loaded.upgrade(),
             self.ready.upgrade(),
             self.whole.upgrade(),
+            self.opened.upgrade(),
             self.loads.upgrade(),
         ) else {
             return false;
@@ -130,6 +134,11 @@ impl Watch {
         for (path, _) in news.iter().filter(|(_, news)| *news == News::Changed) {
             lock(&ready).remove(path);
             lock(&whole).remove(path);
+            for window in lock(&opened).remove(path).unwrap_or_default() {
+                if let Some(window) = window.upgrade() {
+                    window.outdate();
+                }
+            }
             self.read_again(&loaded, path);
         }
         let came: Vec<PathBuf> = news.into_iter().map(|(path, _)| path).collect();
@@ -137,10 +146,25 @@ impl Watch {
         true
     }
 
+    /// Whether `path` is long enough to be streamed.
+    fn streamed(&self, path: &Path) -> bool {
+        use media::Frames as _;
+        let Some(longer_than) = self.longer_than.filter(|_| crate::is_riff_wave(path)) else {
+            return false;
+        };
+        crate::stream::WavFrames::open(path)
+            .is_ok_and(|file| file.frames() * u64::from(self.rate) / u64::from(file.rate().max(1)) >= longer_than)
+    }
+
     /// What was loaded for `path` (its proxy's, or what it held before)
     /// stays until the file is read: it may be playing.
     fn read_again(&self, loaded: &Held, path: &Path) {
         if !lock(loaded).contains_key(path) {
+            return;
+        }
+        if self.streamed(path) {
+            // Read as it plays from the follow this look ends in.
+            lock(loaded).remove(path);
             return;
         }
         match crate::decode(path, self.rate) {

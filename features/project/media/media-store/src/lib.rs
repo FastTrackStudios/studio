@@ -90,6 +90,8 @@ pub struct FileStore {
     /// Streamed files made ready ([`FileStore::prepare`]): each one's
     /// window opened at its start, handed to whoever streams it from there.
     ready: Arc<Mutex<HashMap<PathBuf, Arc<Window>>>>,
+    /// The windows opened on each file, for as long as they're played.
+    opened: Arc<Mutex<HashMap<PathBuf, Vec<std::sync::Weak<Window>>>>>,
     streaming: Option<Streaming>,
     /// Started with the first window.
     reader: Mutex<Option<stream::Reader>>,
@@ -121,6 +123,7 @@ impl FileStore {
             loaded: Arc::new(Mutex::new(HashMap::new())),
             loads: Arc::new(loads::Loads::default()),
             ready: Arc::default(),
+            opened: Arc::default(),
             streaming: None,
             reader: Mutex::new(None),
             whole: Arc::default(),
@@ -231,7 +234,7 @@ impl FileStore {
 
     /// `id`'s window opened at `from`, read by the reader from then on.
     fn open_window(&self, id: &MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
-        let (streaming, _, mut source, own_rate) = self.streams(id)?;
+        let (streaming, path, mut source, own_rate) = self.streams(id)?;
         let info = MediaInfo {
             source_rate: own_rate,
             rate: self.rate,
@@ -245,6 +248,10 @@ impl FileStore {
             *reader = Some(stream::Reader::start(streaming.rest).ok()?);
         }
         reader.as_ref()?.add(window.clone(), source);
+        let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        let windows = opened.entry(path).or_default();
+        windows.retain(|window| window.strong_count() > 0);
+        windows.push(Arc::downgrade(&window));
         Some(window)
     }
 
@@ -284,6 +291,8 @@ impl FileStore {
             loaded: Arc::downgrade(&self.loaded),
             ready: Arc::downgrade(&self.ready),
             whole: Arc::downgrade(&self.whole),
+            opened: Arc::downgrade(&self.opened),
+            longer_than: self.streaming.map(|streaming| streaming.longer_than),
             loads: Arc::downgrade(&self.loads),
             rate: self.rate,
         }

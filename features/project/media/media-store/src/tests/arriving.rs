@@ -12,7 +12,7 @@ use std::{
 use media::{Loading, MediaStore};
 use time::SampleRate;
 
-use crate::FileStore;
+use crate::{FileStore, Streaming};
 
 fn write(path: &Path, frames: u32) {
     let spec = hound::WavSpec {
@@ -85,4 +85,30 @@ fn a_file_that_comes_late_or_is_written_over_wakes_whoever_plays_it() {
     assert_eq!(woken(), before + 1, "once");
     drop(store);
     assert!(!look.look(), "gone with the store");
+}
+
+/// Long enough to stream: bounced again, the window playing is of the old
+/// file, and says so.
+#[test]
+fn a_streamed_file_written_over_outdates_its_window() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Bass.wav");
+    write(&path, 48_000);
+    let rate = SampleRate::constant(48_000);
+    let store = FileStore::new(rate).streaming(Streaming {
+        longer_than: 24_000,
+        ..Streaming::at(rate)
+    });
+    store.set_folder(folder.path().display().to_string());
+    // Asked about, so looked at again.
+    assert_eq!(store.availability("Bass.wav".into()), media::Availability::Here);
+    let look = store.watch();
+    let old = store.stream("Bass.wav".into(), 0, media::Way::FORWARD).expect("streamed");
+    write(&path, 96_000);
+    look.look();
+    assert!(!old.is_outdated(), "still being written");
+    look.look();
+    assert!(old.is_outdated());
+    let new = store.stream("Bass.wav".into(), 0, media::Way::FORWARD).expect("streamed");
+    assert_eq!((new.is_outdated(), new.info().frames), (false, 96_000));
 }

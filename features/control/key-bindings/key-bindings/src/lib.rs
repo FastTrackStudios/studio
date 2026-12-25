@@ -326,8 +326,9 @@ impl Binding {
     #[must_use]
     pub fn repeats(&self) -> bool {
         let name = self.run.name.rsplit('.').next().unwrap_or_default();
-        let once = ["toggle_", "play", "stop", "record", "open_", "close_", "new_", "create_"];
-        !(once.iter().any(|start| name.starts_with(start)) || name.ends_with("_song"))
+        let once = ["play", "stop", "record", "open_", "close_", "new_", "create_"];
+        let turns_over = ["toggle", "mute", "solo"];
+        !(once.iter().any(|start| name.starts_with(start)) || turns_over.iter().any(|word| name.contains(word)) || name.ends_with("_song"))
     }
 
     /// Whether, laid over `other`, it takes `other`'s place: the same keys

@@ -1472,7 +1472,7 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     run(&engine, "transport.set_loop_range", json!({"start": 1.0, "end": 2.0})).unwrap();
     run(&engine, "transport.set_looping", json!({"on": true})).unwrap();
     // The end of song 1 is near before the jump out of the loop has landed.
-    run(&engine, "transport.seek", json!({"seconds": 9.4})).unwrap();
+    run(&engine, "transport.seek", json!({"seconds": 9.1})).unwrap();
     until_long("rolling on", || {
         engine.link_tick(engine.midi_now_us());
         current(&engine) != first

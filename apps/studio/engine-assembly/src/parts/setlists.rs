@@ -251,13 +251,18 @@ impl Engine {
     /// performs: [`performer`](Self::performer)'s own `perform` switches
     /// songs without their on-open steps, until the engine next runs.
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
-        use setlist::SetPerformer as _;
-        let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
         // Pressed as this song's last moment plays, the set already rolling
         // on: the next song is the one coming in, not the one after it.
         if action == setlist::PerformAction::NextSong && self.rolling_on() {
             return Ok(());
         }
+        self.go_on(action)
+    }
+
+    /// [`perform`](Self::perform), also when it's the set going on by itself.
+    pub(crate) fn go_on(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        use setlist::SetPerformer as _;
+        let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
         self.end_recording_for(&action);
         let done = performer.perform(action);
         self.song_opened_if_new();
@@ -274,15 +279,10 @@ impl Engine {
     /// before it still plays out ([`roll_on`](Self::roll_on)).
     fn rolling_on(&self) -> bool {
         use transport::Transport as _;
-        // Its own going there is no press.
-        if self.land_on.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
-            return false;
-        }
+        let lands = self.rolls_in_at.load(std::sync::atomic::Ordering::Acquire);
         let state = self.transport.sent();
-        let now = self.transport.now();
-        // Landing further off than any other move lands.
-        let soon = u64::from(self.config.rate.hz()) / 10;
-        state.playing && state.locating.is_some_and(|locate| locate.on_block && locate.at > now + soon)
+        let coming = state.locating.is_some_and(|locate| locate.on_block && locate.at == lands);
+        state.playing && (lands == u64::MAX || coming && self.transport.now() < lands)
     }
 
     /// Hear every song `by` from now: reference mode (each song's

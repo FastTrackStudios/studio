@@ -665,9 +665,10 @@ impl<E: Engine> SetPerformer for Performer<E> {
             _ => action,
         };
         let mut next = Self::step(&mut inner, stage, &action, resolved.as_ref())?;
-        if resolved.is_some() {
-            inner.resolved = resolved;
-        }
+        let held = match resolved {
+            Some(_) => std::mem::replace(&mut inner.resolved, resolved),
+            None => None,
+        };
         // Reference mode is the engine's: a setlist opened while it's on
         // (the launch flag, or another setlist) is heard in it too.
         if let (PerformAction::OpenSetlist { .. }, Some(performance)) = (&action, next.performance.as_mut()) {
@@ -690,7 +691,14 @@ impl<E: Engine> SetPerformer for Performer<E> {
                     inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
                     self.engine.stop();
                 }
-                let span = self.enter(&mut inner, performance.current)?;
+                let span = match self.enter(&mut inner, performance.current) {
+                    Ok(span) => span,
+                    Err(why) => {
+                        // Still in the setlist open before: its songs, not this one's.
+                        inner.resolved = held;
+                        return Err(why);
+                    }
+                };
                 self.engine.locate(span.start, false).map_err(stage_error(""))?;
                 // Every song of it made ready, the open one first loaded.
                 self.engine.prepare(&Self::folders(&inner));
