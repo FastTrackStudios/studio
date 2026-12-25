@@ -276,6 +276,12 @@ pub fn session_file(store: &Store, folder: &Path) -> Option<PathBuf> {
     launcher_home::session_file(&InMemory(store), folder)
 }
 
+/// Whether the session of the song in `folder` is listed and not read yet.
+pub fn is_coming(store: &Store, folder: &Path) -> bool {
+    let Some(session) = session_file(store, folder) else { return false };
+    store.files().listed().iter().any(|(path, known)| *path == session && !known)
+}
+
 /// The library's files as Home reads them: those fetched from Drive.
 pub struct InMemory<'a>(pub &'a Store);
 

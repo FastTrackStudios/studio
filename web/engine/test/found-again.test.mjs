@@ -11,7 +11,7 @@ let here = new Set();
 globalThis.Worker = class {
   postMessage(m) {
     if (m.access) this.access = m.access;
-    if (m.type !== 'probe') return;
+    if (m.type !== 'probe' || m.id === 'stalled') return;
     const read = this.access.kind !== 'urls' || m.id in this.access.urls;
     const answer = read && here.has(m.id)
       ? { type: 'described', id: m.id, channels: 2, frames: 48000, sourceRate: 48000 }
@@ -47,6 +47,22 @@ test('a stem that failed as the song came in is heard once it is found', async (
   assert.ok(described('drums') && !described('bass'));
   here.add('bass');
   await until(() => described('bass'));
+});
+
+test('a stem that never answers holds up neither the song nor the next, and a song gone from is let go of', async () => {
+  here = new Set(['drums', 'bass']);
+  const playing = engine({ access: () => ({}) });
+  playing.waited = 50;
+  await playing.load(song('drums', 'stalled'));
+  assert.ok(described('drums'));
+  posted.length = 0;
+  playing.inFlight = 1; // a piece of it on its way for ever
+  await playing.load(song('bass', 'drums'));
+  assert.ok(described('bass') && !posted.some((m) => m.type === 'forget' && m.id === 'drums'));
+  playing.inFlight = 0;
+  await playing.load(song('bass'));
+  assert.ok(posted.some((m) => m.type === 'forget' && m.id === 'drums'));
+  assert.deepEqual([...playing.described.keys()], ['bass']);
 });
 
 test('signing takes a sign-in fresh at the time, and goes on past one refused', async () => {

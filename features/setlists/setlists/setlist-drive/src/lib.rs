@@ -703,23 +703,21 @@ where
     Ok(())
 }
 
-/// `wanted` read from Drive, all at once, into the store.
+/// `wanted` read from Drive, all at once, into the store, each as it comes.
 pub async fn fetch_files<D: DriveAccess + Clone, S: InMemory>(library: &Library<D, S>, wanted: Vec<PathBuf>) {
     let reads = wanted.into_iter().filter_map(|file| {
         let path = doc_path(&file)?;
         let library = library.clone();
-        Some(async move { (file, library.drive.read(&library.org, &path).await) })
-    });
-    for (file, read) in futures_util::future::join_all(reads).await {
-        if let Ok(bytes) = read {
-            let text = String::from_utf8_lossy(&bytes).into_owned();
-            if let Some(path) = doc_path(&file) {
+        Some(async move {
+            if let Ok(bytes) = library.drive.read(&library.org, &path).await {
+                let text = String::from_utf8_lossy(&bytes).into_owned();
                 library.hashes.borrow_mut().insert(path, library.drive.hash_of(&bytes));
+                library.store.in_memory().fill(&file, text.clone());
+                library.saved.borrow_mut().insert(file, text);
             }
-            library.store.in_memory().fill(&file, text.clone());
-            library.saved.borrow_mut().insert(file, text);
-        }
-    }
+        })
+    });
+    futures_util::future::join_all(reads).await;
 }
 
 #[cfg(test)]

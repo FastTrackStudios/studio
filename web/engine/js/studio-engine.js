@@ -20,10 +20,13 @@ export const CHUNK = 16384;
 /** How many failures are kept, to be looked at. */
 const FAILURES = 50;
 
-/** Media read by HTTP range requests under `base`. */
+/** How long a song waits for a file's description, or for sound on its way, before it comes in without (ms). */
+const WAITED = 5000;
+
 /** The engine's input channels (`INPUT_CHANNELS` in the crate). */
 export const INPUT_CHANNELS = 8;
 
+/** Media read by HTTP range requests under `base`. */
 export class HttpRangeMedia {
   constructor(base) {
     this.base = new URL(base, location.href).href;
@@ -65,6 +68,7 @@ export class DriveMedia {
     const signed = await Promise.allSettled(due.map(async (id) => {
       const response = await fetch(new URL(`media/sign?space=${encodeURIComponent(this.space)}`, this.api), {
         method: 'POST',
+        signal: AbortSignal.timeout(WAITED),
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ ...this.source(id), ttl: this.ttl }),
@@ -154,6 +158,7 @@ export class StudioEngine {
       return worker;
     });
     this.next = 0;
+    this.waited = WAITED;
     node.port.onmessage = (event) => this.fromEngine(event.data);
   }
 
@@ -300,15 +305,25 @@ export class StudioEngine {
       this.access();
     }
     const missing = [];
-    await Promise.all(ids.map((id) => this.describe(id).catch((why) => {
+    // One that says nothing holds up neither the others nor the next song.
+    await Promise.all(ids.map((id) => this.soon(this.describe(id)).catch((why) => {
       this.failures.push({ id, why: String(why) });
       missing.push(id);
     })));
-    await this.settled();
+    await this.soon(this.settled()).catch(() => {});
     if (mine !== this.loads) throw new Error('another song was loaded');
     const refused = await this.command({ load: project });
+    // The songs before let go of: a long set doesn't fill the memory.
+    if (!refused) [...this.described.keys()].filter((id) => !ids.includes(id)).forEach((id) => this.forget(id));
     this.findLater(missing, mine);
     return refused;
+  }
+
+  /** What `promise` comes to, unless that takes longer than `waited`. */
+  soon(promise) {
+    let late;
+    const over = new Promise((_, fail) => (late = setTimeout(() => fail(new Error('nothing came in time')), this.waited)));
+    return Promise.race([promise, over]).finally(() => clearTimeout(late));
   }
 
   /** The files `ids` of load `mine` looked for again and again, until each is found or another project is loaded. */
@@ -332,7 +347,7 @@ export class StudioEngine {
   /**
    * Fetch every chunk of every file described so far, and wait for them:
    * for a render offline, which runs faster than the network. A file keeps
-   * at most 32 chunks (about 10 s at 48 kHz); past that, its first go.
+   * at most 64 chunks (about 22 s at 48 kHz); past that, its first go.
    */
   async prefetch() {
     for (const [id, entry] of this.described) {

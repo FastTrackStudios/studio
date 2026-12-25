@@ -16,7 +16,8 @@
 //! does on the desktop.
 //!
 //! Each file keeps at most [`KEPT`] chunks, the least recently read going
-//! first, so a long set never fills the wasm memory (4 GB at most).
+//! first but for where it was last jumped to (a loop's start, there at its
+//! next turn), so a long set never fills the wasm memory (4 GB at most).
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -31,8 +32,14 @@ pub const CHUNK: u64 = 16_384;
 /// Chunks asked for past the last one read.
 pub const AHEAD: u64 = 3;
 
-/// Chunks each file keeps: 32 is ten seconds at 48 kHz, 4 MB of stereo.
-pub const KEPT: usize = 32;
+/// Chunks each file keeps: 64 is 22 seconds at 48 kHz, 8 MB of stereo.
+pub const KEPT: usize = 64;
+
+/// The places last jumped to whose first chunks are kept.
+const BEGUN: usize = 3;
+
+/// Reads after which a chunk isn't being read any more.
+const RECENT: u64 = 256;
 
 /// One file's decoded chunks, and the ones asked for.
 struct Chunks {
@@ -45,6 +52,8 @@ struct Chunks {
     asked: BTreeSet<u64>,
     /// Counts reads: when each chunk was last read.
     tick: u64,
+    /// Where reading last began, not going on from the chunk before.
+    begun: Vec<u64>,
 }
 
 impl Chunks {
@@ -58,11 +67,30 @@ impl Chunks {
         }
     }
 
+    /// Whether `chunk` was read just now.
+    fn reading(&self, chunk: u64) -> bool {
+        self.held.get(&chunk).is_some_and(|(_, used)| used + RECENT >= self.tick)
+    }
+
+    /// `chunk` is read: a place jumped to unless reading goes on into it.
+    fn begin(&mut self, chunk: u64) {
+        let goes_on = self.reading(chunk) || chunk.checked_sub(1).is_some_and(|before| self.reading(before));
+        if goes_on || self.begun.last() == Some(&chunk) {
+            return;
+        }
+        self.begun.retain(|begun| *begun != chunk);
+        if self.begun.len() == BEGUN {
+            self.begun.remove(0);
+        }
+        self.begun.push(chunk);
+    }
+
     /// Frames from `from` into `into`, as far as the chunks here go.
     fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
         let channels = self.channels.max(1);
         let want = into.len() / channels;
         self.tick += 1;
+        self.begin(from / CHUNK);
         let mut done = 0;
         while done < want {
             let frame = from + done as u64;
@@ -96,7 +124,9 @@ impl Chunks {
         }
         self.held.insert(chunk, (samples, self.tick));
         while self.held.len() > KEPT {
-            let Some(oldest) = self.held.iter().min_by_key(|(_, (_, used))| *used).map(|(chunk, _)| *chunk) else {
+            let begun = |chunk: &u64| self.begun.iter().any(|begun| (*begun..begun + AHEAD).contains(chunk));
+            let loose = self.held.iter().filter(|(chunk, _)| !begun(chunk));
+            let Some(oldest) = loose.min_by_key(|(_, (_, used))| *used).map(|(chunk, _)| *chunk) else {
                 break;
             };
             self.held.remove(&oldest);
@@ -186,6 +216,7 @@ impl WebMedia {
             wanted: BTreeSet::from([0]),
             asked: BTreeSet::new(),
             tick: 0,
+            begun: Vec::with_capacity(BEGUN),
         };
         files.insert(
             id,
@@ -354,6 +385,29 @@ mod tests {
         }
         let held = media.files().get(&id).unwrap().chunks.lock().unwrap().held.len();
         assert_eq!(held, KEPT);
+    }
+
+    /// A loop longer than what a file keeps was silent at every turn, until
+    /// its start had been fetched again.
+    #[test]
+    fn a_loops_start_is_kept_while_the_rest_of_it_plays() {
+        let media = WebMedia::new(48_000);
+        let id = MediaId::from("c.wav");
+        media.describe(id.clone(), 1, CHUNK * 200, 48_000);
+        let mut source = media.read(id.clone()).unwrap();
+        let mut into = vec![0.0; 4_096];
+        let start = 10;
+        for frame in (start * CHUNK..(start + KEPT as u64 + 20) * CHUNK).step_by(into.len()) {
+            source.read(frame, &mut into);
+            for (_, chunk) in media.wants() {
+                media.land(&id, chunk, vec![1.0; CHUNK as usize].into_boxed_slice());
+            }
+        }
+        for chunk in start..start + AHEAD {
+            assert_eq!(source.read(chunk * CHUNK, &mut into), into.len(), "there at the turn");
+        }
+        assert_eq!(source.read((start + AHEAD) * CHUNK, &mut into), 0);
+        assert_eq!(media.files().get(&id).unwrap().chunks.lock().unwrap().held.len(), KEPT);
     }
 
     #[test]

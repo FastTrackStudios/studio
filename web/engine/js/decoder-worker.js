@@ -25,12 +25,34 @@ const files = new Map();
 
 const urlOf = (id) => (access.kind === 'http' ? new URL(id, access.base) : access.kind === 'urls' ? access.urls[id] : null);
 
+// How long a request may take (ms): one the network went from under says
+// nothing, and what waits for it would for minutes. Failed, it's asked again.
+// A whole file, from a server that gives no ranges, has longer.
+const LATE = 10000;
+const LATE_WHOLE = 60000;
+
+/** What `url` answers, and its bytes; thrown when nothing comes in time. */
+async function got(url, headers = {}) {
+  const stop = new AbortController();
+  let late = setTimeout(() => stop.abort(), LATE);
+  try {
+    const response = await fetch(url, { headers, signal: stop.signal });
+    if (!response.ok) return { response };
+    if (response.status !== 206) {
+      clearTimeout(late);
+      late = setTimeout(() => stop.abort(), LATE_WHOLE);
+    }
+    return { response, bytes: new Uint8Array(await response.arrayBuffer()) };
+  } finally {
+    clearTimeout(late);
+  }
+}
+
 async function range(id, start, end) {
   const url = urlOf(id);
   if (url) {
-    const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
+    const { response, bytes } = await got(url, { Range: `bytes=${start}-${end - 1}` });
     if (!response.ok) throw new Error(`${id}: ${response.status}`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
     // A server that ignores ranges sends the whole file.
     return response.status === 206 ? bytes : bytes.subarray(start, end);
   }
@@ -57,16 +79,16 @@ class Bytes {
 
   async open() {
     if (!urlOf(this.id)) throw new Error(`${this.id}: not to be read now`);
-    const response = await fetch(urlOf(this.id), { headers: { Range: `bytes=0-${BLOCK - 1}` } });
+    const { response, bytes } = await got(urlOf(this.id), { Range: `bytes=0-${BLOCK - 1}` });
     if (!response.ok) throw new Error(`${this.id}: ${response.status}`);
     const total = response.status === 206 ? Number((response.headers.get('Content-Range') || '').split('/')[1]) : 0;
     if (total > 0) {
-      this.blocks.set(0, new Uint8Array(await response.arrayBuffer()));
+      this.blocks.set(0, bytes);
       this.length = total;
     } else {
-      const all = response.status === 206 ? await fetch(urlOf(this.id)) : response;
-      if (!all.ok) throw new Error(`${this.id}: ${all.status}`);
-      this.whole = new Uint8Array(await all.arrayBuffer());
+      const all = response.status === 206 ? await got(urlOf(this.id)) : { response, bytes };
+      if (!all.response.ok) throw new Error(`${this.id}: ${all.response.status}`);
+      this.whole = all.bytes;
       this.length = this.whole.length;
     }
     return this;
@@ -79,6 +101,7 @@ class Bytes {
       const request = new XMLHttpRequest();
       request.open('GET', urlOf(this.id), false);
       request.responseType = 'arraybuffer';
+      request.timeout = LATE * (many > 1 ? 2 : 1);
       request.setRequestHeader('Range', `bytes=${from}-${Math.min(this.length, from + many * BLOCK) - 1}`);
       request.send();
       if (request.status !== 206) throw new Error(`${this.id}: ${request.status}`);

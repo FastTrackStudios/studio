@@ -195,16 +195,17 @@ impl EnginePlayer {
         let store = &self.library.store;
         let order = crate::library::running_order(store, &setlist::SetlistId(song.setlist.clone()))?;
         let read = crate::library::read_song(store, &order, song.song)?;
-        if self.references && read.project == project::ProjectState::default() {
+        let at = match &order.songs().get(song.song)?.what {
+            launcher_model::RowKind::Song { folder: Some(folder), .. } => Some(std::path::Path::new(folder)),
+            _ => None,
+        };
+        if read.project == project::ProjectState::default()
+            && (self.references || at.is_some_and(|folder| crate::library::is_coming(store, folder)))
+        {
             // Its session hasn't come yet: asked for again until it has.
             return None;
         }
-        let folder = match &order.songs().get(song.song)?.what {
-            launcher_model::RowKind::Song { folder: Some(folder), .. } => crate::library::doc_path(std::path::Path::new(folder))
-                .map(|path| path.0)
-                .unwrap_or_default(),
-            _ => String::new(),
-        };
+        let folder = at.and_then(crate::library::doc_path).map(|path| path.0).unwrap_or_default();
         let plain = matches!(self.media, Media::Plain(_));
         let song = if self.references {
             Cow::Owned(reference_playback::reference_playback(
@@ -727,17 +728,25 @@ mod web {
     async fn load(player: &EnginePlayer, js: &JsValue, song: SongOf) {
         /// How often the set is looked at for having gone on.
         const LOOKED: std::time::Duration = std::time::Duration::from_millis(200);
-        let project = player.project_json(&song).and_then(|json| js_sys::JSON::parse(&json).ok());
         // The song before is over, however long this one takes to come.
         let _ = ask(js, "stop", &[]).await;
         player.engine.borrow_mut().loaded = None;
+        let on_it = || !player.engine.borrow().closed && player.clock.position().song.as_ref() == Some(&song);
+        // Its session still on its way, it's heard once that's here.
+        let project = loop {
+            let project = player.project_json(&song).and_then(|json| js_sys::JSON::parse(&json).ok());
+            if project.is_some() || !on_it() {
+                break project;
+            }
+            futures_timer::Delay::new(LOOKED).await;
+        };
         let loaded = match project {
             Some(project) => {
                 // Gone on from while it still loads, it isn't waited for.
                 let args = [project];
                 let loading = std::pin::pin!(ask(js, "load", &args));
                 let left = std::pin::pin!(async {
-                    while player.clock.position().song.as_ref() == Some(&song) {
+                    while on_it() {
                         futures_timer::Delay::new(LOOKED).await;
                     }
                 });
@@ -770,6 +779,8 @@ mod web {
     /// The engine stopped and its context closed.
     pub fn close(js: &JsValue) {
         let _ = call(js, "stop", &[]);
+        // Its workers and its show link with it.
+        let _ = call(js, "close", &[]);
         if let Ok(context) = Reflect::get(js, &"context".into()) {
             let _ = call(&context, "close", &[]);
         }
