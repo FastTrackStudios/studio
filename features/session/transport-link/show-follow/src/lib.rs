@@ -92,6 +92,9 @@ pub enum Ask {
     Stop,
     Seek {
         seconds: f64,
+        /// The song it was pressed in: another open, it isn't made there.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u64>,
     },
     /// The song of this setlist entry, at its start.
     GoToSong {
@@ -114,11 +117,14 @@ pub struct Beside {
 }
 
 impl Ask {
-    /// A next or previous pressed in the song `from`, said with the song it
+    /// A seek, next or previous pressed in the song `from`, said with the song it
     /// was pressed in and the one it means in `songs` (the set's, in order);
     /// as it was when that isn't known.
     #[must_use]
     pub fn pressed_in(self, from: Option<u64>, songs: &[u64]) -> Ask {
+        if let Ask::Seek { seconds, .. } = self {
+            return Ask::Seek { seconds, from };
+        }
         let (Ask::NextSong | Ask::PreviousSong, Some(from)) = (self, from) else {
             return self;
         };

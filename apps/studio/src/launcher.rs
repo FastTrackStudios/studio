@@ -1865,6 +1865,9 @@ fn step_song(screen: &Screen, order: Option<&RunningOrder>, by: isize) -> bool {
 
 fn step_section(screen: &Screen, by: isize) {
     use crate::presses::{self, Press};
+    if screen.rolls_over() {
+        return;
+    }
     let project = screen.project.peek();
     let song = presses::Song {
         playing: screen.transport.peek().playing,

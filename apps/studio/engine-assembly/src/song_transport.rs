@@ -30,6 +30,9 @@ struct Asked {
     /// The next song is open while this one plays out: nothing is told
     /// until it lands ([`SongTransport::land`]).
     waits: bool,
+    /// Another song is coming in: its tempo and meter are the transport's
+    /// even when they're the last song's, one set by hand since going.
+    another: bool,
 }
 
 /// Follows the open song for the transport.
@@ -52,6 +55,11 @@ impl SongTransport {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner).waits = true;
     }
 
+    /// Another song is being opened (or won't be, after all).
+    pub(crate) fn opens(&self, another: bool) {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).another = another;
+    }
+
     /// The next song comes in, `project`: its tempo, meter and click.
     pub(crate) fn land(&self, project: &ProjectState) {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner).waits = false;
@@ -67,15 +75,16 @@ impl SongTransport {
             return;
         }
         self.transport.follow(&project.tempo);
+        let sent = std::mem::take(&mut asked.another).then(|| self.transport.sent());
         let bpm = opening_bpm(project);
-        if asked.bpm != Some(bpm) {
+        if asked.bpm != Some(bpm) || sent.as_ref().is_some_and(|sent| sent.bpm != bpm) {
             asked.bpm = Some(bpm);
             if let Err(why) = self.transport.execute(TransportAction::SetTempo { bpm }) {
                 tracing::warn!(%why, bpm, "the song's tempo isn't the transport's");
             }
         }
         let meter = opening_meter(project);
-        if asked.meter != Some(meter) {
+        if asked.meter != Some(meter) || sent.as_ref().is_some_and(|sent| sent.meter != meter) {
             asked.meter = Some(meter);
             if let Err(why) = self.transport.execute(TransportAction::SetMeter {
                 numerator: meter.numerator,
@@ -116,4 +125,27 @@ fn opening_meter(project: &ProjectState) -> Meter {
         denominator: u16::try_from(signature.denominator).unwrap_or(0),
     };
     if meter.is_playable() { meter } else { Meter::COMMON }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two songs at one tempo, the first sped up by hand: the second plays
+    /// at its own.
+    #[test]
+    fn a_tempo_set_by_hand_ends_with_its_song() {
+        let (transport, _processor) =
+            transport_engine::transport(transport::TransportState::new(time::SampleRate::constant(48_000), 120.0));
+        let song = SongTransport::new(transport.clone());
+        let project = ProjectState::default();
+        song.follow(&project);
+        let own = transport.sent().bpm;
+        transport.execute(TransportAction::SetTempo { bpm: own + 6.0 }).unwrap();
+        song.follow(&project);
+        assert_eq!(transport.sent().bpm, own + 6.0, "an edit leaves it");
+        song.opens(true);
+        song.follow(&project);
+        assert_eq!(transport.sent().bpm, own);
+    }
 }

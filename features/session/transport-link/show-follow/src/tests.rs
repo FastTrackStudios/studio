@@ -72,6 +72,14 @@ fn a_press_of_next_says_the_song_it_was_pressed_in() {
         "a song this device lacks"
     );
     assert_eq!(Ask::Play.pressed_in(Some(4), &songs), Ask::Play);
+    let seek = |from| Ask::Seek { seconds: 9.0, from };
+    assert_eq!(seek(None).pressed_in(Some(4), &songs), seek(Some(4)));
+    let before = r#"{"Seek":{"seconds":9.0}}"#;
+    assert_eq!(
+        serde_json::from_str::<Ask>(before).ok(),
+        Some(seek(None)),
+        "from a device before it"
+    );
 }
 
 /// Apps of two versions in one show: each reads the other's song presses.

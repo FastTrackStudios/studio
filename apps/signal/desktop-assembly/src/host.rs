@@ -1545,10 +1545,11 @@ impl SignalHost for Desktop {
             drop(state);
             return here && self.play_here(ask);
         };
+        let song = follow.show.entry();
         let went = follow.show.ask(match ask {
             signal_pages::Transport::Play { .. } => show_follow::Ask::Play,
             signal_pages::Transport::Stop => show_follow::Ask::Stop,
-            signal_pages::Transport::Seek(seconds) => show_follow::Ask::Seek { seconds },
+            signal_pages::Transport::Seek(seconds) => show_follow::Ask::Seek { seconds, from: song },
         });
         tracing::info!(?ask, went, "signal: the transport asked of the show");
         went

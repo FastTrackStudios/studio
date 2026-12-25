@@ -1523,6 +1523,9 @@ impl Screen {
     /// A transport button pressed: what `presses::press` says it does to
     /// the song as it is now.
     pub fn press(&self, pressed: Press) {
+        if matches!(pressed, Press::Back | Press::Forward) && self.rolls_over() {
+            return;
+        }
         let Shown { playing, looping, .. } = *self.transport.peek();
         // Loop on: it loops the time selection, else its range, else the
         // first four bars; never "no loop range".
@@ -1562,6 +1565,14 @@ impl Screen {
             presses::Does::ToggleRecording => self.toggle_recording(),
             presses::Does::ToggleArm => self.toggle_arm_selected(),
         }
+    }
+
+    /// Whether the set has gone on to its next song while the one before
+    /// plays out: the playhead is in that one still, the sections shown are
+    /// the next one's, which comes in by itself.
+    pub fn rolls_over(&self) -> bool {
+        let hub = self.platform.hub.as_ref();
+        hub.is_some_and(|hub| hub.borrow().engine().heard_now().plays_out)
     }
 
     /// The transport bar's Arm: the tracks this person has selected armed,

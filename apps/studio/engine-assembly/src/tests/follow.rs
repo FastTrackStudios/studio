@@ -1581,6 +1581,14 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     let left: Vec<f32> = heard.samples.iter().step_by(2).copied().collect();
     assert!(left.iter().all(|s| *s < 0.29), "only the song come to is heard");
     assert!(left.iter().any(|s| *s > 0.01), "and it is heard");
+    // Another song chosen as a jump's pre-roll waits: it plays.
+    run(&engine, "transport.seek", json!({"seconds": 2.0})).unwrap();
+    engine
+        .perform(PerformAction::GoToSong {
+            entry: setlist::EntryId(first),
+        })
+        .unwrap();
+    assert!(engine.transport.sent().playing, "the song gone to plays");
 }
 
 /// What an edit costs on Out Of The Black (its 275 lighting items), on the

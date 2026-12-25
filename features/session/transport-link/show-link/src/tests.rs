@@ -144,10 +144,23 @@ fn a_followers_presses_go_to_the_host_in_order_and_nowhere_without_it() {
     let (mut host, mut link) = pair(&network);
     host.poll(0.0);
     link.poll(0.0);
-    assert!(link.ask(Ask::Seek { seconds: 42.5 }) && link.ask(Ask::Play) && link.ask(Ask::GoToSong { entry: 3, beside: None }));
+    assert!(
+        link.ask(Ask::Seek {
+            seconds: 42.5,
+            from: Some(2)
+        }) && link.ask(Ask::Play)
+            && link.ask(Ask::GoToSong { entry: 3, beside: None })
+    );
     assert_eq!(
         host.poll(10.0),
-        [Ask::Seek { seconds: 42.5 }, Ask::Play, Ask::GoToSong { entry: 3, beside: None }]
+        [
+            Ask::Seek {
+                seconds: 42.5,
+                from: Some(2)
+            },
+            Ask::Play,
+            Ask::GoToSong { entry: 3, beside: None }
+        ]
     );
     assert_eq!(host.poll(20.0), [], "each once");
     drop(host);

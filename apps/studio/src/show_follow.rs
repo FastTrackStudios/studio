@@ -490,7 +490,10 @@ fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
     match action {
         TransportAction::Play => Some(Ask::Play),
         TransportAction::Stop => Some(Ask::Stop),
-        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => Some(Ask::Seek { seconds: *seconds }),
+        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => Some(Ask::Seek {
+            seconds: *seconds,
+            from: None,
+        }),
         // The engine's own (a block's locate, a seek let go of) and this
         // device's settings (tempo, loop, click, meter, rate).
         TransportAction::LocateOnBlock { .. }
@@ -525,24 +528,29 @@ fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
 
 /// What a follower asked, done by Session's engine as its own press.
 fn do_asked(engine: &Engine, ask: Ask) {
+    if let Ask::GoToSong {
+        beside: Some(Beside { from, .. }),
+        ..
+    }
+    | Ask::Seek { from: Some(from), .. } = ask
+    {
+        let open = engine.performer().and_then(|performer| performer.performance());
+        if open.is_some_and(|open| open.current.0 != from) {
+            tracing::info!(?ask, "a follower's press: of a song left already");
+            return;
+        }
+    }
     let action = match ask {
         Ask::GoToSong {
-            beside: Some(Beside { from, after }),
+            beside: Some(Beside { after, .. }),
             ..
-        } => {
-            let open = engine.performer().and_then(|performer| performer.performance());
-            if open.is_some_and(|open| open.current.0 != from) {
-                tracing::info!(?ask, "a follower's press: of a song left already");
-                return;
-            }
-            Action::Perform(match after {
-                true => PerformAction::NextSong,
-                false => PerformAction::PreviousSong,
-            })
-        }
+        } => Action::Perform(match after {
+            true => PerformAction::NextSong,
+            false => PerformAction::PreviousSong,
+        }),
         Ask::Play => Action::Transport(TransportAction::Play),
         Ask::Stop => Action::Transport(TransportAction::Stop),
-        Ask::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
+        Ask::Seek { seconds, .. } => Action::Transport(TransportAction::Seek { seconds }),
         Ask::GoToSong { entry, beside: None } => Action::Perform(PerformAction::GoToSong {
             entry: setlist::EntryId(entry),
         }),

@@ -756,7 +756,12 @@ impl<E: Engine> SetPerformer for Performer<E> {
             }
             (PerformAction::NextSong | PerformAction::PreviousSong | PerformAction::GoToSong { .. }, Some(performance)) => {
                 let span = self.go(&mut inner, performance.current)?;
-                if playing {
+                // Stopped while it opened, it stays stopped.
+                let stopped = playing && !self.engine.playing();
+                if stopped {
+                    inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
+                }
+                if playing && !stopped {
                     self.play_from_start(&mut inner, &performance, span)?;
                 } else {
                     self.engine.locate(span.start, false).map_err(stage_error(""))?;

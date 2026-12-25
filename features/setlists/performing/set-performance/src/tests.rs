@@ -38,6 +38,8 @@ struct Room {
     /// Where the transport is, and whether it plays.
     at: (f64, bool),
     looping: bool,
+    /// Stop is pressed while a song opens.
+    stopped_opening: bool,
     log: Vec<String>,
     hearing: Hearing,
 }
@@ -68,6 +70,7 @@ impl Engine for FakeEngine {
             room.sessions.insert(left, project);
         }
         room.open = Some((folder, project));
+        room.at.1 &= !room.stopped_opening;
         Ok(())
     }
 
@@ -870,3 +873,16 @@ fn the_performance_is_read_while_a_change_holds_the_performer() {
 }
 
 mod setlist_conformance;
+
+#[test]
+fn a_stop_pressed_while_the_next_song_opens_stays() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    engine.room().stopped_opening = true;
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert!(!engine.playing());
+    engine.room().stopped_opening = false;
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    assert!(engine.playing(), "Play again plays it");
+}

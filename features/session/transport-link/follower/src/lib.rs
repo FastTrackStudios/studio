@@ -147,6 +147,12 @@ impl Follower {
         })
     }
 
+    /// The setlist entry it last said it's in.
+    #[must_use]
+    pub fn entry(&self) -> Option<u64> {
+        self.show.cue()?.entry
+    }
+
     /// A press here (play, stop, a seek, another song) asked of the
     /// source instead. Whether it went (joined).
     pub fn ask(&mut self, ask: Ask) -> bool {

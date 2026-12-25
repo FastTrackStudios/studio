@@ -177,6 +177,7 @@ impl Engine {
             project: self.project.clone(),
             transport: self.transport.clone(),
             recorder: self.recorder.clone(),
+            song_transport: self.song_transport.clone(),
             media: self.media.clone(),
             streamed: self.streamed.clone(),
             ready: ready.clone(),
@@ -854,6 +855,8 @@ pub(crate) struct SetStage {
     pub(crate) media: MediaStoreRef,
     /// The media store itself, to make songs ready in.
     pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
+    /// The song's tempo and meter, told to the transport.
+    pub(crate) song_transport: Arc<crate::song_transport::SongTransport>,
     /// Each lit song's lights, built ahead.
     pub(crate) lighting: Cooking,
     /// The mix, to check each song's items in ahead.
@@ -897,12 +900,14 @@ impl set_performance::Engine for SetStage {
         // takes where they belong).
         self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
+        self.song_transport.opens(true);
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.loading
             .session(folder, loading::Opening::SetlistSong, || self.session.open(folder))
             .map_err(|why| {
                 // The song open stays, its recordings where they were.
+                self.song_transport.opens(false);
                 self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = None;
                 if let Some(open) = &outgoing {
                     self.media.set_folder(open.to_string_lossy().into_owned());
@@ -956,7 +961,8 @@ impl set_performance::Engine for SetStage {
         // Where an outside player says, when it's what went to the song.
         let outside = self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
         let land_on = self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
-        self.preroll.lock().unwrap_or_else(PoisonError::into_inner).cancel();
+        // A seek's pre-roll under way was playing: the song goes on doing so.
+        let play = self.preroll.lock().unwrap_or_else(PoisonError::into_inner).cancel() || play;
         *self.play_started.lock().unwrap_or_else(PoisonError::into_inner) = Some(outside.unwrap_or(seconds));
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         // Read ahead there first, as a person's own seek is: a song further
