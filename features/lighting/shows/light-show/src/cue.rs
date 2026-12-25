@@ -5288,6 +5288,7 @@ mod wave2_tests {
                 recipe: Recipe::new(Selection::Group("wash".into()), RecipeApply::Dimmer(1.0)),
                 name: "hit".into(),
                 hold: false,
+                strength: 1.0,
             }],
             ..Default::default()
         };
@@ -5332,6 +5333,7 @@ mod wave2_tests {
                 recipe: flat(0.1),
                 name: "stab".into(),
                 hold: false,
+                strength: 1.0,
             }],
             ..Default::default()
         };

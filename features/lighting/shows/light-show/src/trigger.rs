@@ -60,6 +60,13 @@ pub struct Trigger {
     // r[impl triggers.hold]
     #[serde(default)]
     pub hold: bool,
+    /// How strong it is, 0 to 1: what it adds, times this.
+    #[serde(default = "full")]
+    pub strength: f32,
+}
+
+const fn full() -> f32 {
+    1.0
 }
 
 impl Trigger {
@@ -371,7 +378,7 @@ impl TriggerBus {
                 if !relative {
                     continue;
                 }
-                *out.entry((value.chan, value.attr)).or_insert(0.0) += value.value;
+                *out.entry((value.chan, value.attr)).or_insert(0.0) += value.value * trigger.strength;
             }
         }
         out
@@ -471,6 +478,7 @@ mod tests {
             recipe: bump(level),
             name: format!("hit {bar}.{beat}"),
             hold: false,
+            strength: 1.0,
         }
     }
 

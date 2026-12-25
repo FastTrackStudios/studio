@@ -1,8 +1,7 @@
 -- Fire: per frame, drum-reactive. Embers along the bars: every cell glowing at
 -- its own slow rate between a third and two thirds of its look, the kick
--- blowing on them (up to full). Until the show feeds it hits (`ctx.hits`), the
--- kick is the grid: 1 and 3.
-local heard = { drums = false }
+-- blowing on them (up to full). In a song with no kick (`ctx.hits`), the kick
+-- is the grid: 1 and 3.
 local function seed(x: number): number return (math.sin(x * 78.233) * 43758.5453) % 1 end
 local function hit(ctx, piece: string): number?
 	local h = ctx.hits and ctx.hits[piece]
@@ -21,10 +20,9 @@ return {
 	params = { glow = { default = 0.45, min = 0, max = 1 }, scale = { default = 1, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local k = hit(ctx, "kick")
-		if k and k > 0 then heard.drums = true end
 		local kick
-		if heard.drums then
-			kick = k or 0
+		if k then
+			kick = k
 		else
 			local b = (ctx.bar_phase * 4) % 2                         -- beats 1 and 3
 			kick = math.clamp(1 - b * 2.5, 0, 1) ^ 2

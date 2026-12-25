@@ -136,6 +136,11 @@ pub fn bare(given: &[String]) -> bool {
         .any(|arg| arg == "--setlist" || super::is_project_file(Path::new(arg)) || Path::new(arg).is_dir())
 }
 
+/// `--setlist`, for the set remembered: one that doesn't open any more (its
+/// file or its songs gone, the drive not mounted) leaves the app on Home, where
+/// one asked for by name ends the launch.
+pub const AGAIN: &str = "--setlist-again";
+
 /// The launch arguments with the remembered set opened, when `given` is a
 /// plain start and one is remembered; else as they were, and none used.
 #[must_use]
@@ -143,7 +148,7 @@ pub fn opened(args: Vec<String>, given: &[String], last: Option<LastSet>) -> (Ve
     match last.filter(|_| bare(given)) {
         Some(last) => {
             let mut args = args;
-            args.push("--setlist".to_owned());
+            args.push(AGAIN.to_owned());
             args.push(last.setlist.clone());
             (args, Some(last))
         }
@@ -293,7 +298,7 @@ mod tests {
     fn a_plain_start_opens_the_set_remembered() {
         let given = strings(&["--dmx-usb", "/dev/cu.usbserial-X"]);
         let (args, used) = opened(strings(&["--reference"]), &given, Some(recital()));
-        assert_eq!(args, strings(&["--reference", "--setlist", "recital"]));
+        assert_eq!(args, strings(&["--reference", AGAIN, "recital"]));
         assert_eq!(used, Some(recital()));
     }
 

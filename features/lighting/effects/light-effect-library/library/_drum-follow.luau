@@ -31,7 +31,7 @@ return function(o: any)
 		frame = function(ctx, f, p)
 			local level, since = 0, 99
 			local hits = ctx.hits
-			if hits then
+			if hits and next(hits) then
 				for i, name in PIECES do
 					local h = hits[name]
 					if type(h) == "table" and (p.piece == 0 or p.piece == i) and (h.level or 0) > 0 then

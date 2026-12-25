@@ -421,6 +421,10 @@ impl Ignition {
 
     fn lock(&mut self, cues: playback::SongCues) {
         for lock in self.live.locks_for(&self.desk, cues) {
+            // What a hold took is its own until it's let go.
+            if self.busk.hold.is_some() && matches!(lock, PlaybackAction::LockColumn { on: false, .. }) {
+                continue;
+            }
             self.quietly(&lock);
         }
     }
@@ -438,6 +442,11 @@ impl Ignition {
             fade: (fade > 0.0).then_some(fade),
             keep: Vec::new(),
         });
+        // Its effects run at their own speed: at half or double time, as the
+        // pad says (`Drive::Speed` only comes as it's pressed).
+        if self.busk.time != launcher_model::busk::TimeScale::Normal {
+            self.desk_presses(self.phone_desk().speed_presses(self.busk.time.factor()));
+        }
     }
 
     fn drive_one(&mut self, drive: Drive) {

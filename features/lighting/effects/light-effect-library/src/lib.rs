@@ -339,6 +339,11 @@ impl Library {
         Arc::make_mut(&mut self.modules).insert(name.to_string(), text.to_string());
     }
 
+    /// Takes a module's source out, for effects loaded after.
+    pub fn remove_module(&mut self, name: &str) {
+        Arc::make_mut(&mut self.modules).remove(name);
+    }
+
     /// Every module's source at once, as [`Library::set_module`] each.
     pub fn set_modules(&mut self, modules: Arc<BTreeMap<String, String>>) {
         self.modules = modules;

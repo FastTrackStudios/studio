@@ -102,7 +102,7 @@ pub(crate) fn shift(live: &mut Live, by: f64) {
         for left in &mut state.leaving {
             left.since += by;
         }
-        for (_, at) in &mut state.released {
+        for (_, at, _) in &mut state.released {
             *at += by;
         }
     }

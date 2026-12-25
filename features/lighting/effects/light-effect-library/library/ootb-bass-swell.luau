@@ -1,9 +1,8 @@
 -- Out Of The Black: per frame, audio-reactive. The back wall breathes with
 -- the low end: the bass and kick lift it from a quarter of its look.
 --
--- Until the show feeds this effect audio (`ctx.audio`), it breathes with the
--- bar instead: up on the downbeat, settling by beat 4.
-local heard = { audio = false }
+-- In a song nothing was listened to (`ctx.audio`), it breathes with the bar
+-- instead: up on the downbeat, settling by beat 4.
 
 return {
 	family = "intensity",
@@ -15,9 +14,10 @@ return {
 	params = { floor = { default = 0.25, min = 0, max = 1 }, gain = { default = 1.6, min = 0, max = 4 } },
 	frame = function(ctx, f, p)
 		local audio = ctx.audio or {}
-		if (audio.level or 0) > 0 then heard.audio = true end
+		-- a song that was listened to has its tracks' levels, silent or not
+		local heard = (audio.level or 0) > 0 or (audio.tracks ~= nil and next(audio.tracks) ~= nil)
 		local low
-		if heard.audio then
+		if heard then
 			low = (audio.low or 0) * p.gain
 		else
 			low = (1 - ctx.bar_phase) ^ 2                          -- a swell on each downbeat

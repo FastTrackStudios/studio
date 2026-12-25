@@ -420,6 +420,40 @@ fn pressed_column(press: &DeskPress) -> Option<u32> {
 }
 
 thread_local! {
+    /// How many times the stage was taken: a look tried again until the engine
+    /// has it is given up when something else took it meanwhile.
+    static TAKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The front layer of `look` by `focus`, unless the look has its own there:
+/// worked out from `desk`, kept ([`LAYER`]) and laid.
+fn front_layer(screen: &Screen, desk: &PhoneDesk, look: &str, focus: f32, leads: &[String]) {
+    let presses = {
+        let project = screen.project.read();
+        let rig = show_import::pairing::rig(&project);
+        ignition_desk::aimed(&rig.patch, &rig.show.palettes, desk, look, focus, leads)
+    };
+    LAYER.with_borrow_mut(|kept| *kept = Some(((look.to_owned(), focus.to_bits(), leads.to_vec()), presses.clone())));
+    presses.into_iter().for_each(|one| press(screen, one));
+}
+
+/// The desk as it is now, with its live parts.
+fn desk_now(screen: &Screen) -> PhoneDesk {
+    let mut desk = crate::launcher::phone_desk(screen);
+    fill(screen, &mut desk);
+    desk
+}
+
+/// A look just recalled runs its effects at its own speed: at half or double
+/// time, as the pad says (`Drive::Speed` only comes as it's pressed).
+fn in_time(screen: &Screen, time: launcher_model::busk::TimeScale) {
+    if time != launcher_model::busk::TimeScale::Normal {
+        let presses = desk_now(screen).speed_presses(time.factor());
+        presses.into_iter().for_each(|one| press(screen, one));
+    }
+}
+
+thread_local! {
     /// The front layer last laid, and the look, focus and leads it was
     /// worked out for: an energy move alone lays it again as it was.
     static LAYER: std::cell::RefCell<Option<((String, u32, Vec<String>), Vec<DeskPress>)>> = const { std::cell::RefCell::new(None) };
@@ -503,14 +537,16 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     // batch of the others (freeze, release, masters) skips the cost. An arm
     // that reaches for it anyway builds it then, so this list is only a
     // saving, never a way to panic on stage.
-    let fresh = || {
-        let mut desk = crate::launcher::phone_desk(screen);
-        fill(screen, &mut desk);
-        desk
-    };
+    let fresh = || desk_now(screen);
     let built = needs_desk.then(fresh);
     let late = std::cell::OnceCell::new();
     let desk = || built.as_ref().unwrap_or_else(|| late.get_or_init(fresh));
+    if drives
+        .iter()
+        .any(|d| matches!(d, Drive::Hold { .. } | Drive::HoldOff { .. } | Drive::Look { .. } | Drive::Release))
+    {
+        TAKEN.set(TAKEN.get() + 1);
+    }
     // Song cues switched in this batch: their locks are laid even under All.
     let switched = drives.iter().any(|d| matches!(d, Drive::SongCues(_)));
     // Talking on: laid over the stage again after anything that set it.
@@ -530,6 +566,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                         fade: (fade > 0.0).then_some(fade),
                         keep: Vec::new(),
                     });
+                    in_time(screen, busk.time);
                 }
                 None => desk().hold_presses(hold, fade).into_iter().for_each(|one| press(screen, one)),
             },
@@ -554,25 +591,30 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                     // A look just added to the desk reaches the engine's
                     // playback a moment after (refused "there's no look"
                     // meanwhile): tried again until it's there.
-                    let screen = screen.clone();
+                    let (screen, busk, taken) = (screen.clone(), busk.clone(), TAKEN.get());
                     spawn(async move {
                         for _ in 0..20 {
                             futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+                            // Another look, a hold or a release since: theirs.
+                            if TAKEN.get() != taken {
+                                break;
+                            }
                             if screen.run_playback(recall.clone()).is_ok() {
+                                // What a look's recall lays with it.
+                                in_time(&screen, busk.time);
+                                front_layer(&screen, &desk_now(&screen), &look, focus, &busk.leads);
+                                if busk.cues != launcher_model::busk::SongCues::All {
+                                    song_cues(&screen, busk.cues, busk.hold.is_some());
+                                }
                                 break;
                             }
                         }
                     });
+                    continue;
                 }
+                in_time(screen, busk.time);
                 if kept.is_none() {
-                    let desk = desk();
-                    let presses = {
-                        let project = screen.project.read();
-                        let rig = show_import::pairing::rig(&project);
-                        ignition_desk::aimed(&rig.patch, &rig.show.palettes, desk, &look, focus, &busk.leads)
-                    };
-                    LAYER.with_borrow_mut(|kept| *kept = Some((key, presses.clone())));
-                    presses.into_iter().for_each(|one| press(screen, one));
+                    front_layer(screen, desk(), &look, focus, &busk.leads);
                 }
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
@@ -663,7 +705,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
         talking(screen, busk, desk(), true);
     }
     if switched || busk.cues != launcher_model::busk::SongCues::All {
-        song_cues(screen, busk.cues);
+        song_cues(screen, busk.cues, busk.hold.is_some());
     }
     if held {
         lock_held(screen);
@@ -703,7 +745,9 @@ fn hold_off(screen: &Screen, desk: &PhoneDesk, hold: launcher_model::busk::Hold)
 /// drive under Hits or Off, so a look recalled then is the busk's until
 /// handed back; on switching to All, let be, so the song takes each column
 /// back at its next cue (a lock pressed by hand under All is left alone).
-fn song_cues(screen: &Screen, cues: launcher_model::busk::SongCues) {
+/// While a hold is up (`holding`) nothing is let be: what it took is its own
+/// until it's let go.
+fn song_cues(screen: &Screen, cues: launcher_model::busk::SongCues, holding: bool) {
     use launcher_model::busk::SongCues;
     let cues = match cues {
         SongCues::All => playback::SongCues::All,
@@ -712,6 +756,9 @@ fn song_cues(screen: &Screen, cues: launcher_model::busk::SongCues) {
     };
     let locks = screen.desk_live().locks_for(&screen.project.peek().show.desk, cues);
     for lock in locks {
+        if holding && matches!(lock, PlaybackAction::LockColumn { on: false, .. }) {
+            continue;
+        }
         let _ = screen.run_playback(lock);
     }
 }

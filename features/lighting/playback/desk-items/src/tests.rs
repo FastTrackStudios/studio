@@ -684,10 +684,35 @@ fn a_hold_the_song_takes_back_starts_again_where_the_playhead_goes_back_to() {
 #[test]
 fn a_hit_let_go_does_not_fire_again_after_a_jump_back() {
     let mut live = Live::default();
-    live.columns.entry(LEVEL).or_default().released = vec![("strobe".into(), 30.0)];
+    live.columns.entry(LEVEL).or_default().released = vec![("strobe".into(), 30.0, 1.0)];
     let at = |now: f64| {
         let after = expire_from(&live, &BTreeMap::new(), &tempo(), now);
         after.columns.get(&LEVEL).map_or(0, |state| state.released.len())
     };
     assert_eq!((at(30.5), at(33.0), at(10.0)), (1, 0, 0), "ringing, rung out, gone back");
+}
+
+/// A library hit let go rings out as strong as it was held, whatever level the
+/// column is given after it.
+#[test]
+fn a_hit_let_go_rings_out_as_strong_as_it_was_held() {
+    let level = |value| PlaybackAction::SetColumnParam {
+        column: HITS,
+        param: playback::Param::Level,
+        value,
+    };
+    let flash = |down| PlaybackAction::FlashEffect {
+        column: HITS,
+        effect: "flash".into(),
+        down,
+    };
+    let live = hand_at(4.0, &[level(0.25), flash(true), flash(false), level(1.0)]);
+    let lit = lights(&desk(), &live, &book(), &holds(&live, &BTreeMap::new(), &tempo()), &tempo());
+    let clips: Vec<_> = lit.clips.values().collect();
+    let [ringing] = clips.as_slice() else { panic!("{clips:?}") };
+    assert!((ringing.intensity - 0.25).abs() < 1e-6, "{ringing:?}");
+    assert!(
+        matches!(&ringing.content, ClipContent::Effect { params, .. } if params.contains_key(LET_GO_PARAM)),
+        "{ringing:?}"
+    );
 }

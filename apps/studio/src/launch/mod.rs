@@ -128,6 +128,9 @@ struct Options {
     /// given): the last one shown, its first song's session loaded; the
     /// others open in the setlist bar's switcher.
     setlists: Vec<String>,
+    /// The set opened again as it was last ([`last_set::AGAIN`]), among
+    /// `setlists`: Home when it doesn't open.
+    again: Option<String>,
     /// The stage desk (`--stage-desk`): three windows of one person on the
     /// one engine (`crate::stage`), each full-screen on its monitor.
     stage_desk: bool,
@@ -159,6 +162,7 @@ impl Options {
     fn parse(args: &[String]) -> Result<Options, String> {
         let mut options = Options {
             path: None,
+            again: None,
             join: None,
             people: 1,
             screenset: None,
@@ -242,6 +246,10 @@ impl Options {
                             .cloned()
                             .ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?,
                     );
+                }
+                last_set::AGAIN => {
+                    options.again = args.next().cloned();
+                    options.setlists.extend(options.again.clone());
                 }
                 "--dmx-to" => {
                     let to = args.next().and_then(|to| dmx_destination(to));
@@ -851,11 +859,29 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         if product() == Product::Ignition {
             last_set::keep_folders(config.songs.clone(), config.setlists.clone());
         }
+        // The set opened again as it was last, gone since: Home.
+        if let Some(again) = options.again.clone()
+            && let Err(why) = open_setlist(&mut hub.borrow_mut(), &again)
+        {
+            tracing::warn!(%why, setlist = again, "the last open setlist didn't open again");
+            options.setlists.retain(|each| *each != again);
+            options.again = None;
+        }
         for setlist in &options.setlists {
-            open_setlist(&mut hub.borrow_mut(), setlist)?;
+            let again = options.again.as_ref() == Some(setlist);
+            if !again {
+                open_setlist(&mut hub.borrow_mut(), setlist)?;
+            }
             last_set::remember(setlist);
             // Its outside player's table, when one was written beside it.
-            if crate::follow_table::load(&engine, &config, setlist)? {
+            let table = crate::follow_table::load(&engine, &config, setlist).or_else(|why| {
+                if !again {
+                    return Err(why);
+                }
+                tracing::warn!(%why, setlist, "the last open setlist's follow table wasn't read");
+                Ok(false)
+            })?;
+            if table {
                 eprintln!(
                     "studio: setlist {setlist}: following an outside player reads {}",
                     crate::follow_table::table_file(&config, setlist).display()

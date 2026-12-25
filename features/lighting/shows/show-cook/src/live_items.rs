@@ -1956,6 +1956,8 @@ struct Within<'c> {
     to: f64,
     /// Its clips' target, where neither they nor their lane has one.
     target: Option<&'c palette::Target>,
+    /// How strong it's played: the intensities of the clips it's nested in.
+    strength: f64,
 }
 
 /// An effect clip that may be a hit, at a beat of the song.
@@ -1963,6 +1965,7 @@ struct Hit<'c> {
     clip: &'c lighting_item::Clip,
     beat: f64,
     target: &'c palette::Target,
+    strength: f64,
 }
 
 /// `read`'s effect clips, and those of the items nested in it (once through
@@ -1988,7 +1991,12 @@ fn hits_in<'c>(
                         && beat >= within.from - 1.0 / BEAT_GRID
                         && beat < within.to - 1.0 / BEAT_GRID
                     {
-                        f(Hit { clip, beat, target });
+                        f(Hit {
+                            clip,
+                            beat,
+                            target,
+                            strength: within.strength * clip.intensity,
+                        });
                     }
                 }
                 ClipContent::Item { item } if !inside.contains(item) && inside.len() <= lighting_item::MAX_NESTING => {
@@ -2003,6 +2011,7 @@ fn hits_in<'c>(
                         from: within.from.max(beat),
                         to: within.to.min(within.origin + clip.end() / within.rate),
                         target,
+                        strength: within.strength * clip.intensity,
                     };
                     hits_in(nested, items, &of_it, inside, f);
                     inside.pop();
@@ -2025,6 +2034,7 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
             from: f64::NEG_INFINITY,
             to: f64::INFINITY,
             target: None,
+            strength: 1.0,
         };
         hits_in(read, items, &within, &mut vec![item.id], &mut |hit| {
             let ClipContent::Effect { effect, params, .. } = &hit.clip.content else {
@@ -2054,6 +2064,8 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
                 recipe,
                 name: effect.clone(),
                 hold,
+                #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+                strength: hit.strength as f32,
             });
         });
     }
@@ -2186,6 +2198,13 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                 return;
             }
             let taken_time = own.map(taken_at);
+            // Let go on the desk (`desk_items::LET_GO_PARAM`): a hit rings out
+            // on the trigger bus; an effect that goes round stops there.
+            if matches!(c.content, ClipContent::Effect { effect, params, .. }
+                if params.contains_key("let-go") && !crate::items::fires_once(effect, show))
+            {
+                return;
+            }
             if let ClipContent::Effect {
                 effect,
                 params,

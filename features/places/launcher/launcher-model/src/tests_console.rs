@@ -79,6 +79,19 @@ fn a_hit_in_blind_auditions_and_its_release_does_nothing() {
     assert!(release(Action::Hit, &busk, &controls, None, 1.0).is_empty());
 }
 
+/// A hit held as the desk goes blind is let go when the finger is lifted.
+#[test]
+fn a_hit_held_into_blind_is_let_go() {
+    let mut busk = with(|busk| {
+        busk.hold = None;
+        busk.hit = Some(FxItem::Effect("a".into()));
+        busk.view = View::Blind;
+    });
+    let presses = release(Action::Hit, &busk, &Controls::default(), None, 1.0);
+    played(&mut busk, presses);
+    assert_eq!(busk.hit, None);
+}
+
 #[test]
 fn a_fill_let_go_lands_the_energy_set_for_after() {
     let mut busk = with(|busk| {

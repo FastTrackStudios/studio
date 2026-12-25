@@ -1189,3 +1189,41 @@ fn a_relay_packs_sockets_are_under_the_strobe_ceiling() {
     }
     assert_eq!(rose, 3);
 }
+
+/// A hit is as strong as its clip: at none it lights nothing, at half less than
+/// at full.
+#[test]
+fn a_hit_is_as_strong_as_its_clip() {
+    let stage = Arc::new(norco());
+    let at = |intensity: f64| {
+        let mut hit = a_hit();
+        hit.clips.get_mut(&ClipId(1)).unwrap().intensity = intensity;
+        let frames = frames_of(&stage, &[hit.item(ItemId(1), TrackId(1), 0.0, 4.0)], 0..20);
+        let sum = |frame: &Vec<[u8; 512]>| frame.iter().flatten().map(|b| u64::from(*b)).sum::<u64>();
+        frames.iter().map(sum).max().unwrap()
+    };
+    let (none, half, full) = (at(0.0), at(0.5), at(1.0));
+    let still = frames_of(&stage, &[], 0..1);
+    assert_eq!(none, still[0].iter().flatten().map(|b| u64::from(*b)).sum::<u64>());
+    assert!(none < half && half < full, "{none} {half} {full}");
+}
+
+/// An effect that goes round and round stops when it's let go on the desk; a
+/// hit rings out.
+#[test]
+fn an_effect_let_go_on_the_desk_stops() {
+    let stage = Arc::new(norco());
+    let looping = stage.profile.effects.iter().find(|(_, shape)| !shape.timing.once);
+    let looping = looping.map(|(name, _)| name.clone()).expect("an effect that loops");
+    let still = frames_of(&stage, &[], 0..40);
+    for (name, rings) in [("white out", true), (looping.as_str(), false)] {
+        let mut read = a_hit();
+        let mut content = effect(name, None);
+        if let ClipContent::Effect { params, .. } = &mut content {
+            params.insert("let-go".into(), 1.0);
+        }
+        read.clips.get_mut(&ClipId(1)).unwrap().content = content;
+        let frames = frames_of(&stage, &[read.item(ItemId(1), TrackId(1), 0.0, 4.0)], 0..40);
+        assert_eq!(frames != still, rings, "{name}");
+    }
+}

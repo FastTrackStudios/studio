@@ -708,11 +708,11 @@ pub struct ColumnState {
     /// ([`PlaybackAction::FlashEffect`]), from `flashed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<String>,
-    /// Library effects let go, each with when, in seconds of the timeline:
-    /// a hit held stays at its peak, and let go plays its fall-away from
+    /// Library effects let go, each with when, in seconds of the timeline,
+    /// and the level it was held at: a hit held stays at its peak, and let go plays its fall-away from
     /// there (owner, 2026-12-15).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub released: Vec<(String, f64)>,
+    pub released: Vec<(String, f64, f32)>,
 }
 
 /// What a column played before it was taken again ([`ColumnState::leaving`]).
@@ -1144,13 +1144,13 @@ impl Live {
                 let state = next.columns.entry(*id).or_default();
                 let was_down = state.effects.iter().any(|e| e == effect);
                 state.effects.retain(|e| e != effect);
-                state.released.retain(|(e, _)| e != effect);
+                state.released.retain(|(e, ..)| e != effect);
                 if *down {
                     state.effects.push(effect.clone());
                     state.flashed = since;
                 } else {
                     if let (true, Some(at)) = (was_down, since) {
-                        state.released.push((effect.clone(), at));
+                        state.released.push((effect.clone(), at, state.params.level));
                     }
                     if state.held.is_empty() && state.effects.is_empty() {
                         state.flashed = None;
@@ -1275,8 +1275,8 @@ impl Live {
         for column in desk.columns.iter().filter(|c| !c.protected) {
             let Some(state) = self.columns.get_mut(&column.id) else { continue };
             for effect in core::mem::take(&mut state.effects) {
-                state.released.retain(|(e, _)| *e != effect);
-                state.released.extend(at.map(|at| (effect, at)));
+                state.released.retain(|(e, ..)| *e != effect);
+                state.released.extend(at.map(|at| (effect, at, state.params.level)));
             }
             state.flashed = None;
         }

@@ -399,3 +399,53 @@ fn an_alias_is_the_merged_effect_with_its_song_settings() {
 mod frames;
 mod library;
 mod phaser;
+
+/// An effect that follows the drums has a song with drums from its first
+/// frame: silent before the first hit, whichever frame it starts on. A song
+/// without them has it on the grid.
+#[test]
+fn a_drum_effect_waits_for_a_song_s_drums_and_plays_the_grid_without() {
+    let mut library = Library::shipped();
+    let can = [Attribute::Dimmer];
+    let fixtures = fixtures(&["Wash"], &can);
+    let silent = [Hit {
+        piece: "kick",
+        level: 0.0,
+        since: f32::INFINITY,
+        strength: 0.0,
+        next: 8.0,
+        next_strength: 1.0,
+    }];
+    let mut dimmer = |name: &str, hits: &[Hit<'_>]| {
+        let frame = Frame { hits, ..Frame::default() };
+        let mut out = Vec::new();
+        library
+            .frame(name, &frame, &fixtures, None, &BTreeMap::new(), &mut out)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        out.iter()
+            .filter(|v| v.attr == Attribute::Dimmer)
+            .map(|v| v.value)
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    // The grid's first beat is a full kick; the song's own is yet to come.
+    for name in ["kick floor", "drum follow"] {
+        let (grid, waiting) = (dimmer(name, &[]), dimmer(name, &silent));
+        assert!(grid > waiting + 0.3, "{name}: {grid} on the grid, {waiting} before the first hit");
+    }
+}
+
+/// A module deleted from the folder isn't the effect of its name.
+#[test]
+fn a_module_deleted_takes_no_effect_with_it() {
+    let folder = std::env::temp_dir().join(format!("fx-module-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+    let mut library = Library::shipped();
+    let mut watch = folder::Watch::new(&folder);
+    std::fs::write(folder.join("_chase.luau"), "return {}").unwrap_or_else(|e| panic!("{e}"));
+    let _ = watch.poll(&mut library);
+    std::fs::remove_file(folder.join("_chase.luau")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(watch.poll(&mut library), vec![folder::Change::Module("chase".into())]);
+    assert!(library.effect("chase").is_some(), "the effect stays");
+    let _ = std::fs::remove_dir_all(&folder);
+}

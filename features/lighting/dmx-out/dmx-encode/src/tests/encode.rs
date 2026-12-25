@@ -426,6 +426,21 @@ fn a_colour_intent_on_a_wheel_mover_selects_the_nearest_slot() {
         },
     );
     assert_ne!(wheel_byte(&dmx), slot_named("blue"));
+
+    // Black is dark, whatever gel is in: no wheel has a black one. A dark
+    // blue is still the blue gel at the level asked for.
+    for (level, lit) in [(0.0, 0), (0.05, 128), (0.4, 255)] {
+        let intents = HashMap::from([(80, Intent::Rgb(Rgb::new(0.0, 0.0, level)))]);
+        let dmx = run(
+            &table,
+            &OutputFrame {
+                values: &values,
+                intents: &intents,
+                parked_dmx: &parked,
+            },
+        );
+        assert_eq!(at(&dmx, &table, 80, &Attribute::Dimmer), lit, "blue at {level}");
+    }
 }
 
 /// r[verify color.mix-or-wheel] - the preference is per type, and Wheel holds the mix at white

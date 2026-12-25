@@ -335,7 +335,7 @@ pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &T
         }
         state
             .released
-            .retain(|(_, at)| *at <= now && beats - tempo.beats_at(Seconds(*at)).0 < RELEASED_BEATS);
+            .retain(|(_, at, _)| *at <= now && beats - tempo.beats_at(Seconds(*at)).0 < RELEASED_BEATS);
     }
     for column in ended {
         if let Some(state) = next.columns.get_mut(&column) {
@@ -392,7 +392,7 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             params: if held {
                 BTreeMap::from([(HOLD_PARAM.to_owned(), 1.0)])
             } else {
-                BTreeMap::new()
+                BTreeMap::from([(LET_GO_PARAM.to_owned(), 1.0)])
             },
             tricks: None,
             trick_preset: None,
@@ -411,12 +411,16 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             clips.insert(made.id, made);
             next += 1;
         }
-        for (effect, at) in &state.released {
+        // Let go as strong as it was held, whatever the column's level is since.
+        for (effect, at, level) in &state.released {
             let made = clip(
                 next,
                 column,
                 flash(effect, false),
-                &state.params,
+                &Params {
+                    level: *level,
+                    ..state.params
+                },
                 &live.masters,
                 (beat(*at), RELEASED_BEATS),
                 0.0,
@@ -476,6 +480,10 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
 /// The parameter that holds a flashed one-shot at its peak while a hand
 /// holds it down (show-cook's triggers read it: `light_show::Trigger::hold`).
 pub const HOLD_PARAM: &str = "hold";
+
+/// The parameter of a flashed effect let go: a one-shot plays its fall-away,
+/// one that goes round and round stops there (show-cook leaves it out).
+pub const LET_GO_PARAM: &str = "let-go";
 
 /// How long a let-go effect's clip lasts, in beats: room for its fall-away.
 const RELEASED_BEATS: f64 = 4.0;
