@@ -9,7 +9,7 @@ mod awake;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use audio_session::{News, Use};
@@ -36,6 +36,10 @@ const REPORT: Duration = Duration::from_secs(2);
 const GIVEN_BACK: Duration = Duration::from_secs(2);
 /// Why the playhead stands still.
 const TAKEN: &str = "A call or another app has the sound";
+/// How long a sound card asks for nothing before it's gone, a song playing.
+const GONE: Duration = Duration::from_secs(2);
+/// Why nothing plays then.
+const CARD_GONE: &str = "The sound card is gone: Play tries again";
 
 /// What the window asks of the thread.
 enum Ask {
@@ -51,7 +55,8 @@ enum Ask {
 /// What both threads read and set.
 #[derive(Default)]
 struct Shared {
-    transport: OnceLock<TransportRef>,
+    /// Of the engine playing now: another one when a sound card was found.
+    transport: Mutex<Option<TransportRef>>,
     /// Asked to play from here, and not playing yet.
     wanted: Mutex<Option<f64>>,
     /// Why nothing sounds, when the computer is why.
@@ -139,9 +144,8 @@ impl Playback for EnginePlayer {
         if let Some(from) = *lock(&self.shared.wanted) {
             return Some(from);
         }
-        let transport = self.shared.transport.get()?;
-        let state = transport.state();
-        state.playing.then(|| seconds_at(transport))
+        let transport = lock(&self.shared.transport).clone()?;
+        transport.state().playing.then(|| seconds_at(&transport))
     }
 
     fn silent(&self) -> Option<String> {
@@ -178,28 +182,68 @@ fn tell_piano(pack: &Path, shared: &Arc<Shared>) -> studio_assembly::effects::Te
     })
 }
 
-/// The engine started, on the null device where there's no sound card: the
-/// page follows all the same.
-fn start(config: Config, pack: &Path, shared: &Arc<Shared>) -> Option<Engine> {
-    let made = |config| {
-        let effects = studio_assembly::built_in_effects_telling(tell_piano(pack, shared));
-        let engine = studio_engine::start_with_effects(config, effects)?;
-        for part in studio_assembly::engine_parts() {
-            engine.register(part);
-        }
-        Ok::<_, audio_device::DeviceError>(engine)
-    };
-    match made(config) {
-        Ok(engine) => Some(engine),
+/// An engine as `config` says.
+fn made(config: Config, pack: &Path, shared: &Arc<Shared>) -> Result<Engine, audio_device::DeviceError> {
+    let effects = studio_assembly::built_in_effects_telling(tell_piano(pack, shared));
+    let engine = studio_engine::start_with_effects(config, effects)?;
+    for part in studio_assembly::engine_parts() {
+        engine.register(part);
+    }
+    Ok(engine)
+}
+
+/// The desk at the start, on the null device where there's no sound card:
+/// the page follows all the same.
+fn start(config: Config, pack: &Path, shared: &Arc<Shared>) -> Option<Desk> {
+    match made(config, pack, shared) {
+        Ok(engine) => Some(Desk::new(engine, pack)),
         Err(why) => {
             *lock(&shared.silent) = Some(format!("No sound card: {why}"));
-            made(Config {
-                output: Output::Null,
-                ..config
+            let engine = with_none(config, pack, shared)?;
+            Some(Desk {
+                cardless: true,
+                ..Desk::new(engine, pack)
             })
-            .inspect_err(|why| tracing::warn!(%why, "keyflow: the engine didn't start"))
-            .ok()
         }
+    }
+}
+
+/// The engine on the null device.
+fn with_none(config: Config, pack: &Path, shared: &Arc<Shared>) -> Option<Engine> {
+    let null = Config {
+        output: Output::Null,
+        ..config
+    };
+    made(null, pack, shared)
+        .inspect_err(|why| tracing::warn!(%why, "keyflow: the engine didn't start"))
+        .ok()
+}
+
+/// `desk` on the sound card there is by now; as it was while there's none.
+fn on_a_card(desk: Desk, config: Config, pack: &Path, shared: &Arc<Shared>) -> Desk {
+    match made(config, pack, shared) {
+        Ok(engine) => {
+            *lock(&shared.silent) = None;
+            desk.moved_to(engine, pack)
+        }
+        Err(why) => {
+            *lock(&shared.silent) = Some(format!("No sound card: {why}"));
+            desk
+        }
+    }
+}
+
+/// `desk`, its card gone, stopped on the null device: its playhead would
+/// stand still for good on the card's.
+fn off_its_card(desk: Desk, config: Config, pack: &Path, shared: &Arc<Shared>) -> Desk {
+    *lock(&shared.wanted) = None;
+    *lock(&shared.silent) = Some(CARD_GONE.to_owned());
+    match with_none(config, pack, shared) {
+        Some(engine) => Desk {
+            cardless: true,
+            ..desk.moved_to(engine, pack)
+        },
+        None => desk,
     }
 }
 
@@ -219,22 +263,32 @@ fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>)
     if matches!(config.output, Output::SoundCard) {
         sound(Use::Beside);
     }
-    let Some(engine) = start(config, pack, shared) else {
+    let Some(mut desk) = start(config, pack, shared) else {
         // Nothing plays here: said (`silent`), and never shown as playing.
         while asked.recv().is_ok() {
             *lock(&shared.wanted) = None;
         }
         return;
     };
-    let _ = shared.transport.set(engine.transport.clone());
-    let mut desk = Desk::new(engine, pack);
+    let show = |desk: &Desk| *lock(&shared.transport) = Some(desk.engine.transport.clone());
+    show(&desk);
     loop {
         match asked.recv_timeout(desk.due()) {
-            Ok(ask) => desk.answer(ask, shared),
+            Ok(ask) => {
+                if desk.cardless && matches!(ask, Ask::Play(_)) {
+                    desk = on_a_card(desk, config, pack, shared);
+                    show(&desk);
+                }
+                desk.answer(ask, shared);
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         desk.look(shared);
+        if desk.lost_its_card(Instant::now()) {
+            desk = off_its_card(desk, config, pack, shared);
+            show(&desk);
+        }
     }
 }
 
@@ -285,6 +339,28 @@ struct Desk {
     held: Option<f64>,
     /// When the app was back on screen with the sound still taken.
     seen: Option<Instant>,
+    /// The song followed last.
+    heard: Option<Heard>,
+    /// Whether it's on the null device: there was no sound card, or it's
+    /// gone.
+    cardless: bool,
+    pulse: Pulse,
+}
+
+/// The frames a device has asked for, as last seen to grow.
+struct Pulse {
+    frames: u64,
+    grew: Instant,
+}
+
+impl Pulse {
+    /// Whether it has asked for none for [`GONE`], as of `now`.
+    fn stopped(&mut self, frames: u64, now: Instant) -> bool {
+        if frames != self.frames {
+            *self = Pulse { frames, grew: now };
+        }
+        now.saturating_duration_since(self.grew) >= GONE
+    }
 }
 
 impl Desk {
@@ -317,7 +393,25 @@ impl Desk {
             awake: awake::Awake::new(),
             held: None,
             seen: None,
+            heard: None,
+            cardless: false,
+            pulse: Pulse {
+                frames: 0,
+                grew: Instant::now(),
+            },
         }
+    }
+
+    /// The same song at the same level, stopped, on `engine`.
+    fn moved_to(self, engine: Engine, pack: &Path) -> Desk {
+        let Desk { piano, heard, .. } = self;
+        let mut next = Desk::new(engine, pack);
+        next.piano = piano;
+        match heard {
+            Some(heard) => next.follow(heard),
+            None => next.engine.play_chart(Some(next.piano.clone())),
+        }
+        next
     }
 
     /// How long until there's something to do unasked.
@@ -338,7 +432,7 @@ impl Desk {
 
     fn answer(&mut self, ask: Ask, shared: &Shared) {
         match ask {
-            Ask::Follow(heard) => self.follow(&heard),
+            Ask::Follow(heard) => self.follow(*heard),
             Ask::Play(from) => {
                 // Stopped, or sent elsewhere, before it came to this.
                 if *lock(&shared.wanted) != Some(from) {
@@ -433,6 +527,7 @@ impl Desk {
         }
         self.told(TransportAction::Seek { seconds: from });
         self.told(TransportAction::Play);
+        self.pulse.grew = Instant::now();
     }
 
     fn level(&mut self, level: f32) {
@@ -441,7 +536,7 @@ impl Desk {
         self.engine.play_chart(Some(self.piano.clone()));
     }
 
-    fn follow(&mut self, heard: &Heard) {
+    fn follow(&mut self, heard: Heard) {
         // The plug-ins its mix is made with, looked for when a song has some.
         // A phone hosts none: they pass its sound through.
         if !self.hosting && !cfg!(target_os = "ios") && has_plugins(&heard.song) {
@@ -471,6 +566,7 @@ impl Desk {
             on: heard.looped.is_some(),
         });
         self.ends = heard.looped.is_none().then_some(heard.ends);
+        self.heard = Some(heard);
     }
 
     /// `pitches` heard together for a moment, in place of the last; nothing
@@ -506,8 +602,13 @@ impl Desk {
         }
     }
 
-    /// What falls due by itself: struck notes let go, the song's end, and
-    /// what the engine is done with freed.
+    /// Whether a song plays on a card that asks for nothing any more. A
+    /// phone's sound comes and goes with its calls, which are told.
+    fn lost_its_card(&mut self, now: Instant) -> bool {
+        let stopped = self.pulse.stopped(self.engine.device_status().frames, now);
+        stopped && !self.cardless && !cfg!(target_os = "ios") && self.engine.transport.state().playing
+    }
+
     fn look(&mut self, shared: &Shared) {
         if !self.struck.is_empty() && Instant::now() >= self.until {
             self.let_go();
