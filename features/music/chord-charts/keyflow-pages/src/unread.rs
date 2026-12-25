@@ -87,10 +87,15 @@ impl Keyflow {
         };
         let memory = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone());
         let whose = self.remembered_as(&from);
-        let kept = memory.and_then(|memory| memory.0.get(&place(&whose)));
-        let Some(Unread { had, typed }) = kept.and_then(|kept| Unread::read(&whose, &kept)) else {
+        let kept_as = |whose: &str| Unread::read(whose, &memory.as_ref()?.0.get(&place(whose))?);
+        // Kept before it was with whose it is: theirs when the song is the one it was typed over.
+        let unnamed = || kept_as(&from).filter(|unread| unread.had == text);
+        let Some(Unread { had, typed }) = kept_as(&whose).or_else(unnamed) else {
             return;
         };
+        if let Some(memory) = memory.as_ref().filter(|_| whose != from) {
+            memory.0.set(&place(&from), "");
+        }
         self.change_as(true, |chart| chart.type_text(crate::live::rebase(&had, &typed, &text)));
         self.text_follows();
         self.remember_unread(&self.chart.peek().clone(), true);

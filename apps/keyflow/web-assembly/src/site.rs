@@ -281,7 +281,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         Err(why) => (Vec::new(), format!("Your songs couldn't be listed: {why}")),
     };
     if let (Ok(songs), false) = (&listed, away) {
-        dioxus::core::spawn_forever(keep_ahead(drive, org, songs.clone()));
+        dioxus::core::spawn_forever(keep_ahead(drive, org.clone(), songs.clone()));
     }
     let offer = (listed.is_err() || away).then(|| Offer {
         label: "Try again".to_owned(),

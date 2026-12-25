@@ -779,7 +779,11 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
     async fn moved(&self, open: &Open<D, S>, entry: &Entry) -> Result<String, String> {
         // What's typed in it is in its file first, and nobody goes on editing it there.
         let from = PathBuf::from(&entry.from);
-        drop(self.keyflow.open_charts());
+        let charts = self.keyflow.open_charts();
+        let chart = charts.iter().find(|chart| chart.from == entry.from);
+        if chart.is_some_and(|chart| chart.song.is_none() && chart.text.trim().is_empty()) {
+            return Err("there is nothing in it".to_owned());
+        }
         for is_closed in [false, true] {
             // Open still when it can't go: what isn't in its file is only there.
             if is_closed {
@@ -827,6 +831,14 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         }
         if let Err(why) = marks {
             said.push(format!("Your marks on it didn't go along: {why}."));
+        }
+        // Opened again while it was sent, and changed: that is only in the one here.
+        let is_as_sent = (self.place.settled)(&from).await.is_ok()
+            && !self.keyflow.is_open(&entry.from)
+            && (self.place.entry)(&from).is_some_and(|now| now.text == entry.text && now.song == entry.song);
+        if !is_as_sent {
+            said.push("The one here was opened or changed meanwhile, and stays here.".to_owned());
+            return Ok(said.join(" "));
         }
         match put_aside(&goes) {
             Ok(()) => {
