@@ -246,12 +246,12 @@ fn a_blocks_other_setting_is_put_back_whole() {
     assert_eq!(edit::restore(GUITAR, "Main", &block(&a), &block(&a)), None);
     let on = |action| effect_chains::EffectsAction { owner: GUITAR, action };
     let c = [
-        ChainAction::SetBlockAsset {
+        signal::ChainAction::SetBlockAsset {
             layer: "Main".into(),
             block: "1".into(),
             asset: Some(signal::AssetRef::path("ir.wav")),
         },
-        ChainAction::SetBlockAlgorithm {
+        signal::ChainAction::SetBlockAlgorithm {
             layer: "Main".into(),
             block: "1".into(),
             algorithm: Some("ssl".into()),
