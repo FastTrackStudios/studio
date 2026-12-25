@@ -398,6 +398,8 @@ fn a_recording_stopped_before_its_start_leaves_nothing_to_come_back() {
     let folder = tempfile::tempdir().unwrap();
     let mut here = ready_to_record(folder.path());
     set_to_punch(&mut here);
+    does(&mut here, recording::RecordingAction::SetPreRoll { measures: 0.25 });
+    does(&mut here, recording::RecordingAction::SetPreRollOn { on: true });
     does(&mut here, RecorderAction::StartRecording);
     here.engine.render_wav(4_800).unwrap();
     does(&mut here, RecorderAction::StopRecording);
