@@ -246,7 +246,7 @@ fn on_top<S: SetlistStore>(store: &S, action: SetlistAction, was: Option<&Value>
     }
     match (action, was, &there) {
         (SetlistAction::SetEntryNotes { setlist, entry, notes }, Value::String(was), Value::String(there)) => {
-            let notes = both_notes(was, there, notes);
+            let notes = both_notes(was, there, &notes);
             (SetlistAction::SetEntryNotes { setlist, entry, notes }, true)
         }
         (SetlistAction::PutPerson { person }, was, Value::Object(there)) => {
@@ -254,19 +254,19 @@ fn on_top<S: SetlistStore>(store: &S, action: SetlistAction, was: Option<&Value>
                 return (SetlistAction::PutPerson { person }, true);
             };
             let is_empty = |value: &Value| value.is_null() || value.as_str() == Some("") || value.as_array().is_some_and(Vec::is_empty);
+            let is_same = |one: &Value, other: &Value| one == other || (is_empty(one) && is_empty(other));
             let (mut both, mut is_whole) = (there.clone(), true);
             for (field, ours) in ours {
-                let theirs = there.get(&field).unwrap_or(&Value::Null);
-                let is_ours = match was.get(&field) {
-                    Some(was) => ours != *was,
-                    // Made on both devices: what only one of them says.
-                    None => {
-                        is_whole &= is_empty(&ours) || is_empty(theirs) || ours == *theirs;
-                        is_empty(theirs)
-                    }
-                };
-                if is_ours {
+                let (was, theirs) = (was.get(&field).unwrap_or(&Value::Null), there.get(&field).unwrap_or(&Value::Null));
+                if is_same(&ours, was) || is_same(&ours, theirs) {
+                    continue;
+                }
+                if is_same(theirs, was) {
                     both.insert(field, ours);
+                } else if let ("notes", Some(theirs), Some(ours)) = (&*field, theirs.as_str(), ours.as_str()) {
+                    both.insert(field, both_notes(was.as_str().unwrap_or(""), theirs, ours).into());
+                } else {
+                    is_whole = false;
                 }
             }
             let person = serde_json::from_value(Value::Object(both)).unwrap_or(person);
@@ -276,19 +276,19 @@ fn on_top<S: SetlistStore>(store: &S, action: SetlistAction, was: Option<&Value>
     }
 }
 
-/// `ours`, written over `was`, with what another device wrote there since.
-fn both_notes(was: &str, there: &str, ours: String) -> String {
-    if there.is_empty() || there == ours {
-        return ours;
-    }
-    // Taken away here, and added to there.
-    if ours.is_empty() {
-        return there.to_owned();
-    }
-    // On one line, as the field they're typed in is.
+/// `ours`, written over `was`, with what another device wrote `there` since:
+/// on one line, as the field they're typed in is.
+fn both_notes(was: &str, there: &str, ours: &str) -> String {
     const AND: &str = " / ";
-    let theirs = there.strip_suffix(was).unwrap_or(there).trim_end_matches(AND);
-    format!("{theirs}{AND}{ours}")
+    let theirs = there.strip_suffix(was).and_then(|there| there.strip_suffix(AND)).unwrap_or(there);
+    let has_ours = theirs.split(AND).any(|part| part == ours);
+    match (theirs, ours) {
+        ("", ours) => ours.to_owned(),
+        (theirs, "") => theirs.to_owned(),
+        // Written there already, the answer lost on its way.
+        (theirs, _) if has_ours => theirs.to_owned(),
+        (theirs, ours) => format!("{theirs}{AND}{ours}"),
+    }
 }
 
 /// What the entry `action` is about is now: its song, or what it's called.
@@ -500,4 +500,26 @@ fn mark(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |mark, byte| {
         (mark ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::both_notes;
+
+    #[test]
+    fn notes_written_on_two_devices_have_both_and_each_once() {
+        for (was, there, ours, both) in [
+            ("", "Slower", "Capo", "Slower / Capo"),
+            ("Capo", "Slower / Capo", "Capo 2", "Slower / Capo 2"),
+            ("Capo", "No Capo", "Capo 2", "No Capo / Capo 2"),
+            ("", "Slower", "", "Slower"),
+            ("Capo", "Slower / Capo", "", "Slower"),
+            ("Capo", "", "Capo 2", "Capo 2"),
+            // Both landed already, and are done again.
+            ("", "Capo 2", "Capo", "Capo 2 / Capo"),
+            ("Capo", "Capo 2 / Capo", "Capo 2", "Capo 2"),
+        ] {
+            assert_eq!(both_notes(was, there, ours), both, "{was:?} {there:?} {ours:?}");
+        }
+    }
 }
