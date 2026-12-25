@@ -74,5 +74,6 @@ tempo-map.workspace = true
 # The random walk: the window with no screen, its Text panel drawn as a window draws it.
 headless-window.workspace = true
 keyflow-export.workspace = true
+chart-document-text.workspace = true
 notation-view.workspace = true
 chord-chart-view = { workspace = true, default-features = false, features = ["native"] }

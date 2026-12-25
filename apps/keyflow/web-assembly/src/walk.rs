@@ -1000,10 +1000,40 @@ impl Walker {
         PAIRS.with(|pairs| pairs.borrow().get(&from).map(run))
     }
 
+    /// Each bar of the chart shown, as its text says it; none: it doesn't read.
+    fn bars(&self) -> Vec<(u32, String)> {
+        let keyflow = self.keyflow;
+        let text = self.window.in_runtime(|| keyflow.chart.peek().text.clone());
+        let places = chart_document_text::places(&text).unwrap_or_default();
+        let bars = places.iter().filter_map(|place| match place.what {
+            chart_document_text::Placed::Bar { bar } => Some((bar, text.get(place.start..place.end)?.trim().to_owned())),
+            _ => None,
+        });
+        bars.collect()
+    }
+
+    /// The one bar with exactly these words.
+    fn says_once(&self, words: &str) -> bool {
+        self.bars().iter().filter(|(_, each)| each == words).count() == 1
+    }
+
+    /// What the bar selected says, and whether no other says the same.
+    fn selected_bar(&self) -> Option<(String, bool)> {
+        use notation_view::gesture::Selected;
+        let keyflow = self.keyflow;
+        let (Selected::Bar(bar) | Selected::Beat { bar, .. }) = self.window.in_runtime(|| keyflow.page.peek().selected) else {
+            return None;
+        };
+        let words = self.bars().into_iter().find_map(|(at, words)| (at == bar).then_some(words))?;
+        let once = self.says_once(&words);
+        Some((words, once))
+    }
+
     /// Someone else's edit made, and here.
     fn arrive(&mut self, coming: &Coming) {
         self.theirs += 1;
         let n = self.theirs;
+        let selected = self.selected_bar();
         let wrote = self
             .pair(|pair| {
                 if !coming.apart {
@@ -1018,6 +1048,14 @@ impl Walker {
         // As the window does at its own pace, 20 times a second.
         self.window.in_runtime(|| keyflow.follow_arrived());
         ARRIVED.fetch_add(u32::from(wrote.is_some()), Ordering::Relaxed);
+        if let Some((words, true)) = selected
+            && self.says_once(&words)
+            && let Some((now, _)) = self.selected_bar()
+            && now != words
+        {
+            self.wrong
+                .get_or_insert(("another-bar", format!("selected was {words}, now it is {now}")));
+        }
         if let Some(wrote) = wrote
             && let Some(text) = self.pair(|pair| text_in(&pair.ours.0, pair.song))
             && !text.contains(&wrote)
@@ -1638,6 +1676,12 @@ fn the_setlists_keep_the_keyboard() {
         "do space.setlists\npress set 59 0 1\npress set 74 0 1\npress beside 3 0 1\npress set 50 0 1",
     );
     replay(101, "do space.setlists\npress set 63 0 1");
+}
+
+/// A panel opened with Chart setup up, and the keyboard out of its fields.
+#[test]
+fn a_panel_opened_over_chart_setup_leaves_the_keyboard_somewhere() {
+    replay(104, "do chart.setup\nsize 844 390\ndo panel.inspector\nkey 0 Tab\ndo panel.text");
 }
 
 /// Chords, notes and words written on a new chart, all undone to the empty

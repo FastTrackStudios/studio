@@ -452,7 +452,9 @@ impl Keyflow {
             self.pasting.set(false);
         }
         // One sheet asks at a time: another left under it would have no keyboard.
-        if matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
+        // And a panel asked for with one open is seen, not left behind it.
+        let panel = matches!(action, Action::Palette | Action::TextPanel | Action::Inspector);
+        if panel || matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
             if self.naming.peek().is_some() {
                 self.naming.set(None);
             }
