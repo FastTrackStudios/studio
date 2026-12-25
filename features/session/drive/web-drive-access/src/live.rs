@@ -137,10 +137,17 @@ impl Live {
         };
         let (listeners, drive) = (Rc::downgrade(&self.listeners), self.drive.clone());
         Subscription::new(move || {
-            if let Some(listeners) = listeners.upgrade() {
-                listeners.borrow_mut().each.remove(&number);
+            let others = listeners.upgrade().is_some_and(|listeners| {
+                let mut listeners = listeners.borrow_mut();
+                listeners.each.remove(&number);
+                listeners.each.values().any(|each| each.doc == doc_id)
+            });
+            // It holds nothing to come back to: whoever is in it hears of our leaving now.
+            if others {
+                drive.let_go(&doc_id);
+            } else {
+                drive.close(&doc_id);
             }
-            drive.let_go(&doc_id);
         })
     }
 
