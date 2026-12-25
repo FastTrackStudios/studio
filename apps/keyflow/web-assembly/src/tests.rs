@@ -287,6 +287,11 @@ mod account {
 
     /// `body` with a window's state in hand, as the page has it.
     fn in_a_window(library: Vec<Entry>, body: impl FnOnce(Keyflow) + 'static) {
+        window(library, body);
+    }
+
+    /// As [`in_a_window`], and the window, still open.
+    fn window(library: Vec<Entry>, body: impl FnOnce(Keyflow) + 'static) -> VirtualDom {
         type Body = Rc<Cell<Option<Box<dyn FnOnce(Keyflow)>>>>;
         #[derive(Clone)]
         struct Given(Vec<Entry>, Body, Rc<Cell<bool>>);
@@ -301,8 +306,10 @@ mod account {
         }
         let done = Rc::new(Cell::new(false));
         let body: Body = Rc::new(Cell::new(Some(Box::new(body))));
-        VirtualDom::new_with_props(root, Given(library, body, done.clone())).rebuild_in_place();
+        let mut dom = VirtualDom::new_with_props(root, Given(library, body, done.clone()));
+        dom.rebuild_in_place();
         assert!(done.get(), "it ran to its end");
+        dom
     }
 
     /// Home says what the browser answered, after what it said before, and
@@ -629,6 +636,53 @@ mod account {
             let here = text_of(&together.room().song().state());
             assert_eq!(here, text, "the page shows what is kept");
         });
+    }
+
+    /// Two pages have the song open and nobody touches it; Session writes its file.
+    #[test]
+    fn a_song_changed_elsewhere_is_shown_on_every_page_that_has_it_open() {
+        use futures_util::FutureExt as _;
+        let (drive, account, entries) = account();
+        let mut theirs = read(&account, &Unsaved::default(), &entries[1]).opened();
+        theirs
+            .apply(&chart::ChartAction::SetChord {
+                bar: 1,
+                beat: 1,
+                chord: "Bbm".to_owned(),
+            })
+            .expect("the chart takes it");
+        let theirs = session_text::to_text(theirs.song.as_deref().expect("a song"));
+        let meeting = Meeting::default();
+        type Pages = Rc<RefCell<Vec<(Rooms, Together, Place)>>>;
+        let pages = Pages::default();
+        let turns = |pages: &Pages, meeting: &Meeting, from: u32, to: u32| {
+            for ms in (from..to).step_by(40) {
+                for (rooms, together, place) in pages.borrow_mut().iter_mut() {
+                    rooms.turn(together, HARBOR, place, f64::from(ms));
+                }
+                meeting.carry();
+            }
+        };
+        let (opened, met) = (pages.clone(), meeting.clone());
+        let mut dom = window(entries.clone(), move |_| {
+            for page in [1, 2] {
+                let account = Account::new(drive.clone(), org());
+                let rooms = met.rooms(&account, page);
+                let entry = read(&account, &Unsaved::default(), &entries[1]);
+                let (together, _) = rooms.opened(&entry, 1_000.0).expect("it's shared");
+                opened.borrow_mut().push((rooms, together, Place::default()));
+            }
+            turns(&opened, &met, 1_000, 5_000);
+            drive.put(&org(), &DocPath::new(HARBOR).unwrap(), theirs);
+            turns(&opened, &met, 5_000, 8_000);
+        });
+        // The file is read.
+        let _ = dom.wait_for_work().now_or_never();
+        turns(&pages, &meeting, 8_000, 10_000);
+        for (_, together, _) in pages.borrow().iter() {
+            let text = text_of(&together.room().song().state());
+            assert_eq!(text.matches("Bbm").count(), 1, "{text}");
+        }
     }
 
     /// An edit of Harbor Lights made with no network, by a page then closed.
