@@ -31,7 +31,14 @@ pub const RIG: PeerId = PeerId(1);
 #[serde(rename_all = "snake_case")]
 pub enum FromRig {
     /// It plays `rig` (a profile, or patches alone) at `rate`.
-    Rig { rig: serde_json::Value, rate: u32 },
+    Rig {
+        rig: serde_json::Value,
+        rate: u32,
+        /// Which of the rigs it has played ([`Command::Of`]); 0: an older
+        /// device, which doesn't say.
+        #[serde(default)]
+        serial: u64,
+    },
     /// It plays nothing; why the last Load failed, if it did.
     NoRig { failed: Option<String> },
     /// The answer to [`Command::State`].
@@ -47,7 +54,15 @@ pub enum Asked {
     Load(serde_json::Value),
     /// Stop and free the rig.
     Unload,
+    /// Save the rig's profile to the library.
+    Save,
+    /// Patch `id` built again, with what its edits left of it: a
+    /// controller's chain hasn't what was turned here, nor the song's own.
+    Rebuild(String),
 }
+
+/// How many polls a patch built again waits for the edit it's of.
+const EDIT_COMES: u8 = 4;
 
 fn encode<T: Serialize>(message: &T) -> Vec<u8> {
     // Plain values of strings and numbers: they always serialise.
@@ -72,6 +87,21 @@ pub struct RigServer {
     edits: Vec<Command>,
     /// The controllers whose tuner mutes the instrument.
     muted: std::collections::BTreeSet<PeerId>,
+    /// Which rig is served, by count: another profile is another.
+    serial: u64,
+    /// The rig each controller speaks of, those that say.
+    speaks_of: std::collections::BTreeMap<PeerId, u64>,
+    /// Patches controllers built again, whose edit is still to come: how many
+    /// polls ago.
+    rebuilt: std::collections::BTreeMap<String, u8>,
+}
+
+/// Whether `a` and `b` are the same rig, edited or not: the profile's name.
+fn same_rig(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    match (a.get("name"), b.get("name")) {
+        (Some(a), Some(b)) => a == b,
+        _ => a == b,
+    }
 }
 
 impl RigServer {
@@ -84,6 +114,9 @@ impl RigServer {
             failed: None,
             edits: Vec::new(),
             muted: std::collections::BTreeSet::new(),
+            serial: 0,
+            speaks_of: std::collections::BTreeMap::new(),
+            rebuilt: std::collections::BTreeMap::new(),
         }
     }
 
@@ -104,7 +137,12 @@ impl RigServer {
     /// (`failed`: why a Load didn't); every controller is told.
     pub fn serve(&mut self, rig: Option<(Arc<dyn LiveRig>, serde_json::Value)>, failed: Option<String>) {
         self.heard_again();
+        let same = matches!((&self.served, &rig), (Some((_, was)), Some((_, now))) if same_rig(was, now));
+        if !same {
+            self.serial += 1;
+        }
         self.served = rig;
+        self.rebuilt.clear();
         self.failed = failed;
         let said = self.said();
         let _ = self.carrier.send(To::Everyone, encode(&said));
@@ -115,6 +153,7 @@ impl RigServer {
             Some((rig, value)) => FromRig::Rig {
                 rig: value.clone(),
                 rate: rig.rate(),
+                serial: self.serial,
             },
             None => FromRig::NoRig {
                 failed: self.failed.clone(),
@@ -129,9 +168,13 @@ impl RigServer {
     /// (none: as it was served).
     pub fn poll(&mut self, mut now: impl FnMut(Vec<Command>) -> Option<serde_json::Value>) -> Vec<Asked> {
         let mut asked = Vec::new();
+        self.rebuilt.values_mut().for_each(|polls| *polls += 1);
         for event in self.carrier.receive() {
             match event {
                 Event::Joined { peer } => {
+                    // Back before it was missed: its tuner's word is gone.
+                    self.mute(peer, false);
+                    self.speaks_of.remove(&peer);
                     let edits = std::mem::take(&mut self.edits);
                     if let (Some((_, value)), Some(now)) = (&mut self.served, now(edits)) {
                         *value = now;
@@ -148,10 +191,29 @@ impl RigServer {
                     }
                 }
                 // Gone with its tuner up: the instrument is heard again.
-                Event::Left { peer } => self.mute(peer, false),
+                Event::Left { peer } => {
+                    self.mute(peer, false);
+                    self.speaks_of.remove(&peer);
+                }
             }
         }
+        // Built once its edit is here too, or isn't coming.
+        let edits = &self.edits;
+        let kept = |id: &str| edits.iter().any(|edit| matches!(edit, Command::Keep { id: of, .. } if of == id));
+        self.rebuilt.retain(|id, polls| {
+            let ready = *polls >= EDIT_COMES || kept(id);
+            if ready {
+                asked.push(Asked::Rebuild(id.clone()));
+            }
+            !ready
+        });
         asked
+    }
+
+    /// Whether what `peer` asks is of a rig it had before this one: held up
+    /// on the way, it's nothing to do with the patches of that name here.
+    fn is_late(&self, peer: PeerId) -> bool {
+        self.speaks_of.get(&peer).is_some_and(|serial| *serial != self.serial)
     }
 
     /// The player plays on at the rig itself: no controller's tuner keeps the
@@ -174,6 +236,13 @@ impl RigServer {
     }
 
     fn play(&mut self, from: PeerId, command: Command, asked: &mut Vec<Asked>) -> Option<FromRig> {
+        if let Command::Of { serial } = command {
+            self.speaks_of.insert(from, serial);
+            return None;
+        }
+        if self.is_late(from) && !matches!(command, Command::Load { .. } | Command::Unload | Command::Mute(false)) {
+            return None;
+        }
         match command {
             Command::Load { rig } => {
                 asked.push(Asked::Load(rig));
@@ -189,13 +258,17 @@ impl RigServer {
                 self.mute(from, muted);
                 return None;
             }
-            Command::Keep { .. } => {
+            Command::Save => {
+                asked.extend(self.served.is_some().then_some(Asked::Save));
+                return None;
+            }
+            Command::Keep { .. } | Command::KeepProfile { .. } => {
                 self.edits.extend(self.served.is_some().then_some(command));
                 return None;
             }
             _ => {}
         }
-        let (rig, _) = self.served.as_ref()?;
+        let (rig, value) = self.served.as_ref()?;
         match command {
             Command::Play(id) => {
                 rig.play(&id);
@@ -212,6 +285,11 @@ impl RigServer {
                 rig.bypass(&patch, &block, bypass);
             }
             Command::Tempo(bpm) => rig.follow_tempo(bpm),
+            // A profile's is the app's to build, once its edit is kept;
+            // patches alone nobody else has.
+            Command::Replace { id, .. } if value.get("stacks").is_some() => {
+                self.rebuilt.insert(id, 0);
+            }
             Command::Replace { id, chain } => {
                 let _ = rig.replace_patch(&id, &chain);
             }
@@ -227,7 +305,14 @@ impl RigServer {
                 }));
             }
             Command::Heard => return Some(FromRig::Heard(rig.heard())),
-            Command::Load { .. } | Command::Unload | Command::Wanted { .. } | Command::Keep { .. } | Command::Mute(_) => {}
+            Command::Load { .. }
+            | Command::Unload
+            | Command::Wanted { .. }
+            | Command::Keep { .. }
+            | Command::KeepProfile { .. }
+            | Command::Save
+            | Command::Of { .. }
+            | Command::Mute(_) => {}
         }
         None
     }
@@ -305,12 +390,16 @@ impl RigDial {
         for event in self.carrier.receive() {
             match event {
                 Event::Received { from, bytes } if from == RIG => match serde_json::from_slice::<FromRig>(&bytes) {
-                    Ok(FromRig::Rig { rig, rate }) => {
+                    Ok(FromRig::Rig { rig, rate, serial }) => {
+                        if serial != 0 {
+                            let _ = self.carrier.send(To::Peer(RIG), encode(&Command::Of { serial }));
+                        }
                         if self.linked.as_ref().is_some_and(|(_, value)| *value == rig) {
                             continue;
                         }
                         let Some(patches) = patches_in(&rig) else { continue };
-                        self.linked = Some((Arc::new(LinkedRig::new(&patches, rate, self.parameters_of.clone())), rig));
+                        let linked = LinkedRig::new(&patches, rate, self.parameters_of.clone()).kept(serial != 0);
+                        self.linked = Some((Arc::new(linked), rig));
                         self.state = Dialled::Rig;
                         changed = true;
                     }
@@ -445,6 +534,66 @@ mod tests {
         server.poll(|_| None);
         assert!(dial.poll());
         assert_eq!(*dial.state(), Dialled::Rig);
+    }
+
+    fn profile(name: &str) -> serde_json::Value {
+        let mut profile = signal_performance::worship_guitar("/made/up");
+        profile.name = name.into();
+        serde_json::to_value(profile).unwrap()
+    }
+
+    /// What a phone sent for the rig before this one, held up by the Wi-Fi,
+    /// doesn't land on this one's patch of the same name.
+    #[test]
+    fn an_edit_held_up_on_the_way_doesnt_land_on_another_rig() {
+        let network = FakeNetwork::new();
+        let mut server = RigServer::new(Arc::new(network.join(RIG)));
+        let rig = Arc::new(FakeRig::new(&patches()));
+        server.serve(Some((rig.clone(), profile("first"))), None);
+        let mut dial = RigDial::new(Arc::new(network.join(PeerId(7))), Arc::new(builtin_parameters));
+        server.poll(|_| None);
+        dial.poll();
+        dial.poll();
+        server.poll(|_| None);
+        let (linked, _) = dial.linked().expect("a linked rig");
+        assert!(linked.save_kept());
+        let chain = patches().patches[0].1.clone();
+        linked.keep("a/a", &chain, &Chain::serial("a", vec![]));
+        server.serve(Some((rig.clone(), profile("second"))), None);
+        dial.poll();
+        assert!(server.poll(|_| None).is_empty(), "the save was the first rig's");
+        assert!(server.take_edits().is_empty(), "so was the edit");
+        dial.poll();
+        let (linked, _) = dial.linked().expect("the second rig");
+        linked.keep("a/a", &chain, &Chain::serial("a", vec![]));
+        assert!(linked.save_kept());
+        dial.poll();
+        assert_eq!(server.poll(|_| None), [Asked::Save]);
+        assert_eq!(server.take_edits().len(), 1);
+    }
+
+    /// A patch a phone changed the blocks of is built by the device, once
+    /// the edit is there: its own turns since are in it.
+    #[test]
+    fn a_patch_built_from_a_phone_is_the_devices_to_build() {
+        let network = FakeNetwork::new();
+        let mut server = RigServer::new(Arc::new(network.join(RIG)));
+        server.serve(Some((Arc::new(FakeRig::new(&patches())), profile("first"))), None);
+        let phone = network.join(PeerId(7));
+        let chain = patches().patches[0].1.clone();
+        let say = |command: &Command| phone.send(To::Peer(RIG), encode(command)).unwrap();
+        say(&Command::Replace {
+            id: "a/a".into(),
+            chain: chain.clone(),
+        });
+        assert!(server.poll(|_| None).is_empty(), "its edit isn't here yet");
+        say(&Command::Keep {
+            id: "a/a".into(),
+            was: chain.clone(),
+            now: chain,
+        });
+        assert_eq!(server.poll(|_| None), [Asked::Rebuild("a/a".into())]);
+        assert!(server.poll(|_| None).is_empty(), "once");
     }
 
     /// A phone that goes with its tuner up doesn't leave the rig mute.

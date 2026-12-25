@@ -1008,8 +1008,13 @@ fn on_heard(mut profile: Profile, heard: &str) -> Profile {
 fn keep_edits(copy: &WorkingCopy, edits: Vec<signal_rig_link::Command>) {
     let mut profile = copy.now();
     for edit in edits {
-        let signal_rig_link::Command::Keep { id, was, now } = edit else {
-            continue;
+        let (id, was, now) = match edit {
+            signal_rig_link::Command::Keep { id, was, now } => (id, was, now),
+            signal_rig_link::Command::KeepProfile { was, now } => {
+                profile = signal_rig_link::merged_profile(&profile, &was, &now);
+                continue;
+            }
+            _ => continue,
         };
         for stack in &mut profile.stacks {
             let of = &stack.id.0;
@@ -2109,6 +2114,15 @@ impl SignalHost for Desktop {
                     }
                 },
                 Asked::Unload => self.stop(&mut state),
+                Asked::Save => {
+                    if let Some(open) = state.tabs.active()
+                        && let Err(why) = signal_performance::ProfileDocument::save(&*open.copy)
+                    {
+                        tracing::warn!(%why, "signal: a controller's save failed");
+                    }
+                    state.changed = true;
+                }
+                Asked::Rebuild(id) => Self::build_again(&state, &id),
             }
         }
         let mut left = None;

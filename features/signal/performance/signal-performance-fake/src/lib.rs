@@ -28,6 +28,8 @@ pub struct Told {
     pub values: BTreeMap<(String, String), BTreeMap<String, f64>>,
     pub bypassed: BTreeMap<(String, String), bool>,
     pub muted: bool,
+    /// The profiles it was given to keep.
+    pub kept: Vec<Profile>,
     /// The patches each panic built again.
     pub panics: Vec<Vec<String>>,
     /// Not heard, beside the others open on its device.
@@ -132,6 +134,10 @@ impl LiveRig for FakeRig {
 
     fn take_peak(&self) -> f32 {
         std::mem::take(&mut lock(&self.told).peak)
+    }
+
+    fn keep_profile(&self, _: &Profile, now: &Profile) {
+        lock(&self.told).kept.push(now.clone());
     }
 
     fn mute_input(&self, muted: bool) {

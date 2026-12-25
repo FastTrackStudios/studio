@@ -192,6 +192,18 @@ impl Desktop {
         };
     }
 
+    /// Patch `id` built again on the rig, as its profile and the song have
+    /// it now (a controller changed its blocks).
+    pub(super) fn build_again(state: &State, id: &str) {
+        let Some(open) = state.tabs.active() else { return };
+        let Some(playing) = &open.playing else { return };
+        for (id, chain) in chains(&open.copy.now(), &BTreeSet::from([id.to_owned()]), &open.laid.overrides) {
+            if let Err(why) = playing.rig.replace_patch(&id, &chain) {
+                tracing::warn!(%why, patch = %id, "signal: a controller's patch not built");
+            }
+        }
+    }
+
     /// Tab `id` gone to for the song on, made first when it isn't.
     fn go_to_tab(&self, state: &mut State, id: TabId) {
         state.to_cue = true;
@@ -220,6 +232,10 @@ impl Desktop {
     /// laid on the rig when it's the song on.
     pub(crate) fn edit_song_overrides(&self, title: &str, edit: &OverrideEdit) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
+        if matches!(state.links, super::Links::Controller { .. }) {
+            // Its cue sheet is the device's: one kept here is never played.
+            return Err("a song's own values are set on the device playing the rig".to_owned());
+        }
         let mut sheet = super::sheet_to_edit(&self.home)?;
         let overrides = sheet.overrides.entry(title.to_owned()).or_default();
         overrides.edit(edit)?;

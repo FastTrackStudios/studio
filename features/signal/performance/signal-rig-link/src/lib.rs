@@ -25,11 +25,11 @@ use std::{
 mod carried;
 mod merge;
 pub use carried::{Asked, Dialled, FromRig, RIG, RigDial, RigServer, patches_in};
-pub use merge::merged;
+pub use merge::{merged, merged_profile};
 
 use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, Patches};
-use signal_performance::{DeviceHealth, LiveRig, RigError, TUNER_WINDOW};
+use signal_performance::{DeviceHealth, LiveRig, Profile, RigError, TUNER_WINDOW};
 
 /// One control call to a rig, as a message: `{"play": "clean/clean"}`.
 /// They are `LiveRig`'s calls, plus loading and unloading the rig.
@@ -62,6 +62,14 @@ pub enum Command {
     Replace { id: String, chain: Chain },
     /// Patch `id` edited from `was` to `now`: kept with the profile it's of.
     Keep { id: String, was: Chain, now: Chain },
+    /// The profile edited from `was` to `now` in more than its chains
+    /// (patches and stacks made, switches): kept by the device.
+    KeepProfile { was: Box<Profile>, now: Box<Profile> },
+    /// Save the profile to the device's library.
+    Save,
+    /// What this controller asks from now on is of the rig the device said
+    /// with this serial ([`FromRig::Rig`]).
+    Of { serial: u64 },
     /// Everything sounding cut off, tails too, these patches built again.
     Panic { patches: Vec<(String, Chain)> },
     /// What it plays now ([`RigState`]).
@@ -128,6 +136,9 @@ pub struct LinkedRig {
     mirror: Mutex<Mirror>,
     rate: u32,
     parameters_of: ParametersOf,
+    /// Whether a device on the other side keeps the profile and saves it (a
+    /// rig in the page has only the page).
+    keeps: bool,
 }
 
 fn lock(mirror: &Mutex<Mirror>) -> MutexGuard<'_, Mirror> {
@@ -163,7 +174,14 @@ impl LinkedRig {
             }),
             rate,
             parameters_of,
+            keeps: false,
         }
+    }
+
+    /// The same, of a device that keeps the profile and saves it.
+    #[must_use]
+    pub fn kept(self, keeps: bool) -> LinkedRig {
+        LinkedRig { keeps, ..self }
     }
 
     /// The calls made since the last take, in order: for the link to send.
@@ -237,6 +255,23 @@ impl LiveRig for LinkedRig {
             was: was.clone(),
             now: now.clone(),
         });
+    }
+
+    fn keep_profile(&self, was: &Profile, now: &Profile) {
+        if !self.keeps {
+            return;
+        }
+        lock(&self.mirror).outgoing.push(Command::KeepProfile {
+            was: Box::new(was.clone()),
+            now: Box::new(now.clone()),
+        });
+    }
+
+    fn save_kept(&self) -> bool {
+        if self.keeps {
+            lock(&self.mirror).outgoing.push(Command::Save);
+        }
+        self.keeps
     }
 
     fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool {

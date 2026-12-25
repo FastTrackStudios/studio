@@ -1969,6 +1969,29 @@ impl ProfileDocument for Held {
     }
     fn edit(&self, profile: &Profile) -> Result<(), signal_performance::RigError> {
         let was = self.profile.replace(profile.clone());
+        // Patches and stacks made, switches: more than any chain.
+        let made = |profile: &Profile| {
+            let stacks: Vec<_> = profile
+                .stacks
+                .iter()
+                .map(|stack| {
+                    let patches: Vec<_> = stack
+                        .patches
+                        .iter()
+                        .map(|patch| signal_performance::Patch {
+                            chain: signal::Chain::default(),
+                            ..patch.clone()
+                        })
+                        .collect();
+                    (stack.id.clone(), stack.name.clone(), stack.colour.clone(), patches)
+                })
+                .collect();
+            (stacks, profile.switches.clone(), profile.layout.clone())
+        };
+        if made(&was) != made(profile) {
+            self.rig.keep_profile(&was, profile);
+            return Ok(());
+        }
         let chains = |profile: &Profile| profile.rig_patches().patches;
         let before = chains(&was);
         for (id, now) in chains(profile) {
@@ -1977,6 +2000,9 @@ impl ProfileDocument for Held {
             }
         }
         Ok(())
+    }
+    fn save(&self) -> Result<bool, signal_performance::RigError> {
+        Ok(self.rig.save_kept())
     }
 }
 
@@ -2822,6 +2848,22 @@ mod tests {
         let (rig, live) = made();
         let (_, before) = made();
         assert!(!live.after(&before).tuning.get() && !rig.told().muted);
+    }
+
+    /// A patch made on a phone goes to the machine that keeps the rig.
+    #[test]
+    fn a_patch_made_on_a_phone_is_the_devices_to_keep() {
+        let rig = Arc::new(FakeRig::new(&guitar().rig_patches()));
+        let live = Live::held(rig.clone(), "Test rig".to_owned(), guitar());
+        let mut made = guitar();
+        let mut patch = made.stacks[0].patches[0].clone();
+        patch.id = signal_performance::PatchId("made".into());
+        made.stacks[0].patches.push(patch);
+        live.document.edit(&made).unwrap();
+        assert_eq!(rig.told().kept, [made.clone()]);
+        made.stacks[0].patches[0].chain.bypass = true;
+        live.document.edit(&made).unwrap();
+        assert_eq!(rig.told().kept.len(), 1, "a chain alone goes as one");
     }
 
     /// The tuner stays up while the show changes patch under it, and comes

@@ -175,6 +175,16 @@ pub trait LiveRig: Send + Sync {
     fn keep(&self, id: &str, was: &Chain, now: &Chain) {
         let _ = (id, was, now);
     }
+    /// The profile was edited from `was` to `now` in more than its chains, on
+    /// a screen whose rig is another machine's, as [`LiveRig::keep`].
+    fn keep_profile(&self, was: &Profile, now: &Profile) {
+        let _ = (was, now);
+    }
+    /// The machine that keeps the edits asked to save them to its library;
+    /// false when there's none.
+    fn save_kept(&self) -> bool {
+        false
+    }
     /// Panic: everything sounding cut off, tails too, and `patches` (the one
     /// playing, and any whose tail may still be in it) built again with
     /// nothing in them. The rig is heard again as soon as they are.
@@ -409,6 +419,12 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn keep(&self, id: &str, was: &Chain, now: &Chain) {
         (**self).keep(id, was, now);
+    }
+    fn keep_profile(&self, was: &Profile, now: &Profile) {
+        (**self).keep_profile(was, now);
+    }
+    fn save_kept(&self) -> bool {
+        (**self).save_kept()
     }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         (**self).parameters_of(block)
