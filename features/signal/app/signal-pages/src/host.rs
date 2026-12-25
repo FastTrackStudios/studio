@@ -132,6 +132,9 @@ mod tests {
 /// What the links brought since the last tick.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tick {
+    /// What Play and Stop act on, and whether it plays: the show followed, or
+    /// the song played here; `None`, nothing to play.
+    pub transport: Option<bool>,
     /// The rig changed (loaded, unloaded, or another rig): the pages are
     /// made again.
     pub rig_changed: bool,
@@ -157,10 +160,15 @@ pub struct Tick {
     pub tempo: Option<f64>,
 }
 
-/// A press on the progress bar's transport, asked of the show followed.
+/// A press on the progress bar's transport: asked of the show followed, or
+/// of the song played here.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Transport {
-    Play,
+    /// From where the bar stands, seconds into the song (a show followed
+    /// plays from where it is itself).
+    Play {
+        from: f64,
+    },
     Stop,
     /// To this many seconds into the song playing.
     Seek(f64),
