@@ -984,6 +984,11 @@ fn a_solo_safe_track_is_heard_through_anothers_solo() {
     let safe = apply(&soloed, SetSoloSafe { id: t(4), safe: true }).expect("allowed");
     assert_eq!(safe.pass(&tracks(), &routing(), t(4)), Pass::On);
     assert_eq!(safe.pass(&tracks(), &routing(), t(3)), Pass::Off);
+    // In a folder nobody soloed, it's still heard: the folder plays it.
+    let bass = after(SetSolo { id: t(4), soloed: true });
+    let kick = apply(&bass, SetSoloSafe { id: t(2), safe: true }).expect("allowed");
+    let passes = kick.passes(&tracks(), &routing()).expect("soloing");
+    assert_eq!(passes[..3], [Pass::On, Pass::On, Pass::Off]);
     assert_eq!(
         apply(&soloed, SetSoloSafe { id: t(9), safe: true }),
         Err(MixerError::NoSuchTrack { id: t(9) })
@@ -999,6 +1004,8 @@ fn soloing_ignoring_routing_listens_to_only_whats_soloed() {
     let soloed = apply(&mixer, SetSolo { id: t(2), soloed: true }).expect("allowed");
     let passes = soloed.passes(&tracks(), &routing()).expect("soloing");
     assert_eq!(passes, [Pass::Off, Pass::Monitor, Pass::Off, Pass::Off, Pass::Off]);
+    let safe = apply(&soloed, SetSoloSafe { id: t(3), safe: true }).expect("allowed");
+    assert_eq!(safe.pass(&tracks(), &routing(), t(3)), Pass::Monitor, "a safe one too");
 }
 
 #[test]

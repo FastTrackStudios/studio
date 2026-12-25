@@ -181,28 +181,30 @@ pub fn toggle_bypass(project: &ProjectState, id: BlockId) -> Option<Edit> {
 pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy: bool) -> Option<Edit> {
     let (owner, layer, at, block) = found(project, id)?;
     if copy {
-        let block = Block {
-            id: fresh(project).to_string(),
-            ..block
-        };
+        let id = fresh(project).to_string();
         let layer = if onto == owner { layer } else { first_layer(project, onto) };
-        return Some(Edit::Project(effects(
-            onto,
-            ChainAction::AddBlock {
-                layer,
-                block,
-                at: Some(to as u32),
+        let add = ChainAction::AddBlock {
+            layer,
+            block: Block {
+                id: id.clone(),
+                ..block.clone()
             },
-        )));
+            at: Some(to as u32),
+        };
+        let placed = [(&block, owner, onto, id)];
+        return Some(step(crate::keying::rekeyed(project, vec![effects(onto, add)], &placed)));
     }
     if onto != owner {
         let action = EffectsMove::MoveBlockToChain {
-            block: block.id,
+            block: block.id.clone(),
             owner: onto,
             layer: Some(first_layer(project, onto)),
             at: Some(to as u32),
         };
-        return Some(Edit::Project(ProjectAction::EffectsMove(action)));
+        let mut moving = crate::keying::sends_gone(project, owner, &[&block]);
+        moving.push(ProjectAction::EffectsMove(action));
+        let placed = [(&block, owner, onto, block.id.clone())];
+        return Some(step(crate::keying::rekeyed(project, moving, &placed)));
     }
     // A place is a gap between rows: past itself, one less once it's out.
     let to = if to > at { to - 1 } else { to };
@@ -219,12 +221,23 @@ pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy
     })
 }
 
-/// `blocks` copied to the end of each of `onto`, in their order, as one step.
-fn copied(project: &ProjectState, blocks: &[Block], onto: &[Owner]) -> Edit {
+/// `actions` as one step, the one alone as itself.
+fn step(mut actions: Vec<ProjectAction>) -> Edit {
+    match actions.len() {
+        1 => Edit::Project(actions.remove(0)),
+        _ => Edit::Together(actions),
+    }
+}
+
+/// `blocks` of `from`'s copied to the end of each of `onto`, in their
+/// order, as one step.
+fn copied(project: &ProjectState, from: Owner, blocks: &[Block], onto: &[Owner]) -> Edit {
     let mut number = fresh(project);
     let mut actions = Vec::new();
+    let mut placed = Vec::new();
     for owner in onto {
         for block in blocks {
+            placed.push((block, from, *owner, number.to_string()));
             let block = Block {
                 id: number.to_string(),
                 ..block.clone()
@@ -240,7 +253,23 @@ fn copied(project: &ProjectState, blocks: &[Block], onto: &[Owner]) -> Edit {
             number += 1;
         }
     }
-    Edit::Together(actions)
+    Edit::Together(crate::keying::rekeyed(project, actions, &placed))
+}
+
+/// `blocks` taken off `owner`'s chain, with the sends that keyed only them.
+fn removed(project: &ProjectState, owner: Owner, blocks: &[(String, Block)]) -> Vec<ProjectAction> {
+    let going: Vec<&Block> = blocks.iter().map(|(_, block)| block).collect();
+    let mut actions = crate::keying::sends_gone(project, owner, &going);
+    actions.extend(blocks.iter().map(|(layer, block)| {
+        effects(
+            owner,
+            ChainAction::RemoveBlock {
+                layer: layer.clone(),
+                block: block.id.clone(),
+            },
+        )
+    }));
+    actions
 }
 
 /// Where a chain's blocks may be copied: every other track picked at once,
@@ -258,7 +287,7 @@ fn copy_rows(project: &ProjectState, from: Owner, blocks: &[Block], picked: &[Tr
         rows.push(Row::Pick {
             label,
             checked: false,
-            edit: Ask::Edit(copied(project, blocks, &others)),
+            edit: Ask::Edit(copied(project, from, blocks, &others)),
         });
         rows.push(Row::Separator);
     }
@@ -267,7 +296,7 @@ fn copy_rows(project: &ProjectState, from: Owner, blocks: &[Block], picked: &[Tr
         .map(|track| Row::Pick {
             label: track.name.clone(),
             checked: false,
-            edit: Ask::Edit(copied(project, blocks, &[Owner::Track(track.id)])),
+            edit: Ask::Edit(copied(project, from, blocks, &[Owner::Track(track.id)])),
         })
         .collect();
     if every.is_empty() {
@@ -415,7 +444,11 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
             name: String::new(),
             state: None,
         };
-        (!same).then(|| pick(name, false, action))
+        (!same).then(|| Row::Pick {
+            label: name.into(),
+            checked: false,
+            edit: Ask::Edit(step(crate::keying::replaced(project, owner, &block, effects(owner, action)))),
+        })
     };
     let mix = |percent: f64| {
         let action = ChainAction::SetBlockWet {
@@ -462,14 +495,11 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
             edit: Ask::NamePreset(Some(id)),
         },
         Row::Separator,
-        pick(
-            "Remove",
-            false,
-            ChainAction::RemoveBlock {
-                layer: layer.clone(),
-                block: block.id.clone(),
-            },
-        ),
+        Row::Pick {
+            label: "Remove".into(),
+            checked: false,
+            edit: Ask::Edit(step(removed(project, owner, &[(layer.clone(), block.clone())]))),
+        },
     ];
     let mix = rows.iter().position(|row| matches!(row, Row::Separator)).unwrap_or(rows.len());
     rows.splice(mix..mix, crate::keying::rows(project, owner, &block));
@@ -520,7 +550,7 @@ pub fn chain_menu(project: &ProjectState, owner: Owner, picked: &[TrackId], pres
             edit: Ask::NamePreset(None),
         },
         Row::Separator,
-        pick("Remove all", false, each(&|layer, block| ChainAction::RemoveBlock { layer, block })),
+        pick("Remove all", false, Edit::Together(removed(project, owner, &blocks))),
     ]);
     rows
 }

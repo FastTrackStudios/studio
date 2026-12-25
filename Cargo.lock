@@ -14548,9 +14548,13 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "comp",
  "curve",
+ "deesser",
  "effect-chains",
+ "eq",
  "gain-staging",
+ "gate",
  "group",
  "key-bindings",
  "mixer",

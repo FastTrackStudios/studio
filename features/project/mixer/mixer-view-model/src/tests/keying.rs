@@ -70,7 +70,7 @@ fn key_from_makes_one_undo_step() {
     let (label, rows) = list(&song, comp).expect("a compressor takes a key");
     assert_eq!(label, "Key from");
     assert!(
-        matches!(&rows[0], Row::Pick { label, checked: false, edit: Ask::Edit(Edit::Together(actions)) } if label == "Kick" && actions.len() == 2)
+        matches!(&rows[0], Row::Pick { label, checked: false, edit: Ask::Edit(Edit::Together(actions)) } if label == "Kick" && actions.len() == 3)
     );
     let keyed = picked(&song, comp, "Kick");
     assert_eq!(
@@ -78,6 +78,139 @@ fn key_from_makes_one_undo_step() {
         (vec![(KICK, pair(2), Tap::PreFader)], Some("sidechain:3-4".into()))
     );
     assert_eq!(list(&keyed, comp).expect("still").0, "Key from: Kick");
+}
+
+/// Whether effect `id` listens to its key, by every parameter of its own
+/// that says so.
+fn listening(project: &ProjectState, id: BlockId) -> bool {
+    let block = project.effects.block(id.0).expect("there").2;
+    let on = switches(block).iter().filter(|switch| is_on(block, switch)).count();
+    assert!(on == 0 || on == switches(block).len(), "all or none: {:?}", block.params);
+    on > 0
+}
+
+/// Each of ours opens listening to itself: given a key, it's told to
+/// listen to it, and let go of it, to itself again.
+#[test]
+fn an_effect_keyed_is_told_to_listen_and_let_go_listens_to_itself() {
+    let tracks = [Track::new(KICK, "Kick"), Track::new(BASS, "Bass")];
+    let empty = ProjectState::from_parts(tracks, []);
+    for effect in ["fts:comp", "fts:gate", "fts:de-esser", "fts:eq"] {
+        let (id, song) = with(&empty, effect);
+        let keyed = picked(&song, id, "Kick");
+        assert!(!listening(&song, id) && listening(&keyed, id), "{effect}");
+        let off = picked(&keyed, id, "Nothing");
+        assert_eq!(off.effects.block(id.0).unwrap().2, song.effects.block(id.0).unwrap().2, "{effect}");
+    }
+}
+
+/// The parameters named here are the effects' own, and off to begin with.
+#[test]
+fn the_switches_are_the_effects_parameters() {
+    let ours = [
+        ("comp", comp::parameters()),
+        ("gate", gate::parameters()),
+        ("de-esser", deesser::parameters()),
+        ("eq", eq::parameters()),
+    ];
+    for (effect, parameters) in ours {
+        let id = plugin_host::PluginId::parse(&format!("fts:{effect}")).expect("ours");
+        let block = Block::new("1", signal::BlockKind::from_processor(&id, effect));
+        assert!(!switches(&block).is_empty());
+        for switch in switches(&block) {
+            let own = parameters.iter().find(|each| each.id == parameters::ParameterId::name(&switch));
+            assert_eq!(own.unwrap_or_else(|| panic!("{effect}'s {switch}")).default, 0.0);
+        }
+    }
+}
+
+/// A key on 3 and 4 that the compressor never listened to (as "Key from"
+/// left it once) isn't shown as its key: picked again, it is.
+#[test]
+fn a_key_nothing_listens_to_is_picked_again() {
+    let (comp, song) = song();
+    let mut deaf = picked(&song, comp, "Kick");
+    for switch in switches(deaf.effects.block(comp.0).expect("there").2) {
+        let reset = ChainAction::ResetBlockParameter {
+            layer: signal::MAIN.into(),
+            block: comp.0.to_string(),
+            parameter: switch,
+        };
+        deaf = deaf.apply(&inserts::effects(Owner::Track(BASS), reset)).expect("allowed");
+    }
+    assert_eq!(list(&deaf, comp).expect("a list").0, "Key from");
+    let again = picked(&deaf, comp, "Kick");
+    assert!(listening(&again, comp));
+    assert_eq!(heard(&again, comp).0, [(KICK, pair(2), Tap::PreFader)], "one send still");
+}
+
+/// Copied or moved to another track, it's ducked by the same kick there;
+/// where the kick can't reach it, by nothing, not by silence.
+#[test]
+fn a_keyed_effect_takes_its_key_to_another_track() {
+    let (comp, song) = song();
+    let keyed = picked(&song, comp, "Kick");
+    let onto = |edit: Option<Edit>| done(&keyed, edit.expect("an edit"));
+    let sends = |song: &ProjectState, to: TrackId| -> Vec<TrackId> {
+        let into = song.routing.sends().iter().filter(|send| send.to_track_id() == Some(to));
+        into.map(|send| send.from).collect()
+    };
+    let copied = onto(inserts::dropped(&keyed, comp, Owner::Track(SNARE), 0, true));
+    let copy = BlockId(comp.0 + 1);
+    assert_eq!((sends(&copied, SNARE), sends(&copied, BASS)), (vec![KICK], vec![KICK]));
+    assert!(listening(&copied, copy) && listening(&copied, comp));
+    let moved = onto(inserts::dropped(&keyed, comp, Owner::Track(SNARE), 0, false));
+    assert_eq!((sends(&moved, SNARE), sends(&moved, BASS)), (vec![KICK], vec![]));
+    assert!(listening(&moved, comp));
+    for to in [Owner::Track(KICK), Owner::Master] {
+        let alone = onto(inserts::dropped(&keyed, comp, to, 0, true));
+        let block = alone.effects.block(copy.0).expect("there").2;
+        assert!(!listening(&alone, copy) && block.key.is_none(), "{to:?}");
+        assert_eq!(alone.routing.sends().len(), 1, "{to:?}");
+    }
+}
+
+/// Removed, a keyed effect takes its send with it; made a gate, it's a
+/// gate with that key; made a reverb, it has none.
+#[test]
+fn a_keyed_effect_removed_or_replaced_leaves_no_send_to_nothing() {
+    let (comp, song) = song();
+    let keyed = picked(&song, comp, "Kick");
+    let chosen = |named: &str| {
+        fn all(rows: Vec<Row<Ask>>) -> Vec<Row<Ask>> {
+            let inside = |row| if let Row::Sub(_, rows) = row { all(rows) } else { vec![row] };
+            rows.into_iter().flat_map(inside).collect()
+        }
+        let rows = all(inserts::menu(&keyed, comp, false, &[], &Presets::default()));
+        let edit = rows.into_iter().find_map(|row| match row {
+            Row::Pick {
+                label,
+                edit: Ask::Edit(edit),
+                ..
+            } if label == named => Some(edit),
+            _ => None,
+        });
+        done(&keyed, edit.unwrap_or_else(|| panic!("{named} is offered")))
+    };
+    assert!(chosen("Remove").routing.sends().is_empty());
+    let gate = chosen("Gate");
+    assert!(listening(&gate, comp));
+    assert_eq!(list(&gate, comp).expect("a list").0, "Key from: Kick");
+    let verb = chosen("Reverb");
+    assert!(verb.routing.sends().is_empty() && verb.effects.block(comp.0).unwrap().2.key.is_none());
+}
+
+/// The kick deleted, what it alone ducked listens to itself: a gate it
+/// opened would have stayed shut.
+#[test]
+fn a_source_deleted_lets_go_of_what_it_keyed() {
+    let (comp, song) = song();
+    let (gate, song) = with(&picked(&song, comp, "Kick"), "fts:gate");
+    let both = picked(&song, gate, "Snare");
+    let after = both.apply_all(&sources_gone(&both, &[KICK])).expect("allowed");
+    assert!(!listening(&after, comp) && listening(&after, gate));
+    assert_eq!(heard(&after, comp).1, None);
+    assert_eq!(sources_gone(&both, &[KICK, SNARE, BASS]), [], "gone with its track");
 }
 
 #[test]

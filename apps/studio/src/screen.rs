@@ -2564,6 +2564,9 @@ impl Screen {
                             let mut refused = self.refused;
                             let most = staged.target.max_true_peak;
                             refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
+                        } else if staged.none_in_reach() {
+                            let mut refused = self.refused;
+                            refused.set(Some("A trim isn't on what other tracks send here: stage the fader".into()));
                         }
                         self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
                     }

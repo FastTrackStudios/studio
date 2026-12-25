@@ -781,20 +781,15 @@ impl Mixer {
     fn solo_passes(&self, tracks: &Tracks, routing: &Routing) -> Option<Vec<Pass>> {
         let strips: Vec<Strip> = tracks.all().iter().map(|track| self.strip(track.id)).collect();
         let soloed: Vec<bool> = strips.iter().map(|strip| strip.soloed).collect();
-        let mut passes = match self.solo_mode {
-            SoloMode::InPlace => solo::passes(tracks, routing, &soloed)?,
-            SoloMode::IgnoreRouting if soloed.iter().any(|soloed| *soloed) => soloed
-                .iter()
-                .map(|soloed| if *soloed { Pass::Monitor } else { Pass::Off })
-                .collect(),
-            SoloMode::IgnoreRouting => return None,
-        };
-        for (pass, strip) in passes.iter_mut().zip(&strips) {
-            if strip.solo_safe && *pass == Pass::Off {
-                *pass = Pass::On;
-            }
+        let safe: Vec<bool> = strips.iter().map(|strip| strip.solo_safe).collect();
+        match self.solo_mode {
+            SoloMode::InPlace => solo::passes(tracks, routing, &soloed, &safe),
+            // Each straight to the master: the folders on the way are off.
+            SoloMode::IgnoreRouting => soloed.contains(&true).then(|| {
+                let heard = soloed.iter().zip(&safe).map(|(soloed, safe)| *soloed || *safe);
+                heard.map(|heard| if heard { Pass::Monitor } else { Pass::Off }).collect()
+            }),
         }
-        Some(passes)
     }
 
     /// The mixer after `action` with these `tracks`, or why it's refused.

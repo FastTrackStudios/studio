@@ -145,3 +145,24 @@ fn a_silent_track_alone_is_refused() {
     let refused = stage(&engine, ask(&[9])).unwrap_err();
     assert!(refused.to_string().contains("nothing is heard"), "{refused}");
 }
+
+#[test]
+fn a_folder_isnt_staged_by_a_trim_nothing_goes_through() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path(), &[0.1]);
+    engine
+        .project
+        .execute(
+            track::TrackAction::MoveTrack {
+                id: TrackId(1),
+                to: 1,
+                parent: Some(TrackId(9)),
+            }
+            .into(),
+        )
+        .unwrap();
+    let staged = stage(&engine, ask(&[1, 9])).unwrap();
+    let held = |id: u64| staged.moves.iter().find(|one| one.track == TrackId(id)).and_then(|one| one.held);
+    assert_eq!((held(1), held(9)), (None, Some(Held::Received)));
+    assert_eq!(engine.project.state().mixer.strip(TrackId(9)).trim, 0.0);
+}

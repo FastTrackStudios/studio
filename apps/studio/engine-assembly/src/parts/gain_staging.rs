@@ -27,6 +27,17 @@ pub fn gain_staged(staged: &Staged) -> Vec<project::ProjectAction> {
         .collect()
 }
 
+/// Whether `track` plays what other tracks give it: a folder with something
+/// in it, or one that's sent sound (a key isn't heard).
+fn receives(state: &project::ProjectState, track: track::TrackId) -> bool {
+    let into = |send: &routing::Send| match send.to {
+        routing::Destination::Track { track: to, channels } => to == track && channels.start < 2 && send.audio.is_some() && !send.muted,
+        routing::Destination::Hardware { .. } => false,
+    };
+    let inside = |one: &track::Track| one.parent == Some(track) && state.routing.parent_send(one.id);
+    state.tracks.all().iter().any(inside) || state.routing.sends().iter().any(into)
+}
+
 impl Engine {
     /// [`run`](Self::run)'s gain-staging actions.
     pub(crate) fn run_gain_staging(
@@ -93,6 +104,7 @@ impl Engine {
                         Where::Trim => strip.trim,
                         Where::Fader => 20.0 * strip.gain.max(1e-8).log10(),
                     },
+                    received: receives(&state, point.point.track),
                 }
             })
             .collect();

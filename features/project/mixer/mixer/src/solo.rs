@@ -31,8 +31,9 @@ pub enum Pass {
     Monitor,
 }
 
-/// Each track's pass in track order, or `None` when nothing is soloed.
-pub(crate) fn passes(tracks: &Tracks, routing: &Routing, soloed: &[bool]) -> Option<Vec<Pass>> {
+/// Each track's pass in track order, or `None` when nothing is soloed. A
+/// `safe` track is heard whatever is soloed ([`with_safe`]).
+pub(crate) fn passes(tracks: &Tracks, routing: &Routing, soloed: &[bool], safe: &[bool]) -> Option<Vec<Pass>> {
     if !soloed.iter().any(|soloed| *soloed) {
         return None;
     }
@@ -54,7 +55,8 @@ pub(crate) fn passes(tracks: &Tracks, routing: &Routing, soloed: &[bool]) -> Opt
             .collect()
     };
     let (sends, keys) = (to(false), to(true));
-    let mut pass = with_keys(mask(&parents, &sends, soloed), &parents, &keys, &sends);
+    let heard = with_safe(mask(&parents, &sends, soloed), &parents, &sends, safe);
+    let mut pass = with_keys(heard, &parents, &keys, &sends);
     for (n, track) in all.iter().enumerate() {
         let hardware = routing.sends_from(track.id).any(|send| send.to_track_id().is_none());
         if soloed[n] && !routing.parent_send(track.id) && !hardware && sends[n].is_empty() {
@@ -75,6 +77,32 @@ impl Pass {
     const fn passes(self) -> bool {
         !matches!(self, Pass::Off)
     }
+}
+
+/// The tracks a solo never silences, heard beside it: each plays, with what's
+/// inside it, and so does its way to the master (the folder it's in, where
+/// it sends). What else is on that way stays as the solo left it.
+fn with_safe(mut pass: Vec<Pass>, parents: &[Option<usize>], sends: &[Vec<usize>], safe: &[bool]) -> Vec<Pass> {
+    let held = |j: usize| safe[j] || inside(parents, j, safe);
+    let mut queue: VecDeque<usize> = (0..pass.len()).filter(|&j| held(j) && !pass[j].passes()).collect();
+    for &j in &queue {
+        pass[j] = Pass::On;
+    }
+    while let Some(j) = queue.pop_front() {
+        for to in parents[j].into_iter().chain(sends[j].iter().copied()) {
+            if !pass[to].passes() {
+                pass[to] = Pass::On;
+                queue.push_back(to);
+            }
+        }
+    }
+    pass
+}
+
+/// Whether `j` is inside, at any depth, a track `of` marks. Folders are a
+/// tree (`Tracks` keeps them one), so this ends.
+fn inside(parents: &[Option<usize>], j: usize, of: &[bool]) -> bool {
+    core::iter::successors(parents[j], |&at| parents[at]).any(|at| of[at])
 }
 
 /// The tracks that key a passing track feed it, with everything inside
@@ -134,17 +162,7 @@ fn with_keys(mut pass: Vec<Pass>, parents: &[Option<usize>], keys: &[Vec<usize>]
 ///   into it as usual.
 fn mask(parents: &[Option<usize>], sends: &[Vec<usize>], soloed: &[bool]) -> Vec<Pass> {
     let n = parents.len();
-    // Folders are a tree (`Tracks` keeps them one), so this ends.
-    let inside = |j: usize, of: &[bool]| {
-        let mut at = j;
-        while let Some(parent) = parents[at] {
-            if of[parent] {
-                return true;
-            }
-            at = parent;
-        }
-        false
-    };
+    let inside = |j: usize, of: &[bool]| inside(parents, j, of);
     // Soloed, or inside what's soloed: what sends there feeds the solo.
     let held: Vec<bool> = (0..n).map(|j| soloed[j] || inside(j, soloed)).collect();
     let mut feeds = vec![false; n];
@@ -277,5 +295,21 @@ mod tests {
         let soloed = [false, false, true];
         let pass = with_keys(mask(&parents, &sends, &soloed), &parents, &keys, &sends);
         assert_eq!(pass, [Pass::Feed, Pass::Feed, Pass::On]);
+    }
+
+    /// A reverb kept safe in its folder is heard under a soloed stem: its
+    /// folder plays it, and nothing else in there with it.
+    #[test]
+    fn a_safe_track_is_heard_through_its_folder_and_alone() {
+        // 0 vocal   1 effects (folder)   2 reverb   3 delay   4 bus
+        let parents = [None, None, Some(1), Some(1), None];
+        let sends = [vec![], vec![4], vec![], vec![], vec![]];
+        let soloed = [true, false, false, false, false];
+        let safe = |which: usize| {
+            let safe: Vec<bool> = (0..5).map(|j| j == which).collect();
+            with_safe(mask(&parents, &sends, &soloed), &parents, &sends, &safe)
+        };
+        assert_eq!(safe(2), [Pass::On, Pass::On, Pass::On, Pass::Off, Pass::On]);
+        assert_eq!(safe(1), [Pass::On; 5], "a safe folder keeps what's in it");
     }
 }

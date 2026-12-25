@@ -78,6 +78,10 @@ pub struct Heard {
     pub true_peak_dbtp: f64,
     /// The trim or the fader now, dB.
     pub set_db: f64,
+    /// It plays what other tracks send it (a folder, a bus), which its
+    /// trim isn't on.
+    #[serde(default)]
+    pub received: bool,
 }
 
 /// Why a track isn't brought all the way.
@@ -90,6 +94,9 @@ pub enum Held {
     Peak,
     /// Its control goes no further.
     Range,
+    /// What it plays comes from other tracks, and a trim is only on what
+    /// is its own: its fader is the one to move.
+    Received,
 }
 
 /// One track's move.
@@ -115,10 +122,15 @@ pub const GATE: f64 = -70.0;
 #[must_use]
 pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) -> Vec<Move> {
     let (low, high) = control.range();
+    let out_of_reach = |of: &Heard| control == Where::Trim && of.received;
+    let moved = |of: &&Heard| of.integrated_lufs > GATE && !out_of_reach(of);
     // How far one may go, and what stops it there.
     let wanted = |of: &Heard| -> (f64, Option<Held>) {
         if of.integrated_lufs <= GATE {
             return (0.0, Some(Held::Silent));
+        }
+        if out_of_reach(of) {
+            return (0.0, Some(Held::Received));
         }
         let mut by = target.lufs - of.integrated_lufs;
         let mut held = None;
@@ -134,19 +146,16 @@ pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) ->
         (by, held)
     };
     let one = together.then(|| {
-        let sounding = heard.iter().filter(|of| of.integrated_lufs > GATE);
+        let sounding = heard.iter().filter(moved);
         let least = sounding.map(|of| wanted(of).0).min_by(f64::total_cmp).unwrap_or(0.0);
-        heard
-            .iter()
-            .filter(|of| of.integrated_lufs > GATE)
-            .fold(least, |by, of| by.max(low - of.set_db))
+        heard.iter().filter(moved).fold(least, |by, of| by.max(low - of.set_db))
     });
     heard
         .iter()
         .map(|of| {
             let (alone, held) = wanted(of);
             let by = match one {
-                Some(by) if held != Some(Held::Silent) => by,
+                Some(by) if moved(&of) => by,
                 _ => alone,
             };
             Move {
@@ -229,6 +238,13 @@ impl Staged {
         let left = |moved: &Move| moved.by_db == 0.0 && moved.held == Some(Held::Peak);
         let peaks = self.moves.iter().map(|moved| moved.true_peak_dbtp);
         self.moves.iter().all(left).then(|| peaks.reduce(f64::max)).flatten()
+    }
+
+    /// Whether every track was left as it is because a trim isn't on what
+    /// it plays ([`Held::Received`]).
+    #[must_use]
+    pub fn none_in_reach(&self) -> bool {
+        !self.moves.is_empty() && self.moves.iter().all(|moved| moved.held == Some(Held::Received))
     }
 }
 

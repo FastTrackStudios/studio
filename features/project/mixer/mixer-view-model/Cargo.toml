@@ -33,5 +33,10 @@ tool.workspace = true
 value-drag.workspace = true
 
 [dev-dependencies]
+# What each effect calls the parameter that has it listen to its key.
+comp.workspace = true
+deesser.workspace = true
+eq.workspace = true
+gate.workspace = true
 key-bindings.workspace = true
 tool-conformance.workspace = true

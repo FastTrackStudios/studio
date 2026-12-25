@@ -427,6 +427,8 @@ pub fn remove_tracks(project: &project::ProjectState, tracks: &[TrackId]) -> Vec
         .filter(|item| going.contains(&item.track))
         .map(|item| item::ItemAction::RemoveItem { id: item.id }.into())
         .collect();
+    // A gate they opened would never open again.
+    actions.extend(mixer_view_model::sources_gone(project, &going));
     let mut left = going;
     while !left.is_empty() {
         let (leaves, folders): (Vec<TrackId>, Vec<TrackId>) = left
