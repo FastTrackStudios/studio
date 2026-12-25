@@ -41,6 +41,7 @@ mod pages {
     pub mod mode;
     pub mod sessions;
     pub mod set;
+    pub mod set_over;
     pub mod set_sheets;
     pub mod shared;
     pub mod shows;
@@ -61,6 +62,7 @@ const SESSIONS_STYLE: &str = include_str!("../assets/sessions.css");
 use dioxus::prelude::*;
 use launcher_model::navigation::{App, Opened, Place, Tab, TabSet, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
+use setlist::SetlistId;
 
 pub use chrome::{ChoosingSet, NoSetPanel, tab_icon};
 use chrome::{Foot, MoreSheet, SetChoice, SetOpen, SetsSheet, Sidebar};
@@ -246,6 +248,8 @@ pub fn LauncherPage(
     // set is loaded from the foot's button, through the sets sheet.
     let alone = here.app.is_its_view_alone();
     let mut choosing = use_signal(|| false);
+    // There, the set looked at over it, to be changed.
+    let mut looking = use_signal(|| None::<SetlistId>);
     // The sheet that changes a set, over the page.
     let sheets = use_signal(|| None::<editing::Sheet>);
     use_context_provider(|| editing::Sheets(sheets));
@@ -385,7 +389,10 @@ pub fn LauncherPage(
                 MoreSheet { app: here.app, on_press }
             }
             if alone && choosing() {
-                SetsSheet { choices: set_choices(&listed, &here), realtime: matches!(here.top(), Some(Opened::Realtime)), on_press, on_close: move |()| choosing.set(false) }
+                SetsSheet { choices: set_choices(&listed, &here), realtime: matches!(here.top(), Some(Opened::Realtime)), on_press, on_look: move |id| looking.set(Some(id)), on_close: move |()| choosing.set(false) }
+            }
+            if alone && let Some(id) = looking() {
+                pages::set_over::SetOver { key: "{id.0}", id, home, order, phone, on_press, on_close: move |()| looking.set(None) }
             }
             pages::set_sheets::SetSheets { today: listed.today }
             {over}
@@ -419,6 +426,7 @@ fn set_choices(listed: &Launcher, here: &Where) -> Vec<SetChoice> {
         .filter(|(_, card)| !card.studio)
         .map(|(n, card)| SetChoice {
             n,
+            id: card.id.clone(),
             name: card.name.clone(),
             detail: card.detail.clone(),
             open: open == Some(&card.id),

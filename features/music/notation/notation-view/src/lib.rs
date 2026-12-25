@@ -1635,6 +1635,7 @@ pub fn EngravedPage(
                                 onannotate.call(annotations::AnnotationAction::Draw { mark });
                             }
                         },
+                        onleft: move |()| focus(),
                         onact: move |action| {
                             if let Some(onannotate) = onannotate {
                                 onannotate.call(action);

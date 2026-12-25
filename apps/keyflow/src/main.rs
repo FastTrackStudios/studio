@@ -10,6 +10,8 @@ mod marks;
 #[cfg(all(feature = "phone", not(target_arch = "wasm32")))]
 mod phone;
 #[cfg(not(target_arch = "wasm32"))]
+mod player;
+#[cfg(not(target_arch = "wasm32"))]
 mod remote;
 #[cfg(not(target_arch = "wasm32"))]
 mod saver;

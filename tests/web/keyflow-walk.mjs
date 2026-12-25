@@ -77,7 +77,7 @@ const within = (promise, ms) => {
 };
 
 // What can be pressed, its middle in the window and nothing of another over it.
-const BESIDE = 'button,[role="button"],[data-touch-key],[data-tool],[data-menu-row],[data-phone]';
+const BESIDE = 'button,label[data-action],[role="button"],[data-touch-key],[data-tool],[data-menu-row],[data-phone]';
 // `=name`: the one so called, for a file of steps.
 const SPOT = (kind, at) => `(() => {
   const all = ${JSON.stringify(kind)}.startsWith("=") ? [...document.querySelectorAll(${JSON.stringify(`${BESIDE},[role="tab"]`)})].filter((one) => [...one.attributes].some((a) => a.value === ${JSON.stringify(kind.slice(1))})) : [...document.querySelectorAll(${JSON.stringify(kind === "beside" ? BESIDE : kind === "any" ? `${BESIDE},[role="tab"],input,[data-anchor]` : `[data-anchor][data-kind="${kind}"]`)})];

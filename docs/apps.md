@@ -507,9 +507,9 @@ and endings, road signs, tempo and meter changes: `chart::BarMark`,
 written as Keyflow writes them); the Text panel coloured mark by mark;
 snippets (`<name>.snippet.kf` in the library, engraved their own size,
 kept from selected bars and dropped in from the palette: `chart::WriteBars`);
-the chart heard (`keyflow-desktop-assembly`: the transport, the chart's
-MIDI voiced for the piano by `chart_midi::piano`, the Salamander Grand
-pack, a reference recording, mixed); rhythm input that writes a bar back
+the chart heard (Session's engine, handed the song as a value; the chart's
+MIDI voiced by `chart_midi::piano` on a piano track of its own,
+`chart-playback`, with the Salamander Grand pack); rhythm input that writes a bar back
 as it was written (1523 of the owner's 1608 bars, `features/music/INPUT.md`).
 Every chart open in Keyflow is a copy of a Loro document
 (`keyflow-desktop-assembly::live`: `project-document`, `session-host` on

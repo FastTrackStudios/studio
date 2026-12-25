@@ -57,6 +57,8 @@ struct Shared {
     ended: AtomicU64,
     /// Whether it's been said that what's heard can't be kept.
     unkept: AtomicBool,
+    /// Whether what's heard is kept beside its recording.
+    keeps: bool,
 }
 
 #[derive(Default)]
@@ -84,15 +86,21 @@ enum Known {
 
 impl TakeTuner {
     pub fn new(media: MediaStoreRef) -> TakeTuner {
-        TakeTuner::with(media, None)
+        TakeTuner::with(media, None, true)
     }
 
     /// Listening shown among `jobs`.
     pub fn with_jobs(media: MediaStoreRef, jobs: JobsRef) -> TakeTuner {
-        TakeTuner::with(media, Some(jobs))
+        TakeTuner::with(media, Some(jobs), true)
     }
 
-    fn with(media: MediaStoreRef, jobs: Option<JobsRef>) -> TakeTuner {
+    /// [`with_jobs`](Self::with_jobs), writing nothing near the recordings:
+    /// what's kept beside them is read, what's heard now is kept in memory.
+    pub fn writing_nothing(media: MediaStoreRef, jobs: JobsRef) -> TakeTuner {
+        TakeTuner::with(media, Some(jobs), false)
+    }
+
+    fn with(media: MediaStoreRef, jobs: Option<JobsRef>, keeps: bool) -> TakeTuner {
         let shared = Shared {
             media,
             jobs,
@@ -101,6 +109,7 @@ impl TakeTuner {
             wakes: Mutex::default(),
             ended: AtomicU64::new(0),
             unkept: AtomicBool::new(false),
+            keeps,
         };
         TakeTuner { shared: Arc::new(shared) }
     }
@@ -406,7 +415,7 @@ impl Shared {
             jobs.finish(id);
         }
         let heard = heard?;
-        if let Some(Err(why)) = kept.map(|kept| kept.write(&heard))
+        if let Some(Err(why)) = kept.filter(|_| self.keeps).map(|kept| kept.write(&heard))
             && !self.unkept.swap(true, Ordering::Relaxed)
         {
             tracing::warn!(source = source.0, %why, "what's heard in takes can't be kept: they're heard again next time");
