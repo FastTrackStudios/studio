@@ -783,8 +783,12 @@ fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[t
                 StripId::Track(track) => Some(mixer_view_model::staging::reference(track, project.mixer.reference)),
                 StripId::Master(_) => None,
             };
+            let mixes = match strip {
+                StripId::Track(_) => Vec::new(),
+                StripId::Master(_) => edits(mixer_view_model::mixes::menu(project)),
+            };
             lists
-                .chain([("Gain stage", staging)])
+                .chain([("Gain stage", staging), ("Mixes", mixes)])
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
                 .chain(reference)

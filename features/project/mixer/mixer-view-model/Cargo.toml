@@ -14,6 +14,8 @@ gain-staging.workspace = true
 project.workspace = true
 track.workspace = true
 mixer.workspace = true
+# The mixes kept, from the master's list.
+mix-snapshot.workspace = true
 # A strip's groups: its button and its list.
 group.workspace = true
 routing.workspace = true

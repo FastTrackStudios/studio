@@ -14563,6 +14563,7 @@ dependencies = [
  "gate",
  "group",
  "key-bindings",
+ "mix-snapshot",
  "mixer",
  "parameters",
  "plugin-host",

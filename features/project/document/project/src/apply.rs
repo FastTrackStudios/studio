@@ -73,7 +73,8 @@ impl ProjectState {
     }
 
     /// The mix as it stands, for snapshots and variants.
-    pub(crate) fn mix(&self) -> Mix<'_> {
+    #[must_use]
+    pub fn mix(&self) -> Mix<'_> {
         Mix {
             tracks: &self.tracks,
             mixer: &self.mixer,

@@ -48,6 +48,7 @@ pub use keying::sources_gone;
 pub mod list;
 pub mod loudness;
 pub mod meters;
+pub mod mixes;
 pub mod modes;
 pub mod output;
 pub mod pointer;
