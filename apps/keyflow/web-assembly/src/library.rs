@@ -346,7 +346,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         } else {
             self.account.write_together(&path, *song, &holds, &mut merged).await
         };
-        if let (Some(together), Ok(Saved::Written | Saved::Merged { .. } | Saved::Copied { .. })) = (&together, &written)
+        if let (Some(together), Ok(Saved::Unchanged | Saved::Written | Saved::Merged { .. } | Saved::Copied { .. })) = (&together, &written)
             && let Some(now) = self.account.base(match &written {
                 Ok(Saved::Copied { path, .. }) => path,
                 _ => &path,
@@ -407,7 +407,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
 /// Whose a shared chart's change is to write.
 enum Shared {
     Ours,
-    /// Someone else writes the file, and has all of it.
+    /// Someone else writes the file, and has written all of it.
     Theirs,
     /// Not known yet.
     Unsettled,

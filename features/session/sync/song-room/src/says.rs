@@ -21,6 +21,10 @@ pub struct Says {
     pub known: Vec<u64>,
     /// What it has.
     pub version: Version,
+    /// What of that the file has: what was last written to it. None: from a
+    /// build that doesn't say.
+    #[serde(default)]
+    pub wrote: Option<Version>,
     /// Whether its device may change the song, and whether it writes the file.
     pub edits: bool,
     pub keeps: bool,
@@ -40,6 +44,7 @@ impl Says {
             edits: false,
             keeps: false,
             took: Vec::new(),
+            wrote: None,
             ..self
         }
     }

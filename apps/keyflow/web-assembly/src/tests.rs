@@ -529,7 +529,12 @@ mod account {
             assert_eq!(writers, 1, "one writes the file");
             // Heard by whoever writes, and said so.
             turns(&mut pages, 2_500);
-            pages.iter().for_each(&written);
+            // Whoever writes the file first: it isn't saved for the other until then.
+            pages.sort_by_key(|page| !page.1.room().keeps());
+            written(&pages[0]);
+            assert!(!pages[1].1.room().is_handed_over(), "not told yet that it's written");
+            turns(&mut pages, 200);
+            written(&pages[1]);
             let text = text_of(&stored(&drive, HARBOR));
             assert!(text.contains("Am") && text.contains("Em"), "{text}");
             // Said before it was written, so it's on its way however soon the writer goes.
@@ -544,6 +549,53 @@ mod account {
             assert!(text.contains("Dm") && text.contains("Em") && !text.contains("Am"), "{text}");
             let songs = pollster::block_on(Account::new(drive.clone(), org()).songs(|_| {})).expect("listed");
             assert_eq!(songs.len(), entries.len(), "no copy was made");
+        });
+    }
+
+    /// The room wrote the song twice; elsewhere the version before is put back.
+    #[test]
+    fn a_version_put_back_elsewhere_is_kept_by_the_next_edit() {
+        let (drive, account, entries) = account();
+        let meeting = Meeting::default();
+        in_a_window(entries.clone(), move |keyflow| {
+            let rooms = meeting.rooms(&account, 1);
+            let unsaved = Unsaved::default();
+            let entry = read(&account, &unsaved, &entries[1]);
+            let (together, _) = rooms.opened(&entry, 1_000.0).expect("it's shared");
+            let keeper = Keeper::new(
+                account,
+                keyflow,
+                unsaved.clone(),
+                unwritten(&Memory::default()),
+                Some(rooms.clone()),
+            );
+            let (mut place, mut now) = (Place::default(), 1_000.0);
+            for _ in 0..75 {
+                now += 40.0;
+                rooms.turn(&together, HARBOR, &mut place, now);
+            }
+            let writes = |bar: u32, chord: &str| {
+                let song = together.room().song();
+                let edit = chart::ChartAction::SetChord {
+                    bar,
+                    beat: 1,
+                    chord: chord.to_owned(),
+                };
+                song.execute_all(session_chart::edit(&song.state(), &edit).expect("the chart takes it"))
+                    .expect("the song takes it");
+                let mut chart = entry.opened();
+                chart.song = Some(Box::new(song.state()));
+                unsaved.changed(HARBOR, chart);
+                pollster::block_on(keeper.flush());
+                stored(&drive, HARBOR)
+            };
+            let first = writes(1, "Am");
+            assert!(text_of(&writes(2, "Em")).contains("Em"));
+            drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&first));
+            let text = text_of(&writes(1, "Dm"));
+            assert!(text.contains("Dm") && !text.contains("Em"), "{text}");
+            let here = text_of(&together.room().song().state());
+            assert_eq!(here, text, "the page shows what is kept");
         });
     }
 
