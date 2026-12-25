@@ -858,7 +858,7 @@ fn Inspector() -> Element {
             if let Selected::Section(n) = selected
                 && let Some(section) = page.sections.get(n.saturating_sub(1) as usize)
             {
-                SectionBars { section: n, bars: section.bars.len() as u32 }
+                SectionBars { section: n, bars: section.bars.iter().filter(|bar| !bar.pickup).count() as u32 }
             }
             for (n, (name, value)) in rows.into_iter().enumerate().filter(|_| !keyflow.phone() || !matches!(selected, Selected::Nothing)) {
                 div { key: "{n}", style: "display:flex; gap:10px; padding:4px 0; border-bottom:1px solid {RIM}; font-size:13px;",

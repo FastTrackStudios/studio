@@ -356,15 +356,7 @@ impl<'a> ChartParser<'a> {
         // (A cue may be written before the block: `"Stop groove" << … >>`.)
         // (Or how often it is played after it: `<< … >> x2`.)
         let trimmed = Self::extract_repeat_syntax(line).0.trim();
-        let mut block = trimmed;
-        while let Some(rest) = block
-            .strip_prefix("^\"")
-            .or_else(|| block.strip_prefix("_\""))
-            .or_else(|| block.strip_prefix('"'))
-        {
-            let Some(end) = rest.find('"') else { break };
-            block = rest[end + 1..].trim_start();
-        }
+        let block = crate::text::chart::parser::after_words(trimmed);
         if let [only, copies @ ..] = &mut *measures
             && only.source_span.is_none()
             && copies.iter().all(|copy| copy.plays_back.is_some())

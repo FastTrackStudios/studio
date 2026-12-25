@@ -7,7 +7,7 @@ use chart::{
 };
 
 /// The charts edited, each with what the others don't have.
-pub(crate) const CHARTS: [&str; 7] = [
+pub(crate) const CHARTS: [&str; 13] = [
     "Plain\n#G 100bpm 4/4\n\nVS 4\nG\nD\nEm\nC\n\nCH 4\nC | D | G // Em // | G\n",
     // A count-in, marks, cues, a bar played again, words, a rest of several bars.
     "Made Up (Demo) - Nobody\nTranscribed By Someone\n#A 120bpm 4/4\n\nCount 2\n\nIN 2\n\"Keys only\" A\n%\n\nVS 4 (soft)\ndyn mp\n@drums \"Brushes\"\nA // 'E //\nF#m_2 F#m_4 r4\nhairpin < 1..4\nD // E \\fermata //\nA\n[lyrics lrc]\n@1 Ama- @1:3 zing @2 grace\n[lyrics 2]\n@1 Then @3 came\n\nCH 6 #Bb\nBb | Gm | Eb | F\nEb_2. F_4\nF_2 r2\n\nOUT 5\nBb\nR1*4\n",
@@ -20,6 +20,18 @@ pub(crate) const CHARTS: [&str; 7] = [
     // Three, a meter for one bar, another from then on.
     "Three\n#D 140bpm 3/4\n\nIN 2\nD\nA\n\nVS 4\nD_2 G_4 | A\n!T4/4 Bm // G //\nT2/4 A\n\nBR 2 #E\nE | B7\n",
     "New Chart\n#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n",
+    // Lines of barlined bars, a remark after one, a line played again.
+    "Rows\n#E 88bpm 4/4\n\nVS 8\n| E | B/D# | C#m7 | A |\n| E | B/D# | C#m7 // A // | A | ; softer\n\nCH 8\nA B | C#m7 E/G# | A | B x2\n\nVS\n\nOUT 2\nE\nE \\fermata\n",
+    // A pickup, a push over the barline, a swing, a new tempo and key in a line.
+    "Lean\nbEb 132bpm 4/4\n\nIN 2\n!T1/4 pickup Bb7\nEb | 'Ab // 'Bb //\n\nVS 4\n^\"Swing\" Eb | 'Cm | ->120bpm Fm7 | Bb7\n\nBR 4 #F\n'F#m // E // | D | E | 'F#m\n\nVS 4\nEb | Cm | Fm7 | Bb7\n",
+    // Voices over a line's bars, two of them in one, played again.
+    "Layers\n#D 92bpm 4/4 treble\n\nVS 4\n<< D // G // ; m{ D:48 E:48 F#:48 G:48 A:42 } >> | A | << Bm ; m{ B:41 } ; m{ D:42 F#:42 } >> | G\n\nCH 4\n<< D ; m{ A:44 B:44 A:42 } >> | G x2\n[lyrics lrc]\n@1 Lay- ers @2 sing @3 on and @4 on\n",
+    // Bars of notes between barlines, held over them, with graces and triplets.
+    "Lines\n#G 104bpm 3/4 treble\n\nVS 4\nm{ G:44 A:44 B:44~ } | m{ B:42 r4 } | m{ C:48t D:48t E:48t D:42 } | m{ G:42. }\n\nCH 4\nG m{ B:42. } | C m{ C:44 E:44 G:44 } | D m{ F#:42. } | r1\n",
+    // Sections by their own names, one again in another key, a rest of several.
+    "Names\n#C 76bpm 4/4\n\n[Opening] 2\nC | F/A\n\nVS 4\nC | G/B | Am7 | F\n\n[Tag 1] 2\nF // G // | C\n\nVS 4 #D\n\nOUT 6\nR1*4\nC | C\n",
+    // Bars repeated by their signs, endings, a jump back.
+    "Signs Two\n#A 118bpm 4/4\n\nIN 4\nA | % | D | %\n\nVS 6\n\"Segno\" |: A | E/G# | F#m7 | [1] D :| [2] E | A\n\nCH 4\nD E | F#m7 // E // | D | \"D.S. al Fine\" E\n\nOUT 1\n\"Fine\" A\n",
 ];
 
 /// The same throws every run.
