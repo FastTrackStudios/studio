@@ -15,6 +15,9 @@
                pull to refresh, a pinch), so the page takes no pan of its own. Not the
                hub (.fts), which is a page that scrolls. */
             html:not(:has(#main .fts)), html:not(:has(#main .fts)) body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-text-size-adjust: 100%; }
+            /* Safari zooms the page to a field whose text is smaller than this as a finger
+               takes it, and leaves it zoomed. */
+            @media (pointer: coarse) { input, textarea, select { font-size: max(16px, 1em) !important; } }
             /* The keyboard up, the window is what is over it: the tabs would take a row of that. */
             body[data-typing] .as-tabrow { display: none !important; }
             @media print { html:not(:has(#main .fts)), html:not(:has(#main .fts)) body { position: static; overflow: visible; } }
@@ -61,7 +64,7 @@
                     return false;
                 };
                 // A finger's drag: held for good once it's clear that nothing goes its way.
-                // Where only one way scrolls it has to go far enough to tell which it is.
+                // It has to go far enough to be one, and to tell which way it goes.
                 addEventListener("touchstart", (event) => { from = event.touches[0]; held = undefined; tapped = performance.now() - rolled > 100; }, { passive: true, capture: true });
                 addEventListener("scroll", () => { rolled = performance.now(); }, { passive: true, capture: true });
                 addEventListener("touchmove", (event) => {
@@ -70,12 +73,13 @@
                     if (!event.cancelable || hub()) return;
                     if (event.touches.length > 1) return event.preventDefault();
                     if (held === undefined) {
+                        // A finger pressing stirs a little: stopped there, Safari drops its press.
+                        if (Math.max(x, y) < 8) return;
                         // The caret and a selection's ends are dragged too: those are the field's.
                         const typing = document.activeElement?.matches(FIELD) && document.activeElement.contains(event.target);
                         const across = scrolls(event.target, "x"), along = scrolls(event.target, "y");
                         if (typing || !getSelection().isCollapsed || (across && along)) held = false;
-                        else if (!across && !along) held = true;
-                        else if (Math.max(x, y) >= 8) held = x > y ? !across : !along;
+                        else held = x > y ? !across : !along;
                     }
                     if (held) event.preventDefault();
                 }, { passive: false, capture: true });

@@ -685,7 +685,7 @@ fn the_document_player_allocates_nothing_through_prefires_live_input_edits_and_b
 #[test]
 fn the_live_bank_allocates_nothing_through_cc_pedal_keyswitches_bend_and_legato() {
     use sampler_dsp::engine::voice::Voice;
-    const KEPT: usize = 160;
+    const KEPT: usize = 224;
     let fx = Fixture::new("no-alloc-bank");
     let mut bank = fx.bank();
     bank.keep_finished_voices(KEPT);

@@ -111,7 +111,9 @@ impl ChartLayoutEngine {
                 below_stack.push(node);
                 continue;
             }
-            notation_renderer::shrink_node_to_max_right(&mut node, bar_end - autoplace_gap, 0.45);
+            // Over a long rest there is nothing else on its bars to end before.
+            let end = if measure.rest_run.is_some() { line_end } else { bar_end };
+            notation_renderer::shrink_node_to_max_right(&mut node, end - autoplace_gap, 0.45);
             pending_notation.push((node, above, true));
         }
         // Figured bass is deferred to the skyline autoplace pass

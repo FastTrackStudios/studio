@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use launcher_model::editing::{self, Open, Playing, Shelf};
 use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::{Does, Launcher, RunningOrder};
-use launcher_view::editing::{Change, Chart, Charts, Editing, SignIn};
+use launcher_view::editing::{Change, Chart, Charts, Editing, OnlyHere, SignIn};
 use launcher_view::{I, Icon, LauncherPage};
 use setlist::{SetlistId, Transition};
 
@@ -83,6 +83,8 @@ pub struct Setlists {
     pub read: Option<crate::supply::Reader>,
     /// Nobody is signed in: signs in, so there are setlists.
     pub sign_in: Option<Callback<()>>,
+    /// They are on this device and nowhere else: how they're kept, and a copy to take away.
+    pub only_here: Option<OnlyHere>,
 }
 
 /// Where Keyflow's setlists start: all of them.
@@ -325,6 +327,9 @@ fn Pages(sets: Setlists) -> Element {
     use_hook(|| {
         if let Some(sign_in) = sets.sign_in {
             provide_context(SignIn(sign_in));
+        }
+        if let Some(only_here) = sets.only_here {
+            provide_context(only_here);
         }
         if let Some(act) = sets.act {
             provide_context(Editing {

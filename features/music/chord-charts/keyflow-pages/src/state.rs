@@ -2200,10 +2200,10 @@ impl Keyflow {
         }
     }
 
-    /// The chart told to `saved`, when this copy writes its file.
+    /// The chart told to `saved`, when this copy writes its file or looks after what's entered in it.
     fn save(self) {
         self.entered();
-        let writes = self.live.peek().as_ref().is_none_or(|live| live.keeper.is_here());
+        let writes = self.live.peek().as_ref().is_none_or(|live| live.keeper.is_told());
         if writes && let Some(saved) = self.saved {
             saved.call(self.chart.peek().clone());
         }
@@ -2254,7 +2254,8 @@ impl Keyflow {
             self.read_page();
         }
         // The one who kept the file closed: what it hadn't written is ours to.
-        if live.keeper.owed() || changed {
+        // What others changed is kept by whoever writes the file.
+        if live.keeper.owed() || (changed && live.keeper.is_here()) {
             self.save();
         }
     }

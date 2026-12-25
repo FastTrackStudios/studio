@@ -479,7 +479,9 @@ impl<'a> ChartParser<'a> {
                 }
                 continue;
             }
-            if cells.len() != measures.len() {
+            // (Bars a line's `x2` plays again have no cell of their own, so with
+            // them the same count is chance.)
+            if cells.len() != measures.len() || measures.iter().any(|m| m.plays_back.is_some()) {
                 for (k, m) in measures.iter_mut().enumerate() {
                     if m.source_span.is_some() {
                         continue;
@@ -866,7 +868,18 @@ fn blank_directives(body: &str) -> String {
             .strip_prefix('@')
             .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));
         let dynamic = t.starts_with("dyn ") || chord_chart::chart::Pace::of_line(t).is_some();
-        if cue || dynamic {
+        // A line that sets something for the lines after it (not a bar that
+        // opens with a command: `\fermata C`, `\octave 4 m{ … }`).
+        let setting = t
+            .strip_prefix('\\')
+            .and_then(|rest| rest.split_whitespace().next())
+            .is_some_and(|name| {
+                ["duration", "octave", "chordlength", "alias", "dyn", "dynamic", "hairpin", "clef"]
+                    .iter()
+                    .any(|setting| name.eq_ignore_ascii_case(setting))
+            })
+            && !t.contains('{');
+        if cue || dynamic || setting {
             out.extend(line.chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
             // a multi-byte char blanked to one space would shift offsets
             let diff = line.len() - line.chars().count();
@@ -916,6 +929,11 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
             b'>' if bytes.get(i + 1) == Some(&b'>') => {
                 depth = (depth - 1).max(0);
                 i += 1;
+                // Two blocks side by side are two bars, a barline or not.
+                if depth == 0 && body[i + 1..].trim_start_matches([' ', '\t']).starts_with("<<") {
+                    push(start, i + 1, &mut cells);
+                    start = i + 1;
+                }
             }
             b'"' => {
                 let line = body[i + 1..].split('\n').next().unwrap_or_default();

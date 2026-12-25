@@ -263,6 +263,12 @@ pub enum Saving {
     Saving,
     /// Written.
     Saved,
+    /// Kept on this device, with nobody signed in: as kept as it gets.
+    Here,
+    /// [`Saving::Here`], where the browser hasn't agreed not to clear it.
+    HereForNow,
+    /// Kept on this device until the account can be written, and what that waits for.
+    Waiting(String),
     /// Written, with a change made elsewhere meanwhile merged into it.
     Merged,
     /// Changed elsewhere first, and overlapping: this version is kept as the
@@ -280,6 +286,9 @@ impl Saving {
             Saving::Idle => None,
             Saving::Saving => Some("Saving…".to_owned()),
             Saving::Saved => Some("Saved".to_owned()),
+            Saving::Here => Some("Kept on this device".to_owned()),
+            Saving::HereForNow => Some("Kept on this device for now: this browser may clear it".to_owned()),
+            Saving::Waiting(why) => Some(why.clone()),
             Saving::Merged => Some("Saved, with a change made elsewhere merged in".to_owned()),
             Saving::KeptAs(title) => Some(format!(
                 "Changed elsewhere first: your version is kept as “{title}”, the original is as it was left"

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use signal_performance::{Profile, ProfileDocument, RigError, free_name};
+use signal_performance_store::Places;
 
 /// The folder in Signal's home the changes not saved are kept in.
 pub(super) const OPEN: &str = "open";
@@ -20,6 +21,8 @@ const SONGS: &str = "songs";
 /// How long an edit waits for the next before it's written: a knob turning
 /// is one write, not a hundred.
 const SETTLES: Duration = Duration::from_millis(300);
+/// How long after a write that failed it's tried again.
+const TRIES_AGAIN: Duration = Duration::from_secs(5);
 
 /// A working copy's file.
 #[derive(Serialize, Deserialize)]
@@ -61,7 +64,7 @@ impl WorkingCopy {
         let saved =
             signal_performance_store::load_profile(&library).unwrap_or_else(|_| signal_performance_store::starter_named(home, name));
         let kept = home.join(OPEN).join(format!("{name}.json"));
-        let now = match read_kept(&kept) {
+        let now = match read_kept(&kept, home) {
             Some(was) if was.unsaved => was.profile,
             Some(was) => playing_as(&saved, &was.profile),
             None => saved.clone(),
@@ -85,16 +88,19 @@ impl WorkingCopy {
     /// and not saved.
     pub fn of_song(home: &Path, profile: Profile) -> Self {
         let kept = home.join(OPEN).join(SONGS).join(format!("{:016x}.json", mark(&profile)));
-        let now = read_kept(&kept).map_or_else(|| profile.clone(), |was| was.profile);
+        // Its captures where they are on this machine: the song was saved on
+        // another, maybe.
+        let here = placed(profile.clone(), home, Places::resolve);
+        let now = read_kept(&kept, home).map_or_else(|| here.clone(), |was| was.profile);
         Self {
             home: home.to_owned(),
             file: RefCell::default(),
-            song: Some(profile.clone()),
+            song: Some(profile),
             kept: RefCell::new(kept),
             joined: Cell::default(),
-            unsaved: Cell::new(!same_rig(&now, &profile)),
+            unsaved: Cell::new(!same_rig(&now, &here)),
             now: RefCell::new(now),
-            saved: RefCell::new(profile),
+            saved: RefCell::new(here),
             edited: Cell::default(),
             changed: Cell::default(),
         }
@@ -184,12 +190,14 @@ impl WorkingCopy {
         }
     }
 
+    /// Write it. What couldn't be written still has to be, and is tried
+    /// again in a while.
     fn write(&self) {
         self.edited.set(None);
         let path = &*self.kept.borrow();
         let kept = Kept {
             unsaved: self.unsaved.get(),
-            profile: self.now(),
+            profile: placed(self.now(), &self.home, Places::portable),
         };
         // A song's rig as the song has it: nothing to keep.
         let written = if kept.unsaved || self.is_librarys() {
@@ -199,6 +207,7 @@ impl WorkingCopy {
         };
         if let Err(why) = written {
             tracing::warn!(path = %path.display(), %why, "signal: a rig's changes weren't kept");
+            self.edited.set(Some(Instant::now() + TRIES_AGAIN));
         }
     }
 }
@@ -243,6 +252,24 @@ impl ProfileDocument for WorkingCopy {
         }
         let file = if joins { now.name.clone() } else { self.name() };
         let path = signal_performance_store::profile_path_in(&self.home, &file);
+        // One there that doesn't read isn't what the tab shows: another
+        // Signal's, or a damaged one, it's kept beside this.
+        signal_performance_store::set_unread_aside(&path).map_err(|why| RigError::Refused {
+            why: format!("{} doesn't read, and couldn't be kept: {why}", path.display()),
+        })?;
+        // Saved by another window since this one opened it: that one's kept
+        // beside this.
+        let there = signal_performance_store::load_profile(&path).ok();
+        if there.is_some_and(|there| !same_rig(&there, &self.saved.borrow()) && !same_rig(&there, &now)) {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |at| at.as_secs());
+            let kept = path.with_extension(format!("json.bak-{secs}"));
+            std::fs::copy(&path, &kept).map_err(|why| RigError::Refused {
+                why: format!("{} was changed elsewhere, and couldn't be kept: {why}", path.display()),
+            })?;
+            tracing::warn!(kept = %kept.display(), "signal: a rig saved over another window's save, which is kept");
+        }
         signal_performance_store::save_profile(path, &now).map_err(|why| RigError::Refused { why: why.to_string() })?;
         self.now.replace(now.clone());
         self.saved.replace(now);
@@ -260,12 +287,29 @@ impl ProfileDocument for WorkingCopy {
     }
 }
 
+/// `profile` with the files it names as `named` says: by Signal's home where
+/// they're under it when it's written, on this machine when it's read, as
+/// the library's rigs are. The home can be another at the next launch (a
+/// backup put back, a phone's app updated).
+fn placed(mut profile: Profile, home: &Path, named: fn(&Places, &str) -> String) -> Profile {
+    Places::with_home(home.to_owned()).map_profile(&mut profile, named);
+    profile
+}
+
 /// The working copy kept at `path`, if it reads.
-fn read_kept(path: &Path) -> Option<Kept> {
-    match serde_json::from_slice::<Kept>(&std::fs::read(path).ok()?) {
-        Ok(was) => was.profile.validate().is_ok().then_some(was),
+fn read_kept(path: &Path, home: &Path) -> Option<Kept> {
+    let text = std::fs::read(path).ok()?;
+    let read = serde_json::from_slice::<Kept>(&text).map_err(|why| why.to_string());
+    match read.and_then(|was| was.profile.validate().map(|_| was).map_err(|why| why.to_string())) {
+        Ok(was) => Some(Kept {
+            profile: placed(was.profile, home, Places::resolve),
+            ..was
+        }),
         Err(why) => {
-            tracing::warn!(path = %path.display(), %why, "signal: a rig's unsaved changes don't read");
+            // The next edit is written there.
+            let aside = signal_performance_store::aside(path);
+            let kept = std::fs::rename(path, &aside);
+            tracing::error!(path = %path.display(), aside = %aside.display(), ?kept, %why, "signal: a rig's unsaved changes don't read; set aside");
             None
         }
     }
@@ -358,6 +402,25 @@ mod tests {
         profile
     }
 
+    /// Signal's home is another folder at the next launch: a rig edited and
+    /// not saved still finds its captures.
+    #[test]
+    fn unsaved_edits_find_their_captures_in_a_home_that_moved() {
+        let parent = tempfile::tempdir().expect("a folder");
+        let (was, is) = (parent.path().join("was"), parent.path().join("is"));
+        let copy = WorkingCopy::open(&was, "Worship Guitar");
+        let mut edited = slower(&copy);
+        let mut amp = signal::Block::signal("captured", "nam");
+        amp.state = Some(was.join("captures/Klon.nam").display().to_string());
+        edited.stacks[0].patches[0].chain.lanes[0].blocks.push(amp);
+        copy.edit(&edited).expect("edited");
+        drop(copy);
+        std::fs::rename(&was, &is).expect("moved");
+        let now = WorkingCopy::open(&is, "Worship Guitar").now();
+        let amp = now.stacks[0].patches[0].chain.lanes[0].blocks.last().expect("the amp");
+        assert_eq!(amp.state, Some(is.join("captures/Klon.nam").display().to_string()));
+    }
+
     #[test]
     fn an_edit_leaves_the_library_and_comes_back() {
         let home = home();
@@ -383,6 +446,68 @@ mod tests {
         assert_eq!(library(home.path()).tempo_bpm, 61.0);
         drop(copy);
         assert!(!WorkingCopy::open(home.path(), "Worship Guitar").has_changes());
+    }
+
+    fn aside(folder: &Path) -> Vec<Vec<u8>> {
+        std::fs::read_dir(folder)
+            .expect("the folder")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".bad-"))
+            .map(|entry| std::fs::read(entry.path()).expect("read"))
+            .collect()
+    }
+
+    #[test]
+    fn a_rig_or_its_changes_that_dont_read_are_kept_when_it_is_edited_and_saved() {
+        let home = home();
+        let library = signal_performance_store::profile_path_in(home.path(), "Worship Guitar");
+        let open = home.path().join(OPEN);
+        std::fs::create_dir_all(&open).expect("a folder");
+        std::fs::write(&library, "{the rig").expect("written");
+        std::fs::write(open.join("Worship Guitar.json"), "{its changes").expect("written");
+        let copy = WorkingCopy::open(home.path(), "Worship Guitar");
+        copy.edit(&slower(&copy)).expect("edited");
+        copy.flush();
+        assert_eq!(aside(&open), [b"{its changes".to_vec()]);
+        copy.save().expect("saved");
+        assert_eq!(aside(library.parent().expect("its folder")), [b"{the rig".to_vec()]);
+        assert_eq!(signal_performance_store::load_profile(&library).expect("reads").tempo_bpm, 61.0);
+        copy.save().expect("saved again");
+        assert_eq!(
+            aside(library.parent().expect("its folder")).len(),
+            1,
+            "one that reads is saved over"
+        );
+    }
+
+    #[test]
+    fn changes_that_couldnt_be_written_are_written_later() {
+        let home = home();
+        // A file where the folder should be: nothing can be written in it.
+        std::fs::write(home.path().join(OPEN), "").expect("written");
+        let copy = WorkingCopy::open(home.path(), "Worship Guitar");
+        copy.edit(&slower(&copy)).expect("edited");
+        copy.flush();
+        std::fs::remove_file(home.path().join(OPEN)).expect("out of the way");
+        drop(copy);
+        assert_eq!(WorkingCopy::open(home.path(), "Worship Guitar").now().tempo_bpm, 61.0);
+    }
+
+    /// A song saved on another machine: its captures are found here, and that
+    /// is no change of the player's.
+    #[test]
+    fn a_songs_captures_are_looked_for_on_this_machine() {
+        let home = home();
+        let mut song = library(home.path());
+        let mut cab = signal::Block::signal("cab", "cab");
+        cab.asset = Some(signal::AssetRef::path("captures/ir.wav"));
+        song.stacks[0].patches[0].chain.lanes[0].blocks.push(cab);
+        let copy = WorkingCopy::of_song(home.path(), song.clone());
+        assert!(!copy.has_changes());
+        assert!(copy.opened_on(&song));
+        let blocks = &copy.now().stacks[0].patches[0].chain.lanes[0].blocks;
+        let here = home.path().join("captures/ir.wav");
+        assert_eq!(blocks.last().unwrap().asset, Some(signal::AssetRef::path(here.to_str().unwrap())));
     }
 
     #[test]

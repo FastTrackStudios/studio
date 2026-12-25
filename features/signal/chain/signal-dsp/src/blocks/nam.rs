@@ -9,6 +9,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use dsp_core::rate_match::RateMatch;
 use neural_amp_modeler::NamModel;
 
 use crate::block::{BlockProcessor, Unavailable};
@@ -38,6 +39,9 @@ pub(super) const PARAMS: &[ParamSpec] = &[
 
 pub struct Nam {
     model: NamModel,
+    /// The way to the rate the capture was made at and back, when it isn't
+    /// the chain's: at another rate it's another amp.
+    matched: Option<RateMatch>,
     in_mono: Vec<f64>,
     out_mono: Vec<f64>,
     input: f64,
@@ -53,18 +57,16 @@ impl Nam {
     pub fn from_bytes(bytes: &[u8], sample_rate: f32, max_block: usize) -> Result<Self, Unavailable> {
         let mut model = NamModel::from_bytes(bytes).map_err(|why| Unavailable::Failed { why })?;
         let sr = f64::from(sample_rate);
-        model.reset(sr, max_block);
-        if let Some(expected) = model.expected_sample_rate() {
-            if (expected - sr).abs() > 1.0 {
-                tracing::warn!(
-                    nam.expected_sample_rate = expected,
-                    nam.sample_rate = sr,
-                    "NAM capture trained at another rate: its voicing will be off"
-                );
-            }
+        // A file that doesn't say was trained at 48 kHz: the NAM format's rule.
+        let own = model.expected_sample_rate().filter(|rate| *rate > 0.0).unwrap_or(48_000.0);
+        let matched = RateMatch::new(sr, own, max_block);
+        match &matched {
+            Some(matched) => model.reset(own, matched.inner_block()),
+            None => model.reset(sr, max_block),
         }
         Ok(Self {
             model,
+            matched,
             in_mono: vec![0.0; max_block],
             out_mono: vec![0.0; max_block],
             input: 1.0,
@@ -87,8 +89,17 @@ impl BlockProcessor for Nam {
         }
     }
 
+    fn latency(&self) -> u32 {
+        self.matched
+            .as_ref()
+            .map_or(0, |matched| u32::try_from(matched.latency()).unwrap_or(0))
+    }
+
     fn reset(&mut self) {
         self.in_mono.iter_mut().for_each(|s| *s = 0.0);
+        if let Some(matched) = &mut self.matched {
+            matched.reset();
+        }
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -99,7 +110,10 @@ impl BlockProcessor for Nam {
         for ((m, l), r) in inp.iter_mut().zip(left.iter()).zip(right.iter()) {
             *m = (f64::from(*l) + f64::from(*r)) * 0.5 * self.input;
         }
-        self.model.process(inp, out);
+        match &mut self.matched {
+            Some(matched) => matched.process(inp, out, |inp, out| self.model.process(inp, out)),
+            None => self.model.process(inp, out),
+        }
         for ((y, l), r) in out.iter().zip(left.iter_mut()).zip(right.iter_mut()) {
             let v = dsp_core::num::narrow(*y * self.output);
             *l = v;

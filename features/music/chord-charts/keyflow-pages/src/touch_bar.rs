@@ -6,6 +6,7 @@ use app_shell::ui::{Icon, IconView};
 use chart::{Articulation, BarMark, ChartViewAction as V, Feel, NoteMark, Swell};
 use dioxus::prelude::*;
 use keyflow_lang::edit::Target;
+use notation_view::gesture::in_words;
 
 use crate::actions::{Action, Mark, NOTE_VALUES, SectionKind, value_name};
 use crate::chord_pad::ChordPad;
@@ -14,6 +15,7 @@ use crate::navigation;
 use crate::parts::{ACCENT, ACCENT_TEXT, Glyph};
 use crate::piano::Piano;
 use crate::state::Keyflow;
+use crate::supply::Saving;
 use crate::touch_edit::{Choices, Pane};
 use crate::turning::{TextLine, TurnSign, WayKey};
 
@@ -336,14 +338,17 @@ fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
     (main, sub, false)
 }
 
-/// The page's own word (`Notes · Quarter note · bar 1, beat 2`) with its
+/// The page's own word (`Notes · Quarter note · 1.2.00`) with its
 /// place first and the rest under it.
 fn placed(status: &str) -> (String, String) {
     let mut words: Vec<&str> = status
         .split(" \u{b7} ")
         .filter(|word| !["Notes", "Chords", "Rhythms", "voice 1"].contains(word))
         .collect();
-    let Some(at) = words.iter().position(|word| word.to_lowercase().starts_with("bar")) else {
+    let Some(at) = words
+        .iter()
+        .position(|word| notation_view::gesture::is_position(word) || word.to_lowercase().starts_with("bar"))
+    else {
         return (words.join(", "), String::new());
     };
     let place = words.remove(at);
@@ -364,7 +369,18 @@ pub(crate) const TOLD_SIDEWAYS: f64 = 2.4;
 fn Told(pane: Pane) -> Element {
     let keyflow: Keyflow = use_context();
     let (main, sub, wrong) = told(keyflow, pane);
-    let lost = matches!(*keyflow.saving.read(), crate::supply::Saving::Failed(_));
+    let kept = use_hook(|| std::rc::Rc::new(std::cell::Cell::new("")));
+    let lost = {
+        let saving = keyflow.saving.read();
+        // While the next change is being kept, what was said of the last one stands: no flicker at each press.
+        match &*saving {
+            Saving::Saving => {}
+            Saving::Here | Saving::HereForNow | Saving::Waiting(_) => kept.set(crate::notes::phone_line(&saving)),
+            _ => kept.set(""),
+        }
+        matches!(*saving, Saving::Failed(_))
+    };
+    let kept = if wrong { "" } else { kept.get() };
     let ink = if wrong { "#FD7273" } else { "#EDEDEF" };
     let size = if wrong { 13 } else { 15 };
     // Why it wasn't done has both lines.
@@ -375,12 +391,15 @@ fn Told(pane: Pane) -> Element {
             "data-touch-told": if wrong { "wrong" } else { "here" },
             role: "status",
             style: "flex:3.4 1 {least}px; min-width:0; height:{SIDE}px; box-sizing:border-box; border-top:1px solid {HAIR}; display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden; line-height:1.2; text-align:center;",
-            div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:{wraps}; color:{ink}; font-size:{size}px; font-weight:650;", "{main}" }
-            if !sub.is_empty() || lost {
-                div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:rgba(237,237,239,0.66);",
-                    "{sub}"
+            div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:{wraps}; color:{ink}; font-size:{size}px; font-weight:650; font-variant-numeric:tabular-nums;", role: "img", aria_label: in_words(&main), "{main}" }
+            if !sub.is_empty() || lost || !kept.is_empty() {
+                div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-variant-numeric:tabular-nums; color:rgba(237,237,239,0.66);",
+                    span { role: "img", aria_label: in_words(&sub), "{sub}" }
                     if lost {
                         span { style: "color:#FD7273;", if sub.is_empty() { "Not saved" } else { " \u{b7} Not saved" } }
+                    } else if !kept.is_empty() {
+                        if !sub.is_empty() { " \u{b7} " }
+                        "{kept}"
                     }
                 }
             }
@@ -743,10 +762,10 @@ mod tests {
     #[test]
     fn the_line_over_the_keys_has_the_place_first() {
         let say = |main: &str, sub: &str| (main.to_owned(), sub.to_owned());
-        assert_eq!(placed("Notes · Quarter note · bar 1, beat 2"), say("Bar 1, beat 2", "Quarter note"));
+        assert_eq!(placed("Notes · Quarter note · 1.2.00"), say("1.2.00", "Quarter note"));
         assert_eq!(
-            placed("Note C4 · quarter · voice 1 · bar 3, beat 2"),
-            say("Bar 3, beat 2", "Note C4, quarter"),
+            placed("Note C4 · quarter · voice 1 · 3.2.00"),
+            say("3.2.00", "Note C4, quarter"),
             "the only voice there is, mostly"
         );
         assert_eq!(placed("Bars 3 to 4"), say("Bars 3 to 4", ""));

@@ -10,6 +10,18 @@ fn fixture_exists() {
 }
 
 #[test]
+fn a_chunk_longer_than_any_file_is_cut_short() {
+    use crate::parse::chunk::{CHUNK_HEADER_LEN, FILE_HEADER_LEN, MAGIC, parse_chunks};
+    let mut data = vec![0; FILE_HEADER_LEN + CHUNK_HEADER_LEN];
+    data[..2].copy_from_slice(&MAGIC.to_be_bytes());
+    data[FILE_HEADER_LEN + 28..].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(matches!(
+        parse_chunks(&data),
+        Err(crate::LogicError::TruncatedChunkData { size: u64::MAX, .. })
+    ));
+}
+
+#[test]
 fn parse_bundle_metadata() {
     let session = crate::read_session(FIXTURE).expect("parse failed");
 

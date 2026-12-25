@@ -23,7 +23,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
-use std::task::{Context, Waker};
+use std::task::{Context, Poll, Waker};
 
 pub mod on_device;
 mod waiting;
@@ -90,9 +90,23 @@ struct Away {
     putting: Cell<bool>,
     again: Cell<bool>,
     kept: Cell<bool>,
+    /// Who wants to know what came of it.
+    asking: RefCell<Vec<Waker>>,
 }
 
 impl Away {
+    /// Nothing is being put away any more: `kept` is of the newest.
+    async fn done(&self) {
+        std::future::poll_fn(|asked| {
+            if !self.putting.get() {
+                return Poll::Ready(());
+            }
+            self.asking.borrow_mut().push(asked.waker().clone());
+            Poll::Pending
+        })
+        .await;
+    }
+
     async fn keep(self: Rc<Self>, waiting: Rc<RefCell<Waiting>>) {
         self.again.set(true);
         if self.putting.replace(true) {
@@ -107,6 +121,7 @@ impl Away {
             self.kept.set(put(json).await);
         }
         self.putting.set(false);
+        self.asking.take().into_iter().for_each(Waker::wake);
     }
 }
 
@@ -340,9 +355,16 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
         self.waiting.borrow_mut().join(left);
     }
 
+    /// What isn't on Drive.
+    #[must_use]
+    pub fn waiting(&self) -> Waiting {
+        self.waiting.borrow().clone()
+    }
+
     /// What waits put away now. Whether it's kept on the device.
     pub async fn kept(&self) -> bool {
         self.away.clone().keep(self.waiting.clone()).await;
+        self.away.done().await;
         self.away.kept.get()
     }
 
@@ -480,6 +502,10 @@ where
     spawn(Box::pin(async move {
         while library.again.replace(false) {
             let saved = save(&library).await;
+            if library.stays.get() {
+                // Whether it's kept is all there is to tell, so known first.
+                library.away.done().await;
+            }
             told(saved);
         }
         library.saving.set(false);

@@ -13,13 +13,14 @@
 //! ([`super::input`]) already work on the model.
 
 use chord_chart::Chart;
+use chord_chart::chart::melody::MelodyNote;
 use chord_chart::chart::types::{Measure, RhythmElement};
 use chord_chart::chord::ChordRhythm;
 use chord_chart::time::{MusicalDuration, MusicalPositionExt as _, TimeSignature};
 
 use super::chords::ChordBar;
 use super::input::{Score, replays};
-use super::music::Bar;
+use super::music::{Bar, Duration};
 use crate::text::chart::parse_chart;
 use crate::text::chart::parser::bar_cells;
 use crate::text::rests;
@@ -126,17 +127,24 @@ fn before_block(cell: &str) -> Option<(&str, &str)> {
     (!marks.is_empty() && block.starts_with("<<")).then_some((marks, block))
 }
 
-fn with_chords(cell: &str, chords: &str) -> String {
+pub(super) fn with_chords(cell: &str, chords: &str) -> String {
     if let Some((marks, block)) = before_block(cell) {
         return format!("{marks} {}", with_chords(block, chords));
     }
     let trimmed = cell.trim();
     if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>")) {
+        // A block of melodies alone (`<< m{ … } ; m{ … } >>`) keeps them all.
+        if inner.trim_start().starts_with("m{") {
+            return format!("<< {chords} ; {} >>", inner.trim());
+        }
         return match inner.find(';') {
             // The marks its chords open with (`\break`, `!T3/4`) stay.
             Some(at) => {
                 let marks = lead(&inner[..at]);
-                let chords = with_marks_inside(inner[..at].trim_start()[marks.len()..].trim_start(), chords);
+                let mut chords = with_marks_inside(inner[..at].trim_start()[marks.len()..].trim_start(), chords);
+                if let Some((from, to)) = melody_range(&inner[..at]) {
+                    chords = format!("{chords} {}", &inner[from..to]);
+                }
                 let gap = if marks.is_empty() { "" } else { " " };
                 format!("<< {marks}{gap}{chords} ; {} >>", inner[at + 1..].trim())
             }
@@ -168,7 +176,14 @@ fn with_chords(cell: &str, chords: &str) -> String {
         keep.push(' ');
         rest = after[end + 1..].trim_start();
     }
-    format!("{keep}{chords}")
+    // The notes written beside them (`F m{ … }`) stay too.
+    let mut notes = String::new();
+    while let Some((from, to)) = melody_range(rest) {
+        notes.push(' ');
+        notes.push_str(&rest[from..to]);
+        rest = &rest[to..];
+    }
+    format!("{keep}{chords}{notes}")
 }
 
 /// `cell` with its melody made `melody`: the melody it has replaced, or
@@ -201,15 +216,17 @@ fn without_melodies(rest: &str) -> String {
 }
 
 /// The lanes of `inner` (a `<< >>` block's inside), split at the `;`s
-/// outside braces.
+/// outside braces and quotes. Not at angle brackets: an accent (`C:44->`) is
+/// one that opens nothing.
 pub(super) fn lanes(inner: &str) -> Vec<String> {
     let mut out = vec![String::new()];
-    let mut depth = 0i32;
+    let (mut depth, mut quoted) = (0u32, false);
     for c in inner.chars() {
         match c {
-            '{' | '<' => depth += 1,
-            '}' | '>' => depth -= 1,
-            ';' if depth == 0 => {
+            '"' => quoted = !quoted,
+            '{' if !quoted => depth += 1,
+            '}' if !quoted => depth = depth.saturating_sub(1),
+            ';' if depth == 0 && !quoted => {
                 out.push(String::new());
                 continue;
             }
@@ -314,6 +331,12 @@ fn bars_written(
         for &index in &bars {
             let chords = ChordBar::from_measure(after[index]);
             if chords.folded() != score.chords[index].folded() {
+                let whole = |ticks: u32| Duration::split(ticks).iter().map(|d| d.ticks()).sum::<u32>() == ticks;
+                let want = &score.chords[index];
+                let filled: u32 = want.folded().iter().map(|(_, ticks)| ticks).sum();
+                if filled != want.length || !want.folded().iter().all(|(_, ticks)| whole(*ticks)) {
+                    return Err(too_short(index));
+                }
                 return Err(format!(
                     "Bar {}'s chords would not read back as entered, so they were not written",
                     index + 1
@@ -325,6 +348,9 @@ fn bars_written(
                 };
                 let read = Bar::from_voice(after[index], voice);
                 if read.events != want.events {
+                    if want.events.iter().map(|event| event.duration.ticks()).sum::<u32>() != want.length {
+                        return Err(too_short(index));
+                    }
                     return Err(format!(
                         "Bar {}{} would not read back as entered, so it was not written",
                         index + 1,
@@ -340,6 +366,15 @@ fn bars_written(
         Ok(())
     })?;
     Ok(((text, reads), alike))
+}
+
+/// Why bar `index` can't be written when what is left in it is no value: a
+/// note put inside another line's tuplet, or beside a dotted sixty-fourth.
+fn too_short(index: usize) -> String {
+    format!(
+        "Bar {} would be left with less time than a sixty-fourth, so it was not written",
+        index + 1
+    )
 }
 
 /// The text [`write_bars`] would write, not yet checked, and the bars it
@@ -546,6 +581,7 @@ fn with_lead(own: &str, new: &str) -> String {
     if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>"))
         && let Some((chords, lanes)) = inner.split_once(';')
         && !new.contains("<<")
+        && melody_range(new).is_none()
     {
         return format!("<< {} ; {} >>", with_lead(chords, new).trim(), lanes.trim());
     }
@@ -767,6 +803,16 @@ fn placed(
             let joined: Vec<&str> = items.iter().map(|x| x.2.as_str()).collect();
             edits.push((first, last, joined.join(" | ")));
         } else {
+            // Bars with no barline between them, in a line that has others,
+            // which say where every other bar is.
+            let gap = |pair: &[(usize, usize, String, bool)]| source.get(pair[0].1..pair[1].0);
+            if between == Between::Barlines || items.windows(2).any(|pair| gap(pair).is_some_and(|gap| gap.contains('|'))) {
+                for pair in items.windows(2) {
+                    if (pair[0].3 || pair[1].3) && gap(pair).is_some_and(|gap| gap.trim().is_empty()) {
+                        edits.push((pair[0].1, pair[1].0, " | ".to_owned()));
+                    }
+                }
+            }
             for (s, e, t, _) in items {
                 if source[s..e] != t {
                     edits.push((s, e, t));
@@ -1331,7 +1377,13 @@ fn music_of(m: &Measure, places: bool) -> String {
         };
     }
     for melody in &m.melodies {
-        let notes: Vec<String> = melody.notes.iter().map(ToString::to_string).collect();
+        // A slash has no pitch: the octave it was given is the note before's.
+        let sung = |note: &MelodyNote| {
+            let mut note = note.clone();
+            note.octave = note.octave.filter(|_| note.pitch != "/");
+            note.to_string()
+        };
+        let notes: Vec<String> = melody.notes.iter().map(sung).collect();
         let _ = writeln!(out, "melody {}", notes.join(" "));
     }
     let _ = writeln!(
@@ -1604,7 +1656,7 @@ mod tests {
             ..InputState::default()
         };
         input.apply(&mut score, Op::MoveTo(crate::edit::Pos { bar: 2, tick: 0 }));
-        assert!(input.status(&score).contains("bar 3, beat 1"));
+        assert!(input.status(&score).contains("3.1.00"));
         input.apply(&mut score, Op::Duration(Value::Whole));
         let out = input.apply(&mut score, Op::Letter('A'));
         assert_eq!(out.changed, [2]);

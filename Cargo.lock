@@ -7674,6 +7674,7 @@ dependencies = [
  "atomic_float",
  "dsp-core",
  "ebur128",
+ "libm",
  "parking_lot",
  "realfft",
 ]
@@ -12089,7 +12090,6 @@ dependencies = [
  "headless-window",
  "hound",
  "item",
- "kept-drive-access",
  "keyflow-desktop-assembly",
  "keyflow-drive",
  "keyflow-pages",
@@ -12218,6 +12218,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spelling",
+ "tempo-map",
  "thiserror 2.0.21",
  "tracing",
  "zip 2.6.1",
@@ -12367,6 +12368,7 @@ dependencies = [
  "web-page",
  "web-sys",
  "web-time",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -13575,6 +13577,7 @@ dependencies = [
  "routing",
  "serde",
  "serde_json",
+ "session-chart",
  "show",
  "signal",
  "song-chart",
@@ -16092,7 +16095,9 @@ dependencies = [
 name = "old-signal-import"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "delay",
+ "eq",
  "facet",
  "facet-styx",
  "modulation",
@@ -17206,6 +17211,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "midi",
  "parameters",
  "pitch-correction",
@@ -18028,6 +18034,7 @@ name = "project-document"
 version = "26.12.3"
 dependencies = [
  "automation-conformance",
+ "chart",
  "comping",
  "editing",
  "fixture",
@@ -18042,7 +18049,9 @@ dependencies = [
  "project",
  "project-conformance",
  "routing",
+ "session-chart",
  "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempo-map",
@@ -21246,6 +21255,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -22741,6 +22751,7 @@ dependencies = [
  "telemetry",
  "telemetry-view",
  "tempfile",
+ "tempo-map",
  "theme",
  "thiserror 2.0.21",
  "time 26.12.3",
@@ -23249,7 +23260,6 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
- "chord-chart",
  "device-link",
  "dioxus",
  "drive-access",
@@ -25462,6 +25472,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",

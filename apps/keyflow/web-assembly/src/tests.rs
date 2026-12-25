@@ -305,6 +305,35 @@ mod account {
         assert!(done.get(), "it ran to its end");
     }
 
+    /// Home says what the browser answered, after what it said before, and
+    /// offers the copy once.
+    #[test]
+    fn home_says_whether_the_browser_will_keep_what_was_made_here_and_offers_a_copy() {
+        use super::super::own::{How, OpenSets, Own};
+        in_a_window(Vec::new(), |keyflow| {
+            let device = Memory::default();
+            let here = super::super::here::Here::new(device.clone());
+            let refuses = Rc::new(|| -> std::pin::Pin<Box<dyn Future<Output = bool>>> { Box::pin(std::future::ready(false)) });
+            let own = Own::new(here, device.clone(), OpenSets::default(), device, refuses, false);
+            assert_eq!(pollster::block_on(own.how()), How::ForNow);
+            let (_drive, account, _) = account();
+            let mut supply = keyflow.supply;
+            supply.set(Some(super::super::library::supply(&account, &Unsaved::default(), banner())));
+            for (how, words) in [
+                (How::ForNow, "which may clear it"),
+                (How::Lasts, "kept in this browser only"),
+                (How::Nothing, "keeps nothing"),
+            ] {
+                own.tell(keyflow, "Before.", how);
+                let supply = keyflow.supply.peek().clone().unwrap();
+                let said = supply.banner.unwrap().text;
+                assert!(said.starts_with("Before. ") && said.contains(words), "{said}");
+                let offered: Vec<_> = supply.also.iter().map(|also| also.label.as_str()).collect();
+                assert_eq!(offered, ["Save a copy"]);
+            }
+        });
+    }
+
     /// `text` typed over the chart shown, its own undo step.
     fn types(keyflow: Keyflow, text: &str) {
         let mut editor = keyflow.editor;
@@ -528,13 +557,32 @@ mod account {
             let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device), None);
             unsaved.changed(HARBOR, left);
             pollster::block_on(keeper.flush());
+            assert_eq!(
+                *keyflow.saving.peek(),
+                Saving::Waiting("No connection. Kept on this device until there is one".to_owned())
+            );
+        });
+        chart
+    }
+
+    #[test]
+    fn with_no_connection_and_no_room_on_the_device_it_says_the_change_isnt_kept() {
+        let (drive, account, entries) = account();
+        let chart = edited(&read(&account, &Unsaved::default(), &entries[1]), "Am");
+        drive.network(Network::Down);
+        let device = Memory::default();
+        device.full.set(true);
+        in_a_window(entries, move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device), None);
+            unsaved.changed(HARBOR, chart);
+            pollster::block_on(keeper.flush());
             assert!(
-                matches!(&*keyflow.saving.peek(), Saving::Failed(why) if why.starts_with("no connection")),
+                matches!(&*keyflow.saving.peek(), Saving::Failed(why) if why.contains("no room on this device")),
                 "{:?}",
                 keyflow.saving.peek()
             );
         });
-        chart
     }
 
     #[test]
@@ -590,7 +638,7 @@ mod account {
             pollster::block_on(keeper.flush());
             let said = keyflow.saving.peek().clone();
             assert!(
-                matches!(&said, Saving::Failed(why) if why.contains("Kept on this device") && why.contains("sign in")),
+                matches!(&said, Saving::Waiting(why) if why.contains("Kept on this device") && why.contains("sign in")),
                 "{said:?}"
             );
             assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), chart.text.clone())]);

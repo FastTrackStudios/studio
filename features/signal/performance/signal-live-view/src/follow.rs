@@ -89,7 +89,7 @@ pub(crate) fn chains(profile: &Profile) -> impl Iterator<Item = (String, &Chain)
     })
 }
 
-fn chain_changes(patch: &str, was: &Chain, now: &Chain, rest: &dyn Fn(&Block, &str) -> Option<f64>) -> Vec<Tell> {
+pub(crate) fn chain_changes(patch: &str, was: &Chain, now: &Chain, rest: &dyn Fn(&Block, &str) -> Option<f64>) -> Vec<Tell> {
     if was == now {
         return Vec::new();
     }

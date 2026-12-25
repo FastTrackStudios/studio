@@ -279,6 +279,11 @@ fn faults(before: &str, action: &ChartAction, after: &str) -> Vec<(String, Strin
                     .split_once('\n')
                     .map_or("", |(_, music)| music)
                     .replace(['~', '(', ')'], "");
+                // A pushed chord that came or went after it gave its time to it, or took it.
+                if !kept.contains(&(a + 1, b + 1)) {
+                    let lasts = |line: &str| line.split(" MusicalPosition").next().unwrap_or_default().to_owned();
+                    bar.music = bar.music.lines().map(lasts).collect::<Vec<_>>().join("\n");
+                }
             }
         }
         for (what, how) in unlike(&had, &has) {

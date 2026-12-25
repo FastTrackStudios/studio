@@ -322,14 +322,14 @@ pub fn describe(score: &Score, picks: &[Pick]) -> Option<String> {
         _ if notes.len() == 1 => format!("Note {}", notes[0].name()),
         _ => format!("Chord {}", notes.iter().map(|p| p.name()).collect::<Vec<_>>().join(" ")),
     };
-    let beat = f64::from(first.tick) / f64::from(Value::Quarter.ticks()) + 1.0;
-    let beat = format!("{beat:.2}");
-    let beat = beat.trim_end_matches('0').trim_end_matches('.');
     Some(format!(
-        "{what} · {} · voice {} · bar {}, beat {beat}",
+        "{what} · {} · voice {} · {}",
         event.duration.name().to_lowercase(),
         first.voice + 1,
-        first.bar + 1
+        score.written_at(Pos {
+            bar: first.bar,
+            tick: first.tick
+        })
     ))
 }
 
@@ -856,6 +856,7 @@ fn tied_as(event: &Event, values: Vec<Duration>, first: bool, last: bool) -> Vec
                 duration,
                 tie: event.kind != EventKind::Rest && (!ends || event.tie),
                 marks: if starts { event.marks } else { 0 },
+                grace: if starts { event.grace } else { [None; 2] },
                 slur_start: starts && event.slur_start,
                 slur_stop: ends && event.slur_stop,
                 beam: (starts && event.beam.0, ends && event.beam.1),
@@ -946,6 +947,7 @@ impl Phrase {
                         out.push(Event {
                             slur_start: false,
                             marks: 0,
+                            grace: [None; 2],
                             ..*event
                         });
                     }

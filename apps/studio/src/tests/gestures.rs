@@ -226,14 +226,22 @@ impl crate::studio::Recording for Ports {
     fn read_edit(&self, _: project::ProjectState, _: &actions::Action) -> Result<serde_json::Value, actions::Refusal> {
         unreachable!("nothing is read here")
     }
-    fn run(&self, _: recording::RecorderAction, _: session::Author) -> Result<Option<serde_json::Value>, recording::RecordingError> {
+    fn start(&self, _: recording::RecordMode, _: session::Author) -> Result<f64, recording::RecordingError> {
+        unreachable!("nothing records here")
+    }
+    fn over(&self, _: session::Author) -> bool {
+        false
+    }
+    fn finish(
+        &self,
+        _: (project::ProjectState, Option<u64>),
+        _: session::Author,
+        _: &mut dyn FnMut(Vec<project::ProjectAction>) -> Option<sync::Version>,
+    ) -> Result<serde_json::Value, recording::RecordingError> {
         unreachable!("nothing records here")
     }
     fn recording(&self) -> bool {
         false
-    }
-    fn set_mode(&self, _: recording::RecordMode) -> Result<(), actions::Refusal> {
-        Ok(())
     }
     fn serve(&self, _: actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
         Ok(None)

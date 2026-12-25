@@ -269,26 +269,33 @@ fn taps(values: &Values) -> (Placed, [Placed; PLACED_TAPS]) {
 }
 
 /// A time in ms: `free_ms`, or (synced) note value `note` at `tempo` (bpm;
-/// without one, the free time). Within the contract's range.
-fn time_ms(sync: bool, free_ms: f64, note: f64, tempo: Option<f64>) -> f64 {
-    SyncedTime {
+/// without one, the free time: a host with no transport writes the note's
+/// time there). Within the contract's range; a synced one is halved or
+/// doubled into the machine's own.
+fn time_ms(style: DelayStyle, sync: bool, free_ms: f64, note: f64, tempo: Option<f64>) -> f64 {
+    let time = SyncedTime {
         mode: if sync { TimeMode::Synced } else { TimeMode::Free },
         free_ms,
         division: MusicalTime::from_param(note.round() as i32),
+    };
+    if sync {
+        style.note_in_range_ms(time.resolve_ms(tempo))
+    } else {
+        time.resolve_ms_clamped(tempo, MIN_TIME_MS, MAX_TIME_MS)
     }
-    .resolve_ms_clamped(tempo, MIN_TIME_MS, MAX_TIME_MS)
 }
 
 /// Both sides' times, ms.
 fn times(values: &Values, tempo: Option<f64>) -> [f64; 2] {
     let v = &values.0;
     let sync = v[TIME_SYNC] >= 0.5;
-    let left = time_ms(sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
+    let style = values.profile().style;
+    let left = time_ms(style, sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
     // Link mirrors the left time onto the right, note value included.
     let right = if v[LINK] >= 0.5 {
         left
     } else {
-        time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo)
+        time_ms(style, sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo)
     };
     [left, right]
 }
@@ -492,6 +499,8 @@ pub struct Delay {
     /// until the transport is heard).
     playing: Values,
     tempo: Option<f64>,
+    /// It has played a block: something may ring in it.
+    has_played: bool,
     /// Where the transport is, carried from block to block, and one
     /// block's runs of it.
     follow: Follow,
@@ -554,6 +563,7 @@ impl Delay {
             config,
             values,
             None,
+            false,
             Follow::default(),
             Vec::with_capacity(RUNS),
             vec![0.0; frames],
@@ -679,9 +689,15 @@ impl Processor for DelayProcessor {
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut arrived = false;
+        let mut leaving = None;
         while let Some((chain, values)) = self.chains.pop() {
             let replaced = core::mem::replace(&mut self.chain, chain);
-            self.returns.give(replaced);
+            // The first is the one sounding: it's let go of below.
+            if leaving.is_none() {
+                leaving = Some(replaced);
+            } else {
+                self.returns.give(replaced);
+            }
             self.playing = values;
             arrived = true;
         }
@@ -701,9 +717,28 @@ impl Processor for DelayProcessor {
             }
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            if let Some(leaving) = leaving {
+                self.returns.give(leaving);
+            }
             return;
         };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
+        // What rang in the chain replaced fades over this block, under the
+        // new one's: cut at once, it would click.
+        if let Some(mut leaving) = leaving {
+            let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
+            left.fill(0.0);
+            right.fill(0.0);
+            leaving.process(left, right);
+            for (channel, buffer) in [(0, left), (1, right)] {
+                if channel < out.channels() {
+                    for (n, (into, from)) in out.channel_mut(channel)[..frames].iter_mut().zip(&*buffer).enumerate() {
+                        *into = (*from * (1.0 - (n + 1) as f64 / frames as f64)) as f32;
+                    }
+                }
+            }
+            self.returns.give(leaving);
+        }
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
             for (into, from) in buffer[..frames].iter_mut().zip(input.channel(channel.min(last))) {
@@ -730,7 +765,7 @@ impl Processor for DelayProcessor {
                 (run.offset + run.frames) as usize
             };
             if self.tempo != Some(run.bpm) {
-                let first = self.tempo.is_none();
+                let first = self.tempo.is_none() && !self.has_played;
                 self.tempo = Some(run.bpm);
                 if first {
                     // The first tempo heard is where playing starts: begin at
@@ -755,10 +790,11 @@ impl Processor for DelayProcessor {
                 .process_heard(&mut self.left[at..frames], &mut self.right[at..frames], |wet| seen.wet(wet));
         }
         seen.end();
+        self.has_played = true;
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {
-                    *into = *from as f32;
+                    *into += *from as f32;
                 }
             }
         }

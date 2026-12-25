@@ -2990,3 +2990,13 @@ fn notes_cut_where_the_tempo_stays_are_cut_by_the_second() {
         .unwrap();
     assert_eq!(cut.items.get(ItemId(20)).unwrap().offset, 2.5);
 }
+
+/// The chart as written in the chart editor, without a text: it isn't left
+/// out where a project is built from another.
+#[test]
+fn a_chart_written_in_the_editor_is_built_and_cleared() {
+    let mut project = ProjectState::default();
+    project.chart.document = Some(Default::default());
+    assert_eq!(ProjectState::default().apply_all(&project.building_actions()), Ok(project.clone()));
+    assert_eq!(project.apply_all(&project.clearing_actions()), Ok(ProjectState::default()));
+}

@@ -616,10 +616,10 @@ impl SampleEngine {
     }
 
     pub fn recent_cache_misses(&self) -> Vec<String> {
-        self.recent_cache_misses.borrow().iter().cloned().collect()
+        self.recent_cache_misses.borrow().iter().map(ToString::to_string).collect()
     }
 
     pub fn recent_sample_misses(&self) -> Vec<String> {
-        self.recent_sample_misses.borrow().iter().cloned().collect()
+        self.recent_sample_misses.borrow().iter().map(ToString::to_string).collect()
     }
 }

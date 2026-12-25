@@ -297,6 +297,8 @@ struct MeasureLayoutParams<'a> {
     ctx: &'a LayoutContext<'a>,
     id_base: u64,
     is_boundary: bool,
+    /// What the bar opens with before its meter: a key change's signs.
+    opening_room: f64,
     /// The harmony style the symbols render in, with its font metrics —
     /// what the measure measures its symbols against.
     harmony_style: &'a HarmonyStyle,
