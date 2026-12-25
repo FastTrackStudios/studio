@@ -48,11 +48,12 @@ impl Recording for Slow {
     fn over(&self, _: session::Author) -> bool {
         false
     }
-    fn finish(&self, _: project::ProjectState, _: session::Author) -> Result<studio_engine::WorkedOut, recording::RecordingError> {
-        unreachable!("nothing records here")
-    }
-    fn made(&self, _: sync::Version) {}
-    fn keep(&self) -> Result<(), recording::RecordingError> {
+    fn finish(
+        &self,
+        _: (project::ProjectState, Option<u64>),
+        _: session::Author,
+        _: &mut dyn FnMut(Vec<project::ProjectAction>) -> Option<sync::Version>,
+    ) -> Result<serde_json::Value, recording::RecordingError> {
         unreachable!("nothing records here")
     }
     fn recording(&self) -> bool {

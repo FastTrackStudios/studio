@@ -218,14 +218,17 @@ pub trait Recording {
     /// Whether the recording `by`'s window started is over (its post-roll
     /// played out, its disk full): it is to be ended.
     fn over(&self, by: Author) -> bool;
-    /// End the recording: what its takes come to on `project`, for the
-    /// window to make on its own copy (its undo's then).
-    fn finish(&self, project: ProjectState, by: Author) -> Result<studio_engine::WorkedOut, recording::RecordingError>;
-    /// The window's copy, at `version`, has what `finish` gave.
-    fn made(&self, version: sync::Version);
-    /// The window's copy refused what `finish` gave: put in the recorder's
-    /// own copy instead. A take is never lost.
-    fn keep(&self) -> Result<(), recording::RecordingError>;
+    /// End the recording: what its takes come to on `project`, the window's
+    /// copy of `document`, given to `make` for the window to make there (its
+    /// undo's then), which says the copy's version with them. None: it
+    /// refused them, and they're put in the recorder's own copy. A take is
+    /// never lost.
+    fn finish(
+        &self,
+        project: (ProjectState, Option<u64>),
+        by: Author,
+        make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
+    ) -> Result<Value, recording::RecordingError>;
     /// What only the engine serves (it listens to the audio: hits, comp
     /// analysis, quantising), run on its own copy; its answer, if any.
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
@@ -255,16 +258,13 @@ impl Recording for studio_engine::Engine {
         self.recording_is_over(by)
     }
 
-    fn finish(&self, project: ProjectState, by: Author) -> Result<studio_engine::WorkedOut, recording::RecordingError> {
-        self.finish_recording(&project, by)
-    }
-
-    fn made(&self, version: sync::Version) {
-        self.takes_made(version);
-    }
-
-    fn keep(&self) -> Result<(), recording::RecordingError> {
-        self.keep_handed()
+    fn finish(
+        &self,
+        (project, document): (ProjectState, Option<u64>),
+        by: Author,
+        make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
+    ) -> Result<Value, recording::RecordingError> {
+        self.finish_recording((&project, document), by, make)
     }
 
     fn recording(&self) -> bool {
@@ -906,23 +906,23 @@ impl Studio {
     /// copy: the next undo takes back the recording, not the edit before
     /// it. A copy that refuses them leaves them to the engine's.
     fn end_recording(&mut self, recorder: &(dyn Recording + Send + Sync), by: Author) -> Result<Option<Value>, Refusal> {
-        let project = self.project.state();
-        let studio_engine::WorkedOut { actions, answer } = recorder.finish(project, by).map_err(Refusal::Recording)?;
-        if actions.is_empty() {
-            return Ok(Some(answer));
-        }
+        let copy = (self.project.state(), self.host.document());
         let before = self.shared.version();
-        match self.project.execute_all(actions) {
+        let mut made = false;
+        let answer = recorder.finish(copy, by, &mut |actions| match self.project.execute_all(actions) {
             Ok(()) => {
-                recorder.made(self.shared.version());
-                self.stepped(before);
+                made = true;
+                Some(self.shared.version())
             }
             Err(why) => {
                 tracing::warn!(%why, "this window's copy refused the takes: put in the engine's");
-                recorder.keep().map_err(Refusal::Recording)?;
+                None
             }
+        });
+        if made {
+            self.stepped(before);
         }
-        Ok(Some(answer))
+        answer.map(Some).map_err(Refusal::Recording)
     }
 
     /// Run several named project actions as this person, as one step (one

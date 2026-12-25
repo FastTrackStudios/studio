@@ -128,6 +128,8 @@ pub fn plays_after(
     name: &str,
     new_comp: impl FnOnce() -> CompId,
 ) -> Vec<CompingAction> {
+    // A pass stopped before anything of it was heard isn't played.
+    let recorded: Vec<Recorded> = recorded.iter().filter(|pass| pass.end - pass.start > NOTHING).cloned().collect();
     let Some(last) = recorded.last() else { return Vec::new() };
     let newest = vec![CompingAction::PlayLane { lane: last.lane }];
     // A loop stopped part of the way round leaves the pass before it going
@@ -141,7 +143,7 @@ pub fn plays_after(
         Some(Choice::Lane(lane)) => whole(before, lane).into_iter().collect(),
         Some(Choice::Comp(id)) => lanes.comp(id).map_or_else(Vec::new, |comp| comp.areas.clone()),
     };
-    let heard = if heard.iter().any(|area| goes_on(area, before, recorded)) {
+    let heard = if heard.iter().any(|area| goes_on(area, before, &recorded)) {
         heard
     } else if alone {
         return newest;
@@ -172,7 +174,7 @@ pub fn plays_after(
     // comp too, however short the last one is.
     let shortest = recorded.iter().map(|pass| pass.end - pass.start).fold(f64::INFINITY, f64::min);
     let fade = crossfade.min(shortest / 4.0).max(0.0);
-    for pass in recorded {
+    for pass in &recorded {
         let area = Area {
             fade_out: fade,
             ..Area::new(pass.start - fade / 2.0, pass.end - fade, pass.lane)
