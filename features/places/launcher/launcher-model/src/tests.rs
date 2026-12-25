@@ -1319,6 +1319,26 @@ fn ignitions_tabs_in_a_set_show_the_transport_and_move_the_engines_song() {
 }
 
 #[test]
+fn signals_rig_in_a_set_has_the_songs_transport() {
+    use crate::navigation::App;
+    let order = running_order(&resolved(), &library());
+    let set = Where {
+        app: App::Signal,
+        ..on_sunday()
+    };
+    assert!(!set.shows_transport(), "the Overview: none");
+    let rig = set.open_view();
+    for tab in [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser] {
+        let on = rig.show_tab(tab);
+        assert!(on.shows_transport() && !on.drives_the_engine(), "{tab:?}");
+        let play = press(&home(), &on, Some(&order), Press::PlaySong);
+        assert!(matches!(play, Does::Listen { .. }), "{tab:?}: {play:?}");
+    }
+    let studio = on_sunday().show_tab(Tab::Signal);
+    assert!(!studio.shows_transport(), "the combined Studio's stays as it was");
+}
+
+#[test]
 fn ignitions_more_is_its_lighting_pages_and_sessions_has_none_of_them() {
     use crate::navigation::{App, More};
     assert_eq!(App::Ignition.more(), [More::LightingCues, More::Rig, More::ColourPresets]);

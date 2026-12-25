@@ -1,12 +1,14 @@
-//! A song heard by its reference recording: what the engine plays of a
-//! project in reference mode ([`reference_playback`]), on a computer, a
-//! phone and in a browser. Values only: the project itself never changes.
+//! What is heard of a song in a set: its reference recording alone, in
+//! reference mode ([`reference_playback`]), and in its entry's key
+//! ([`in_key`]), on a computer, a phone and in a browser. Values only: the
+//! project itself never changes.
 
 use std::collections::BTreeSet;
 
 use item::Items;
 use mixer::{MixerAction, StripId};
 use project::{ProjectAction, ProjectState};
+use song_key::{Key, KeyChange, SongKeyAction};
 use track::TrackId;
 
 /// Whether a track's own name makes it a guide: the click, count-ins and
@@ -103,6 +105,43 @@ pub fn reference_playback(project: &ProjectState, sounds: impl Fn(&str) -> bool,
     let mut heard = heard_by_reference(project, sounds, guide).unwrap_or_else(|| project.clone());
     heard.effects = Default::default();
     heard
+}
+
+/// The actions that put `project` in `key`: none when it's in it already;
+/// the whole song's key changed (its items and chart moved with it) when
+/// it has a key; when it has none, `own` (the song's key, from its file)
+/// set first as its key from the start. None at all when neither says
+/// what key the song is in: there's nothing to move from.
+pub fn key_actions(project: &ProjectState, own: Option<Key>, key: Key) -> Vec<ProjectAction> {
+    let mut actions = Vec::new();
+    let from = match project.key.key() {
+        Some(from) => from,
+        None => match own {
+            Some(own) => {
+                actions.push(ProjectAction::SongKey(SongKeyAction::SetKeyChange {
+                    change: KeyChange { at: 0.0, key: own },
+                }));
+                own
+            }
+            None => return Vec::new(),
+        },
+    };
+    if from.root != key.root {
+        actions.push(ProjectAction::SongKey(SongKeyAction::ChangeSongKey {
+            root: key.root,
+            sharps: key.sharps,
+        }));
+    }
+    actions
+}
+
+/// `project` as an entry of a set in `key` plays it ([`key_actions`]); as it
+/// is when it can't be moved.
+#[must_use]
+pub fn in_key(project: &ProjectState, own: Option<Key>, key: Key) -> ProjectState {
+    project
+        .apply_all(&key_actions(project, own, key))
+        .unwrap_or_else(|_| project.clone())
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ use actions::Action;
 use key_bindings::{Chord, Command, KeyBindings, Modifiers};
 use timeline_view_model::Edit;
 use timeline_view_model::commands::{self, Asked};
+use timeline_view_model::editing_ui::EngineAsk;
 
 use crate::studio::named;
 
@@ -152,6 +153,23 @@ pub fn command_actions(run: &action_call::Call, now: &commands::Now<'_>) -> Opti
     Some(actions(commands::resolve(command, now)))
 }
 
+/// What of `asked` needs the engine to listen to the recordings first (the
+/// next attack, a split at the attacks), taken out of it: the window asks
+/// the engine, off its own thread.
+pub fn engine_asks(asked: &mut Vec<Asked>) -> Vec<EngineAsk> {
+    let (listens, rest) = std::mem::take(asked)
+        .into_iter()
+        .partition::<Vec<Asked>, _>(|asked| matches!(asked, Asked::Edit(Edit::Engine(_))));
+    *asked = rest;
+    listens
+        .into_iter()
+        .flat_map(|asked| match asked {
+            Asked::Edit(Edit::Engine(asks)) => asks,
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
 /// What a command asked for, as named actions, in order: a project edit
 /// of several actions is its actions (run together, one step).
 pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
@@ -163,7 +181,7 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
             Asked::Edit(Edit::Timeline(action)) => out.push(action.into()),
             Asked::Edit(Edit::Transport(action)) => out.push(action.into()),
             Asked::Edit(Edit::Preset(action)) => out.push(Action::Presets(action)),
-            // No command asks the engine to listen to the audio.
+            // Taken out first, for the engine to listen: [`engine_asks`].
             Asked::Edit(Edit::Engine(_)) => {}
             Asked::History(action) => out.push(action.into()),
             Asked::Recorder(action) => out.push(action.into()),
@@ -359,6 +377,7 @@ mod tests {
             playhead: 0.0,
             loop_range: None,
             held: &[],
+            held_from: None,
         };
         assert_eq!(
             command_actions(&Command::PlayStop.call(), &now),
@@ -386,6 +405,21 @@ mod tests {
             None,
             "an action runs as named"
         );
+    }
+
+    #[test]
+    fn what_the_engine_listens_for_is_asked_of_it_and_the_rest_run() {
+        let next = EngineAsk::NextAttack {
+            tracks: vec![track::TrackId(1)],
+            at: 1.0,
+            back: false,
+        };
+        let mut asked = vec![
+            Asked::Edit(Edit::Engine(vec![next.clone()])),
+            Asked::History(project::HistoryAction::Undo),
+        ];
+        assert_eq!(engine_asks(&mut asked), [next]);
+        assert_eq!(actions(asked), [project::HistoryAction::Undo.into()]);
     }
 
     #[test]

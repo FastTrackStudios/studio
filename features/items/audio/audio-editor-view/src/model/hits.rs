@@ -1,7 +1,7 @@
 //! The hits: where each plays, which is next, and what a gesture on them
 //! comes to as the contract's actions.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use audio_editor::Side;
@@ -35,8 +35,13 @@ pub struct Mark {
 /// The hits picked.
 pub type Picked = BTreeSet<EventId>;
 
+/// Whether a hand holds `event` where it is: a quantise or a search leaves it.
+fn is_held(event: &Event) -> bool {
+    !event.origin.replaceable() || event.placed.is_some()
+}
+
 fn standing(event: &Event) -> Standing {
-    if !event.origin.replaceable() {
+    if is_held(event) {
         Standing::Locked
     } else if event.has(Flag::Unsure) || event.has(Flag::Bleed) || event.has(Flag::FalseDouble) {
         Standing::Unsure
@@ -134,14 +139,52 @@ pub fn moved(id: EditGroupId, ids: &Picked, ms: f64) -> Vec<EditingAction> {
 /// `ids` locked, or, all locked already, let go again.
 #[must_use]
 pub fn locked(group: &EditGroup, ids: &Picked) -> Vec<EditingAction> {
-    vec![EditingAction::MarkEvents {
+    let lock = !all_locked(group, ids);
+    let mark = EditingAction::MarkEvents {
         id: group.id,
         ids: ids.iter().cloned().collect(),
         mark: EventMark {
-            approve: Some(!all_locked(group, ids)),
+            approve: Some(lock),
             ..EventMark::default()
         },
-    }]
+    };
+    // Let go of, one a hand placed isn't kept there either.
+    let there = |id: &&EventId| group.event(id).is_some_and(|event| event.placed.is_some());
+    let placed: BTreeMap<EventId, Option<f64>> = ids.iter().filter(there).map(|id| (id.clone(), None)).collect();
+    let freed = (!lock && !placed.is_empty()).then_some(EditingAction::SetPlaced { id: group.id, placed });
+    [mark].into_iter().chain(freed).collect()
+}
+
+/// The hits that `after`, an edit made by hand, plays somewhere else than
+/// `before`: held there, so a quantise leaves them where they were put. A
+/// kit that isn't cut yet has nothing to hold: its hits are where they were
+/// recorded, and went along with that.
+#[must_use]
+pub fn placed(before: &ProjectState, after: &ProjectState) -> Vec<EditingAction> {
+    let song = |project: &ProjectState| Song {
+        editing: project.editing.clone(),
+        items: project.items.clone(),
+        ..Song::default()
+    };
+    let (before, after) = (song(before), song(after));
+    let went = |group: &EditGroup| {
+        let earlier = before.editing.group(group.id)?;
+        if group.tracks.iter().all(|mic| mic.lanes.is_none()) {
+            return None;
+        }
+        let (was, now) = (Playing::of(&before, earlier), Playing::of(&after, group));
+        let placed: BTreeMap<EventId, Option<f64>> = group
+            .events
+            .iter()
+            .filter_map(|event| {
+                let from = was.plays(earlier.event(&event.id)?)?;
+                let to = now.plays(event)?;
+                ((to - from).abs() > 1e-6).then(|| (event.id.clone(), Some(to.max(0.0))))
+            })
+            .collect();
+        (!placed.is_empty()).then_some(EditingAction::SetPlaced { id: group.id, placed })
+    };
+    after.editing.groups().iter().filter_map(went).collect()
 }
 
 #[must_use]
@@ -181,6 +224,14 @@ pub fn group(project: &ProjectState, shown: &Shown) -> EditGroup {
         .then(|| preset.classes.first().map(|class: &ClassSpec| class.label.clone()))
         .flatten();
     let mut made = EditGroup::new(next_id(project), shown.name.clone(), preset);
+    // Quantized as a kit the engine sets up is.
+    if shown.is_kit() {
+        made.settings = made.settings.with(&editing::Patch {
+            target: Some(editing::Target::Planned),
+            grid: Some(16),
+            ..editing::Patch::default()
+        });
+    }
     made.tracks = shown
         .mics
         .iter()
@@ -362,5 +413,5 @@ pub fn offers(on: Option<f64>, all_locked: bool, class: Option<&ClassLabel>, at:
 /// Whether every one of `ids` is kept by a search.
 #[must_use]
 pub fn all_locked(group: &EditGroup, ids: &Picked) -> bool {
-    ids.iter().filter_map(|id| group.event(id)).all(|event| !event.origin.replaceable())
+    ids.iter().filter_map(|id| group.event(id)).all(is_held)
 }
