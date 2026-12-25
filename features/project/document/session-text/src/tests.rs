@@ -2402,7 +2402,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                     }
                     send.gain = gain;
                     send.pan = pan;
-                    (send.muted, send.mono, send.inverted, send.output) = (muted, mono, inverted, muted != mono);
+                    (send.muted, send.mono, send.inverted, send.output) = (muted, mono, inverted, Some(muted != mono));
                     send.tap = [Tap::PostFader, Tap::PreFader, Tap::PreFx][tap as usize];
                     send.audio = audio.map(|(start, count)| Channels { start, count });
                     send.midi = midi.map(|(from_channel, to_channel)| MidiRoute { from_channel, to_channel });

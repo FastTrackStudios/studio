@@ -134,7 +134,7 @@ pub fn edit(project: &ProjectState, to: TrackId, edit: Edit) -> Edit {
             MixerAction::SetVolume { gain, .. } if *gain > 0.0 => {
                 let send = Send {
                     gain: gain.min(routing::MAX_GAIN),
-                    ..Send::to_track(sends::fresh(project), from, to)
+                    ..Send::to_track(sends::fresh(project), from, to).beside()
                 };
                 RoutingAction::AddSend { send }.into()
             }

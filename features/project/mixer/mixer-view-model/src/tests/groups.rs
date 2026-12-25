@@ -319,6 +319,21 @@ fn a_balance_group_is_made_from_the_tracks_picked_and_switched_in_its_list() {
         [KICK, SNARE].map(|track| (moved.mixer.strip(track).gain * 1e6).round() / 1e6)
     };
     assert_eq!(gains(&made), [2.0, 0.5]);
+    // One that joins balances with them: both others share the move.
+    let joined = after(
+        &made,
+        choice(&inside(&groups::menu(&made, BASS, &[]), "1 Drums").to_vec(), "In this group"),
+    );
+    let bass = |project: &ProjectState| project.mixer.strip(BASS).gain;
+    let up = joined
+        .apply(&ProjectAction::Grouped {
+            grouped: MixerAction::SetVolume {
+                id: KICK.into(),
+                gain: 2.0,
+            },
+        })
+        .expect("moves");
+    assert!(bass(&up) < bass(&joined), "down as the snare is");
     let list = |project: &ProjectState| inside(&groups::menu(project, KICK, &[]), "1 Drums").to_vec();
     let (on, off) = choice(&list(&made), "Balance the volumes");
     assert!(on);

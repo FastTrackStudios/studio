@@ -190,6 +190,27 @@ fn a_folder_and_its_tracks_arent_moved_twice() {
     assert_eq!(held(&stage(&engine, wanted(true)).unwrap()), [Some(Held::Nested), None]);
     let each = stage(&engine, wanted(false)).unwrap();
     assert_eq!(held(&each), [None, Some(Held::Nested)]);
+    // The same through a bus, in place of the folder.
+    let out = track::TrackAction::MoveTrack {
+        id: TrackId(1),
+        to: 0,
+        parent: None,
+    };
+    let send = routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(9));
+    let bussed = |on| routing::RoutingAction::SetParentSend { track: TrackId(1), on };
+    engine
+        .project
+        .execute_all(vec![
+            out.into(),
+            routing::RoutingAction::AddSend { send }.into(),
+            bussed(false).into(),
+        ])
+        .unwrap();
+    assert_eq!(held(&stage(&engine, wanted(true)).unwrap()), [Some(Held::Nested), None]);
+    assert_eq!(held(&stage(&engine, wanted(false)).unwrap()), [None, Some(Held::Nested)]);
+    // Sent to an effect beside its folder, both move together.
+    engine.project.execute(bussed(true).into()).unwrap();
+    assert_eq!(held(&stage(&engine, wanted(true)).unwrap()), [None, None]);
     let mut state = engine.project.state();
     assert_eq!(crate::gain_staged(&each, &state).len(), 1);
     let by_hand = mixer::MixerAction::SetVolume {

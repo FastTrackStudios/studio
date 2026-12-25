@@ -435,21 +435,30 @@ impl Groups {
                 gain,
             } => {
                 let old = mixer.strip(*origin).gain;
-                let asked = if old > 1e-12 { gain / old } else { 0.0 };
+                // Pulled to nothing, the others go as far below hearing as it
+                // does, and come back from there with it: silence is no
+                // place to lose their balance. One heard while it's silent
+                // isn't moved by its coming up.
+                let (silent, was_silent) = (*gain <= OUT, old <= OUT);
+                let base = old.max(OUT);
+                let asked = gain.max(OUT) / base;
+                let turned = |follower: &Follower| follower.reversed && !silent && !was_silent;
                 let (balancing, followers): (Vec<_>, Vec<_>) = self
                     .followers(*origin, Family::Volume)
                     .into_iter()
                     .map(|follower| (follower, mixer.strip(follower.track).gain))
                     .partition(|(follower, _)| follower.balances);
+                let mut followers = followers;
+                followers.retain(|(_, now)| !was_silent || *now <= OUT * MAX_GAIN);
                 // As far as the first follower to reach the top lets it go:
                 // one going up with it, or a reversed one as it goes down.
                 // A volume the mixer refuses is left as it is, for it to refuse.
-                let moves = asked > 0.0 && *gain <= MAX_GAIN;
+                let moves = !silent && *gain <= MAX_GAIN;
                 let ratio = followers
                     .iter()
                     .filter(|(_, now)| moves && *now > 1e-12)
                     .fold(asked, |ratio, (follower, now)| {
-                        if follower.reversed {
+                        if turned(follower) {
                             ratio.max(now / MAX_GAIN)
                         } else {
                             ratio.min(MAX_GAIN / now)
@@ -458,7 +467,7 @@ impl Groups {
                 if ratio != asked {
                     out[0] = MixerAction::SetVolume {
                         id: StripId::Track(*origin),
-                        gain: old * ratio,
+                        gain: base * ratio,
                     };
                 }
                 // Each of a balance group still in takes an equal share, in dB,
@@ -472,14 +481,10 @@ impl Groups {
                         out.push(MixerAction::SetVolume { id: track.into(), gain });
                     }
                 }
-                for (Follower { track, reversed, .. }, now) in followers {
-                    let next = match (ratio > 0.0, reversed) {
-                        (false, _) => *gain,
-                        (true, false) => now * ratio,
-                        (true, true) => now / ratio,
-                    };
+                for (follower, now) in followers {
+                    let next = if turned(&follower) { now / ratio } else { now * ratio };
                     out.push(MixerAction::SetVolume {
-                        id: track.into(),
+                        id: follower.track.into(),
                         gain: next.clamp(0.0, MAX_GAIN),
                     });
                 }

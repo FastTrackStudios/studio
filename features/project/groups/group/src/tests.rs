@@ -776,7 +776,8 @@ fn a_group_pushed_into_the_top_stops_together_and_keeps_its_offsets() {
         },
     );
     assert_eq!(down.iter().map(gain).collect::<Vec<_>>(), [0.5, MAX_GAIN, 0.25]);
-    // Silence is silence: nothing goes up on the way there.
+    // Silence is silence: nothing goes up on the way there, and all of it
+    // comes back from there as it was.
     let silent = reversed.ganged(
         &near,
         &M::SetVolume {
@@ -784,11 +785,24 @@ fn a_group_pushed_into_the_top_stops_together_and_keeps_its_offsets() {
             gain: 0.0,
         },
     );
-    assert_eq!(silent.iter().map(gain).collect::<Vec<_>>(), [0.0, 0.0, 0.0]);
+    let gains: Vec<f64> = silent.iter().map(gain).collect();
+    assert!(gains[0] == 0.0 && gains[1..].iter().all(|gain| *gain < 1e-4), "{gains:?}");
+    let back = reversed.ganged(
+        &mixer(&silent),
+        &M::SetVolume {
+            id: t(1).into(),
+            gain: 1.0,
+        },
+    );
+    let gains: Vec<f64> = back.iter().map(gain).collect();
+    assert!(
+        gains.iter().zip([1.0, 2.0, 0.5]).all(|(is, was)| (is - was).abs() < 1e-9),
+        "{gains:?}"
+    );
 }
 
 #[test]
-fn from_silence_followers_are_set_to_the_leads_volume() {
+fn a_lead_coming_up_from_silence_leaves_those_that_are_heard() {
     let silent = mixer(&[M::SetVolume {
         id: t(1).into(),
         gain: 0.0,
@@ -801,11 +815,11 @@ fn from_silence_followers_are_set_to_the_leads_volume() {
         },
     );
     assert_eq!(
-        ganged[1],
-        M::SetVolume {
-            id: t(2).into(),
+        ganged,
+        [M::SetVolume {
+            id: t(1).into(),
             gain: 0.7
-        }
+        }]
     );
 }
 

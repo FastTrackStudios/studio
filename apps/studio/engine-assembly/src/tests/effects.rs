@@ -715,6 +715,11 @@ fn an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain() {
     }
 }
 
+/// Played a moment: a value just set is glided to, not stepped to.
+fn settled(engine: &Engine) {
+    drop(from_the_start(engine, 9_600));
+}
+
 #[test]
 fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
     let engine = engine(None);
@@ -744,6 +749,7 @@ fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
     // contract's list, at its lowest (-20 dB).
     let ceiling = limiter::position(limiter::id::CEILING).expect("the limiter has a ceiling") as u32;
     set_value(&engine, 12, ceiling, 0.0);
+    settled(&engine);
     let held = peak(&from_the_start(&engine, 24_000));
     assert!(held <= 0.1 + 1e-6 && held > 0.05, "held under -20 dB: {held}");
     // And the compressor's makeup, all the way down (-36 dB), is heard on
@@ -774,6 +780,7 @@ fn the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0() {
     // `saturation` contract's list, all dry: the click itself.
     let mix = saturation::position(saturation::id::MIX).expect("the saturator has a mix") as u32;
     set_value(&engine, 10, mix, 0.0);
+    settled(&engine);
     let later = from_the_start(&engine, 24_000);
     assert_eq!(later[..24_000], dry[..24_000]);
 }

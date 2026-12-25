@@ -53,24 +53,39 @@ fn receives(state: &project::ProjectState, track: track::TrackId) -> bool {
 }
 
 /// Whether `track`'s fader moves another of `asked`, or another's moves it,
-/// by the folders sound goes up through: moved `together`, a track inside
+/// by the folders and buses sound goes on through: moved `together`, a track inside
 /// one asked for goes with it; each alone, the folder's level is what the
 /// tracks inside it make it.
 fn nested(state: &project::ProjectState, asked: &MatchLoudness, track: track::TrackId) -> bool {
     if asked.control == Where::Trim {
         return false;
     }
+    // Every track `id`'s fader is heard through: its folder, what it's sent
+    // to after its fader, and what those go on to. Moved together, only a
+    // bus that is all its way out carries it; an effect's send beside its
+    // folder leaves the sound itself where it was.
     let over = |id: track::TrackId| {
-        let into = |id: &track::TrackId| {
-            let parent = state.tracks.get(*id).and_then(|track| track.parent);
-            parent.filter(|_| state.routing.parent_send(*id))
-        };
-        std::iter::successors(into(&id), into).take(state.tracks.all().len())
+        let mut through = std::collections::BTreeSet::new();
+        let mut next = vec![id];
+        while let Some(id) = next.pop() {
+            let parent = state.tracks.get(id).and_then(|track| track.parent);
+            let sent = state.routing.sends_from(id).filter_map(|send| match send.to {
+                routing::Destination::Track { track, channels } => {
+                    let carries = !asked.together || !state.routing.parent_send(id);
+                    let heard = carries && channels.start < 2 && send.audio.is_some() && !send.muted && send.tap == routing::Tap::PostFader;
+                    heard.then_some(track)
+                }
+                routing::Destination::Hardware { .. } => None,
+            });
+            let on = parent.filter(|_| state.routing.parent_send(id)).into_iter().chain(sent);
+            next.extend(on.filter(|track| through.insert(*track)));
+        }
+        through
     };
     if asked.together {
-        over(track).any(|folder| asked.tracks.contains(&folder))
+        over(track).iter().any(|on| *on != track && asked.tracks.contains(on))
     } else {
-        asked.tracks.iter().any(|inside| over(*inside).any(|folder| folder == track))
+        asked.tracks.iter().any(|inside| *inside != track && over(*inside).contains(&track))
     }
 }
 

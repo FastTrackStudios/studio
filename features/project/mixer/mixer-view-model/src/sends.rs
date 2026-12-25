@@ -144,7 +144,7 @@ pub(crate) fn fresh(project: &ProjectState) -> SendId {
 #[must_use]
 pub fn add(project: &ProjectState, from: TrackId, to: TrackId) -> Edit {
     RoutingAction::AddSend {
-        send: Send::to_track(fresh(project), from, to),
+        send: Send::to_track(fresh(project), from, to).beside(),
     }
     .into()
 }
@@ -161,7 +161,7 @@ pub fn add_aside(project: &ProjectState, from: TrackId, to: TrackId) -> Edit {
     RoutingAction::AddSend {
         send: Send {
             tap: Tap::PreFader,
-            ..Send::new(fresh(project), from, to)
+            ..Send::new(fresh(project), from, to).beside()
         },
     }
     .into()

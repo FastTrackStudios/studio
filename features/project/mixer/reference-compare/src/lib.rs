@@ -242,6 +242,12 @@ pub fn heard(project: &ProjectState, compared: &Compared) -> Option<ProjectState
     {
         run(MixerAction::SetSoloSafe { id: track.id, safe: false }.into());
     }
+    // At the level its faders say, whatever a pan law takes at the centre of
+    // each strip it goes through: what it's measured and matched at.
+    let strips = reference.iter().chain(&above).map(|id| StripId::from(*id));
+    for id in strips.chain([StripId::MASTER]).collect::<alloc::vec::Vec<_>>() {
+        run(MixerAction::SetPanLaw { id, law: Some(1.0) }.into());
+    }
     for id in reference {
         run(MixerAction::SetMute {
             id: id.into(),

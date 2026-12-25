@@ -34,13 +34,15 @@ pub enum Output {
     Nowhere,
 }
 
-/// A send that can be a track's way out: the one made as it, or (in a
-/// project that doesn't say) its sound, after the fader, onto the other
-/// end's first pair (or the sound card), not muted.
+/// Whether `send` is a track's way out: said to be, or (where nobody said)
+/// as it could be.
 fn is_way_out(send: &Send) -> bool {
-    if send.output {
-        return true;
-    }
+    send.output.unwrap_or_else(|| could_be(send))
+}
+
+/// Whether `send` could be a track's way out: its sound, after the fader,
+/// onto the other end's first pair (or the sound card), not muted.
+fn could_be(send: &Send) -> bool {
     let whole = match send.to {
         Destination::Track { channels, .. } => channels.start == 0,
         Destination::Hardware { .. } => true,
@@ -57,11 +59,16 @@ pub fn output(project: &ProjectState, track: TrackId) -> Output {
         return Output::Parent;
     }
     let ways = project.routing.sends_from(track).filter(|send| is_way_out(send));
-    let way = ways.min_by_key(|send| (!send.output, (send.gain - 1.0).abs() > 1e-9));
+    let way = ways.min_by_key(|send| (send.output != Some(true), !as_loud(send)));
     way.map_or(Output::Nowhere, |send| match send.to {
         Destination::Track { track, .. } => Output::Bus { send: send.id, track },
         Destination::Hardware { outputs } => Output::Card { send: send.id, outputs },
     })
+}
+
+/// Whether `send` passes the sound on as loud as it is.
+fn as_loud(send: &Send) -> bool {
+    (send.gain - 1.0).abs() < 1e-9
 }
 
 /// What the output button says: the folder's, the bus's or the outputs' name.
@@ -89,20 +96,30 @@ enum To {
     Nowhere,
 }
 
-/// Every one of `tracks` put on `to`, as one step: the way out it had taken
-/// off, its folder's switch set, and a send made where there isn't one.
+/// Every one of `tracks` put on `to`, as one step: each way out it had taken
+/// off, its folder's switch set, and a send at unity made where there isn't
+/// one (a quieter one there is an effect's, and stays beside it).
 fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction> {
     let mut actions: Vec<ProjectAction> = Vec::new();
     let mut fresh = sends::fresh(project);
     for from in tracks.iter().copied().filter(|from| To::Bus(*from) != to) {
-        let goes_there = |send: &&Send| match (to, send.to) {
-            (To::Bus(bus), Destination::Track { track, .. }) => track == bus && is_way_out(send),
-            (To::Card(pair), Destination::Hardware { outputs }) => outputs == pair && is_way_out(send),
-            _ => false,
+        let now = match output(project, from) {
+            Output::Bus { send, .. } | Output::Card { send, .. } => Some(send),
+            Output::Parent | Output::Nowhere => None,
         };
-        let there = project.routing.sends_from(from).filter(goes_there).min_by_key(|send| !send.output);
+        let its_way = |send: &Send| send.output == Some(true) || now == Some(send.id);
+        let goes_there = |send: &&Send| {
+            let lands = match (to, send.to) {
+                (To::Bus(bus), Destination::Track { track, .. }) => track == bus,
+                (To::Card(pair), Destination::Hardware { outputs }) => outputs == pair,
+                _ => false,
+            };
+            lands && (its_way(send) || could_be(send) && as_loud(send))
+        };
+        let sends = || project.routing.sends_from(from);
+        let there = sends().filter(goes_there).min_by_key(|send| !its_way(send));
         // One that isn't said to be the way out is, from now on.
-        if let Some(send) = there.filter(|send| !send.output) {
+        if let Some(send) = there.filter(|send| send.output != Some(true)) {
             actions.push(RoutingAction::SetSendOutput { id: send.id, output: true }.into());
         }
         if let Some(muted) = there.filter(|send| send.muted) {
@@ -115,11 +132,10 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
             );
         }
         let there = there.map(|send| send.id);
-        if let Output::Bus { send, .. } | Output::Card { send, .. } = output(project, from)
-            && Some(send) != there
-        {
-            actions.push(RoutingAction::RemoveSend { id: send }.into());
-        }
+        // One left from when it went to its folder too, or that somebody
+        // else chose at the same moment, goes with it.
+        let old = sends().filter(|send| its_way(send) && Some(send.id) != there);
+        actions.extend(old.map(|send| ProjectAction::from(RoutingAction::RemoveSend { id: send.id })));
         let on = to == To::Parent;
         if project.routing.parent_send(from) != on {
             actions.push(RoutingAction::SetParentSend { track: from, on }.into());
@@ -136,7 +152,7 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
             actions.push(
                 RoutingAction::AddSend {
                     send: Send {
-                        output: true,
+                        output: Some(true),
                         ..Send::new(fresh, from, destination)
                     },
                 }
@@ -376,6 +392,45 @@ mod tests {
         let back = done(&on, &picked(&menu(&on, id(3), &[]), "Master"));
         let left: Vec<_> = back.routing.sends().iter().map(Send::to_track_id).collect();
         assert_eq!(left, [Some(id(1))]);
+    }
+
+    /// An effect's send stays, at its level, wherever the track goes, though
+    /// its folder was switched off to hear the effect alone.
+    #[test]
+    fn an_effects_send_is_no_output_with_the_folder_off() {
+        let song = song();
+        let Edit::Project(add) = sends::add(&song, id(3), id(4)) else {
+            panic!("one")
+        };
+        let mut alone = song.apply(&add).expect("sends");
+        let send = alone.routing.sends()[0].id;
+        for action in [
+            RoutingAction::SetSendLevel { id: send, gain: 0.25 },
+            RoutingAction::SetParentSend { track: id(3), on: false },
+        ] {
+            alone = alone.apply(&action.into()).expect("sets");
+        }
+        assert_eq!(output(&alone, id(3)), Output::Nowhere);
+        let back = done(&alone, &picked(&menu(&alone, id(3), &[]), "Master"));
+        assert_eq!(back.routing.sends(), alone.routing.sends());
+        let on = done(&back, &picked(&menu(&back, id(3), &[]), "Crush"));
+        let levels: Vec<_> = on.routing.sends().iter().map(|send| (send.output, send.gain)).collect();
+        assert_eq!(levels, [(Some(false), 0.25), (Some(true), 1.0)], "on the bus at unity");
+    }
+
+    /// A track on a bus whose folder was switched on again plays twice: the
+    /// next pick leaves it one way out.
+    #[test]
+    fn a_pick_leaves_one_way_out() {
+        let song = song();
+        let bussed = done(&song, &picked(&menu(&song, id(3), &[]), "Crush"));
+        let twice = bussed
+            .apply(&RoutingAction::SetParentSend { track: id(3), on: true }.into())
+            .expect("on");
+        let master = done(&twice, &picked(&menu(&twice, id(3), &[]), "Master"));
+        assert_eq!(master.routing.sends(), []);
+        let new = done(&twice, &new_bus(&twice, &[id(3)]));
+        assert_eq!((label(&new, id(3)), new.routing.sends().len()), ("Bus".into(), 1));
     }
 
     #[test]

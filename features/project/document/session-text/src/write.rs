@@ -866,7 +866,7 @@ fn send(send: &Send) -> String {
             Destination::Hardware { outputs } => format!("@hardware{}", channels(outputs)),
         },
     );
-    line.unless("output", *output, false, flag)
+    line.unless("output", *output, None, |output| flag(output.unwrap_or_default()))
         .unless("gain", *level, 1.0, gain)
         .unless("pan", *pan, 0.0, number)
         .unless("mute", *muted, false, flag)

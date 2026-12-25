@@ -253,7 +253,7 @@ fn keyed_onto(
     let send = Send {
         // As loud whatever the source's fader does.
         tap: Tap::PreFader,
-        ..Send::new(sends::fresh(project), from, Destination::Track { track, channels })
+        ..Send::new(sends::fresh(project), from, Destination::Track { track, channels }).beside()
     };
     actions.push(RoutingAction::AddSend { send }.into());
     actions.push(set_key(track, of, Some(key_of(channels))));
