@@ -1048,6 +1048,11 @@ impl Walker {
         // As the window does at its own pace, 20 times a second.
         self.window.in_runtime(|| keyflow.follow_arrived());
         ARRIVED.fetch_add(u32::from(wrote.is_some()), Ordering::Relaxed);
+        // The page says what is selected as it draws.
+        for _ in 0..2 {
+            let now = self.tick();
+            self.window.settle(now);
+        }
         if let Some((words, true)) = selected
             && self.says_once(&words)
             && let Some((now, _)) = self.selected_bar()
