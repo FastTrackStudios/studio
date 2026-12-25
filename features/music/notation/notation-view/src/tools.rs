@@ -103,6 +103,13 @@ impl Context {
         self.model.as_ref().map(|model| model.score.scale_at(bar)).unwrap_or_default()
     }
 
+    /// Whether note input's cursor is at its bar's end: the chart's last, full.
+    fn is_past_the_bar(&self) -> bool {
+        let at = self.input.state.cursor;
+        let bar = self.model.as_ref().and_then(|model| model.score.bars.get(at.bar));
+        bar.is_some_and(|bar| at.tick >= bar.length)
+    }
+
     /// What the note in hand is called, in note input.
     #[must_use]
     pub(crate) fn hand(&self) -> Option<String> {
@@ -577,7 +584,7 @@ impl Tool for ChartTool {
         }
         // A note selected is its own mark: no caret at its beat.
         if !context.has_notes()
-            && let Some(caret) = caret_of(geometry, &context.editing, &context.input)
+            && let Some(caret) = caret_of(geometry, &context.editing, &context.input, context.is_past_the_bar())
         {
             let typing = context.editing.typing.is_some() || context.input.mode().is_input();
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
@@ -867,10 +874,17 @@ pub(crate) fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32
 
 /// Where the caret is: the input's cursor in an input mode, else the
 /// selected beat, or where something is typed (a bar, a section's label).
-fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput) -> Option<Rect> {
+/// `full`: the input's cursor is past its bar's last beat.
+fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput, full: bool) -> Option<Rect> {
     if input.mode().is_input() {
         let (bar, tick) = modes::place(input.state.cursor);
-        return slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6);
+        let rect = slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6)?;
+        // The chart's last bar full: after its last note, not on it.
+        let end = geometry
+            .get(&format!("bar:{bar}"))
+            .map(|bar| bar.rect.x + bar.rect.w)
+            .filter(|_| full);
+        return Some(end.map_or(rect, |x| Rect { x, w: 0.0, ..rect }));
     }
     if let Some((bar, tick)) = syllables::place(editing) {
         return slot_at(geometry, bar, |slot| slot.num("tick") >= tick - 1.0);

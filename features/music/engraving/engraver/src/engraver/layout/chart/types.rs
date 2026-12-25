@@ -1177,7 +1177,11 @@ fn slash_over(data: &mut MeasureMelodyData, from: f64, to: f64) {
 /// Whether `beats` is one written value: plain (`false`) or dotted.
 fn one_value(beats: f64) -> Option<bool> {
     let value = |beats: f64| (beats.log2() - beats.log2().round()).abs() < 0.001;
-    if value(beats) { Some(false) } else { value(beats / 1.5).then_some(true) }
+    if value(beats) {
+        Some(false)
+    } else {
+        value(beats / 1.5).then_some(true)
+    }
 }
 
 /// Which voice of `measure` `melody` is, from 0, its cue notes not counted

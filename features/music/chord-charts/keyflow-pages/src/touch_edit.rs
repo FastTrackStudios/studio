@@ -330,7 +330,8 @@ impl Keyflow {
     /// The chart was changed in the window: by the bar's keys or on the page
     /// under them, that's something placed.
     pub(crate) fn touch_placed(mut self) {
-        let placing = matches!(self.touch_pane(), Some(Pane::Notes | Pane::Chords | Pane::Marks | Pane::Duration)) || self.page.peek().typing.is_some();
+        let placing = matches!(self.touch_pane(), Some(Pane::Notes | Pane::Chords | Pane::Marks | Pane::Duration))
+            || self.page.peek().typing.is_some();
         if placing && !self.touch.peek().placed {
             self.touch.write().placed = true;
         }

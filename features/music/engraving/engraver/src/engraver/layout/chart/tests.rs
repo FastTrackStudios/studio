@@ -3299,14 +3299,33 @@ fn a_chord_tied_over_the_barline_has_a_slash_where_the_melody_rests() {
         let bars = expand_melodies_across_measures(chart.sections[0].measures(), 4.0, 0);
         let said = |seg: &MelodyNoteSegment| format!("{}{}", if seg.is_rest { "r" } else { &seg.pitch }, seg.beats);
         (0..2)
-            .map(|m| bars.get(&m).map(|data| data.segments.iter().map(said).collect::<Vec<_>>().join(" ")))
+            .map(|m| {
+                bars.get(&m)
+                    .map(|data| data.segments.iter().map(said).collect::<Vec<_>>().join(" "))
+            })
             .map(Option::unwrap_or_default)
             .collect()
     };
     let melody = "m{ C4_2 D4_4 r4 }";
     assert_eq!(line(&format!("| << r2. Am_4~ ; {melody} >> | Am_4 r2. |"))[0], "C2 D1 s1");
-    assert_eq!(line(&format!("| << r2. Am_4 ; {melody} >> | F_1 |"))[0], "C2 D1 r1", "a chord not tied: the rest is the line's");
-    assert_eq!(line(&format!("| << r2. Am_4~ ; m{{ C4_2 r2 }} >> | Am_4 r2. |"))[0], "C2 r1 s1", "a longer rest is cut");
-    assert_eq!(line(&format!("| << C_1~ ; {melody} >> | C_1 |"))[0], "C2 D1 r1", "notes under it are what is read");
-    assert_eq!(line("| C_1~ | << C_4 r2. ; m{ r4 D4_4 E4_2 } >> |")[1], "s1 D1 E2", "where it arrives");
+    assert_eq!(
+        line(&format!("| << r2. Am_4 ; {melody} >> | F_1 |"))[0],
+        "C2 D1 r1",
+        "a chord not tied: the rest is the line's"
+    );
+    assert_eq!(
+        line(&format!("| << r2. Am_4~ ; m{{ C4_2 r2 }} >> | Am_4 r2. |"))[0],
+        "C2 r1 s1",
+        "a longer rest is cut"
+    );
+    assert_eq!(
+        line(&format!("| << C_1~ ; {melody} >> | C_1 |"))[0],
+        "C2 D1 r1",
+        "notes under it are what is read"
+    );
+    assert_eq!(
+        line("| C_1~ | << C_4 r2. ; m{ r4 D4_4 E4_2 } >> |")[1],
+        "s1 D1 E2",
+        "where it arrives"
+    );
 }

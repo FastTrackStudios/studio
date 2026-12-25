@@ -191,6 +191,14 @@ fn a_length_that_does_not_fit_is_tied_over_the_barline() {
 }
 
 #[test]
+fn the_last_bar_full_says_its_end() {
+    let mut page = Page::new("C", 1, Kind::Notes);
+    page.play(&[Op::Duration(Whole), degree(1)]);
+    let line = page.state().status(&page.score());
+    assert!(line.contains("bar 1, end"), "{line}");
+}
+
+#[test]
 fn a_chord_tied_over_the_bar_line_changes_and_goes_whole() {
     let mut page = Page::new("C", 3, Kind::Chords);
     page.play(&[

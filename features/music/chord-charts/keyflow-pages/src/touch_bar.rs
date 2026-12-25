@@ -355,9 +355,11 @@ fn TouchBar(pane: Pane) -> Element {
     };
     // On its side the modes end the second row, never start a third.
     let mode = if sideways { 1.05 } else { 1.2 };
+    // The longest name there has the room it needs.
+    let wide = move |each: Pane| if sideways && each == Pane::Duration { 1.25 } else { mode };
     let panes = rsx! {
         for each in Pane::ALL {
-            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: mode, onpress: move |()| keyflow.choose_pane(each) }
+            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: wide(each), onpress: move |()| keyflow.choose_pane(each) }
             // Words are typed on the phone's own keyboard, in the keys' place.
             if each == Pane::Duration {
                 Key { mark: "pane-Words", says: "Words", lit: false, plain: true, wide: mode, onpress: move |()| keyflow.touch_words() }

@@ -2290,15 +2290,13 @@ impl InputState {
         let bar = score.bars.get(self.cursor.bar);
         let beat_ticks = TICKS_PER_WHOLE / 4;
         let beat = f64::from(self.cursor.tick) / f64::from(beat_ticks) + 1.0;
-        let at = format!(
-            "bar {}, beat {}",
-            self.cursor.bar + 1,
-            if beat.fract() == 0.0 {
-                format!("{beat:.0}")
-            } else {
-                format!("{beat:.2}").trim_end_matches('0').to_owned()
-            }
-        );
+        let beat = match bar {
+            // The chart's last bar, full.
+            Some(bar) if self.cursor.tick >= bar.length => "end".to_owned(),
+            _ if beat.fract() == 0.0 => format!("beat {beat:.0}"),
+            _ => format!("beat {}", format!("{beat:.2}").trim_end_matches('0')),
+        };
+        let at = format!("bar {}, {beat}", self.cursor.bar + 1);
         let accidental = match self.accidental {
             Some(2) => " · double sharp armed",
             Some(1) => " · sharp armed",
