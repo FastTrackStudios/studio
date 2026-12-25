@@ -207,6 +207,17 @@ pub(crate) fn Line(children: Element) -> Element {
     }
 }
 
+/// On a phone's side, the keys after it go on a row of their own.
+#[component]
+pub(crate) fn NextRow() -> Element {
+    let keyflow: Keyflow = use_context();
+    rsx! {
+        if keyflow.sideways() {
+            div { style: "flex:0 0 100%; height:0;" }
+        }
+    }
+}
+
 /// The chart over the bar.
 #[component]
 pub fn OverBar(children: Element) -> Element {
@@ -311,7 +322,7 @@ fn Told(pane: Pane) -> Element {
         div {
             "data-touch-told": if wrong { "wrong" } else { "here" },
             role: "status",
-            style: "flex:3.6 1 {least}px; min-width:0; height:{SIDE}px; display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden; line-height:1.2; text-align:center;",
+            style: "flex:3.4 1 {least}px; min-width:0; height:{SIDE}px; display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden; line-height:1.2; text-align:center;",
             div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:{wraps}; color:{ink}; font-size:{size}px; font-weight:650;", "{main}" }
             if !sub.is_empty() || lost {
                 div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:rgba(237,237,239,0.66);",
@@ -344,6 +355,7 @@ fn TouchBar(pane: Pane) -> Element {
         }
     });
     let sideways = keyflow.sideways();
+    let by_hand = phone || keyflow.page.read().touched;
     let now = touch();
     // An upright phone's piano stands in the keys' own place.
     let in_frame = phone && !sideways;
@@ -354,9 +366,9 @@ fn TouchBar(pane: Pane) -> Element {
         }
     };
     // On its side the modes end the second row, never start a third.
-    let mode = if sideways { 1.05 } else { 1.2 };
+    let mode = if sideways { 1.05 } else { 1.15 };
     // The longest name there has the room it needs.
-    let wide = move |each: Pane| if sideways && each == Pane::Duration { 1.25 } else { mode };
+    let wide = move |each: Pane| if each == Pane::Duration { mode + 0.2 } else { mode };
     let panes = rsx! {
         for each in Pane::ALL {
             Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: wide(each), onpress: move |()| keyflow.choose_pane(each) }
@@ -418,7 +430,10 @@ fn TouchBar(pane: Pane) -> Element {
                     Pane::Chords => rsx! { ChordPad {} },
                     Pane::Marks => rsx! { crate::mark_pad::MarkPad {} },
                 }
-                Line { {panes} }
+                // With a mouse the other ways are the toolbar's.
+                if by_hand {
+                    Line { {panes} }
+                }
             }
             if pane == Pane::Notes && now.piano && !in_frame {
                 Piano {}
