@@ -388,7 +388,12 @@ fn token_spans(text: &str) -> Vec<(usize, &str)> {
 }
 
 fn parse(text: &str) -> Result<(ChartDocument, Vec<String>), String> {
-    let chart = read_chart(text)?;
+    let mut chart = read_chart(text)?;
+    let apart = music_off_its_headings(text, &chart);
+    let text = apart.as_deref().unwrap_or(text);
+    if apart.is_some() {
+        chart = read_chart(text)?;
+    }
     let bodies = Bodies::of(text, &chart);
     let mut header = read_header(text.get(..bodies.header_end).unwrap_or_default());
     header.count_in = chart
@@ -1131,6 +1136,30 @@ struct Heading {
     name: String,
     note: Option<String>,
     key: Option<String>,
+}
+
+/// `text` with the music written on a section's header line (`VS 2: Cm | Fm`)
+/// on a line of its own, where every other bar's is; none when it has none.
+fn music_off_its_headings(text: &str, chart: &chord_chart::chart::Chart) -> Option<String> {
+    let mut out = String::new();
+    let mut from = 0;
+    for span in chart.sections.iter().filter_map(|section| section.source_span) {
+        let Some(head) = text.get(span.start..span.start + span.len) else {
+            continue;
+        };
+        let heading = heading_only(head);
+        let rest = head[heading.len()..].trim_start();
+        let Some(music) = rest.strip_prefix([':', ',']).map(str::trim).filter(|music| !music.is_empty()) else {
+            continue;
+        };
+        if span.start < from {
+            continue;
+        }
+        out.push_str(&text[from..span.start]);
+        out.push_str(&format!("{heading}\n{music}"));
+        from = span.start + span.len;
+    }
+    (from > 0).then(|| out + &text[from..])
 }
 
 /// A header line without the music on it (`VS 2: Cm | Fm`) or a comment

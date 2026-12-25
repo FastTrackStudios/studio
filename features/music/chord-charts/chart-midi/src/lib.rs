@@ -1395,7 +1395,8 @@ fn text(
     if let Some(tempo) = at_zero.iter().find(|n| n.name == names::TEMPO).and_then(|n| n.values.first()) {
         head.push(format!("{tempo}bpm"));
     }
-    let first_meter = bars.first().map_or((4, 4), |b| b.meter);
+    // A pickup says its own meter, and the song's is the one it leads into.
+    let first_meter = bars.iter().find(|bar| !bar.pickup).map_or((4, 4), |b| b.meter);
     head.push(format!("{}/{}", first_meter.0, first_meter.1));
     let settings = || {
         at_zero.iter().filter(|n| n.name == names::SETTING).filter_map(|n| {

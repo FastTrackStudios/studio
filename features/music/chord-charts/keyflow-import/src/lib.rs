@@ -269,8 +269,8 @@ fn words_of(bytes: &[u8]) -> Result<String, Refused> {
 fn text_of(bytes: &[u8]) -> Result<String, Refused> {
     // A byte-order mark says the text is UTF-16, as some editors on Windows save it.
     let wide = match bytes {
-        [0xFF, 0xFE, rest @ ..] => Some((rest, u16::from_le_bytes as fn([u8; 2]) -> u16)),
-        [0xFE, 0xFF, rest @ ..] => Some((rest, u16::from_be_bytes as fn([u8; 2]) -> u16)),
+        [0xFF, 0xFE, rest @ ..] if rest.len().is_multiple_of(2) => Some((rest, u16::from_le_bytes as fn([u8; 2]) -> u16)),
+        [0xFE, 0xFF, rest @ ..] if rest.len().is_multiple_of(2) => Some((rest, u16::from_be_bytes as fn([u8; 2]) -> u16)),
         _ => None,
     };
     let wide = wide.map(|(rest, unit)| {
