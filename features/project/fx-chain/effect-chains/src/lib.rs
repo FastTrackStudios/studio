@@ -83,7 +83,7 @@ pub struct OwnedChain {
 /// monitoring).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EffectChains {
-    chains: Vec<OwnedChain>,
+    chains: item::SharedList<OwnedChain>,
 }
 
 /// A change to one owner's chain: the chain action's own fields and its
@@ -469,7 +469,7 @@ impl EffectChains {
     #[must_use]
     pub fn with_owners(&self, there: impl Fn(Owner) -> bool) -> EffectChains {
         EffectChains {
-            chains: self.chains.iter().filter(|owned| there(owned.owner)).cloned().collect(),
+            chains: self.chains.kept(|owned| there(owned.owner)),
         }
     }
 
