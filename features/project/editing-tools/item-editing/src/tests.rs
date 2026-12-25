@@ -1098,7 +1098,10 @@ mod comps {
 // ── an edited kit ───────────────────────────────────────────────────────
 
 mod kits {
-    use editing::{Accepted, ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction, Event, EventId, GroupTrack, Preset, SpotKind};
+    use editing::{
+        Accepted, ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction, Event, EventId, GroupTrack, Preset, SpotKind, Zone, ZoneId,
+        ZoneKind, ZoneOrigin,
+    };
 
     use super::*;
 
@@ -1229,6 +1232,15 @@ mod kits {
         group.tracks = [AMP, DI].map(|track| GroupTrack::new(track, [ClassLabel::new("A")])).to_vec();
         let hit = |(n, at): (usize, &f64)| Event::new(EventId::new(alloc::format!("e{n}")), ClassLabel::new("A"), *at);
         group.events = [2.0, 7.0, 8.5].iter().enumerate().map(hit).collect();
+        group.zones = vec![Zone {
+            id: ZoneId(1),
+            start: 6.5,
+            end: 9.4,
+            kind: ZoneKind::Protect,
+            origin: ZoneOrigin::Manual,
+            note: String::new(),
+            grid: None,
+        }];
         let items = [
             piece(1, AMP, 1.0, 3.0, 1.0),
             piece(2, DI, 1.2, 2.8, 1.2),
@@ -1260,6 +1272,99 @@ mod kits {
         let (moved, _) = after(&cut, &R::NudgeItems { on: on(&[later]), by: 1.0 });
         assert_eq!(found(&moved), [2.0, 7.0, 9.5], "only what is in the piece that went");
         assert_eq!(moved.editing.groups().len(), 1);
+    }
+
+    /// Another instrument's track beside the kit, sounding throughout.
+    const BASS: TrackId = TrackId(3);
+
+    fn with_bass(kit: &ProjectState) -> ProjectState {
+        let track = Track::new(BASS, "Bass");
+        let item = piece(500, BASS, 0.0, 10.0, 0.0);
+        kit.apply_all(&[TrackAction::AddTrack { track }.into(), ItemAction::AddItem { item }.into()])
+            .unwrap()
+    }
+
+    #[test]
+    fn a_zone_that_ends_with_its_pass_goes_along() {
+        let nudge = R::NudgeItems { on: on(&[3]), by: 0.5 };
+        let (moved, _) = after(&uncut(), &nudge);
+        let zone = &moved.editing.group(KIT).unwrap().zones[0];
+        assert!(close(zone.start, 7.0) && close(zone.end, 9.9), "{zone:?}");
+    }
+
+    #[test]
+    fn hits_go_along_when_what_plays_is_on_a_lane() {
+        let mut on_lanes = uncut();
+        for track in [AMP, DI] {
+            let actions = [
+                CompingAction::AddLane {
+                    lane: Lane::new(SOURCE, "Take 1"),
+                    at: None,
+                },
+                CompingAction::PlayLane { lane: SOURCE },
+            ];
+            let owner = Owner::Track(track);
+            let actions = actions.map(|action| LaneAction { owner, action }.into());
+            on_lanes = on_lanes.apply_all(&actions).unwrap();
+        }
+        for item in uncut().items.all().iter().cloned() {
+            let id = item.id;
+            let item = Item {
+                lane: Some(SOURCE),
+                ..item
+            };
+            on_lanes = on_lanes
+                .apply_all(&[ItemAction::RemoveItem { id }.into(), ItemAction::AddItem { item }.into()])
+                .unwrap();
+        }
+        let (moved, _) = after(&on_lanes, &R::NudgeItems { on: on(&[3]), by: 0.5 });
+        assert_eq!(found(&moved), [2.0, 7.5, 9.0]);
+    }
+
+    #[test]
+    fn bars_a_kit_is_quiet_in_are_taken_out_of_all_of_it() {
+        let quiet = |from, to| R::RemoveItems {
+            on: On {
+                tracks: vec![AMP, BASS],
+                from: Some(from),
+                to: Some(to),
+                ..On::default()
+            },
+            close: true,
+        };
+        let (closed, _) = after(&with_bass(&uncut()), &quiet(4.2, 5.7));
+        let later = |track| lane_none(&closed, track).last().unwrap().position;
+        assert!(close(later(AMP), 4.5) && close(later(DI), 4.5));
+        assert_eq!(found(&closed), [2.0, 5.5, 7.0]);
+        // And one that is cut: its recording and its slices.
+        let (closed, _) = after(&with_bass(&kit()), &quiet(0.0, 0.4));
+        same(
+            &hits(&closed),
+            &[("e0", 0.6), ("e1", 1.6), ("e2", 2.6), ("e3", 3.6), ("e4", 4.6), ("e5", 5.6)],
+        );
+    }
+
+    #[test]
+    fn what_another_mic_has_in_time_that_goes_is_cut_out_of_it() {
+        let mut group = uncut().editing.group(KIT).unwrap().clone();
+        group.events.clear();
+        group.zones.clear();
+        let items = [
+            piece(1, AMP, 1.0, 3.0, 1.0),
+            piece(2, DI, 1.0, 3.0, 1.0),
+            piece(3, AMP, 6.0, 1.0, 6.0),
+            // Hardly over the pass before it: not edited along with it.
+            piece(4, DI, 6.7, 2.3, 6.7),
+        ];
+        let song = with(items).apply(&EditingAction::AddEditGroup { group }.into()).unwrap();
+        let (closed, _) = after(
+            &song,
+            &R::RemoveItems {
+                on: on(&[1, 3]),
+                close: true,
+            },
+        );
+        assert_eq!(places(&closed), [(DI.0, 3.0, 2.0, 7.0)]);
     }
 
     fn lane_none(project: &ProjectState, track: TrackId) -> Vec<Item> {

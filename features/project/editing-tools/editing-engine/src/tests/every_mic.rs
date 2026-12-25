@@ -11,13 +11,20 @@ use crate::EditingEngine;
 
 const KICK: TrackId = TrackId(1);
 const SNARE: TrackId = TrackId(2);
+/// Nobody hits it: its hiss alone.
+const TOM: TrackId = TrackId(3);
 /// Where each is struck, seconds, in 8 s of song.
 const KICKS: [f64; 2] = [1.0, 6.0];
 const SNARES: [f64; 2] = [3.0, 6.0];
 
 /// A kick mic and a snare mic that starts a little later, each with its own
-/// drum alone.
+/// drum alone, and a tom's that hears nothing.
 fn kit() -> (ProjectState, EditingEngine) {
+    kit_with(|_| {})
+}
+
+/// [`kit`], something more on the kick's mic.
+fn kit_with(more: impl Fn(&mut [f32])) -> (ProjectState, EditingEngine) {
     let struck = |at: [f64; 2], hz, seed| {
         let mut heard = silence(8.0, seed);
         for (n, at) in at.into_iter().enumerate() {
@@ -25,14 +32,17 @@ fn kit() -> (ProjectState, EditingEngine) {
         }
         heard
     };
-    let media = Memory::with([("kick.wav", struck(KICKS, 60.0, 3)), ("snare.wav", struck(SNARES, 200.0, 9))]);
+    let mut kick = struck(KICKS, 60.0, 3);
+    more(&mut kick);
+    let hiss = silence(8.0, 17).into_iter().map(|x| x * 5.0).collect();
+    let media = Memory::with([("kick.wav", kick), ("snare.wav", struck(SNARES, 200.0, 9)), ("tom.wav", hiss)]);
     let mic = |id: u64, name: &str, from: f64| Item {
         offset: from,
         data: KindData::from([("source".to_string(), KindValue::Text(name.to_string()))]),
         ..Item::new(ItemId(id), TrackId(id), "audio", from, 8.0 - from)
     };
     let mut group = EditGroup::new(EditGroupId(1), "Drums", Preset::default());
-    group.tracks = [(KICK, "Kick"), (SNARE, "Snare")]
+    group.tracks = [(KICK, "Kick"), (SNARE, "Snare"), (TOM, "Tom")]
         .map(|(track, class)| GroupTrack::new(track, [ClassLabel::new(class)]))
         .to_vec();
     let actions: Vec<ProjectAction> = vec![
@@ -44,12 +54,20 @@ fn kit() -> (ProjectState, EditingEngine) {
             track: Track::new(SNARE, "Snare"),
         }
         .into(),
+        TrackAction::AddTrack {
+            track: Track::new(TOM, "Tom"),
+        }
+        .into(),
         ItemAction::AddItem {
             item: mic(1, "kick.wav", 0.0),
         }
         .into(),
         ItemAction::AddItem {
             item: mic(2, "snare.wav", 0.1),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: mic(3, "tom.wav", 0.0),
         }
         .into(),
         EditingAction::AddEditGroup { group }.into(),
@@ -79,22 +97,25 @@ fn pieces(song: &ProjectState, outcome: &Outcome) -> [Vec<(f64, f64)>; 2] {
 #[test]
 fn silence_on_one_mic_is_no_silence_while_another_plays() {
     let (song, engine) = kit();
-    let strip = ArrangeRequest::StripSilence {
-        on: on_the_kick(),
-        threshold_db: Some(-40.0),
-        least_silence: 0.25,
-        before: 0.03,
-        after: 0.08,
-        fade: 0.005,
-    };
-    let [kick, snare] = pieces(&song, &engine.arrange(&song, &strip).unwrap());
-    assert_eq!(kick.len(), 3, "round 1, 3 and 6 s: {kick:?}");
-    assert_eq!(kick, snare, "cut alike, though one starts later");
-    for at in [1.0, 3.0, 6.0] {
-        assert!(
-            kick.iter().any(|(from, to)| *from < at && *to > at + 0.05),
-            "{at} is kept: {kick:?}"
-        );
+    // A level said, and each mic's own: the tom's hiss is no sound to it.
+    for threshold_db in [Some(-40.0), None] {
+        let strip = ArrangeRequest::StripSilence {
+            on: on_the_kick(),
+            threshold_db,
+            least_silence: 0.25,
+            before: 0.03,
+            after: 0.08,
+            fade: 0.005,
+        };
+        let [kick, snare] = pieces(&song, &engine.arrange(&song, &strip).unwrap());
+        assert_eq!(kick.len(), 3, "round 1, 3 and 6 s at {threshold_db:?}: {kick:?}");
+        assert_eq!(kick, snare, "cut alike, though one starts later");
+        for at in [1.0, 3.0, 6.0] {
+            assert!(
+                kick.iter().any(|(from, to)| *from < at && *to > at + 0.05),
+                "{at} is kept: {kick:?}"
+            );
+        }
     }
 }
 
@@ -114,20 +135,33 @@ fn a_kit_is_split_at_what_any_mic_hears_once() {
     assert_eq!(starts(&kick), starts(&snare));
 }
 
+/// A tick of 3 ms on the kick's mic at `at`.
+fn tick(into: &mut [f32], at: f64) {
+    let rate = f64::from(super::support::RATE);
+    for n in 0..(0.003 * rate) as usize {
+        into[(at * rate) as usize + n] += 0.03 * (n as f64 / rate * 9_000.0).sin() as f32;
+    }
+}
+
 #[test]
 fn nothing_is_cleaned_from_under_another_mics_stroke() {
-    let (song, engine) = kit();
+    // One tick while the snare rings, one while nobody plays.
+    let (song, engine) = kit_with(|kick| [3.06, 4.5].into_iter().for_each(|at| tick(kick, at)));
     let clean = ArrangeRequest::CleanUp {
         on: on_the_kick(),
-        breaths: Treat::Cut,
+        breaths: Treat::Keep,
         clicks: Treat::Cut,
-        noise: Treat::Cut,
+        noise: Treat::Keep,
         sensitivity: 1.0,
         leave: Vec::new(),
     };
-    // Finding nothing at all is as good.
-    let Ok(outcome) = engine.arrange(&song, &clean) else { return };
-    for spot in &outcome.report.spots {
-        assert!(!SNARES.iter().any(|at| spot.start < at + 0.05 && spot.end > *at), "{spot:?}");
-    }
+    let ticks = |song: &ProjectState| -> Vec<i64> {
+        let spots = engine.arrange(song, &clean).unwrap().report.spots;
+        let clicks = spots.iter().filter(|spot| spot.what == "click");
+        clicks.map(|spot| (spot.start * 10.0).round() as i64).collect()
+    };
+    let group = EditingAction::RemoveEditGroup { id: EditGroupId(1) };
+    let alone = song.apply(&group.into()).unwrap();
+    assert_eq!(ticks(&alone), [31, 45], "both are there, on a mic by itself");
+    assert_eq!(ticks(&song), [45]);
 }

@@ -357,10 +357,17 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     }
     // Closed up, a group's source lane loses what its edit lane does.
     let tracks: Vec<TrackId> = items.iter().map(|item| item.track).chain(on.tracks.iter().copied()).collect();
-    let tracks = kits::with_groups(project, &tracks, &items);
+    let mut tracks = kits::with_groups(project, &tracks, &items);
+    let asked = on.from.is_some() && on.to.is_some();
+    // A kit asked for by one of its mics goes whole, though it is quiet there.
+    let named = |group: &EditGroup| asked && on.tracks.iter().any(|track| group.has(*track));
+    for group in project.editing.groups().iter().filter(|group| named(group)) {
+        let mics = group.tracks.iter().map(|member| member.track);
+        let more: Vec<TrackId> = mics.filter(|track| !tracks.contains(track)).collect();
+        tracks.extend(more);
+    }
     // Every lane of a track with comps closes up, what is hidden too.
     let comped: Vec<TrackId> = comped::with_comps(project, &tracks).collect();
-    let asked = on.from.is_some() && on.to.is_some();
     let mut taken = Taken::new();
     let mut kits: Vec<(&EditGroup, Vec<kits::Gone>)> = Vec::new();
     // On the lanes of a group whose edit lane plays another place there,
@@ -368,7 +375,8 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     let mut apart: Vec<&EditGroup> = Vec::new();
     for group in project.editing.groups() {
         let of: Vec<&Item> = items.iter().filter(|item| kits::is_on(group, item)).collect();
-        if of.is_empty() {
+        let has_lanes = group.tracks.iter().any(|member| member.lanes.is_some());
+        if of.is_empty() && !(has_lanes && named(group)) {
             continue;
         }
         let mut spans = if asked {
@@ -391,6 +399,8 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
                 }
                 kits.push((group, gone));
             }
+            // Quiet there: both lanes close up alike.
+            None if of.is_empty() => kits.push((group, vec![kits::Gone::alike(span)])),
             None => apart.push(group),
         }
         for member in &group.tracks {
@@ -406,12 +416,16 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     let uncut: Vec<&EditGroup> = {
         let groups = project.editing.groups().iter();
         groups
-            .filter(|group| items.iter().any(|item| kits::is_uncut(group, item)))
+            .filter(|group| {
+                let lanes = group.tracks.iter().any(|member| member.lanes.is_some());
+                (named(group) && !lanes) || items.iter().any(|item| kits::is_uncut(project, group, item))
+            })
             .collect()
     };
+    let of_uncut = |item: &Item| uncut.iter().any(|group| kits::is_uncut(project, group, item));
     let closes = |item: &Item| {
         rows.contains(&(item.track, item.lane))
-            || uncut.iter().any(|group| kits::is_uncut(group, item))
+            || of_uncut(item)
             || (on_comped(item) && !on_apart(item))
             || (asked && tracks.contains(&item.track) && !on_apart(item))
     };
@@ -443,7 +457,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     }
     let reached: BTreeSet<ItemId> = items.iter().map(|item| item.id).collect();
     let unreached = |item: &Item| {
-        let cut = asked || on_comped(item) || !rows.contains(&(item.track, item.lane));
+        let cut = asked || on_comped(item) || of_uncut(item) || !rows.contains(&(item.track, item.lane));
         cut && closes(item) && !reached.contains(&item.id)
     };
     for item in project.items.all().iter().filter(|item| !item.locked) {

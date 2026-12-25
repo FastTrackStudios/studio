@@ -50,6 +50,14 @@ impl Together {
     fn first(&self) -> &Item {
         &self.heard[0]
     }
+
+    /// What is on the first's track, in time order: a pass and the next one,
+    /// when another mic ran through both.
+    fn own(&self) -> Vec<&Item> {
+        let mut own: Vec<&Item> = self.heard.iter().filter(|item| item.track == self.first().track).collect();
+        own.sort_by(|a, b| a.position.total_cmp(&b.position));
+        own
+    }
 }
 
 /// `items` by what's edited together: one item group over the same stretch,
@@ -302,8 +310,7 @@ impl EditingEngine {
     /// track that hears it first, when, and the quiet place before it.
     fn attacks(&self, items: &[Item], sensitivity: f64) -> Result<Vec<(TrackId, f64, f64)>, ArrangeError> {
         let mut found = Vec::new();
-        for item in items {
-            let heard = whole(&self.media, item)?;
+        for (item, heard) in self.played(items)? {
             found.extend(cleanup::attacks(&heard.samples, heard.rate, sensitivity).into_iter().map(|attack| {
                 let before = (attack - BEFORE_ATTACK).max(0.0);
                 let cut = cleanup::zero_near(&heard.samples, heard.rate, before, BEFORE_ATTACK / 2.0);
@@ -321,24 +328,30 @@ impl EditingEngine {
         Ok(first)
     }
 
-    /// The stretches of the song in which any of `items` sounds, in order
-    /// and apart.
-    fn sounds(&self, items: &[Item], settings: &cleanup::Settings) -> Result<Vec<(f64, f64)>, ArrangeError> {
+    /// `items` as recorded, without the mics nobody hit: their hiss is no
+    /// stroke and no sound.
+    fn played<'i>(&self, items: &'i [Item]) -> Result<Vec<(&'i Item, Heard)>, ArrangeError> {
+        let heard = items.iter().map(|item| Ok((item, whole(&self.media, item)?)));
+        let heard: Vec<(&Item, Heard)> = heard.collect::<Result<_, ArrangeError>>()?;
+        let parts: Vec<(&[f32], f64)> = heard.iter().map(|(_, heard)| (&heard.samples[..], heard.rate)).collect();
+        let played = cleanup::played(&parts);
+        let both = heard.into_iter().zip(played);
+        Ok(both
+            .filter_map(|(heard, played)| (played || items.len() == 1).then_some(heard))
+            .collect())
+    }
+
+    /// The stretches of the song in which each of `items` sounds, in order,
+    /// with the track it's on.
+    fn sounds(&self, items: &[Item], settings: &cleanup::Settings) -> Result<Vec<(TrackId, f64, f64)>, ArrangeError> {
         let mut all = Vec::new();
-        for item in items {
-            let heard = whole(&self.media, item)?;
+        for (item, heard) in self.played(items)? {
             let sounding = cleanup::sounding(&heard.samples, heard.rate, settings);
-            all.extend(sounding.into_iter().map(|(a, b)| (item.position + a, item.position + b)));
+            let on = item.track;
+            all.extend(sounding.into_iter().map(|(a, b)| (on, item.position + a, item.position + b)));
         }
-        all.sort_by(|(a, _), (b, _)| a.total_cmp(b));
-        let mut apart: Vec<(f64, f64)> = Vec::with_capacity(all.len());
-        for (a, b) in all {
-            match apart.last_mut() {
-                Some(last) if a <= last.1 => last.1 = last.1.max(b),
-                _ => apart.push((a, b)),
-            }
-        }
-        Ok(apart)
+        all.sort_by(|(_, a, _), (_, b, _)| a.total_cmp(b));
+        Ok(all)
     }
 
     fn strip(&self, to: &mut Edited, on: &On, sets: &[Together], settings: &cleanup::Settings, fade: f64) -> Result<(), ArrangeError> {
@@ -350,11 +363,11 @@ impl EditingEngine {
             let least = settings.least_silence - settings.before - settings.after - 1e-6;
             let mut quiet = Vec::new();
             let mut last = start;
-            for (a, b) in self.sounds(&set.heard, settings)? {
+            for (_, a, b) in self.sounds(&set.heard, settings)? {
                 if last == start || a - last >= least {
                     quiet.push((last, a));
                 }
-                last = b;
+                last = last.max(b);
             }
             quiet.push((last, end));
             let quiet: Vec<(f64, f64)> = quiet
@@ -388,14 +401,19 @@ impl EditingEngine {
         // Asked to do nothing with any of them: they're only shown.
         let only_shown = [breaths, clicks, noise].iter().all(|treat| *treat == Treat::Keep);
         for set in sets {
-            let heard = whole(&self.media, set.first())?;
-            let start = set.first().position;
             // A kit's mics: nothing is taken from under another's stroke.
-            let elsewhere = if set.kit {
-                self.sounds(&set.heard[1..], settings)?
-            } else {
-                Vec::new()
-            };
+            let mut elsewhere = if set.kit { self.sounds(&set.heard, settings)? } else { Vec::new() };
+            elsewhere.retain(|(track, ..)| *track != set.first().track);
+            let mut found = Vec::new();
+            for item in set.own() {
+                let heard = whole(&self.media, item)?;
+                let here = cleanup::between_phrases(&heard.samples, heard.rate, settings);
+                found.extend(here.into_iter().map(|found| Found {
+                    start: item.position + found.start,
+                    end: item.position + found.end,
+                    ..found
+                }));
+            }
             let mut cut = Vec::new();
             let mut lower = Vec::new();
             for Found {
@@ -404,7 +422,7 @@ impl EditingEngine {
                 end: b,
                 peak_db,
                 sure,
-            } in cleanup::between_phrases(&heard.samples, heard.rate, settings)
+            } in found
             {
                 let (what, treat, joins) = match kind {
                     Kind::Breath => ("breath", breaths, TURNED),
@@ -412,11 +430,10 @@ impl EditingEngine {
                     Kind::Noise => ("noise", noise, TURNED),
                     Kind::Silence => continue,
                 };
-                let (a, b) = (start + a, start + b);
                 if a < from || b > until || (treat == Treat::Keep && !only_shown) || leave.iter().any(|at| (a..=b).contains(at)) {
                     continue;
                 }
-                if elsewhere.iter().any(|(from, until)| *from < b && *until > a) {
+                if elsewhere.iter().any(|(_, from, until)| *from < b && *until > a) {
                     continue;
                 }
                 to.report.spots.push(Spot {
@@ -460,10 +477,6 @@ impl EditingEngine {
         let mut all = Vec::new();
         for set in sets {
             let item = set.first();
-            let span = (item.position.max(from), item.end().min(until));
-            if span.1 - span.0 < 0.1 {
-                continue;
-            }
             if set.items.iter().any(|item| !item.stretch_markers.is_empty()) && method == Method::Stretch {
                 to.leave(item.id, "it's stretched already");
                 continue;
@@ -472,43 +485,60 @@ impl EditingEngine {
                 to.leave(item.id, "it plays backwards: turn it round before slicing it");
                 continue;
             }
-            // Heard whole, with the tail of what's before the stretch.
-            let part = listen(&self.media, &[as_recorded(item)], span)?;
-            let notes = notes_of(&part, sensitivity);
-            if notes.is_empty() {
-                continue;
-            }
-            let moves = self.moves(project, against, &part, &notes, span, settings, sensitivity)?;
-            let moves: Vec<tightening::Move> = moves
-                .into_iter()
-                .map(|m| {
-                    if leave.iter().any(|at| (at - m.from).abs() < 0.005) {
-                        tightening::Move { to: m.from, ..m }
-                    } else {
-                        m
-                    }
-                })
-                .collect();
-            for m in moves.iter().filter(|m| (m.to - m.from).abs() > 1e-6) {
-                to.report.spots.push(Spot {
-                    to: Some(m.to),
-                    ..spot(item.track, "note", (m.from, m.from), m.sure)
-                });
-            }
-            let mut groups = Groups::new();
-            for item in &set.items {
-                match method {
-                    Method::Slice => sliced(
-                        to,
-                        item,
-                        &tightening::pieces(&moves, span, &|a, b| quietest(&part, a, b), settings),
-                        span,
-                        &mut groups,
-                    )?,
-                    Method::Stretch => stretched(to, item, &tightening::markers(&moves, span, settings), span, &mut groups)?,
+            let own = set.own();
+            for item in &own {
+                let span = (item.position.max(from), item.end().min(until));
+                if span.1 - span.0 < 0.1 {
+                    continue;
                 }
+                // Heard whole, with the tail of what's before the stretch.
+                let part = listen(&self.media, &[as_recorded(item)], span)?;
+                let notes = notes_of(&part, sensitivity);
+                if notes.is_empty() {
+                    continue;
+                }
+                let moves = self.moves(project, against, &part, &notes, span, settings, sensitivity)?;
+                let moves: Vec<tightening::Move> = moves
+                    .into_iter()
+                    .map(|m| {
+                        if leave.iter().any(|at| (at - m.from).abs() < 0.005) {
+                            tightening::Move { to: m.from, ..m }
+                        } else {
+                            m
+                        }
+                    })
+                    .collect();
+                for m in moves.iter().filter(|m| (m.to - m.from).abs() > 1e-6) {
+                    to.report.spots.push(Spot {
+                        to: Some(m.to),
+                        ..spot(item.track, "note", (m.from, m.from), m.sure)
+                    });
+                }
+                let mut groups = Groups::new();
+                // What the pass before this one left of a mic that ran on.
+                let mut mics = set.items.clone();
+                if own.len() > 1 {
+                    let mostly = |mic: &Item| {
+                        let shared = mic.end().min(span.1) - mic.position.max(span.0);
+                        shared > mic.length.min(span.1 - span.0) / 2.0
+                    };
+                    mics = pieces_of(to, &set.items);
+                    mics.retain(mostly);
+                }
+                for item in &mics {
+                    match method {
+                        Method::Slice => sliced(
+                            to,
+                            item,
+                            &tightening::pieces(&moves, span, &|a, b| quietest(&part, a, b), settings),
+                            span,
+                            &mut groups,
+                        )?,
+                        Method::Stretch => stretched(to, item, &tightening::markers(&moves, span, settings), span, &mut groups)?,
+                    }
+                }
+                all.extend(moves);
             }
-            all.extend(moves);
         }
         if all.is_empty() {
             // Why the first was left says more than that nothing was heard.

@@ -26,7 +26,7 @@ pub fn plays(project: &ProjectState, item: &Item) -> bool {
 
 /// Whether any of `item` between `from` and `to` is heard: a comp may play
 /// another take there.
-fn plays_in(project: &ProjectState, item: &Item, (from, to): (f64, f64)) -> bool {
+pub(crate) fn plays_in(project: &ProjectState, item: &Item, (from, to): (f64, f64)) -> bool {
     let Some(lane) = item.lane else { return true };
     let Some(comping) = project.compings.get(Owner::Track(item.track)) else {
         return true;

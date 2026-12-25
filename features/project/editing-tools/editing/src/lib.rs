@@ -422,6 +422,23 @@ impl EditGroup {
     /// event, what was accepted). What was in a stretch that went goes.
     #[must_use]
     pub fn retimed(&self, recorded: impl Fn(f64) -> Moment, played: impl Fn(f64) -> Moment) -> EditGroup {
+        // A stretch lasts from where its start is now to where its end is.
+        let span = |from: f64, to: f64| {
+            let (from, to) = (recorded(from).at(), recorded(to).at());
+            (to - from >= events::SAME_STROKE).then_some((from, to))
+        };
+        self.retimed_with(&recorded, played, span)
+    }
+
+    /// [`retimed`](Self::retimed), where a recorded stretch is now said by
+    /// `span`; none where it went.
+    #[must_use]
+    pub fn retimed_with(
+        &self,
+        recorded: impl Fn(f64) -> Moment,
+        played: impl Fn(f64) -> Moment,
+        span: impl Fn(f64, f64) -> Option<(f64, f64)>,
+    ) -> EditGroup {
         let events: Vec<Event> = self
             .events
             .iter()
@@ -437,11 +454,6 @@ impl EditGroup {
         let left: BTreeSet<&EventId> = events.iter().map(|event| &event.id).collect();
         let stays = |ride: &Ride| left.contains(&ride.leader);
         let rides: Vec<Option<Ride>> = events.iter().map(|event| event.ride.clone().filter(stays)).collect();
-        // A stretch lasts from where its start is now to where its end is.
-        let span = |from: f64, to: f64| {
-            let (from, to) = (recorded(from).at(), recorded(to).at());
-            (to - from >= events::SAME_STROKE).then_some((from, to))
-        };
         let mut next = EditGroup {
             events: events.into_iter().zip(rides).map(|(event, ride)| Event { ride, ..event }).collect(),
             zones: self
