@@ -325,6 +325,14 @@ fn a_text_changed_elsewhere_takes_nothing_edited_here_away() {
     let mixer = reopened.state().mixer;
     assert_eq!(mixer.strip(TrackId(1)).gain, 0.25, "the edit not saved");
     assert_eq!(mixer.strip(TrackId(2)).gain, 10f64.powf(-6.0 / 20.0), "the text's change");
+    drop(reopened);
+    // Changed there again before it is saved here.
+    fs::write(&file, text.replace("{id 2, name Bass}", "{id 2, name Bass, gain -12dB}")).unwrap();
+    let again = SessionHistory::new(1);
+    again.open(&folder).unwrap();
+    let mixer = again.state().mixer;
+    assert_eq!(mixer.strip(TrackId(1)).gain, 0.25, "still there");
+    assert_eq!(mixer.strip(TrackId(2)).gain, 10f64.powf(-12.0 / 20.0));
 }
 
 #[test]
@@ -407,7 +415,7 @@ fn a_history_left_with_nothing_in_it_is_made_again_from_the_text() {
     drop(session);
     fs::remove_file(folder.join(HISTORY)).unwrap();
     let store = crate::store::Store::open(&folder.join(HISTORY)).unwrap();
-    store.save_point(0, &saved.hash, &saved.file, &[]).unwrap();
+    store.save_point(0, &saved.hash, &saved.file, "").unwrap();
     drop(store);
     let reopened = SessionHistory::new(1);
     reopened.open(&folder).unwrap();

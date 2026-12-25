@@ -240,7 +240,8 @@ struct Folder {
 }
 
 /// A song's text file and its light show's, each as [`stamp`] has it.
-type Stamps = [Option<(u64, std::time::SystemTime)>; 2];
+type Stamps = [Option<Stamp>; 2];
+type Stamp = (u64, std::time::SystemTime);
 
 /// How a folder was opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -625,6 +626,7 @@ impl SessionHistory {
             .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
         let text_file = folder.text_file();
+        let read = stamp(&text_file);
         let raw = match fs::read_to_string(&text_file) {
             // Left empty by a computer that lost its power: the history has the song.
             Ok(raw) if raw.trim().is_empty() && !blank => None,
@@ -638,7 +640,7 @@ impl SessionHistory {
             }
         };
         let opened = match (had_history, raw) {
-            (_, Some(raw)) => match folder.take_in(&mut doc, &raw, blank)? {
+            (_, Some(raw)) => match folder.take_in(&mut doc, &raw, read, blank)? {
                 None => Opened::History,
                 Some(actions) if had_history => Opened::HistoryAndText { actions },
                 Some(_) => Opened::Text,
@@ -895,7 +897,7 @@ impl SessionHistory {
             }
         };
         write_whole(&file, &text)?;
-        folder.note_save(&joined, &doc.version())?;
+        folder.note_save(&joined)?;
         // The history file whole on disk, its log emptied, as of the save.
         folder
             .store
@@ -916,13 +918,14 @@ impl SessionHistory {
             return Ok(false);
         }
         let file = folder.text_file();
+        let read = stamp(&file);
         let raw = match fs::read_to_string(&file) {
             Ok(raw) if raw.trim().is_empty() => return Ok(false),
             Ok(raw) => raw,
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(why) => return Err(SessionError::File { path: shown(&file), why }),
         };
-        match folder.take_in(doc, &raw, false) {
+        match folder.take_in(doc, &raw, read, false) {
             Ok(actions) => Ok(actions.is_some_and(|actions| actions > 0)),
             // Not a song's text: kept as it is beside the one saved now.
             Err(SessionError::Text { path, error }) => {
@@ -957,7 +960,7 @@ impl SessionHistory {
                 folder.check()?;
                 let own = fs::canonicalize(file).ok() == fs::canonicalize(folder.text_file()).ok();
                 if own {
-                    folder.note_save(&text, &doc.version())?;
+                    folder.note_save(&text)?;
                 }
             }
             actions.len()
@@ -1022,12 +1025,13 @@ impl Folder {
     /// The song's text as it is on disk (`raw`) taken into `doc`, as one
     /// step: what was changed in it since the last save, on top of what was
     /// changed here since. How many actions that took; none: it is the last
-    /// save's. A `blank` history is made from it whole.
+    /// save's. A `blank` history is made from it whole. `read` is the file's
+    /// stamp from before it was read: changed since, it's taken in again.
     ///
     /// Where the two can't both stand (the same new track's number given
     /// twice), the text's stands, and the song as it was here is kept as a
     /// version of its own.
-    fn take_in(&mut self, doc: &mut LoroProject, raw: &str, blank: bool) -> Result<Option<usize>, SessionError> {
+    fn take_in(&mut self, doc: &mut LoroProject, raw: &str, read: Option<Stamp>, blank: bool) -> Result<Option<usize>, SessionError> {
         let history = self.path.join(HISTORY);
         let file = self.text_file();
         let (show, mut text) = song_text(&file, raw)?;
@@ -1046,22 +1050,23 @@ impl Folder {
             .map_err(history_error(&history))?
             .map(|save| save.hash);
         if !blank && last.as_deref() == Some(hash_of(&text).as_str()) {
-            self.seen = self.stamps();
+            self.seen = [read, self.stamps()[1]];
             return Ok(None);
         }
         let now = doc.state();
-        let saved = match &last {
-            Some(hash) => self.store.store().saved_version(hash).map_err(history_error(&history))?,
+        let base = match last.as_ref().filter(|_| !blank) {
+            Some(hash) => self.store.store().saved_text(hash).map_err(history_error(&history))?,
             None => None,
         };
-        let saved = saved.and_then(|version| doc.state_at(&version)).filter(|saved| *saved != now);
-        let actions = match saved {
-            None => session_text::import(&text, &now).map_err(unread)?,
-            Some(saved) => {
-                let changes = session_text::import(&text, &saved).map_err(unread)?;
-                if now.apply_all(&changes).is_ok() {
-                    changes
-                } else {
+        let changes = match base.map(|base| session_text::from_text(&base)) {
+            Some(Ok(base)) => Some(session_text::import(&text, &base).map_err(unread)?),
+            Some(Err(_)) | None => None,
+        };
+        let actions = match changes.filter(|changes| now.apply_all(changes).is_ok()) {
+            Some(changes) => changes,
+            None => {
+                let here = session_text::to_text(&now);
+                if !blank && last.is_some_and(|last| last != hash_of(&here)) {
                     let when = now_seconds();
                     self.store
                         .store()
@@ -1069,12 +1074,12 @@ impl Folder {
                             name: format!("Not saved {when}"),
                             at: 0,
                             parent: None,
-                            text: session_text::to_text(&now),
+                            text: here,
                             when,
                         })
                         .map_err(history_error(&history))?;
-                    session_text::import(&text, &now).map_err(unread)?
                 }
+                session_text::import(&text, &now).map_err(unread)?
             }
         };
         if !actions.is_empty() {
@@ -1083,7 +1088,8 @@ impl Folder {
         }
         self.keep(doc);
         self.check()?;
-        self.note_save(&text, &doc.version())?;
+        self.note_save(&text)?;
+        self.seen[0] = read;
         Ok(Some(actions.len()))
     }
 
@@ -1136,14 +1142,14 @@ impl Folder {
         }
     }
 
-    /// `text` is the song's on disk now, and the document's at `version`.
-    fn note_save(&mut self, text: &str, version: &[u8]) -> Result<(), SessionError> {
+    /// `text` is the song's on disk now.
+    fn note_save(&mut self, text: &str) -> Result<(), SessionError> {
         self.seen = self.stamps();
         let history = self.path.join(HISTORY);
         let store = self.store.store();
         let upto = store.last_update().map_err(history_error(&history))?;
         store
-            .save_point(upto, &hash_of(text), &format!("{}.{EXTENSION}", self.name), version)
+            .save_point(upto, &hash_of(text), &format!("{}.{EXTENSION}", self.name), text)
             .map_err(history_error(&history))
     }
 }
