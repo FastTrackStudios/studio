@@ -428,6 +428,13 @@ pub fn built_in_effects() -> effect_making::BuiltInsRef {
     effects::all()
 }
 
+/// [`built_in_effects`], `loading` told how each sampled instrument's
+/// loading goes: for an app that says so.
+#[must_use]
+pub fn built_in_effects_telling(loading: effects::TellLoading) -> effect_making::BuiltInsRef {
+    effects::telling(loading)
+}
+
 /// Studio's video: the system's decoder and writer, the video kind's
 /// player, capture into the session (`Engine::register_video`).
 #[must_use]

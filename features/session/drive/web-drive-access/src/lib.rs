@@ -269,6 +269,10 @@ fn refused(status: u16, what: &str) -> DriveError {
             path: what.to_owned(),
             now: None,
         },
+        // A server busy or down, or the proxy before it: there again soon.
+        429 | 500..=599 => DriveError::Unreachable {
+            why: format!("status {status} for {what}"),
+        },
         other => DriveError::Unexpected {
             why: format!("status {other} for {what}"),
         },
@@ -468,6 +472,10 @@ impl DriveAccess for WebDrive {
 
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
         self.get(&self.file_route(org, path), None, path.as_str()).await
+    }
+
+    fn hash_of(&self, bytes: &[u8]) -> String {
+        tree::hash_of(bytes)
     }
 
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {

@@ -42,7 +42,8 @@ pub fn SetView(
     order: Option<RunningOrder>,
     today: Option<Date>,
     phone: bool,
-    /// Whether it has Listen: Keyflow has not, a song of it opens there.
+    /// Whether it has Listen and the set's other pages (More): Keyflow has
+    /// not, a song of it opens there.
     #[props(default = true)]
     listens: bool,
     #[props(default)] wide: bool,
@@ -81,13 +82,25 @@ pub fn SetView(
     let edits = editing.filter(|editing| editing.set(&id).is_some());
     let inspector = edits.filter(|_| wide);
     let (adding, planning, detailing, dated) = (id.clone(), id.clone(), id.clone(), id.clone());
+    // A song's key as its row says it: its chart's, when the library has none.
+    let keys: std::rc::Rc<Vec<(EntryId, Option<String>)>> = std::rc::Rc::new(
+        order
+            .rows
+            .iter()
+            .map(|row| match &row.what {
+                RowKind::Song { key, .. } => (row.entry, key.clone()),
+                RowKind::Section | RowKind::Item { .. } => (row.entry, None),
+            })
+            .collect(),
+    );
+    let key_shown = move |entry: EntryId| keys.iter().find(|(of, _)| *of == entry).and_then(|(_, key)| key.clone());
     let on_edit = EventHandler::new({
-        let id = id.clone();
+        let (id, key_shown) = (id.clone(), key_shown.clone());
         move |entry: EntryId| {
             if inspector.is_some() {
                 picked.set(Some(entry));
             } else {
-                sheets.open(Sheet::Entry(id.clone(), entry));
+                sheets.open(Sheet::Entry(id.clone(), entry, key_shown(entry)));
             }
         }
     });
@@ -98,12 +111,17 @@ pub fn SetView(
                 Tool { label: "Add songs", press: "add-songs", icon: I::Plus, onclick: move |_| sheets.open(Sheet::AddSongs(adding.clone())) }
                 Hair {}
                 Tool { label: "The set's details", press: "set-details", icon: I::Pencil, onclick: move |_| sheets.open(Sheet::Details(detailing.clone())) }
-                Hair {}
             }
-            Tool {
-                label: "More",
-                icon: I::More,
-                onclick: move |_| on_press.call(Press::Tab(Tab::More)),
+            // Its other pages, where it has them.
+            if listens {
+                if edits.is_some() {
+                    Hair {}
+                }
+                Tool {
+                    label: "More",
+                    icon: I::More,
+                    onclick: move |_| on_press.call(Press::Tab(Tab::More)),
+                }
             }
         }
     };
@@ -224,7 +242,7 @@ pub fn SetView(
                         div { class: "setmain", {list} }
                         aside { class: "inspector", "data-set-inspector": if chosen.is_some() { "picked" } else { "empty" },
                             if let Some(entry) = chosen {
-                                EntryEditor { key: "{entry.0}", editing, set: id.clone(), entry }
+                                EntryEditor { key: "{entry.0}", editing, set: id.clone(), entry, shown: key_shown(entry) }
                             } else {
                                 div { class: "insp-empty",
                                     Icon { name: I::Setlist, size: 22 }
@@ -645,12 +663,12 @@ fn EntryRow(
 fn Plays(entry: EntryId, set: SetlistId, played: Played, cur: Option<String>) -> Element {
     let sheets = use_sheets();
     let moved = played.key.zip(played.own_key).map_or(0, |(key, own)| semitones(own, key));
-    let (keyed, arranged) = (set.clone(), set);
+    let (keyed, arranged, shown) = (set.clone(), set, cur.clone());
     rsx! {
         button {
             class: "ln-chip",
             "data-set-press": "key-{entry.0}",
-            onclick: move |_| sheets.open(Sheet::Key(keyed.clone(), entry)),
+            onclick: move |_| sheets.open(Sheet::Key(keyed.clone(), entry, shown.clone())),
             KeyChip { cur: played.key.map(key_name).or(cur), moved }
         }
         if !played.arrangements.is_empty() || played.arrangement.is_some() {

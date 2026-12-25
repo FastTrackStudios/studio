@@ -12,6 +12,7 @@ use crate::actions::SpaceId;
 use crate::chart::OpenChart;
 use crate::live::Live;
 use crate::state::{Entry, Keyflow};
+use crate::supply::Opening;
 
 /// What the chart on screen is remembered as, for this window.
 const ON_SCREEN: &str = "on-screen";
@@ -43,7 +44,7 @@ pub(crate) fn use_chart_after_reload(keyflow: Keyflow) {
     });
     let shown = use_memo(move || match keyflow.space() {
         SpaceId::Chart => keyflow.chart.read().from.clone(),
-        SpaceId::Home => String::new(),
+        SpaceId::Home | SpaceId::Setlists => String::new(),
     });
     use_effect(move || {
         let shown = shown();
@@ -193,6 +194,10 @@ impl Keyflow {
     /// A song listed but not read is read first, with Home saying so, and
     /// opened when it has come.
     pub fn open(self, entry: &Entry) {
+        if matches!(*self.opening.peek(), Opening::Reading { .. }) {
+            let mut wanted = self.wanted;
+            wanted.set(Some(entry.clone()));
+        }
         if let Some(open) = self.tab_at(&entry.from) {
             return self.show_tab(open);
         }
@@ -204,6 +209,11 @@ impl Keyflow {
         let mut tabs = self.tabs;
         tabs.write().add();
         self.take_up(Parked::of(entry, live));
+    }
+
+    /// The tab shown; none with no chart open.
+    pub(crate) fn shown_tab(self) -> Option<TabId> {
+        self.tabs.peek().shown
     }
 
     /// Tab `id`'s chart shown, as it was left.
@@ -239,7 +249,7 @@ impl Keyflow {
             let to = (isize::try_from(at).unwrap_or(0) + by).rem_euclid(count);
             tabs.all[usize::try_from(to).unwrap_or(0)].id
         };
-        if self.space() == SpaceId::Home {
+        if self.space() != SpaceId::Chart {
             self.go(SpaceId::Chart);
         } else {
             self.show_tab(next);
@@ -248,7 +258,7 @@ impl Keyflow {
 
     /// The tab shown closed (the close key). What it couldn't do, said.
     pub(crate) fn close_shown(self) -> Option<String> {
-        if self.space() == SpaceId::Home {
+        if self.space() != SpaceId::Chart {
             return Some("Home stays open: go to a chart to close it".to_owned());
         }
         // Read first: closing writes the tabs.
@@ -289,13 +299,11 @@ impl Keyflow {
             tabs.shown = next.as_ref().map(|(id, _)| *id);
             next
         };
-        let home = self.space() == SpaceId::Home;
+        let space = self.space();
         match next {
             Some((_, parked)) => {
                 self.take_up(parked);
-                if home {
-                    self.go(SpaceId::Home);
-                }
+                self.go(space);
             }
             None => {
                 self.take_up(Parked::none());

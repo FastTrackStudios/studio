@@ -716,6 +716,12 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
                 (false, _) if compact => version_y + small_font_size * 0.3,
                 (false, _) => frame_top_y,
             };
+            // Nor into the part's name, when that reaches over it.
+            let ceiling = if compact && snippet_x < version_x + approx_text_width(&version_text, small_font_size) {
+                ceiling.max(version_y + small_font_size * 0.3)
+            } else {
+                ceiling
+            };
             let up = overflow.min((natural_y - ceiling).max(0.0));
             snippet_y = natural_y - up;
             count_in_extra = overflow - up;

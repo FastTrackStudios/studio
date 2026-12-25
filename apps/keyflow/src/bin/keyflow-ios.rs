@@ -9,10 +9,14 @@ mod desktop;
 mod marks;
 #[path = "../phone.rs"]
 mod phone;
+#[path = "../player.rs"]
+mod player;
 #[path = "../remote.rs"]
 mod remote;
 #[path = "../saver.rs"]
 mod saver;
+#[path = "../sets.rs"]
+mod sets;
 
 fn main() -> std::process::ExitCode {
     desktop::main()

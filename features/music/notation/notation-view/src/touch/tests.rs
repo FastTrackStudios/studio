@@ -145,6 +145,44 @@ fn a_joined_piano_key_makes_a_chord_of_the_note_before_it() {
     );
 }
 
+#[test]
+fn a_joined_key_on_a_rest_enters_a_note_of_the_length_chosen() {
+    let mut context = entering();
+    let beat_3 = Pos {
+        bar: 0,
+        tick: 2 * TICKS_PER_QUARTER,
+    };
+    (context.input.state.cursor, context.input.state.selected) = (beat_3, Some(beat_3));
+    let length = context.input.state.duration;
+    let action = play(&mut context, 67, true);
+    written(&mut context, action);
+    let bars = &context.model.as_ref().expect("read").score.bars;
+    let entered = bars[0].index_at(beat_3.tick).map(|n| bars[0].events[n]).expect("a note on beat 3");
+    assert_eq!((entered.pitch().map(Pitch::midi), entered.duration), (Some(67), length));
+    assert!(
+        bars[1].events.iter().all(|event| event.notes().is_empty()),
+        "nothing over the barline"
+    );
+}
+
+#[test]
+fn a_piano_key_in_the_second_voice_is_the_key_pressed_after_a_sharp_in_the_first() {
+    let mut context = entering();
+    let action = play(&mut context, 61, false);
+    written(&mut context, action);
+    context.input.state.voice = 1;
+    context.input.state.selected = None;
+    context.input.state.cursor = Pos {
+        bar: 0,
+        tick: TICKS_PER_QUARTER,
+    };
+    let action = play(&mut context, 60, false);
+    written(&mut context, action);
+    let bar = &context.model.as_ref().expect("read").score.voice_bars(1)[0];
+    let entered: Vec<i32> = bar.events.iter().flat_map(|event| event.notes()).map(Pitch::midi).collect();
+    assert_eq!(entered, [60], "C, not the C sharp of voice 1");
+}
+
 const TICKS_PER_QUARTER: u32 = keyflow_lang::edit::TICKS_PER_WHOLE / 4;
 
 fn anchors() -> Geometry {

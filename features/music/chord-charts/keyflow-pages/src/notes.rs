@@ -19,8 +19,6 @@ pub fn LibraryNotes() -> Element {
     // with the same button: one of them, not both.
     let said_by_import = keyflow.imports.read().said.is_some() && banner.as_ref().is_some_and(|banner| banner.offer.is_some());
     let banner = banner.filter(|_| !said_by_import);
-    let opening = keyflow.opening.read().clone();
-    let mut opening_signal = keyflow.opening;
     let size = if keyflow.phone() {
         format!(
             "height:{}px; padding:0 18px; font:700 14px system-ui, sans-serif;",
@@ -45,6 +43,17 @@ pub fn LibraryNotes() -> Element {
                 }
             }
         }
+        OpeningSong {}
+    }
+}
+
+/// The song being read to be opened, or why it couldn't be.
+#[component]
+pub(crate) fn OpeningSong() -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut opening_signal = keyflow.opening;
+    let opening = opening_signal.read().clone();
+    rsx! {
         if let Some(said) = opening.said() {
             div {
                 "data-opening-song": if matches!(opening, Opening::Failed { .. }) { "failed" } else { "reading" },
@@ -55,7 +64,11 @@ pub fn LibraryNotes() -> Element {
                     button {
                         "data-action": "library.dismiss",
                         style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:transparent; color:{DIM}; font-size:12px; cursor:pointer;",
-                        onclick: move |_| opening_signal.set(Opening::Idle),
+                        onclick: move |_| {
+                            opening_signal.set(Opening::Idle);
+                            // The button goes, and would take the keyboard with it.
+                            keyflow.page_takes_keys();
+                        },
                         "Dismiss"
                     }
                 }

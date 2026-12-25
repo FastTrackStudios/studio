@@ -7046,7 +7046,7 @@ dependencies = [
 [[package]]
 name = "dioxus-test"
 version = "0.1.0"
-source = "git+https://www.github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
+source = "git+https://www.github.com/FastTrackStudios/editor?rev=2c890148d557f60535cfd9ce5921a82427e53c94#2c890148d557f60535cfd9ce5921a82427e53c94"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -7873,7 +7873,7 @@ dependencies = [
 [[package]]
 name = "editor-ext"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
+source = "git+https://github.com/FastTrackStudios/editor?rev=2c890148d557f60535cfd9ce5921a82427e53c94#2c890148d557f60535cfd9ce5921a82427e53c94"
 dependencies = [
  "serde",
  "serde_json",
@@ -7882,7 +7882,7 @@ dependencies = [
 [[package]]
 name = "editor-state"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
+source = "git+https://github.com/FastTrackStudios/editor?rev=2c890148d557f60535cfd9ce5921a82427e53c94#2c890148d557f60535cfd9ce5921a82427e53c94"
 dependencies = [
  "editor-ext",
  "editor-syntax",
@@ -7896,7 +7896,7 @@ dependencies = [
 [[package]]
 name = "editor-syntax"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
+source = "git+https://github.com/FastTrackStudios/editor?rev=2c890148d557f60535cfd9ce5921a82427e53c94#2c890148d557f60535cfd9ce5921a82427e53c94"
 dependencies = [
  "arborium",
  "arborium-theme",
@@ -7906,7 +7906,7 @@ dependencies = [
 [[package]]
 name = "editor-view"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
+source = "git+https://github.com/FastTrackStudios/editor?rev=2c890148d557f60535cfd9ce5921a82427e53c94#2c890148d557f60535cfd9ce5921a82427e53c94"
 dependencies = [
  "blitz-dom",
  "dioxus",
@@ -7926,7 +7926,7 @@ dependencies = [
 [[package]]
 name = "editor-vim"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
+source = "git+https://github.com/FastTrackStudios/editor?rev=2c890148d557f60535cfd9ce5921a82427e53c94#2c890148d557f60535cfd9ce5921a82427e53c94"
 dependencies = [
  "editor-state",
  "tracing",
@@ -12046,6 +12046,10 @@ dependencies = [
  "annotations",
  "app-shell",
  "app-shell-native",
+ "audio-device",
+ "audio-item",
+ "audio-session",
+ "block2 0.6.2",
  "crash-report",
  "deterministic",
  "dioxus",
@@ -12055,9 +12059,20 @@ dependencies = [
  "futures-channel",
  "futures-timer",
  "futures-util",
+ "hound",
+ "item",
  "keyflow-desktop-assembly",
  "keyflow-pages",
+ "keyflow-playback",
  "keyflow-web-assembly",
+ "keyflow-web-engine-assembly",
+ "launcher-home",
+ "launcher-model",
+ "launcher-view",
+ "midi-device",
+ "midi-item",
+ "midi-ports",
+ "mixer",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
@@ -12065,11 +12080,19 @@ dependencies = [
  "serde_json",
  "session-chart",
  "session-text",
+ "setlist",
+ "signal",
  "song-chart",
+ "studio-assembly",
+ "studio-config",
+ "studio-engine",
  "telemetry",
  "telemetry-view",
  "tempfile",
+ "time 26.12.3",
  "tracing",
+ "track",
+ "transport",
  "web-sys",
 ]
 
@@ -12078,46 +12101,26 @@ name = "keyflow-desktop-assembly"
 version = "26.12.3"
 dependencies = [
  "architect",
- "audio",
- "audio-device",
- "audio-files",
- "audio-item-player",
- "audio-session",
- "audio-session-ios",
  "carrier",
  "dirs",
  "engraver",
  "futures-channel",
  "futures-executor",
- "item",
  "keyflow-pages",
  "lopdf 0.36.0",
- "media",
- "metronome",
- "midi",
  "midi-device",
- "midi-item-player",
  "midi-ports",
- "processor",
  "project",
  "project-document",
  "rfd",
- "sample-stream",
- "sampler-bank",
- "sampler-dsp",
- "sampler-engine",
  "session",
  "session-host",
+ "setlist",
+ "setlist-files",
  "socket-carrier",
  "song-chart",
- "sound-card",
  "tempfile",
- "tempo-map",
- "time 26.12.3",
- "timebase",
  "tracing",
- "transport",
- "transport-engine",
 ]
 
 [[package]]
@@ -12213,17 +12216,21 @@ dependencies = [
  "chart-document-text",
  "chart-editing",
  "chart-midi",
+ "chart-playback",
  "chord-chart",
  "chord-chart-view",
  "dioxus",
  "dioxus-ssr",
  "fts-theme",
+ "futures-channel",
  "futures-timer",
  "headless-window",
  "item",
  "keyflow-export",
  "keyflow-import",
  "keyflow-lang",
+ "launcher-model",
+ "launcher-view",
  "marker",
  "midi-conventions",
  "midi-item",
@@ -12232,8 +12239,12 @@ dependencies = [
  "project",
  "session",
  "session-chart",
+ "setlist",
+ "setlist-fake",
+ "song",
  "song-base",
  "song-chart",
+ "song-key",
  "telemetry-view",
  "tempo-map",
  "theme",
@@ -12276,6 +12287,8 @@ dependencies = [
  "keyflow-import",
  "keyflow-pages",
  "keyflow-playback",
+ "launcher-model",
+ "launcher-view",
  "library-bundle",
  "pollster",
  "project",
@@ -12285,8 +12298,12 @@ dependencies = [
  "session-chart",
  "session-host",
  "session-text",
+ "setlist",
+ "setlist-drive",
+ "setlist-files",
  "song-chart",
  "tempo-map",
+ "text-files",
  "tracing",
  "track",
  "wasm-bindgen",
@@ -20502,6 +20519,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-drive"
+version = "26.12.3"
+dependencies = [
+ "drive-access",
+ "drive-access-fake",
+ "drive-walk",
+ "futures-util",
+ "pollster",
+ "serde",
+ "serde_json",
+ "setlist",
+ "song",
+ "text-files",
+]
+
+[[package]]
 name = "setlist-fake"
 version = "26.12.3"
 dependencies = [
@@ -20524,6 +20557,7 @@ dependencies = [
  "song-key",
  "styx-tree",
  "tempfile",
+ "text-files",
  "thiserror 2.0.21",
 ]
 
@@ -21017,6 +21051,7 @@ dependencies = [
  "gate-engine",
  "hound",
  "lan-carrier",
+ "launcher-home",
  "launcher-model",
  "limiter-engine",
  "media",
@@ -23128,7 +23163,6 @@ dependencies = [
  "device-link",
  "dioxus",
  "drive-access",
- "drive-walk",
  "futures-channel",
  "futures-timer",
  "futures-util",
@@ -23153,6 +23187,7 @@ dependencies = [
  "session-text",
  "session-touch",
  "setlist",
+ "setlist-drive",
  "setlist-planner",
  "setlist-send",
  "show-position",
@@ -23164,6 +23199,7 @@ dependencies = [
  "studio-web-assembly",
  "telemetry",
  "tempo-map",
+ "text-files",
  "time 26.12.3",
  "timeline",
  "timeline-view-model",
@@ -23189,6 +23225,7 @@ dependencies = [
  "setlist",
  "setlist-files",
  "signal-rig-link",
+ "text-files",
  "web-carrier",
  "web-drive-access",
 ]
@@ -24241,6 +24278,10 @@ dependencies = [
  "num-traits",
  "regex",
 ]
+
+[[package]]
+name = "text-files"
+version = "26.12.3"
 
 [[package]]
 name = "text-size"

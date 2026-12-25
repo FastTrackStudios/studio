@@ -10,8 +10,9 @@ use drive_access::{
 };
 
 pub use drive_access_fake::FakeDrive;
-pub use setlist_files::{Files, Folders, MemoryFiles};
+pub use setlist_files::Folders;
 pub use signal_rig_link::{Command as RigCommand, Dialled, LinkedRig, RigDial, RigState as LinkedRigState, builtin_parameters};
+use text_files::MemoryFiles;
 /// Live mode's link to a machine's rig: the dial the screen polls, and the
 /// carrier and socket under it (`web-carrier`), kept by the page.
 #[cfg(target_arch = "wasm32")]
@@ -126,6 +127,10 @@ impl DriveAccess for AnyDrive {
 
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
         either!(self, drive => drive.read(org, path).await)
+    }
+
+    fn hash_of(&self, bytes: &[u8]) -> String {
+        either!(self, drive => drive.hash_of(bytes))
     }
 
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {

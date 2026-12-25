@@ -93,6 +93,8 @@ pub struct Keyflow {
     pub transposing: Signal<bool>,
     /// Whether Home's Paste is open ([`crate::paste`]).
     pub pasting: Signal<bool>,
+    /// What is typed in that sheet, kept when it closes unasked.
+    pub(crate) paste_draft: Signal<String>,
     /// Where the chart's right-click menu is open, the window's px
     /// ([`crate::menu`]); none: it isn't.
     pub(crate) menu: Signal<Option<(f64, f64)>>,
@@ -127,8 +129,10 @@ pub struct Keyflow {
     pub resume: Signal<f64>,
     /// Whether a note entered, changed or pressed is heard ([`crate::strike`]).
     pub hear_notes: Signal<bool>,
-    /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
+    /// How loud the chart's piano is beside the song's own tracks: 0 to 1.
     pub mix: Signal<f32>,
+    /// Whether the piano is muted, its level kept.
+    pub piano_muted: Signal<bool>,
     /// The chart's own marks of the person here ([`crate::annotate`]).
     pub marking: Signal<crate::annotate::Marking>,
     /// What marks are being made with; none: the page is pressed as ever.
@@ -141,6 +145,8 @@ pub struct Keyflow {
     pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
+    /// Where the song the player has ends, seconds.
+    ends: Signal<f64>,
     /// Whether the chart has a melody to play beside its chords.
     pub has_melody: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
@@ -188,6 +194,8 @@ pub struct Keyflow {
     pub supply: Signal<Option<Supply>>,
     /// A listed song being read to open, or one that couldn't be.
     pub opening: Signal<Opening>,
+    /// Asked for while another was being read: the last one, opened in its place.
+    pub(crate) wanted: Signal<Option<Entry>>,
     /// Whether the open chart's changes are kept (the app tells it as it writes).
     pub saving: Signal<Saving>,
     /// What the last Import did: Home says it ([`crate::import`]).
@@ -330,6 +338,7 @@ impl Keyflow {
             untouched: Signal::new(None),
             transposing: Signal::new(false),
             pasting: Signal::new(false),
+            paste_draft: Signal::new(String::new()),
             menu: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
@@ -346,13 +355,15 @@ impl Keyflow {
             follows: Signal::default(),
             resume: Signal::new(0.0),
             hear_notes: Signal::new(true),
-            mix: Signal::new(0.5),
+            mix: Signal::new(1.0),
+            piano_muted: Signal::new(false),
             marking: Signal::default(),
             pen: Signal::default(),
             last_pen: Signal::default(),
             practising: Signal::default(),
             practices: Signal::default(),
             has_reference: Signal::new(false),
+            ends: Signal::new(f64::INFINITY),
             has_melody: Signal::new(false),
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
@@ -370,6 +381,7 @@ impl Keyflow {
             saved,
             supply: Signal::new(supply),
             opening: Signal::new(Opening::Idle),
+            wanted: Signal::new(None),
             saving: Signal::new(Saving::Idle),
             imports: Signal::new(crate::import::Imports::default()),
             seen: Signal::new(live.as_ref().map_or(0, crate::live::Live::changed)),
@@ -404,10 +416,10 @@ impl Keyflow {
     /// The space on show.
     #[must_use]
     pub fn space(&self) -> SpaceId {
-        if self.spaces.read().current().id == SpaceId::Home.id() {
-            SpaceId::Home
-        } else {
-            SpaceId::Chart
+        match self.spaces.read().current().id {
+            id if id == SpaceId::Home.id() => SpaceId::Home,
+            id if id == SpaceId::Setlists.id() => SpaceId::Setlists,
+            _ => SpaceId::Chart,
         }
     }
 
@@ -415,6 +427,19 @@ impl Keyflow {
     pub fn run(mut self, action: Action) {
         self.flush_typed();
         self.note.set(None);
+        // The sheet a chart is pasted in gives way to what's done next.
+        if *self.pasting.peek() {
+            self.pasting.set(false);
+        }
+        // One sheet asks at a time: another left under it would have no keyboard.
+        if matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
+            if self.naming.peek().is_some() {
+                self.naming.set(None);
+            }
+            if *self.transposing.peek() {
+                self.transposing.set(false);
+            }
+        }
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);
@@ -445,6 +470,7 @@ impl Keyflow {
             }
             Does::Slots(slots) => self.show_panel(action, slots),
             Does::Own => match action {
+                Action::Space(SpaceId::Setlists) if self.setlists().is_none() => Some("No setlists here".to_owned()),
                 Action::Space(space) => {
                     self.go(space);
                     let open = *self.sheet.peek();
@@ -619,6 +645,8 @@ impl Keyflow {
                     self.step_tab(-1);
                     None
                 }
+                Action::NextSong => self.step_song(1),
+                Action::PreviousSong => self.step_song(-1),
                 // With the pen out they're the marks' steps.
                 Action::Undo | Action::Redo if self.pen.peek().is_some() => {
                     self.step_marks(action == Action::Undo);
@@ -1020,7 +1048,12 @@ impl Keyflow {
         let (from, to, at) = match self.page.peek().selected {
             _ if let Some([(from, beat), (to, _)]) = over => (from, to, u32::from(beat)),
             Selected::Beat { bar, beat } => (bar, bar, beat),
-            Selected::Bar(bar) => (bar, bar, 1),
+            // A mark selected is on its bar: the beat is the mark's.
+            Selected::Bar(bar) => (
+                bar,
+                bar,
+                self.page.peek().marked.as_ref().map_or(1, notation_view::marked::Marked::beat),
+            ),
             Selected::Bars { from, to } => (from.min(to), from.max(to), 1),
             Selected::Section(_) | Selected::Nothing => return Err("Select a bar to mark".to_owned()),
         };
@@ -1035,6 +1068,8 @@ impl Keyflow {
                 *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX);
                 if let Some([(_, first), (_, last)]) = over {
                     (*beat, *until) = (first, last);
+                } else {
+                    *beat = u8::try_from(at).unwrap_or(u8::MAX);
                 }
             }
             BarMark::Dynamic { beat, .. } | BarMark::ATempo { beat } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
@@ -1110,7 +1145,9 @@ impl Keyflow {
             .unwrap_or(*self.resume.peek());
         let from = self.practice_now().starting(&self.last_page.peek(), from);
         self.tell_player();
-        player.0.play(self.practice_now().to_player(from));
+        // Where it ended, it's over: from the top again.
+        let from = if from >= *self.ends.peek() { 0.0 } else { from };
+        player.0.play(from);
         let (mut playhead, mut note) = (self.playhead, self.note);
         playhead.set(from);
         // Playing all the same (the page follows): news, not a refusal.
@@ -1172,13 +1209,15 @@ impl Keyflow {
         match crate::playback::heard(&self.chart.peek()) {
             Ok(heard) => {
                 let mut has_reference = self.has_reference;
-                if *has_reference.peek() == heard.references.is_empty() {
-                    has_reference.set(!heard.references.is_empty());
+                if *has_reference.peek() != heard.has_tracks() {
+                    has_reference.set(heard.has_tracks());
                 }
                 let mut has_melody = self.has_melody;
                 if *has_melody.peek() != heard.has_melody() {
                     has_melody.set(heard.has_melody());
                 }
+                let mut ends = self.ends;
+                ends.set(heard.ends);
                 let practice = self.practice_now();
                 let at = self.playhead.peek().max(*self.resume.peek());
                 let looped = practice
@@ -1186,8 +1225,26 @@ impl Keyflow {
                     .and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
                 player.0.follow(&heard.practised(practice, looped));
             }
-            Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
+            Err(why) => {
+                tracing::debug!(%why, "keyflow: nothing to hear");
+                // Playing, it plays on as it last read; stopped, Play never
+                // plays another chart's song.
+                if *self.playhead.peek() < 0.0 {
+                    player.0.follow(&crate::playback::Heard::nothing());
+                }
+            }
         }
+    }
+
+    /// Stopped once `at` is past the last bar and its sound, to play from the
+    /// start again; not in a loop, nor under a recording, which may go on.
+    pub(crate) fn stop_at_the_end(self, at: f64) {
+        if self.practice_now().looped.is_some() || *self.has_reference.peek() || !crate::playback::is_over(&self.last_page.peek(), at) {
+            return;
+        }
+        self.stop();
+        let mut resume = self.resume;
+        resume.set(0.0);
     }
 
     /// Stop; the playhead stays where it stopped, to play on from there.
@@ -1207,13 +1264,28 @@ impl Keyflow {
         None
     }
 
-    /// The mix set (held to 0..=1) and heard from the next block.
+    /// The piano's level set (held to 0..=1) and heard from the next block;
+    /// muted, it's heard again.
     pub fn set_mix(self, piano: f32) {
         let piano = (piano.clamp(0.0, 1.0) * 100.0).round() / 100.0;
-        let mut mix = self.mix;
+        let (mut mix, mut muted) = (self.mix, self.piano_muted);
         mix.set(piano);
+        muted.set(false);
+        self.tell_level();
+    }
+
+    /// The piano muted, or heard again at its level.
+    pub fn mute_piano(self) {
+        let mut muted = self.piano_muted;
+        let now = *muted.peek();
+        muted.set(!now);
+        self.tell_level();
+    }
+
+    fn tell_level(self) {
+        let level = if *self.piano_muted.peek() { 0.0 } else { *self.mix.peek() };
         if let Some(player) = self.player.peek().clone() {
-            player.0.mix(piano);
+            player.0.level(level);
         }
     }
 
@@ -1233,7 +1305,7 @@ impl Keyflow {
             && *self.follows.peek() != crate::live::Follows::Theirs
             && let Some(player) = self.player.peek().clone()
         {
-            player.0.play(self.practice_now().to_player(seconds));
+            player.0.play(seconds);
         }
     }
 
@@ -1267,7 +1339,7 @@ impl Keyflow {
         self.tell_player();
         let to = now.starting(&self.last_page.peek(), at);
         if now.speed != was.speed || to != at {
-            player.0.play(now.to_player(to));
+            player.0.play(to);
         }
     }
 
@@ -1521,7 +1593,8 @@ impl Keyflow {
             let library = self.library.peek();
             std::iter::once(open)
                 .chain(library.iter().map(|entry| entry.from.clone()))
-                .filter(|from| !from.is_empty())
+                // Never inside a song's Session project.
+                .filter(|from| !from.is_empty() && !from.ends_with(".session"))
                 .find_map(|from| std::path::Path::new(&from).parent().map(std::path::Path::to_path_buf))
                 .or_else(|| self.supply.peek().as_ref().and_then(|supply| supply.folder.clone()))
                 .ok_or("Open a chart from a folder first: a new chart is kept beside it")?
@@ -1611,11 +1684,14 @@ impl Keyflow {
                 && !*self.text_focused.peek()
                 && self.page.peek().selected.bar().is_some()
         };
-        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift).filter(|action| !duplet(action) && !dynamic(action)) {
+        let on_chart = self.space() == SpaceId::Chart;
+        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift)
+            .filter(|action| !duplet(action) && !dynamic(action) && (on_chart || action.off_the_chart()))
+        {
             self.run(action);
             return true;
         }
-        if self.space() != SpaceId::Chart {
+        if !on_chart {
             return false;
         }
         let held = notation_view::keys::Held { shift, ctrl, alt };
@@ -1741,10 +1817,14 @@ impl Keyflow {
     pub(crate) fn read_to_open(self, entry: Entry) {
         let mut opening = self.opening;
         let title = entry.title.clone();
+        let mut wanted = self.wanted;
         if matches!(*opening.peek(), Opening::Reading { .. }) {
             return;
         }
-        let reader = self.supply.peek().as_ref().and_then(|supply| supply.read.clone());
+        let reader = self.supply.peek().as_ref().and_then(|supply| {
+            let sets = || supply.sets.as_ref().and_then(|sets| sets.read.clone());
+            supply.read.clone().or_else(sets)
+        });
         let Some(reader) = reader else {
             opening.set(Opening::Failed {
                 title,
@@ -1756,13 +1836,22 @@ impl Keyflow {
         let reading = (reader.0)(&entry);
         // In the window's own scope: leaving Home doesn't stop it.
         dioxus::core::spawn_forever(async move {
-            match reading.await {
+            let read = reading.await;
+            if let Some(next) = wanted.take().filter(|next| next.from != entry.from) {
+                opening.set(Opening::Idle);
+                self.open(&next);
+                return;
+            }
+            match read {
                 // Not kept in the library: it stays listed, and opening it again reads what is kept now.
                 Ok(read) => {
                     opening.set(Opening::Idle);
                     self.open(&read);
                 }
-                Err(why) => opening.set(Opening::Failed { title, why }),
+                Err(why) => {
+                    self.not_coming();
+                    opening.set(Opening::Failed { title, why });
+                }
             }
         });
     }
