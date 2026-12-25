@@ -3,12 +3,12 @@
 //! says [`Act`]s.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use audio_editor::{Camera, EditTool, Extent};
 use audio_editor_canvas::{Aim, HIT_ROW, Marquee, RULER};
-use editing::{ClassLabel, EventId};
+use editing::{ClassLabel, EditGroupId, EditingAction, EventId};
 use item::{Item, ItemAction, ItemId, Items};
 use tool::{Anchor, Button, Geometry, Input, Out, Pick, Profile, Rect, Tool, Trigger};
 use track::TrackId;
@@ -63,6 +63,8 @@ pub struct Scene {
     /// The hits, in time order, and those picked.
     pub marks: Rc<[Mark]>,
     pub picked: Picked,
+    /// The edit group they're of.
+    pub group: Option<EditGroupId>,
     pub tool: EditTool,
     /// What there is to cut: what plays on each row, and every item (for
     /// ids nobody has). None, the recording's on show: it's never cut.
@@ -323,6 +325,42 @@ impl Scene {
             left.into_iter().chain(right).all(|piece| cuts::whole(items, piece))
         };
         self.mics(row).iter().all(whole).then_some(edge)
+    }
+
+    /// The edit `actions` of `held` are. The hits in a slice slid stay where
+    /// they were put: a quantise leaves them there.
+    fn cut(&self, held: &Cutting, actions: Vec<ItemAction>) -> Edit {
+        let slid = actions.iter().find_map(|action| match action {
+            ItemAction::SlipItem { by, .. } => Some(-by),
+            _ => None,
+        });
+        let (Some(by), Some(id), Some((plays, _)), Some(row)) = (slid, self.group, &self.audio, self.rows.get(held.row)) else {
+            return Edit::Items(actions);
+        };
+        let ids: BTreeSet<ItemId> = actions
+            .iter()
+            .filter_map(|action| match action {
+                ItemAction::SlipItem { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        let slices = plays.iter().flat_map(|on| on.iter()).filter(|item| ids.contains(&item.id));
+        let (from, to) = slices.fold((f64::INFINITY, f64::NEG_INFINITY), |(from, to), item| {
+            (from.min(item.position), to.max(item.end()))
+        });
+        let placed: BTreeMap<_, _> = self
+            .marks
+            .iter()
+            .filter(|mark| (from..to).contains(&mark.at) && (!row.alone || row.class.as_ref() == Some(&mark.class)))
+            .map(|mark| (mark.id.clone(), Some((mark.at + by).max(0.0))))
+            .collect();
+        if placed.is_empty() {
+            return Edit::Items(actions);
+        }
+        Edit::Slipped {
+            items: actions,
+            hits: EditingAction::SetPlaced { id, placed },
+        }
     }
 
     /// What `held`, dragged to `x` as `camera` looks, does to the audio.
@@ -728,7 +766,7 @@ impl Hand {
                         if actions.is_empty() {
                             Vec::new()
                         } else {
-                            vec![Act::Edit(Edit::Items(actions))]
+                            vec![Act::Edit(scene.cut(&cutting, actions))]
                         }
                     }
                     Some(Holding::Cut(_)) => clicked(&scene, &camera, *at, Picked::new()),

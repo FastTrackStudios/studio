@@ -158,7 +158,8 @@ fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, pres
         name,
         class,
         trigger,
-        alone: view.alone.contains(&track),
+        // One of the folder's that isn't the kit's isn't cut with it.
+        alone: view.alone.contains(&track) || group.is_some_and(|group| !group.has(track)),
     }
 }
 

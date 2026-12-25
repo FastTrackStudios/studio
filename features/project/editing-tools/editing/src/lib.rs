@@ -1103,7 +1103,10 @@ impl Editing {
                 check_time(at)?;
                 e.found_at.get_or_insert(e.at);
                 e.at = at;
-                e.origin = Origin::Manual;
+                // One approved stays so: moved, it's still held.
+                if e.origin != Origin::Approved {
+                    e.origin = Origin::Manual;
+                }
                 group.sort();
             }
             EditingAction::MarkEvents { id, ids, mark } => {

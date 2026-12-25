@@ -1028,8 +1028,19 @@ impl Editor for EditingEngine {
                 limit,
                 moves,
             } => {
+                // A mic with no lanes yet has them before it's cut.
+                let bare = song.group(request.group())?.tracks.iter().any(|t| t.lanes.is_none());
+                let song = if bare && matches!(*request, EditRequest::QuantizeEvents { .. }) {
+                    let lanes = EditRequest::SetUpLanes {
+                        group: request.group(),
+                        reset: false,
+                    };
+                    song.after(&self.edit(song.clone(), lanes)?)?
+                } else {
+                    song
+                };
                 let outcome = self.edit(song.clone(), (*request).clone())?;
-                let group = group(request.group())?;
+                let group = song.group(request.group()).cloned()?;
                 let (place, patch) = judge::terms(&request);
                 let settings = group.settings.with(&patch);
                 let lines = judge::lines(&self.media, &song, &group, &settings)?;

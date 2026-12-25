@@ -108,6 +108,22 @@ fn a_folder_opened_shows_the_audio_in_it_until_something_outside_it_is_picked() 
 }
 
 #[test]
+fn a_track_in_the_folder_that_is_not_the_kits_is_edited_on_its_own() {
+    let mut project = song();
+    let mut kit = editing::EditGroup::new(editing::EditGroupId(1), "Kit", edit_classes_dsp::presets::drums());
+    let kick = shown(&project, &[ItemId(30)], &AudioView::default()).expect("the kit").mics[0].track;
+    kit.tracks = vec![editing::GroupTrack::new(kick, [ClassLabel::new("Kick")])];
+    project.editing = editing::Editing::from_groups([kit]);
+    let view = AudioView {
+        folder: Some(TrackId(1)),
+        ..AudioView::default()
+    };
+    let open = shown(&project, &[], &view).expect("the folder");
+    assert!(open.mics.len() > 1);
+    assert!(open.mics.iter().all(|mic| mic.alone == (mic.track != kick)), "{:?}", open.mics);
+}
+
+#[test]
 fn an_edit_group_opens_whole_with_the_drums_it_says() {
     let mut project = song();
     let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Kit", edit_classes_dsp::presets::drums());
@@ -276,6 +292,7 @@ fn hand() -> (Hand, Aim) {
         ]
         .into(),
         picked: Picked::new(),
+        group: None,
         tool: EditTool::Pointer,
         audio: None,
         recorded: Vec::new(),
@@ -719,6 +736,47 @@ fn a_tool_dragged_is_drawn_as_it_goes_and_done_once() {
             BTreeSet::from([0, 1, 2]),
             "{tool:?}: every mic of the kit, and not the one edited alone"
         );
+    }
+}
+
+#[test]
+fn a_slice_slid_by_hand_holds_its_hits_where_they_were_put() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let mut hand = cutter(EditTool::Slip);
+    let scene = hand.scene();
+    {
+        let mut scene = scene.borrow_mut();
+        scene.group = Some(editing::EditGroupId(1));
+        scene.marks = scene.marks.iter().cloned().chain([mark("k3", "Kick", 7.0)]).collect();
+    }
+    hand.input(&place, &press(250.0, HEAD + 50.0, Button::Left));
+    hand.input(&place, &moved(290.0, HEAD + 50.0));
+    let Out::Commit(acts) = hand.input(&place, &let_go(290.0, HEAD + 50.0)) else {
+        panic!("slid")
+    };
+    let [Act::Edit(Edit::Slipped { items, hits })] = &acts[..] else {
+        panic!("{acts:?}")
+    };
+    let slid = items.iter().find_map(|action| match action {
+        ItemAction::SlipItem { id, .. } => Some(*id),
+        _ => None,
+    });
+    let scene = scene.borrow();
+    let (plays, _) = scene.audio.as_ref().expect("the audio");
+    let slice = plays[0].iter().find(|item| Some(item.id) == slid).expect("the slice");
+    let within: Vec<_> = scene
+        .marks
+        .iter()
+        .filter(|mark| slice.position <= mark.at && mark.at < slice.end())
+        .collect();
+    assert!(!within.is_empty() && within.len() < scene.marks.len(), "{:?}", scene.marks);
+    let editing::EditingAction::SetPlaced { placed, .. } = hits else {
+        panic!("{hits:?}")
+    };
+    assert_eq!(placed.len(), within.len());
+    for mark in within {
+        let at = placed[&mark.id].expect("a place");
+        assert!((at - mark.at - 0.4).abs() < 1e-9, "{:?} at {at}", mark.id);
     }
 }
 

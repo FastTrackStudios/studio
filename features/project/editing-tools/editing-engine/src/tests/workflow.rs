@@ -260,6 +260,17 @@ fn a_drum_kit_is_detected_grouped_and_quantized_phase_locked() {
     let (song, _, detect_ms) = run(&engine, &song, detect);
     found_within(&song, "Kick", &kick.iter().map(|k| k.1).collect::<Vec<_>>(), 0.001);
     found_within(&song, "Snare", &snare.iter().map(|s| s.1).collect::<Vec<_>>(), 0.001);
+    // What it would do is known before the mics have their lanes.
+    let tried = editing::EditQuery::Preview {
+        request: Box::new(quantize(16)),
+        items: false,
+        limit: Some(0),
+        moves: None,
+    };
+    let editing::EditAnswer::Preview(tried) = engine.read(song.clone(), tried).unwrap() else {
+        panic!("a preview")
+    };
+    assert_eq!(tried.report.moved, 14, "{:?}", tried.report);
     let (song, lanes, _) = run(
         &engine,
         &song,

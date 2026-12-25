@@ -210,6 +210,12 @@ pub fn AudioEditor(
     // ── the hits ────────────────────────────────────────────────────────
     let marks = use_memo(move || heard.read().marks(kit(), side()));
     let mut picked = use_signal(Picked::new);
+    // One an edit took away isn't picked any more.
+    let picked_there = use_memo(move || {
+        let (marks, picked) = (marks.read(), picked.read());
+        let there = marks.iter().map(|mark| &mark.id).filter(|id| picked.contains(*id));
+        there.cloned().collect::<Picked>()
+    });
     let mut menu = use_signal(|| None::<Opened>);
     // Itself, to give the keys back to once a menu has had them.
     let own = use_hook(|| Rc::new(RefCell::new(None::<Rc<MountedData>>)));
@@ -257,7 +263,7 @@ pub fn AudioEditor(
     let tried = use_hook(|| Rc::new(Cell::new(0u64)));
     use_effect(move || {
         let query = {
-            let (view, opened, heard, picked) = (view.read(), opened.read(), heard.read(), picked.read());
+            let (view, opened, heard, picked) = (view.read(), opened.read(), heard.read(), picked_there.read());
             let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
             group
                 .filter(|_| view.quantising)
@@ -435,13 +441,8 @@ pub fn AudioEditor(
         scene.struck.clone_from(&struck.read());
         scene.classes.clone_from(&classes);
         scene.marks = marks.read().clone();
-        // One an edit took away isn't picked any more.
-        let still: Picked = {
-            let picked = picked.read();
-            let there = scene.marks.iter().map(|mark| &mark.id).filter(|id| picked.contains(*id));
-            there.cloned().collect()
-        };
-        scene.picked = still;
+        scene.picked = picked_there.read().clone();
+        scene.group = shown.group;
         scene.rows = shown
             .mics
             .iter()
@@ -1328,7 +1329,7 @@ pub fn AudioEditor(
                     groove: grooved,
                     comes,
                     working: trying.read().waits(),
-                    part: picked.read().len() > 1,
+                    part: picked_there.read().len() > 1,
                     busy,
                     onset: move |quantise| send.call(Edit::View(AudioEditorAction::SetQuantise { quantise })),
                     ongroove: move |x: f64| {

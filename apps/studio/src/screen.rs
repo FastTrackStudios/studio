@@ -2047,12 +2047,16 @@ impl Screen {
     pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
         use audio_editor_view::{Ask, Edit as Asked};
         use timeline_view_model::editing_ui::EngineAsk;
-        if let Asked::Items(_) | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
+        if let Asked::Items(_) | Asked::Slipped { .. } | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
             self.audio_asked.set(self.audio_asked.get() + 1);
         }
         match edit {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Slipped { items, hits } => {
+                let items = items.into_iter().map(project::ProjectAction::Item);
+                self.run(Edit::Together(items.chain([project::ProjectAction::Editing(hits)]).collect()));
+            }
             Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
             Asked::Engine(asks) => self.run(Edit::Engine(
                 asks.into_iter()
