@@ -20,6 +20,10 @@
 //!   keeper, moves the history's name on ([`SongRoom::took_in`]): a copy that
 //!   was away and made that very change itself mustn't have it twice.
 //!
+//! - **A guest is taken at the carrier's word** ([`Standing`]), whatever they
+//!   say: they never write the file, no history of theirs stays, and what they
+//!   claim to know of the file's versions is passed over.
+//!
 //! It keeps no clock and no thread: its owner calls [`SongRoom::step`], then
 //! the host's own `receive`, `announce` and `heartbeat`.
 //!
@@ -28,7 +32,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use carrier::{Carrier as _, CarrierRef, Event, PeerId, To};
+use carrier::{Carrier as _, CarrierRef, Event, PeerId, Standing, Standings, To};
 use project::{Project as _, ProjectAction, ProjectState};
 use sync::{SharedDocument as _, Version};
 
@@ -49,6 +53,8 @@ const SAY_MS: f64 = 2_000.0;
 const GONE_MS: f64 = 6_000.0;
 /// How long the whole of a history is waited for before it's asked for again.
 const ASK_AGAIN_MS: f64 = 5_000.0;
+/// How long until a guest is given the whole of a history again.
+const GIVEN_MS: f64 = 3_000.0;
 /// The most versions of the file a history remembers.
 const KNOWN: usize = 64;
 
@@ -91,6 +97,7 @@ struct Inner {
     /// one had.
     coming: BTreeMap<u64, Version>,
     carrier: Option<CarrierRef>,
+    standings: Standings,
     inside: Inside,
     others: BTreeMap<PeerId, Other>,
     /// This device may change the song.
@@ -104,6 +111,8 @@ struct Inner {
     said: f64,
     /// The history asked for, and when.
     asked: Option<(u64, f64)>,
+    /// When each guest was last given the whole: it isn't made for them at every word.
+    given: BTreeMap<PeerId, f64>,
     now: f64,
 }
 
@@ -145,6 +154,7 @@ impl SongRoom {
                 known: vec![number_of(file)],
                 coming: BTreeMap::new(),
                 carrier: None,
+                standings: Arc::new(|_| Standing::Member),
                 inside: Inside::default(),
                 others: BTreeMap::new(),
                 edits,
@@ -154,6 +164,7 @@ impl SongRoom {
                 since: now,
                 said: f64::NEG_INFINITY,
                 asked: None,
+                given: BTreeMap::new(),
                 now,
             }),
         })
@@ -177,8 +188,9 @@ impl SongRoom {
 
     /// Come into the room `carrier` reaches. What's answered is the host's own
     /// carrier, through this one.
-    pub fn enter(&self, carrier: CarrierRef, now: f64) -> CarrierRef {
+    pub fn enter(&self, carrier: CarrierRef, standings: Standings, now: f64) -> CarrierRef {
         let mut inner = self.inner();
+        inner.standings = standings;
         inner.inside = Inside::over(carrier.clone());
         inner.carrier = Some(carrier);
         inner.since = now;
@@ -312,7 +324,10 @@ impl SongRoom {
         for event in carrier.receive() {
             match event {
                 Event::Joined { peer } => {
-                    inner.since = now;
+                    // Nothing is decided by a guest, so nothing waits for one.
+                    if inner.is_member(peer) {
+                        inner.since = now;
+                    }
                     inner.said = f64::NEG_INFINITY;
                     inner.inside.arrived(Event::Joined { peer });
                 }
@@ -325,13 +340,20 @@ impl SongRoom {
                         from,
                         bytes: frame.to_vec(),
                     }),
-                    Some(Word::Says(says)) => inner.heard(from, says),
-                    Some(Word::Ask(tag)) if tag == inner.tag && !inner.apart => {
+                    Some(Word::Says(says)) => {
+                        let says = if inner.is_member(from) { says } else { says.of_a_guest() };
+                        inner.heard(from, says);
+                    }
+                    Some(Word::Ask(tag)) if tag == inner.tag && !inner.apart && inner.may_ask(from) => {
                         if let Ok(Some(whole)) = self.song.updates_since(Version::NOTHING) {
                             let _ = carrier.send(To::Peer(from), Word::Whole(tag, &whole.0).write());
                         }
                     }
-                    Some(Word::Whole(tag, whole)) => self.take(&mut inner, from, tag, whole),
+                    Some(Word::Whole(tag, whole)) => {
+                        if inner.is_member(from) {
+                            self.take(&mut inner, from, tag, whole);
+                        }
+                    }
                     Some(Word::Ask(_)) | None => {}
                 },
             }
@@ -391,6 +413,19 @@ fn after(tag: u64, number: u64) -> u64 {
 }
 
 impl Inner {
+    fn is_member(&self, peer: PeerId) -> bool {
+        (self.standings)(peer) == Standing::Member
+    }
+
+    fn may_ask(&mut self, from: PeerId) -> bool {
+        if self.is_member(from) {
+            return true;
+        }
+        let now = self.now;
+        self.given.retain(|_, at| now - *at < GIVEN_MS);
+        self.given.insert(from, now).is_none()
+    }
+
     fn is_settled(&self) -> bool {
         self.now - self.since >= SETTLE_MS
     }
@@ -444,7 +479,9 @@ impl Inner {
             }
         }
         if !self.others.contains_key(&from) {
-            self.since = self.now;
+            if self.is_member(from) {
+                self.since = self.now;
+            }
             self.said = f64::NEG_INFINITY;
         }
         let heard_ms = self.now;

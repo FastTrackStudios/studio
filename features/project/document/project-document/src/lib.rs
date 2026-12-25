@@ -361,6 +361,11 @@ impl ProjectDocument {
         self.copy().includes(their_version)
     }
 
+    /// Whether all `change` adds to this copy is by authors `theirs` knows.
+    pub fn adds_only_by(&self, change: &[u8], theirs: impl Fn(u64) -> bool) -> bool {
+        self.copy().adds_only_by(change, theirs)
+    }
+
     /// All that was ever done here, as text that is the same wherever the
     /// same was done.
     pub fn history(&self) -> String {

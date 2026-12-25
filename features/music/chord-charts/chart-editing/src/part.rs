@@ -29,6 +29,26 @@ pub struct Part {
 /// As [`transpose`](crate::transpose): what in it can't be moved.
 pub fn part_of(text: &str, ways: &[i8], name: &str, treble: bool) -> Result<Part, ChartRefusal> {
     let chart = read_document(text).map_err(ChartRefusal::does_not_read)?;
+    let by_number = chart
+        .sections
+        .iter()
+        .flat_map(ChartSection::measures)
+        .flat_map(|bar| &bar.melodies)
+        .flat_map(|melody| &melody.notes)
+        .any(|note| note.scale_degree.is_some());
+    // Moved by letter: a number goes to the tonic nearest C, which in the new
+    // key may be an octave from where the note went.
+    if ways.iter().any(|by| by % 12 != 0)
+        && let Some(lettered) = crate::transpose::lettered(text, &chart)
+        && let Ok(part) = made(&lettered, ways, name, treble, by_number)
+    {
+        return Ok(part);
+    }
+    made(text, ways, name, treble, by_number)
+}
+
+fn made(text: &str, ways: &[i8], name: &str, treble: bool, by_number: bool) -> Result<Part, ChartRefusal> {
+    let chart = read_document(text).map_err(ChartRefusal::does_not_read)?;
     let off = |by: i8| melody_middle(&chart).map_or(0.0, |middle| (middle + f64::from(by) - MIDDLE_LINE).abs());
     let semitones = ways
         .iter()
@@ -43,13 +63,6 @@ pub fn part_of(text: &str, ways: &[i8], name: &str, treble: bool) -> Result<Part
     };
     // Notes by their numbers in a chart that names no key are read as in C:
     // the part says which key they're in.
-    let by_number = chart
-        .sections
-        .iter()
-        .flat_map(ChartSection::measures)
-        .flat_map(|bar| &bar.melodies)
-        .flat_map(|melody| &melody.notes)
-        .any(|note| note.scale_degree.is_some());
     if by_number && semitones % 12 != 0 && crate::transpose::key_at(text, 1).is_none() {
         let key = crate::transpose::MAJORS[usize::from(semitones.rem_euclid(12).unsigned_abs())];
         let now = read_document(&moved).map_err(ChartRefusal::does_not_read)?;

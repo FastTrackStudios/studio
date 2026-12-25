@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use architect::Traced;
-use carrier::{CarrierRef, Connection, ConnectionAction, Invite};
+use carrier::{CarrierRef, Connection, ConnectionAction, Invite, Standings};
 use keyflow_pages::live::{Keeper, Live};
 use project::{ProjectAction, ProjectState};
 use project_document::ProjectDocument;
@@ -33,6 +33,9 @@ pub struct Person {
     pub device: session::DeviceKind,
     /// They may change the song, not only look on.
     pub edits: bool,
+    /// The song's file is theirs to write; not so for someone let in by a
+    /// link, whose changes a member who has it open keeps.
+    pub keeps: bool,
 }
 
 /// What a step came to, for the owner to see to.
@@ -76,11 +79,12 @@ fn copies(changes: Arc<AtomicU64>) -> Make {
         document.0.on_change(move |_| {
             counted.fetch_add(1, Ordering::AcqRel);
         });
-        let (includes, history) = (document.clone(), document.clone());
+        let (includes, adds, history) = (document.clone(), document.clone(), document.clone());
         Copy {
             project: document.clone(),
             shared: document,
             includes: Arc::new(move |version| includes.0.includes(&version.0)),
+            adds_only: Arc::new(move |update, peer| adds.0.adds_only_by(&update.0, |author| peer.is_author(author))),
             history: Arc::new(move || history.0.history()),
         }
     })
@@ -94,7 +98,7 @@ impl Together {
     pub fn open(file: &ProjectState, person: &Person, now: f64) -> Result<Together, Unopened> {
         let changes = Arc::new(AtomicU64::new(0));
         let me = person.author;
-        let room = SongRoom::open(copies(changes.clone()), again, me.peer(), file, person.edits, now)?;
+        let room = SongRoom::open(copies(changes.clone()), again, me.peer(), file, person.edits && person.keeps, now)?;
         let window = session_host::Me {
             author: me,
             name: person.name.clone(),
@@ -122,9 +126,13 @@ impl Together {
         })
     }
 
-    /// Everyone `carrier` reaches has this chart open too, from now on.
-    pub fn enter(&self, carrier: CarrierRef, now: f64) {
-        let inside = self.room.enter(carrier, now);
+    /// Everyone `carrier` reaches has this chart open too, from now on, each
+    /// held to what `standings` says they may do.
+    pub fn enter(&self, carrier: CarrierRef, standings: Standings, now: f64) {
+        let song = self.room.song();
+        self.host
+            .hold_to(standings.clone(), Arc::new(move |peer, update| song.adds_only(update, peer)));
+        let inside = self.room.enter(carrier, standings, now);
         self.host.attach(
             inside,
             Connection::Joined {

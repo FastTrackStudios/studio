@@ -222,3 +222,13 @@ fn every_bar_of_a_chart_takes_a_word() {
         assert_eq!(sing(&edited, 1, &[at(bar.number, 2.0, "")]), text);
     }
 }
+
+#[test]
+fn words_in_a_section_with_a_melody_after_them_stay_on_their_own_line() {
+    let text = "Steady\n#C 120bpm 4/4\n\nVS 2\nC F\n[lyrics lrc]\n@1 One\n[melody] m{ C5:1 | D5:1 }\n";
+    let written = sing(text, 1, &[at(1, 2.0, "two"), at(2, 1.0, "three")]);
+    let (words, melody) = written.split_once("[melody]").expect("the melody is there");
+    assert!(words.contains("two") && words.contains("three"), "{written}");
+    assert_eq!(melody, " m{ C5:1 | D5:1 }\n");
+    assert_eq!(sung(&written, 1).len(), 2, "both on the page: {written}");
+}

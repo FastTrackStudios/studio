@@ -168,6 +168,9 @@ enum NotKept {
     Yet(Saving),
     /// It can't: it stays in this page only.
     Ever(Saving),
+    /// Drive takes no write to it from this person: it stays on this device
+    /// until they decide what becomes of it.
+    Refused,
 }
 
 impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
@@ -238,6 +241,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         let mut next = self.unsaved.begin();
         while let Some((song, chart)) = next {
             let kept = self.put_away(&song).await;
+            let mut refused = false;
             let said = match self.write(&song, &chart, kept).await {
                 // Nothing to write (what a merge made the window read again): what was said stands.
                 Ok(None) => self.said.borrow().clone().unwrap_or(Saving::Saved),
@@ -246,6 +250,10 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                     said
                 }
                 Err(NotKept::Ever(said)) => said,
+                Err(NotKept::Refused) => {
+                    refused = true;
+                    read_only(kept)
+                }
                 Err(NotKept::Yet(said)) => {
                     self.unsaved.failed();
                     saving.set(said);
@@ -254,10 +262,11 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 }
             };
             // Changed again while it was written: Saving until that is too.
-            if self.unsaved.settled() || matches!(said, Saving::Failed(_)) {
+            if self.unsaved.settled() || matches!(said, Saving::Failed(_) | Saving::Waiting(_)) {
                 saving.set(said);
             }
-            next = self.unsaved.done();
+            // Refused, it's here still: opened again it has it, and the device keeps it.
+            next = if refused { self.unsaved.refuse() } else { self.unsaved.done() };
             self.put_away(&song).await;
         }
     }
@@ -282,7 +291,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         let song = chart.song.clone().ok_or_else(|| never("this chart is not a song".to_owned()))?;
         let path = DocPath::new(at).ok_or_else(|| never(format!("{at} is no place on Drive")))?;
         if self.refused.borrow().contains(at) {
-            return Err(NotKept::Ever(read_only()));
+            return Err(NotKept::Refused);
         }
         // A change made elsewhere is done to the page's copy, which is then what's written:
         // the document of the tab it's open in, or, when that has been closed since, the song alone.
@@ -373,7 +382,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 if let Some(together) = &together {
                     together.room().may_only_look();
                 }
-                Err(NotKept::Ever(read_only()))
+                Err(NotKept::Refused)
             }
             // Put away on the device meanwhile (`unwritten`).
             Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(match kept {
@@ -421,6 +430,10 @@ async fn shared(together: &keyflow_live_assembly::Together) -> Shared {
 }
 
 /// What's said of a song Drive won't take a write to.
-fn read_only() -> Saving {
-    Saving::Failed("this song is read-only for you, so your changes stay in this page".to_owned())
+/// `kept`: this device has the changes.
+fn read_only(kept: bool) -> Saving {
+    match kept {
+        true => Saving::Waiting("This song is read-only for you. Your changes are kept on this device only".to_owned()),
+        false => Saving::Failed("this song is read-only for you, so your changes stay in this page".to_owned()),
+    }
 }

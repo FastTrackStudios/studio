@@ -611,6 +611,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let (filling, replacing) = (rig.filling, rig.replacing);
     use_effect(move || {
         if filling.read().is_some() || replacing.read().is_some() {
+            building.set(false);
             middle.set(MainView::Browser);
         }
     });
@@ -892,7 +893,6 @@ fn TabletFoot(
     fx: bool,
     on_fx: EventHandler<()>,
 ) -> Element {
-    let rig = use_context::<Rig>();
     let (chart, routing, browser, arrangement) = (
         middle == MainView::Chart && has_chart,
         middle == MainView::Routing || (middle == MainView::Chart && !has_chart),
@@ -999,11 +999,6 @@ fn TabletFoot(
                     path { d: "M2 6h0.8M7.2 6H16M2 12h8.8M15.2 12H16", stroke: ink(fx), stroke_width: "1.4", stroke_linecap: "round" }
                 }
             }
-            Rule {}
-            shell::SetupButton { on: false, onclick: {
-                let rig = rig.clone();
-                move |_| rig.say("Setup isn't in this Signal yet")
-            } }
         }
     }
 }

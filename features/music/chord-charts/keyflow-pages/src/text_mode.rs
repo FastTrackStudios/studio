@@ -11,8 +11,6 @@ use crate::touch_bar::{GROUND, HAIR, Key, SIDE, WRITE};
 use crate::touch_edit::Pane;
 use crate::turning::WayKey;
 
-/// What its editor is reached by.
-const ENTRY: &str = "keyflow-text-entry";
 /// A line of it, px. Its letters are 16 px: smaller, Safari zooms the page
 /// to what is typed in.
 const LINE: f64 = 24.0;
@@ -55,15 +53,6 @@ impl Keyflow {
 #[component]
 pub fn TextEntry() -> Element {
     let keyflow: Keyflow = use_context();
-    let selected = use_memo(move || keyflow.page.read().selected);
-    // The keyboard as it opens, and again when the chart is pressed: the
-    // caret is there then. Not when the keyboard is put away.
-    use_effect(move || {
-        let _ = selected();
-        if !*keyflow.text_focused.peek() {
-            let _ = chord_chart_view::view::focus(ENTRY);
-        }
-    });
     let problem = use_context::<crate::state::Problems>().0.read().first().cloned();
     rsx! {
         style { ".kf-code-editor .kf-code-editor-frame, .kf-code-editor .editor-root, .kf-code-editor .editor-root .cm-line {{ font-size:16px; line-height:{LINE}px; }}" }
@@ -82,12 +71,13 @@ pub fn TextEntry() -> Element {
             div {
                 "data-text-lines": "",
                 style: "flex:1 1 0; min-width:0; height:{LINE * LINES}px; display:flex; flex-direction:column;",
-                TextEditor { entry: ENTRY }
+                TextEditor { entry: true }
             }
             // On its side the phone has no bar over the chart: the ways out are here.
             if keyflow.sideways() {
                 div { style: "flex:none; width:{SIDE * 4.0}px; height:{SIDE}px; display:flex;",
                     onmousedown: move |event: MouseEvent| event.prevent_default(),
+                    onpointerdown: move |event| crate::touch_bar::keeps_keyboard(&event),
                     WayKey { wide: 2.0 }
                     Key { mark: "done", says: "Done", lit: false, plain: true, icon: WRITE, onpress: move |()| keyflow.touch_done() }
                 }

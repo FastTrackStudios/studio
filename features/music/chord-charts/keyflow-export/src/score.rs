@@ -458,13 +458,15 @@ impl<'c> Score<'c> {
                         continue;
                     }
                     let at = exact(f64::from(syllable.beat)) * 4 / i64::from(bar.meter.1);
+                    // A hyphen inside a syllable is kept from the lane as one that never breaks.
+                    let text = syllable.text.replace('\u{2011}', "-");
                     match bar.sung.last_mut().filter(|before| before.at == at && before.verse == verse) {
                         // Sung from one place: one text under one note.
                         Some(before) => {
                             if !before.hyphen {
                                 before.text.push(' ');
                             }
-                            before.text.push_str(&syllable.text);
+                            before.text.push_str(&text);
                             before.hyphen = syllable.hyphen_after;
                             before.ends_line = syllable.line_break_after;
                         }
@@ -472,7 +474,7 @@ impl<'c> Score<'c> {
                             bar.sung.push(Sung {
                                 at,
                                 verse,
-                                text: syllable.text.clone(),
+                                text,
                                 continues,
                                 hyphen: syllable.hyphen_after,
                                 held: false,

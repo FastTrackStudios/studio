@@ -754,9 +754,7 @@ fn write_melodies(
         let voice = melody.voice;
         let beat = reached.entry(voice).or_default();
         for note in &melody.notes {
-            let length = 4.0 / f64::from(note.duration.max(1))
-                * if note.dotted { 1.5 } else { 1.0 }
-                * note.tuplet.map_or(1.0, |ratio| ratio.as_f64());
+            let length = note_length(note);
             let sounds = sounding(note, key);
             // A slash, rest or space has no pitch: its octave (which the
             // parser gives a slash) isn't written.
@@ -790,6 +788,11 @@ fn write_melodies(
             *beat += length;
         }
     }
+}
+
+/// How long a melody's note is, in quarters.
+fn note_length(note: &MelodyNote) -> f64 {
+    4.0 / f64::from(note.duration.max(1)) * if note.dotted { 1.5 } else { 1.0 } * note.tuplet.map_or(1.0, |ratio| ratio.as_f64())
 }
 
 /// The lane a melody's note is written in: its voice, and whether it's cue notes.
@@ -1572,10 +1575,29 @@ fn text(
                     let mut notes = notes.clone();
                     notes.sort_by_key(|(at, _)| *at);
                     let cue = if *cue { "cue " } else { "" };
-                    // A lane that comes in later waits for it.
-                    let late = notes.first().map_or(0, |(at, _)| at - bar.at);
-                    let waits = waits(late as f64 / TICKS_PER_QUARTER as f64);
-                    let said: Vec<String> = waits.into_iter().chain(notes.into_iter().map(|(_, t)| t)).collect();
+                    // A lane that comes in later, or back after a gap, waits for it.
+                    let mut said: Vec<String> = Vec::new();
+                    let mut reached = Some(0.0);
+                    let mut length = 0.0;
+                    let mut plain: Vec<String> = Vec::new();
+                    for (at, token) in notes {
+                        let from = (at - bar.at) as f64 / TICKS_PER_QUARTER as f64;
+                        let gap = reached.map_or(0.0, |reached: f64| (from - reached).max(0.0));
+                        said.extend(waits(gap));
+                        if plain.is_empty() {
+                            plain.extend(waits(gap));
+                        }
+                        let read = chord_chart::chart::melody::Melody::parse(&token).ok();
+                        let own = read.and_then(|melody| Some(note_length(melody.notes.first()?)));
+                        reached = own.map(|own| from + own);
+                        length += gap + own.unwrap_or(0.0);
+                        plain.push(token.clone());
+                        said.push(token);
+                    }
+                    // Notes dragged over each other: the waits would push the last out of the bar.
+                    if length > quarters(bar.meter) + 0.01 {
+                        said = plain;
+                    }
                     format!("m{{ {cue}{} }}", said.join(" "))
                 })
                 .collect();

@@ -486,6 +486,7 @@ pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static s
         }
         A::ToggleChordMark { .. } if in_input => Some("Leave note input (Esc) and select the chord's beat first"),
         A::ToggleChordMark { .. } => Some("This mark is a chord's: select the beat of a chord first"),
+        A::AddInterval { .. } if !in_input => Some("An interval goes on the note just entered: press N first"),
         A::EnterSpace => Some("A silent space is entered in note input: press N first"),
         A::ToggleTie
         | A::ToggleSlur
@@ -887,6 +888,9 @@ pub(crate) fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32
 fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput, full: bool) -> Option<Rect> {
     if input.mode().is_input() {
         let (bar, tick) = modes::place(input.state.cursor);
+        // Text is written from its bar's start, wherever in it the cursor is.
+        let text = input.mode() == keyflow_lang::edit::Mode::Syntax;
+        let (tick, full) = if text { (0, false) } else { (tick, full) };
         let rect = slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6)?;
         // The chart's last bar full: after its last note, not on it.
         let end = geometry

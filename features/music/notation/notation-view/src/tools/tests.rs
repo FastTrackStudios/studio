@@ -625,3 +625,57 @@ fn two_chords_run_together_stay_in_the_field_and_are_said() {
         context.said
     );
 }
+
+/// A number's shape is the one for the key its bar is in.
+#[test]
+fn a_numbers_shape_is_found_in_the_key_of_its_bar() {
+    let page = ChartPage {
+        sections: vec![PageSection {
+            name: "Verse".into(),
+            bars: (1..=3).map(|number| bar(number, vec![slot(0, "4")])).collect(),
+        }],
+        ..page()
+    };
+    let mut context = Context {
+        page,
+        model: Some(Rc::new(
+            Model::read("Song\n#C 120bpm 4/4\n\\frets = \"4 x33211\"\n\nVS 3\n4\n#G 4\n4\n").expect("reads"),
+        )),
+        ..Context::default()
+    };
+    for (bar, shape) in [(1, "x33211"), (2, "x32010")] {
+        context.editing = gesture::Editing {
+            selected: Selected::Beat { bar, beat: 1 },
+            typing: None,
+        };
+        assert_eq!(run(&mut context, ChartViewAction::TypeFrets), None);
+        assert_eq!(
+            context.editing.typing.clone().map(|typing| typing.text),
+            Some(shape.into()),
+            "bar {bar}"
+        );
+    }
+}
+
+#[test]
+fn text_is_typed_over_the_start_of_the_bar_it_is_written_from() {
+    let on_beat_three = |mode| NoteInput {
+        state: keyflow_lang::edit::InputState {
+            mode,
+            cursor: keyflow_lang::edit::Pos {
+                bar: 1,
+                tick: keyflow_lang::edit::TICKS_PER_WHOLE / 2,
+            },
+            ..Default::default()
+        },
+        typed: String::new(),
+    };
+    let caret = |mode, full| caret_of(&geometry(), &Editing::default(), &on_beat_three(mode), full).map(|caret| caret.x);
+    assert_eq!(
+        caret(keyflow_lang::edit::Mode::NoteName, false),
+        Some(150.0),
+        "a note goes in on the beat"
+    );
+    assert_eq!(caret(keyflow_lang::edit::Mode::Syntax, false), Some(100.0));
+    assert_eq!(caret(keyflow_lang::edit::Mode::Syntax, true), Some(100.0), "a full bar too");
+}

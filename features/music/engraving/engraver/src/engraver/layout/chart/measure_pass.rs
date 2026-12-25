@@ -307,6 +307,9 @@ pub struct MeasureMeasurements {
     /// Calculated from actual chord widths + minimum gaps.
     pub min_width: f64,
 
+    /// `min_width` when the bar opens a line, where a chord pushed into it is printed too.
+    pub line_start_min_width: f64,
+
     /// Number of visible chords in this measure.
     pub visible_chord_count: usize,
 
@@ -320,6 +323,7 @@ impl Default for MeasureMeasurements {
         Self {
             chord_widths: Vec::new(),
             min_width: 0.0,
+            line_start_min_width: 0.0,
             visible_chord_count: 0,
             chord_layouts: Vec::new(),
         }
@@ -584,6 +588,23 @@ pub fn measure_measure_with_config(
     } else {
         super::symbol_spacing::symbol_body_min_width(&segments, &symbols, symbol_spacing)
     };
+    let line_start_min_width = if is_section_boundary || num_segments == 0 {
+        min_width
+    } else {
+        let opening = super::symbol_spacing::printed_symbols(
+            measure,
+            style,
+            measure.time_signature,
+            true,
+            &rhythm_result.internal_push_onsets(),
+            &rhythm_result.spillback_onsets(),
+        );
+        if opening.len() == symbols.len() {
+            min_width
+        } else {
+            super::symbol_spacing::symbol_body_min_width(&segments, &opening, symbol_spacing).max(min_width)
+        }
+    };
     for layout in &mut chord_layouts {
         if let Some(symbol) = symbols.iter().find(|s| s.chord_idx == Some(layout.chord_index)) {
             layout.segment_index = segments.iter().rposition(|(start, _)| *start <= symbol.onset).unwrap_or(0);
@@ -626,6 +647,7 @@ pub fn measure_measure_with_config(
     MeasureMeasurements {
         chord_widths,
         min_width,
+        line_start_min_width,
         visible_chord_count,
         chord_layouts,
     }
@@ -765,6 +787,7 @@ mod tests {
         let measurements = MeasureMeasurements {
             chord_widths: vec![50.0],
             min_width: 0.0,
+            line_start_min_width: 0.0,
             visible_chord_count: 1,
             chord_layouts: Vec::new(),
         };
@@ -775,6 +798,7 @@ mod tests {
         let measurements_triplet = MeasureMeasurements {
             chord_widths: vec![50.0, 50.0],
             min_width: 100.0,
+            line_start_min_width: 100.0,
             visible_chord_count: 2,
             chord_layouts: Vec::new(),
         };

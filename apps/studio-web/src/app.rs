@@ -29,7 +29,7 @@ pub struct Ready {
     /// Whether edits are saved to Drive (signed in; a link writes nothing yet).
     pub writes: bool,
     /// The device relay, when one is named (src/device.rs).
-    pub relay: Option<String>,
+    pub relay: Option<crate::device::Relay>,
     /// The public demo this page is in, when it was opened on `/demo` (src/demo.rs).
     pub sandbox: Option<crate::demo::Sandbox>,
     /// The page's player sharing its transport with the demo's other visitors.
@@ -45,10 +45,6 @@ impl PartialEq for Ready {
         self.library == other.library && self.start == other.start && Rc::ptr_eq(&self.players, &other.players)
     }
 }
-
-/// How a save that failed starts, until one goes through.
-#[cfg(feature = "session-pages")]
-const UNSAVED: &str = "Not saved to Drive";
 
 /// What a browser lays out unlike Blitz: Chart's engraved page scrolls
 /// itself (`flex: 1 1 0`, `height: 100%`), which Chrome sizes to nothing
@@ -261,11 +257,8 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     }
     let start = opening.in_app(product.app, setlist);
     // The demo is no device an agent reaches.
-    let relay = opening
-        .device
-        .clone()
-        .or_else(|| config.as_ref().and_then(|config| config.devices.clone()))
-        .filter(|_| sandbox.is_none() && sign_in.is_none());
+    let ours = config.as_ref().and_then(|config| config.devices.clone());
+    let relay = crate::device::Relay::of(opening.device.clone(), ours).filter(|_| sandbox.is_none() && sign_in.is_none());
     let shared = sandbox
         .as_ref()
         .map(|sandbox| crate::demo::Shared::join(players.clone(), &library.drive, sandbox));
@@ -555,7 +548,11 @@ pub fn Studio(ready: Ready) -> Element {
         });
         move || {
             spawn(async move {
-                let token = studio_web_assembly::sign_in::fresh_token(60_000.0).await;
+                // A link may name any relay: only the deploy's is told who this is.
+                let token = match &relay {
+                    Some(relay) if relay.ours => studio_web_assembly::sign_in::fresh_token(60_000.0).await,
+                    _ => None,
+                };
                 if let Some(link) = crate::device::start(relay, token, crate::product::get().app.name(), page) {
                     std::mem::forget(link);
                 }
@@ -613,28 +610,24 @@ pub fn Studio(ready: Ready) -> Element {
         let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
         move |file: std::path::PathBuf| -> crate::session_view::Keep {
             let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
-            Rc::new(move |project: &project::ProjectState| {
-                library.store.files().fill(&file, session_text::to_text(project));
-                let (refresh, runtime) = (refresh.clone(), runtime.clone());
-                library::save_soon(&library, move |saved| {
-                    match (saved, said, dioxus::core::RuntimeGuard::new(runtime.clone())) {
-                        (Ok(saved), mut said, _inside) if !saved.conflicts.is_empty() => {
-                            said.set(Some(
-                                "Changed elsewhere first: read again from Drive. Make the edit again.".to_owned(),
-                            ));
-                            refresh();
-                        }
-                        (Ok(_), mut said, _inside) => {
-                            if said.peek().as_ref().is_some_and(|said| said.starts_with(UNSAVED)) {
-                                said.set(None);
-                            }
-                        }
-                        (Err(why), mut said, _inside) => said.set(Some(format!("{UNSAVED}: {why}"))),
-                    }
-                });
+            Rc::new(move |was: &project::ProjectState, project: &project::ProjectState| {
+                // Another device's change is in the file and not on this page yet: shown.
+                if library::keep_session(&library, &file, was, project) {
+                    refresh();
+                }
+                save_sessions(&library, said, refresh.clone(), runtime.clone());
             })
         }
     };
+    // Leaving with what isn't on Drive yet asks first: a session's edits are
+    // on this page alone.
+    #[cfg(feature = "session-pages")]
+    use_hook({
+        let leaving = library.clone();
+        move || {
+            browser::warn_while(move || writes && !crate::demo::resetting() && leaving.unwritten());
+        }
+    });
     // Each frame: where the player is, and where the song shown is.
     use_future({
         let player = player.clone();
@@ -1202,6 +1195,26 @@ impl crate::device::Page for DevicePage {
     fn now(&self) -> f64 {
         show::now_ms()
     }
+}
+
+/// What was edited written to Drive soon, and what came of it said.
+#[cfg(feature = "session-pages")]
+fn save_sessions(library: &Library, said: Signal<Option<String>>, refresh: impl Fn() + 'static, runtime: Rc<dioxus::core::Runtime>) {
+    library::save_soon(library, move |saved| {
+        let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+        let mut said = said;
+        let elsewhere = matches!(&saved, Ok(saved) if saved.lost + saved.conflicts.len() + saved.copies.len() > 0);
+        // A session's edits are on this page alone until they're on Drive.
+        match crate::set_editing::wrong(saved, false) {
+            Some(why) => said.set(Some(why)),
+            // Said while it wasn't saved, and it is now.
+            None if said.peek().as_deref().is_some_and(crate::set_editing::says_unsaved) => said.set(None),
+            None => {}
+        }
+        if elsewhere {
+            refresh();
+        }
+    });
 }
 
 #[cfg(all(test, feature = "signal-pages"))]

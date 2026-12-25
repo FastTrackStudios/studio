@@ -474,6 +474,10 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
 /// there is a pointer: on a phone a touch would leave it on.
 const CONTROLS: &str = "
 [data-keyflow-window] :is(button, input, select, textarea) { font-family: inherit; }
+@media (pointer: coarse) {
+    [data-home] [data-action^=chart] { min-height: 44px; padding: 0 14px !important; font-size: 14px !important; }
+    .kf-by-key { display: none; }
+}
 @media (hover: hover) {
 [data-palette]:hover, [data-tool]:hover, [data-title-button]:hover, [data-tab-new]:hover, [data-tab][data-tab-open=false]:hover { box-shadow: inset 0 0 0 99px rgba(255, 255, 255, 0.07); }
 [data-menu-row]:hover { background: #6D28D9; }
@@ -698,6 +702,8 @@ fn ChartCentre() -> Element {
     let mut told = keyflow.page;
     // The chart as it was when the page was last pressed.
     let mut pressed = use_signal(|| None::<u64>);
+    // Where a press began, and whether the text was being typed then.
+    let mut down = use_hook(|| CopyValue::new(None));
     let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
     // Stopped, a phone's chart shows where Play starts again, as its progress does.
     let playhead = match (keyflow.playhead)() {
@@ -726,7 +732,20 @@ fn ChartCentre() -> Element {
         div {
             "data-slot-centre": "chart",
             style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
-            onpointerdown: move |_| pressed.set(Some(keyflow.chart.peek().revision)),
+            onpointerdown: move |event| {
+                pressed.set(Some(keyflow.chart.peek().revision));
+                down.set(Some((event.client_coordinates(), *keyflow.text_focused.peek())));
+            },
+            // Pressed, or scrolled while the text was typed: a phone's text
+            // has the keyboard again. A finger's press sends no click.
+            onpointerup: move |event| {
+                let Some((from, typed)) = down.take() else { return };
+                let pressed = (event.client_coordinates() - from).length() < 10.0;
+                if keyflow.text_entry() && (pressed || typed) {
+                    let mut presses = keyflow.text_pressed;
+                    *presses.write() += 1;
+                }
+            },
             // Chosen by hand, a place is that place: no longer the one after the chord just written.
             onclick: move |_| {
                 let mut touch = keyflow.touch;
@@ -943,7 +962,7 @@ fn Home() -> Element {
                 div {
                     div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "Snippets" }
                     if snippets.is_empty() {
-                        div { style: "color:{DIM};", "None yet: select bars in a chart and press Ctrl+Shift+S to keep them" }
+                        div { style: "color:{DIM};", "None yet" span { class: "kf-by-key", ": select bars in a chart and press Ctrl+Shift+S to keep them" } }
                     }
                     for (n, entry) in snippets.into_iter().enumerate() {
                         LibraryRow { key: "{n}", entry }
