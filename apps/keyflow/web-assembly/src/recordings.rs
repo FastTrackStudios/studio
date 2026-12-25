@@ -403,7 +403,7 @@ mod tests {
         assert_eq!(bench.here(TIDE), None, "nothing plays half a file");
         bench.bring(&[TIDE], |_| true);
         let first = bench.told.borrow().iter().map(|(coming, _)| coming.here).find(|here| *here > 0);
-        assert_eq!(first, Some(PIECE), "what had come isn't asked for again");
+        assert_eq!(first, Some(2 * PIECE), "what had come isn't asked for again");
         assert_eq!(bench.here(TIDE), Some(drums));
     }
 

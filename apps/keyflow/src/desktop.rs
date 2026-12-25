@@ -721,8 +721,11 @@ mod tests {
         assert_eq!(kept, text, "opening it changes nothing");
 
         // One whose chart doesn't read isn't shown empty: an edit would take its place.
-        let mut unread = song;
-        unread.chart.text = Some("#Q 4/4\n\nVS 1\n?!?".to_owned());
+        let mut data = song.items.all()[0].data.clone();
+        data.insert("role".to_owned(), item::KindValue::Text("chart".to_owned()));
+        let broken = item::ItemAction::SetItemData { id: item::ItemId(1), data };
+        let unread = song.apply_all(&[broken.into()]).expect("marked a chart");
+        assert!(chart_editing::chart_item(&unread).is_some());
         assert!(session_chart::open(&unread).is_none());
         std::fs::write(folder.join("Tide.session"), session_text::to_text(&unread)).expect("written");
         assert!(library(&[charts.path().to_owned()]).0.is_empty());
