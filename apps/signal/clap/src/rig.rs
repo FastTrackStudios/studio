@@ -4,7 +4,9 @@
 //!
 //! - **Switching.** A program change selects patch N (the timeline's, at
 //!   its frame; a live one at once). The patch left fades out under the new
-//!   one over [`signal::FADE_MS`], both running, so nothing clicks.
+//!   one over [`signal::FADE_MS`], both running, so nothing clicks. A patch
+//!   not playing stands still, so one come back to starts clear: its delays
+//!   and reverbs would otherwise sound what was played before it was left.
 //! - **Seeks.** At a discontinuity the patch is the one the timeline had
 //!   switched to by then, with no fade ([`Rig::jump_to`]): from any start,
 //!   the same patch on the same frame. A block with memory (a delay, a
@@ -30,9 +32,41 @@ impl SignalHost for Files {
     }
 }
 
+/// A patch, held back so that every patch of the rig is as late as the
+/// latest: a switch doesn't move the part in time, and the host is told one
+/// latency.
+struct Line {
+    processor: Processor,
+    /// The frames it's held back by, round and round.
+    wait: Vec<[f32; 2]>,
+    at: usize,
+}
+
+impl Line {
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let frames = left.len().min(right.len());
+        self.processor
+            .process(&mut [&mut left[..frames], &mut right[..frames]], 2, frames, &[], &[]);
+        if self.wait.is_empty() {
+            return;
+        }
+        for (left, right) in left.iter_mut().zip(right) {
+            [*left, *right] = std::mem::replace(&mut self.wait[self.at], [*left, *right]);
+            self.at = (self.at + 1) % self.wait.len();
+        }
+    }
+
+    fn reset(&mut self) {
+        self.processor.reset();
+        self.wait.fill([0.0; 2]);
+    }
+}
+
 /// The patches, one playing, and the one fading out under it.
 pub struct Rig {
-    patches: Vec<(String, Processor)>,
+    patches: Vec<(String, Line)>,
+    /// How many frames late it plays, whichever patch does.
+    latency: u32,
     /// The patch it opens on: what plays before the timeline's first switch.
     opening: usize,
     playing: usize,
@@ -73,16 +107,17 @@ impl Rig {
     ///
     /// # Errors
     ///
-    /// When the file doesn't read, or a block can't run here.
+    /// When the file doesn't read, or holds no patches.
     pub fn open(path: &Path, rate: f32, max_block: usize) -> Result<Rig, String> {
         Rig::build(&patches_in(path)?, rate, max_block)
     }
 
-    /// `patches`, built.
+    /// `patches`, built. A block that can't run here (a capture's file
+    /// missing) is passed by, as in Signal: the rest of the rig plays.
     ///
     /// # Errors
     ///
-    /// When a block can't run here (every block must).
+    /// When there are no patches.
     pub fn build(patches: &Patches, rate: f32, max_block: usize) -> Result<Rig, String> {
         let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
         let options = BuildOptions {
@@ -96,22 +131,31 @@ impl Rig {
         for (name, chain) in &patches.patches {
             let (graph, report) = graph::build(chain, &options);
             if !report.all_active() {
-                return Err(format!("patch {name}: a block can't run here: {:?}", report.blocks));
+                tracing::warn!(patch = %name, blocks = ?report.blocks, "a block can't run here: passed by");
             }
+            let late = graph.latency();
             let mut processor = Processor::new();
             // A new processor has no graph to give back.
             let _ = processor.install(graph);
-            built.push((name.clone(), processor));
+            built.push((name.clone(), processor, late));
         }
         if built.is_empty() {
             return Err("a rig with no patches".into());
         }
         let fade = ((signal::FADE_MS * f64::from(rate) / 1000.0).round() as usize).max(1);
+        let latency = built.iter().map(|(_, _, late)| *late).max().unwrap_or(0);
         let opening = patches.place(&patches.playing).unwrap_or(0);
         Ok(Rig {
             opening,
             playing: opening,
-            patches: built,
+            patches: built
+                .into_iter()
+                .map(|(name, processor, late)| {
+                    let wait = vec![[0.0; 2]; (latency - late) as usize];
+                    (name, Line { processor, wait, at: 0 })
+                })
+                .collect(),
+            latency,
             leaving: None,
             fade,
             held: [vec![0.0; max_block.max(1)], vec![0.0; max_block.max(1)]],
@@ -135,6 +179,13 @@ impl Rig {
         self.patches.iter().map(|(name, _)| name.clone()).collect()
     }
 
+    /// How many frames late it plays: the latest patch's own latency, which
+    /// the others wait for.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        self.latency
+    }
+
     /// Which patch plays.
     #[must_use]
     pub fn playing(&self) -> usize {
@@ -151,10 +202,19 @@ impl Rig {
     /// Switch to `patch` with a fade (a program change as it plays).
     pub fn switch(&mut self, patch: usize) {
         let patch = patch.min(self.patches.len() - 1);
-        if patch != self.playing {
-            self.leaving = Some((self.playing, self.fade));
-            self.playing = patch;
+        if patch == self.playing {
+            return;
         }
+        let left = match self.leaving {
+            // Back before it had faded out: it rises from where it was.
+            Some((leaving, left)) if leaving == patch => self.fade.saturating_sub(left).max(1),
+            _ => {
+                self.patches[patch].1.reset();
+                self.fade
+            }
+        };
+        self.leaving = Some((self.playing, left));
+        self.playing = patch;
     }
 
     /// The patch it opens on: before the timeline's first switch.
@@ -166,7 +226,11 @@ impl Rig {
     /// Switch to `patch` at once, no fade (a seek: where a play-through
     /// would be).
     pub fn jump_to(&mut self, patch: usize) {
-        self.playing = patch.min(self.patches.len() - 1);
+        let patch = patch.min(self.patches.len() - 1);
+        if patch != self.playing {
+            self.patches[patch].1.reset();
+        }
+        self.playing = patch;
         self.leaving = None;
     }
 
@@ -175,8 +239,7 @@ impl Rig {
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let frames = left.len().min(right.len());
         let Some((leaving, left_frames)) = self.leaving else {
-            let processor = &mut self.patches[self.playing].1;
-            processor.process(&mut [&mut left[..frames], &mut right[..frames]], 2, frames, &[], &[]);
+            self.patches[self.playing].1.process(&mut left[..frames], &mut right[..frames]);
             return;
         };
         // The leaving patch runs on its own copy of the input, and fades
@@ -185,12 +248,8 @@ impl Rig {
         let frames = frames.min(held_left.len());
         held_left[..frames].copy_from_slice(&left[..frames]);
         held_right[..frames].copy_from_slice(&right[..frames]);
-        self.patches[leaving]
-            .1
-            .process(&mut [&mut held_left[..frames], &mut held_right[..frames]], 2, frames, &[], &[]);
-        self.patches[self.playing]
-            .1
-            .process(&mut [&mut left[..frames], &mut right[..frames]], 2, frames, &[], &[]);
+        self.patches[leaving].1.process(&mut held_left[..frames], &mut held_right[..frames]);
+        self.patches[self.playing].1.process(&mut left[..frames], &mut right[..frames]);
         for i in 0..frames {
             let out = ((left_frames as f32 - i as f32) / self.fade as f32).clamp(0.0, 1.0);
             let into = 1.0 - out;

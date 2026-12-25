@@ -454,7 +454,7 @@ fn presets(libs: &Libraries, captures: &mut Vec<Capture>, report: &mut Report) -
         let place = format!("blocks.styx · {} preset {:?}", p.block_type, p.name);
         let params: BTreeMap<String, f32> = p.params.iter().map(|x| (x.param.clone(), x.value)).collect();
         let edited: Vec<String> = params.keys().cloned().collect();
-        let Some((kind, values)) = convert::values(&p.block_type, &params, &edited, report, &place) else {
+        let Some((kind, mut values)) = convert::values(&p.block_type, &params, &edited, report, &place) else {
             report.add(
                 &place,
                 format!("{} preset", p.block_type),
@@ -462,6 +462,11 @@ fn presets(libs: &Libraries, captures: &mut Vec<Capture>, report: &mut Report) -
             );
             continue;
         };
+        // One that sets nothing ("Delay Off") leaves the block as it was: the
+        // values an old block without any is known by are not the preset's.
+        if params.is_empty() {
+            values.clear();
+        }
         if p.target_gr_db.abs() > 1e-3 {
             report.add(
                 &place,

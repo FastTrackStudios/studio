@@ -78,6 +78,8 @@ fn by_hand(blocks: usize) -> [Vec<f32>; 2] {
     let mut values = Values::default();
     let mut engine = crate::engine(&values, RATE, FRAMES);
     let parameters = unison::parameters();
+    // The output gain glides to where it's set.
+    let mut level = [dsp_core::Glide::new(f64::from(RATE.hz())); 2];
     let mut out = [Vec::new(), Vec::new()];
     for n in 0..blocks {
         for (_, name, value) in CHANGES.iter().filter(|(at, ..)| *at == n) {
@@ -91,8 +93,9 @@ fn by_hand(blocks: usize) -> [Vec<f32>; 2] {
         let mut left: Vec<f64> = range.clone().map(|k| f64::from(input(k, 0))).collect();
         let mut right: Vec<f64> = range.map(|k| f64::from(input(k, 1))).collect();
         engine.process(&mut left, &mut right);
-        out[0].extend(left.iter().map(|s| (s * gain) as f32));
-        out[1].extend(right.iter().map(|s| (s * gain) as f32));
+        for (side, heard) in [left, right].iter().enumerate() {
+            out[side].extend(heard.iter().map(|s| (s * level[side].next(gain)) as f32));
+        }
     }
     out
 }

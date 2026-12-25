@@ -3,11 +3,11 @@
 //! Handles section numbering, push/pull adjustments, and position calculation.
 
 use super::ChartParser;
-use crate::text::chart::types::{ChordInstance, RhythmElement};
+use crate::text::chart::types::{ChordInstance, Measure, RhythmElement};
 use crate::text::chord::{ChordRhythm, PushPullAmount};
 use crate::text::primitives::RootNotation;
 use crate::text::sections::SectionNumberer;
-use crate::text::time::{AbsolutePosition, MusicalDuration, MusicalPosition, MusicalPositionExt, TimeSignature, TimeSignatureExt};
+use crate::text::time::{AbsolutePosition, MusicalDuration, MusicalPosition, MusicalPositionExt, TimeSignature};
 
 // region:    --- Post Processing
 
@@ -123,15 +123,12 @@ impl<'a> ChartParser<'a> {
         use crate::text::chord::{Chord as ChordStruct, ChordQuality, LilySyntax};
 
         for section in &mut self.sections {
-            // Get time signature from first measure or default (before we borrow mutably)
-            let time_sig = if !section.measures().is_empty() {
-                TimeSignature::new(
-                    section.measures()[0].time_signature.0 as u32,
-                    section.measures()[0].time_signature.1 as u32,
-                )
-            } else {
-                TimeSignature::new(4, 4)
+            // `duration`, in a bar of `meter`, `quarters` quarter notes longer.
+            let longer = |duration: MusicalDuration, quarters: f64, meter: TimeSignature| {
+                let by = quarters * f64::from(meter.denominator) / 4.0;
+                MusicalDuration::from_beats((duration.to_beats(meter) + by).max(0.0), meter)
             };
+            let meter_of = |measure: &Measure| TimeSignature::new(u32::from(measure.time_signature.0), u32::from(measure.time_signature.1));
 
             // We need to work with indices to insert new chords
             // First pass: identify chords that need space inserted
@@ -206,11 +203,15 @@ impl<'a> ChartParser<'a> {
 
             // Second pass: flatten all chords and apply duration adjustments
             let mut all_chords: Vec<&mut ChordInstance> = Vec::new();
+            // The meter of each one's bar.
+            let mut meters: Vec<TimeSignature> = Vec::new();
             // Each chord's rest before it, when it's a pushed or pulled chord after one.
             let mut rest_before: Vec<Option<(usize, usize)>> = Vec::new();
             for (m, measure) in section.measures_mut().iter_mut().enumerate() {
                 let mut pushed = 0;
+                let meter = meter_of(measure);
                 for chord in &mut measure.chords {
+                    meters.push(meter);
                     let is_moved = chord.push_pull.is_some() && chord.full_symbol != "s";
                     rest_before.push(if is_moved {
                         after_rest.get(m).and_then(|bar| bar.get(pushed)).copied().flatten()
@@ -225,32 +226,19 @@ impl<'a> ChartParser<'a> {
             }
 
             // Apply adjustments across all chords
-            let mut i = 0;
-            while i < all_chords.len() {
-                if let Some((is_push, amount)) = all_chords[i].push_pull {
-                    let adjustment = Self::push_pull_to_duration(amount, time_sig);
-
-                    if let Some(rest) = rest_before[i] {
-                        // After a rest: the rest gives the time (or takes it), the chord before keeps its own.
-                        let curr_duration = all_chords[i].duration.to_beats(time_sig);
-                        all_chords[i].duration = MusicalDuration::from_beats((curr_duration - adjustment).max(0.0), time_sig);
-                        rests_shortened.push((rest, if is_push { adjustment } else { -adjustment }));
-                    } else if i > 0 {
-                        let prev_duration = all_chords[i - 1].duration.to_beats(time_sig);
-                        let curr_duration = all_chords[i].duration.to_beats(time_sig);
-
-                        let new_prev = prev_duration + adjustment; // Previous gets longer (space fills in)
-                        let new_curr = (curr_duration - adjustment).max(0.0); // Current gets shorter
-
-                        all_chords[i - 1].duration = MusicalDuration::from_beats(new_prev, time_sig);
-                        all_chords[i].duration = MusicalDuration::from_beats(new_curr, time_sig);
-                    } else {
-                        // Pulled, with nothing before it: the bar starts on silence.
-                        let curr_duration = all_chords[i].duration.to_beats(time_sig);
-                        all_chords[i].duration = MusicalDuration::from_beats((curr_duration - adjustment).max(0.0), time_sig);
-                    }
+            for i in 0..all_chords.len() {
+                let Some((is_push, amount)) = all_chords[i].push_pull else {
+                    continue;
+                };
+                let quarters = amount.to_beats();
+                all_chords[i].duration = longer(all_chords[i].duration, -quarters, meters[i]);
+                if let Some(rest) = rest_before[i] {
+                    // After a rest: the rest gives the time (or takes it), the chord before keeps its own.
+                    rests_shortened.push((rest, if is_push { quarters } else { -quarters }));
+                } else if let Some(before) = i.checked_sub(1) {
+                    // The chord before fills the time in. With none, a pulled one starts on silence.
+                    all_chords[before].duration = longer(all_chords[before].duration, quarters, meters[before]);
                 }
-                i += 1;
             }
 
             // Sync rhythm_elements with updated chord durations
@@ -273,13 +261,15 @@ impl<'a> ChartParser<'a> {
             }
 
             // The rests that gave a push its time sound that much less, those that took a pull's more.
-            for ((m, e), adjustment) in rests_shortened {
-                let duration = match &mut section.measures_mut()[m].rhythm_elements[e] {
+            for ((m, e), quarters) in rests_shortened {
+                let measure = &mut section.measures_mut()[m];
+                let meter = meter_of(measure);
+                let duration = match &mut measure.rhythm_elements[e] {
                     RhythmElement::Rest(rest) => &mut rest.duration,
                     RhythmElement::Space(space) => &mut space.duration,
                     RhythmElement::Chord(_) => unreachable!("found as a rest or a space above"),
                 };
-                *duration = MusicalDuration::from_beats((duration.to_beats(time_sig) - adjustment).max(0.0), time_sig);
+                *duration = longer(*duration, -quarters, meter);
             }
         }
     }
@@ -291,102 +281,46 @@ impl<'a> ChartParser<'a> {
         amount.to_beats() * f64::from(meter.denominator) / 4.0
     }
 
-    /// Calculate absolute positions for all elements in the chart
-    /// This accumulates durations as we traverse sections and measures
-    /// IMPORTANT: Iterates rhythm_elements (not just chords) to include rests and spaces
+    /// Where each chord, rest and space sounds: its bar, counted from the
+    /// chart's first, and its beat there. Every bar starts on its own first
+    /// beat, however full the one before it is written. A push at a bar's
+    /// start sounds at the end of the bar before, counted in its own meter.
     pub(super) fn calculate_absolute_positions(&mut self) {
         use crate::text::chart::types::RhythmElement;
 
-        // Start at position 0.0.0
-        let mut current_position = MusicalDuration::new(0, 0, 0); // DAW uses i32
-        let mut current_time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
-
+        let place = |bar: i32, beat: f64| {
+            let beat = beat.max(0.0);
+            let subdivision = ((beat % 1.0) * 1000.0).round() as i32;
+            MusicalPosition::try_new(bar, beat.floor() as i32, subdivision.clamp(0, 999)).unwrap_or_else(|_| MusicalPosition::start())
+        };
+        let mut bar = 0;
         for (section_idx, section) in self.sections.iter_mut().enumerate() {
             for measure in section.measures_mut() {
-                // Update time signature if this measure has one
-                if measure.time_signature != (current_time_sig.numerator as u8, current_time_sig.denominator as u8) {
-                    current_time_sig = TimeSignature::new(measure.time_signature.0 as u32, measure.time_signature.1 as u32);
-                }
-
-                let beats_per_measure = current_time_sig.numerator as f64;
-
-                // Assign positions to ALL rhythm elements (chords, rests, spaces)
+                let meter = TimeSignature::new(u32::from(measure.time_signature.0), u32::from(measure.time_signature.1));
+                let beats = f64::from(meter.numerator);
+                let mut at = 0.0;
                 for element in &mut measure.rhythm_elements {
-                    let base_position_beats = current_position.to_beats(current_time_sig);
-
-                    match element {
+                    let (position, duration, moved) = match element {
                         RhythmElement::Chord(chord) => {
-                            // Calculate position adjustment for push/pull
-                            let position_adjustment = if let Some((is_push, amount)) = chord.push_pull {
-                                let adjustment_beats = Self::push_pull_to_duration(amount, current_time_sig);
-                                if is_push { -adjustment_beats } else { adjustment_beats }
-                            } else {
-                                0.0
-                            };
-
-                            let adjusted_position_beats = base_position_beats + position_adjustment;
-                            let base_measure_num = (base_position_beats / beats_per_measure).floor() as i32;
-                            let adjusted_measure_num = (adjusted_position_beats / beats_per_measure).floor() as i32;
-
-                            // Calculate the absolute position, handling positions in previous measure
-                            let adjusted_position = if adjusted_measure_num < base_measure_num {
-                                let position_in_prev_measure = adjusted_position_beats - (adjusted_measure_num as f64 * beats_per_measure);
-                                let position_in_prev_measure = if position_in_prev_measure < 0.0 {
-                                    beats_per_measure + position_in_prev_measure
-                                } else {
-                                    position_in_prev_measure
-                                };
-                                let total_beats =
-                                    (adjusted_measure_num.max(0) as f64 * beats_per_measure) + position_in_prev_measure.max(0.0);
-                                let measure = (total_beats / beats_per_measure).floor() as i32;
-                                let beat = (total_beats % beats_per_measure).floor() as i32;
-                                let subdivision = (((total_beats % beats_per_measure) % 1.0) * 1000.0).round() as i32;
-                                MusicalPosition::try_new(measure, beat, subdivision.clamp(0, 999))
-                                    .unwrap_or_else(|_| MusicalPosition::start())
-                            } else {
-                                let measure = (adjusted_position_beats.max(0.0) / beats_per_measure).floor() as i32;
-                                let beat = (adjusted_position_beats.max(0.0) % beats_per_measure).floor() as i32;
-                                let subdivision = (((adjusted_position_beats.max(0.0) % beats_per_measure) % 1.0) * 1000.0).round() as i32;
-                                MusicalPosition::try_new(measure, beat, subdivision.clamp(0, 999))
-                                    .unwrap_or_else(|_| MusicalPosition::start())
-                            };
-                            chord.position = AbsolutePosition::new(adjusted_position, section_idx);
-
-                            // Advance position by chord duration
-                            let duration_beats = chord.duration.to_beats(current_time_sig);
-                            let new_position_beats = base_position_beats + duration_beats;
-                            current_position = MusicalDuration::from_beats(new_position_beats, current_time_sig);
+                            let moved = chord.push_pull.map_or(0.0, |(is_push, amount)| {
+                                let by = Self::push_pull_to_duration(amount, meter);
+                                if is_push { -by } else { by }
+                            });
+                            (&mut chord.position, chord.duration, moved)
                         }
-                        RhythmElement::Rest(rest) => {
-                            // Rests get their position set (for rendering) but also advance the timeline
-                            let measure = (base_position_beats / beats_per_measure).floor() as i32;
-                            let beat = (base_position_beats % beats_per_measure).floor() as i32;
-                            let subdivision = ((base_position_beats % 1.0) * 1000.0).round() as i32;
-                            let musical_pos = MusicalPosition::try_new(measure, beat, subdivision.clamp(0, 999))
-                                .unwrap_or_else(|_| MusicalPosition::start());
-                            rest.position = AbsolutePosition::new(musical_pos, section_idx);
-
-                            // Advance position by rest duration
-                            let duration_beats = rest.duration.to_beats(current_time_sig);
-                            let new_position_beats = base_position_beats + duration_beats;
-                            current_position = MusicalDuration::from_beats(new_position_beats, current_time_sig);
-                        }
-                        RhythmElement::Space(space) => {
-                            // Spaces also advance the timeline (invisible duration)
-                            let measure = (base_position_beats / beats_per_measure).floor() as i32;
-                            let beat = (base_position_beats % beats_per_measure).floor() as i32;
-                            let subdivision = ((base_position_beats % 1.0) * 1000.0).round() as i32;
-                            let musical_pos = MusicalPosition::try_new(measure, beat, subdivision.clamp(0, 999))
-                                .unwrap_or_else(|_| MusicalPosition::start());
-                            space.position = AbsolutePosition::new(musical_pos, section_idx);
-
-                            // Advance position by space duration
-                            let duration_beats = space.duration.to_beats(current_time_sig);
-                            let new_position_beats = base_position_beats + duration_beats;
-                            current_position = MusicalDuration::from_beats(new_position_beats, current_time_sig);
-                        }
-                    }
+                        RhythmElement::Rest(rest) => (&mut rest.position, rest.duration, 0.0),
+                        RhythmElement::Space(space) => (&mut space.position, space.duration, 0.0),
+                    };
+                    let sounds: f64 = at + moved;
+                    let sounds = if sounds < 0.0 {
+                        place((bar - 1).max(0), beats + sounds)
+                    } else {
+                        place(bar + (sounds / beats).floor() as i32, sounds % beats)
+                    };
+                    *position = AbsolutePosition::new(sounds, section_idx);
+                    at += duration.to_beats(meter);
                 }
+                bar += 1;
 
                 // Sync chords vec from rhythm_elements for backward compatibility
                 measure.chords = measure

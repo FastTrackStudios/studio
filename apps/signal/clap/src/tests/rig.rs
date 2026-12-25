@@ -3,7 +3,7 @@
 //! Signal's fade, a jump (a seek) doesn't; the timeline's switches are found
 //! by frame.
 
-use signal::{Block, Chain, Patches};
+use signal::{AssetRef, Block, Chain, Patches};
 
 use crate::rig::{Rig, program_at};
 
@@ -75,4 +75,93 @@ fn the_program_in_force_is_the_last_switch_at_or_before_a_frame() {
     assert_eq!(program_at(&switches, 1_000), Some(2));
     assert_eq!(program_at(&switches, 4_999), Some(2));
     assert_eq!(program_at(&switches, 9_000), Some(0));
+}
+
+/// A delay's repeats belong to what was played before it was left: come
+/// back to minutes later, it starts clear.
+#[test]
+fn a_patch_come_back_to_doesnt_play_the_echo_it_was_left_with() {
+    let delay = Block::signal("delay", "delay")
+        .algorithm("clean")
+        .param("time", 100.0)
+        .param("mix", 1.0);
+    let patches = Patches {
+        patches: vec![("echo".into(), Chain::serial("echo", vec![delay])), gain("clean", 0.0)],
+        playing: "echo".into(),
+    };
+    let play = |leave: bool| {
+        let mut rig = Rig::build(&patches, RATE, BLOCK).expect("a delay runs anywhere");
+        let mut after = 0.0f32;
+        for n in 0..200 {
+            if leave && n == 10 {
+                rig.switch(1);
+            }
+            if leave && n == 100 {
+                rig.switch(0);
+            }
+            // Something is played only until the patch is left.
+            let level = if n < 10 { 0.5 } else { 0.0 };
+            let (mut left, mut right) = (vec![level; BLOCK], vec![level; BLOCK]);
+            rig.process(&mut left, &mut right);
+            if n >= if leave { 100 } else { 12 } {
+                after = left.iter().fold(after, |most, s| most.max(s.abs()));
+            }
+        }
+        after
+    };
+    assert!(play(false) > 0.05, "the echo is there to be heard when it isn't left");
+    let old = play(true);
+    assert!(old < 1e-4, "it comes back clear: {old}");
+}
+
+#[test]
+fn a_switch_back_during_the_fade_doesnt_jump() {
+    let fade = (signal::FADE_MS * f64::from(RATE) / 1000.0).round() as usize;
+    let mut rig = rig();
+    let mut heard = Vec::new();
+    for (n, frames) in [BLOCK, fade / 4, BLOCK, BLOCK].into_iter().enumerate() {
+        match n {
+            1 => rig.switch(1),
+            2 => rig.switch(0),
+            _ => {}
+        }
+        let (mut left, mut right) = (vec![0.5f32; frames], vec![0.5f32; frames]);
+        rig.process(&mut left, &mut right);
+        heard.extend(left);
+    }
+    let jump = heard.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+    assert!(jump < 0.01, "the level moves smoothly: {jump}");
+    assert!(close(heard[heard.len() - 1], 0.5));
+}
+
+/// A capture whose file is gone is passed by: the rest of the rig plays.
+#[test]
+fn a_missing_capture_leaves_the_rest_of_the_rig() {
+    let mut patches = Patches {
+        patches: vec![gain("quiet", -20.0)],
+        playing: "quiet".into(),
+    };
+    let missing = Block::signal("amp", "nam").asset(AssetRef::path("/nowhere/gone.nam"));
+    patches.patches[0].1.lanes[0].blocks.insert(0, missing);
+    let mut rig = Rig::build(&patches, RATE, BLOCK).expect("the rig is built without it");
+    let heard = run(&mut rig, 4, |_, _| {});
+    assert!(
+        close(heard[heard.len() - 1], 0.05),
+        "the gain after it plays: {}",
+        heard[heard.len() - 1]
+    );
+}
+
+/// A state loaded while it plays may name another patch: that one, and no
+/// other word, is one to load.
+#[test]
+fn a_state_naming_another_patch_is_one_to_load() {
+    let plugin = crate::plugin::SignalClap::default();
+    let shared = plugin.shared();
+    assert!(shared.is_another("/nowhere/a.styx"), "none was asked for yet");
+    shared.activated_for(48_000, 256, false);
+    shared.open("/nowhere/a.styx".into());
+    assert!(!shared.is_another("/nowhere/a.styx"));
+    assert!(!shared.is_another(""), "a state that names none keeps the one it has");
+    assert!(shared.is_another("/nowhere/b.styx"));
 }

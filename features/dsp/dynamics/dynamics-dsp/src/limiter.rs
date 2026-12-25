@@ -12,6 +12,7 @@
 //!
 //! No allocation anywhere: the state is two channels of a few numbers.
 
+use dsp_core::Glide;
 use dsp_core::audio::soft_clip::{GoldenClip, sin_clip};
 
 /// The limiter's controls, in the plug-in's units.
@@ -129,6 +130,9 @@ pub struct Limiter {
     release_coeff: f64,
     /// The deepest reduction in the last block, dB (positive).
     gain_reduction_db: f64,
+    /// Each channel's drive into the ceiling, and the ceiling, on their way
+    /// to what is set.
+    glides: [[Glide; 2]; 2],
 }
 
 /// dB to a gain.
@@ -149,6 +153,7 @@ impl Limiter {
             inv_ceiling: 1.0,
             release_coeff: 0.0,
             gain_reduction_db: 0.0,
+            glides: [[Glide::new(sample_rate); 2]; 2],
         };
         limiter.set_settings(settings);
         limiter
@@ -188,10 +193,17 @@ impl Limiter {
     pub fn process(&mut self, left: &mut [f64], right: &mut [f64]) {
         let Settings { character, true_peak, .. } = self.settings;
         let mut deepest = 1.0_f64;
-        for (channel, samples) in self.channels.iter_mut().zip([left, right]) {
+        let channels = self.channels.iter_mut().zip(&mut self.glides);
+        for ((channel, [drives, ceilings]), samples) in channels.zip([left, right]) {
             for sample in samples.iter_mut() {
-                let normalized = *sample * self.in_gain * self.inv_ceiling;
-                *sample = channel.tick(normalized, self.release_coeff, character, true_peak) * self.ceiling;
+                let (in_gain, inv_ceiling) = (drives.next(self.in_gain), ceilings.next(self.inv_ceiling));
+                let normalized = *sample * in_gain * inv_ceiling;
+                let ceiling = if inv_ceiling == self.inv_ceiling {
+                    self.ceiling
+                } else {
+                    1.0 / inv_ceiling
+                };
+                *sample = channel.tick(normalized, self.release_coeff, character, true_peak) * ceiling;
                 deepest = deepest.min(channel.envelope);
             }
         }

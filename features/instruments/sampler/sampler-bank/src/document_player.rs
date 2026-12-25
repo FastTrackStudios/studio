@@ -68,9 +68,21 @@ use crate::document_rt::{BlockTransport, RealtimeScheduler, Reconstructed, WARM_
 /// One live MIDI event, at a frame of the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiveEvent {
-    NoteOn { note: u8, velocity: u8 },
-    NoteOff { note: u8 },
-    Cc { cc: u8, value: u8 },
+    NoteOn {
+        note: u8,
+        velocity: u8,
+    },
+    NoteOff {
+        note: u8,
+    },
+    Cc {
+        cc: u8,
+        value: u8,
+    },
+    /// The pitch wheel: 0 to 16 383, 8 192 at rest.
+    Bend {
+        raw: u16,
+    },
 }
 
 /// What the events handed to [`DocumentPlayer::process`] are.
@@ -217,6 +229,18 @@ pub struct DocumentPlayer {
     /// Keys played live and still held ([`process_unclaimed`](Self::process_unclaimed)):
     /// their note-offs are live too.
     live_keys: [bool; 128],
+    /// Keys the live bank holds: let go of after the timeline stopped, the
+    /// note-off is theirs.
+    live_held: [bool; 128],
+    /// Where the pitch wheel was last put, 8192 at rest.
+    wheel: u16,
+    /// Where the controllers were last put live ([`UNMOVED`]: never).
+    controllers: [u8; 120],
+    /// The document's bank plays live and knows them: not once the timeline
+    /// has played on it.
+    knows: bool,
+    /// The host's controllers have been told ([`meet`](Self::meet)).
+    met: bool,
     /// The block's live events, worked out in place (never grows past its
     /// capacity on the audio thread).
     live_events: Vec<(u32, LiveEvent)>,
@@ -242,6 +266,21 @@ pub struct DocumentPlayer {
     live_scratch: Vec<f32>,
 }
 
+/// The pitch wheel let go of.
+const WHEEL_AT_REST: u16 = 8192;
+
+/// In a list of controllers' values, one nobody moved.
+pub const UNMOVED: u8 = 0xff;
+
+/// The controllers' values to tell a bank that comes later, in the order it
+/// takes them: the dynamics (1) last, as what it picks is of the articulation
+/// the others picked; never 59, which starts the round robins over.
+pub fn told(controllers: &[u8; 120]) -> impl Iterator<Item = (u8, u8)> + '_ {
+    let at = |cc: u8| (cc, controllers[usize::from(cc)]);
+    let rest = (0..120).filter(|cc| ![1, 59].contains(cc));
+    rest.chain([1]).map(at).filter(|(_, value)| *value != UNMOVED)
+}
+
 impl DocumentPlayer {
     /// A player for instrument `id` of `doc` (and `live`, the same patch
     /// on a bank of its own; `None`: live input is dropped while the
@@ -256,6 +295,11 @@ impl DocumentPlayer {
             live: live.map(Box::new),
             adopted: None,
             live_keys: [false; 128],
+            live_held: [false; 128],
+            wheel: WHEEL_AT_REST,
+            controllers: [UNMOVED; 120],
+            knows: false,
+            met: false,
             live_events: Vec::with_capacity(LIVE_EVENTS),
             worker: None,
             spare: None,
@@ -386,6 +430,38 @@ impl DocumentPlayer {
             .is_ok_and(|done| done.as_ref().is_some_and(|d| d.2.at == start))
     }
 
+    /// Where the controllers (by number, [`UNMOVED`] for one nobody moved) and
+    /// the wheel were before this player came: a patch loaded under a held
+    /// pedal knows it's down. The first call counts, the rest do nothing.
+    pub fn meet(&mut self, controllers: &[u8; 120], wheel: u16) {
+        if std::mem::replace(&mut self.met, true) {
+            return;
+        }
+        self.controllers = *controllers;
+        self.wheel = wheel;
+        if let Some(live) = self.live.as_deref_mut() {
+            for (cc, value) in told(controllers) {
+                live.told_cc(&self.id, cc, value);
+            }
+            live.pitch_bend(&self.id, wheel);
+        }
+    }
+
+    /// A controller moved live. A mode message (all notes off…) is no
+    /// controller.
+    fn moved(&mut self, cc: u8, value: u8) {
+        if let Some(at) = self.controllers.get_mut(usize::from(cc)) {
+            *at = value;
+        }
+    }
+
+    /// The voices the document's bank and the live one sound.
+    #[cfg(test)]
+    pub(crate) fn sounding(&self) -> (usize, usize) {
+        let live = self.live.as_deref().map_or(0, |bank| bank.active_voices(&self.id));
+        (self.doc.active_voices(&self.id), live)
+    }
+
     /// One block. `published` is the schedule to play (adopted here, at
     /// the block boundary, when it changed); `events` are this block's
     /// MIDI at their frames, sorted; `out` is interleaved stereo, written.
@@ -443,6 +519,8 @@ impl DocumentPlayer {
                             !schedule_ends(schedule, frame, note) && std::mem::take(&mut self.live_keys[usize::from(note & 127)])
                         }
                         LiveEvent::Cc { cc, .. } => !schedule_has_cc(schedule, frame, cc),
+                        // The document has no wheel: it's the player's.
+                        LiveEvent::Bend { .. } => true,
                     };
                 if is_live && live.len() < live.capacity() {
                     live.push((at, event));
@@ -492,6 +570,18 @@ impl DocumentPlayer {
         } else {
             self.loop_cue = None;
         }
+        // The wheel is the player's: the timeline's bank plays as written
+        // while it plays, and where the wheel is once it's played live.
+        // Told each block, as the worker may have changed the bank.
+        self.doc.pitch_bend(&self.id, if want { WHEEL_AT_REST } else { self.wheel });
+        for (_, event) in if want { live } else { events } {
+            match *event {
+                LiveEvent::Bend { raw } => self.wheel = raw,
+                LiveEvent::Cc { cc, value } if want => self.moved(cc, value),
+                _ => {}
+            }
+        }
+        self.knows &= !want;
         let played = if want && self.deferring(t, frames) {
             out.fill(0.0);
             Played::Reconstructing
@@ -506,14 +596,31 @@ impl DocumentPlayer {
                 self.doc.set_live_profile(&self.id, on);
                 self.doc.set_live_override(&self.id, over);
             }
-            play_live(&mut self.doc, &self.id, events, out);
+            if !std::mem::replace(&mut self.knows, true) {
+                for (cc, value) in told(&self.controllers) {
+                    self.doc.told_cc(&self.id, cc, value);
+                }
+            }
+            for (_, event) in events {
+                if let LiveEvent::Cc { cc, value } = *event {
+                    self.moved(cc, value);
+                }
+            }
+            play_live(&mut self.doc, &self.id, events.iter().copied(), out);
             Played::Live
         };
         if played != Played::Live {
             self.add_live(live, out);
         } else if let Some(bank) = self.live.as_deref_mut() {
-            // Its tails ring on.
-            add_rendered(bank, &[], &self.id, &mut self.live_scratch, out);
+            // Its tails ring on, and it hears the keys it holds let go, and
+            // where the pedal and the controllers are.
+            let held = &mut self.live_held;
+            let its = events.iter().copied().filter(|(_, event)| match *event {
+                LiveEvent::NoteOn { .. } => false,
+                LiveEvent::NoteOff { note } => std::mem::take(&mut held[usize::from(note & 127)]),
+                LiveEvent::Cc { .. } | LiveEvent::Bend { .. } => true,
+            });
+            add_rendered(bank, its, &self.id, &mut self.live_scratch, out);
         }
         played
     }
@@ -804,17 +911,24 @@ impl DocumentPlayer {
     /// Live input on the live bank, summed into `out`.
     fn add_live(&mut self, events: &[(u32, LiveEvent)], out: &mut [f32]) {
         if let Some(live) = self.live.as_deref_mut() {
-            add_rendered(live, events, &self.id, &mut self.live_scratch, out);
+            for (_, event) in events {
+                match *event {
+                    LiveEvent::NoteOn { note, .. } => self.live_held[usize::from(note & 127)] = true,
+                    LiveEvent::NoteOff { note } => self.live_held[usize::from(note & 127)] = false,
+                    LiveEvent::Cc { .. } | LiveEvent::Bend { .. } => {}
+                }
+            }
+            add_rendered(live, events.iter().copied(), &self.id, &mut self.live_scratch, out);
         }
     }
 }
 
 /// `events` dispatched on `bank` at their frames, the gaps rendered into
 /// `out` (cleared by the caller).
-fn play_live(bank: &mut SamplerBank, id: &str, events: &[(u32, LiveEvent)], out: &mut [f32]) {
+fn play_live(bank: &mut SamplerBank, id: &str, events: impl Iterator<Item = (u32, LiveEvent)>, out: &mut [f32]) {
     let frames = out.len() / 2;
     let mut off = 0usize;
-    for &(at, ev) in events {
+    for (at, ev) in events {
         let at = (at as usize).min(frames);
         if at > off {
             bank.render(&mut out[off * 2..at * 2]);
@@ -824,6 +938,7 @@ fn play_live(bank: &mut SamplerBank, id: &str, events: &[(u32, LiveEvent)], out:
             LiveEvent::NoteOn { note, velocity } => bank.note_on(id, note, velocity.max(1)),
             LiveEvent::NoteOff { note } => bank.note_off(id, note),
             LiveEvent::Cc { cc, value } => bank.cc(id, cc, value),
+            LiveEvent::Bend { raw } => bank.pitch_bend(id, raw),
         }
     }
     if frames > off {
@@ -832,7 +947,7 @@ fn play_live(bank: &mut SamplerBank, id: &str, events: &[(u32, LiveEvent)], out:
 }
 
 /// [`play_live`] into `scratch`, added to `out`.
-fn add_rendered(bank: &mut SamplerBank, events: &[(u32, LiveEvent)], id: &str, scratch: &mut [f32], out: &mut [f32]) {
+fn add_rendered(bank: &mut SamplerBank, events: impl Iterator<Item = (u32, LiveEvent)>, id: &str, scratch: &mut [f32], out: &mut [f32]) {
     let Some(buf) = scratch.get_mut(..out.len()) else {
         return;
     };

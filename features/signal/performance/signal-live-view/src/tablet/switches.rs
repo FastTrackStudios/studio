@@ -525,13 +525,15 @@ fn MiniTile(no: u32, switch: Switch, place: Place, down: bool) -> Element {
         },
         Switch::TapTempo => (format!("{} bpm", profile.tempo_bpm.round() as u32), "#3f3f46".to_owned(), true),
         Switch::Toggle { name, patch_block } => {
+            // As it's heard: the song on may have its own say.
+            let _song = rig.song.read();
             let on = profile
                 .playing_patch()
                 .chain
                 .lanes
                 .iter()
                 .flat_map(|lane| &lane.blocks)
-                .any(|block| &block.id == patch_block && !block.bypass);
+                .any(|block| &block.id == patch_block && !rig.shown(block).bypass);
             let bg = if name.eq_ignore_ascii_case("boost") { BOOST_BG } else { FX_BG };
             (name.clone(), bg.to_owned(), on)
         }
@@ -574,13 +576,15 @@ fn Tile(no: u32, switch: Switch, place: Place, compact: bool, #[props(default)] 
         },
         Switch::TapTempo => rsx! { TapTempo { no, bpm: profile.tempo_bpm.round() as u32, place, compact, tight, gig } },
         Switch::Toggle { name, patch_block } => {
+            // As it's heard: the song on may have its own say.
+            let _song = rig.song.read();
             let on = profile
                 .playing_patch()
                 .chain
                 .lanes
                 .iter()
                 .flat_map(|lane| &lane.blocks)
-                .any(|block| block.id == patch_block && !block.bypass);
+                .any(|block| block.id == patch_block && !rig.shown(block).bypass);
             let bg = if name.eq_ignore_ascii_case("boost") { BOOST_BG } else { FX_BG };
             let subtitle = if on { format!("{name} on") } else { format!("{name} off") };
             rsx! { FnTile { no, title: name, subtitle, bg, lit: on, gig, tight, place } }
