@@ -100,7 +100,9 @@ struct Memory {
     flashes: Flashes,
     /// Its shutter's, while it strobes.
     turns: Flashes,
-    /// How far its shutter is to its next, 0 to 1; `None`: it doesn't strobe.
+    /// How far its shutter is to its next, 0 to 1 (on the wire, at the end of
+    /// the frame; past 1 for a frame, one just made in the dark); `None`: it
+    /// doesn't strobe.
     turn: Option<f64>,
 }
 
@@ -140,18 +142,31 @@ impl Memory {
         let room = if limited { 0 } else { frame.allowed.saturating_sub(lights) };
         // Its next flash is seen, and has to fit too.
         let sent = self.shutter.under(self.asked, room).and_then(|(value, hz)| {
-            let turned = self.turn.map_or(1.0, |was| f64::from(hz).mul_add(frame.seconds, was));
-            let seen = turned >= 1.0 && self.level >= if frame.on_wire { wire::SWING } else { FALL };
-            (!seen || self.flashed(frame) < frame.allowed).then_some((value, turned, seen))
+            let step = f64::from(hz) * frame.seconds;
+            let (seen, left) = if frame.on_wire {
+                // One comes as it starts, then while a frame is out, by that
+                // frame's light: told by the next's, one behind a light just
+                // gone out was never counted. In the dark, it's still this
+                // one if the light is there a frame later (a fixture is late).
+                let was = self.turn.unwrap_or(0.0);
+                let turned = was + step;
+                let seen = (self.turn.is_none() || turned >= 1.0) && self.level >= wire::SWING;
+                let late = !seen && turned >= 1.0 && was < 1.0;
+                (seen, if late { turned } else { turned.fract() })
+            } else {
+                let turned = self.turn.map_or(1.0, |was| was + step);
+                (turned >= 1.0 && self.level >= FALL, turned.fract())
+            };
+            (!seen || self.flashed(frame) < frame.allowed).then_some((value, left, seen))
         });
-        let Some((value, turned, seen)) = sent else {
+        let Some((value, left, seen)) = sent else {
             self.turn = None;
             return self.shutter.open;
         };
         if seen {
             self.turns.add(frame.now);
         }
-        self.turn = Some(turned.fract());
+        self.turn = Some(left);
         value
     }
 
