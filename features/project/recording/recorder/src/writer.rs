@@ -73,7 +73,7 @@ pub(crate) enum ToWriter {
     /// written.
     Finish {
         epoch: u64,
-        reply: Sender<Result<Written, WriteFailed>>,
+        reply: Sender<Written>,
     },
 }
 
@@ -95,6 +95,9 @@ pub struct Written {
     pub midi: Vec<(i64, u16, [u8; 3])>,
     /// Frames written as silence because the ring had no room.
     pub dropped: u64,
+    /// Why writing stopped before the recording did: what's above is what
+    /// came until then.
+    pub failed: Option<WriteFailed>,
 }
 
 /// Why writing failed.
@@ -109,7 +112,6 @@ struct Session {
     files: Vec<Track>,
     written: Written,
     since_flush: u64,
-    failed: Option<WriteFailed>,
 }
 
 impl Session {
@@ -118,13 +120,12 @@ impl Session {
             files,
             written: Written::default(),
             since_flush: 0,
-            failed: None,
         }
     }
 
     fn fail(&mut self, path: &Path, why: impl ToString, shared: &Shared) {
-        if self.failed.is_none() {
-            self.failed = Some(WriteFailed {
+        if self.written.failed.is_none() {
+            self.written.failed = Some(WriteFailed {
                 path: path.display().to_string(),
                 why: why.to_string(),
             });
@@ -133,15 +134,15 @@ impl Session {
     }
 
     fn frames(&mut self, at: i64, frames: u32, samples: &[f32], channels: usize, shared: &Shared) {
+        if self.written.failed.is_some() {
+            return;
+        }
         match self.written.passes.last_mut() {
             Some(pass) if pass.at + pass.frames as i64 == at => pass.frames += u64::from(frames),
             _ => self.written.passes.push(Run {
                 at,
                 frames: u64::from(frames),
             }),
-        }
-        if self.failed.is_some() {
-            return;
         }
         let mut failure = None;
         for track in &mut self.files {
@@ -174,8 +175,8 @@ impl Session {
             .find_map(|track| track.wav.flush().err().map(|why| (track.path.clone(), why)))
     }
 
-    fn finish(mut self, shared: &Shared) -> Result<Written, WriteFailed> {
-        if self.failed.is_none()
+    fn finish(mut self, shared: &Shared) -> Written {
+        if self.written.failed.is_none()
             && let Some((path, why)) = self.flush()
         {
             self.fail(&path, why, shared);
@@ -186,13 +187,10 @@ impl Session {
                 closing.get_or_insert((track.path, why));
             }
         }
-        if let (None, Some((path, why))) = (&self.failed, closing) {
+        if let (None, Some((path, why))) = (&self.written.failed, closing) {
             self.fail(&path, why, shared);
         }
-        match self.failed {
-            Some(failed) => Err(failed),
-            None => Ok(self.written),
-        }
+        self.written
     }
 }
 
@@ -280,7 +278,7 @@ pub(crate) fn run(told: Receiver<ToWriter>, mut samples: rtrb::Consumer<f32>, mu
                 drain(&mut samples, &mut pieces, &mut sessions, &mut scratch, &shared, &told, &mut later);
                 let result = sessions
                     .remove(&epoch)
-                    .map_or(Ok(Written::default()), |session| session.finish(&shared));
+                    .map_or_else(Written::default, |session| session.finish(&shared));
                 shared.failed.store(false, Ordering::Release);
                 let _ = reply.send(result);
             }

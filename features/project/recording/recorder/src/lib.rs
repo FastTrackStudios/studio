@@ -198,6 +198,10 @@ pub struct Done {
     pub lost: u64,
     /// The most frames that waited for the writer at once.
     pub high_water: u64,
+    /// A file couldn't be written on (a full disk): the takes hold what
+    /// came until then, the other tracks' and the MIDI with them. To be
+    /// said once they're placed.
+    pub failed: Option<WriteFailed>,
 }
 
 impl From<RecorderError> for RecordingError {
@@ -207,10 +211,6 @@ impl From<RecorderError> for RecordingError {
         match why {
             RecorderError::Refused(why) => why,
             RecorderError::Create { path, why } => RecordingError::Write { path, why },
-            RecorderError::Write(failed) => RecordingError::Write {
-                path: failed.path,
-                why: failed.why,
-            },
             RecorderError::WriterGone => RecordingError::NoRecorder {
                 why: "its writer has stopped".into(),
             },
@@ -225,8 +225,6 @@ pub enum RecorderError {
     Refused(#[from] RecordingError),
     #[error("{path} couldn't be made: {why}")]
     Create { path: String, why: String },
-    #[error("the recording stopped: {0}")]
-    Write(#[from] WriteFailed),
     #[error("the recorder's writer has stopped")]
     WriterGone,
 }
@@ -422,9 +420,9 @@ impl Recorder {
         self.shared.failed.load(Ordering::Acquire)
     }
 
-    /// Stop: the takes placed, or why not. A failed write is an error and
-    /// leaves nothing to place (its files stay on disk, readable up to the
-    /// last flush).
+    /// Stop: the takes placed, or why not. After a failed write
+    /// ([`Done::failed`]) they're of what was written until then (its
+    /// files readable up to the last flush).
     pub fn stop(&self, context: StopContext<'_>) -> Result<Done, RecorderError> {
         let mut state = lock(&self.state);
         let State::Recording { epoch, audio, midi, .. } = std::mem::replace(&mut *state, State::Idle) else {
@@ -443,7 +441,7 @@ impl Recorder {
         self.writer
             .send(ToWriter::Finish { epoch, reply })
             .map_err(|_| RecorderError::WriterGone)?;
-        let written = written.recv().map_err(|_| RecorderError::WriterGone)??;
+        let written = written.recv().map_err(|_| RecorderError::WriterGone)?;
         Ok(self.place(written, audio, midi, context))
     }
 
@@ -574,6 +572,7 @@ impl Recorder {
             dropped: written.dropped,
             lost: self.shared.lost.swap(0, Ordering::Relaxed),
             high_water: self.shared.high_water.swap(0, Ordering::Relaxed),
+            failed: written.failed,
         }
     }
 }

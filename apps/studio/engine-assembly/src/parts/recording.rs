@@ -247,6 +247,13 @@ impl Engine {
                     })?;
                     self.record(by, vec!["recorder.stop_recording".into()], Some("Record".into()));
                 }
+                // A full disk: what came until then is in, and it's said.
+                if let Some(failed) = done.failed {
+                    return Err(recording::RecordingError::Write {
+                        path: failed.path,
+                        why: failed.why,
+                    });
+                }
                 Ok(json(serde_json::to_value(serde_json::json!({
                     "takes": done.takes,
                     "media": done.media,
@@ -269,7 +276,7 @@ impl Engine {
         mix.follow_inputs(state);
     }
 
-    /// A punch's post-roll played out: the recording stopped by itself, its
+    /// A punch's post-roll played out, or a file that can't be written on: the recording stopped by itself, its
     /// takes in as one step of whoever started it, as their stop would
     /// have. Asked on every tick ([`link_tick`](Self::link_tick)); nothing
     /// while no post-roll is due.
@@ -277,7 +284,8 @@ impl Engine {
         let recording::Recorder::Recording { recording } = self.recorder.state() else {
             return;
         };
-        if !recording.post_roll_done(self.playhead()) {
+        let failed = self.recorder.failed();
+        if !failed && !recording.post_roll_done(self.playhead()) {
             return;
         }
         let by = self
@@ -285,6 +293,14 @@ impl Engine {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .unwrap_or(session::Author::LOCAL);
+        if failed {
+            // Nothing more is being written (a full disk): not left looking
+            // as if it were. The band plays on.
+            if let Err(why) = self.recorder_step(recording::RecorderAction::StopRecording, by, false) {
+                tracing::error!(%why, "the recording ended by itself");
+            }
+            return;
+        }
         match self.run_recorder(recording::RecorderAction::StopRecording, by) {
             Ok(_) => tracing::info!(recording.stop = "post-roll", "the post-roll played out: recording stopped"),
             Err(why) => tracing::warn!(%why, "the post-roll played out, and stopping the recording was refused"),

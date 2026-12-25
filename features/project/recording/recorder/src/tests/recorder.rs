@@ -587,7 +587,7 @@ impl Files for Small {
 }
 
 #[test]
-fn a_full_disk_stops_the_recording_with_a_typed_error_and_places_nothing() {
+fn a_full_disk_stops_the_recording_and_places_what_came_until_then() {
     // Room for the header and about 4,000 frames.
     let mut bench = Bench::with(SETUP, Arc::new(Small { room: 16_000 }));
     bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
@@ -597,10 +597,15 @@ fn a_full_disk_stops_the_recording_with_a_typed_error_and_places_nothing() {
         bench.block(i64::from(n * BLOCK), true, None);
     }
     let stopped = bench.stop(Compensation::default(), LanePolicy::LowestFree);
-    let Err(RecorderError::Write(failed)) = stopped else {
-        panic!("{stopped:?}")
-    };
+    let done = stopped.expect("what came is placed");
+    let failed = done.failed.expect("and why it ended is said");
     assert!(failed.why.contains("no space"), "{failed}");
+    let [take] = done.takes.as_slice() else {
+        panic!("{:?}", done.takes)
+    };
+    let came = f64::from(118 * BLOCK) / f64::from(SETUP.rate);
+    assert!(take.length > 0.0 && take.length < came, "as far as it got: {}", take.length);
+    assert!(done.actions.iter().any(|action| matches!(action, TakeAction::Item(_))));
     assert_eq!(
         bench.recorder.state(),
         recording::Recorder::Idle,

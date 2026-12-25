@@ -780,6 +780,12 @@ impl set_performance::Engine for SetStage {
         self.preroll.lock().unwrap_or_else(PoisonError::into_inner).cancel();
         *self.play_started.lock().unwrap_or_else(PoisonError::into_inner) = Some(outside.unwrap_or(seconds));
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read ahead there first, as a person's own seek is: a song further
+        // on in one long recording starts at once, not when the disk has
+        // caught up.
+        if play || self.transport.sent().playing {
+            mix.land(outside.unwrap_or(seconds));
+        }
         // Rolled into while playing: the song starts on the frame after the
         // last of the one before (or as soon after as it can).
         if let (Some(frame), true) = (land_on, self.transport.sent().playing) {
