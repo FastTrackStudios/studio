@@ -879,6 +879,7 @@ fn start_shared(
         unheard: std::collections::BTreeSet::new(),
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
+        hands: automate::Hands::new(),
         carried: BTreeMap::new(),
         hosting,
         built_ins: if matches!(config.output, Output::Offline) {

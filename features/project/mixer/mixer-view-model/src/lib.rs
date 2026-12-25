@@ -35,6 +35,7 @@ use routing::RoutingAction;
 use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 
+pub mod effect_rides;
 pub mod entry;
 pub mod fader;
 pub mod faders;

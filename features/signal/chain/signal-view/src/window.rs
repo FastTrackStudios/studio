@@ -31,6 +31,9 @@ pub fn EffectWindow(
     registry: Registry,
     catalog: Catalog,
     execute: Callback<SignalEdit, Result<(), String>>,
+    /// Where envelopes have its parameters now: what its face shows of them.
+    #[props(default)]
+    played: mixer_view_model::effect_rides::Played,
     /// Another block of the chain asked for in this window.
     onshow: EventHandler<u64>,
 ) -> Element {
@@ -46,9 +49,10 @@ pub fn EffectWindow(
     };
     let chain = chains.chain(owner).expect("its owner's chain");
     let view = chain_view(chain, owner, &own_face, &catalog, FormFactor::Panel);
-    let Some(shown) = view.block(&layer, &now.id).cloned() else {
+    let Some(mut shown) = view.block(&layer, &now.id).cloned() else {
         return rsx! {};
     };
+    mixer_view_model::effect_rides::show(&shown.parameters, &mut shown.values, &played);
     let order: Vec<u64> = chain
         .lanes
         .iter()

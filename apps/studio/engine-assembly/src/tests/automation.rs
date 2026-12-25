@@ -1556,3 +1556,58 @@ fn a_mode_changed_while_a_ride_is_written_ends_it() {
     engine.writing_tick();
     assert!(written(&engine), "the pass ended and is in the song");
 }
+
+/// A knob of one of our own effects turned while the song plays, its track
+/// in touch: heard under the hand, back at its own value once let go, and
+/// played back where it was written, with the block's own value as it was.
+#[test]
+fn a_knob_of_our_own_effect_is_ridden_as_a_fader_is() {
+    use automation_writing::WritingAction;
+    let dir = tempfile::tempdir().expect("a folder");
+    // An envelope on another control: the knob has none.
+    let elsewhere = Envelope::new(EnvelopeId(9), Target::Width(TrackId(1)));
+    let engine = steady(dir.path(), 256, elsewhere, Mode::Touch);
+    let eq = plugin_host::PluginId::parse("fts:eq").expect("an id");
+    let block = signal::Block::new("10", signal::BlockKind::from_processor(&eq, String::new()));
+    let parameters = crate::effects::parameters_of(&block, &engine.built_ins()).expect("the equaliser's");
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
+    let owner = effect_chains::Owner::Track(TrackId(1));
+    super_run(&engine, ProjectAction::Effects(effect_chains::EffectsAction { owner, action }));
+    let id = parameters::ParameterId::name("output_gain");
+    let gain = parameters.iter().find(|each| each.id == id).expect("its output gain");
+    let output = parameters::Address::new(parameters::Holder::Slot(10), id);
+    let run = |action: WritingAction| {
+        let action = actions::Action::AutomationWriting(action);
+        let by = session::Author::LOCAL;
+        engine.run(actions::Request { by, action }).expect("writes")
+    };
+    let level = |frames: u64| f64::from(*left_of(&engine, frames).last().expect("samples") / LEVEL);
+    let is = |heard: f64, db: f64, when: &str| {
+        let wanted = 10f64.powf(db / 20.0);
+        assert!((heard - wanted).abs() < 0.01, "{when}: {heard}, not {wanted}");
+    };
+    is(level(9_600), 0.0, "before");
+    let at = engine.playhead();
+    let begun = run(WritingAction::BeginTouch {
+        address: output.clone(),
+        at: None,
+    });
+    let touch: automation_writing::Touch = serde_json::from_value(begun.expect("a touch")).expect("a touch");
+    let value = gain.normalize(-12.0).get();
+    run(WritingAction::TouchValue { touch, value, at: None });
+    is(level(12_000), -12.0, "under the hand");
+    run(WritingAction::EndTouch { touch, at: None });
+    is(level(24_000), 0.0, "let go");
+    let state = engine.project.state();
+    let written = state.automation.on(&output).expect("written");
+    assert_eq!(written.value_at(0.0), Some(gain.normalize(0.0).get()), "from the knob's own value");
+    let (_, _, block) = state.effects.block(10).expect("the equaliser");
+    assert!(block.params.is_empty(), "its own values as they were: {:?}", block.params);
+    let back = TransportAction::Seek { seconds: at + 0.05 };
+    engine.transport.execute(back).expect("back");
+    is(level(4_800), -12.0, "played back");
+}

@@ -5536,15 +5536,54 @@ fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
     (signal_view::builtin::registry(), signal_view::builtin::catalog(Vec::new()))
 }
 
-/// A chain editor's edit, as the named action it is.
+/// A chain editor's edit, as the named action it is: a knob turned while the
+/// song plays, on a track that writes, goes on its envelope instead.
 fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
+    let edit = match edit {
+        signal_view_model::SignalEdit::Effects(action) if screen.transport.peek().playing => write_rides(screen, vec![action]),
+        signal_view_model::SignalEdit::Together(actions) if screen.transport.peek().playing => write_rides(screen, actions),
+        edit => edit,
+    };
     match edit {
+        signal_view_model::SignalEdit::Together(actions) if actions.is_empty() => {}
         signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
         signal_view_model::SignalEdit::Together(actions) => screen.run_actions(actions.into_iter().map(actions::Action::Effects).collect()),
         signal_view_model::SignalEdit::Presets(action) => screen.run_action(actions::Action::Presets(action)),
         signal_view_model::SignalEdit::Plugin(query) => screen.run_action(actions::Action::PluginQuery(query)),
     }
     Ok(())
+}
+
+/// What `edits` ride of their effects' parameters, told to the engine's
+/// writer; what's left of them is an edit as before.
+fn write_rides(screen: &Screen, edits: Vec<effect_chains::EffectsAction>) -> signal_view_model::SignalEdit {
+    thread_local! {
+        static CATALOG: signal_view_model::Catalog = signal_view::builtin::catalog(Vec::new());
+    }
+    let project = screen.project.peek();
+    let parameters = |block: u64| {
+        let known = project
+            .effects
+            .block(block)
+            .map(|(_, _, block)| signal_view_model::processor_of(block));
+        known
+            .and_then(|id| CATALOG.with(|catalog| Some(catalog.get(&id)?.parameters.clone())))
+            .unwrap_or_default()
+    };
+    let (rides, mut left) = mixer_view_model::effect_rides::ridden(&project, edits.clone(), &parameters);
+    drop(project);
+    for (address, value) in rides {
+        let ride = WritingAction::UntouchedValue { address, value, at: None };
+        // No engine here to write it, or another's hand on it: an edit.
+        if screen.run_on_engine(Action::AutomationWriting(ride)).is_err() {
+            left = edits;
+            break;
+        }
+    }
+    match left.len() {
+        1 => signal_view_model::SignalEdit::Effects(left.remove(0)),
+        _ => signal_view_model::SignalEdit::Together(left),
+    }
 }
 
 /// The selected track's signal chain (the first track's when none is
@@ -5641,6 +5680,17 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let project = screen.project.read();
     let (chains, tracks) = (project.effects.clone(), project.tracks.clone());
     drop(project);
+    // Its knobs where their envelopes have them, as the song plays.
+    let (moved, playhead) = (screen.project, screen.playhead);
+    let moving = use_memo(move || mixer_view_model::effect_rides::Moving::on(&moved.read(), block()));
+    let played = use_memo(move || {
+        let moving = moving.read();
+        if moving.none() {
+            Vec::new()
+        } else {
+            moving.at(f64::from(playhead()))
+        }
+    });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
     let track = match owner {
         Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
@@ -5664,7 +5714,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
     }
     rsx! {
-        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, played: played(), onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
     }
 }
 

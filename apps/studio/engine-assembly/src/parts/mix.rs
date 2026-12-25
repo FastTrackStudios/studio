@@ -139,6 +139,9 @@ pub(crate) struct Mix {
     pub(crate) unheard: std::collections::BTreeSet<Effect>,
     pub(crate) quiet: std::collections::BTreeSet<Effect>,
     pub(crate) parked_effects: BTreeMap<Effect, NodeId>,
+    /// The effect parameters a hand holds, by block and place: played over
+    /// their envelopes till it lets go ([`Mix::hold_parameter`]).
+    pub(crate) hands: automate::Hands,
     /// The state each hosted plug-in now being made again had ([`Mix::carry`]).
     pub(crate) carried: BTreeMap<Effect, String>,
     /// What makes hosted plug-ins' sound, when a host runs. Shared with
@@ -265,6 +268,20 @@ impl Laid {
 }
 
 impl EffectNode {
+    /// Play `lanes` on its slot, sent when they changed: a hosted plug-in is
+    /// told its ramps in steps, not on every frame.
+    fn play(&mut self, lanes: Vec<(u32, Vec<curve::Point>)>) {
+        let Some(controller) = self.controller.as_ref().filter(|_| lanes != self.lanes) else {
+            return;
+        };
+        let made = effect_slot::Lanes::new(lanes.clone());
+        controller.play(match self.instance {
+            Some(_) => made.stepped(effect_slot::HOSTED_STEP),
+            None => made,
+        });
+        self.lanes = lanes;
+    }
+
     /// A hosted `instance` about to be given `values`: those no longer set
     /// go back to what they were, and what the newly set ones are now is
     /// remembered.
@@ -284,6 +301,56 @@ impl EffectNode {
             }
             set
         });
+    }
+}
+
+/// The envelopes that play on effect `id`, under the hands on it.
+fn lanes_of(project: &ProjectState, id: Effect, node: &EffectNode, hands: &automate::Hands) -> Vec<(u32, Vec<curve::Point>)> {
+    match id {
+        Effect::Block(block) => automate::under_hands(automate::effect_lanes(project, block, &node.ids), hands.get(&block)),
+        Effect::Chain(_) => Vec::new(),
+    }
+}
+
+impl Mix {
+    /// A hand on `parameter` of `block`: held at a value (normalized) over
+    /// its envelope, or left to the plug-in's own window ([`automate::Hands`]);
+    /// none: let go of. A hosted plug-in keeps the last value it's told, so
+    /// one nothing automates isn't held: letting go couldn't put it back.
+    pub(crate) fn hold_parameter(
+        &mut self,
+        project: &ProjectState,
+        block: u64,
+        parameter: &parameters::ParameterId,
+        held: Option<Option<f64>>,
+    ) {
+        let id = Effect::Block(block);
+        let Some(node) = self.effects.get_mut(&id) else {
+            self.hands.remove(&block);
+            return;
+        };
+        let Some(place) = automate::place_of(parameter, &node.ids) else {
+            return;
+        };
+        let on_it = self.hands.entry(block).or_default();
+        match held {
+            Some(value) => {
+                let automated = node.instance.is_none() || node.lanes.iter().any(|(lane, _)| *lane == place) || on_it.contains_key(&place);
+                if automated {
+                    on_it.insert(place, value);
+                }
+            }
+            None => {
+                on_it.remove(&place);
+            }
+        }
+        if on_it.is_empty() {
+            self.hands.remove(&block);
+        }
+        if !self.parked_effects.contains_key(&id) {
+            let lanes = lanes_of(project, id, node, &self.hands);
+            node.play(lanes);
+        }
     }
 }
 
@@ -945,23 +1012,12 @@ impl Mix {
             };
             if let Some(controller) = &node.controller {
                 controller.follow(run.on, run.wet);
-                // Its automation, sent when it changed.
-                let lanes = match id {
-                    Effect::Block(block) => automate::effect_lanes(project, *block, &node.ids),
-                    Effect::Chain(_) => Vec::new(),
-                };
+                // Its automation, sent when it changed. At rest it takes
+                // none: it goes when it's heard again.
                 controller.collect();
-                // A hosted plug-in is told its ramps in steps, not on every frame.
-                let made = effect_slot::Lanes::new(lanes.clone());
-                let made = if node.instance.is_some() {
-                    made.stepped(effect_slot::HOSTED_STEP)
-                } else {
-                    made
-                };
-                // At rest it takes none: they go when it's heard again.
-                if lanes != node.lanes && !self.parked_effects.contains_key(id) {
-                    controller.play(made);
-                    node.lanes = lanes;
+                let lanes = lanes_of(project, *id, node, &self.hands);
+                if !self.parked_effects.contains_key(id) {
+                    node.play(lanes);
                 }
             }
             // A hosted plug-in's state changed (an undo, a preset, another
