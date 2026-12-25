@@ -127,6 +127,8 @@ struct Pulse {
     base: f32,
     /// Down by a [`SWING`] since the lamp last flashed.
     sunk: bool,
+    /// Already on its way down when the lamp last flashed: that flash's.
+    leaving: bool,
 }
 
 impl Pulse {
@@ -196,10 +198,11 @@ impl Shown {
     /// that goes on down as another comes up is still that flash's change of
     /// colour; down by itself, it isn't.
     fn falls(&self, lights: impl Iterator<Item = f32> + Clone) -> bool {
-        let mut each = self.pulses.iter().zip(lights);
-        let sinks = each.clone().any(|(pulse, light)| pulse.sinks(light));
-        let changes = || each.clone().any(|(pulse, light)| pulse.up && light - pulse.base >= TOGETHER);
-        self.fallen || (sinks && !changes()) || each.any(|(pulse, light)| pulse.falls(light))
+        let each = || self.pulses.iter().zip(lights.clone());
+        self.fallen
+            || each().any(|(pulse, light)| pulse.falls(light) && !pulse.leaving)
+            || (each().any(|(pulse, light)| pulse.sinks(light) || pulse.falls(light))
+                && !each().any(|(pulse, light)| pulse.up && light - pulse.base >= TOGETHER))
     }
 }
 
@@ -436,7 +439,11 @@ impl Wire {
             let goes_on = !flashed && shown.pulses.iter().zip(lights.clone()).any(|(pulse, light)| pulse.flashes(light));
             // Where it crept to, less a byte's rounding, isn't darker.
             let slack = if none { CREEP / 10.0 } else { 0.0 };
-            let sinks = shown.pulses.iter().zip(lights.clone()).any(|(pulse, light)| pulse.sinks(light));
+            let sinks = shown
+                .pulses
+                .iter()
+                .zip(lights.clone())
+                .any(|(pulse, light)| pulse.sinks(light) || pulse.falls(light));
             shown.fallen = shown.falls(lights.clone());
             let afresh = flashed || (sinks && !shown.fallen);
             for (pulse, light) in shown.pulses.iter_mut().zip(lights.clone()) {
@@ -454,6 +461,8 @@ impl Wire {
                     pulse.base = light;
                 }
                 pulse.sunk &= !flashed;
+                let down = pulse.up && pulse.turned - light > STILL;
+                pulse.leaving = down && (afresh || pulse.leaving);
             }
             if flashed {
                 shown.fallen = false;

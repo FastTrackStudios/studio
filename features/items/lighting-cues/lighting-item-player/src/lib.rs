@@ -481,6 +481,10 @@ impl LightingSource {
     pub fn set_desk(&self, desk: &playback::Desk, palettes: &palette::Palettes) {
         let mut shared = self.lock();
         if shared.desk != *desk || shared.palettes != *palettes {
+            // Pressed before there was a desk: by this one's numbers.
+            if shared.desk.columns != desk.columns && !shared.desk.columns.is_empty() {
+                shared.live = shared.live.onto(&shared.desk, desk);
+            }
             shared.desk = desk.clone();
             shared.palettes = palettes.clone();
             shared.stage_changed = true;
@@ -732,7 +736,13 @@ impl LightingSource {
         } = song;
         let (hand, live) = {
             let shared = self.lock();
-            (shared.hand, shared.live.clone())
+            // As they are once its desk is in (`set_desk`).
+            let live = if shared.desk.columns.is_empty() {
+                shared.live.clone()
+            } else {
+                shared.live.onto(&shared.desk, desk)
+            };
+            (shared.hand, live)
         };
         let (desk, palettes) = (desk.clone(), palettes.clone());
         let starts = desk_items::press_starts(&timeline, tempo);

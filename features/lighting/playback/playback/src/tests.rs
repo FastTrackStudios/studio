@@ -1546,3 +1546,48 @@ fn everything_let_go_ends_a_hit_that_is_held() {
         assert_eq!(after.columns[&HITS].released.len(), 1, "let go as a finger does: {press:?}");
     }
 }
+
+/// The next song's desk has other numbers: what's pressed stays pressed by
+/// name, and what isn't there isn't something else.
+#[test]
+fn presses_go_onto_another_desk_by_name() {
+    let mut black = Column::new(ColumnId(1), "Level", None, Family::Look);
+    black.entries = vec![entry(5, "Glow", Content::Nothing), entry(6, "OFF", Content::Off)];
+    let (mut moved, mut without) = (black.clone(), black.clone());
+    moved.id = ColumnId(4);
+    moved.entries = vec![entry(5, "OFF", Content::Off), entry(6, "Glow", Content::Nothing)];
+    without.entries = vec![entry(6, "Full", Content::Nothing)];
+    let desk = |column: &Column| Desk {
+        columns: vec![column.clone()],
+        ..Desk::default()
+    };
+    let mut live = Live {
+        over_show: true,
+        ..Live::default()
+    };
+    let state = ColumnState {
+        live: vec![EntryId(6)],
+        locked: true,
+        since: Some(3.0),
+        owner: hand(),
+        ..ColumnState::default()
+    };
+    live.columns.insert(ColumnId(1), state.clone());
+
+    let there = live.onto(&desk(&black), &desk(&moved));
+    let as_it_was = ColumnState {
+        live: vec![EntryId(5)],
+        ..state
+    };
+    assert_eq!(there.columns, [(ColumnId(4), as_it_was)].into());
+    assert!(there.over_show, "the hold is the room's");
+
+    let gone = live.onto(&desk(&black), &desk(&without));
+    let left = &gone.columns[&ColumnId(1)];
+    assert!(left.live.is_empty() && !left.locked && left.owner == Owner::default(), "{left:?}");
+    assert_eq!(live.onto(&desk(&black), &desk(&black)), live, "the same desk changes nothing");
+
+    let mut renamed = black.clone();
+    renamed.entries[1].name = "Dark".into();
+    assert_eq!(live.onto(&desk(&black), &desk(&renamed)), live, "renamed while it's held");
+}

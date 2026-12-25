@@ -817,6 +817,71 @@ pub struct Live {
 }
 
 impl Live {
+    /// This state as `now`, another desk or `was` edited, has it: each column
+    /// and entry the one that's the same there, by its number, else by its
+    /// name. What has none isn't pressed any more; nothing else is in its
+    /// place because it has its number.
+    #[must_use]
+    pub fn onto(&self, was: &Desk, now: &Desk) -> Live {
+        let mut columns: BTreeMap<ColumnId, ColumnState> = BTreeMap::new();
+        for (id, state) in &self.columns {
+            let Some(from) = was.column(*id) else { continue };
+            let same = |column: &&Column| column.name == from.name || (column.family == from.family && column.entries == from.entries);
+            let there = now
+                .column(*id)
+                .filter(same)
+                .or_else(|| now.columns.iter().find(|column| column.name == from.name));
+            let Some(to) = there else { continue };
+            // One entry renamed: the same by what it plays. (On another song's
+            // desk the same palette number is another palette.)
+            let changed = from.entries.iter().zip(&to.entries).filter(|(a, b)| a != b).count();
+            let edited = from.entries.len() == to.entries.len() && changed == 1;
+            let entry = |id: &EntryId| {
+                let from = from.entry(*id)?;
+                let same = |entry: &&Entry| entry.mode == from.mode && entry.name == from.name;
+                let named = || to.entries.iter().find(same);
+                let renamed = || {
+                    to.entry(*id)
+                        .filter(|entry| edited && entry.mode == from.mode && entry.content == from.content)
+                };
+                to.entry(*id).filter(same).or_else(named).or_else(renamed).map(|entry| entry.id)
+            };
+            let entries = |ids: &[EntryId]| ids.iter().filter_map(entry).collect::<Vec<_>>();
+            let mut next = ColumnState {
+                live: entries(&state.live),
+                held: entries(&state.held),
+                leaving: state
+                    .leaving
+                    .iter()
+                    .map(|left| Leaving {
+                        live: entries(&left.live),
+                        ..left.clone()
+                    })
+                    .filter(|left| !left.live.is_empty())
+                    .collect(),
+                downs: state
+                    .downs
+                    .iter()
+                    .filter_map(|(what, at)| match what {
+                        Flashed::Entry(id) => Some((Flashed::Entry(entry(id)?), *at)),
+                        Flashed::Effect(_) => Some((what.clone(), *at)),
+                    })
+                    .collect(),
+                ..state.clone()
+            };
+            if next.live.is_empty() && !state.live.is_empty() {
+                // Nobody has it: the song's presses play on it.
+                (next.owner, next.since, next.locked) = (Owner::default(), None, false);
+            }
+            if next.held.is_empty() && next.effects.is_empty() {
+                next.flashed = None;
+                next.downs.clear();
+            }
+            columns.entry(to.id).or_insert(next);
+        }
+        Live { columns, ..self.clone() }
+    }
+
     /// Whether the programmed show is seen: no hold over it, not manual.
     #[must_use]
     pub fn show_seen(&self) -> bool {

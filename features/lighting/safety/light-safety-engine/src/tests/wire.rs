@@ -501,3 +501,23 @@ fn a_fixture_back_in_the_rig_goes_on_from_the_last_second() {
     }
     assert!(peak_hz(&lit, HZ) <= 3);
 }
+
+/// A slow change from one colour to another is one flash, whichever of its
+/// lights begins first, and goes out as it is.
+#[test]
+fn a_crossfade_is_left_alone() {
+    for (from, to) in [
+        ([0u8, 255, 200], [255u8, 0, 0]),
+        ([255, 128, 64], [40, 0, 255]),
+        ([200, 20, 120], [0, 255, 200]),
+    ] {
+        for frames in [1, 4, 10, 40] {
+            let frame = |k: usize| -> [u8; 3] {
+                let t = (k.saturating_sub(45).min(frames)) as f32 / frames as f32;
+                std::array::from_fn(|i| (f32::from(to[i]) - f32::from(from[i])).mul_add(t, f32::from(from[i])).round() as u8)
+            };
+            let asked: Vec<_> = (0..120).map(frame).collect();
+            assert_eq!(sent(par(), (0..120).map(frame)), asked, "{from:?} to {to:?} in {frames}");
+        }
+    }
+}

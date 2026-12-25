@@ -2242,8 +2242,9 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                 let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
                 let on = c.target.map_or_else(everyone, palette::Target::selection);
                 let fade_secs = |clip: &lighting_item::Clip| {
-                    let from = origin + clip.start;
-                    tempo.seconds_at(time::Beats(from + clip.fade_in)).0 - tempo.seconds_at(time::Beats(from)).0
+                    let rate = item.rate.max(f64::MIN_POSITIVE);
+                    let from = origin + clip.start / rate;
+                    tempo.seconds_at(time::Beats(from + clip.fade_in / rate)).0 - tempo.seconds_at(time::Beats(from)).0
                 };
                 let (cues, from) = chain(read, clip, &on, show, stage, &fade_secs);
                 let mut player = CuePlayer::new(cues.clone());
