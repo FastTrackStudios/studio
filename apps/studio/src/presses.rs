@@ -100,7 +100,11 @@ fn back(song: &Song<'_>) -> f64 {
 }
 
 fn forward(song: &Song<'_>) -> f64 {
-    starts(song.sections).into_iter().find(|start| *start > song.at).unwrap_or(song.end)
+    // A seek lands on a sample, a hair before the line it was to.
+    starts(song.sections)
+        .into_iter()
+        .find(|start| *start > song.at + 0.001)
+        .unwrap_or(song.end)
 }
 
 /// The bars a loop spans when nothing says where it goes: the first four.
@@ -248,6 +252,12 @@ mod tests {
         );
         assert_eq!(press(Press::Record, &stopped), Does::ToggleRecording);
         assert_eq!(press(Press::Arm, &stopped), Does::ToggleArm);
+    }
+
+    #[test]
+    fn forward_a_hair_before_a_line_goes_past_it() {
+        let sections = [section(1, 10.0, 20.0), section(2, 20.0, 40.0)];
+        assert_eq!(press(Press::Forward, &song(9.999_99, &sections)), seek(20.0));
     }
 
     #[test]

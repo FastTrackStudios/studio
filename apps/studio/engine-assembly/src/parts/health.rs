@@ -223,13 +223,31 @@ impl Engine {
             .collect()
     }
 
+    /// Each hosted plug-in's latency as its host reports it now.
+    pub(crate) fn ask_latencies(&self) -> std::collections::BTreeMap<plugin_host::InstanceId, u32> {
+        let (host, instances) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
+                return Default::default();
+            };
+            (host, mix.effects.values().filter_map(|node| node.instance).collect::<Vec<_>>())
+        };
+        instances
+            .into_iter()
+            .filter_map(|instance| Some((instance, host.instance(instance).ok()?.latency.0)))
+            .collect()
+    }
+
     /// Report every meter and the device's xruns as metrics, free what the
     /// real-time side has finished with, and compensate a hosted plug-in's
     /// new latency. Call it every few seconds.
     pub fn report(&self) {
         self.follow_effect_library();
+        // Asked with the mix let go: a plug-in busy with itself takes seconds
+        // to answer, and the set goes on meanwhile.
+        let latencies = self.ask_latencies();
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.follow_hosted_latencies();
+        mix.follow_hosted_latencies(&latencies);
         // A plug-in that claimed (or gave back) its timeline's playback: its
         // track's notes stop (or start) going to it as events.
         let state = self.project.state();

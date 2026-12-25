@@ -131,6 +131,8 @@ pub(crate) struct Mix {
     pub(crate) levels_wait: bool,
     /// What the song playing out still uses, let go of as it ends.
     pub(crate) leaving: Vec<Leaving>,
+    /// Plug-ins whose nodes are gone from the graph, to be let go of.
+    pub(crate) released: Vec<InstanceId>,
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
     pub(crate) lighting: LightingSource,
@@ -632,12 +634,14 @@ impl Mix {
     /// restarted for a new latency while it played (nothing in the project
     /// changed) is compensated from the commit here, its new instance
     /// playing from that block (`clap-host`'s swap waits for the grant).
-    pub(crate) fn follow_hosted_latencies(&mut self) {
-        let Some(hosting) = &self.hosting else { return };
+    ///
+    /// `now` is what [`ask_latencies`] was told, asked without the mix held.
+    pub(crate) fn follow_hosted_latencies(&mut self, now: &BTreeMap<InstanceId, u32>) {
         for (id, node) in &mut self.effects {
-            let Some(instance) = node.instance else { continue };
-            let Ok(now) = hosting.host.instance(instance) else { continue };
-            node.latency = now.latency.0;
+            let Some(latency) = node.instance.and_then(|instance| now.get(&instance)) else {
+                continue;
+            };
+            node.latency = *latency;
             let compensated = node.latency;
             if let Some(at) = self.nodes.get(&Role::Effect(*id))
                 && self.graph.latency_of(*at) != Some(compensated)
@@ -899,6 +903,7 @@ impl Mix {
             self.follow_levels(project);
         }
         self.follow_values(project, &plays, made.as_ref());
+        self.release_gone();
     }
 
     /// Every effect's values, the lighting and the players' items, as
@@ -1311,10 +1316,34 @@ impl Mix {
     /// the open song's from here, and what only the one before used goes.
     pub(crate) fn levels_land(&mut self, project: &ProjectState) {
         self.levels_wait = false;
-        for leaving in std::mem::take(&mut self.leaving) {
+        // Its levels first: they're heard from here.
+        let leaving = std::mem::take(&mut self.leaving);
+        self.follow(project);
+        for leaving in leaving {
             self.let_leave(leaving);
         }
-        self.follow(project);
+        self.release_gone();
+    }
+
+    /// The plug-ins of nodes gone from the graph let go of, on a thread of
+    /// its own: each waits for its plug-in to close.
+    fn release_gone(&mut self) {
+        let gone = std::mem::take(&mut self.released);
+        let Some(host) = self.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
+            return;
+        };
+        if gone.is_empty() {
+            return;
+        }
+        let release = move || {
+            for instance in gone {
+                // A host that lost it has nothing to free.
+                let _ = host.release(instance);
+            }
+        };
+        if let Err(why) = std::thread::Builder::new().name("plug-ins let go".into()).spawn(release) {
+            tracing::warn!(%why, "no thread to let plug-ins go: they stay loaded");
+        }
     }
 
     /// `leaving` let go of: now, or, the song before playing out, as it ends.
@@ -1342,12 +1371,8 @@ impl Mix {
                 pair: false,
                 heard: device_input::Heard::Never,
             }),
-            Leaving::Instance(instance) => {
-                if let Some(hosting) = &self.hosting {
-                    // Gone from the graph already; a host that lost it has nothing to free.
-                    let _ = hosting.host.release(instance);
-                }
-            }
+            // Once the graph without it is committed ([`release_gone`](Self::release_gone)).
+            Leaving::Instance(instance) => self.released.push(instance),
             // Unless the song come to has made its own since.
             Leaving::Lights if !self.nodes.contains_key(&Role::LightingOutlet) => self.lights.set(None),
             Leaving::Picture(track) if !self.nodes.contains_key(&Role::VideoOutlet(track)) => {

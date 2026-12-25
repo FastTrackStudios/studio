@@ -634,19 +634,26 @@ impl Engine {
         shown: &std::collections::BTreeSet<plugin_host::InstanceId>,
     ) -> Vec<(u64, Vec<plugin_host::ParameterChange>)> {
         use plugin_host::PluginHost as _;
-        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(hosting) = mix.hosting.as_deref() else { return Vec::new() };
-        mix.effects
-            .iter()
-            .filter_map(|(effect, node)| match (effect, node.instance) {
-                (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => hosting
-                    .host
-                    .changes(instance)
-                    .ok()
-                    .filter(|changes| !changes.is_empty())
-                    .map(|changes| (*block, changes)),
-                _ => None,
-            })
+        // Asked with the mix let go, as in [`report`](Self::report).
+        let (host, shown) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
+                return Vec::new();
+            };
+            let shown: Vec<_> = mix
+                .effects
+                .iter()
+                .filter_map(|(effect, node)| match (effect, node.instance) {
+                    (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => Some((*block, instance)),
+                    _ => None,
+                })
+                .collect();
+            (host, shown)
+        };
+        shown
+            .into_iter()
+            .filter_map(|(block, instance)| Some((block, host.changes(instance).ok()?)))
+            .filter(|(_, changes)| !changes.is_empty())
             .collect()
     }
 

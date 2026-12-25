@@ -896,6 +896,7 @@ fn start_shared(
         letting_go: Vec::new(),
         levels_wait: false,
         leaving: Vec::new(),
+        released: Vec::new(),
         lit_from: None,
         lit_next: None,
         effect_library: None,

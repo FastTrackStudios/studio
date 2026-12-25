@@ -291,6 +291,18 @@ fn a_chaser_opens_the_song_then_seeks_plays_and_bends_its_rate_no_oftener_than_i
     assert_eq!(chaser.moves(&at(21.5), here(2, 21.5, true), 3_300.0), vec![], "on it: nothing");
 }
 
+/// A rate set by hand, or by a song's opening, would leave it drifting out
+/// and jumping back for good.
+#[test]
+fn a_rate_set_on_the_engine_by_hand_is_put_back() {
+    let mut chaser = Chaser::new(ChaseRules::AUDIO);
+    let show = show(2, 20.0, true, 1.0);
+    chaser.plays_at(1.0);
+    assert_eq!(chaser.moves(&show, here(2, 20.0, true), 0.0), vec![]);
+    chaser.plays_at(0.5);
+    assert_eq!(chaser.moves(&show, here(2, 20.0, true), 100.0), vec![Move::Rate { rate: 1.0 }]);
+}
+
 /// Its set here lacks the song Session went to: what played stops, it
 /// never goes on under another song.
 #[test]

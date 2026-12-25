@@ -170,3 +170,16 @@ fn a_link_with_the_wrong_pass_stops_and_says_why() {
     until("refused", || phone.state() == LinkState::Refused(Refusal::WrongToken));
     assert!(phone.send(To::Everyone, vec![1]).is_err());
 }
+
+/// Another computer had the relay's address for a while.
+#[test]
+fn a_link_refused_joins_once_the_right_relay_is_there() {
+    let pass = Pass::mint().expect("a pass");
+    let other = relay(&Pass::mint().expect("another"));
+    let addr = other.addr();
+    let phone = Link::open(&addr.to_string(), PeerId(2), pass.clone()).expect("a link");
+    until("refused", || phone.state() == LinkState::Refused(Refusal::WrongToken));
+    drop(other);
+    let _right = Relay::start(addr, pass).expect("the right relay on its port");
+    until("up by itself", || phone.state() == LinkState::Up);
+}

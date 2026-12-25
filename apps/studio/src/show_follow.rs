@@ -308,7 +308,7 @@ fn open_as_led(engine: &Engine, setlist: &str, from: u64) -> Opened {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Opened {
     Yes,
-    /// It isn't on this device (yet): asking again costs nothing.
+    /// It, or its song, isn't on this device (yet): asking again costs nothing.
     NotHere,
     /// Its song doesn't open: trying stops what plays here, so it's tried
     /// once for each song Session goes to.
@@ -344,7 +344,7 @@ impl SessionSet {
             }
         };
         if self.refused.as_ref().is_some_and(|(set, song, at, how)| match how {
-            Opened::NotHere => set == theirs && now - at < SET_AGAIN_MS,
+            Opened::NotHere => set == theirs && *song == entry && now - at < SET_AGAIN_MS,
             _ => set == theirs && *song == entry,
         }) {
             return false;
@@ -389,6 +389,7 @@ fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, up: bool, no
     if !up && entry != followed.entry {
         return;
     }
+    chaser.plays_at(engine.transport.sent().play_rate);
     for step in chaser.moves(followed, Here { entry, seconds, playing }, now) {
         let action = match step {
             Move::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {
@@ -666,6 +667,9 @@ mod tests {
         // Not here: this device goes on as it was, and it's tried again later.
         assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| Opened::NotHere));
         assert!(!set.led(Some("sunday"), &monday, 100.0, never));
+        // Its next song may be.
+        assert!(set.led(Some("sunday"), &at(Some("monday"), Some(4)), 100.0, |_, _| Opened::Yes));
+        assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| Opened::NotHere));
         assert!(set.led(Some("sunday"), &monday, SET_AGAIN_MS, |_, _| Opened::Yes));
         // Its song won't open: trying again would stop what plays here.
         assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| Opened::Refused));

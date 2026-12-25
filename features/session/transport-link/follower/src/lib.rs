@@ -415,6 +415,12 @@ impl Chaser {
         }
     }
 
+    /// The engine plays at `rate` now: another than was sent, set by hand,
+    /// is put back.
+    pub fn plays_at(&mut self, rate: f64) {
+        self.rate.0 = rate;
+    }
+
     /// The moves the engine at `here` makes at `now` (ms) to be where
     /// `show` is.
     pub fn moves(&mut self, show: &Followed, here: Here, now: f64) -> Vec<Move> {

@@ -887,10 +887,11 @@ fn serve(pass_file: &Path, port: u16) -> Result<Served, String> {
         lan_carrier::Pass::load_or_mint(pass_file).map_err(|why| format!("the rig link's pass in {}: {why}", pass_file.display()))?;
     let relay = lan_carrier::Relay::start(std::net::SocketAddr::from(([0, 0, 0, 0], port)), pass.clone())
         .map_err(|why| format!("the rig link on port {port}: {why}"))?;
-    let own = lan_carrier::join(
-        std::net::SocketAddr::from(([127, 0, 0, 1], relay.addr().port())),
+    let own = lan_carrier::Link::open_joined(
+        &format!("127.0.0.1:{}", relay.addr().port()),
         signal_rig_link::RIG,
-        &pass,
+        pass.clone(),
+        std::time::Duration::from_secs(5),
     )
     .map_err(|why| format!("the rig link: {why}"))?;
     tracing::info!(port = relay.addr().port(), pass_file = %pass_file.display(), "signal: controllers reach the rig");
