@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use architect::Traced;
 use carrier::{CarrierRef, PeerId};
@@ -144,7 +144,8 @@ struct Served {
 /// Where the followed show said it is.
 struct Heard {
     entry: EntryId,
-    section: Option<String>,
+    /// The section, and which of that name.
+    section: Option<(String, u32)>,
     seconds: f64,
 }
 
@@ -2066,7 +2067,8 @@ impl SignalHost for Desktop {
                     // until the show is heard again.
                     let on = place.and_then(|at| songs.get(at.song)).map(|(entry, _)| entry.0);
                     let shows = wanted.as_ref().and_then(|wanted| wanted.entry);
-                    let was_left = std::mem::replace(&mut follow.left, leaves(follow.left, link == Link::Lost, on, shows));
+                    let was_left = follow.left;
+                    follow.left = leaves(was_left, link == Link::Lost, on, shows);
                     returned = was_left && !follow.left;
                     if follow.left {
                         wanted = None;
@@ -2189,6 +2191,7 @@ impl SignalHost for Desktop {
         if let Some((entry, section, nth)) = said {
             let seconds = seconds.unwrap_or(0.0);
             let come = state.heard.as_ref().is_none_or(|heard| heard.entry != entry);
+            let section = section.map(|section| (section, nth));
             state.heard = Some(Heard {
                 entry,
                 section: section.clone(),
@@ -2198,7 +2201,6 @@ impl SignalHost for Desktop {
                 self.come_to(&mut state, entry);
             }
             let playing = followed.is_some_and(|(_, playing)| playing);
-            let section = section.map(|section| (section, nth));
             self.follow_auto(&mut state, entry, seconds, playing, section, now, come);
         }
         self.keep_tempo(&mut state, said_entry, seconds, rate);
