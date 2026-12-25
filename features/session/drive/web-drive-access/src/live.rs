@@ -18,6 +18,9 @@ use crate::tree;
 /// for the node to say it has the write, ms.
 const SYNC_WAIT_MS: u32 = 15_000;
 
+/// How long it's given where whether the node has it can't be told, ms.
+const UNSAID_WAIT_MS: u32 = 2_000;
+
 struct Subscriber {
     org: OrgId,
     folder: DocPath,
@@ -278,7 +281,9 @@ impl Live {
             match self.drive.state(doc_id) {
                 drive_client::DocState::Saved => return Ok(()),
                 drive_client::DocState::Refused(why) => return Err(DriveError::Unexpected { why }),
-                // Kept by the page itself, which is still open.
+                // This browser has no room for Drive's copy, and says that in
+                // place of whether the node has the change: given a moment.
+                drive_client::DocState::NotKept(_) if waited >= UNSAID_WAIT_MS => return Ok(()),
                 drive_client::DocState::Pending | drive_client::DocState::NotKept(_) => {}
             }
             if waited >= SYNC_WAIT_MS {
