@@ -334,7 +334,8 @@ impl LightingItem {
     /// take moves in black. A take wherever such a clip starts or ends,
     /// in time order. One tracks when clips start there, every one of
     /// them tracks, and every clip ending there hands over to one
-    /// starting on its lane: its cue is the clips starting there. Else
+    /// starting on its lane, with none still fading in: its cue is the clips
+    /// starting there. Else
     /// it blocks: its cue is every stacked clip playing from there on,
     /// each that tracks after the clips it follows. A cue's clips are in
     /// the order they were laid down (by start, then by id): a player
@@ -358,7 +359,10 @@ impl LightingItem {
         for at in times {
             let starting: Vec<&Clip> = stacked.iter().copied().filter(|clip| (clip.start - at).abs() < NEAR).collect();
             let handed_over = |ended: &&Clip| starting.iter().any(|clip| clip.lane == ended.lane);
+            // A clip still fading in is stated again, to go on from where it is.
+            let fading = |clip: &&Clip| clip.start < at - NEAR && clip.start + clip.fade_in > at + NEAR && clip.end() > at + NEAR;
             let tracks = !starting.is_empty()
+                && !stacked.iter().any(fading)
                 && starting.iter().all(|clip| clip.tracks)
                 && stacked.iter().filter(|clip| (clip.end() - at).abs() < NEAR).all(handed_over);
             let mut clips = Vec::new();

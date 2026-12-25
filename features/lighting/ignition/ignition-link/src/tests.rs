@@ -228,7 +228,15 @@ fn a_controller_gone_lets_go_of_what_it_held() {
     phone.poll(1.0);
     phone.press(BuskPress::Fill(Some(white.item.clone())), 2.0).unwrap();
     phone.press(BuskPress::Fill(None), 2.0).unwrap();
-    phone.press(BuskPress::Hit { item: Some(white), at: 2.0 }, 2.0).unwrap();
+    phone
+        .press(
+            BuskPress::Hit {
+                item: Some(white),
+                at: 2.0,
+            },
+            2.0,
+        )
+        .unwrap();
     phone.press(BuskPress::Groove { down: true, at: 2.0 }, 2.0).unwrap();
     apply(&mut host, &mut busk, 3.0);
     assert!(busk.hit.is_some() && busk.groove.is_some());
@@ -236,4 +244,35 @@ fn a_controller_gone_lets_go_of_what_it_held() {
     let heard = apply(&mut host, &mut busk, 4.0);
     assert_eq!(heard.len(), 2, "not the fill it let go of itself: {heard:?}");
     assert!(busk.hit.is_none() && busk.groove.is_none());
+}
+
+/// Two controllers holding a hit: the one it was taken from letting go leaves
+/// the other's playing.
+#[test]
+fn letting_go_of_a_hit_another_took_leaves_it_held() {
+    let network = FakeNetwork::new();
+    let (mut host, mut first) = pair(&network);
+    let second: CarrierRef = Arc::new(network.join(PeerId(PHONE.0 + 1)));
+    let mut second = DeskLink::new(second);
+    let mut busk = Busk::default();
+    let hit = |name: &str| BuskPress::Hit {
+        item: Some(Tagged {
+            item: FxItem::Effect(name.into()),
+            ..Tagged::default()
+        }),
+        at: 2.0,
+    };
+    apply(&mut host, &mut busk, 0.0);
+    first.poll(1.0);
+    second.poll(1.0);
+    first.press(hit("white"), 2.0).unwrap();
+    apply(&mut host, &mut busk, 2.0);
+    second.press(hit("red"), 2.0).unwrap();
+    apply(&mut host, &mut busk, 2.0);
+    first.press(BuskPress::Hit { item: None, at: 3.0 }, 3.0).unwrap();
+    assert!(apply(&mut host, &mut busk, 3.0).is_empty());
+    assert!(busk.hit.is_some(), "the second finger is still down");
+    second.press(BuskPress::Hit { item: None, at: 4.0 }, 4.0).unwrap();
+    apply(&mut host, &mut busk, 4.0);
+    assert!(busk.hit.is_none());
 }

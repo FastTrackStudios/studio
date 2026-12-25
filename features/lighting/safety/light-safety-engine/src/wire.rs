@@ -160,7 +160,12 @@ impl Wire {
     /// universes by `numbers` (0: none) in `levels`. A fixture with a channel
     /// in `tested` (universe, channel from 0) is left as it is.
     pub fn clamp(&mut self, numbers: &[u16], levels: &mut [Universe], tested: &[(u16, u16)], seconds: f32) {
-        let slot = |lamp: &Lamp| numbers.iter().position(|n| *n == lamp.universe && *n != 0).filter(|slot| *slot < levels.len());
+        let slot = |lamp: &Lamp| {
+            numbers
+                .iter()
+                .position(|n| *n == lamp.universe && *n != 0)
+                .filter(|slot| *slot < levels.len())
+        };
         let slots: Vec<Option<usize>> = self.lamps.iter().map(slot).collect();
         let mut values = Alloc::Global.map();
         let mut colours = vec![None; self.lamps.len()];

@@ -1819,9 +1819,21 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
             .any(|g| g.name == "Mine"),
         "a group in the venue's groups.json"
     );
+    // Moved since those steps, and not one itself: undoing them leaves it.
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 1.0, "y": -8.0, "z": 1.65 }),
+    );
     for _ in 0..3 {
         press(&engine, serde_json::json!({ "action": "history.undo" }));
     }
+    assert!(
+        show_import::pairing::rig(&engine.project.state())
+            .patch
+            .focus_points()
+            .iter()
+            .any(|p| p.name == "Back Row" && (p.at.y + 8.0).abs() < 1e-9)
+    );
     let back = fixtures(&engine).unwrap();
     assert_eq!(
         (back.fixture.name.as_str(), back.addresses.first().map(|a| a.universe)),
@@ -2629,14 +2641,19 @@ fn no_path_flashes_past_the_rooms_ceiling() {
     let held = |on: bool, name: &str| serde_json::json!({ "action": name, "on": on });
     let flash = |on: bool| serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": on });
     let freeze = |on: bool| serde_json::json!({ "action": "playback.freeze", "level": if on { None } else { Some(0.0) } });
-    let master =
-        |on: bool| serde_json::json!({ "action": "playback.set_masters", "intensity": if on { 1.0 } else { 0.0 }, "fx_size": 1.0, "fx_speed": 1.0 });
+    let master = |on: bool| serde_json::json!({ "action": "playback.set_masters", "intensity": if on { 1.0 } else { 0.0 }, "fx_size": 1.0, "fx_speed": 1.0 });
     let panic = |on: bool| serde_json::json!({ "action": if on { "light_safety.clear_panic" } else { "light_safety.panic" } });
     let paths: Vec<(&str, Box<dyn Fn(bool) -> Vec<Json>>)> = vec![
-        ("a hold over the show", Box::new(move |on| vec![held(!on, "playback.hold_over_show")])),
+        (
+            "a hold over the show",
+            Box::new(move |on| vec![held(!on, "playback.hold_over_show")]),
+        ),
         ("panic", Box::new(move |on| vec![panic(on)])),
         ("the grand master", Box::new(move |on| vec![master(on)])),
-        ("a hit out of a black out", Box::new(move |on| vec![flash(on), held(!on, "playback.hold_over_show")])),
+        (
+            "a hit out of a black out",
+            Box::new(move |on| vec![flash(on), held(!on, "playback.hold_over_show")]),
+        ),
         ("a stop of the stage", Box::new(move |on| vec![freeze(on)])),
         ("a stop with the master", Box::new(move |on| vec![freeze(on), master(on)])),
     ];
@@ -2686,7 +2703,10 @@ fn no_path_flashes_past_the_rooms_ceiling() {
 fn a_hold_outlasts_a_jump_back() {
     let engine = desk_engine();
     par_one(&engine, 5.0);
-    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }),
+    );
     assert!(par_one(&engine, 0.1)[3] > 200, "the desk's Blue");
     engine
         .execute(crate::EngineAction::Transport(TransportAction::Seek { seconds: 2.0 }))
@@ -2706,7 +2726,10 @@ fn a_limit_set_while_by_hand_counts_at_once() {
     render_for(&engine, 0.2);
     assert!(universe_one(&engine)[0] > 200, "Left lit");
     let rule = serde_json::json!({ "target": { "Group": "Left" }, "max_level": 0.2, "min_level": 0.0, "survives_blackout": false });
-    press(&engine, serde_json::json!({ "action": "light_safety.set_protected", "protected": [rule] }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "light_safety.set_protected", "protected": [rule] }),
+    );
     render_for(&engine, 0.2);
     let level = universe_one(&engine)[0];
     assert!((30..=60).contains(&level), "held to a fifth: {level}");

@@ -708,7 +708,14 @@ impl Source {
             if held.dark.is_empty() {
                 left.levels = [[0; CHANNELS]; MAX_UNIVERSES];
             }
-            left.hold(&held.dark.iter().copied().filter(|(n, ..)| left.numbers.contains(n)).collect::<Vec<_>>());
+            left.hold(
+                &held
+                    .dark
+                    .iter()
+                    .copied()
+                    .filter(|(n, ..)| left.numbers.contains(n))
+                    .collect::<Vec<_>>(),
+            );
             Some(left)
         });
         let published = published.map(|mut lights| {

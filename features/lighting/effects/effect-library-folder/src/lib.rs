@@ -173,7 +173,7 @@ impl FolderLibrary {
             });
         }
         std::fs::create_dir_all(&self.folder).map_err(storage)?;
-        std::fs::write(self.folder.join(file_of(name)), source).map_err(storage)?;
+        lighting_data::replace(&self.folder.join(file_of(name)), source).map_err(storage)?;
         library.load(name, source);
         self.read(library, name, presets)
     }

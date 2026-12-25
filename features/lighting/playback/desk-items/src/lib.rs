@@ -299,7 +299,11 @@ pub fn expire(live: &Live, items: &[item::Item], tempo: &TempoMap, now: f64) -> 
 #[must_use]
 pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMap, now: f64) -> Live {
     let held = holds(live, starts, tempo);
-    let ended: Vec<ColumnId> = held.iter().filter(|(_, hold)| hold.until <= now).map(|(column, _)| *column).collect();
+    let ended: Vec<ColumnId> = held
+        .iter()
+        .filter(|(_, hold)| hold.until <= now)
+        .map(|(column, _)| *column)
+        .collect();
     let mut next = live.clone();
     let beats = tempo.beats_at(Seconds(now)).0;
     for (column, state) in &mut next.columns {

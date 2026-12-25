@@ -210,6 +210,11 @@ impl DeskHost {
                 Event::Received { from, bytes } => match serde_json::from_slice::<ToDesk>(&bytes) {
                     Ok(ToDesk::Press(press)) => {
                         if let Some((finger, down)) = Finger::of(&press) {
+                            // Let go by one it was taken from: the other holds it still.
+                            let held = |peer: &PeerId| self.down.get(peer).is_some_and(|fingers| fingers.contains(&finger));
+                            if !down && !held(&from) && self.down.keys().any(held) {
+                                continue;
+                            }
                             // The busk has one of each: the newest press has it.
                             for fingers in self.down.values_mut() {
                                 fingers.retain(|each| *each != finger);

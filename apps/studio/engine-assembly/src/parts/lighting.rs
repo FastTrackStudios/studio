@@ -1182,6 +1182,16 @@ impl VenueSteps {
 }
 
 impl Engine {
+    /// The venue read again (its files' stamps changed): the output, the
+    /// stage, and the fixtures under test, held where they're patched now.
+    fn rig_changed(&self, state: &project::ProjectState) {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(state);
+        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if !tests.fixtures.is_empty() {
+            self.hold_output(&tests);
+        }
+    }
+
     /// A paired session's rig edit (`patch.*` but the venue's name and the
     /// bindings) applied to its venue's files, the light output and the
     /// stage following at once, one undo step; or an undo or redo of one.
@@ -1211,9 +1221,10 @@ impl Engine {
                     return None;
                 };
                 let back = (dir.clone(), files.clone());
-                let now = RIG_FILE_NAMES
+                let now = back
+                    .1
                     .iter()
-                    .map(|name| (*name, std::fs::read_to_string(back.0.join(name)).ok()))
+                    .map(|(name, _)| (*name, std::fs::read_to_string(back.0.join(name)).ok()))
                     .collect();
                 if let Err(why) = pairing::restore(&back.0, &back.1) {
                     return Some(Err(unreadable(why)));
@@ -1222,7 +1233,7 @@ impl Engine {
                 to.push(Step::Venue { dir: back.0, files: now });
                 drop(guard);
                 let state = self.project.state();
-                self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                self.rig_changed(&state);
                 Some(Ok(None))
             }
             Action::Patch(edit) if !matches!(edit, patch::PatchAction::SetVenue { .. } | patch::PatchAction::SetBindings { .. }) => {
@@ -1234,6 +1245,7 @@ impl Engine {
                     let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
                     pairing::write_patch(&link, &venue.patch, &after).map_err(unreadable)?;
                     steps.redo.clear();
+                    let files = changed_files(&dir, files);
                     steps.push(Step::Venue { dir, files });
                     Ok(Some(serde_json::json!({ "venue": link })))
                 })();
@@ -1241,7 +1253,7 @@ impl Engine {
                 if ran.is_ok() {
                     // The venue read again (its files' stamps changed): the
                     // output and the stage too.
-                    self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                    self.rig_changed(&state);
                 }
                 Some(ran)
             }
@@ -1260,12 +1272,13 @@ impl Engine {
                     let (dir, files) = pairing::snapshot(&link).map_err(unreadable)?;
                     pairing::write_type(&link, replacing, fixture_type).map_err(unreadable)?;
                     steps.redo.clear();
+                    let files = changed_files(&dir, files);
                     steps.push(Step::Venue { dir, files });
                     Ok(Some(serde_json::json!({ "venue": link })))
                 })();
                 drop(guard);
                 if ran.is_ok() {
-                    self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+                    self.rig_changed(&state);
                 }
                 Some(ran)
             }
@@ -1274,7 +1287,15 @@ impl Engine {
     }
 }
 
-use show_import::pairing::RIG_FILES as RIG_FILE_NAMES;
+/// Those of `before` (a venue's files before an edit) the edit changed: what
+/// undo puts back. The others may be changed since by what isn't a step (a
+/// focus point moved), and stay.
+fn changed_files(dir: &std::path::Path, before: show_import::pairing::RigFiles) -> show_import::pairing::RigFiles {
+    before
+        .into_iter()
+        .filter(|(name, text)| std::fs::read_to_string(dir.join(name)).ok() != *text)
+        .collect()
+}
 
 impl Engine {
     /// Lay the effect library in `folder` (the user's effects over the

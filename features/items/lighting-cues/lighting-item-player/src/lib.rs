@@ -720,7 +720,12 @@ impl LightingSource {
             shared.players.iter().filter_map(Weak::upgrade).collect()
         };
         for player in players {
-            player.controller.lock().unwrap_or_else(PoisonError::into_inner).control.land_at(frame);
+            player
+                .controller
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .control
+                .land_at(frame);
         }
     }
 

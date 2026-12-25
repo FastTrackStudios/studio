@@ -911,6 +911,10 @@ fn renumber(layers: &mut Layers, map: impl Fn(usize) -> usize) {
 // r[impl cues.fades-stack] - the bound
 const MAX_FADES: usize = 8;
 
+/// How many more it carries of takes [pinned](CuePlayer::pin) under a fade
+/// still going: each holds part of what the fade started from.
+const MAX_PINNED: usize = 32;
+
 /// Plays a `CueList`, either stepped by `go()` or driven by `seek()`.
 ///
 /// Has no concept of wall-clock time itself (`no_std`-friendly, matching
@@ -1220,7 +1224,7 @@ impl CuePlayer {
         }
         stage.elapsed = 0.0;
         self.stack.push(stage);
-        while self.stack.len() > MAX_FADES {
+        while self.stack.len() > MAX_FADES + self.stack.iter().filter(|stage| stage.pinned).count().min(MAX_PINNED) {
             self.stack.remove(0);
         }
         self.commands.extend(scratch.commands);
@@ -1754,6 +1758,7 @@ impl CuePlayer {
                 last.base = Some(before);
             }
         } else {
+            self.go_on_falling(&layers, &mut timing);
             self.stack.push(Stage {
                 layers,
                 base: cue.cue_only.then_some(before),
@@ -1763,7 +1768,7 @@ impl CuePlayer {
             });
         }
         // r[impl cues.fades-stack] - the oldest is forced to finish past the bound
-        while self.stack.len() > MAX_FADES {
+        while self.stack.len() > MAX_FADES + self.stack.iter().filter(|stage| stage.pinned).count().min(MAX_PINNED) {
             self.stack.remove(0);
         }
         self.collapse();
@@ -1911,6 +1916,29 @@ impl CuePlayer {
         for stage in self.stack.iter_mut().filter(|stage| !stage.pinned) {
             stage.elapsed = secs;
         }
+    }
+
+    /// What the take pinned last was still letting go of (`layers`, the
+    /// next's, haven't it either) falls on in `timing` for what was left.
+    fn go_on_falling(&self, layers: &Layers, timing: &mut StageTiming) {
+        let Some((last, under)) = self.stack.split_last().filter(|(last, _)| last.pinned) else {
+            return;
+        };
+        let has = |layers: &Layers, key: &(ChanId, Attribute)| layers.tracked.contains_key(key) || layers.modulated.contains_key(key);
+        for key in under
+            .iter()
+            .flat_map(|stage| stage.layers.tracked.keys().chain(stage.layers.modulated.keys()))
+        {
+            if has(&last.layers, key) || has(layers, key) {
+                continue;
+            }
+            let (delay, fade) = last.timing.for_key(key, true);
+            let left = delay + fade - last.elapsed;
+            if left > 0.0 {
+                timing.per_key.entry(key.clone()).or_insert((0.0, left));
+            }
+        }
+        timing.recompute_span();
     }
 
     /// What it shows now, a fade half way, is what the next take starts from:

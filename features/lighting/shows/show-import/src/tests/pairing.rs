@@ -845,6 +845,109 @@ fn a_safety_file_that_cant_be_opened_holds_the_strictest_ceiling() {
     assert!(rig.error.is_some_and(|why| why.to_string().contains("safety.json")));
 }
 
+/// A venue file that is there and doesn't read (one byte of it isn't text)
+/// is never taken for one the venue hasn't got: the edit is refused, and
+/// every byte stays.
+#[test]
+fn an_edit_never_writes_over_a_file_it_cant_read() {
+    let dir = std::env::temp_dir().join(format!("room138-unreadable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("fixtures.json"), "[]").unwrap();
+    let venue = dir.to_str().unwrap();
+    pairing::set_beam(venue, "Tight", &[(fixture::Attribute::Zoom, 0.1)]).unwrap();
+    assert!(std::fs::read_to_string(dir.join("beams.json")).unwrap().contains("Tight"));
+    let damaged = b"{\"Wide\": \xff}".as_slice();
+    std::fs::write(dir.join("beams.json"), damaged).unwrap();
+    std::fs::write(dir.join("groups.json"), damaged).unwrap();
+    let edited = pairing::set_beam(venue, "Tight", &[(fixture::Attribute::Zoom, 0.1)]);
+    let kept = std::fs::read(dir.join("beams.json")).unwrap();
+    let before = pairing::snapshot(venue);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(edited.is_err());
+    assert_eq!(kept, damaged);
+    assert!(before.is_err(), "undo would have deleted the groups");
+}
+
+/// A copy of `venue` to edit, in a folder of its own.
+fn copy_of(venue: &str, name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("{venue}-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues").join(venue))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+    {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    dir
+}
+
+/// Riverside's fixtures name no mode: each has the widest that fits before the
+/// next. Par 50, just after light bar 83, moved to another universe: the bar
+/// stays in its mode, and so does the par.
+#[test]
+fn moving_a_fixture_leaves_its_neighbours_mode() {
+    let dir = copy_of("riverside", "neighbour");
+    let venue = dir.to_str().unwrap();
+    let before = pairing::read(venue, "").unwrap();
+    let after = before
+        .patch
+        .apply(
+            &before.fixtures,
+            &patch::PatchAction::SetAddresses {
+                chan: 50,
+                addresses: vec![patch::DmxAddress {
+                    universe: 9,
+                    start_channel: 1,
+                }],
+                force: false,
+            },
+        )
+        .unwrap();
+    pairing::write_patch(venue, &before.patch, &after).unwrap();
+    let read = pairing::read(venue, "").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let modes =
+        |patch: &patch::Patch| -> Vec<(u32, String)> { patch.fixtures().map(|p| (p.fixture.chan, p.fixture.mode.clone())).collect() };
+    assert_eq!(read.patch.get(50).unwrap().addresses[0].universe, 9);
+    assert_eq!(modes(&read.patch), modes(&before.patch));
+}
+
+/// A venue's file saved with a mistake in it while it plays: the rig stays as
+/// it last read, and says why. A `safety.json` the same: the fixtures it
+/// protected still are, the strobes at the lowest ceiling.
+#[test]
+fn a_mistake_saved_in_a_venue_file_leaves_the_rig_as_it_was() {
+    let dir = copy_of("room138-cbu", "mistake");
+    std::fs::write(
+        dir.join("safety.json"),
+        r#"{"protected": [{"target": {"Group": "Movers"}, "max_level": 0.5, "min_level": 0.0, "survives_blackout": false}], "venue_ceiling_hz": 8.0}"#,
+    )
+    .unwrap();
+    let (paired, _) = migrated(&song().0, dir.to_str().unwrap());
+    let fixtures = pairing::rig(&paired).patch.fixtures().count();
+    std::fs::write(dir.join("safety.json"), r#"{"protected": [],}"#).unwrap();
+    let rig = pairing::rig(&paired);
+    assert_eq!(rig.patch.fixtures().count(), fixtures);
+    assert_eq!(
+        (rig.safety.venue_ceiling_hz, rig.safety.protected.len()),
+        (light_safety::BROADCAST_MAX_HZ, 1)
+    );
+    assert!(rig.error.is_some_and(|why| why.to_string().contains("safety.json")));
+    let good = std::fs::read_to_string(dir.join("fixtures.json")).unwrap();
+    std::fs::write(dir.join("fixtures.json"), format!("{good},")).unwrap();
+    let rig = pairing::rig(&paired);
+    assert_eq!(rig.patch.fixtures().count(), fixtures, "not a dark stage");
+    assert!(rig.error.is_some_and(|why| why.to_string().contains("last read")));
+    std::fs::write(dir.join("fixtures.json"), format!("{good}\n")).unwrap();
+    std::fs::remove_file(dir.join("safety.json")).unwrap();
+    let rig = pairing::rig(&paired);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rig.error.is_none(), "put right: {:?}", rig.error);
+}
+
 /// Movement limits that don't read: each said, the good one and the venue's
 /// other protections kept.
 #[test]

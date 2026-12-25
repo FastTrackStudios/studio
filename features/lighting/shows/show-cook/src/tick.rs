@@ -110,8 +110,9 @@ pub struct Where {
     /// The lighting outlet holds the frame of a stop (`dmx-outlet`'s
     /// on-stop): which it was, by [`Stamped::nth`] (0: none was shown yet).
     pub held: Option<u64>,
-    /// The timeline sample playback goes back before (a loop's end).
-    pub until: Option<i64>,
+    /// The timeline samples playback goes round, its end the one it goes
+    /// back before.
+    pub looping: Option<(i64, i64)>,
 }
 
 /// One evaluated frame, on its way to the processor.
@@ -535,8 +536,9 @@ impl<E: Evaluate> Tick<E> {
                 let due = at.clock + u64::try_from(start - at.position).unwrap_or(0);
                 let end = i64::try_from(show_player::frame_start(k + 1, self.rate, self.hz)).unwrap_or(i64::MAX) - 1;
                 // It would show what's past the loop, which isn't played: the
-                // one before stays till it goes round.
-                if at.until.is_some_and(|until| end >= until) {
+                // one before stays till it goes round. (A loop inside one
+                // frame has no other to show.)
+                if at.looping.is_some_and(|(from, until)| start > from && end >= until) {
                     break;
                 }
                 let shows = at.clock + u64::try_from(end - at.position).unwrap_or(0);
@@ -626,7 +628,9 @@ impl<E: Evaluate> Tick<E> {
         while self.garbage.slots() > 0 {
             let waited = self.coming.take();
             let kept = waited.is_some() && self.hand_since;
-            let Some(mut new) = waited.or_else(|| self.versions.pop().ok()) else { break };
+            let Some(mut new) = waited.or_else(|| self.versions.pop().ok()) else {
+                break;
+            };
             if kept && let Some(old) = self.lights.as_mut() {
                 if old.holds_still() {
                     // Taken by hand while it waited: that song's lights stay
@@ -765,7 +769,7 @@ impl Stamp {
                 playing: run.playing,
                 frames: run.frames,
                 held: self.held,
-                until: run.looping.map(|round| round.end.0),
+                looping: run.looping.map(|round| (round.start.0, round.end.0)),
             };
             let _ = self.wheres.push(at);
             if let Some(tick) = tick.as_mut() {
@@ -1148,8 +1152,15 @@ mod tests {
             while tick.step() {}
             desk.block();
         }
-        let levels: Vec<(u64, u8)> = desk.sent.iter().filter(|(_, e)| e.channel == 0).map(|(at, e)| (*at, e.level)).collect();
-        let [(_, 10), (at, 20)] = levels[..] else { panic!("this song's, then the next's: {levels:?}") };
+        let levels: Vec<(u64, u8)> = desk
+            .sent
+            .iter()
+            .filter(|(_, e)| e.channel == 0)
+            .map(|(at, e)| (*at, e.level))
+            .collect();
+        let [(_, 10), (at, 20)] = levels[..] else {
+            panic!("this song's, then the next's: {levels:?}")
+        };
         let frame = u64::from(RATE / HZ);
         assert!((land..=land + 2 * frame).contains(&at), "landed at {land}, on the wire at {at}");
     }
@@ -1171,33 +1182,43 @@ mod tests {
                 (RATE, HZ)
             }
         }
-        let (mut control, mut tick, mut stamp) = link::<Numbered>(RATE, HZ);
-        assert!(control.publish(Numbered(Frame::new(&[1]))).is_ok());
-        // Ten and a half frames round and round.
-        let round = transport::LoopRange {
-            start: Samples(0),
-            end: Samples(12_600),
+        let most_shown = |from: i64, to: i64| {
+            let round = transport::LoopRange {
+                start: Samples(from),
+                end: Samples(to),
+            };
+            let (mut control, mut tick, mut stamp) = link::<Numbered>(RATE, HZ);
+            assert!(control.publish(Numbered(Frame::new(&[1]))).is_ok());
+            let (mut block, mut position, mut most) = (Block::new(0, 200, SampleRate::constant(RATE)), round.start.0, 0);
+            for _ in 0..63 * 4 {
+                let mut timeline = Events::with_capacity(4);
+                assert!(timeline.push(TimelineEvent {
+                    offset: 0,
+                    position: Samples(position),
+                    playing: true,
+                    bpm: 120.0,
+                    metronome: false,
+                    rate: 1.0,
+                    fraction: 0.0,
+                    looping: Some(round),
+                    meter: Default::default(),
+                }));
+                let mut out = Events::with_capacity(1_024);
+                stamp.block(&block, &timeline, &mut out, Some(&mut tick));
+                most = out.iter().map(|event| event.level).fold(most, u8::max);
+                position += 200;
+                if position >= round.end.0 {
+                    position = round.start.0;
+                }
+                block = block.next();
+            }
+            most
         };
-        let (mut block, mut position, mut most) = (Block::new(0, 200, SampleRate::constant(RATE)), 0, 0);
-        for _ in 0..63 * 4 {
-            let mut timeline = Events::with_capacity(4);
-            assert!(timeline.push(TimelineEvent {
-                offset: 0,
-                position: Samples(position),
-                playing: true,
-                bpm: 120.0,
-                metronome: false,
-                rate: 1.0,
-                fraction: 0.0,
-                looping: Some(round),
-                meter: Default::default(),
-            }));
-            let mut out = Events::with_capacity(1_024);
-            stamp.block(&block, &timeline, &mut out, Some(&mut tick));
-            most = out.iter().map(|event| event.level).fold(most, u8::max);
-            position = (position + 200) % 12_600;
-            block = block.next();
-        }
-        assert_eq!(most, 10, "frame 9's; frame 10 is past the loop");
+        assert_eq!(
+            most_shown(0, 12_600),
+            10,
+            "ten and a half frames: frame 9's; frame 10 is past the loop"
+        );
+        assert_eq!(most_shown(200, 800), 1, "inside a frame: that frame, not nothing");
     }
 }

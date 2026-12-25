@@ -59,7 +59,11 @@ fn most(sent: &[[u8; 3]]) -> usize {
             let light = f32::from(*dimmer) * f32::from(*red) / 65_025.0 * f32::from(u8::from(*shutter != 0));
             let rise = !lit && light >= 0.5;
             lit = if lit { light >= 0.25 } else { rise };
-            turned = if hz(*shutter) == 0.0 { 0.0 } else { turned + hz(*shutter) / HZ as f32 };
+            turned = if hz(*shutter) == 0.0 {
+                0.0
+            } else {
+                turned + hz(*shutter) / HZ as f32
+            };
             let own = turned >= 1.0;
             turned = turned.fract();
             usize::from(rise) + usize::from(own && lit)
@@ -120,7 +124,11 @@ fn hammered(on_stop: OnStop, presses: &[u64], seed: u64, ceiling: f32, seconds: 
                 }
                 5 => {
                     frozen = !frozen;
-                    let bytes = if frozen { vec![(1, 0, 255), (1, 1, 255), (1, 2, 255)] } else { Vec::new() };
+                    let bytes = if frozen {
+                        vec![(1, 0, 255), (1, 1, 255), (1, 2, 255)]
+                    } else {
+                        Vec::new()
+                    };
                     source.hold(bytes, Vec::new());
                 }
                 6 => {

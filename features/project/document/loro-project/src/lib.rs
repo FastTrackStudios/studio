@@ -1167,7 +1167,10 @@ fn read_safety(doc: &LoroDoc) -> light_safety::SafetyRules {
         if reads(&rule, &value) {
             kept.insert(rule, value);
         } else if let serde_json::Value::Array(entries) = value {
-            let entries = entries.into_iter().filter(|entry| reads(&rule, &serde_json::json!([entry]))).collect();
+            let entries = entries
+                .into_iter()
+                .filter(|entry| reads(&rule, &serde_json::json!([entry])))
+                .collect();
             kept.insert(rule, serde_json::Value::Array(entries));
         } else {
             ceiling_unread |= rule == "strobe" || rule == "venue_ceiling_hz";

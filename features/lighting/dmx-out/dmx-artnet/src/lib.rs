@@ -654,14 +654,7 @@ const fn chunk_salt(i: usize) -> u64 {
 }
 
 /// Send to every target of `cfg`; whether each took it.
-fn send_sacn(
-    sock: &UdpSocket,
-    cfg: &SacnOutput,
-    universe: u16,
-    pkt: &[u8],
-    errors: &mut Vec<String>,
-    reported: &mut Reported,
-) -> bool {
+fn send_sacn(sock: &UdpSocket, cfg: &SacnOutput, universe: u16, pkt: &[u8], errors: &mut Vec<String>, reported: &mut Reported) -> bool {
     let mut every = true;
     if cfg.multicast {
         let target = sacn::multicast_addr(universe);
@@ -702,14 +695,7 @@ fn send_sacn(
 }
 
 /// Send to every target of `cfg`; whether each took it.
-fn send_artnet(
-    sock: &UdpSocket,
-    cfg: &ArtnetOutput,
-    universe: u16,
-    pkt: &[u8],
-    errors: &mut Vec<String>,
-    reported: &mut Reported,
-) -> bool {
+fn send_artnet(sock: &UdpSocket, cfg: &ArtnetOutput, universe: u16, pkt: &[u8], errors: &mut Vec<String>, reported: &mut Reported) -> bool {
     let mut every = true;
     if cfg.broadcast {
         let target = SocketAddr::new(IpAddr::V4(cfg.broadcast_addr), artnet::ARTNET_PORT);

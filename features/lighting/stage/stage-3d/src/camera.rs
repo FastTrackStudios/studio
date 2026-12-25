@@ -194,7 +194,7 @@ impl Cameras {
     pub fn save(&self, dir: &Path) -> anyhow::Result<()> {
         let path = Self::path(dir);
         let json = serde_json::to_string_pretty(self)?;
-        std::fs::write(&path, json + "\n").map_err(|e| anyhow::anyhow!("writing {}: {e}", path.display()))
+        lighting_data::replace(&path, &(json + "\n")).map_err(|e| anyhow::anyhow!("writing {}: {e}", path.display()))
     }
 
     /// House, Stage and Top from the venue's bounds — what a venue with

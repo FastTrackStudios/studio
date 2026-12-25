@@ -1473,7 +1473,12 @@ pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safe
                     closed: byte(&Attribute::Strobe, 0.0),
                     shutter: Shutter {
                         open: sent(byte(&Attribute::Strobe, open)),
-                        speeds: patched.profile.strobes.iter().map(|range| speed(range, sent)).collect::<Vec<Speed>>(),
+                        speeds: patched
+                            .profile
+                            .strobes
+                            .iter()
+                            .map(|range| speed(range, sent))
+                            .collect::<Vec<Speed>>(),
                         dims: !lamp.dimmers.is_empty() || !lamp.emitters.is_empty(),
                     },
                 });
@@ -2163,12 +2168,20 @@ fn stacks(
                 let since = crate::items::runs_into(&starts, &fades, b)?;
                 let mut before: CuePlayer = fading.get(b)?.clone()?;
                 before.set_elapsed(since);
-                before.pin();
                 Some(before)
             });
-            let mut before = going
-                .or_else(|| landed.get(i.checked_sub(1)?).cloned())
-                .unwrap_or_else(|| empty.clone());
+            // Else as the take before had arrived; one no frame landed on
+            // (shorter than a frame) is played to its end here.
+            let arrived = || {
+                let b = i.checked_sub(1)?;
+                let on = (0..=b).rev().find(|take| landed_at[*take].is_some());
+                let mut before = on.map_or(&empty, |take| &landed[take]).clone();
+                before.jump_to_end_of(b, &show);
+                Some(before)
+            };
+            let mut before = going.or_else(arrived).unwrap_or_else(|| empty.clone());
+            // The fade is from what that shows, whatever its own had been.
+            before.pin();
             before.set_clock(take_time(starts[i] - start));
             before.go(&show);
             before.prepare(&show);

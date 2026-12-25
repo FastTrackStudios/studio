@@ -235,6 +235,11 @@ impl Loaded {
                     other => (f32::from_lua(other, lua)?, false),
                 };
                 let name = name.to_str()?;
+                // 0/0 (a spread over one fixture) is no level: the last good
+                // frame, not a head thrown to the end of its travel.
+                if !value.is_finite() {
+                    return Err(mlua::Error::runtime(format!("{} is {value}", &*name)));
+                }
                 let attr = match attributes.get(&*name) {
                     Some(attr) => attr.clone(),
                     None => {

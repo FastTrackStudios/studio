@@ -58,6 +58,7 @@ pub mod places;
 pub mod shipped;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub use frame::{Audio, Fixture, Frame, FrameValue, HIT_FADE_BEATS, Hit, Section, attribute, attribute_name};
@@ -197,12 +198,50 @@ impl std::error::Error for EffectError {}
 struct Slot {
     source: String,
     good: Option<lua::Loaded>,
+    /// The modules `good` was built with.
+    modules: Arc<BTreeMap<String, String>>,
     error: Option<EffectError>,
-    /// The last frame that ran well, given while a frame fails.
-    last_frame: Vec<FrameValue>,
+    /// The last frame that ran well, given while a frame fails: one for
+    /// each set of fixtures it plays on.
+    last_frames: LastFrames,
     /// The cells its frames played last, kept while what they were cut
     /// from stays the same.
     cells: CellsFor,
+}
+
+/// An effect's last good frame on each set of fixtures it plays on, the
+/// newest set last.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LastFrames(Vec<(Vec<u32>, Vec<FrameValue>)>);
+
+impl LastFrames {
+    /// How many sets of fixtures are remembered.
+    const MOST: usize = 32;
+
+    /// `frame` as the last good one on `fixtures`.
+    pub fn keep(&mut self, fixtures: &[Fixture<'_>], frame: &[FrameValue]) {
+        if let Some((_, last)) = self.0.iter_mut().find(|(on, _)| is_on(on, fixtures)) {
+            last.clear();
+            last.extend_from_slice(frame);
+            return;
+        }
+        if self.0.len() == Self::MOST {
+            self.0.remove(0);
+        }
+        self.0.push((fixtures.iter().map(|f| f.chan).collect(), frame.to_vec()));
+    }
+
+    /// The last good frame on `fixtures`; none: nothing.
+    fn on(&self, fixtures: &[Fixture<'_>]) -> &[FrameValue] {
+        self.0
+            .iter()
+            .find(|(on, _)| is_on(on, fixtures))
+            .map_or(&[], |(_, frame)| frame.as_slice())
+    }
+}
+
+fn is_on(chans: &[u32], fixtures: &[Fixture<'_>]) -> bool {
+    chans.iter().copied().eq(fixtures.iter().map(|f| f.chan))
 }
 
 /// Cells and what they were cut from: the MAtricks, the effect's own phase
@@ -235,7 +274,7 @@ impl CellsFor {
 pub struct Library {
     limits: Limits,
     /// `_name.luau` sources, by `name`.
-    modules: BTreeMap<String, String>,
+    modules: Arc<BTreeMap<String, String>>,
     slots: BTreeMap<String, Slot>,
 }
 
@@ -256,10 +295,10 @@ pub enum Loaded {
 
 impl Library {
     #[must_use]
-    pub const fn new(limits: Limits) -> Self {
+    pub fn new(limits: Limits) -> Self {
         Self {
             limits,
-            modules: BTreeMap::new(),
+            modules: Arc::default(),
             slots: BTreeMap::new(),
         }
     }
@@ -297,7 +336,22 @@ impl Library {
     /// Sets a module's source. Effects already loaded keep what they
     /// were built with until they are loaded again ([`Library::reload_all`]).
     pub fn set_module(&mut self, name: &str, text: &str) {
-        self.modules.insert(name.to_string(), text.to_string());
+        Arc::make_mut(&mut self.modules).insert(name.to_string(), text.to_string());
+    }
+
+    /// Every module's source at once, as [`Library::set_module`] each.
+    pub fn set_modules(&mut self, modules: Arc<BTreeMap<String, String>>) {
+        self.modules = modules;
+    }
+
+    /// The modules' sources `name` plays with: those it last loaded well
+    /// against, which a module broken since doesn't change.
+    #[must_use]
+    pub fn modules_of(&self, name: &str) -> Option<Arc<BTreeMap<String, String>>> {
+        self.slots
+            .get(name)
+            .filter(|slot| slot.good.is_some())
+            .map(|slot| slot.modules.clone())
     }
 
     /// Loads (or reloads) the effect `name` from `text`. On failure the
@@ -308,7 +362,8 @@ impl Library {
             source: String::new(),
             good: None,
             error: None,
-            last_frame: Vec::new(),
+            modules: Arc::default(),
+            last_frames: LastFrames::default(),
             cells: CellsFor::default(),
         });
         match result {
@@ -316,7 +371,8 @@ impl Library {
                 slot.source = text.to_string();
                 slot.good = Some(loaded);
                 slot.error = None;
-                slot.last_frame.clear();
+                slot.modules = self.modules.clone();
+                slot.last_frames = LastFrames::default();
                 slot.cells = CellsFor::default();
                 Loaded::Ok
             }
@@ -539,24 +595,24 @@ impl Library {
         let cells = slot.cells.of(&matricks, phase, fixtures);
         match loaded.frame(frame, fixtures, cells, params, limits, out) {
             Ok(()) => {
-                slot.last_frame.clone_from(out);
+                slot.last_frames.keep(fixtures, out);
                 Ok(())
             }
             Err(error) => {
-                out.clone_from(&slot.last_frame);
+                out.clear();
+                out.extend_from_slice(slot.last_frames.on(fixtures));
                 slot.error = Some(error.clone());
                 Err(error)
             }
         }
     }
 
-    /// `frame` as the last good frame of `name` (one kept from an earlier
+    /// `frames` as the last good frames of `name` (kept from an earlier
     /// library of the same effects), given while its frames fail. Nothing
     /// for an effect it hasn't.
-    pub fn keep_last_frame(&mut self, name: &str, frame: &[FrameValue]) {
+    pub fn keep_last_frames(&mut self, name: &str, frames: &LastFrames) {
         if let Some(slot) = self.slots.get_mut(name) {
-            slot.last_frame.clear();
-            slot.last_frame.extend_from_slice(frame);
+            slot.last_frames.clone_from(frames);
         }
     }
 

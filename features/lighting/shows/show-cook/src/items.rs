@@ -826,7 +826,11 @@ pub fn stack_cues(stage: &Stage, item: &Item, read: &LightingItem, tempo: &Tempo
             })
         });
         // A clip that came in before and still fades goes on to its end.
-        let going = take.clips.iter().filter_map(|id| read.clip(*id)).filter(|clip| clip.start < take.start);
+        let going = take
+            .clips
+            .iter()
+            .filter_map(|id| read.clip(*id))
+            .filter(|clip| clip.start < take.start);
         let going = going.map(|clip| clip.start + clip.fade_in).fold(take.start, f64::max);
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let going = (tempo.seconds_at(time::Beats(beats(going))).0 - start) as f32;
@@ -960,7 +964,6 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
     let fading = (since as f32) < stack.fades[take];
     let from = stack.fades_from(take);
     let mut current = None;
-    let mut first = vec![None; stack.cues.len()];
     for j in *stack_frames(item, 0.0, rate, hz).start()..=k {
         let here = crate::live::seconds_of(j, rate, hz);
         let position = crate::list::bars_at(tempo, here);
@@ -980,9 +983,6 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         player.set_clock((here.0 - start) as f32);
         player.seek(position, &show);
-        if let Some(i) = now {
-            first[i].get_or_insert(());
-        }
     }
     let speeds = speeds_at(tempo, at);
     let show = Show {
@@ -990,11 +990,20 @@ fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64,
         ..stage.show(&speeds)
     };
     if fading {
-        // The take before it, if it landed on a frame of its own; else
-        // nothing before it.
-        if from.checked_sub(1).is_none_or(|before| first[before].is_none()) {
-            player = CuePlayer::new(stack.cues.clone());
+        // The take before it as it had arrived; one no frame landed on
+        // (shorter than a frame) is played to its end here.
+        match from.checked_sub(1) {
+            Some(before) => {
+                let then = speeds_at(tempo, Seconds(stack.starts[from]));
+                let then = Show {
+                    tempo: Some(&song),
+                    ..stage.show(&then)
+                };
+                player.jump_to_end_of(before, &then);
+            }
+            None => player = CuePlayer::new(stack.cues.clone()),
         }
+        player.pin();
         for next in from..=take {
             let start_speeds = speeds_at(tempo, Seconds(stack.starts[next]));
             let taken = Show {
