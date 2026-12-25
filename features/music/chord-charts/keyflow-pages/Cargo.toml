@@ -94,3 +94,6 @@ chart-apply.workspace = true
 setlist-fake.workspace = true
 song.workspace = true
 song-key.workspace = true
+# A song's chart undone in its document, saved and opened, in a test.
+loro-project.workspace = true
+session-text.workspace = true
