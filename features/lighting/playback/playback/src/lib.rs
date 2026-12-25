@@ -1171,7 +1171,12 @@ impl Live {
                 // A parameter moves how the column plays, not who plays it:
                 // a busk's strength on a column the show plays leaves it the
                 // show's.
-                next.columns.entry(*id).or_default().params.set(*param, *value);
+                let state = next.columns.entry(*id).or_default();
+                // In already: a fade set now is the next one's.
+                if !state.live.is_empty() && state.since.is_some_and(|since| at > since) && state.is_in(at) {
+                    state.arrived = true;
+                }
+                state.params.set(*param, *value);
             }
             PlaybackAction::LockColumn { column: id, on } => {
                 column(*id)?;

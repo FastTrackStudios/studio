@@ -521,6 +521,15 @@ impl Target {
         let through = source.panicked() || live.as_ref().is_some_and(|live| source.blacked_out(live));
         let parked = !through && self.blinded().is_some();
         let mut lights = self.wire(live, at, through)?;
+        // A universe that doesn't go out is dark there: what comes up when
+        // it's on again is a flash as any is.
+        if let Some(outputs) = self.get().map(|out| out.outputs()) {
+            for number in &mut lights.numbers {
+                if outputs.get(*number).is_none_or(|output| !output.enabled) {
+                    *number = 0;
+                }
+            }
+        }
         let held = source.1.read().unwrap_or_else(PoisonError::into_inner);
         // Before the heads: one crossing a keep-out may be dark by its shutter.
         if !held.steps.is_empty()
@@ -1000,8 +1009,10 @@ impl Source {
                 .collect();
             let was = std::mem::take(&mut now.lamps);
             now.leaving.extend(was);
-            now.leaving
-                .retain(|lamp| !lamp.channels().all(|channel| next.contains(&(lamp.universe, channel))));
+            now.leaving.retain(|lamp| {
+                let mut channels = lamp.channels().peekable();
+                channels.peek().is_none() || !channels.all(|channel| next.contains(&(lamp.universe, channel)))
+            });
             now.leaving_ceiling = now.leaving_ceiling.min(now.ceiling);
         }
         (now.lamps, now.ceiling, now.steps) = (lamps, ceiling, steps);
@@ -1093,20 +1104,9 @@ fn between(from: &Lights, to: &Lights, share: f64) -> Lights {
 /// the forwarding thread does each tick, for a test to call by hand.
 pub fn forward_once(source: &Source, target: &Target, at: f64) {
     let Some(out) = target.get() else { return };
-    let outputs = out.outputs();
-    // A universe that doesn't go out is dark there: what comes up when it's
-    // on again is a flash as any is.
-    let lights = source.lights().map(|mut lights| {
-        for number in &mut lights.numbers {
-            if outputs.get(*number).is_none_or(|output| !output.enabled) {
-                *number = 0;
-            }
-        }
-        lights
-    });
-    if !outputs.enabled {
+    if !out.outputs().enabled {
         target.off(source, at);
-    } else if let Some(lights) = target.kept(source, lights, at) {
+    } else if let Some(lights) = target.kept(source, source.lights(), at) {
         out.send(lights.frame(at));
     }
 }

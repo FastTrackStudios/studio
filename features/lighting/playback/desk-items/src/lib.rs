@@ -427,6 +427,13 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
         // What it had before, under what fades in over it (an effect moves
         // what's there, so there's no gap to fill).
         let ends = held.0 + fade;
+        // One that says how bright under one that doesn't lets go of the level
+        // as the other comes in.
+        let levels = |id: &playback::EntryId| {
+            let content = column.entry(*id).and_then(|entry| content(entry, column.family, palettes));
+            !matches!(content, Some(ClipContent::Preset { palettes, .. }) if palettes.level.is_none() && palettes != Palettes::default())
+        };
+        let level_stays = state.live.iter().any(levels);
         let leaving = state.leaving.iter().filter(|_| fade > 0.0 && column.family != Family::Fx);
         for (under, left) in (1..=LEAVING)
             .rev()
@@ -434,13 +441,18 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             .zip(leaving)
         {
             let start = beat(left.since);
-            let fade = beat(left.since + left.fade) - start;
+            let coming = beat(left.since + left.fade) - start;
             for id in &left.live {
                 let Some(content) = column.entry(*id).and_then(|entry| content(entry, column.family, palettes)) else {
                     continue;
                 };
-                let mut made = clip(next, column, content, &left.params, &live.masters, (start, ends - start), fade);
+                let lets_go = levels(id) && !level_stays;
+                let length = if lets_go { ends - start } else { (ends - start).max(coming) };
+                let mut made = clip(next, column, content, &left.params, &live.masters, (start, length), coming);
                 made.priority -= under;
+                if lets_go {
+                    made.fade_out = fade;
+                }
                 clips.insert(made.id, made);
                 next += 1;
             }

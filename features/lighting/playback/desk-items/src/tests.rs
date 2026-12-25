@@ -635,6 +635,23 @@ fn a_press_in_the_middle_of_a_crossfade_goes_on_from_there() {
     );
 }
 
+/// A fade set on a column that's in is the next one's: what's held stays lit.
+/// And an OFF left for a colour lets go of the level as the colour comes in.
+#[test]
+fn a_fade_set_later_leaves_what_is_held_and_an_off_fades_out() {
+    let by = Owner::Hand { by: "JT".into() };
+    let lit = |live: &Live| lights(&desk(), live, &book(), &holds(live, &BTreeMap::new(), &tempo()), &tempo());
+    let off = hand_at(10.0, &[select(COLOUR, 2)])
+        .apply(&desk(), &fading(COLOUR, 2.0), &by, 12.0)
+        .unwrap();
+    assert!(lit(&off).clips.values().all(|c| c.fade_in == 0.0), "{:?}", lit(&off).clips);
+    let red = off.apply(&desk(), &select(COLOUR, 1), &by, 20.0).unwrap();
+    let clips = lit(&red).clips;
+    let under = clips.values().find(|c| c.priority < LOOK_PRIORITY).expect("the OFF under it");
+    let fade = tempo().beats_at(time::Seconds(2.0)).0;
+    assert!((under.fade_out - fade).abs() < 1e-9 && under.fade_in == 0.0, "{under:?}");
+}
+
 /// A flash is at once, whatever its column fades its selects over.
 #[test]
 fn a_flash_does_not_fade_in() {
