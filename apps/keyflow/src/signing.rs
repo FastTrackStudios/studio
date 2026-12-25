@@ -6,7 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use keyflow_pages::state::Keyflow;
+use keyflow_pages::chart::OpenChart;
+use keyflow_pages::live::Live;
+use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_web_assembly::account::AccountSets;
 use keyflow_web_assembly::signing::{App, Page};
 
@@ -30,8 +32,25 @@ pub fn recordings() -> Option<PathBuf> {
     Some(caches?.join("FastTrackStudio/keyflow-recordings"))
 }
 
+/// The account on Drive of whoever signs in here.
+pub struct OnDrive;
+
+impl crate::desktop::Account for OnDrive {
+    fn open(&self, keyflow: Keyflow, sets: AccountSets) {
+        open(keyflow, sets);
+    }
+
+    fn live(&self, entry: &Entry) -> Option<Live> {
+        keyflow_web_assembly::signing::live(entry)
+    }
+
+    fn changed(&self, chart: OpenChart) {
+        keyflow_web_assembly::signing::changed(chart);
+    }
+}
+
 /// The window is there: its account, opened if someone is signed in.
-pub fn open(keyflow: Keyflow, sets: AccountSets) {
+fn open(keyflow: Keyflow, sets: AccountSets) {
     let Some(folder) = folder() else {
         tracing::warn!("keyflow: this computer names no folder to keep a sign-in in");
         return;
