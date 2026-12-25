@@ -214,6 +214,16 @@ fn toward(from: f32, to: f32, far: f32) -> f32 {
     to.clamp(from - far, from + far)
 }
 
+/// The stereo `src` added into `output`, its left and right gains on their
+/// way from `from` to `to`.
+pub(crate) fn mix_gliding(output: &mut [f32], src: &[f32], from: (f32, f32), to: (f32, f32)) {
+    for (i, (m, s)) in output.as_chunks_mut::<2>().0.iter_mut().zip(src.as_chunks::<2>().0).enumerate() {
+        let far = (i + 1) as f32 * GAIN_STEP;
+        m[0] += s[0] * toward(from.0, to.0, far);
+        m[1] += s[1] * toward(from.1, to.1, far);
+    }
+}
+
 /// How the free-standing instruments play: the sampler's playback
 /// parameters, as [`SamplerBank::set_playback`] takes them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1684,11 +1694,7 @@ impl SamplerBank {
             slot.engine.render(block_frames);
             if let Some(port) = slot.engine.ports.first() {
                 let src = &slot.engine.layers[port.layer_index].out_buffer;
-                for (i, (m, s)) in output.as_chunks_mut::<2>().0.iter_mut().zip(src.as_chunks::<2>().0).enumerate() {
-                    let far = (i + 1) as f32 * GAIN_STEP;
-                    m[0] += s[0] * toward(from.0, to.0, far);
-                    m[1] += s[1] * toward(from.1, to.1, far);
-                }
+                mix_gliding(output, src, from, to);
             }
         }
         // Presets: full graph render.

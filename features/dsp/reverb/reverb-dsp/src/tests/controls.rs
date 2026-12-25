@@ -286,8 +286,10 @@ fn an_eq_band_dragged_doesnt_click() {
 /// The pre-delay turned while it plays: the tail moves without a click.
 #[test]
 fn the_pre_delay_turned_doesnt_click() {
-    let mut chain = chain(profile("hall_concert"), |c| c.predelay_ms = 20.0);
-    chain.params.modulation = 0.0;
+    let mut chain = chain(profile("hall_concert"), |c| {
+        c.predelay_ms = 20.0;
+        c.params.modulation = 0.0;
+    });
     let mut n = 0;
     let mut tone = |chain: &mut ReverbChain, frames: usize| {
         let mut left: Vec<f64> = (n..n + frames)
