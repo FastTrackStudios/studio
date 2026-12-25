@@ -110,12 +110,12 @@ fn an_effect_that_cant_be_written_stays_as_it_was() {
         )
     };
     let write = |source: String| A::UpdateEffectFile {
-        name: "own-pulse".into(),
+        name: "own pulse".into(),
         source,
     };
     library
         .execute(&A::CreateEffectFile {
-            name: "own-pulse".into(),
+            name: "own pulse".into(),
             source: source("1"),
         })
         .unwrap_or_else(|e| panic!("{e}"));
