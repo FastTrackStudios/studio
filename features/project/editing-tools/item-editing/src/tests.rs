@@ -279,6 +279,92 @@ fn pieces_that_line_up_join_and_others_dont() {
     ));
 }
 
+fn joined(project: &ProjectState) -> Result<Outcome, ArrangeError> {
+    let on = On {
+        tracks: vec![AMP],
+        ..On::default()
+    };
+    plan(project, &R::JoinPieces { on, across: 0.002 })
+}
+
+/// Joined, a muted cough was heard again, or the line after it went quiet.
+#[test]
+fn a_muted_piece_and_one_that_keeps_its_pitch_stay_apart_from_their_neighbours() {
+    let muted = |item: Item| Item { muted: true, ..item };
+    let coughs = with([
+        piece(1, AMP, 0.0, 1.0, 0.0),
+        muted(piece(2, AMP, 1.0, 1.0, 1.0)),
+        piece(3, AMP, 2.0, 1.0, 2.0),
+    ]);
+    assert!(matches!(joined(&coughs), Err(ArrangeError::NothingToDo { .. })));
+    let restore = R::RestoreItems {
+        on: on(&[1, 2, 3]),
+        across: 60.0,
+    };
+    assert!(matches!(plan(&coughs, &restore), Err(ArrangeError::NothingToDo { .. })));
+    let both = with([muted(piece(1, AMP, 0.0, 1.0, 0.0)), muted(piece(2, AMP, 1.0, 1.0, 1.0))]);
+    assert_eq!(joined(&both).unwrap().report.removed, 1, "both muted: one muted");
+
+    let faster = |preserve_pitch: bool, item: Item| Item {
+        rate: 2.0,
+        preserve_pitch,
+        ..item
+    };
+    let sped = |keeps: bool| {
+        with([
+            faster(true, piece(1, AMP, 0.0, 1.0, 0.0)),
+            faster(keeps, piece(2, AMP, 1.0, 1.0, 2.0)),
+        ])
+    };
+    assert!(matches!(joined(&sped(false)), Err(ArrangeError::NothingToDo { .. })));
+    assert_eq!(joined(&sped(true)).unwrap().report.removed, 1);
+}
+
+/// `item`'s own envelope of what `target` moves, with these points.
+fn ride(id: u64, target: automation::Target, points: &[(f64, f64)]) -> ProjectAction {
+    use automation::{AutomationAction, Envelope, EnvelopeId};
+    let mut envelope = Envelope::new(EnvelopeId(id), target);
+    envelope.points = points.iter().map(|(at, value)| curve::Point::new(*at, *value)).collect();
+    AutomationAction::AddEnvelope { envelope }.into()
+}
+
+#[test]
+fn a_piece_with_a_ride_of_its_own_stays_apart_and_a_ride_that_was_cut_joins() {
+    use automation::Target::{ItemMute, ItemVolume};
+    // A ride over a whole take, cut with it: each piece has its own part.
+    let whole = with([piece(1, AMP, 0.5, 4.0, 1.0)])
+        .apply(&ride(1, ItemVolume(ItemId(1)), &[(0.3, 0.2), (1.7, 1.0), (3.9, 0.4)]))
+        .unwrap();
+    let (cut, _) = after(
+        &whole,
+        &R::SplitItems {
+            on: on(&[1]),
+            at: vec![1.6, 2.7],
+        },
+    );
+    assert_eq!(cut.automation.envelopes().len(), 3);
+    let on = On {
+        tracks: vec![AMP],
+        ..On::default()
+    };
+    let (back, _) = after(&cut, &R::JoinPieces { on, across: 0.002 });
+    assert_eq!(places(&back), places(&whole));
+
+    // One drawn on the second piece alone, or on the first and gone on with.
+    let pieces = with([piece(1, AMP, 0.0, 1.0, 0.0), piece(2, AMP, 1.0, 1.0, 1.0)]);
+    for rode in [
+        ride(1, ItemMute(ItemId(2)), &[(0.0, 1.0)]),
+        ride(1, ItemVolume(ItemId(2)), &[(0.0, 1.0), (0.5, 0.2), (1.0, 1.0)]),
+        ride(1, ItemVolume(ItemId(1)), &[(0.0, 1.0), (1.0, 0.1)]),
+    ] {
+        let ridden = pieces.apply(&rode).unwrap();
+        assert!(matches!(joined(&ridden), Err(ArrangeError::NothingToDo { .. })), "{rode:?}");
+    }
+    // One that comes back to where it rests before the cut joins.
+    let ridden = pieces.apply(&ride(1, ItemVolume(ItemId(1)), &[(0.0, 0.1), (0.5, 1.0)])).unwrap();
+    assert_eq!(joined(&ridden).unwrap().report.removed, 1);
+}
+
 #[test]
 fn gaps_close_track_by_track() {
     let project = with([

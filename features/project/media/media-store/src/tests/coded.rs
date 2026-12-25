@@ -27,11 +27,28 @@ fn a_compressed_file_reads_from_anywhere_as_decoded_whole() {
             let mut into = vec![9.0; 1_000 * whole.len()];
             let count = file.read(from, &mut into);
             assert_eq!(count, 1_000.min(frames - from as usize), "{name} from {from}");
+            // AAC's filled-in noise is drawn anew on every pass (its decoder's
+            // reset leaves the generator where it was): as near as that, and
+            // nothing like the sound a frame earlier or later.
+            let aac = name.ends_with("m4a");
+            let there = |channel: usize, frame: usize| whole[channel].get(frame).copied().unwrap_or(0.0);
+            // How far what was read is from the whole `late` frames on.
+            let off = |late: usize| {
+                let mut squares = 0.0;
+                for (k, sample) in into[..count * whole.len()].iter().enumerate() {
+                    squares += (sample - there(k % whole.len(), from as usize + k / whole.len() + late)).powi(2);
+                }
+                (squares / (count * whole.len()) as f32).sqrt()
+            };
+            let (placed, late) = (off(0), off(1));
+            assert!(
+                !aac || placed == 0.0 || placed * 5.0 < late,
+                "{name} from {from}: {placed} off, {late} a frame on"
+            );
             for (k, sample) in into[..count * whole.len()].iter().enumerate() {
                 let (channel, frame) = (k % whole.len(), from as usize + k / whole.len());
-                let there = whole[channel].get(frame).copied().unwrap_or(0.0);
-                // AAC's filled-in noise is drawn anew on every pass.
-                let near = if name.ends_with("m4a") { 1e-3 } else { 1e-5 };
+                let there = there(channel, frame);
+                let near = if aac { 5e-3 } else { 1e-5 };
                 assert!(
                     (sample - there).abs() < near,
                     "{name} from {from}, frame {frame}: {sample}, not {there}"
@@ -39,6 +56,24 @@ fn a_compressed_file_reads_from_anywhere_as_decoded_whole() {
             }
         }
     }
+}
+
+/// Its length guessed from its first frames, big ones here, the rest of it
+/// would never play: it's loaded whole.
+#[test]
+fn a_file_whose_length_is_a_guess_isnt_read_as_it_plays() {
+    let frame = |header: u8, bytes: usize| {
+        let mut frame = vec![0u8; bytes];
+        frame[..3].copy_from_slice(&[0xff, 0xfb, header]);
+        frame
+    };
+    let mut file = Vec::new();
+    (0..20).for_each(|_| file.extend(frame(0xe4, 960)));
+    (0..280).for_each(|_| file.extend(frame(0x14, 96)));
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("varying.mp3");
+    std::fs::write(&path, file).unwrap();
+    assert!(CodedFrames::open(&path).is_err());
 }
 
 /// Ten songs of ten stems held whole are more than a computer has.

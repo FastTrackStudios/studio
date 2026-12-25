@@ -539,8 +539,9 @@ fn at_rate_of(source: Box<dyn Frames>, rate: u32) -> Result<Box<dyn Frames>, Str
     Ok(Box::new(resampled::Resampled::new(source, rate)?))
 }
 
-/// What symphonia takes the file at `path` to be, delay and padding off.
-fn probe(path: &Path) -> Result<Box<dyn symphonia::core::formats::FormatReader>, String> {
+/// What symphonia takes the file at `path` to be; delay and padding off
+/// when `gapless`.
+fn probe(path: &Path, gapless: bool) -> Result<Box<dyn symphonia::core::formats::FormatReader>, String> {
     use symphonia::core::{formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint};
     let file = std::fs::File::open(path).map_err(|why| why.to_string())?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
@@ -549,7 +550,7 @@ fn probe(path: &Path) -> Result<Box<dyn symphonia::core::formats::FormatReader>,
         hint.with_extension(extension);
     }
     let options = FormatOptions {
-        enable_gapless: true,
+        enable_gapless: gapless,
         ..FormatOptions::default()
     };
     symphonia::default::get_probe()
@@ -558,30 +559,44 @@ fn probe(path: &Path) -> Result<Box<dyn symphonia::core::formats::FormatReader>,
         .map_err(|why| why.to_string())
 }
 
+/// An MP3 whose header doesn't give its padding (LAME's does) has none to
+/// trim, and its length may be a guess from its first frames' size: wrong
+/// for a file of varying ones.
+fn length_is_a_guess(params: &symphonia::core::codecs::CodecParameters) -> bool {
+    params.codec == symphonia::core::codecs::CODEC_TYPE_MP3 && params.padding.is_none()
+}
+
 /// Any other file symphonia decodes (its content probed; the extension a
 /// hint), at its own rate: the first audio track, every packet, its
 /// channel count from what decodes (an M4A's header may not say it).
 fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
     use symphonia::core::{
         audio::SampleBuffer,
-        codecs::{CODEC_TYPE_NULL, DecoderOptions},
+        codecs::{CODEC_TYPE_NULL, CODEC_TYPE_VORBIS, DecoderOptions},
         errors::Error,
     };
-    let mut format = probe(path)?;
+    let mut format = probe(path, true)?;
+    // Its length may be a guess, which the reader would cut it to: read all
+    // of it.
+    if format.tracks().iter().any(|track| length_is_a_guess(&track.codec_params)) {
+        format = probe(path, false)?;
+    }
     let track = format
         .tracks()
         .iter()
         .find(|track| track.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or("no audio in it")?;
     let (track_id, mut rate) = (track.id, track.codec_params.sample_rate.unwrap_or(0));
-    // With gapless on, the frames the file says it holds, delay and
-    // padding off (an Ogg stream's last granule, an MP3's LAME header).
+    // The frames the file says it holds, delay and padding off where it
+    // gives them (an Ogg stream's last granule, an MP3's LAME header).
     let declared = track.codec_params.n_frames;
+    let exact = track.codec_params.codec == CODEC_TYPE_VORBIS;
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|why| why.to_string())?;
     let mut channels: Vec<Vec<f32>> = Vec::new();
     let mut buffer: Option<SampleBuffer<f32>> = None;
+    let mut longest = 0;
     loop {
         let packet = match format.next_packet() {
             Ok(packet) => packet,
@@ -611,6 +626,7 @@ fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
         if samples.capacity() < decoded.capacity() * count {
             *samples = SampleBuffer::new(decoded.capacity() as u64, spec);
         }
+        longest = longest.max(decoded.frames());
         samples.copy_interleaved_ref(decoded);
         for (k, sample) in samples.samples().iter().enumerate() {
             channels[k % count].push(*sample);
@@ -619,13 +635,24 @@ fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
     if channels.is_empty() || rate == 0 {
         return Err("no audio in it".into());
     }
-    // Not every decoder trims the last packet to it (Vorbis doesn't).
-    if let Some(declared) = declared.and_then(|frames| usize::try_from(frames).ok()) {
-        for channel in &mut channels {
-            channel.truncate(declared);
-        }
+    let kept = kept(channels[0].len(), declared, exact, longest);
+    for channel in &mut channels {
+        channel.truncate(kept);
     }
     Ok((rate, channels))
+}
+
+/// How many of the `decoded` frames of a file are its sound, when it says it
+/// holds `declared`: not every decoder trims the last packet to that (Vorbis
+/// and AAC don't). Only an Ogg stream's last granule is `exact`. Another's
+/// count is trusted for the padding in the last packet, no `longest`-frame
+/// packet's worth or more: a fragmented M4A says 0, one may count in
+/// something other than frames, and a bare AAC stream's is a guess.
+fn kept(decoded: usize, declared: Option<u64>, exact: bool, longest: usize) -> usize {
+    match declared.and_then(|frames| usize::try_from(frames).ok()) {
+        Some(declared) if exact || decoded.saturating_sub(declared) < longest => decoded.min(declared),
+        _ => decoded,
+    }
 }
 
 /// A WAV file's rate and its channels as `f32` from −1 to 1.

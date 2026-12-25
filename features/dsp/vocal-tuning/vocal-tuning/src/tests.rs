@@ -84,6 +84,50 @@ fn notes_two_people_made_on_top_of_each_other_keep_the_first() {
     assert_eq!(read.notes.iter().map(|n| n.id.0).collect::<Vec<_>>(), [1, 3]);
 }
 
+/// Whether each note plays from and to these seconds.
+fn plays(tuning: &Tuning, wanted: &[(f64, f64)]) -> bool {
+    let close = |(note, (from, to)): (&Note, &(f64, f64))| (note.plays().0 - from).abs() < 1e-4 && (note.plays().1 - to).abs() < 1e-4;
+    tuning.notes.len() == wanted.len() && tuning.notes.iter().zip(wanted).all(close)
+}
+
+/// Each edit was allowed where it was made: only both together play a note
+/// over the next.
+#[test]
+fn notes_two_people_stretched_into_each_other_are_played_one_after_the_other() {
+    type Span = (f64, f64);
+    // Each note where it's sung, and where it's asked to play.
+    let read = |notes: [(Span, Span); 2]| {
+        let notes = (1..).zip(notes).map(|(id, ((start, end), (from, to)))| Note {
+            edit: NoteEdit {
+                start: from - start,
+                end: to - end,
+                ..NoteEdit::NONE
+            },
+            ..note(id, start, end, 60.0)
+        });
+        let clash = Tuning {
+            notes: notes.collect(),
+            bypass: false,
+        };
+        Tuning::from_data(&clash.write_into(&item::KindData::new())).unwrap()
+    };
+    let halfway = read([((1.0, 2.0), (1.0, 2.7)), ((3.0, 4.0), (2.3, 4.0))]);
+    assert!(plays(&halfway, &[(1.0, 2.5), (2.5, 4.0)]), "{halfway:?}");
+    let moved = TuningAction::SetTunedTime {
+        id: ID,
+        note: NoteId(2),
+        start: 2.6,
+        end: 4.0,
+    };
+    assert!(moved.apply(&halfway).is_ok(), "and can be moved again");
+    let given_way = read([((1.0, 2.0), (1.0, 2.3)), ((2.0, 3.0), (2.0, 3.0))]);
+    assert!(plays(&given_way, &[(1.0, 2.3), (2.3, 3.0)]), "{given_way:?}");
+    let shortest = read([((1.0, 4.5), (1.0, 4.98)), ((4.5, 5.0), (4.5, 5.0))]);
+    assert!(plays(&shortest, &[(1.0, 4.98), (4.98, 5.0)]), "room to the hair: {shortest:?}");
+    let crossed = read([((1.0, 1.2), (1.7, 1.9)), ((2.0, 3.0), (1.25, 2.25))]);
+    assert!(plays(&crossed, &[(1.0, 1.2), (2.0, 3.0)]), "{crossed:?}");
+}
+
 #[test]
 fn pitch_moves_from_where_it_is_and_no_further_than_two_octaves() {
     let moved = after(TuningAction::MoveTunedNotes {
@@ -401,6 +445,35 @@ fn reset_bypass_and_clear() {
     let reset = TuningAction::ResetTunedNotes { id: ID, notes: vec![] }.apply(&tuned).unwrap();
     assert!(!reset.is_heard());
     assert_eq!(after(TuningAction::ClearTuning { id: ID }), Ok(Tuning::default()));
+}
+
+#[test]
+fn a_note_reset_stays_clear_of_the_neighbour_stretched_into_it() {
+    let time = |tuning: &Tuning, note, start, end| {
+        TuningAction::SetTunedTime {
+            id: ID,
+            note: NoteId(note),
+            start,
+            end,
+        }
+        .apply(tuning)
+    };
+    // The edge the first two share dragged from 1 s to 1.2.
+    let as_sung = Tuning {
+        notes: sung(),
+        bypass: false,
+    };
+    let dragged = time(&time(&as_sung, 2, 1.2, 1.4).unwrap(), 1, 0.5, 1.2).unwrap();
+    let reset = |notes: &[u32]| {
+        let notes = notes.iter().map(|id| NoteId(*id)).collect();
+        TuningAction::ResetTunedNotes { id: ID, notes }.apply(&dragged).unwrap()
+    };
+    let second = reset(&[2]);
+    assert!(plays(&second, &[(0.5, 1.2), (1.2, 1.4), (2.0, 3.0)]), "{second:?}");
+    assert!(time(&second, 1, 0.5, 1.1).is_ok(), "and either can be moved again");
+    let first = reset(&[1]);
+    assert!(plays(&first, &[(0.5, 1.0), (1.2, 1.4), (2.0, 3.0)]), "{first:?}");
+    assert_eq!(reset(&[1, 2]), as_sung);
 }
 
 /// Two people's splits are merged note by note, by number: two halves with

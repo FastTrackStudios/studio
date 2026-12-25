@@ -2,6 +2,7 @@
 //! do, from what's drawn and where. It reads the [`Scene`] and says [`Act`]s.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use media::MediaId;
@@ -69,10 +70,14 @@ impl Scene {
             .min_by(|a, b| away(a).total_cmp(&away(b)))?;
         let (from, to) = (camera.x_of(found.from), camera.x_of(found.to));
         let edge = EDGE.min((to - from) / 4.0);
+        let (left, right) = match self.takes.get(found.take).is_some_and(Take::backwards) {
+            true => (Part::End, Part::Start),
+            false => (Part::Start, Part::End),
+        };
         let part = if x < from + edge {
-            Part::Start
+            left
         } else if x > to - edge {
-            Part::End
+            right
         } else {
             Part::Body
         };
@@ -128,15 +133,18 @@ enum Holding {
         part: Part,
         picked: Picked,
         way: Way,
-        /// What its take plays: another take playing by the time it's let go
-        /// has other notes by the same numbers.
-        source: Option<MediaId>,
+        /// What each picked item's take plays: another take playing by the
+        /// time it's let go has other notes by the same numbers.
+        sources: Sources,
     },
     /// Swept over nothing: the notes it touches, on top of those kept.
     Sweep { from: Point, kept: Picked },
     /// Done with on the press.
     Spent,
 }
+
+/// What each item played as its notes were picked up.
+type Sources = BTreeMap<item::ItemId, MediaId>;
 
 /// The one pointer tool.
 pub struct Hand {
@@ -223,6 +231,37 @@ fn playing(scene: &Scene, key: Key) -> Option<MediaId> {
     Some(take.source.clone())
 }
 
+/// The note `pressed`, as it is now: undone, or changed by somebody else, as
+/// it's held, a drag goes on from there. In the piece of its item nearest
+/// where it was. None once it's gone, or its item plays another recording
+/// than it did (`sources`).
+fn held_now(scene: &Scene, pressed: &Blob, sources: &Sources) -> Option<Blob> {
+    if playing(scene, pressed.key).as_ref() != sources.get(&pressed.key.item) {
+        return None;
+    }
+    let away = |blob: &Blob| (blob.from - pressed.from).abs();
+    let pieces = scene.blobs.iter().filter(|blob| blob.key == pressed.key);
+    pieces.min_by(|a, b| away(a).total_cmp(&away(b))).copied()
+}
+
+/// `picked` and the note held, which a press that lets go of it has out of
+/// them.
+fn with_held(picked: &Picked, held: Key) -> Picked {
+    picked.iter().copied().chain([held]).collect()
+}
+
+/// What each of the items of `picked` plays.
+fn sources(scene: &Scene, picked: &Picked) -> Sources {
+    picked.iter().filter_map(|key| Some((key.item, playing(scene, *key)?))).collect()
+}
+
+/// Those of `picked` that are there still, of the recordings they were
+/// picked in (`sources`).
+fn still_there(scene: &Scene, picked: &Picked, sources: &Sources) -> Picked {
+    let is_there = |key: &Key| scene.blobs.iter().any(|blob| blob.key == *key) && playing(scene, *key).as_ref() == sources.get(&key.item);
+    picked.iter().copied().filter(is_there).collect()
+}
+
 /// The actions a drag of a note comes to now, and what the readout says.
 fn dragged(
     scene: &Scene,
@@ -255,7 +294,10 @@ fn dragged(
         .and_then(|(_, tuning)| tuning.note(blob.key.note).copied())
         .unwrap_or(blob.note);
     let said = if (scene.tool, way) == (TuningTool::Main, Way::Time) {
-        let moved = if part == Part::End { note.edit.end } else { note.edit.start };
+        let sung = if part == Part::End { note.edit.end } else { note.edit.start };
+        // Played backwards, what's sooner in the recording is later here.
+        let is_back = scene.takes.get(blob.take).is_some_and(Take::backwards);
+        let moved = if is_back { 0.0 - sung } else { sung };
         format!("{:+.0} ms", moved * 1e3)
     } else {
         gesture::readout(scene.tool, &note)
@@ -333,7 +375,7 @@ impl Tool for Hand {
                     part,
                     picked: picked.clone(),
                     way: Way::Undecided,
-                    source: playing(&scene, blob.key),
+                    sources: sources(&scene, &with_held(&picked, blob.key)),
                 });
                 show(Act::Pick(picked), Some(gesture::readout(scene.tool, &blob.note)))
             }
@@ -361,12 +403,12 @@ impl Tool for Hand {
                     part,
                     picked,
                     way,
-                    source,
+                    sources,
                 }) => {
-                    if playing(&scene, blob.key) != *source {
+                    let Some(blob) = held_now(&scene, blob, sources) else {
                         self.holding = Some(Holding::Spent);
                         return Out::Cancel;
-                    }
+                    };
                     let (across, down) = ((at.x - from.x).abs(), (at.y - from.y).abs());
                     if *way == Way::Undecided {
                         if across.max(down) < SLOP {
@@ -375,7 +417,15 @@ impl Tool for Hand {
                         let time = scene.tool == TuningTool::Main && (*part != Part::Body || across > down);
                         *way = if time { Way::Time } else { Way::Pitch };
                     }
-                    let (actions, said) = dragged(&scene, &camera, (*from, *at), (blob, *part), picked, *way, *held);
+                    let (actions, said) = dragged(
+                        &scene,
+                        &camera,
+                        (*from, *at),
+                        (&blob, *part),
+                        &still_there(&scene, picked, sources),
+                        *way,
+                        *held,
+                    );
                     show(Act::Tune(actions), Some(said))
                 }
                 Some(Holding::Spent) | None => Out::Nothing,
@@ -388,10 +438,13 @@ impl Tool for Hand {
                     part,
                     picked,
                     way,
-                    source,
-                }) if way != Way::Undecided && playing(&scene, blob.key) == source => Out::Commit(vec![Act::Tune(
-                    dragged(&scene, &camera, (from, *at), (&blob, part), &picked, way, *held).0,
-                )]),
+                    sources,
+                }) if way != Way::Undecided => {
+                    let now = held_now(&scene, &blob, &sources);
+                    let picked = still_there(&scene, &picked, &sources);
+                    let tune = now.map(|blob| Act::Tune(dragged(&scene, &camera, (from, *at), (&blob, part), &picked, way, *held).0));
+                    Out::Commit(tune.into_iter().collect())
+                }
                 Some(Holding::Sweep { from, kept }) => {
                     let mut picked = Picked::new();
                     if (at.x - from.x).abs().max((at.y - from.y).abs()) >= SLOP {

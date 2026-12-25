@@ -10,7 +10,7 @@ use std::{
 use media::Frames;
 use symphonia::core::{
     audio::SampleBuffer,
-    codecs::{CODEC_TYPE_NULL, CODEC_TYPE_VORBIS, Decoder, DecoderOptions},
+    codecs::{CODEC_TYPE_AAC, CODEC_TYPE_NULL, CODEC_TYPE_VORBIS, Decoder, DecoderOptions},
     errors::Error,
     formats::{FormatReader, SeekMode, SeekTo},
 };
@@ -137,7 +137,7 @@ impl Decoding {
     /// `path` opened at its start, and how many frames it holds.
     fn open(path: &Path) -> Result<(Decoding, u64), String> {
         let length = std::fs::metadata(path).map_err(|why| why.to_string())?.len();
-        let format = crate::probe(path)?;
+        let format = crate::probe(path, true)?;
         let track = format
             .tracks()
             .iter()
@@ -146,6 +146,12 @@ impl Decoding {
         let params = &track.codec_params;
         let rate = params.sample_rate.ok_or("no rate in it")?;
         let frames = params.n_frames.ok_or("it doesn't say how long it is")?;
+        // A bare AAC stream's (no header of the decoder's) is a guess too, and
+        // a fragmented M4A says 0: loaded whole, all of it plays.
+        let bare = params.codec == CODEC_TYPE_AAC && params.extra_data.is_none();
+        if frames == 0 || bare || crate::length_is_a_guess(params) {
+            return Err("how long it says it is may be a guess".into());
+        }
         // Its packets are placed by a clock of their own.
         if params.time_base.is_some_and(|base| (base.numer, base.denom) != (1, rate)) || params.codec == CODEC_TYPE_VORBIS {
             return Err("its packets aren't placed by the frame".into());

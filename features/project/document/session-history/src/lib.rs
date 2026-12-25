@@ -215,6 +215,32 @@ struct Prepared {
     pinned: bool,
 }
 
+/// A song held here whose folder another song is in now.
+struct Gone {
+    state: ProjectState,
+    version: Vec<u8>,
+}
+
+impl Gone {
+    /// Its text kept in the folder of `here`, read from where it was, if
+    /// `here` hasn't all that was done in it: an older copy put back has
+    /// lost nothing by it, and a folder that a sync wrote over has it still.
+    /// A new song there says it was renamed, and it's whole by its new name.
+    fn keep_beside(&self, here: &Inner) {
+        let is_new = here.doc.version().len() <= 1;
+        let Some(folder) = here.folder.as_ref().filter(|_| !is_new && !here.doc.includes(&self.version)) else {
+            return;
+        };
+        let file = folder.path.join(format!("{}.{EXTENSION}", folder.name));
+        match disk::write_beside(&file, "replaced", &session_text::to_text(&self.state)) {
+            Ok(kept) => {
+                tracing::warn!(file = %kept.display(), "another song is in this folder now: the one that was open is kept beside it")
+            }
+            Err(why) => tracing::warn!(%why, "another song is in this folder now, and the one that was open couldn't be kept beside it"),
+        }
+    }
+}
+
 impl Prepared {
     /// `inner`, ready, its project `state` as it is now.
     fn new(inner: Inner, state: ProjectState) -> Prepared {
@@ -251,6 +277,9 @@ struct Inner {
 struct Folder {
     path: PathBuf,
     name: String,
+    /// The history file as the disk numbers it: another at the same path
+    /// since is another song ([`Folder::is_replaced`]).
+    file: Option<FileId>,
     /// The history file, written on a thread of its own: an edit never
     /// waits for the disk.
     store: writer::Writer,
@@ -334,6 +363,8 @@ pub enum SessionError {
     Refused { path: String, why: ProjectError },
     #[error("{path} is a song old Studio saved: import it into a new session folder (it is left as it is)")]
     OldStudio { path: String },
+    #[error("{path} is in another song's folder, and a folder opens as its own song: move it into a folder of its own")]
+    InAnotherSongsFolder { path: String },
     #[error("`{name}` can't be a light show's name: give it a name that's a file name")]
     ShowName { name: String },
 }
@@ -373,6 +404,7 @@ impl SessionError {
             | SessionError::AlreadyASession { .. }
             | SessionError::NoFolder
             | SessionError::OldStudio { .. }
+            | SessionError::InAnotherSongsFolder { .. }
             | SessionError::ShowName { .. } => false,
         }
     }
@@ -380,6 +412,24 @@ impl SessionError {
 
 fn shown(path: &Path) -> String {
     path.display().to_string()
+}
+
+/// A file as the disk numbers it: the same through a rename, another for a
+/// copy.
+type FileId = (u64, u64);
+
+/// `None` for a file that isn't there, and where files have no numbers.
+fn file_id(path: &Path) -> Option<FileId> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        fs::metadata(path).ok().map(|found| (found.dev(), found.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
 }
 
 fn file_error(path: &Path) -> impl FnOnce(std::io::Error) -> SessionError + '_ {
@@ -442,6 +492,40 @@ fn lone_text(folder: &Path) -> Option<PathBuf> {
         .filter_map(|entry| Some(entry.ok()?.path()))
         .filter(|path| path.extension().is_some_and(|extension| extension == EXTENSION) && path.is_file());
     texts.next().filter(|_| texts.next().is_none())
+}
+
+/// Refuse `path` when it's a `.session` that isn't its folder's song. What
+/// opens is the folder, so another text in it (a copy saved beside the
+/// song) would open the song instead, and say it had opened the copy. A
+/// folder, any other file, and a text that is its folder's song pass.
+///
+/// # Errors
+///
+/// [`SessionError::InAnotherSongsFolder`].
+pub fn refuse_in_another_songs_folder(path: &Path) -> Result<(), SessionError> {
+    let is_text = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION));
+    if !is_text || path.is_dir() {
+        return Ok(());
+    }
+    let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let Some(folder) = whole.parent() else { return Ok(()) };
+    let on_disk = fs::canonicalize(&whole).ok();
+    let is = |text: &Path| *text == whole || (on_disk.is_some() && fs::canonicalize(text).ok() == on_disk);
+    // By the name it's reached by and, through a link, by its own.
+    let named = [
+        folder.to_path_buf(),
+        fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf()),
+    ]
+    .map(|folder| folder.join(format!("{}.{EXTENSION}", name_of(&folder))));
+    if named.iter().any(|own| is(own)) {
+        return Ok(());
+    }
+    // None by its name: the one text there is its song. One of several isn't.
+    let another = named.iter().any(|own| own.exists()) || lone_text(folder).map_or_else(|| path.is_file(), |lone| !is(&lone));
+    if another {
+        return Err(SessionError::InAnotherSongsFolder { path: shown(path) });
+    }
+    Ok(())
 }
 
 /// A folder's name: what its text file is called.
@@ -572,20 +656,45 @@ impl SessionHistory {
     pub fn prepare(&self, folder: &Path) -> Result<(), SessionError> {
         let key = Self::key(folder);
         let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        let gone = self.let_go(&key, Folder::is_replaced);
         if self.prepared().contains_key(&key) || self.folder().is_some_and(|open| Self::key(&open) == key) {
             return Ok(());
         }
-        let ready = self.read_ready(folder)?;
+        let ready = self.read_ready(folder, gone)?;
         self.prepared().entry(key).or_insert(ready);
         Ok(())
     }
 
-    /// The session in `folder` read and made ready.
-    fn read_ready(&self, folder: &Path) -> Result<Prepared, SessionError> {
+    /// The session in `folder` read and made ready, in place of the one
+    /// held here that's `gone` from there.
+    fn read_ready(&self, folder: &Path, gone: Option<Gone>) -> Result<Prepared, SessionError> {
         let before = self.inner().kept.files.clone();
         let (inner, _) = Self::read(folder, &before)?;
+        gone.into_iter().for_each(|gone| gone.keep_beside(&inner));
         let state = inner.doc.state();
         Ok(Prepared::new(inner, state))
+    }
+
+    /// The song made ready from `key` let go when `is_gone` says so of its
+    /// folder: what's there now is what opens, not the copy held here. One
+    /// whose edits its disk refused stays, as they're only in it.
+    fn let_go(&self, key: &Path, is_gone: impl Fn(&Folder) -> bool) -> Option<Gone> {
+        let song = self.prepared().get(key).map(|ready| ready.doc.clone())?;
+        let whole = song.inner().folder.as_ref().is_some_and(|folder| {
+            is_gone(folder) && {
+                folder.store.flush();
+                folder.store.failed().is_none()
+            }
+        });
+        if !whole {
+            return None;
+        }
+        let ready = self.prepared().remove(key)?;
+        tracing::info!(folder = %key.display(), "another song is in this folder now: read again");
+        Some(Gone {
+            state: ready.state(),
+            version: song.inner().doc.version(),
+        })
     }
 
     /// The songs made ready dropped (another setlist opened), but for those
@@ -615,6 +724,7 @@ impl SessionHistory {
         if self.folder().is_some_and(|open| Self::key(&open) == key) {
             return Ok(None);
         }
+        let gone = self.let_go(&key, Folder::is_replaced);
         {
             let ready = self.prepared().get(&key).map(|ready| ready.doc.clone());
             if let Some(song) = ready {
@@ -636,7 +746,7 @@ impl SessionHistory {
             drop(reading);
             return self.song(folder);
         }
-        let mut ready = self.read_ready(folder)?;
+        let mut ready = self.read_ready(folder, gone)?;
         ready.pinned = true;
         let doc = ready.doc.clone();
         self.prepared().insert(key, ready);
@@ -896,7 +1006,7 @@ impl SessionHistory {
         if !folder.join(HISTORY).exists() {
             return Ok(false);
         }
-        match self.read_ready(folder) {
+        match self.read_ready(folder, None) {
             // Written to its history as it's let go.
             Ok(song) => song.doc.inner().take_in(updates.unwrap_or_default()).map(|()| true),
             Err(why) => {
@@ -1052,11 +1162,7 @@ impl SessionHistory {
 
     /// Run actions as one step, kept in the history as it happens.
     pub fn execute_all(&self, actions: &[ProjectAction]) -> Result<(), ProjectError> {
-        {
-            let mut inner = self.inner();
-            inner.doc.execute_all(actions)?;
-            inner.keep();
-        }
+        self.inner().run(actions)?;
         self.changed();
         Ok(())
     }
@@ -1098,6 +1204,13 @@ impl SessionHistory {
             }
         }
         fs::create_dir_all(folder).map_err(file_error(folder))?;
+        // One held here from a folder of this name is of one renamed or
+        // deleted since: there's no song in this.
+        let key = Self::key(folder);
+        self.let_go(&key, |_| true);
+        if self.prepared().contains_key(&key) {
+            return Err(SessionError::AlreadyASession { path: shown(folder) });
+        }
         self.open(folder)
     }
 
@@ -1127,6 +1240,7 @@ impl SessionHistory {
     #[tracing::instrument(name = "open", skip(self), fields(folder = %folder.display()))]
     fn open_with(&self, folder: &Path, as_ready: bool) -> Result<Opened, SessionError> {
         let key = Self::key(folder);
+        let gone = self.let_go(&key, Folder::is_replaced);
         // Ready: what somebody else wrote in its text since comes in first,
         // or it stays ready as it is.
         let beside = self.prepared().get(&key).map(|ready| ready.doc.clone());
@@ -1171,24 +1285,43 @@ impl SessionHistory {
             drop(reading);
             return self.open_with(folder, as_ready);
         }
-        let before = self.inner().kept.files.clone();
+        // The song open, when it's this folder's: as it was before it's
+        // written, so all of this is in the file read below.
+        let (before, open_here) = {
+            let inner = self.inner();
+            let is_here = inner.folder.as_ref().is_some_and(|open| Self::key(&open.path) == key);
+            (inner.kept.files.clone(), is_here.then(|| inner.doc.version()))
+        };
         // What's open written whole first: reopening the same folder reads
         // its history file from a second handle, which a write still on
         // the writer's thread would hold locked.
         self.write_all();
         // Read again over edits the disk refused, they'd be gone.
-        if let Some(open) = &self.inner().folder
+        if open_here.is_some()
+            && let Some(open) = &self.inner().folder
             && Self::key(&open.path) == key
         {
             open.check()?;
         }
         let (inner, opened) = Self::read(folder, &before)?;
+        gone.into_iter().for_each(|gone| gone.keep_beside(&inner));
         let (outgoing, reopened) = {
             let mut current = self.inner();
             let outgoing = std::mem::replace(&mut *current, inner);
-            // The same folder read again: what was done in it while it was
-            // read is in the copy going out, so it's taken in from there.
-            let reopened = outgoing.folder.as_ref().is_some_and(|open| Self::key(&open.path) == key);
+            // The same song read again: what was done in it while it was
+            // read is in the copy going out, so it's taken in from there. A
+            // folder that lacks what was written has another song in it (an
+            // older copy put back, a new one by the same name), which the
+            // one going out is no part of.
+            let is_here = outgoing.folder.as_ref().is_some_and(|open| Self::key(&open.path) == key);
+            let reopened = is_here && open_here.is_some_and(|whole| current.doc.includes(&whole));
+            if is_here && !reopened {
+                let gone = Gone {
+                    state: outgoing.doc.state(),
+                    version: outgoing.doc.version(),
+                };
+                gone.keep_beside(&current);
+            }
             if reopened {
                 let late = outgoing.doc.missing_from(&current.doc.version());
                 if current.doc.receive(&[late]).is_err() {
@@ -1525,6 +1658,7 @@ impl Folder {
         Folder {
             path: path.to_path_buf(),
             name: name_of(path),
+            file: file_id(&path.join(HISTORY)),
             store: writer::Writer::new(store),
             confirmed: std::sync::Arc::new(Mutex::new(kept.clone())),
             kept,
@@ -1535,6 +1669,14 @@ impl Folder {
             show: None,
             seen: Stamps::default(),
         }
+    }
+
+    /// Whether another song's history is where this one's was: an older copy
+    /// put back in its place, or a new song given the name after this one was
+    /// renamed. None there at all (a disk unplugged) is still this one.
+    fn is_replaced(&self) -> bool {
+        let now = file_id(&self.path.join(HISTORY));
+        self.file.zip(now).is_some_and(|(was, now)| was != now)
     }
 
     /// The light show's file, when the song plays one of its own.

@@ -218,6 +218,48 @@ pub(super) fn places(profile: &Profile) -> Vec<(Module, Vec<Place>)> {
         .collect()
 }
 
+/// The block one filling `slot` of `module` goes after in the chain, so it
+/// sounds where it's drawn: the one before it in its module, else what the
+/// one after it there follows, else the last of the module before with any.
+/// A block the grid doesn't draw (a cab) stays with the one it follows.
+/// None: first. A slot that isn't empty, or there: where a guitar rig has
+/// block `id`.
+pub(crate) fn slot_after(profile: &Profile, module: &str, slot: &Slot, id: &str) -> Option<String> {
+    let placed = places(profile);
+    let chain = rig::blocks(profile);
+    let drawn = |id: &str| {
+        placed
+            .iter()
+            .flat_map(|(_, places)| places)
+            .any(|each| matches!(&each.holds, Holds::Block { id: held, .. } if held == id))
+    };
+    let at = |place: &Place| match &place.holds {
+        Holds::Block { id, .. } => chain.iter().position(|block| &block.id == id),
+        Holds::Nothing(_) => None,
+    };
+    let gap_in = |cells: &[Place]| cells.iter().position(|each| each.name == slot.name && at(each).is_none());
+    let found = placed
+        .iter()
+        .enumerate()
+        .filter(|(_, (each, _))| each.name == module)
+        .find_map(|(here, (_, cells))| Some((here, cells, gap_in(cells)?)));
+    let Some((here, cells, gap)) = found else {
+        return signal_performance::blocks::comes_after(&profile.playing_patch().chain, id);
+    };
+    let before = cells[..gap].iter().rev().find_map(at);
+    let next = || cells[gap..].iter().find_map(at);
+    let left = || placed[..here].iter().rev().find_map(|(_, cells)| cells.iter().filter_map(at).max());
+    let mut after = match (before, next()) {
+        (Some(before), _) => before,
+        (None, Some(next)) => return chain.get(next.checked_sub(1)?).map(|block| block.id.clone()),
+        (None, None) => left()?,
+    };
+    while chain.get(after + 1).is_some_and(|block| !drawn(&block.id)) {
+        after += 1;
+    }
+    Some(chain[after].id.clone())
+}
+
 /// The module block `id` of the playing patch is drawn in: the one it was
 /// put in, else its slot's. None: it isn't on the grid (a cab).
 pub(super) fn drawn_in(profile: &Profile, id: &str) -> Option<String> {

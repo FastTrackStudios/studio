@@ -10,9 +10,10 @@
 //! A name alone isn't proof: two songs each have a `Kick-001.wav`.
 //! [`choose`] takes the one whose folders agree the most with the path the
 //! song gave (`…/set in stone/Media/x.wav` is the one under a folder called
-//! `set in stone`), and none at all when two different files agree equally,
-//! or when the only one is in another song's folder the path doesn't name;
-//! and [`find`] none that would play for two different files, or for one the
+//! `set in stone`), and none at all when two different files agree equally
+//! (stems of one length are the same size: only what they hold tells), or
+//! when the only one is in another song's folder the path doesn't name; and
+//! [`find`] none that would play for two different files, or for one the
 //! song has already: a silent item is better than a wrong one.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -149,28 +150,37 @@ fn names_the_folder(a: &str, b: &str) -> bool {
 
 /// Which of `places` (each of the wanted name) is the file the song calls
 /// `wanted`: the one agreeing on the most folders, then the nearest. None
-/// when there's none, or when two that agree equally aren't the same size;
-/// nor is one beside the song that is in no folder `wanted` names: that's
-/// another song's.
+/// when there's none, or when two that agree equally aren't the same file:
+/// of one size, and `same` in what they hold (asked of those alone, as it
+/// reads them); nor is one beside the song that is in no folder `wanted`
+/// names: that's another song's.
 #[must_use]
-pub fn choose<'a>(wanted: &str, places: &'a [Place]) -> Option<&'a Place> {
+pub fn choose<'a>(wanted: &str, places: &'a [Place], same: impl Fn(&Place, &Place) -> bool) -> Option<&'a Place> {
     let rank = |place: &Place| (Reverse(shared_folders(wanted, &place.path)), place.near);
     let theirs = |place: &&Place| place.near == Near::Here || names_the_folder(wanted, &place.path);
     let best = places.iter().filter(theirs).map(rank).min()?;
-    let mut equal = places.iter().filter(theirs).filter(|place| rank(place) == best);
+    let equal = places.iter().filter(theirs).filter(|place| rank(place) == best);
     let first = equal.clone().min_by(|a, b| a.path.cmp(&b.path))?;
-    equal.all(|place| place.bytes == first.bytes).then_some(first)
+    let mut others = equal.filter(|place| !core::ptr::eq(*place, first));
+    let one_size = others.clone().all(|place| place.bytes == first.bytes);
+    (one_size && others.all(|place| same(first, place))).then_some(first)
 }
 
 /// Each of `wanted` looked for with `places` (the files of a name, by
-/// [`name_of`]). A file found by its name alone, no folder agreeing, is
+/// [`name_of`]), two that agree equally told apart by `same`
+/// ([`choose`]). A file found by its name alone, no folder agreeing, is
 /// left missing when the song plays it for another already (`taken`), or
 /// when it would be found for two.
 #[must_use]
-pub fn find<'a>(wanted: impl IntoIterator<Item = &'a str>, places: impl Fn(&str) -> Vec<Place>, taken: impl Fn(&str) -> bool) -> Finding {
+pub fn find<'a>(
+    wanted: impl IntoIterator<Item = &'a str>,
+    places: impl Fn(&str) -> Vec<Place>,
+    same: impl Fn(&Place, &Place) -> bool,
+    taken: impl Fn(&str) -> bool,
+) -> Finding {
     let chosen: Vec<(&str, Option<String>)> = wanted
         .into_iter()
-        .map(|from| (from, choose(from, &places(&name_of(from))).map(|place| place.path.clone())))
+        .map(|from| (from, choose(from, &places(&name_of(from)), &same).map(|place| place.path.clone())))
         .collect();
     let anothers = |from: &str, to: &str| taken(to) || chosen.iter().any(|(other, at)| *other != from && at.as_deref() == Some(to));
     let mut finding = Finding::default();
