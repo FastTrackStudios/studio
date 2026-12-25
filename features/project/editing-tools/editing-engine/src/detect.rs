@@ -353,11 +353,14 @@ pub fn recorded_at(song: &Song, group: &EditGroup, class: &ClassLabel, t: f64) -
         return t;
     };
     let content = playing.content_time(t);
+    // The same recording may be laid out more than once: the nearest there.
     song.source_items(track)
         .iter()
         .filter(|s| source_of(s) == source_of(&playing))
-        .map(|s| s.timeline_time(content))
-        .find(|r| song.source_items(track).iter().any(|s| s.position <= *r && *r < s.end()))
+        .map(|s| (s, s.timeline_time(content)))
+        .filter(|(s, r)| s.position <= *r && *r < s.end())
+        .map(|(_, r)| r)
+        .min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
         .unwrap_or(t)
 }
 

@@ -3,6 +3,7 @@ mod conformance;
 mod every_mic;
 mod gaps;
 mod lanes;
+mod not_plain;
 mod support;
 mod workflow;
 mod written;

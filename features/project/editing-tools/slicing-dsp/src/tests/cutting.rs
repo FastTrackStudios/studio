@@ -2,10 +2,12 @@
 //! stretch markers, its takes' content and where it snaps.
 
 use comping::LaneId;
-use item::{Item, ItemAction, ItemId, Items, StretchMarker, Take};
+use editing::render::{Joins, Piece};
+use item::{Fade, FadeShape, Item, ItemAction, ItemId, Items, StretchMarker, Take};
 
-use super::{ids, slice};
-use crate::items::{Placed, copies, part, plays_backwards};
+use super::{ids, lanes, places, slice};
+use crate::items::{Placed, alike, copies, part, plays_backwards};
+use crate::render::render;
 
 /// From 2 to 12 s, a second into its content, with everything a cut has
 /// to bring along.
@@ -82,4 +84,113 @@ fn an_item_that_plays_backwards_is_found() {
     };
     assert_eq!(plays_backwards(std::slice::from_ref(&forwards)), None);
     assert_eq!(plays_backwards(&[forwards, backwards]).map(|item| item.id), Some(ItemId(2)));
+}
+
+/// `source` with its first two seconds a piece drawn out from 1 s to meet
+/// the next at 3 s.
+fn drawn(source: Item) -> Vec<Item> {
+    let piece = |start, end, shift, drawn| Piece {
+        start,
+        end,
+        shift,
+        drawn_to: drawn,
+        drawn_from: drawn.map(|_| 1.0),
+        crossfade: Some(0.0),
+    };
+    let lanes = lanes(vec![source]);
+    let pieces = [piece(0.0, 2.0, 0.0, Some(3.0)), piece(2.0, 4.0, 1.0, None)];
+    let actions = render(&lanes, &pieces, (0.0, 4.0), Joins { crossfade: 0.0 }, &mut ids());
+    places(&lanes.source, &actions)
+}
+
+#[test]
+fn a_piece_of_an_item_played_faster_is_drawn_out_from_its_own_rate() {
+    let source = Item {
+        rate: 1.2,
+        ..slice(1, "a.wav", (0.0, 4.0, 0.0))
+    };
+    let items = drawn(source);
+    let rates: Vec<f64> = items.iter().map(|item| item.rate).collect();
+    assert_eq!(rates.len(), 3, "{items:?}");
+    assert!(rates.iter().zip([1.2, 0.6, 1.2]).all(|(a, b)| (a - b).abs() < 1e-9), "{rates:?}");
+    let ends = items[1].content_time(items[1].position + 2.0);
+    assert!((ends - 2.4).abs() < 1e-9, "up to the next stroke: {ends}");
+}
+
+#[test]
+fn what_is_drawn_out_sounds_as_high_as_it_did() {
+    for (rate, pitch) in [(1.0, 0.0), (1.2, 12.0 * 1.2_f64.log2())] {
+        let source = Item {
+            rate,
+            preserve_pitch: false,
+            ..slice(1, "a.wav", (0.0, 4.0, 0.0))
+        };
+        let items = drawn(source);
+        assert!(!items[0].preserve_pitch && items[1].preserve_pitch && !items[2].preserve_pitch);
+        assert!((items[1].pitch - pitch).abs() < 1e-9, "{}", items[1].pitch);
+    }
+}
+
+/// A muted scrap laid over the recording doesn't end it, and its own fade
+/// out is only where it ends.
+#[test]
+fn a_piece_under_a_muted_item_fades_at_its_own_ends() {
+    let long = Item {
+        fade_out: Fade::linear(3.0),
+        ..slice(1, "a.wav", (0.0, 60.0, 0.0))
+    };
+    let scrap = Item {
+        muted: true,
+        ..slice(2, "b.wav", (10.0, 2.0, 0.0))
+    };
+    let lanes = lanes(vec![long, scrap]);
+    let piece = |start, end| Piece {
+        start,
+        end,
+        shift: 0.0,
+        drawn_to: None,
+        drawn_from: None,
+        crossfade: None,
+    };
+    let pieces = [piece(9.0, 10.2), piece(10.2, 10.7), piece(10.7, 13.0)];
+    let actions = render(&lanes, &pieces, (9.0, 13.0), Joins { crossfade: 0.005 }, &mut ids());
+    let made = places(&lanes.source, &actions);
+    let heard: Vec<(f64, f64)> = made
+        .iter()
+        .filter(|item| !item.muted)
+        .map(|item| (item.fade_in.seconds, item.fade_out.seconds))
+        .collect();
+    assert_eq!(heard, [(0.0, 0.005), (0.005, 0.005), (0.005, 0.0)], "{made:?}");
+}
+
+#[test]
+fn a_mics_muted_take_stays_muted_when_its_cut_as_the_kit_is() {
+    let whole = slice(1, "kick.wav", (0.0, 4.0, 0.0));
+    let room = Item {
+        muted: true,
+        ..slice(2, "room.wav", (0.0, 4.0, 0.0))
+    };
+    let made = alike(&[whole.clone()], &[whole], &[room], LaneId(3), &[], &mut ids());
+    assert!(matches!(made.as_slice(), [ItemAction::AddItem { item }] if item.muted), "{made:?}");
+}
+
+#[test]
+fn a_fade_keeps_its_shape_where_it_isnt_cut() {
+    let round = Fade {
+        seconds: 0.5,
+        shape: FadeShape::EqualPower,
+        curve: 0.3,
+    };
+    let item = Item {
+        fade_in: round,
+        fade_out: round,
+        ..slice(1, "a.wav", (0.0, 4.0, 0.0))
+    };
+    let of = |start, end| {
+        let made = part(&item, start, end, 0.5, 0.5, &mut ids());
+        let ItemAction::AddItem { item } = made else { panic!("a new item") };
+        (item.fade_in, item.fade_out)
+    };
+    assert_eq!(of(0.0, 2.0), (round, Fade::linear(0.5)));
+    assert_eq!(of(2.0, 4.0), (Fade::linear(0.5), round));
 }

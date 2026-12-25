@@ -109,12 +109,15 @@ fn laid(
             .iter()
             .filter(|c| c.end() > from + EDGE && c.position < to - EDGE)
             .collect();
+        let last_heard = under.iter().rposition(|source| !source.muted);
         for (n, source) in under.iter().enumerate() {
             let (a, b) = (source.position.max(from), source.end().min(to));
             let offset = source.content_time(a);
-            // The piece's own ends crossfade; a join between two source
-            // items inside it keeps the source lane's own fades.
-            let (first, last) = (n == 0, n + 1 == under.len());
+            // The piece's own ends crossfade; where a source item starts or
+            // ends inside it (a join between two, one laid over another) the
+            // source lane's own fades are kept.
+            let first = source.position <= from + reach_back + EDGE;
+            let last = source.end() >= to - EDGE;
             let fin = if first { fade_in } else { source.fade_in.seconds };
             let fout = if last { fade_out } else { source.fade_out.seconds };
             let mut placed = Placed {
@@ -144,9 +147,15 @@ fn laid(
                     placed.length = ends - starts;
                     placed.markers = Some(markers);
                 }
-            } else if last && let Some(reach) = piece.drawn_to {
+            } else if Some(n) == last_heard
+                && let Some(reach) = piece.drawn_to
+            {
                 // The wire's 0.2: drawn from just past its attack.
-                if let Some((longer, markers)) = items::draw_out(placed.length, offset, reach - placed.at) {
+                if let Some((longer, mut markers)) = items::draw_out(placed.length, offset, reach - placed.at) {
+                    // Counted in seconds played: as many of its content as its rate.
+                    for (_, content) in &mut markers {
+                        *content = offset + (*content - offset) * source.rate;
+                    }
                     placed.length = longer;
                     placed.markers = Some(markers);
                 }
@@ -487,7 +496,13 @@ fn carried(new: &Item, held: &Item) -> Item {
     item.muted = held.muted;
     item.color = held.color;
     item.notes.clone_from(&held.notes);
-    (item.pitch, item.preserve_pitch) = (held.pitch, held.preserve_pitch);
+    if (held.rate - new.rate).abs() < 1e-9 {
+        (item.pitch, item.preserve_pitch) = (held.pitch, held.preserve_pitch);
+    } else {
+        // One of them drawn out, the other not: as high as it sounded.
+        let by_rate = |item: &Item| if item.preserve_pitch { 0.0 } else { 12.0 * item.rate.log2() };
+        item.pitch = (held.pitch + by_rate(held) - by_rate(new)).clamp(-item::MAX_PITCH, item::MAX_PITCH);
+    }
     if let (Some(own), Some(set)) = (AudioItem::from_data(&new.data), AudioItem::from_data(&held.data))
         && (own.gain, own.channels, own.pan) != (set.gain, set.channels, set.pan)
     {

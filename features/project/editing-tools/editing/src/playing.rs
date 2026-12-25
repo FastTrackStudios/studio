@@ -15,7 +15,7 @@ const ONE_PLACE: f64 = 0.050;
 /// A time this near an item's edge is inside it, s.
 const EDGE: f64 = 1e-9;
 
-/// One edit-lane item by the stretch of its recording it plays.
+/// One item by the stretch of its recording it plays.
 struct Slice {
     from: f64,
     to: f64,
@@ -26,9 +26,49 @@ struct Slice {
 struct Lanes {
     /// In time order.
     source: Vec<Item>,
-    /// By recording; each in order of `from`, with the furthest `to` of it
-    /// and every one before.
-    edit: BTreeMap<alloc::string::String, Vec<(Slice, f64)>>,
+    recorded: ByRecording,
+    edit: ByRecording,
+}
+
+/// A lane's items by recording; each in order of `from`, with the furthest
+/// `to` of it and every one before.
+struct ByRecording(BTreeMap<alloc::string::String, Vec<(Slice, f64)>>);
+
+impl ByRecording {
+    fn of(items: &[Item]) -> ByRecording {
+        let mut out: BTreeMap<alloc::string::String, Vec<(Slice, f64)>> = BTreeMap::new();
+        for item in items {
+            let Some(file) = source_of(item) else { continue };
+            let (a, b) = (item.content_time(item.position), item.content_time(item.end()));
+            let slice = Slice {
+                from: a.min(b),
+                to: a.max(b),
+                item: item.clone(),
+            };
+            out.entry(file.into()).or_default().push((slice, 0.0));
+        }
+        for slices in out.values_mut() {
+            slices.sort_by(|(a, _), (b, _)| a.from.total_cmp(&b.from));
+            let mut furthest = f64::NEG_INFINITY;
+            for (slice, till) in slices {
+                furthest = furthest.max(slice.to);
+                *till = furthest;
+            }
+        }
+        ByRecording(out)
+    }
+
+    /// Every item playing `content` of `file`, with where it plays it.
+    fn at(&self, file: &str, content: f64) -> impl Iterator<Item = (f64, &Item)> {
+        let slices = self.0.get(file).map_or(&[][..], Vec::as_slice);
+        let last = slices.partition_point(|(slice, _)| slice.from <= content + EDGE);
+        slices[..last]
+            .iter()
+            .rev()
+            .take_while(move |(_, furthest)| *furthest >= content - EDGE)
+            .map(move |(slice, _)| (slice.item.timeline_time(content), &slice.item))
+            .filter(|(t, item)| *t >= item.position - EDGE && *t < item.end() - EDGE)
+    }
 }
 
 /// A group's lanes, read once.
@@ -43,28 +83,11 @@ pub struct Playing {
 impl Lanes {
     fn of(song: &Song, track: &GroupTrack) -> Option<Lanes> {
         let lanes = track.lanes?;
-        let mut edit: BTreeMap<alloc::string::String, Vec<(Slice, f64)>> = BTreeMap::new();
-        for item in song.on_lane(track.track, Some(lanes.edit)) {
-            let Some(file) = source_of(&item) else { continue };
-            let (a, b) = (item.content_time(item.position), item.content_time(item.end()));
-            let slice = Slice {
-                from: a.min(b),
-                to: a.max(b),
-                item: item.clone(),
-            };
-            edit.entry(file.into()).or_default().push((slice, 0.0));
-        }
-        for slices in edit.values_mut() {
-            slices.sort_by(|(a, _), (b, _)| a.from.total_cmp(&b.from));
-            let mut furthest = f64::NEG_INFINITY;
-            for (slice, till) in slices {
-                furthest = furthest.max(slice.to);
-                *till = furthest;
-            }
-        }
+        let source = song.on_lane(track.track, Some(lanes.source));
         Some(Lanes {
-            source: song.on_lane(track.track, Some(lanes.source)),
-            edit,
+            recorded: ByRecording::of(&source),
+            source,
+            edit: ByRecording::of(&song.on_lane(track.track, Some(lanes.edit))),
         })
     }
 
@@ -74,16 +97,12 @@ impl Lanes {
         let after = self.source.partition_point(|s| s.position <= at + EDGE);
         let heard = self.source[..after].iter().rev().take(4).find(|s| at < s.end() - EDGE)?;
         let content = heard.content_time(at);
-        let slices = source_of(heard).and_then(|file| self.edit.get(file)).map_or(&[][..], Vec::as_slice);
-        let last = slices.partition_point(|(slice, _)| slice.from <= content + EDGE);
-        let found = slices[..last]
-            .iter()
-            .rev()
-            .take_while(|(_, furthest)| *furthest >= content - EDGE)
-            .map(|(slice, _)| (slice.item.timeline_time(content), &slice.item))
-            .filter(|(t, item)| *t >= item.position - EDGE && *t < item.end() - EDGE)
-            .collect();
-        Some(found)
+        let Some(file) = source_of(heard) else { return Some(Vec::new()) };
+        // A part pasted together from one recording says the same thing in
+        // several places: what plays is the nearest one's, not all of theirs.
+        let twins: Vec<f64> = self.recorded.at(file, content).map(|(t, _)| t).collect();
+        let its = |t: f64| twins.iter().all(|twin| (at - t).abs() <= (twin - t).abs() + ONE_PLACE);
+        Some(self.edit.at(file, content).filter(|(t, _)| its(*t)).collect())
     }
 }
 
