@@ -359,7 +359,7 @@ async function walk(origin, size) {
       const before = await selectedStatus();
       if (chord) await tap(middle(chord));
       const status = await selectedStatus();
-      check(at("a tap on a beat selects it"), !!chord && status !== before && /Bar 3/.test(status) && !!(await selectedMark()), status);
+      check(at("a tap on a beat selects it"), !!chord && status !== before && /\b3\.\d\.\d\d/.test(status) && !!(await selectedMark()), status);
       const was = await scrolled();
       await swipe(-260);
       const now = await scrolled();

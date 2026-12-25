@@ -155,9 +155,21 @@ pub struct Score {
     /// The key's tonic, when the chart's chords are written in numbers
     /// (`1maj7 6m 4`): a chord entered is written as its degree.
     pub numbers: Option<Pitch>,
+    /// The bars that are pickups, which aren't counted.
+    pub pickups: Vec<usize>,
 }
 
 impl Score {
+    /// Where `at` is, as Session writes it (`4.2.25`): the bar counted
+    /// without the pickups, the beat in the bar's own meter.
+    #[must_use]
+    pub fn written_at(&self, at: Pos) -> String {
+        let pickups = self.pickups.iter().filter(|bar| **bar <= at.bar).count();
+        let bar = i32::try_from(at.bar + 1).unwrap_or(i32::MAX) - i32::try_from(pickups).unwrap_or(0);
+        let beat = self.bars.get(at.bar).map_or(TICKS_PER_WHOLE / 4, |bar| bar.beat);
+        tempo_map::BarPosition::in_bar(bar, at.tick, beat).to_string()
+    }
+
     /// `chart`'s bars, in order, and its key's signature.
     #[must_use]
     pub fn from_chart(chart: &Chart) -> Self {
@@ -201,6 +213,7 @@ impl Score {
             voice: 0,
             others,
             chords,
+            pickups: (0..all.len()).filter(|&bar| all[bar].pickup.is_some()).collect(),
             read_only,
             replays,
             key,
@@ -2215,17 +2228,8 @@ impl InputState {
 
     /// The selected element as MuseScore's status bar describes it: what
     /// it is, its pitch or symbol, its duration, its voice, its bar and beat
-    /// (`Note C4 · quarter · voice 1 · bar 3, beat 2`).
+    /// (`Note C4 · quarter · voice 1 · 3.2.00`).
     fn describe_selected(&self, score: &Score, p: Pos) -> String {
-        let beat_ticks = TICKS_PER_WHOLE / 4;
-        let beat = |tick: u32| {
-            let b = f64::from(tick) / f64::from(beat_ticks) + 1.0;
-            if b.fract() == 0.0 {
-                format!("{b:.0}")
-            } else {
-                format!("{b:.2}").trim_end_matches('0').to_owned()
-            }
-        };
         // A bar with no notes written in any voice is its chord symbols, as
         // the chart shows it (a chord chart's bar): described as them even
         // when note input was left entering notes.
@@ -2241,7 +2245,11 @@ impl InputState {
                     Slot::Space => "No chord, not drawn (space)".to_owned(),
                     Slot::Hold => "The chord before, held".to_owned(),
                 };
-                return format!("{what} · {} · bar {}, beat {}", e.duration.name().to_lowercase(), bar + 1, beat(at));
+                return format!(
+                    "{what} · {} · {}",
+                    e.duration.name().to_lowercase(),
+                    score.written_at(Pos { bar, tick: at })
+                );
             }
         } else if let Some((bar, i)) = self.selected_event(score) {
             let b = &score.bars[bar];
@@ -2259,11 +2267,10 @@ impl InputState {
                 None => "Rest".to_owned(),
             };
             return format!(
-                "{what} · {} · voice {} · bar {}, beat {}",
+                "{what} · {} · voice {} · {}",
                 e.duration.name().to_lowercase(),
                 self.voice + 1,
-                bar + 1,
-                beat(at)
+                score.written_at(Pos { bar, tick: at })
             );
         }
         format!("bar {} selected", p.bar + 1)
@@ -2294,15 +2301,14 @@ impl InputState {
 
     fn status_line(&self, score: &Score) -> String {
         let bar = score.bars.get(self.cursor.bar);
-        let beat_ticks = TICKS_PER_WHOLE / 4;
-        let beat = f64::from(self.cursor.tick) / f64::from(beat_ticks) + 1.0;
-        let beat = match bar {
-            // The chart's last bar, full.
-            Some(bar) if self.cursor.tick >= bar.length => "end".to_owned(),
-            _ if beat.fract() == 0.0 => format!("beat {beat:.0}"),
-            _ => format!("beat {}", format!("{beat:.2}").trim_end_matches('0')),
+        let at = match bar {
+            // The chart's last bar, full: where the next one begins.
+            Some(bar) if self.cursor.tick >= bar.length => score.written_at(Pos {
+                bar: self.cursor.bar + 1,
+                tick: 0,
+            }),
+            _ => score.written_at(self.cursor),
         };
-        let at = format!("bar {}, {beat}", self.cursor.bar + 1);
         let accidental = match self.accidental {
             Some(2) => " · double sharp armed",
             Some(1) => " · sharp armed",
@@ -2389,6 +2395,7 @@ mod tests {
             scales: Vec::new(),
             middle: Pitch::new('B', 0, 4),
             numbers: None,
+            pickups: Vec::new(),
         }
     }
 
@@ -3056,7 +3063,7 @@ mod tests {
         for way in &ways {
             let line = way.status(&s);
             assert!(line.chars().count() <= 100, "{line}");
-            assert!(line.contains("bar 12, beat 3.5") && line.contains("Esc"), "{line}");
+            assert!(line.contains("12.3.50") && line.contains("Esc"), "{line}");
         }
         s.bars[11].locked = Some("it holds two voices".into());
         assert!(ways[0].status(&s).starts_with("Can't be edited here: it holds two voices"));
@@ -3091,7 +3098,7 @@ mod tests {
         // The last note entered stays selected, as MuseScore leaves it.
         let line = i.status(&s);
         assert!(line.starts_with("Normal mode · Note E"), "{line}");
-        assert!(line.contains("quarter · voice 1 · bar 1, beat 2"), "{line}");
+        assert!(line.contains("quarter · voice 1 · 1.2.00"), "{line}");
     }
 
     #[test]
@@ -3408,7 +3415,7 @@ mod tests {
         assert_eq!(i.cursor, Pos { bar: 0, tick: 0 });
         i.apply(&mut s, Op::NextBar);
         assert_eq!(i.cursor, Pos { bar: 1, tick: 0 });
-        assert!(i.status(&s).contains("bar 2, beat 1"));
+        assert!(i.status(&s).contains("2.1.00"));
     }
 
     /// `ops` done from the start of `bars` empty bars.

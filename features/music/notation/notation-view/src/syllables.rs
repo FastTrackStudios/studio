@@ -794,21 +794,12 @@ pub fn shown(editing: &Editing) -> Option<String> {
 /// The status line of a word selected or typed.
 pub fn status(context: &Context) -> Option<String> {
     let place = |spot: Spot| {
-        let beat = context
-            .page
-            .bar(spot.bar)
-            .map_or(1.0, |bar| f64::from(spot.at) / f64::from(bar.beat_ticks().max(1)) + 1.0);
-        let beat = format!("{beat:.2}");
         let verse = if spot.verse > 1 {
             format!(", verse {}", spot.verse)
         } else {
             String::new()
         };
-        format!(
-            "{}, beat {}{verse}",
-            context.page.called(spot.bar),
-            beat.trim_end_matches('0').trim_end_matches('.')
-        )
+        format!("{}{verse}", crate::gesture::position_at(&context.page, spot.bar, spot.at))
     };
     if let Some((spot, _)) = field(&context.editing) {
         let typed = shown(&context.editing).unwrap_or_default();
