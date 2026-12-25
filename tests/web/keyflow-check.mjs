@@ -2000,6 +2000,9 @@ async function typedOver(origin) {
   const opens = async () => {
     await ann.click('[data-anchor][data-kind="beat"][data-bar="1"][data-beat="1"]');
     await nowait(400);
+    // The palette to write with has no "…": Select's has the row.
+    await ann.click('[data-touch-key="pane-Select"]');
+    await ann.until(`document.querySelector('[data-touch-key="more"]')`, 3000);
     await ann.click('[data-touch-key="more"]');
     await ann.until(`document.querySelector('[data-menu-row="chord.type"]')`, 3000);
     await ann.click('[data-menu-row="chord.type"]');
@@ -2012,7 +2015,7 @@ async function typedOver(origin) {
     check(at("a chart opens"), await ann.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')`));
     await nowait(500);
     await ann.click('[data-phone="edit"]');
-    await ann.until(`document.querySelector('[data-touch-key="more"]')`, 5000);
+    await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 5000);
     for (const chord of ["C", "Dm", "F#m7"]) {
       const opened = await opens(), was = await held();
       check(at(`the chord there is selected in the field, before ${chord}`), opened && was?.text !== "" && was?.over === was?.text, JSON.stringify(was));
