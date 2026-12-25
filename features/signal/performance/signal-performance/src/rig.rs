@@ -164,6 +164,14 @@ pub trait LiveRig: Send + Sync {
     ///
     /// No such patch, a block that can't be built, or [`RigError::Busy`].
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError>;
+
+    /// Patch `id`'s chain was edited from `was` to `now` on a screen whose
+    /// rig is another machine's: that machine keeps it. What is only heard
+    /// (a song's own value, a tempo tapped) isn't said here. A rig in this
+    /// process has its document for this.
+    fn keep(&self, id: &str, was: &Chain, now: &Chain) {
+        let _ = (id, was, now);
+    }
     /// Panic: everything sounding cut off, tails too, and `patches` (the one
     /// playing, and any whose tail may still be in it) built again with
     /// nothing in them. The rig is heard again as soon as they are.
@@ -184,6 +192,13 @@ pub trait LiveRig: Send + Sync {
     fn health(&self) -> DeviceHealth;
     /// The rate the rig plays at, Hz.
     fn rate(&self) -> u32;
+    /// Follow a song's tempo, or a tapped one: what turns in time (a
+    /// tremolo, a wah) keeps to it. The synced delays' times are written
+    /// besides ([`set`](Self::set)). One on a track follows
+    /// the transport, and needn't heed this.
+    fn follow_tempo(&self, bpm: f64) {
+        let _ = bpm;
+    }
     /// Let the rig be heard, or not, beside the others open on its device:
     /// one let go of rings on. A rig alone on its device is always heard,
     /// and needn't heed this.
@@ -214,6 +229,22 @@ pub trait FootController: Send + Sync {
     /// section stepped to, a song chosen) since the last take, in order.
     fn take_actions(&self) -> Vec<crate::PerformAction> {
         Vec::new()
+    }
+    /// What a followed show's own changes play since the last take, in
+    /// order: nobody's press, so nothing a press puts away goes.
+    fn take_programmed(&self) -> Vec<crate::PerformAction> {
+        Vec::new()
+    }
+    /// The presses and the actions since the last take, in the order they
+    /// came, each with how long ago that was: a tapped tempo is as steady as
+    /// the foot, whenever it is looked at.
+    fn take_aged(&self) -> Vec<(crate::PerformAction, core::time::Duration)> {
+        let presses = self.take_presses().into_iter();
+        presses
+            .map(|(switch, hold)| crate::PerformAction::Press { switch, hold })
+            .chain(self.take_actions())
+            .map(|action| (action, core::time::Duration::ZERO))
+            .collect()
     }
 }
 
@@ -373,6 +404,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
         (**self).replace_patch(id, chain)
     }
+    fn keep(&self, id: &str, was: &Chain, now: &Chain) {
+        (**self).keep(id, was, now);
+    }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         (**self).parameters_of(block)
     }
@@ -381,6 +415,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn rate(&self) -> u32 {
         (**self).rate()
+    }
+    fn follow_tempo(&self, bpm: f64) {
+        (**self).follow_tempo(bpm);
     }
     fn sound(&self, on: bool) {
         (**self).sound(on);

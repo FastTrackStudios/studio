@@ -150,8 +150,10 @@ fn a_rig_that_never_goes_quiet_is_let_go_after_the_longest_tail() {
     seat.sound(false);
     let tail = (f64::from(RATE) * signal::TAIL_SECONDS) as usize;
     let heard = play(&mut player, (tail + FADE) / BLOCK + 2);
-    assert_eq!(heard[tail - BLOCK], 0.5);
+    assert_eq!(heard[tail - RATE as usize - BLOCK], 0.5, "most of it as it is");
     assert_eq!(heard.last(), Some(&0.0));
+    let step = heard.windows(2).map(|pair| (pair[1] - pair[0]).abs()).fold(0.0, f32::max);
+    assert!(step < 0.001, "faded out, not cut: a step of {step}");
 }
 
 #[test]

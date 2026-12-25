@@ -68,6 +68,14 @@ impl GranularShifter {
         self.grain_phase = 0.0;
     }
 
+    /// How far back a grain starts: far enough that it never reads up to the
+    /// newest sample before it has faded out (past an octave up it catches
+    /// up faster than a grain is long).
+    #[inline]
+    fn grain_start(&self) -> f64 {
+        self.grain_size as f64 * (self.speed - 1.0).max(1.0) + if self.speed > 2.0 { 4.0 } else { 0.0 }
+    }
+
     /// Raised-cosine crossfade: `sin²(π * phase/2)` over [0, 1].
     /// Two windows offset by 0.5 sum to exactly 1.0 everywhere:
     ///   sin²(x) + sin²(x + π/2) = sin²(x) + cos²(x) = 1
@@ -97,12 +105,12 @@ impl GranularShifter {
             self.grain_phase -= 1.0;
             // Smoothly reset: snap to the target offset so the next grain
             // starts reading from a consistent position.
-            self.offset_a = self.grain_size as f64;
+            self.offset_a = self.grain_start();
         }
 
         // Reset grain B at half-phase boundary.
         if prev_phase < 0.5 && self.grain_phase >= 0.5 {
-            self.offset_b = self.grain_size as f64;
+            self.offset_b = self.grain_start();
         }
 
         // Clamp offsets to valid range (protect against runaway drift).
@@ -138,6 +146,38 @@ impl Default for GranularShifter {
 mod tests {
     use super::*;
     use std::f64::consts::PI;
+
+    /// Two octaves up, what is heard is two octaves up, and not the note
+    /// that went in.
+    #[test]
+    fn two_octaves_up_is_only_that() {
+        let mut shifter = make_granular();
+        shifter.speed = 4.0;
+        let hz = 220.0;
+        let heard: Vec<f64> = (0..48_000)
+            .map(|n| shifter.tick((2.0 * PI * hz * n as f64 / SR).sin()))
+            .skip(8_000)
+            .collect();
+        // The sound round `hz`: grains spread it into sidebands.
+        let band = |hz: f64| {
+            (-60..=60)
+                .step_by(5)
+                .map(|off| {
+                    let turn = 2.0 * PI * (hz + f64::from(off)) / SR;
+                    let (re, im) = heard.iter().enumerate().fold((0.0, 0.0), |(re, im), (n, s)| {
+                        (re + s * (turn * n as f64).cos(), im + s * (turn * n as f64).sin())
+                    });
+                    re * re + im * im
+                })
+                .sum::<f64>()
+        };
+        assert!(
+            band(880.0) > 20.0 * band(220.0),
+            "{} at 880 Hz, {} at 220",
+            band(880.0),
+            band(220.0)
+        );
+    }
 
     const SR: f64 = 48000.0;
 

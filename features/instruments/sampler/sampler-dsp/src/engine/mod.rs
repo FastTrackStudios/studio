@@ -400,6 +400,10 @@ pub type LineId = usize;
 /// more simultaneous lines than a section has players.
 pub const MAX_LINES: usize = 16;
 
+/// The takes last played that are remembered, one a trigger, key and
+/// velocity.
+const RR_SLOTS_KEPT: usize = 1792;
+
 /// Per-line monophonic legato state: the sounding note, key press order for
 /// last-note-priority fallback, the pending reactive transition countdown,
 /// and the line's CC1/CC2 dynamics (CC1 is per-channel in MIDI; a divisi
@@ -678,6 +682,8 @@ pub struct SampleEngine {
     latched_cc_selector: Option<crate::spec::LatchedCcSelector>,
     /// Master output volume [0.0, 1.0] from CC11 (CSS "Volume"). 1.0 = full.
     cc11_volume: f32,
+    /// Where the last block left it: the next glides from here.
+    cc11_heard: f32,
     /// Portamento glide volume [0.0, 1.0] from CC5 (CSS "Portamento Volume").
     cc5_porta_volume: f32,
     cc_values: [u8; 128],
@@ -836,6 +842,11 @@ pub struct SampleEngine {
     /// Keys a trill pair absorbed without sounding them (their key-up is a
     /// no-op; the trill note is the lower key's).
     pub(crate) trill_silent: [bool; 128],
+    /// Keys whose line a later note took while they sounded: their voices
+    /// are on a line that isn't theirs.
+    pub(crate) stolen: [bool; 128],
+    /// Being told where a controller is ([`told_cc`](Self::told_cc)).
+    pub(crate) told: bool,
     /// The marcato overlay switch (CC58 "with overlay" / "no overlay"; the
     /// shipped default is on), and whether the last marcato transition was
     /// hard (`$kbqnb`, which picks the overlay type).
@@ -1137,8 +1148,8 @@ pub struct SampleEngine {
     // Miss telemetry — interior-mutable so `make_voice`/`record_*` are `&self`.
     cache_misses: Cell<usize>,
     sample_misses: Cell<usize>,
-    recent_cache_misses: RefCell<VecDeque<String>>,
-    recent_sample_misses: RefCell<VecDeque<String>>,
+    recent_cache_misses: RefCell<VecDeque<Miss>>,
+    recent_sample_misses: RefCell<VecDeque<Miss>>,
 }
 
 impl SampleEngine {
@@ -1282,6 +1293,7 @@ impl SampleEngine {
             pending_cc58_group: None,
             latched_cc_selector,
             cc11_volume: 1.0,
+            cc11_heard: 1.0,
             cc5_porta_volume: 1.0,
             cc_values: [0; 128],
             channel_aftertouch: 0,
@@ -1332,6 +1344,8 @@ impl SampleEngine {
             phrase_last_first: 0,
             phrase_rr: None,
             trill_silent: [false; 128],
+            stolen: [false; 128],
+            told: false,
             marcato_overlay: true,
             marcato_kbqnb: false,
             suppress_random_tune: false,
@@ -1428,7 +1442,7 @@ impl SampleEngine {
             release_sample_notes: vec![ReleaseRecords::new(); 128],
             release_body_strike: vec![None; 128],
             zone_rr_random_state: TUNE_RNG_SEED,
-            zone_rr_last_slots: HashMap::with_capacity(128),
+            zone_rr_last_slots: HashMap::with_capacity(RR_SLOTS_KEPT),
             forced_rr: None,
             spawn_align_lead: None,
             spawn_extra_hold: 0,
@@ -2512,11 +2526,8 @@ impl SampleEngine {
         self.sweep_traced_voice_ends();
 
         // CSS "Volume" (CC11) — master output level.
-        if self.cc11_volume != 1.0 {
-            for s in output.iter_mut() {
-                *s *= self.cc11_volume;
-            }
-        }
+        let from = core::mem::replace(&mut self.cc11_heard, self.cc11_volume);
+        glide_level(output, from, self.cc11_volume);
 
         // Apply Con Sordino placeholder filter to the entire output bus.
         if self.con_sordino {
@@ -2538,12 +2549,9 @@ impl SampleEngine {
         self.sweep_traced_voice_ends();
 
         // CSS "Volume" (CC11) — master output level, all mic buses.
-        if self.cc11_volume != 1.0 {
-            for buf in outputs.iter_mut() {
-                for s in buf.iter_mut() {
-                    *s *= self.cc11_volume;
-                }
-            }
+        let from = core::mem::replace(&mut self.cc11_heard, self.cc11_volume);
+        for buf in outputs.iter_mut() {
+            glide_level(buf, from, self.cc11_volume);
         }
 
         // Con Sordino filter: apply only to mic 0 (sord is a section/bus
@@ -2573,12 +2581,9 @@ impl SampleEngine {
             voices.render_matrix_range(outputs, nmics, [route_longs, route_shorts], start, n);
         });
 
-        if self.cc11_volume != 1.0 {
-            for buf in outputs.iter_mut() {
-                for s in buf.iter_mut() {
-                    *s *= self.cc11_volume;
-                }
-            }
+        let from = core::mem::replace(&mut self.cc11_heard, self.cc11_volume);
+        for buf in outputs.iter_mut() {
+            glide_level(buf, from, self.cc11_volume);
         }
         if self.con_sordino
             && let Some(buf) = outputs.get_mut(route_longs * nmics)
@@ -2657,6 +2662,10 @@ impl SampleEngine {
             {
                 self.set_active_line(li);
                 self.fire_legato(from_note, to_note, to_note_velocity, portamento, ioi_ms);
+                // Its key came up while it was on its way: it ends too.
+                if self.play_mode != PlayMode::Lookahead && !self.lines[li].order.contains(&to_note) {
+                    self.note_off_line(li, to_note);
+                }
             }
         }
     }
@@ -2690,6 +2699,22 @@ impl VoicePool {
 /// Gain for dynamic layer `index` in an N-layer CC1 crossfade: the active pair
 /// `(lo, hi)` carry the equal-power gains, every other layer is silent.
 #[inline]
+/// Scale `buf` (interleaved stereo) by a level on its way across it, `from`
+/// one block's to this one's: a pedal swept steps once a block otherwise.
+fn glide_level(buf: &mut [f32], from: f32, to: f32) {
+    if from == to {
+        if to != 1.0 {
+            buf.iter_mut().for_each(|sample| *sample *= to);
+        }
+        return;
+    }
+    let step = (to - from) / (buf.len() / 2).max(1) as f32;
+    for (at, frame) in buf.chunks_mut(2).enumerate() {
+        let level = step.mul_add((at + 1) as f32, from);
+        frame.iter_mut().for_each(|sample| *sample *= level);
+    }
+}
+
 fn layer_gain(index: usize, lo: usize, hi: usize, lo_g: f32, hi_g: f32) -> f32 {
     if index == lo {
         lo_g
@@ -3266,7 +3291,15 @@ pub fn velocity_gain(velocity: u8) -> f32 {
     v * v
 }
 
-fn push_recent(recent: &mut VecDeque<String>, value: String, limit: usize) {
+/// A miss in words, cut short to a length kept in place.
+type Miss = arrayvec::ArrayString<160>;
+
+/// `value` last in `recent`, of at most `limit`. Allocates nothing in a ring
+/// made with that room: a miss is told on the audio thread.
+fn push_recent(recent: &mut VecDeque<Miss>, value: std::fmt::Arguments<'_>, limit: usize) {
+    let mut words = Cut(Miss::new());
+    let _ = std::fmt::Write::write_fmt(&mut words, value);
+    let value = words.0;
     if recent.back() == Some(&value) {
         return;
     }
@@ -3655,5 +3688,17 @@ mod hole_detector_tests {
         assert_eq!(d.feed(0.0), None);
         d.reset();
         assert_eq!(d.feed(0.5), None, "the silence across a reset is not a hole");
+    }
+}
+
+/// What fits of what is written.
+struct Cut(Miss);
+
+impl std::fmt::Write for Cut {
+    fn write_str(&mut self, more: &str) -> std::fmt::Result {
+        for c in more.chars() {
+            self.0.try_push(c).map_err(|_| std::fmt::Error)?;
+        }
+        Ok(())
     }
 }

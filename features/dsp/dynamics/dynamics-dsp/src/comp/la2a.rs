@@ -187,6 +187,10 @@ impl La2a {
     pub const fn makeup_db(&self) -> f64 {
         self.core.makeup_db
     }
+    /// The makeup, dB, on its way to where the gain knob puts it.
+    pub(crate) const fn set_makeup_db(&mut self, db: f64) {
+        self.core.makeup_db = db;
+    }
     #[must_use]
     pub const fn gain_reduction_db(&self) -> f64 {
         self.core.gain_reduction_db()

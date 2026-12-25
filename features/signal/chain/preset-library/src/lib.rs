@@ -32,7 +32,7 @@
 //! kept in memory: what the engine starts with until the app opens its library.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
@@ -340,35 +340,28 @@ impl PresetFiles {
             .expect("a free name")
     }
 
-    /// The presets that are still in old Studio's files (JSON, one of them
-    /// several presets) given files of their own in `folder`, and those files
-    /// kept beside as `<name>.json.old`: one preset is then changed or
-    /// deleted without the others.
-    fn out_of_old_files(&self, folder: &Path, kept: &mut Kept) -> Result<(), SignalError> {
-        let is_old = |path: &Path| path.extension().is_some_and(|extension| extension == "json");
+    /// Old Studio's presets each in a file of its own, and its files put
+    /// aside (`.json.old`): one of its files holds several presets, and its
+    /// modules name its blocks, so none can be renamed or deleted alone.
+    fn part_with_old(&self, user: &Path, kept: &mut Kept) -> Result<(), SignalError> {
+        let is_old = |path: &Path| path.extension().is_some_and(|e| e == "json");
         let old: Vec<(PresetId, PathBuf)> = kept
             .files
             .iter()
             .filter(|(_, path)| is_old(path))
             .map(|(id, path)| (id.clone(), path.clone()))
             .collect();
-        // Theirs only once the old files are out of the way: until then those are read.
-        let mut files = kept.files.clone();
         for (id, _) in &old {
-            if let Some(one) = One::find(&kept.user, id) {
-                let path = self.new_path(folder, &one, &files);
-                Self::write(&path, &one)?;
-                files.insert(id.clone(), path);
+            let Some(one) = One::find(&kept.user, id) else { continue };
+            let path = self.new_path(user, &one, &kept.files);
+            Self::write(&path, &one)?;
+            kept.files.insert(id.clone(), path);
+        }
+        for (_, path) in &old {
+            if path.exists() {
+                fs::rename(path, path.with_extension("json.old")).map_err(|why| files_error(format!("{}: {why}", path.display())))?;
             }
         }
-        for path in old.into_iter().map(|(_, path)| path).collect::<BTreeSet<_>>() {
-            let aside = (1..)
-                .map(|n| path.with_extension(if n == 1 { "json.old".to_owned() } else { format!("json.{n}.old") }))
-                .find(|aside| !aside.exists())
-                .expect("a free name");
-            fs::rename(&path, &aside).map_err(|why| files_error(format!("{}: {why}", path.display())))?;
-        }
-        kept.files = files;
         Ok(())
     }
 
@@ -396,12 +389,9 @@ impl PresetLibrary for PresetFiles {
         let user = all.without(&kept.factory);
         if let Some(folder) = self.user.clone() {
             if let PresetAction::RenamePreset { id, .. } | PresetAction::DeletePreset { id } = &action
-                && kept
-                    .files
-                    .get(id)
-                    .is_some_and(|path| path.extension().is_some_and(|extension| extension == "json"))
+                && kept.files.get(id).and_then(|path| path.extension()).is_some_and(|e| e == "json")
             {
-                self.out_of_old_files(&folder, &mut kept)?;
+                self.part_with_old(&folder, &mut kept)?;
             }
             match &action {
                 PresetAction::SaveBlockPreset { id, .. }

@@ -188,6 +188,7 @@ impl Desktop {
             super::remember_rig(&self.home, &to);
         }
         let mut state = self.state.borrow_mut();
+        // One that doesn't read names no rig, and is left alone.
         let mut sheet = super::read_sheet(&self.home);
         let mut named = false;
         for overrides in sheet.overrides.values_mut() {

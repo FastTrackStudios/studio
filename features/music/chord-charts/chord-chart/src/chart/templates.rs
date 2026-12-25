@@ -4,7 +4,7 @@
 
 use super::types::Measure;
 use crate::key::Key;
-use crate::primitives::{MusicalNote, Note};
+use crate::primitives::Note;
 use crate::sections::SectionType;
 use facet::Facet;
 use std::collections::HashMap;
@@ -102,7 +102,12 @@ impl TemplateManager {
         let interval = Self::calculate_transposition_interval(from_key, to_key);
 
         // Transpose each measure
-        Some(template.iter().map(|measure| Self::transpose_measure(measure, interval)).collect())
+        Some(
+            template
+                .iter()
+                .map(|measure| crate::transpose::measure_in_key(measure, from_key, to_key, interval))
+                .collect(),
+        )
     }
 
     /// Calculate the interval between two keys
@@ -121,46 +126,6 @@ impl TemplateManager {
         } else {
             diff
         }
-    }
-
-    /// Transpose a measure by a given interval
-    fn transpose_measure(measure: &Measure, interval: i8) -> Measure {
-        let mut transposed = measure.clone();
-
-        // Transpose all chords in the measure
-        for chord in &mut transposed.chords {
-            // Only transpose absolute note names, not scale degrees or roman numerals
-            if let Some(resolved_note) = chord.root.resolved_note() {
-                // Transpose the root note
-                let new_note = Self::transpose_note(resolved_note, interval);
-
-                // Update the root notation to use the new note
-                // (This assumes we want to preserve it as a note name after transposition)
-                chord.root = crate::primitives::RootNotation::from_note_name(new_note.clone());
-
-                // Update full_symbol to reflect transposed root
-                // (This is a simplified approach - a full implementation would reparse)
-                chord.full_symbol = format!(
-                    "{}{}",
-                    new_note.name(),
-                    chord
-                        .full_symbol
-                        .chars()
-                        .skip_while(|c| c.is_alphabetic() || *c == '#' || *c == 'b')
-                        .collect::<String>()
-                );
-            }
-        }
-
-        transposed
-    }
-
-    /// Transpose a musical note by a given number of semitones
-    fn transpose_note(note: &MusicalNote, semitones: i8) -> MusicalNote {
-        let current_semitone = note.semitone() as i8;
-        let new_semitone = (current_semitone + semitones + 12) % 12;
-        // Default to preferring sharps for transposition
-        MusicalNote::from_semitone(new_semitone as u8, true)
     }
 }
 
@@ -215,25 +180,6 @@ mod tests {
 
         // G to C: shortest path is down 5 semitones
         assert_eq!(TemplateManager::calculate_transposition_interval(&g_major, &c_major), 5);
-    }
-
-    #[test]
-    fn test_transpose_note() {
-        use crate::primitives::{MusicalNote, Note};
-
-        let c = MusicalNote::c();
-
-        // Transpose up 2 semitones (C to D)
-        let d = TemplateManager::transpose_note(&c, 2);
-        assert_eq!(d.semitone(), 2);
-
-        // Transpose up 7 semitones (C to G)
-        let g = TemplateManager::transpose_note(&c, 7);
-        assert_eq!(g.semitone(), 7);
-
-        // Transpose down 2 semitones (wraps around: C to Bb)
-        let bb = TemplateManager::transpose_note(&c, -2);
-        assert_eq!(bb.semitone(), 10);
     }
 
     #[test]

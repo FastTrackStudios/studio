@@ -20,6 +20,9 @@ loro-project.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+session-chart.workspace = true
+chart.workspace = true
+song-chart.workspace = true
 sync-conformance.workspace = true
 fixture.workspace = true
 patch.workspace = true

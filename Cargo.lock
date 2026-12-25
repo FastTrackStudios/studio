@@ -7673,6 +7673,7 @@ dependencies = [
  "atomic_float",
  "dsp-core",
  "ebur128",
+ "libm",
  "parking_lot",
  "realfft",
 ]
@@ -11996,14 +11997,17 @@ dependencies = [
 name = "kept-drive-access"
 version = "26.12.3"
 dependencies = [
+ "blake3",
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
+ "futures-timer",
  "futures-util",
  "js-sys",
  "pollster",
  "serde",
  "serde_json",
+ "tempfile",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -12068,12 +12072,15 @@ dependencies = [
  "audio-item",
  "audio-session",
  "block2 0.6.2",
+ "chart",
  "chart-playback",
  "crash-report",
  "deterministic",
  "dioxus",
  "dioxus-native",
  "dirs",
+ "drive-access",
+ "drive-access-fake",
  "fontique 0.12.0",
  "futures-channel",
  "futures-timer",
@@ -12082,6 +12089,7 @@ dependencies = [
  "hound",
  "item",
  "keyflow-desktop-assembly",
+ "keyflow-drive",
  "keyflow-pages",
  "keyflow-web-assembly",
  "launcher-home",
@@ -12095,6 +12103,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "pollster",
  "project",
  "serde_json",
  "session-chart",
@@ -12115,6 +12124,7 @@ dependencies = [
  "track",
  "transport",
  "web-sys",
+ "webbrowser",
 ]
 
 [[package]]
@@ -12355,6 +12365,7 @@ dependencies = [
  "web-page",
  "web-sys",
  "web-time",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -13563,6 +13574,7 @@ dependencies = [
  "routing",
  "serde",
  "serde_json",
+ "session-chart",
  "show",
  "signal",
  "song-chart",
@@ -16080,7 +16092,9 @@ dependencies = [
 name = "old-signal-import"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "delay",
+ "eq",
  "facet",
  "facet-styx",
  "modulation",
@@ -17194,6 +17208,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "midi",
  "parameters",
  "pitch-correction",
@@ -18016,6 +18031,7 @@ name = "project-document"
 version = "26.12.3"
 dependencies = [
  "automation-conformance",
+ "chart",
  "comping",
  "editing",
  "fixture",
@@ -18030,7 +18046,9 @@ dependencies = [
  "project",
  "project-conformance",
  "routing",
+ "session-chart",
  "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempo-map",
@@ -21234,6 +21252,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -25450,6 +25469,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",
@@ -27579,9 +27599,13 @@ dependencies = [
  "js-sys",
  "loro",
  "pollster",
+ "reqwest 0.13.5",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+ "tokio",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

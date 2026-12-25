@@ -22,19 +22,31 @@ pub(super) struct Laid {
     song: Option<String>,
     profile: String,
     scenes: BTreeSet<String>,
+    overrides: SongOverrides,
+}
+
+/// `profile` as a song with `overrides` plays it.
+fn as_the_song(profile: &Profile, overrides: &SongOverrides) -> Profile {
+    let mut song = profile.clone();
+    for stack in &mut song.stacks {
+        for patch in &mut stack.patches {
+            overrides.apply(&patch_id(&stack.id.0, &patch.id.0), &mut patch.chain);
+        }
+    }
+    song
 }
 
 impl Laid {
-    /// Its scenes were changed under it: laid once more.
-    fn again(playing: &dyn LiveRig, profile: &Profile, overrides: &SongOverrides) {
-        let mut song = profile.clone();
-        for stack in &mut song.stacks {
-            for patch in &mut stack.patches {
-                overrides.apply(&patch_id(&stack.id.0, &patch.id.0), &mut patch.chain);
-            }
-        }
+    /// Whether it's what song `title` has.
+    pub(super) fn is_for(&self, title: Option<&str>) -> bool {
+        self.song.as_deref() == title
+    }
+
+    /// `playing`, which plays `was`, told what makes it play `now`: values
+    /// set as they are, a patch built only when its blocks are others.
+    fn tell(playing: &dyn LiveRig, was: &Profile, now: &Profile) {
         let rest = |block: &signal::Block, key: &str| follow::rest_of(playing, block, key);
-        if let Err(why) = follow::tell(playing, follow::changes(profile, &song, &rest)) {
+        if let Err(why) = follow::tell(playing, follow::changes(was, now, &rest)) {
             tracing::warn!(%why, "signal: the song's overrides not laid again");
         }
     }
@@ -42,7 +54,7 @@ impl Laid {
 
 impl Desktop {
     /// The song the set is at, by title.
-    fn song_on(state: &State) -> Option<String> {
+    pub(super) fn song_on(state: &State) -> Option<String> {
         state.place.and_then(|at| state.songs.get(at.song)).map(|(_, title)| title.clone())
     }
 
@@ -87,15 +99,33 @@ impl Desktop {
         state.brought.clone_from(&song);
         let Some(open) = state.tabs.active_mut() else { return };
         let Some(playing) = open.playing.as_ref() else { return };
-        let laid = &open.laid;
+        let laid = &mut open.laid;
         let edited = std::mem::take(&mut open.edited);
-        if !again && laid.song == song && laid.profile == playing_name {
-            // The edit went to the rig as the profile has it.
-            if edited && !laid.scenes.is_empty() {
-                open.copy.with(|profile| Laid::again(&*playing.rig, profile, &overrides));
+        if laid.song == song && laid.profile == playing_name {
+            // An edit went to the rig as the profile has it; one of the
+            // song's own changes what the rig has from before. Told, not
+            // built again: a knob being turned must not cut what rings.
+            if !laid.scenes.is_empty() && edited {
+                open.copy
+                    .with(|profile| Laid::tell(&*playing.rig, profile, &as_the_song(profile, &overrides)));
+            }
+            if again {
+                let before = std::mem::replace(&mut laid.overrides, overrides.clone());
+                let (scenes, song_wide) = overrides.touched();
+                open.copy.with(|profile| {
+                    Laid::tell(&*playing.rig, &as_the_song(profile, &before), &as_the_song(profile, &overrides));
+                    laid.scenes = if song_wide {
+                        all_scenes(profile)
+                    } else {
+                        scenes.into_iter().collect()
+                    };
+                });
+                open.tempo_applied = None;
             }
             return;
         }
+        // Built again, their delays are at the times the profile has.
+        open.tempo_applied = None;
         let profile = open.copy.now();
         let (scenes, song_wide) = overrides.touched();
         let now: BTreeSet<String> = if song_wide {
@@ -114,20 +144,21 @@ impl Desktop {
             song,
             profile: playing_name,
             scenes: now,
+            overrides,
         };
     }
 
     /// Song `title`'s overrides edited (`edit`), kept in the cue sheet and
     /// laid on the rig when it's the song on.
-    pub(super) fn edit_song_overrides(&self, title: &str, edit: &OverrideEdit) -> Result<(), String> {
+    pub(crate) fn edit_song_overrides(&self, title: &str, edit: &OverrideEdit) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
-        let mut sheet = super::read_sheet(&self.home);
+        let mut sheet = super::sheet_to_edit(&self.home)?;
         let overrides = sheet.overrides.entry(title.to_owned()).or_default();
         overrides.edit(edit)?;
         if overrides.is_empty() {
             sheet.overrides.remove(title);
         }
-        super::save_sheet(&self.home, &sheet)?;
+        super::save_sheet_turning(&self.home, &sheet)?;
         state.sheet = sheet;
         self.lay_overrides(&mut state, true);
         Ok(())
