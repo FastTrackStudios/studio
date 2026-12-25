@@ -268,7 +268,7 @@ fn the_status_line_says_the_mode_and_the_selection() {
     let mut tool = ChartTool::new(context.clone());
     assert_eq!(ChartTool::status(&context.borrow()), "Normal mode · Nothing selected");
     tool.input(&geometry(), &press(Point { x: 155.0, y: -15.0 }, &geometry()));
-    assert_eq!(ChartTool::status(&context.borrow()), "Normal mode · Bar 2, beat 3");
+    assert_eq!(ChartTool::status(&context.borrow()), "Normal mode · 2.3.00");
 }
 
 #[test]

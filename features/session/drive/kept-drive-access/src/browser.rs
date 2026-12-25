@@ -1,5 +1,7 @@
 //! What a browser keeps: its Cache storage, for this origin alone, under a
-//! name of ours. (It may let it go when the device is short of room.)
+//! name of ours. It may let it go: when the device is short of room, and
+//! Safari when nobody has been here for a week; not once it has agreed to keep
+//! it ([`lasting`]).
 
 /// This browser. `signed_in` says which sign-in is here.
 #[derive(Debug, Clone, Copy)]
@@ -7,6 +9,21 @@ pub struct Browser {
     /// What the browser calls this store of its: what one keeps isn't in another.
     pub name: &'static str,
     pub signed_in: fn() -> Option<String>,
+    /// What's put here is somebody's work, and nowhere else: the browser is
+    /// asked to keep it for good. Not for copies of what Drive has: a browser
+    /// may ask the person.
+    pub work: bool,
+}
+
+/// Whether this browser keeps what's here for good, asked for once a page,
+/// and again by the next: it may think otherwise of a site it knows better.
+#[cfg(target_arch = "wasm32")]
+pub use page::lasting;
+
+/// Not a browser: nothing is kept.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn lasting() -> bool {
+    false
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -14,12 +31,49 @@ mod page {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use futures_util::FutureExt as _;
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast as _, JsValue};
     use wasm_bindgen_futures::JsFuture;
 
     use super::Browser;
     use crate::{Claim, Device};
+
+    type Answer = futures_util::future::Shared<futures_util::future::LocalBoxFuture<'static, bool>>;
+
+    thread_local! {
+        static LASTING: RefCell<Option<Answer>> = const { RefCell::new(None) };
+    }
+
+    /// See [`super::lasting`].
+    pub async fn lasting() -> bool {
+        let answer = LASTING.with_borrow_mut(|asked| asked.get_or_insert_with(|| ask().boxed_local().shared()).clone());
+        answer.await
+    }
+
+    /// False where the browser refuses, has no such thing, or never says.
+    async fn ask() -> bool {
+        let of = |object: &JsValue, name: &str| js_sys::Reflect::get(object, &name.into()).ok();
+        let Some(storage) = web_sys::window()
+            .and_then(|window| of(&of(&window, "navigator")?, "storage"))
+            .filter(JsValue::is_object)
+        else {
+            return false;
+        };
+        for name in ["persisted", "persist"] {
+            let answer = of(&storage, name)
+                .and_then(|ask| ask.dyn_into::<js_sys::Function>().ok())
+                .and_then(|ask| ask.call0(&storage).ok());
+            let Some(answer) = answer else { return false };
+            if JsFuture::from(js_sys::Promise::resolve(&answer))
+                .await
+                .is_ok_and(|yes| yes == JsValue::TRUE)
+            {
+                return true;
+            }
+        }
+        false
+    }
 
     /// How long Drive is waited for when what was asked is kept, ms.
     const PATIENCE_MS: i32 = 6000;
@@ -52,7 +106,14 @@ mod page {
             let Ok(response) = web_sys::Response::new_with_opt_js_u8_array(Some(&body)) else {
                 return false;
             };
-            JsFuture::from(cache.put_with_str(&address(key), &response)).await.is_ok()
+            let kept = JsFuture::from(cache.put_with_str(&address(key), &response)).await.is_ok();
+            if kept && self.work {
+                // Not waited for: a person asked may take their time.
+                wasm_bindgen_futures::spawn_local(async {
+                    lasting().await;
+                });
+            }
+            kept
         }
 
         async fn remove(&self, key: &str) {

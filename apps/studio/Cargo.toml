@@ -125,6 +125,7 @@ carrier.workspace = true
 # What copies send each other (moved out of here: the view bench joins with it).
 session-link.workspace = true
 timeline.workspace = true
+tempo-map.workspace = true
 transport.workspace = true
 # The sections the transport bar's Back and Forward move between (src/presses.rs).
 marker.workspace = true

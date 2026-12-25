@@ -374,7 +374,7 @@ fn selections_are_ranges_bars_and_single_things() {
     assert_eq!(picks, [pick(0, 96), pick(1, 0)]);
     assert_eq!(
         describe(&read, &[head(1, 0, 1)]).unwrap(),
-        "Note E4 of a chord · quarter · voice 1 · bar 2, beat 1"
+        "Note E4 of a chord · quarter · voice 1 · 2.1.00"
     );
     assert_eq!(describe(&read, &in_bars(&read, 0, 1)).unwrap(), "6 notes and 1 rest · bars 1–2");
     assert_eq!(head(1, 0, 1).pos(), Pos { bar: 1, tick: 0 });

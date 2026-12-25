@@ -11,6 +11,7 @@
 //! right-click.
 
 use dioxus::prelude::*;
+use tempo_map::BarPosition;
 
 use crate::presses::Press;
 use crate::screen::{Screen, ScreenHandle, Shown};
@@ -102,12 +103,12 @@ pub enum Menu {
 /// Where `seconds` is, said in `unit`, at a steady `bpm` (quarter notes) in
 /// `numerator`/`denominator`, `rate` samples a second.
 #[must_use]
-pub fn clock(unit: TimeUnit, seconds: f64, (bar, beat, fraction): (i32, i32, f64), rate: u32) -> String {
+pub fn clock(unit: TimeUnit, seconds: f64, bar: BarPosition, rate: u32) -> String {
     let seconds = seconds.max(0.0);
     match unit {
         // The bar and beat as the tempo map has them there: each bar in its
         // own meter (a 7/8 bar counts to 7), every tempo change taken.
-        TimeUnit::MeasuresBeats => format!("{bar}.{beat}.{:02}", (fraction.clamp(0.0, 0.999) * 100.0).floor() as i64),
+        TimeUnit::MeasuresBeats => bar.to_string(),
         TimeUnit::MinutesSeconds => {
             let minutes = (seconds / 60.0).floor();
             format!("{}:{:06.3}", minutes as i64, seconds - minutes * 60.0)
@@ -297,7 +298,7 @@ fn Position(screen: ScreenHandle) -> Element {
     let Shown { looping, rate, .. } = (screen.transport)();
     let prefs = (screen.title_prefs)();
     let at = f64::from((screen.playhead)());
-    let bar = timeline_view_model::song_lanes::bar_at(&screen.project.read().tempo, at);
+    let bar = screen.project.read().tempo.bar_at(time::Seconds(at.max(0.0)));
     let primary = clock(prefs.primary, at, bar, rate);
     let secondary = prefs.secondary.map(|unit| clock(unit, at, bar, rate));
     let looper = screen.clone();
@@ -398,11 +399,10 @@ fn key_at(marks: &[timeline_view_model::song_lanes::KeyMark], seconds: f64) -> O
 /// edit cursor moves by bars, by beats (on into the next bar in its own
 /// meter) or by hundredths of a beat, and the playhead with it.
 #[component]
-fn BarsDragged(screen: ScreenHandle, at: f64, bar: (i32, i32, f64)) -> Element {
+fn BarsDragged(screen: ScreenHandle, at: f64, bar: BarPosition) -> Element {
     let screen = screen.0;
     let from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
-    let (number, beat, fraction) = bar;
-    let hundredths = (fraction.clamp(0.0, 0.999) * 100.0).floor() as i64;
+    let (number, beat, hundredths) = (bar.bar, bar.beat, bar.hundredths());
     let part = move |part: timeline_view_model::song_lanes::BarPart| {
         let (screen, from) = (screen.clone(), from.clone());
         EventHandler::new(move |steps: Option<i32>| match steps {
@@ -789,17 +789,18 @@ mod tests {
     #[test]
     fn the_clock_says_measures_beats_as_reaper_does() {
         // 120 bpm, 4/4: a beat is 0.5 s, a bar 2 s.
-        assert_eq!(clock(TimeUnit::MeasuresBeats, 0.0, (1, 1, 0.0), 48_000), "1.1.00");
-        assert_eq!(clock(TimeUnit::MeasuresBeats, 6.25, (4, 1, 0.5), 48_000), "4.1.50");
+        let at = |bar, beat, fraction| BarPosition { bar, beat, fraction };
+        assert_eq!(clock(TimeUnit::MeasuresBeats, 0.0, at(1, 1, 0.0), 48_000), "1.1.00");
+        assert_eq!(clock(TimeUnit::MeasuresBeats, 6.25, at(4, 1, 0.5), 48_000), "4.1.50");
         assert_eq!(
-            clock(TimeUnit::MeasuresBeats, 30.0, (17, 5, 0.0), 48_000),
+            clock(TimeUnit::MeasuresBeats, 30.0, at(17, 5, 0.0), 48_000),
             "17.5.00",
             "a 5/4 bar counts to 5"
         );
-        assert_eq!(clock(TimeUnit::MinutesSeconds, 66.5, (1, 1, 0.0), 48_000), "1:06.500");
-        assert_eq!(clock(TimeUnit::Seconds, 6.0, (1, 1, 0.0), 48_000), "6.000");
-        assert_eq!(clock(TimeUnit::Samples, 1.0, (1, 1, 0.0), 48_000), "48000");
-        assert_eq!(clock(TimeUnit::Frames, 61.5, (1, 1, 0.0), 48_000), "0:01:01:15");
+        assert_eq!(clock(TimeUnit::MinutesSeconds, 66.5, at(1, 1, 0.0), 48_000), "1:06.500");
+        assert_eq!(clock(TimeUnit::Seconds, 6.0, at(1, 1, 0.0), 48_000), "6.000");
+        assert_eq!(clock(TimeUnit::Samples, 1.0, at(1, 1, 0.0), 48_000), "48000");
+        assert_eq!(clock(TimeUnit::Frames, 61.5, at(1, 1, 0.0), 48_000), "0:01:01:15");
     }
 
     #[test]
