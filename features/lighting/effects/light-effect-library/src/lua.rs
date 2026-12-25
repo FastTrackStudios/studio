@@ -436,8 +436,7 @@ fn sandbox(modules: &BTreeMap<String, String>, budget: &Arc<Budget>, limits: Lim
         Ok(value)
     })?;
     globals.raw_set("use", use_module)?;
-    // The same every run: a random look is the one that was programmed, and
-    // the same on every machine that plays the show.
+    // Played again from the start, a random look is the one it was.
     globals.raw_get::<Table>("math")?.raw_get::<Function>("randomseed")?.call::<()>(1)?;
     lua.sandbox(true)?;
     Ok(lua)

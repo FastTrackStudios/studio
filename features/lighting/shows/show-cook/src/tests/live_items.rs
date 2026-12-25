@@ -873,7 +873,8 @@ fn an_effect_on_the_desk_loops_at_its_columns_speed() {
     let lists = lists(&[]);
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
     let numbers = stage.table.universes();
-    let frames = |name: &str, speed: f64, every: usize| -> Vec<Vec<[u8; 512]>> {
+    // At the times double speed's frames are twice as far on as.
+    let frames = |name: &str, speed: f64| -> Vec<Vec<[u8; 512]>> {
         let lane = Lane {
             target: Some(Target::Role("Wash".into())),
             ..Lane::new(LaneId(1), "FX")
@@ -901,10 +902,10 @@ fn an_effect_on_the_desk_loops_at_its_columns_speed() {
         });
         let overlay = crate::live_items::prepare_overlay(&stage, &lists, Some(desk), &tempo, lights.start());
         lights = lights.with_overlay(overlay);
-        (0..120)
-            .step_by(every)
+        (0..60_u8)
             .map(|k| {
-                let frame = lights.evaluate(k);
+                let at = time::Seconds((f64::from(k) + 0.4) / 20.0 / speed);
+                let frame = lights.evaluate_at(u64::from(k), at, 0.0);
                 numbers.iter().map(|n| *frame.universe(*n).unwrap()).collect()
             })
             .collect()
@@ -916,11 +917,11 @@ fn an_effect_on_the_desk_loops_at_its_columns_speed() {
         .filter(|(_, recipe)| !recipe.timing.once && recipe.timing.speed.master() == Some("Song"));
     let mut seen = 0;
     for (name, _) in on_the_beat.take(12) {
-        let normal = frames(name, 1.0, 2);
+        let normal = frames(name, 1.0);
         if normal.windows(2).all(|two| two[0] == two[1]) {
             continue;
         }
-        let double = frames(name, 2.0, 1);
+        let double = frames(name, 2.0);
         assert!(double.iter().zip(&normal).all(|(double, normal)| double == normal), "{name}");
         seen += 1;
     }
@@ -1263,7 +1264,7 @@ fn a_held_show_keeps_its_cue() {
         hand: None,
     });
     let numbers = stage.table.universes();
-    let mut at = |lights: &mut ItemLights, k: u64| -> Vec<[u8; 512]> {
+    let at = |lights: &mut ItemLights, k: u64| -> Vec<[u8; 512]> {
         let frame = lights.evaluate(k);
         numbers.iter().map(|n| *frame.universe(*n).unwrap()).collect()
     };
@@ -1288,17 +1289,32 @@ fn an_effect_on_the_timeline_loops_at_its_clips_speed() {
         read.clips.insert(ClipId(1), sped);
         [read.item(ItemId(1), TrackId(1), 0.0, 200.0)]
     };
+    let numbers = stage.table.universes();
+    let frames = |name: &str, speed: f64| -> Vec<Vec<[u8; 512]>> {
+        let mut lights = ItemLights::build(&PlayingItems {
+            stage: stage.clone(),
+            lists: &lists(&[]),
+            items: &item(name, speed),
+            tempo: &TempoMap::constant(120.0, TimeSignature::COMMON),
+            rate: RATE,
+            hz: HZ,
+            hand: None,
+        });
+        (0..60_u8)
+            .map(|k| {
+                let at = time::Seconds((f64::from(k) + 0.4) / 20.0 / speed);
+                let frame = lights.evaluate_at(u64::from(k), at, 0.0);
+                numbers.iter().map(|n| *frame.universe(*n).unwrap()).collect()
+            })
+            .collect()
+    };
     let mut seen = 0;
     for name in on_the_beat(&stage).take(12) {
-        let normal = frames_of(&stage, &item(name, 1.0), 0..120);
+        let normal = frames(name, 1.0);
         if normal.windows(2).all(|two| two[0] == two[1]) {
             continue;
         }
-        let double = frames_of(&stage, &item(name, 2.0), 0..60);
-        assert!(
-            double.iter().zip(normal.iter().step_by(2)).all(|(double, normal)| double == normal),
-            "{name}"
-        );
+        assert!(frames(name, 2.0) == normal, "{name}");
         seen += 1;
     }
     assert!(seen > 2, "{seen} effects that move");

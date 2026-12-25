@@ -234,6 +234,32 @@ impl DeskOverlay {
         self.resync = resync;
         self
     }
+
+    /// Its effects that `was` played too go on from where they were there,
+    /// whatever their speed is now ([`Ahead`]). Allocates nothing.
+    fn plays_on_from(&mut self, was: &DeskOverlay) {
+        let (Some((_, new)), Some((_, old))) = (&self.item, &was.item) else {
+            return;
+        };
+        for clip in &mut self.clips {
+            // By its column: a press beside it numbers the clips again.
+            let Some((id, inside)) = clip.path.split_first() else { continue };
+            let Some(plays) = new.clip(*id) else { continue };
+            for before in was.clips.iter().filter(|before| before.ahead.speed.is_some()) {
+                let Some((id, within)) = before.path.split_first() else { continue };
+                let Some(played) = old.clip(*id).filter(|played| within == inside && played.lane == plays.lane) else {
+                    continue;
+                };
+                if played.content == plays.content {
+                    clip.ahead = before.ahead;
+                    // Taken again, its own content is at its start.
+                    if played.start != plays.start {
+                        clip.ahead.content = 0.0;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// How the programmed show is seen under the desk.
@@ -1863,6 +1889,7 @@ impl crate::tick::Evaluate for ItemLights {
                 was.binary_search(byte).ok().and_then(|i| ChanId::try_from(i).ok())
             });
         }
+        self.state.overlay.plays_on_from(&older.state.overlay);
         // Hidden, held where it was, or crossfading back: as it was.
         self.state.shown = older.state.shown;
         if self.from.numbers == older.from.numbers {
@@ -1896,29 +1923,7 @@ impl crate::tick::Evaluate for ItemLights {
     }
     fn take_hand(&mut self, hand: &mut DeskOverlay) {
         std::mem::swap(&mut self.state.overlay, hand);
-        // An effect played on, at another speed: from where it is.
-        let (now, was) = (&mut self.state.overlay, &*hand);
-        let (Some((_, new)), Some((_, old))) = (&now.item, &was.item) else {
-            return;
-        };
-        for clip in &mut now.clips {
-            // By its column and when it was pressed: a press beside it
-            // numbers the clips again.
-            let Some((plays, inside)) = clip.path.split_first().and_then(|(id, inside)| Some((new.clip(*id)?, inside))) else {
-                continue;
-            };
-            let before = was.clips.iter().find(|before| {
-                before.path.split_first().is_some_and(|(id, within)| {
-                    within == inside
-                        && old
-                            .clip(*id)
-                            .is_some_and(|old| old.lane == plays.lane && old.start == plays.start && old.content == plays.content)
-                })
-            });
-            if let Some(before) = before {
-                clip.ahead = before.ahead;
-            }
-        }
+        self.state.overlay.plays_on_from(hand);
     }
     fn holds_still(&self) -> bool {
         self.state.overlay.show == ShowAs::Held
