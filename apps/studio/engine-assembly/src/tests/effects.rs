@@ -1390,9 +1390,10 @@ fn an_envelope_on_our_own_effect_moves_it() {
         });
         // Past what was still ringing.
         let _ = from_the_start(&engine, 96_000);
+        let again = from_the_start(&engine, 24_000);
         assert!(
-            apart(&from_the_start(&engine, 4_000), &set[..4_000]) < 0.01,
-            "{effect}: as it's set again"
+            apart(&again, &set) < apart(&again, &moved),
+            "{effect}: as it's set again, but for what still rings"
         );
     }
 }

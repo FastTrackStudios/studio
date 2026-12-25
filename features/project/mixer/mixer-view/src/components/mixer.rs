@@ -451,13 +451,13 @@ pub fn MixerPanel(
                 (apply.borrow_mut())(effects, (at.x - geometry.visible.x, at.y));
             };
             let at = match input {
-                PointerInput::Press { at, held, clicks } => {
+                PointerInput::Press { at, held, button, clicks } => {
                     let at = point(Some(&at))?;
                     give(
                         Raw::Down {
                             at,
                             held,
-                            button: tool::Button::Left,
+                            button,
                             clicks: clicks.max(1),
                         },
                         at,

@@ -1683,6 +1683,7 @@
   "set_polarity": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/StripId"},"inverted":{"type":"boolean"}},"required":["id","inverted"],"type":"object"},"needs":"edit","since":"1.0"},
   "set_record": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"},"record":{"$ref":"#/$defs/Record"}},"required":["id","record"],"type":"object"},"needs":"edit","since":"1.0"},
   "set_record_arm": {"effect":"changes","input":{"properties":{"armed":{"type":"boolean"},"id":{"$ref":"#/$defs/TrackId"}},"required":["id","armed"],"type":"object"},"needs":"edit","since":"1.0"},
+  "set_reference": {"effect":"changes","input":{"properties":{"track":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"needs":"edit","since":"1.0"},
   "set_shown_in_arrangement": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"},"shown":{"type":"boolean"}},"required":["id","shown"],"type":"object"},"needs":"edit","since":"1.0"},
   "set_shown_in_mixer": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"},"shown":{"type":"boolean"}},"required":["id","shown"],"type":"object"},"needs":"edit","since":"1.0"},
   "set_solo": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"},"soloed":{"type":"boolean"}},"required":["id","soloed"],"type":"object"},"needs":"edit","since":"1.0"},
