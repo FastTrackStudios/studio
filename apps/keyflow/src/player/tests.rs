@@ -16,7 +16,7 @@ use time::SampleRate;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport as _, TransportAction};
 
-use super::{Desk, EnginePlayer, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, lock, playing, seconds_at, tell_piano};
+use super::{Desk, EnginePlayer, GONE, Loading, News, Playback as _, RING_OUT, Shared, TAKEN, lock, playing, seconds_at, tell_piano};
 
 const RATE: u32 = 48_000;
 
@@ -396,7 +396,7 @@ fn on_another_card_the_same_song_plays_at_the_same_level() {
 }
 
 #[test]
-fn a_card_that_asks_for_nothing_while_a_song_plays_is_gone() {
+fn a_card_that_asks_for_nothing_is_gone() {
     let (mut desk, _) = a_second_in();
     let now = Instant::now();
     assert!(!desk.lost_its_card(now), "it has just asked");
@@ -408,5 +408,8 @@ fn a_card_that_asks_for_nothing_while_a_song_plays_is_gone() {
     desk.told(TransportAction::Stop);
     listen(&desk.engine, RATE, 0.1);
     assert!(!desk.lost_its_card(now + GONE * 3));
-    assert!(!desk.lost_its_card(now + GONE * 9), "nothing plays: nothing is missed");
+    assert!(desk.lost_its_card(now + GONE * 4), "whether a song plays or not");
+
+    desk.cardless = true;
+    assert!(!desk.lost_its_card(now + GONE * 9), "there's none to lose");
 }

@@ -36,8 +36,11 @@ const REPORT: Duration = Duration::from_secs(2);
 const GIVEN_BACK: Duration = Duration::from_secs(2);
 /// Why the playhead stands still.
 const TAKEN: &str = "A call or another app has the sound";
-/// How long a sound card asks for nothing before it's gone, a song playing.
-const GONE: Duration = Duration::from_secs(2);
+/// How long a sound card asks for nothing before it's gone: longer than one
+/// takes to go over to other headphones.
+const GONE: Duration = Duration::from_secs(4);
+/// How long a card just opened may take to ask for its first sound.
+const FIRST_SOUND: Duration = Duration::from_secs(3);
 /// Why nothing plays then.
 const CARD_GONE: &str = "The sound card is gone: Play tries again";
 
@@ -219,24 +222,31 @@ fn with_none(config: Config, pack: &Path, shared: &Arc<Shared>) -> Option<Engine
         .ok()
 }
 
-/// `desk` on the sound card there is by now; as it was while there's none.
-fn on_a_card(desk: Desk, config: Config, pack: &Path, shared: &Arc<Shared>) -> Desk {
-    match made(config, pack, shared) {
-        Ok(engine) => {
-            *lock(&shared.silent) = None;
-            desk.moved_to(engine, pack)
-        }
+/// `desk` on the sound card there is by now, taken as `wanted` says; as it
+/// was while there's none.
+fn on_a_card(desk: Desk, wanted: Use, config: Config, pack: &Path, shared: &Arc<Shared>) -> Desk {
+    if matches!(config.output, Output::SoundCard) {
+        sound(wanted);
+    }
+    let engine = match made(config, pack, shared) {
+        Ok(engine) => engine,
         Err(why) => {
             *lock(&shared.silent) = Some(format!("No sound card: {why}"));
-            desk
+            return desk;
         }
+    };
+    *lock(&shared.silent) = None;
+    // Some headphones take a second: a song sent before is late.
+    let opened = Instant::now();
+    while engine.device_status().frames == 0 && opened.elapsed() < FIRST_SOUND {
+        std::thread::sleep(Duration::from_millis(5));
     }
+    desk.moved_to(engine, pack)
 }
 
 /// `desk`, its card gone, stopped on the null device: its playhead would
 /// stand still for good on the card's.
 fn off_its_card(desk: Desk, config: Config, pack: &Path, shared: &Arc<Shared>) -> Desk {
-    *lock(&shared.wanted) = None;
     *lock(&shared.silent) = Some(CARD_GONE.to_owned());
     match with_none(config, pack, shared) {
         Some(engine) => Desk {
@@ -275,8 +285,13 @@ fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>)
     loop {
         match asked.recv_timeout(desk.due()) {
             Ok(ask) => {
-                if desk.cardless && matches!(ask, Ask::Play(_)) {
-                    desk = on_a_card(desk, config, pack, shared);
+                let wanted = match ask {
+                    Ask::Play(_) => Some(Use::Playing),
+                    Ask::Strike(_) => Some(Use::Beside),
+                    _ => None,
+                };
+                if let (true, Some(wanted)) = (desk.cardless, wanted) {
+                    desk = on_a_card(desk, wanted, config, pack, shared);
                     show(&desk);
                 }
                 desk.answer(ask, shared);
@@ -527,7 +542,6 @@ impl Desk {
         }
         self.told(TransportAction::Seek { seconds: from });
         self.told(TransportAction::Play);
-        self.pulse.grew = Instant::now();
     }
 
     fn level(&mut self, level: f32) {
@@ -602,11 +616,12 @@ impl Desk {
         }
     }
 
-    /// Whether a song plays on a card that asks for nothing any more. A
-    /// phone's sound comes and goes with its calls, which are told.
+    /// Whether it's on a card that asks for nothing any more: one there is
+    /// asks all the time, whether a song plays or not. A phone's sound comes
+    /// and goes with its calls, which are told.
     fn lost_its_card(&mut self, now: Instant) -> bool {
         let stopped = self.pulse.stopped(self.engine.device_status().frames, now);
-        stopped && !self.cardless && !cfg!(target_os = "ios") && self.engine.transport.state().playing
+        stopped && !self.cardless && !cfg!(target_os = "ios")
     }
 
     fn look(&mut self, shared: &Shared) {
