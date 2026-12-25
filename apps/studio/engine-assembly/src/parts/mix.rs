@@ -38,7 +38,7 @@ pub(crate) struct Mix {
     pub(crate) following: bool,
     /// How songs are heard: [`setlist::Hearing::Reference`] is reference
     /// mode, a playback session: the graph made of each song's references
-    /// alone with no effect on anything (`set_performance::reference_playback`),
+    /// alone with no effect on anything (`reference_playback::reference_playback`),
     /// the click silent. The engine's, never a song's.
     pub(crate) hearing: setlist::Hearing,
     /// [`Mix::hearing`], for whoever reads it without the mix's lock (the
@@ -690,7 +690,7 @@ impl Mix {
             return heard;
         }
         let kinds = &self.kinds;
-        let mut playback = set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind), self.hearing.guide());
+        let mut playback = reference_playback::reference_playback(project, |kind| Self::sounds(kinds, kind), self.hearing.guide());
         if let Some(first) = self.monitor.outputs {
             // The monitor's pair: the master out there alone.
             playback.mixer.master_outputs = vec![mixer::MasterOutput {
@@ -1171,7 +1171,7 @@ impl Mix {
         // alone; otherwise with its chart, when charts are played.
         let kinds = &self.kinds;
         let heard = if self.hearing.is_reference() {
-            Some(set_performance::reference_playback(
+            Some(reference_playback::reference_playback(
                 project,
                 |kind| Self::sounds(kinds, kind),
                 self.hearing.guide(),

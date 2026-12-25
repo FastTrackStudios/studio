@@ -129,8 +129,16 @@ pub(crate) struct Monitor {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Command {
     Arm(Plan),
-    Disarm { epoch: u64 },
-    Monitor { inputs: [Monitor; MAX_MONITORED], count: u8 },
+    /// Write no more: from the next block on, or from frame `at` of the
+    /// device's clock.
+    Disarm {
+        epoch: u64,
+        at: Option<u64>,
+    },
+    Monitor {
+        inputs: [Monitor; MAX_MONITORED],
+        count: u8,
+    },
 }
 
 /// What the capture writes ahead of each run of samples on the ring.
@@ -155,7 +163,8 @@ pub(crate) enum Piece {
 pub(crate) struct Shared {
     /// The last command epoch the capture has applied.
     pub seen: AtomicU64,
-    /// The writer failed: the capture stops writing.
+    /// The writer failed: the recording should be stopped. What's captured
+    /// goes on till then (the MIDI is in no file).
     pub failed: AtomicBool,
     /// Frames that had no room on the ring (written as silence).
     pub dropped: AtomicU64,
@@ -185,6 +194,8 @@ pub struct Capture {
     pub(crate) pieces: rtrb::Producer<Piece>,
     pub(crate) shared: Arc<Shared>,
     pub(crate) plan: Option<Plan>,
+    /// The clock's frame the plan ends at, when it's cut there.
+    pub(crate) cut: Option<u64>,
     pub(crate) monitors: [Monitor; MAX_MONITORED],
     pub(crate) monitored: usize,
     pub(crate) follow: Follow,
@@ -197,12 +208,13 @@ impl Capture {
     fn apply(&mut self, command: Command) {
         match command {
             Command::Arm(plan) => {
-                self.plan = Some(plan);
+                (self.plan, self.cut) = (Some(plan), None);
                 self.shared.seen.store(crate::armed_mark(plan.epoch), Ordering::Release);
             }
-            Command::Disarm { epoch } => {
+            Command::Disarm { epoch, at: Some(at) } if self.plan.is_some_and(|plan| plan.epoch == epoch) => self.cut = Some(at),
+            Command::Disarm { epoch, .. } => {
                 if self.plan.is_some_and(|plan| plan.epoch == epoch) {
-                    self.plan = None;
+                    (self.plan, self.cut) = (None, None);
                 }
                 self.shared.seen.store(crate::disarmed_mark(epoch), Ordering::Release);
             }
@@ -216,9 +228,9 @@ impl Capture {
     /// A run at practice speed onto the ring as the timeline has it, a tape
     /// run slow: each timeline sample it passes, read from the input between
     /// the frames either side. Played at any speed the take then sits where
-    /// it was played.
-    fn write_at_speed(&mut self, plan: &Plan, run: &Run) {
-        let (first, end) = (run.reach(0).max(plan.from), run.reach(run.frames).min(plan.to));
+    /// it was played. `within`: the frames of it before the recording's cut.
+    fn write_at_speed(&mut self, plan: &Plan, run: &Run, within: u32) {
+        let (first, end) = (run.reach(0).max(plan.from), run.reach(run.frames.min(within)).min(plan.to));
         if first >= end {
             return;
         }
@@ -329,19 +341,21 @@ impl Processor for Capture {
             let from = plan.from;
             plan.lead = !self.runs[..count].iter().flatten().any(|run| run.playing && run.position.0 < from);
         }
-        let capturing = self
-            .plan
-            .filter(|plan| !plan.lead)
-            .filter(|_| !self.shared.failed.load(Ordering::Acquire));
+        let capturing = self.plan.filter(|plan| !plan.lead);
+        // The block as far as the recording goes, when it's cut in it.
+        let until = self.cut.unwrap_or(u64::MAX);
+        let last = until.saturating_sub(block.start).min(u64::from(frames)) as u32;
         if let Some(plan) = capturing {
             for n in 0..count {
                 let Some(run) = self.runs[n] else { continue };
                 if run.playing && run.frames > 0 && (run.rate - 1.0).abs() > PULL {
-                    self.write_at_speed(&plan, &run);
+                    self.write_at_speed(&plan, &run, last.saturating_sub(run.offset));
                     continue;
                 }
-                if let Some((offset, at, length)) = Capture::window(&plan, &run) {
-                    self.write(&plan, offset, at, length);
+                if let Some((offset, at, length)) = Capture::window(&plan, &run)
+                    && offset < last
+                {
+                    self.write(&plan, offset, at, length.min(last - offset));
                 }
             }
         }
@@ -353,7 +367,9 @@ impl Processor for Capture {
                 break;
             }
             let _ = self.midi.pop();
-            let Some(plan) = capturing.filter(|plan| plan.midi) else { continue };
+            let Some(plan) = capturing.filter(|plan| plan.midi && frame < until) else {
+                continue;
+            };
             let offset = frame.saturating_sub(block.start).min(u64::from(frames.saturating_sub(1))) as u32;
             let run = self.runs[..count]
                 .iter()
@@ -374,6 +390,11 @@ impl Processor for Capture {
             {
                 self.shared.lost.fetch_add(1, Ordering::Relaxed);
             }
+        }
+
+        if let Some(plan) = self.plan.filter(|_| until <= block.end()) {
+            (self.plan, self.cut) = (None, None);
+            self.shared.seen.store(crate::disarmed_mark(plan.epoch), Ordering::Release);
         }
 
         // What's heard: an input on, or on auto while stopped or recording.

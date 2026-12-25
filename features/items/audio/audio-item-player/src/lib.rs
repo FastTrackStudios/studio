@@ -77,7 +77,7 @@ pub mod warp;
 
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -978,6 +978,7 @@ impl KindPlayer for AudioItems {
             shared: Mutex::new(HashMap::new()),
             landings: Mutex::new(Vec::new()),
             voices: Mutex::new(HashMap::new()),
+            playing: Mutex::new(HashSet::new()),
             missing: Mutex::new(HashMap::new()),
             tuner: self.tuner.clone(),
             tuned: Mutex::new(HashMap::new()),
@@ -1033,6 +1034,8 @@ struct Follower {
     landings: Mutex<Vec<Landing>>,
     /// Each vocoder-played item's voice, kept while it plays the same.
     voices: Mutex<HashMap<ItemId, Arc<Voice>>>,
+    /// The items played as of the last follow, each with its own media.
+    playing: Mutex<HashSet<(ItemId, MediaId)>>,
     /// Media that couldn't be opened, and when it was last tried: not
     /// tried again for every item that plays it at every edit (a session
     /// whose audio isn't on this machine asked for 25,000 files an edit,
@@ -1127,6 +1130,8 @@ impl ItemPlayer for Follower {
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         let (old_shared, kept_shared) = (RefCell::new(std::mem::take(&mut *shared)), RefCell::new(HashMap::new()));
         let landings: RefCell<Vec<Landing>> = RefCell::new(Vec::new());
+        let was_playing = std::mem::take(&mut *self.playing.lock().unwrap_or_else(PoisonError::into_inner));
+        let playing: RefCell<HashSet<(ItemId, MediaId)>> = RefCell::default();
         let mut voices = self.voices.lock().unwrap_or_else(PoisonError::into_inner);
         let old_voices = std::mem::take(&mut *voices);
         let mut takes = self.tuned.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1160,6 +1165,7 @@ impl ItemPlayer for Follower {
                 let first = first_frame(item, self.rate);
                 let from = u64::try_from(if item.reversed { first } else { first_read(tuned.as_ref(), first) }).unwrap_or(0);
                 let own = AudioItem::from_data(&item.data).map(|audio| audio.source);
+                let guide_loading = std::cell::Cell::new(false);
                 let media = |audio: &AudioItem| -> Option<Source> {
                     let source = audio.source.clone();
                     if missing.borrow().contains_key(&source) {
@@ -1209,7 +1215,10 @@ impl ItemPlayer for Follower {
                     // silent too, asked about again after a while.
                     match self.media.load_later(source.clone()) {
                         media::Loading::Ready => self.media.audio(source).map(Source::Resident),
-                        media::Loading::Pending => None,
+                        media::Loading::Pending => {
+                            guide_loading.set(own.as_ref() != Some(&source));
+                            None
+                        }
                         media::Loading::Failed { why } => {
                             let not_here = matches!(why, media::MediaError::NotFound { .. });
                             let tried = std::time::Instant::now();
@@ -1220,6 +1229,15 @@ impl ItemPlayer for Follower {
                 };
                 let mut clip = clip_with(item, self.rate, media, old_voices.get(&item.id), song.envelopes.get(&item.id))?;
                 clip.tuned = tuned;
+                // Silent until its guide is loaded too: a song that plays as
+                // it opens starts as it always does. One playing already goes
+                // on, and one tuned plays by its own sound.
+                let source = own.map(|source| (item.id, source));
+                let goes_on = source.as_ref().is_some_and(|source| was_playing.contains(source));
+                if guide_loading.get() && clip.tuned.is_none() && !goes_on {
+                    return None;
+                }
+                playing.borrow_mut().extend(source);
                 // Streamed: where a locate lands in it can be read ahead.
                 if let Source::Streamed(window) = &clip.media
                     && let Some(source) = AudioItem::from_data(&item.data).map(|audio| audio.source)
@@ -1255,6 +1273,7 @@ impl ItemPlayer for Follower {
             .collect();
         *windows = kept.into_inner();
         *shared = kept_shared.into_inner();
+        *self.playing.lock().unwrap_or_else(PoisonError::into_inner) = playing.into_inner();
         *self.landings.lock().unwrap_or_else(PoisonError::into_inner) = landings.into_inner();
         *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = missing.into_inner();
         self.controller.play(clips);

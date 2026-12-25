@@ -865,6 +865,15 @@ fn an_accidental_lasts_to_the_barline_so_a_later_plain_note_gets_its_natural() {
     assert_eq!(count_glyphs(&repeat.scene, '\u{E260}'), 2, "the flat prints once per bar");
 }
 
+#[test]
+fn a_note_tied_over_the_barline_prints_its_accidental_once_however_the_tie_is_written() {
+    let sharps = |bars: &str| count_glyphs(&render(&format!("TC\n#C 120bpm 4/4\n\nVS 2\n{bars}\n")).scene, '\u{E262}');
+    assert_eq!(sharps("<< C ; m{ r2 F#:32~ } >>\n<< C ; m{ F#:32 r2 } >>"), 1);
+    assert_eq!(sharps("<< C ; m{ r2 F#:32~ } >>\n<< C ; m{ ~F#:32 r2 } >>"), 1);
+    assert_eq!(sharps("<< C ; m{ r2 F#:32 } >>\n<< C ; m{ F#:32 r2 } >>"), 2, "not tied");
+    assert_eq!(sharps("<< C ; m{ r2 F#:32~ } >>\n<< C ; m{ F#:42 r2 } >>"), 2, "another octave");
+}
+
 /// Repeat signs leave a bar of one chord the slashes it has without them.
 #[test]
 fn a_repeat_sign_keeps_the_slashes_of_its_bar() {

@@ -101,7 +101,7 @@ dependencies = [
 [[package]]
 name = "accesskit_unix"
 version = "0.24.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -802,7 +802,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -3861,7 +3861,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -3872,7 +3872,7 @@ dependencies = [
  "color",
  "cssparser",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -3912,7 +3912,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3923,7 +3923,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -3935,7 +3935,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -3957,7 +3957,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -3984,7 +3984,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -6124,7 +6124,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 
 [[package]]
 name = "deesser"
@@ -6947,7 +6947,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.8.0-alpha.3"
-source = "git+https://www.github.com/FastTrackStudios/vendor?rev=eff750dccd9c04276fedb10a4b7711cb7d5b3f0c#eff750dccd9c04276fedb10a4b7711cb7d5b3f0c"
+source = "git+https://www.github.com/FastTrackStudios/vendor?rev=8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe#8ab5beeb993a7c58106a95fe9e80ec7ddacc49fe"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -8263,6 +8263,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "unicode-bidi",
  "usvg 0.45.1",
  "uuid",
  "vello",
@@ -11995,14 +11996,17 @@ dependencies = [
 name = "kept-drive-access"
 version = "26.12.3"
 dependencies = [
+ "blake3",
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
+ "futures-timer",
  "futures-util",
  "js-sys",
  "pollster",
  "serde",
  "serde_json",
+ "tempfile",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -12067,12 +12071,15 @@ dependencies = [
  "audio-item",
  "audio-session",
  "block2 0.6.2",
+ "chart",
  "chart-playback",
  "crash-report",
  "deterministic",
  "dioxus",
  "dioxus-native",
  "dirs",
+ "drive-access",
+ "drive-access-fake",
  "fontique 0.12.0",
  "futures-channel",
  "futures-timer",
@@ -12081,6 +12088,7 @@ dependencies = [
  "hound",
  "item",
  "keyflow-desktop-assembly",
+ "keyflow-drive",
  "keyflow-pages",
  "keyflow-web-assembly",
  "launcher-home",
@@ -12094,6 +12102,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "pollster",
  "project",
  "serde_json",
  "session-chart",
@@ -12114,6 +12123,7 @@ dependencies = [
  "track",
  "transport",
  "web-sys",
+ "webbrowser",
 ]
 
 [[package]]
@@ -12217,6 +12227,9 @@ dependencies = [
  "architect",
  "carrier",
  "chart",
+ "drive-carrier",
+ "drive-client",
+ "futures-util",
  "keyflow-drive",
  "keyflow-pages",
  "project",
@@ -12227,6 +12240,7 @@ dependencies = [
  "session-text",
  "song-room",
  "sync",
+ "tokio",
 ]
 
 [[package]]
@@ -12303,6 +12317,7 @@ dependencies = [
  "audio-item",
  "carrier",
  "chart",
+ "chart-document-text",
  "chart-playback",
  "chord-chart-view",
  "dioxus",
@@ -12323,6 +12338,7 @@ dependencies = [
  "launcher-view",
  "library-bundle",
  "midi-item",
+ "notation-view",
  "pollster",
  "project",
  "project-document",
@@ -13556,6 +13572,7 @@ dependencies = [
  "routing",
  "serde",
  "serde_json",
+ "session-chart",
  "show",
  "signal",
  "song-chart",
@@ -18009,6 +18026,7 @@ name = "project-document"
 version = "26.12.3"
 dependencies = [
  "automation-conformance",
+ "chart",
  "comping",
  "editing",
  "fixture",
@@ -18023,7 +18041,9 @@ dependencies = [
  "project",
  "project-conformance",
  "routing",
+ "session-chart",
  "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempo-map",
@@ -18130,6 +18150,7 @@ dependencies = [
  "time 26.12.3",
  "timebase",
  "track",
+ "vocal-tuning",
 ]
 
 [[package]]
@@ -18704,10 +18725,12 @@ dependencies = [
  "recording",
  "rtrb 0.4.1",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "time 26.12.3",
  "timebase",
+ "tracing",
  "track",
  "transport",
 ]
@@ -18825,6 +18848,18 @@ dependencies = [
  "media",
  "song-base",
  "timeline-lanes",
+]
+
+[[package]]
+name = "reference-playback"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "mixer",
+ "project",
+ "serde_json",
+ "song-base",
+ "track",
 ]
 
 [[package]]
@@ -20343,6 +20378,8 @@ dependencies = [
  "serde_json",
  "session-text",
  "sha2 0.10.9",
+ "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempfile",
@@ -20464,8 +20501,6 @@ dependencies = [
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
- "item",
- "mixer",
  "project",
  "serde_json",
  "set-playback",
@@ -20474,10 +20509,8 @@ dependencies = [
  "setlist-conformance",
  "setlist-fake",
  "song",
- "song-base",
  "song-key",
  "thiserror 2.0.21",
- "track",
 ]
 
 [[package]]
@@ -20974,8 +21007,10 @@ dependencies = [
  "anyrender_vello_cpu",
  "app-frame",
  "app-shell",
+ "audio-item",
  "block-faces",
  "bytemuck",
+ "chart-playback",
  "comp",
  "delay",
  "deterministic",
@@ -20992,6 +21027,8 @@ dependencies = [
  "frame",
  "gate",
  "headless-window",
+ "hound",
+ "item",
  "kurbo 0.13.1",
  "launcher-model",
  "libc",
@@ -21010,10 +21047,12 @@ dependencies = [
  "pitch-correction",
  "plugin-faces",
  "png 0.17.16",
+ "project",
  "reverb",
  "saturation",
  "serde",
  "serde_json",
+ "session-text",
  "setlist",
  "setlist-conformance",
  "show-follow",
@@ -21029,13 +21068,18 @@ dependencies = [
  "signal-performance-fake",
  "song",
  "studio",
+ "studio-assembly",
  "studio-config",
+ "studio-engine",
  "studio-web",
  "telemetry",
  "telemetry-view",
  "tempfile",
+ "time 26.12.3",
  "tracing",
+ "track",
  "transient",
+ "transport",
  "unison",
  "vello",
 ]
@@ -23031,6 +23075,7 @@ dependencies = [
  "recorder",
  "recording",
  "reference-compare",
+ "reference-playback",
  "render",
  "render-ahead",
  "render-ahead-player",
@@ -23143,8 +23188,8 @@ dependencies = [
  "lan-carrier",
  "launcher-model",
  "project",
+ "reference-playback",
  "session-text",
- "set-performance",
  "setlist",
  "setlist-files",
  "track",
@@ -23229,6 +23274,7 @@ dependencies = [
  "pollster",
  "progress-view",
  "project",
+ "reference-playback",
  "serde",
  "serde_json",
  "session-text",
@@ -23318,6 +23364,7 @@ dependencies = [
  "modulation-engine",
  "parameters",
  "processor",
+ "processor-conformance",
  "project",
  "project-graph",
  "reverb",
@@ -23465,7 +23512,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=36f85c250d59e56ac32198c77311ebc0a28b1f61#36f85c250d59e56ac32198c77311ebc0a28b1f61"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=8f9f84d1f12224b6143ef98787a40818687395c5#8f9f84d1f12224b6143ef98787a40818687395c5"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -26850,6 +26897,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio-item",
+ "comping",
  "item",
  "media",
  "schemars",
@@ -27545,9 +27593,13 @@ dependencies = [
  "js-sys",
  "loro",
  "pollster",
+ "reqwest 0.13.5",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+ "tokio",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

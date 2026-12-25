@@ -572,6 +572,10 @@ impl Mixdown for EngineMixdown {
             tracks: state.tracks.clone(),
             marks: state.marks.clone(),
             selection: None,
+            media: audio_item::sources(state.items.all())
+                .filter(|source| !source.is_empty())
+                .map(str::to_owned)
+                .collect(),
             key: key_of(&state),
         }
     }

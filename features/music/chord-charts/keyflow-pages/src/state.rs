@@ -460,7 +460,9 @@ impl Keyflow {
             self.pasting.set(false);
         }
         // One sheet asks at a time: another left under it would have no keyboard.
-        if matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
+        // And a panel asked for with one open is seen, not left behind it.
+        let panel = matches!(action, Action::Palette | Action::TextPanel | Action::Inspector);
+        if panel || matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
             if self.naming.peek().is_some() {
                 self.naming.set(None);
             }
@@ -643,6 +645,11 @@ impl Keyflow {
                 Action::Play => self.play(),
                 Action::Stop => self.stop(),
                 Action::NewChart => self.new_chart().err(),
+                Action::Input(_) => {
+                    self.go(SpaceId::Chart);
+                    self.toggle_lengths();
+                    None
+                }
                 Action::ChartSetup => {
                     self.set_up_at(notation_view::engraving::Opening::Title);
                     None
@@ -1589,7 +1596,7 @@ impl Keyflow {
         entry.title = chart.title;
         // A library whose charts are read when they're opened lists this one so too: opened
         // again it is read as kept, not as it began.
-        entry.unread = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
+        entry.unread = !on_disk && self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
         (entry.text, entry.song) = if entry.unread {
             (String::new(), None)
         } else {
@@ -2232,10 +2239,18 @@ impl Keyflow {
             let chart = self.chart.peek();
             (chart.revision, chart.untaken.is_some())
         };
+        let had = self.chart.peek().text.clone();
         self.follow(&live);
         self.remember_unread(&self.chart.peek(), unread);
         let changed = self.chart.peek().revision != before;
         if changed {
+            // What the page holds by a bar's number is at that bar still.
+            if let Some(moved) = crate::link::Moved::between(&had, &self.chart.peek().text) {
+                self.keys().renumber(&notation_view::Renumbered {
+                    bar: &|bar| moved.bar(bar),
+                    section: &|section| moved.section(section),
+                });
+            }
             self.read_page();
         }
         // The one who kept the file closed: what it hadn't written is ours to.

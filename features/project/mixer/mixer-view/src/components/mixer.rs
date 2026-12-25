@@ -678,14 +678,32 @@ pub fn MixerPanel(
                     }
                 }
                 // A value typed over a control: Enter sets it (a refusal
-                // keeps the field open and says why), Escape leaves it.
+                // keeps the field open and says why), and so does going
+                // elsewhere, but for a refusal; Escape leaves it as it was.
                 if let Some(now) = typing() {
                     {
                         let left = now.rect.0 - scroll.get();
                         let (top, w, h) = (now.rect.1, now.rect.2.max(64.0), now.rect.3.max(22.0));
                         let refused = now.refused.clone();
                         let border = if refused.is_some() { "#e5484d" } else { "#3b82f6" };
-                        let shown = shown.clone();
+                        let (shown, song) = (shown.clone(), song.clone());
+                        // What's typed, set: the entry as it was refused, else none.
+                        let set = std::rc::Rc::new(move || {
+                            let now = typing.peek().clone()?;
+                            // Nothing typed: it stays as it is.
+                            if now.text.trim().is_empty() {
+                                return None;
+                            }
+                            let track = shown.iter().map(|(track, ..)| track).find(|track| track.guid == now.guid)?;
+                            match mixer_view_model::entry::typed(now.entry, track, &now.text) {
+                                Ok(edit) => {
+                                    run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, false));
+                                    None
+                                }
+                                Err(why) => Some(Typing { refused: Some(why.to_string()), ..now }),
+                            }
+                        });
+                        let left_with = set.clone();
                         rsx! {
                             input {
                                 "data-strip-entry": "{now.entry:?}",
@@ -713,28 +731,16 @@ pub fn MixerPanel(
                                     match evt.key().to_string().as_str() {
                                         "Escape" => typing.set(None),
                                         "Enter" => {
-                                            let Some(now) = typing.peek().clone() else { return };
-                                            // Nothing typed: it stays as it is.
-                                            if now.text.trim().is_empty() {
-                                                typing.set(None);
-                                                return;
-                                            }
-                                            let Some(track) = shown.iter().map(|(track, ..)| track).find(|track| track.guid == now.guid) else {
-                                                typing.set(None);
-                                                return;
-                                            };
-                                            match mixer_view_model::entry::typed(now.entry, track, &now.text) {
-                                                Ok(edit) => {
-                                                    run(execute, "mixer", mixer_view_model::gang::edit(&song, edit, false));
-                                                    typing.set(None);
-                                                }
-                                                Err(why) => typing.set(Some(Typing { refused: Some(why.to_string()), ..now })),
-                                            }
+                                            let refused = set();
+                                            typing.set(refused);
                                         }
                                         _ => {}
                                     }
                                 },
-                                onblur: move |_| typing.set(None),
+                                onblur: move |_| {
+                                    let _ = left_with(); // A refusal goes with the field.
+                                    typing.set(None);
+                                },
                             }
                         }
                     }

@@ -79,7 +79,7 @@ pub use web_drive_access::{Crowd, Heard, WebDrive, sign_in};
 pub fn unwritten_here() -> kept_drive_access::browser::Browser {
     kept_drive_access::browser::Browser {
         name: "studio-unwritten",
-        left: || false,
+        signed_in: || None,
     }
 }
 
@@ -107,7 +107,7 @@ pub fn guest_drive(base: &str) -> WebDrive {
 pub fn kept_drive(base: &str) -> OnDevice {
     let device = Browser {
         name: "kept-drive",
-        left: || !sign_in::has_signed_in(),
+        signed_in: sign_in::signed_in,
     };
     Kept::new(web_drive(base, None), device)
 }

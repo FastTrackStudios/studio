@@ -265,10 +265,21 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
 /// Where the song ends: its last item, region or marker, a second at least.
 #[must_use]
 pub fn song_end(project: &ProjectState) -> f64 {
-    let items = project.items.all().iter().map(item::Item::end);
-    let regions = project.marks.regions().iter().map(|region| region.end);
-    let markers = project.marks.markers().iter().map(|marker| marker.at);
-    items.chain(regions).chain(markers).fold(1.0, f64::max)
+    marks_end(&project.marks).max(items_end(&project.items))
+}
+
+/// Where the last of `items` ends; 0 with none.
+#[must_use]
+pub fn items_end(items: &item::Items) -> f64 {
+    items.all().iter().map(item::Item::end).fold(0.0, f64::max)
+}
+
+/// Where the last region or marker is; at least a second in.
+#[must_use]
+pub fn marks_end(marks: &marker::Marks) -> f64 {
+    let regions = marks.regions().iter().map(|region| region.end);
+    let markers = marks.markers().iter().map(|marker| marker.at);
+    regions.chain(markers).fold(1.0, f64::max)
 }
 
 /// Quick-swap on `tracks`: each one's active comp's area under `at` taken
@@ -374,10 +385,18 @@ fn rate_takes(project: &ProjectState, timeline: &timeline::Timeline, stars: u8) 
 /// track hasn't, as REAPER names a comp's, so a recording takes it for no
 /// take. A track with no comp playing, or with no audio under it, is left as
 /// it is.
+/// A mic's whole kit is flattened with it: on a lane of its own, one would
+/// be left out of every edit of the others.
 fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectAction> {
     let mut item_id = fresh_ids(project.items.all().iter().map(|item| item.id.0));
     let mut out = Vec::new();
-    for track in tracks {
+    let kits = tracks.iter().filter_map(|track| project.editing.group_of(*track));
+    let mics = kits.flat_map(|kit| kit.tracks.iter().map(|member| member.track));
+    let mut all = tracks.to_vec();
+    all.extend(mics);
+    let mut seen = std::collections::BTreeSet::new();
+    all.retain(|track| seen.insert(*track));
+    for track in &all {
         let owner = Owner::Track(*track);
         let comping = project.comping(owner);
         if comping.active_comp().is_none() {

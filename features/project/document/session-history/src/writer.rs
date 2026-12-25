@@ -16,12 +16,20 @@ use crate::store::{Store, StoreResult};
 
 /// One write, done on the writer's thread.
 type Write = Box<dyn FnOnce(&Store) -> StoreResult<()> + Send>;
+/// One that may be done again: refused, it's tried until it's done.
+type Again = Box<dyn FnMut(&Store) -> StoreResult<()> + Send>;
 
 enum Job {
     /// A write, and what to call it if it fails.
     Write(Write, &'static str),
+    /// One that's tried again with every later one until it's done.
+    Again(Again, &'static str),
+    /// Those refused, tried again now.
+    Retry,
     /// Told once every job before it is done.
     Flush(Sender<()>),
+    /// Something else to do once they are.
+    After(Box<dyn FnOnce() + Send>),
 }
 
 /// The history file, and the thread that writes it.
@@ -56,11 +64,38 @@ impl Writer {
     }
 
     /// Queue `write`, done after every write queued before it. A failure
-    /// is logged as `what` and kept ([`Writer::failed`]).
+    /// is logged as `what` (once while the same one goes on) and kept
+    /// ([`Writer::failed`]).
     pub fn write(&self, what: &'static str, write: impl FnOnce(&Store) -> StoreResult<()> + Send + 'static) {
         if let Some(jobs) = &self.jobs {
             // The thread only ends when this writer drops: sending can't fail.
             let _ = jobs.send(Job::Write(Box::new(write), what));
+        }
+    }
+
+    /// Queue `write` as [`write`](Self::write) does. Refused (a full disk),
+    /// it's tried again with each write after it, and by
+    /// [`retry`](Self::retry), until it's done: nothing else has it.
+    pub fn write_until_done(&self, what: &'static str, write: impl FnMut(&Store) -> StoreResult<()> + Send + 'static) {
+        if let Some(jobs) = &self.jobs {
+            // The thread only ends when this writer drops: sending can't fail.
+            let _ = jobs.send(Job::Again(Box::new(write), what));
+        }
+    }
+
+    /// Try again what [`write_until_done`](Self::write_until_done) couldn't.
+    pub fn retry(&self) {
+        if let Some(jobs) = &self.jobs {
+            // The thread only ends when this writer drops: sending can't fail.
+            let _ = jobs.send(Job::Retry);
+        }
+    }
+
+    /// `then` on the writer's thread, after every write queued before it.
+    pub fn after(&self, then: impl FnOnce() + Send + 'static) {
+        if let Some(jobs) = &self.jobs {
+            // The thread only ends when this writer drops: sending can't fail.
+            let _ = jobs.send(Job::After(Box::new(then)));
         }
     }
 
@@ -100,23 +135,47 @@ impl Drop for Writer {
 
 /// The writer's thread: each job in order, until the queue closes.
 fn write_all(store: &Store, queue: &Receiver<Job>, failed: &Mutex<Option<String>>) {
+    // Why the last write that isn't tried again here failed: whoever asked
+    // for it asks again.
+    let mut last: Option<String> = None;
+    let mut refused: Vec<(Again, &'static str)> = Vec::new();
+    let say = |why: Option<String>, what: &'static str| {
+        let mut failed = failed.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(why) = why.as_ref().filter(|why| failed.as_ref() != Some(why)) {
+            tracing::error!(error = %why, what, "the history file wasn't written");
+        }
+        *failed = why;
+    };
     for job in queue {
-        match job {
+        let what = match job {
             Job::Write(write, what) => {
-                let result = write(store);
-                let mut failed = failed.lock().unwrap_or_else(PoisonError::into_inner);
-                match result {
-                    Ok(()) => *failed = None,
-                    Err(why) => {
-                        tracing::error!(error = %why, what, "the history file wasn't written");
-                        *failed = Some(why.to_string());
-                    }
-                }
+                last = write(store).err().map(|why| why.to_string());
+                what
+            }
+            Job::Again(write, what) => {
+                refused.push((write, what));
+                what
+            }
+            Job::Retry => "what was refused before",
+            Job::After(then) => {
+                then();
+                continue;
             }
             // The flusher may have stopped waiting: nobody to tell is fine.
             Job::Flush(done) => {
                 let _ = done.send(());
+                continue;
             }
+        };
+        // In the order they were asked for: the first refused stops the rest.
+        let mut still = None;
+        while let Some((write, _)) = refused.first_mut() {
+            if let Err(why) = write(store) {
+                still = Some(why.to_string());
+                break;
+            }
+            drop(refused.remove(0));
         }
+        say(still.or_else(|| last.clone()), what);
     }
 }

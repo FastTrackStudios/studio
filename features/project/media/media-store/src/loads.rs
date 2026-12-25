@@ -5,7 +5,8 @@
 //! load) and decoded on one of the store's loading threads, never the
 //! caller's: opening a session no longer waits for every short file and
 //! every FLAC, MP3 or AIFF to decode. What a load ends in is held where
-//! [`media::MediaStore::audio`] finds it, or kept as a failure to say once;
+//! [`media::MediaStore::audio`] finds it, or kept as a failure to say for a
+//! while (several players may wait for the one file), then tried again;
 //! then everyone waiting is woken ([`media::MediaStore::on_loaded`]) and
 //! [`Loads::wait`] returns when none is left.
 //!
@@ -27,6 +28,10 @@ pub(crate) type Held = Arc<Mutex<HashMap<PathBuf, Arc<Decoded>>>>;
 /// How many files are decoded at once.
 const THREADS: usize = 2;
 
+/// How long a load that failed is said to have, to everyone who asked; then,
+/// or with the file written again, asking tries again.
+const SAID_FAILED: Duration = Duration::from_secs(3);
+
 /// A wake for whoever waits on loads.
 pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -42,7 +47,21 @@ struct Job {
 #[derive(Default)]
 struct State {
     pending: HashSet<PathBuf>,
-    failed: HashMap<PathBuf, MediaError>,
+    failed: HashMap<PathBuf, Failed>,
+}
+
+struct Failed {
+    at: Instant,
+    /// The file as it was, by its length and when it was written.
+    file: Stamp,
+    why: MediaError,
+}
+
+type Stamp = Option<(u64, std::time::SystemTime)>;
+
+fn stamp(file: &std::path::Path) -> Stamp {
+    let meta = std::fs::metadata(file).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
 }
 
 /// The loads asked for and how they ended.
@@ -64,14 +83,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Loads {
     /// Where the load of `id` (held at `key`, read from `read_from`) is:
-    /// queued now if it isn't already, a failure said once.
+    /// queued now if it isn't already, or just failed.
     pub(crate) fn ask(self: &Arc<Self>, held: &Held, key: PathBuf, read_from: PathBuf, id: MediaId, rate: u32) -> Loading {
         if lock(held).contains_key(&key) {
             return Loading::Ready;
         }
         let mut state = lock(&self.state);
-        if let Some(why) = state.failed.remove(&key) {
-            return Loading::Failed { why };
+        state.failed.retain(|_, failed| failed.at.elapsed() < SAID_FAILED);
+        if let Some(failed) = state.failed.get(&key) {
+            if failed.file == stamp(&read_from) {
+                return Loading::Failed { why: failed.why.clone() };
+            }
+            state.failed.remove(&key);
         }
         if !state.pending.insert(key.clone()) {
             return Loading::Pending;
@@ -164,12 +187,12 @@ impl Loads {
     }
 
     /// `key`'s load ended: its failure kept to say, the waiting woken.
-    fn ended(&self, key: &PathBuf, failed: Option<MediaError>) {
+    fn ended(&self, key: &PathBuf, failed: Option<Failed>) {
         {
             let mut state = lock(&self.state);
             state.pending.remove(key);
-            if let Some(why) = failed {
-                state.failed.insert(key.clone(), why);
+            if let Some(failed) = failed {
+                state.failed.insert(key.clone(), failed);
             }
             // Ended before it's no longer pending: whoever reads that none
             // is pending, then how many ended, has it in one of the two.
@@ -195,7 +218,14 @@ fn work(loads: &Weak<Loads>, held: &Held, receiver: &Mutex<mpsc::Receiver<Job>>)
                 lock(held).insert(job.key.clone(), decoded);
                 loads.ended(&job.key, None);
             }
-            Err(why) => loads.ended(&job.key, Some(MediaError::Unreadable { id: job.id, why })),
+            Err(why) => {
+                let failed = Failed {
+                    at: Instant::now(),
+                    file: stamp(&job.read_from),
+                    why: MediaError::Unreadable { id: job.id, why },
+                };
+                loads.ended(&job.key, Some(failed));
+            }
         }
     }
 }

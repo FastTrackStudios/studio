@@ -54,6 +54,8 @@ struct Bench {
     input: AudioBuffer,
     clock: u64,
     folder: tempfile::TempDir,
+    /// The media the song names.
+    named: Vec<String>,
 }
 
 impl Bench {
@@ -73,6 +75,7 @@ impl Bench {
             input: AudioBuffer::new(2, BLOCK),
             clock: 0,
             folder: tempfile::tempdir().unwrap(),
+            named: Vec::new(),
         }
     }
 
@@ -129,12 +132,16 @@ impl Bench {
             at,
             measure_seconds: 2.0,
             folder: self.folder.path(),
+            song: Some(self.folder.path()),
+            named: &self.named,
+            compensation: Compensation::default(),
         })
     }
 
     fn stop(&self, compensation: Compensation, policy: LanePolicy) -> Result<Done, RecorderError> {
         let (mut items, mut lanes) = (100, 500);
         self.recorder.stop(StopContext {
+            folder: self.folder.path(),
             compensation,
             policy,
             lanes: &|_| Comping::default(),
@@ -167,6 +174,20 @@ fn vocal(channel: u32) -> Armed {
         track: TrackId(1),
         name: "Vocal".into(),
         input: Input::Audio { channel },
+        port: None,
+        midi_slot: None,
+    }
+}
+
+/// Track `id` armed for MIDI from anywhere.
+fn midi_keys(id: u64) -> Armed {
+    Armed {
+        track: TrackId(id),
+        name: "Keys".into(),
+        input: Input::Midi {
+            device: None,
+            channel: None,
+        },
         port: None,
         midi_slot: None,
     }
@@ -393,6 +414,7 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
     let done = bench
         .recorder
         .stop(StopContext {
+            folder: bench.folder.path(),
             compensation: Compensation::default(),
             policy: LanePolicy::LowestFree,
             lanes: &|_| existing.clone(),
@@ -441,6 +463,7 @@ fn a_pass_is_called_the_same_on_every_mic_however_many_takes_each_had() {
     let done = bench
         .recorder
         .stop(StopContext {
+            folder: bench.folder.path(),
             compensation: Compensation::default(),
             policy: LanePolicy::LowestFree,
             lanes: &had,
@@ -489,6 +512,7 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
     let done = bench
         .recorder
         .stop(StopContext {
+            folder: bench.folder.path(),
             compensation: Compensation {
                 input_frames: 480,
                 ..Compensation::default()
@@ -639,6 +663,9 @@ fn an_unwritable_folder_refuses_the_start_and_leaves_the_recorder_idle() {
         at: 0.0,
         measure_seconds: 2.0,
         folder: &locked,
+        song: None,
+        named: &[],
+        compensation: Compensation::default(),
     });
     assert!(matches!(refused, Err(RecorderError::Create { .. })), "{refused:?}");
     assert_eq!(bench.recorder.state(), recording::Recorder::Idle);
@@ -702,30 +729,192 @@ impl Files for Small {
 }
 
 #[test]
-fn a_full_disk_stops_the_recording_and_places_what_came_until_then() {
-    // Room for the header and about 4,000 frames.
-    let mut bench = Bench::with(SETUP, Arc::new(Small { room: 16_000 }));
-    bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
-    // 30,000 frames: past the room, and past a flush (which is where a
-    // buffered writer meets the full disk).
-    for n in 0..118 {
+fn a_full_disk_ends_the_take_where_the_file_does_and_says_why() {
+    // Room for the header and about 25,000 frames: two flushes, not three.
+    let mut bench = Bench::with(SETUP, Arc::new(Small { room: 100_000 }));
+    let keys = midi_keys(2);
+    bench.start(&RecordingSettings::default(), vec![vocal(0), keys], 0.0).unwrap();
+    for n in 0..160 {
+        if n == 150 {
+            // After the disk is full: in no file, and not lost.
+            assert!(bench.midi.push(bench.clock, 0, [0x90, 60, 100]));
+        }
         bench.block(i64::from(n * BLOCK), true, None);
     }
-    let stopped = bench.stop(Compensation::default(), LanePolicy::LowestFree);
-    let done = stopped.expect("what came is placed");
-    let failed = done.failed.expect("and why it ended is said");
+    for _ in 0..4_000 {
+        if bench.recorder.failed() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(bench.recorder.failed(), "said while it runs: the engine stops it");
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    let failed = done.failed.clone().expect("why it stopped");
     assert!(failed.why.contains("no space"), "{failed}");
-    let [take] = done.takes.as_slice() else {
-        panic!("{:?}", done.takes)
-    };
-    let came = f64::from(118 * BLOCK) / f64::from(SETUP.rate);
-    assert!(take.length > 0.0 && take.length < came, "as far as it got: {}", take.length);
-    assert!(done.actions.iter().any(|action| matches!(action, TakeAction::Item(_))));
+    assert_eq!(done.takes.len(), 2, "{:?}", done.takes);
+    let sung = done.takes.iter().find(|take| take.track == TrackId(1)).unwrap();
+    let frames = (sung.length * f64::from(RATE)).round() as u32;
+    assert!((12_000..=25_000).contains(&frames), "as long as what is whole on disk: {frames}");
+    let played = done.takes.iter().find(|take| take.track == TrackId(2)).unwrap();
+    assert_eq!(
+        (played.length * f64::from(RATE)).round() as i32,
+        160 * BLOCK as i32,
+        "the MIDI all of it"
+    );
     assert_eq!(
         bench.recorder.state(),
         recording::Recorder::Idle,
         "stopped cleanly: ready for the next"
     );
+}
+
+/// `left`'s takes, as a song whose media is in `folder` takes them.
+fn placed(left: crate::LeftOver, folder: &Path) -> Option<Done> {
+    left.place(StopContext {
+        folder,
+        compensation: Compensation::default(),
+        policy: LanePolicy::LowestFree,
+        lanes: &|_| Comping::default(),
+        items: &|_| Vec::new(),
+        next_item: &mut || ItemId(1),
+        next_lane: &mut || LaneId(1),
+        next_comp: &mut || comping::CompId(1),
+        ticks: &|seconds| (seconds * 960.0) as i64,
+        midi_slot: &|_, _| None,
+    })
+}
+
+/// Rolled into the next song: the old one plays on till that lands, and is
+/// recorded till that frame, in the middle of a block, and not past it.
+#[test]
+fn a_recording_cut_at_a_frame_goes_on_till_then() {
+    let mut bench = Bench::new();
+    bench
+        .start(&RecordingSettings::default(), vec![vocal(0), midi_keys(2)], 0.0)
+        .unwrap();
+    bench.play(0, 1);
+    assert!(!bench.recorder.is_cut());
+    bench.recorder.cut(Some(2 * u64::from(BLOCK) + 100));
+    assert!(bench.recorder.is_cut() && bench.recorder.cutting());
+    bench.play(i64::from(BLOCK), 1);
+    assert!(bench.recorder.cutting(), "not there yet");
+    // One in what's left of it, one after.
+    assert!(bench.midi.push(2 * u64::from(BLOCK) + 50, 0, [0x90, 60, 100]));
+    assert!(bench.midi.push(2 * u64::from(BLOCK) + 150, 0, [0x90, 62, 100]));
+    bench.play(2 * i64::from(BLOCK), 2);
+    assert!(!bench.recorder.cutting() && bench.recorder.is_cut());
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert_eq!(bench.file("Vocal-01.wav").len(), 2 * BLOCK as usize + 100);
+    let keys = items(&done).into_iter().find(|item| item.track == TrackId(2)).unwrap();
+    assert_eq!(midi_item::MidiItem::from_data(&keys.data).unwrap().notes.len(), 1);
+    // Cut at once: nothing to wait for.
+    bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
+    bench.recorder.cut(None);
+    assert!(bench.recorder.is_cut() && !bench.recorder.cutting());
+}
+
+/// The song's media is in a folder that isn't its own: its log is beside
+/// the song, and its files are named by where they are.
+#[test]
+fn a_recording_whose_files_are_elsewhere_is_found_beside_its_song() {
+    let mut bench = Bench::new();
+    let song = tempfile::tempdir().unwrap();
+    let start = |bench: &Bench, song: Option<&Path>| {
+        bench
+            .recorder
+            .start(StartContext {
+                settings: &RecordingSettings::default(),
+                armed: vec![vocal(0)],
+                at: 0.0,
+                measure_seconds: 2.0,
+                folder: bench.folder.path(),
+                song,
+                named: &[],
+                compensation: Compensation {
+                    input_frames: 0,
+                    output_frames: 1_000,
+                    manual_frames: 0,
+                },
+            })
+            .unwrap();
+    };
+    start(&bench, Some(song.path()));
+    bench.play(2_048, 4);
+    assert!(crate::left_over(bench.folder.path()).is_empty(), "not the files' folder's");
+    // Closed, so its files are whole, and its takes put nowhere.
+    let stopped = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert_eq!(stopped.media, ["Vocal-01.wav"], "the song's media is in the files' folder by now");
+    let found = crate::left_over(song.path());
+    assert_eq!(found.len(), 1);
+    let done = placed(found[0].clone(), song.path()).unwrap();
+    let file = bench.folder.path().join("Vocal-01.wav");
+    assert_eq!(done.media, [file.display().to_string()]);
+    assert_eq!(
+        (frames(done.takes[0].position), frames(done.takes[0].offset)),
+        (2_048, 1_000),
+        "placed as the device was when it started"
+    );
+    // Its file not there (a drive that hasn't brought it yet): it waits.
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(placed(found[0].clone(), song.path()), None);
+    assert_eq!(crate::left_over(song.path()).len(), 1);
+    // A song with no folder of its own: no log, that another could take.
+    start(&bench, None);
+    bench.play(2_048, 1);
+    assert!(crate::left_over(bench.folder.path()).is_empty());
+}
+
+/// The app ends while it records (nothing stops it): its files and its log
+/// give the same takes a stop would, up to the last flush, MIDI too.
+#[test]
+fn a_recording_never_stopped_is_found_and_placed() {
+    let mut bench = Bench::new();
+    bench
+        .start(&RecordingSettings::default(), vec![vocal(0), midi_keys(2)], 0.0)
+        .unwrap();
+    assert!(bench.midi.push(10, 0, [0x90, 60, 100]));
+    assert!(bench.midi.push(9_000, 0, [0x80, 60, 0]));
+    bench.play(0, 100);
+    let log = bench.folder.path().join(".session-recording");
+    // Until the writer brought the files up to date twice (24,000 frames).
+    for _ in 0..4_000 {
+        if std::fs::read_to_string(&log).unwrap().lines().count() >= 3 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // As the crash leaves it, a line cut short at its end.
+    let after = tempfile::tempdir().unwrap();
+    for name in [".session-recording", "Vocal-01.wav"] {
+        std::fs::copy(bench.folder.path().join(name), after.path().join(name)).unwrap();
+    }
+    let cut = after.path().join(".session-recording");
+    let whole = std::fs::read_to_string(&cut).unwrap();
+    std::fs::write(&cut, format!("{whole}{{\"from\":0,\"pas")).unwrap();
+
+    let mut found = crate::left_over(after.path());
+    assert_eq!(found.len(), 1);
+    let done = placed(found.remove(0), after.path()).expect("its file is there");
+    assert_eq!(done.media, ["Vocal-01.wav"]);
+    let frames = |take: &recording::Take| (take.length * f64::from(RATE)).round() as u32;
+    let sung = done.takes.iter().find(|take| take.track == TrackId(1)).unwrap();
+    assert!(frames(sung) >= 24_000, "{}", frames(sung));
+    let on_disk = hound::WavReader::open(after.path().join("Vocal-01.wav")).unwrap().duration();
+    assert!(frames(sung) <= on_disk, "no longer than its file");
+    let notes = done
+        .actions
+        .iter()
+        .find_map(|action| match action {
+            TakeAction::Item(ItemAction::AddItem { item }) if item.track == TrackId(2) => midi_item::MidiItem::from_data(&item.data),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(notes.notes.len(), 1, "the MIDI, which is in no file");
+    done.placed();
+    assert!(crate::left_over(after.path()).is_empty(), "found once");
+    // Stopped as usual, nothing is left to find once the takes are placed.
+    bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap().placed();
+    assert!(crate::left_over(bench.folder.path()).is_empty());
 }
 
 /// A disk that holds every write until let go: a writer running late.
@@ -991,4 +1180,18 @@ mod capture_conformance {
         let (_recorder, capture, _tap, _midi) = crate::recorder(crate::tests::recorder::SETUP, std::sync::Arc::new(crate::Disk));
         capture
     });
+}
+
+/// A take the song names that isn't on this disk (somebody else's, a disk
+/// that's away) keeps its name: a new one is given the next.
+#[test]
+fn a_take_is_never_given_the_name_of_one_the_song_has_elsewhere() {
+    let mut bench = Bench::new();
+    bench.named = ["Media/vocal-01.WAV", "/Volumes/Away/Vocal-02.wav", "C:\\Takes\\Vocal-03.wav"]
+        .map(str::to_owned)
+        .to_vec();
+    bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
+    bench.play(0, 4);
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert_eq!(done.media, ["Vocal-04.wav"]);
 }

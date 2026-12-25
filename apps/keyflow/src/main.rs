@@ -3,6 +3,8 @@
 //! (`web.rs`: `dx serve --platform web`, `just web-app-keyflow`). One
 //! crate, both platforms.
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod account_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
@@ -17,6 +19,8 @@ mod remote;
 mod saver;
 #[cfg(not(target_arch = "wasm32"))]
 mod sets;
+#[cfg(not(target_arch = "wasm32"))]
+mod signing;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

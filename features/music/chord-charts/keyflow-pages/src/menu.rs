@@ -248,14 +248,27 @@ fn foot((width, height): (f64, f64)) -> f64 {
     }
 }
 
-/// Where the menu `tall` high goes by finger, and how high it is there: over
-/// the keys at the foot, at the right, what doesn't fit scrolled to.
-fn over_the_keys(tall: f64, room: (f64, f64)) -> ((f64, f64), f64) {
-    let shown = tall.min(room.1 - foot(room) - 16.0).max(TOUCH_ROW);
+/// Where the menu of `groups` goes by finger, and how high it is there: over
+/// the keys at the foot, at the right, what doesn't fit scrolled to. It then
+/// ends half way down a row, so there is seen to be more.
+fn over_the_keys(groups: &[Vec<Row>], room: (f64, f64)) -> ((f64, f64), f64) {
+    let (tall, most) = (height(groups, TOUCH_ROW), (room.1 - foot(room) - 16.0).max(TOUCH_ROW));
+    let shown = if tall <= most { tall } else { half_way(groups, most) };
     (
         ((room.0 - WIDTH - 8.0).max(0.0), (room.1 - foot(room) - 8.0 - shown).max(0.0)),
         shown,
     )
+}
+
+/// The most of a menu of `groups` within `most` that ends half way down a row.
+fn half_way(groups: &[Vec<Row>], most: f64) -> f64 {
+    let mut top = EDGE;
+    let mut middles = Vec::new();
+    for group in groups {
+        middles.extend((0..group.len()).map(|n| top + (n as f64 + 0.5) * TOUCH_ROW));
+        top += group.len() as f64 * TOUCH_ROW + LINE;
+    }
+    middles.into_iter().rfind(|middle| *middle <= most).unwrap_or(most)
 }
 
 /// How tall the menu of `groups` is with rows `row` high, px.
@@ -332,7 +345,7 @@ pub fn ChartMenu() -> Element {
     };
     let ((left, top), tallest) = match by_finger {
         Some(room) => {
-            let (at, shown) = over_the_keys(height(&groups, TOUCH_ROW), room);
+            let (at, shown) = over_the_keys(&groups, room);
             (at, format!("{shown}px"))
         }
         None => (placed(at, (WIDTH, height(&groups, ROW)), room), "100%".to_owned()),
@@ -434,8 +447,22 @@ mod tests {
     #[test]
     fn the_menu_by_touch_stands_over_the_keys_and_inside_the_window() {
         for room in [(402.0, 874.0), (820.0, 1180.0), (844.0, 390.0)] {
-            for tall in [44.0, 300.0, 1200.0] {
-                let ((x, y), shown) = over_the_keys(tall, room);
+            for counts in [vec![1], vec![4, 2], vec![9, 8, 10]] {
+                let every = rows(&PageState::default(), Copied { bars: true, notes: true }).concat();
+                let groups: Vec<Vec<Row>> = counts.iter().map(|n| every.iter().cycle().take(*n).cloned().collect()).collect();
+                let tall = height(&groups, TOUCH_ROW);
+                let ((x, y), shown) = over_the_keys(&groups, room);
+                if shown < tall {
+                    // Half a row at its foot says there are more.
+                    let mut top = EDGE;
+                    let halved = groups.iter().any(|group| {
+                        let from = top;
+                        top += group.len() as f64 * TOUCH_ROW + LINE;
+                        let at = (shown - from) / TOUCH_ROW;
+                        at > 0.0 && at < group.len() as f64 && (at.fract() - 0.5).abs() < 0.01
+                    });
+                    assert!(halved, "{room:?} {counts:?}: {shown}");
+                }
                 assert!(x >= 0.0 && x + WIDTH <= room.0, "{room:?}");
                 assert!(y >= 0.0 && y + shown <= room.1 - foot(room), "{room:?} {tall}: {y} {shown}");
             }

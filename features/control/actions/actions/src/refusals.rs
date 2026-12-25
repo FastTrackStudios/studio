@@ -679,7 +679,7 @@ reasons! {
     }
     render::RenderError {
         NotFound: NoSuchMark NoSuchTrack;
-        Conflict: NoTimeSelection NoRegions NoTracks NotRendering;
+        Conflict: NoTimeSelection OverMedia NoRegions NoTracks NotRendering;
         Refused: SampleRate FormatSample TailTooLong TailLevel Target EmptyName FolderOutside EmptyRange NothingToRender
             OutOfTurn;
         Busy(5000): Busy;

@@ -233,8 +233,9 @@ pub fn KeyflowWindow(
     // Edited by finger, its own bar is at the foot.
     let editing = keyflow.touch_pane().is_some();
     use_keyboard_kept(keyflow, editing);
-    // Over the pill: the playing, else the set's next and previous song.
-    let accessory = if playing() {
+    // Over the pill: the playing, else the set's next and previous song. The
+    // bar over a phone's chart says it already, and the keys stay where they are.
+    let accessory = if playing() && !keyflow.chart_top() {
         Some(rsx! { Playing {} })
     } else {
         (space == SpaceId::Chart && keyflow.in_set().is_some())
@@ -262,17 +263,6 @@ pub fn KeyflowWindow(
             },
             onmounted: move |event: MountedEvent| {
                 frame.set(Some(event.data()));
-                // Measured as it's laid out, and kept so: a resize isn't
-                // always told (headless, or as a window manager places it).
-                spawn(async move {
-                    loop {
-                        if let Ok(rect) = event.get_client_rect().await {
-                            keyflow.measured(rect.size.width, rect.size.height);
-                        }
-                        let wait = if keyflow.viewport.peek().is_none() { 50 } else { 500 };
-                        futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
-                    }
-                });
             },
             onkeydown: move |event: KeyboardEvent| {
                 if key_down(keyflow, &event) {
@@ -324,6 +314,7 @@ pub fn KeyflowWindow(
             crate::paste::Paste {}
             crate::paste::Listens {}
             crate::menu::ChartMenu {}
+            crate::turning::TurnList {}
         }
     }
 }
@@ -403,6 +394,9 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
         notation_view::keys::named(&pressed, &event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt })
     };
     if crate::menu::key_down(keyflow, &name) {
+        return true;
+    }
+    if keyflow.length_key(&event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt }) {
         return true;
     }
     // In a browser the keys it keeps have second ones (`Action::web_key`).
@@ -870,6 +864,9 @@ fn Home() -> Element {
     let empty = crate::home::nothing(all, &query.read(), "No charts yet");
     let first = library.first().cloned();
     let alone = keyflow.supply.read().as_ref().is_some_and(|supply| supply.alone);
+    let shelf = keyflow.supply.read().as_ref().and_then(|supply| supply.shelf.clone());
+    let (library, account) = crate::home::shelved(library, shelf.as_ref());
+    let heading = if account.is_some() { "On this device" } else { "Library" };
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow-y:scroll; padding:32px 40px; background:#0D0E10; color:{INK};",
             // Files dropped here are Import's.
@@ -888,7 +885,7 @@ fn Home() -> Element {
                 }
                 div {
                     div { style: "display:flex; align-items:center; margin-bottom:8px;",
-                        div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Library" }
+                        div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "{heading}" }
                         crate::import::ImportButton {}
                         crate::paste::PasteButton {}
                         button {
@@ -904,6 +901,17 @@ fn Home() -> Element {
                     }
                     for (n, entry) in library.into_iter().enumerate() {
                         LibraryRow { key: "{n}", entry }
+                    }
+                }
+                if let Some((name, songs)) = account {
+                    div { "data-library-account": "",
+                        div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin-bottom:8px;", "{name}" }
+                        if songs.is_empty() {
+                            div { style: "color:{DIM};", "{empty}" }
+                        }
+                        for (n, entry) in songs.into_iter().enumerate() {
+                            LibraryRow { key: "{n}", entry }
+                        }
                     }
                 }
                 div {
@@ -925,14 +933,17 @@ fn Home() -> Element {
 fn LibraryRow(entry: Entry) -> Element {
     let keyflow: Keyflow = use_context();
     let kind = if entry.snippet { "snippet" } else { "chart" };
+    let beside = use_memo(use_reactive!(|entry| crate::home::beside(&entry, !cfg!(target_os = "ios"))));
+    let opens = entry.clone();
     rsx! {
         div {
             "data-library-chart": "{entry.title}",
             "data-library-kind": "{kind}",
             style: "display:flex; align-items:baseline; gap:12px; padding:10px 12px; border-radius:8px; cursor:pointer; border-bottom:1px solid {RIM};",
-            onclick: move |_| keyflow.open(&entry),
+            onclick: move |_| keyflow.open(&opens),
             span { style: "font-size:14px; font-weight:600;", "{entry.title}" }
-            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{entry.from}" }
+            span { style: "flex:1 1 0; min-width:0; color:{FAINT}; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{beside}" }
+            crate::home::BringButton { entry: entry.clone() }
         }
     }
 }
@@ -940,9 +951,11 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 40] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 42] = [
     ("N", "Note input: a letter is a note"),
-    ("M", "Note input by duration: a digit writes"),
+    ("M", "Pitch first: a digit writes the note"),
+    ("Shift+M", "Duration mode: 1 – 7 are the key's notes"),
+    ("Shift+1 – 7", "There, the length: 64th to whole"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),
     ("Ctrl+Shift+A – G", "Insert the note: the later ones move"),

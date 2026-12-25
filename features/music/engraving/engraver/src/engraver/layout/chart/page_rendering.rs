@@ -261,8 +261,17 @@ pub fn add_running_head(
     let right = kurbo::Point::new(page_x + page_width - margins.right, y);
     let middle = kurbo::Point::new(page_x + page_width / 2.0, y);
     let ink = Color::from_rgb8(90, 90, 90);
+    // A long title ends before the number does.
+    let room = (page_width / 2.0 - margins.right - 24.0) * 2.0;
+    let most = (room / (9.0 * 0.6)).max(8.0) as usize;
+    let title = if title.chars().count() > most {
+        let kept: String = title.chars().take(most - 1).collect();
+        format!("{}…", kept.trim_end())
+    } else {
+        title.to_owned()
+    };
     root.add_child(SceneNode::anonymous_leaf(vec![
-        edge_text(title, middle, TextAnchor::Middle, 9.0, ink),
+        edge_text(&title, middle, TextAnchor::Middle, 9.0, ink),
         edge_text(&page_number.to_string(), right, TextAnchor::End, 9.0, ink),
     ]));
 }
@@ -511,7 +520,28 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let gap = 10.0_f64; // minimum gap between side text and title
     let left_intrudes = left_x + left_text_width_est + gap > center_x - title_half;
     let right_intrudes = center_x + title_half + gap > right_x - right_text_width_est;
-    let title_needs_own_row = left_intrudes || right_intrudes;
+    // A subtitle is under the title, beside the rows under the part's name
+    // (RHYTHM, V1) and the second writer on: one that reaches them goes
+    // above them, as a title that reaches them does. One wider than the
+    // line is set smaller.
+    let upright = super::lyric_lane::upright();
+    let subtitle_width = metadata
+        .subtitle
+        .as_deref()
+        .map_or(0.0, |subtitle| upright.horizontal_advance(subtitle.trim(), 12.0));
+    let subtitle_font_size = 12.0 * ((right_x - left_x) / subtitle_width.max(1.0)).min(1.0);
+    let subtitle_half = subtitle_width / 2.0 * (subtitle_font_size / 12.0);
+    let writers_width = composer_text.map_or(0.0, |writers| {
+        let width = |writer: &str| upright.horizontal_advance(writer.trim(), small_font_size);
+        writers.split(',').map(width).fold(0.0, f64::max)
+    });
+    let second_writer = composer_text.is_some_and(|writers| writers.contains(','));
+    let subtitle_intrudes = subtitle_width > 0.0
+        && ((!compact && left_x + left_text_width_est + gap > center_x - subtitle_half)
+            || (second_writer && center_x + subtitle_half + gap > right_x - writers_width));
+    let title_needs_own_row = left_intrudes || right_intrudes || subtitle_intrudes;
+    // Writers too long for what the part's name leaves are set smaller.
+    let writers_font_size = small_font_size * ((right_x - left_x - left_text_width_est - gap) / writers_width.max(1.0)).clamp(0.1, 1.0);
 
     if let Some(quoted_title) = quoted_title {
         commands.push(PaintCommand::Text {
@@ -744,7 +774,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
             commands.push(PaintCommand::Text {
                 text: artist.to_string(),
                 font_family: "sans-serif".to_string(),
-                font_size: small_font_size,
+                font_size: writers_font_size,
                 position: kurbo::Point::new(right_x, line_y),
                 color: Color::BLACK,
                 anchor: TextAnchor::End,
@@ -762,10 +792,9 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
     let has_subtitle = subtitle_text.is_some();
-    let subtitle_font_size = 12.0;
     // Below the title's descenders (≈0.22 em), not just its baseline: a
     // "g" or "y" in the title otherwise sits on the subtitle's caps.
-    let subtitle_y = title_y + 0.22 * title_font_size + subtitle_font_size + 1.0;
+    let subtitle_y = title_y + 0.22 * title_font_size + subtitle_font_size_ref + 1.0;
 
     if let Some(subtitle_text) = subtitle_text.as_ref() {
         commands.push(PaintCommand::Text {

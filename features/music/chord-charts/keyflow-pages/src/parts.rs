@@ -8,7 +8,7 @@ use chart::ChartPage;
 use dioxus::prelude::*;
 use notation_view::gesture::Selected;
 
-use crate::actions::{Action, InputMode, NOTE_VALUES, SpaceId, value_name};
+use crate::actions::{Action, NOTE_VALUES, SpaceId, value_name};
 use crate::state::Keyflow;
 use crate::theory::shown;
 
@@ -239,9 +239,7 @@ fn Toolbar() -> Element {
     rsx! {
         div { "data-toolbar": "keyflow", style: "display:flex; align-items:center; gap:8px; width:100%; min-width:0; color:{INK};",
             ToolPill {
-                for each in InputMode::ALL {
-                    Tool { key: "{each.name()}", action: Action::Input(each), label: each.name(), lit: lit(Action::Input(each)), wide: true }
-                }
+                crate::turning::WayButton { tall: 24.0 }
             }
             ToolPill {
                 for value in NOTE_VALUES {

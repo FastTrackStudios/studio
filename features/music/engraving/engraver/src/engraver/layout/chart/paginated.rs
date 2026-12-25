@@ -10,7 +10,9 @@ use super::timeline::{
     BarOnTimeline, CountInTiming, bar_beat_positions, chart_first_chord_is_pushed, close_beat_gaps, count_in_beat_positions,
     count_in_measure_count,
 };
-use super::vertical_spacing::{SystemInk, SystemOnPage, SystemRow, draws_above_staff, draws_below_staff};
+use super::vertical_spacing::{
+    SystemInk, SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, rows_below_staff, words_over_line,
+};
 use super::{
     BeatPosition, ChartLayoutEngine, ChartLayoutResult, MeasureLayoutParams, chord_layout, chord_renderer, constants,
     detect_push_spillbacks, detect_section_start_spillback, engine_helpers, lyric_lane, measure_pass, melody_note_extent,
@@ -195,7 +197,9 @@ impl ChartLayoutEngine {
                     // Nothing hangs below the staff but the odd repeat arm.
                     self.config.spatium * 1.5
                 } else {
-                    self.config.spatium * 4.5
+                    // Room for one row of words; each more takes its own.
+                    let more_rows = lyric_lane::lyric_rows(chart_section, measure_indices).saturating_sub(1);
+                    self.config.spatium * (4.5 + 3.1 * more_rows as f64)
                 };
                 let SystemRow { label_height, row_height } =
                     self.system_row(chart_section, section_folded, section_letters.get(&section_idx).copied(), &ctx);
@@ -204,7 +208,10 @@ impl ChartLayoutEngine {
                 // Check for page overflow (don't include spacing - last system doesn't need it),
                 // or a bar told to start a page (`\pageBreak`).
                 let starts_page = system_measures.first().is_some_and(|bar| bar.starts == Some(LayoutBreak::Page));
-                if starts_page || page_y + system_height > self.config.margins.top + content_height {
+                // The page's foot is under every row a bar's cues stack in.
+                let cue_rows = rows_below_staff(&system_measures, content_width, self.config.spatium);
+                let to_the_foot = system_height + self.config.spatium * 3.0 * cue_rows.saturating_sub(1) as f64;
+                if starts_page || page_y + to_the_foot > self.config.margins.top + content_height {
                     // Finalize current page (background was already added when page started)
                     if !current_page_systems.is_empty() {
                         pages.push(PageLayout {
@@ -229,6 +236,10 @@ impl ChartLayoutEngine {
                 if current_page_systems.is_empty() {
                     // Track the page X offset for this page
                     current_page_x = page_x;
+                    // What stands over the line stays out of the running title.
+                    if page_number > 1 && !section_folded && words_over_line(chart, section_idx, measure_indices) {
+                        page_y += self.config.spatium * 3.0;
+                    }
                     self.add_page_background(&mut root, page_x, page_offset_y, page_width, page_height);
                     self.add_page_footer(&mut root, page_x, page_offset_y, page_width, page_height, chart, page_number);
 
@@ -299,6 +310,7 @@ impl ChartLayoutEngine {
                     measure_offset: global_section_measure_offset,
                     text_metrics: &text_metrics,
                     measures_area_width: content_width - prefix_width - courtesy.width,
+                    words_width: plan.words.under(measure_indices),
                 });
                 let scaled_harmony_style;
                 let harmony_style: &HarmonyStyle = if widths.symbol_scale < 1.0 {

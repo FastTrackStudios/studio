@@ -70,6 +70,8 @@
 //! on the engine's device as it is.
 
 mod drive;
+#[cfg(feature = "window")]
+mod finishing;
 pub mod last_set;
 #[cfg(feature = "window")]
 mod native;
@@ -727,6 +729,19 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     {
         places.note(folder, launcher_home::unix_ms());
     }
+    // A song opened from a file that isn't a session (a REAPER project) is
+    // kept as a song of its own once it's edited. In a window alone: a
+    // command that opens one to look at it leaves nothing behind.
+    if joining.is_none() && !options.headless && !options.drive {
+        let songs = config.songs.clone();
+        let recents = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
+        let locks = places.locks.clone();
+        engine.keep_untitled_in(studio_engine::UntitledHome {
+            folder: Box::new(move |name| launcher_home::new_project_folder(&songs, name)),
+            claim: Box::new(move |folder| locks.take(folder)),
+            saved: Box::new(move |folder| recents.note(folder, launcher_home::unix_ms())),
+        });
+    }
     // Reference mode, asked for (`--reference`, or `reference true` in the
     // config file): before any song or setlist opens, so none
     // brings its plug-ins in, and each setlist opens in it.
@@ -1113,6 +1128,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     .screenset
                     .as_deref()
                     .is_some_and(|set| set.trim().eq_ignore_ascii_case(crate::studio::VENUE));
+            finishing::however_it_ends(engine.clone());
             native::run(platforms, titles, maximized, first_frame);
         }
         // Quit: the phones' link stopped with the windows.
@@ -1121,6 +1137,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         let _ = (titles, first_frame);
         Ok(())
     };
+    // Every edit in its file, whoever still holds the engine: before the
+    // session closes, so what the others in it just sent is in it too.
+    #[cfg(feature = "window")]
+    finishing::finish();
+    // With no window (or none ever opened) nothing above had it.
+    if options.headless || options.drive {
+        engine.finish();
+    }
     // The host closing closes the session: sharing stops (the relay closes
     // every joined window and its socket and ticket go), then the lock goes.
     if joining.is_none() {

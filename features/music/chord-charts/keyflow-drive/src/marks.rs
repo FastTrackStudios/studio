@@ -33,10 +33,11 @@ impl<D: DriveAccess> Account<D> {
         })?;
         let mut lost = None;
         for _ in 0..TRIES {
-            let hash = self.hash_of(&path).await?;
-            let kept = match &hash {
-                Some(_) => read_marks(&self.drive.read(&self.org, &path).await?)?,
-                None => Annotations::default(),
+            // The version of what was read, whatever the folder lists by now.
+            let (kept, hash) = match self.drive.read(&self.org, &path).await {
+                Ok(bytes) => (read_marks(&bytes)?, Some(self.drive.hash_of(&bytes))),
+                Err(DriveError::NotFound { .. }) => (Annotations::default(), None),
+                Err(why) => return Err(why),
             };
             let both = kept.merge(mine);
             if both == kept {
@@ -53,20 +54,6 @@ impl<D: DriveAccess> Account<D> {
         Err(lost.unwrap_or(DriveError::NotFound {
             path: path.as_str().to_owned(),
         }))
-    }
-
-    /// The version of the file at `path` as its folder lists it; none: it isn't there.
-    async fn hash_of(&self, path: &DocPath) -> Result<Option<String>, DriveError> {
-        let folder = path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
-        match self.drive.list(&self.org, folder.as_ref()).await {
-            Ok(listing) => Ok(listing
-                .entries
-                .into_iter()
-                .find(|entry| &entry.path == path)
-                .and_then(|entry| entry.hash)),
-            Err(DriveError::NotFound { .. }) => Ok(None),
-            Err(why) => Err(why),
-        }
     }
 }
 

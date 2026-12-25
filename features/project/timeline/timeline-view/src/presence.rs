@@ -94,6 +94,17 @@ pub(crate) struct Placed {
     pub gain: Option<f64>,
 }
 
+impl Placed {
+    /// Its span, at least wide enough to see.
+    fn span(&self) -> Place {
+        Place::Span {
+            start: self.start,
+            end: self.end,
+            min: 2.0,
+        }
+    }
+}
+
 impl Lanes {
     /// The item `id`, where it's placed (the items are kept by id).
     fn item(&self, id: ItemId) -> Option<&Placed> {
@@ -201,7 +212,7 @@ pub(crate) fn authored(look: &Look, role: &str, or: (f32, f32)) -> (f32, f32) {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Shown {
     pub kind: &'static str,
-    pub person: String,
+    pub person: std::sync::Arc<str>,
     pub over: Over,
 }
 
@@ -225,6 +236,11 @@ pub(crate) enum Place {
 
 pub(crate) fn over(role: &'static str, values: Values, place: Place, (top, height): (f32, f32), layer: u8) -> Over {
     let key = key_of(role, &values);
+    over_of(role, (values, key), place, (top, height), layer)
+}
+
+/// [`over`], its fields' key already worked out.
+fn over_of(role: &'static str, (values, key): (Values, u64), place: Place, (top, height): (f32, f32), layer: u8) -> Over {
     let (start, end, width, full_width) = match place {
         Place::Span { start, end, min } => (start, Some(end.max(start)), min, false),
         Place::At { at, width } => (at, None, width, false),
@@ -248,24 +264,28 @@ pub(crate) fn over(role: &'static str, values: Values, place: Place, (top, heigh
 /// Everything presence draws for `someone` but their pointer.
 pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown> {
     let me = person_values(someone);
+    let person: std::sync::Arc<str> = someone.name.as_str().into();
     let mut out = Vec::new();
-    let mut put = |kind: &'static str, role: &'static str, place: Place, rows: (f32, f32), values: Values, layer: u8| {
-        out.push(Shown {
-            kind,
-            person: someone.name.clone(),
-            over: over(role, values, place, rows, layer),
-        });
-    };
+    // `out` handed in: what a big song's selection adds is added apart.
+    let put_in =
+        |out: &mut Vec<Shown>, kind: &'static str, role: &'static str, place: Place, rows: (f32, f32), values: Values, layer: u8| {
+            out.push(Shown {
+                kind,
+                person: person.clone(),
+                over: over(role, values, place, rows, layer),
+            });
+        };
     // Selected tracks, along their rows.
     for track in &someone.presence.tracks {
         if let Some((top, height)) = lanes.row(*track) {
             let values = me.clone().text("track.name", lanes.name_of(*track));
-            put("track", "selection.track", Place::Row, (top, height), values, 4);
+            put_in(&mut out, "track", "selection.track", Place::Row, (top, height), values, 4);
         }
     }
     // The time selection, over every lane: being dragged, or held.
     if let Some((range, drawing)) = people::time_selection(someone) {
-        put(
+        put_in(
+            &mut out,
             "time",
             "selection.time",
             Place::Span {
@@ -281,7 +301,8 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
     // Razor areas: held, moved along, or being drawn.
     for area in people::razors(&lanes.order(), someone) {
         if let Some((top, height)) = lanes.row(area.track) {
-            put(
+            put_in(
+                &mut out,
                 "razor",
                 "razor",
                 Place::Span {
@@ -298,7 +319,8 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
     // Edit cursors: someone else's (this person's is the canvas's own).
     if !someone.is_me {
         let (w, _) = authored(look, "cursor.edit", (1.0, 1.0));
-        put(
+        put_in(
+            &mut out,
             "cursor",
             "cursor.edit",
             Place::At {
@@ -310,39 +332,42 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
             7,
         );
     }
-    // Selected items: their own box, the item's.
-    for id in people::selected_items(someone) {
-        if let Some(item) = lanes.item(*id)
-            && let Some((top, height)) = lanes.row(item.track)
-        {
-            let values = me.clone().text("item.name", &item.name).color("item.color", item.colour);
-            put(
-                "item",
-                "selection.item",
-                Place::Span {
-                    start: item.start,
-                    end: item.end,
-                    min: 2.0,
-                },
-                (top + 1.0, height - 3.0),
-                values,
-                8,
-            );
-            // Its gain line, to take hold of.
+    // Selected items: their own box, the item's, along each row in turn. A
+    // cut take's slices share a name and a colour: their fields are filled
+    // in once.
+    let mut items: Vec<(&Placed, (f32, f32))> = people::selected_items(someone)
+        .iter()
+        .filter_map(|id| lanes.item(*id))
+        .filter_map(|item| Some((item, lanes.row(item.track)?)))
+        .collect();
+    items.sort_by(|(a, (a_top, _)), (b, (b_top, _))| a_top.total_cmp(b_top).then(a.start.total_cmp(&b.start)));
+    let mut filled: HashMap<(&str, Color), (Values, u64)> = HashMap::new();
+    for (item, (top, height)) in &items {
+        let (values, key) = filled
+            .entry((&item.name, item.colour))
+            .or_insert_with(|| {
+                let values = me.clone().text("item.name", &item.name).color("item.color", item.colour);
+                let key = key_of("selection.item", &values);
+                (values, key)
+            })
+            .clone();
+        out.push(Shown {
+            kind: "item",
+            person: person.clone(),
+            over: over_of("selection.item", (values, key), item.span(), (top + 1.0, height - 3.0), 8),
+        });
+    }
+    // Their gain lines, to take hold of.
+    if someone.is_me {
+        let key = key_of("marquee", &me);
+        for (item, (top, height)) in &items {
             let wide = (item.end - item.start) * f64::from(lanes.pixels_per_second) >= gain::LEAST_PX.0;
-            if let Some(db) = item.gain.filter(|_| someone.is_me && wide && !lanes.banded.contains(&item.track)) {
-                put(
-                    "gain",
-                    "marquee",
-                    Place::Span {
-                        start: item.start,
-                        end: item.end,
-                        min: 2.0,
-                    },
-                    gain_line(db, (top, height)),
-                    me.clone(),
-                    8,
-                );
+            if let Some(db) = item.gain.filter(|_| wide && !lanes.banded.contains(&item.track)) {
+                out.push(Shown {
+                    kind: "gain",
+                    person: person.clone(),
+                    over: over_of("marquee", (me.clone(), key), item.span(), gain_line(db, (*top, *height)), 8),
+                });
             }
         }
     }
@@ -356,7 +381,8 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
     {
         if let Some((top, height)) = lanes.row(span.folder) {
             let values = me.clone().text("item.name", lanes.name_of(span.folder));
-            put(
+            put_in(
+                &mut out,
                 "item",
                 "selection.item",
                 Place::Span {
@@ -375,7 +401,8 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
         Some(Gesture::Marquee { from, to }) => {
             let (from_y, to_y) = (lanes.at(*from).1, lanes.at(*to).1);
             let (start, end) = (from.seconds.min(to.seconds), from.seconds.max(to.seconds));
-            put(
+            put_in(
+                &mut out,
                 "marquee",
                 "marquee",
                 Place::Span { start, end, min: 1.0 },
@@ -402,7 +429,8 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
                     .color("item.color", placed.map_or(Color::rgb(128, 128, 128), |placed| placed.colour))
                     .num("item.fade_in", *fade_in * f64::from(lanes.pixels_per_second))
                     .num("item.fade_out", *fade_out * f64::from(lanes.pixels_per_second));
-                put(
+                put_in(
+                    &mut out,
                     "ghost",
                     "drag.ghost",
                     Place::Span {
@@ -418,7 +446,8 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
         }
         Some(Gesture::Swipe { track, range }) => {
             if let Some((top, height)) = lanes.row(*track) {
-                put(
+                put_in(
+                    &mut out,
                     "ghost",
                     "drag.ghost",
                     Place::Span {
@@ -449,7 +478,7 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
                     .flag("drop.inside", parent.is_some() && parent == after)
                     .text("drop.name", first)
                     .num("drop.count", tracks.len() as f64);
-                put("drop", "drag.tracks", Place::Row, (y - 9.0, 18.0), values, 11);
+                put_in(&mut out, "drop", "drag.tracks", Place::Row, (y - 9.0, 18.0), values, 11);
             }
         }
         // Drawn above: razor areas being drawn or moved, time being selected.
@@ -490,13 +519,13 @@ pub(crate) fn landing(look_at: &Lanes, me: &Someone, landings: &[Landing]) -> Ve
         };
         out.push(Shown {
             kind: "ghost",
-            person: me.name.clone(),
+            person: me.name.as_str().into(),
             over: over("drag.ghost", values, span(), (top + 1.0, height - 3.0), 9),
         });
         if let Some(db) = landing.gain.filter(|_| !look_at.banded.contains(&landing.track)) {
             out.push(Shown {
                 kind: "gain",
-                person: me.name.clone(),
+                person: me.name.as_str().into(),
                 over: over("marquee", person.clone(), span(), gain_line(db, (top, height)), 10),
             });
         }
@@ -526,7 +555,7 @@ pub(crate) fn pointer(look: &Look, lanes: &Lanes, someone: &Someone) -> Option<S
     });
     Some(Shown {
         kind: "pointer",
-        person: someone.name.clone(),
+        person: someone.name.as_str().into(),
         over: Over {
             glide,
             ..over(
@@ -599,12 +628,17 @@ pub(crate) fn Selections(
         is_me: true,
         ..me
     };
-    selected.set(selected_guids(&lanes, people::selected_items(&me)));
     // Each person's drawn as last time unless they, the lanes or the look
     // changed: one person's selection moving draws only theirs again.
     let kept = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Kept::default())));
     let mut kept = kept.borrow_mut();
     let look_key = std::sync::Arc::as_ptr(&look) as usize;
+    // Said again only when it's others: a drag draws this every frame.
+    let picked = people::selected_items(&me);
+    if kept.picked != picked || kept.lanes.as_ref().is_none_or(|was| was.spans != lanes.spans) {
+        kept.picked = picked.to_vec();
+        selected.set(selected_guids(&lanes, picked));
+    }
     if kept.lanes.as_ref() != Some(&lanes) || kept.look != look_key {
         (kept.lanes, kept.look) = (Some(lanes.clone()), look_key);
         kept.people.clear();
@@ -632,6 +666,8 @@ pub(crate) fn Selections(
 #[derive(Default)]
 struct Kept {
     lanes: Option<Lanes>,
+    /// The items the canvas was last told are selected.
+    picked: Vec<ItemId>,
     look: usize,
     people: HashMap<String, (Someone, Vec<Over>)>,
 }
@@ -817,7 +853,7 @@ mod tests {
         let all = shown(&look, &lanes(), &sam);
         let items = of(&all, "item");
         assert_eq!(items.len(), 1, "one selected item, someone else's");
-        assert_eq!(items[0].person, "Sam");
+        assert_eq!(&*items[0].person, "Sam");
         // Over the bass item, in its row less its edges.
         assert_eq!(
             (items[0].over.start, items[0].over.end, items[0].over.top, items[0].over.height),
@@ -855,7 +891,7 @@ mod tests {
         for kind in ["time", "razor", "cursor", "item", "track", "ghost", "pointer"] {
             let found = of(&all, kind);
             assert_eq!(found.len(), 1, "Sam's {kind}");
-            assert_eq!(found[0].person, "Sam Lee");
+            assert_eq!(&*found[0].person, "Sam Lee");
         }
         let anas = shown(&look, &lanes, &ana);
         assert_eq!(of(&anas, "marquee").len(), 1, "Ana's marquee");

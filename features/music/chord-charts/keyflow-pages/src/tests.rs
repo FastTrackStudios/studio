@@ -469,8 +469,48 @@ mod window {
     fn a_toolbar_press_lights_its_mode() {
         let mut window = window();
         let mut at = 0.0;
-        click(&mut window, "[data-tool=input.note]", &mut at);
-        assert_eq!(says(&window, "[data-tool=input.note]", "data-lit").as_deref(), Some("true"));
+        click(&mut window, "[data-tool=way]", &mut at);
+        assert_eq!(says(&window, "[data-tool=way]", "data-lit").as_deref(), Some("true"));
+    }
+
+    #[test]
+    fn duration_mode_is_played_from_the_keyboard_its_keys_on_screen_for_the_mouse() {
+        const PAD: &str = "[data-touch-key=degree-1]";
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        let shift = notation_view::keys::Held {
+            shift: true,
+            ..Default::default()
+        };
+        let mut window = window();
+        let mut at = 0.0;
+        quiet(&mut window, &mut at);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        assert!(window.find(PAD).is_none());
+        window.in_runtime(|| assert!(!keyflow.length_key("Digit6", shift), "outside the mode it's another key"));
+        click(&mut window, "[data-kind=beat][data-bar=2]", &mut at);
+        window.in_runtime(|| assert!(keyflow.press("M", false, false, true)));
+        quiet(&mut window, &mut at);
+        assert!(window.find(PAD).is_some(), "its keys, for a mouse too");
+        assert!(
+            window.find("[data-touch-key=pane-Select]").is_none(),
+            "the other ways are the toolbar's"
+        );
+        assert_eq!(says(&window, "[data-tool=way]", "data-lit").as_deref(), Some("true"));
+        assert_eq!(says(&window, "[data-tool=way]", "data-now").as_deref(), Some("Duration"));
+        window.in_runtime(|| assert!(keyflow.length_key("Digit6", shift)));
+        window.in_runtime(|| assert!(keyflow.press("1", false, false, false)));
+        quiet(&mut window, &mut at);
+        window.in_runtime(|| {
+            let page = keyflow.page.peek();
+            assert_eq!(page.input.duration.value, keyflow_lang::edit::Value::Half);
+            assert!(page.hand.is_some(), "a note written, and in hand");
+        });
+        window.in_runtime(|| assert!(keyflow.press("M", false, false, true)));
+        quiet(&mut window, &mut at);
+        assert!(window.find(PAD).is_none(), "and out again");
     }
 
     #[test]
@@ -548,7 +588,7 @@ mod window {
         window.move_to(top_line, false, at + 10.0);
         window.settle(at + 20.0);
         assert!(!window.find(SHADOW).is_some(), "nothing to enter in Normal mode");
-        click(&mut window, "[data-tool=input.note]", &mut at);
+        click(&mut window, "[data-tool=way]", &mut at);
         window.key("y", at + 5.0);
         window.move_to(top_line, false, at + 10.0);
         window.settle(at + 20.0);
@@ -1218,7 +1258,10 @@ mod window {
                 letter if letter.len() == 1 && !held.shift => letter.to_lowercase(),
                 key => key.to_owned(),
             };
-            assert!(action_for(&key, held).is_some(), "{keys} ({does}): {key} {held:?}");
+            // Duration mode's own are the window's; its lengths are read by
+            // the key's place (`length_key`, tested with the mode).
+            let windows = super::Action::for_window_key(&key, held.ctrl, held.alt, held.shift).is_some() || keys == "Shift+1 – 7";
+            assert!(windows || action_for(&key, held).is_some(), "{keys} ({does}): {key} {held:?}");
         }
     }
 
@@ -2082,7 +2125,7 @@ mod import {
         assert_ne!(came.from, again.from, "never an overwrite");
         let before = window.in_runtime(|| keyflow.library.peek().len());
         let why = window
-            .in_runtime(|| keyflow.import_bytes("notes.cho", &[0xFF, 0xFE, 0x00, 0x01]))
+            .in_runtime(|| keyflow.import_bytes("notes.cho", &[0xFF, 0xFE, 0x00]))
             .expect_err("not a chart");
         assert!(!why.is_empty(), "it says why");
         assert_eq!(
@@ -2341,6 +2384,70 @@ mod import {
         }
     }
 
+    /// The chart view: where the song is and the pencil, the progress, the
+    /// chart, the transport. The pencil swaps the transport for the palette
+    /// and back, and the bars over the chart stay.
+    #[test]
+    fn a_phone_s_pencil_brings_the_palette_in_the_transport_s_place_and_takes_it_away() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
+        for frame in 1..=20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            window.settle(f64::from(frame));
+        }
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut until = |window: &mut Headless, what: &str, done: &dyn Fn(&mut Headless) -> bool| {
+            while !done(window) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                at += 10.0;
+                window.settle(at);
+                assert!(at < 60_000.0, "{what}");
+            }
+            at
+        };
+        until(&mut window, "a phone", &|window| window.in_runtime(|| keyflow.phone()));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        until(&mut window, "the new chart", &|window| drawn(window, "[data-kind=bar]"));
+        window.in_runtime(|| keyflow.touch_done());
+        let (transport, palette) = ("[data-phone=transport-row]", "[data-touch-bar]");
+        let reading = |window: &mut Headless| drawn(window, transport) && !drawn(window, palette);
+        let pencil = |window: &mut Headless, at: f64| {
+            let spot = window
+                .middle("[data-phone=chart-top] [data-phone=edit]")
+                .expect("the pencil over the chart");
+            window.down(spot, at);
+            window.up(spot, at + 10.0);
+        };
+        let now = until(&mut window, "the chart view", &reading);
+        assert!(
+            drawn(&window, "[data-phone=chart-top] [data-phone=practising]"),
+            "where the song is"
+        );
+        let progress = window.middle("[data-phone=progress]").expect("its progress");
+        pencil(&mut window, now);
+        let now = until(&mut window, "the palette", &|window| {
+            drawn(window, palette) && !drawn(window, transport)
+        });
+        assert!(drawn(&window, "[data-phone=edit][data-lit=true]"), "the pencil is lit");
+        assert_eq!(
+            window.middle("[data-phone=progress]"),
+            Some(progress),
+            "the bars over the chart stay"
+        );
+        // Played while it's edited: the keys stay under the finger.
+        let keys = window.middle(palette).expect("its keys");
+        let mut playhead = keyflow.playhead;
+        window.in_runtime(|| playhead.set(1.0));
+        let frames = std::cell::Cell::new(0);
+        let now = until(&mut window, "it plays", &|_| frames.replace(frames.get() + 1) == 10);
+        assert_eq!(window.middle(palette), Some(keys), "the keys stay as it plays");
+        window.in_runtime(|| playhead.set(-1.0));
+        pencil(&mut window, now);
+        until(&mut window, "the chart view again", &reading);
+        assert!(drawn(&window, "[data-phone=edit][data-lit=false]"));
+    }
+
     /// Whether the page is drawn nearer than it's read.
     fn near_now(window: &mut Headless) -> bool {
         let tree = window.tree();
@@ -2420,28 +2527,148 @@ mod import {
         until(&mut window, "the mode", &|window| {
             window.in_runtime(|| keyflow.page.peek().input.by_degree.is_some()) && drawn(window, "[data-touch-key=degree-1]")
         });
-        let mut press = |window: &mut Headless, key: &str, hand: &str| {
+        // `up`: how far the finger goes before it's lifted.
+        let mut flick = |window: &mut Headless, key: &str, up: f32, hand: &str| {
             let spot = window
                 .middle(&format!("[data-touch-key=\"{key}\"]"))
                 .unwrap_or_else(|| panic!("{key} is drawn"));
             window.down(spot, 0.0);
-            window.up(spot, 0.0);
+            let end = (spot.0, spot.1 - up);
+            window.move_to(end, true, 0.0);
+            window.up(end, 0.0);
             until(window, &format!("{key}: {hand}"), &|window| {
                 window.in_runtime(|| keyflow.page.peek().hand.clone().unwrap_or_default()) == hand
             });
         };
-        press(&mut window, "degree-1", "C3");
-        press(&mut window, "degree-3", "E3");
-        press(&mut window, "kind-Chords", "");
-        press(&mut window, "degree-7", "Bdim");
-        press(&mut window, "flat", "Bbdim");
-        press(&mut window, "qualities", "Bbdim");
-        press(&mut window, "quality-maj7", "Bbmaj7");
-        press(&mut window, "qualities", "Bbmaj7");
+        flick(&mut window, "degree-1", 0.0, "C3");
+        flick(&mut window, "degree-3", 0.0, "E3");
+        // Let go over the key above: the next octave, and the key's next
+        // press is a press again.
+        flick(&mut window, "degree-5", 45.0, "G4");
+        flick(&mut window, "degree-6", 0.0, "A4");
+        flick(&mut window, "degree-5", 0.0, "G4");
+        flick(&mut window, "kind-Chords", 0.0, "");
+        flick(&mut window, "degree-7", 0.0, "Bdim");
+        flick(&mut window, "flat", 0.0, "Bbdim");
+        flick(&mut window, "qualities", 0.0, "Bbdim");
+        flick(&mut window, "quality-maj7", 0.0, "Bbmaj7");
+        flick(&mut window, "qualities", 0.0, "Bbmaj7");
         assert!(
             drawn(&window, "[data-touch-key=kind-Rhythms]"),
             "the same key gives the switches back"
         );
+    }
+
+    /// The phone's page with a new chart open, `size` big.
+    fn a_new_chart(size: (u32, u32)) -> (Headless, crate::state::Keyflow, f64) {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), size, 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut ready = |window: &mut Headless, done: &dyn Fn() -> bool| {
+            while !window.in_runtime(done) {
+                at += 10.0;
+                window.settle_until_quiet(at, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
+                assert!(at < 1_000.0, "{size:?} opens");
+            }
+        };
+        ready(&mut window, &|| keyflow.phone() || keyflow.sideways());
+        window.settle_until_quiet(25.0, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        ready(&mut window, &|| {
+            keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty()
+        });
+        (window, keyflow, at)
+    }
+
+    #[test]
+    fn the_way_of_writing_turns_keeps_the_place_and_loses_nothing_typed() {
+        use crate::turning::Way;
+        let (mut window, keyflow, mut at) = a_new_chart((393, 852));
+        let mut done = |window: &mut Headless, what: &dyn Fn()| {
+            window.in_runtime(what);
+            at += 50.0;
+            window.settle_until_quiet(at, std::time::Duration::from_millis(60), std::time::Duration::from_secs(10));
+        };
+        let now = |window: &mut Headless| window.in_runtime(|| (keyflow.way(), keyflow.page.peek().input.cursor));
+        done(&mut window, &|| keyflow.write_in(Way::Notes));
+        done(&mut window, &|| keyflow.touch_does(chart::ChartViewAction::StepChartBar { by: 1 }));
+        let ((way, on), place) = now(&mut window);
+        assert_eq!((way, on, place.bar), (Way::Notes, true, 1));
+        for next in [Way::Duration, Way::Text, Way::Notes, Way::Duration] {
+            done(&mut window, &|| keyflow.turn_way());
+            assert_eq!(now(&mut window), ((next, true), place), "the cursor stays");
+        }
+        // From another mode: the way last used.
+        done(&mut window, &|| keyflow.choose_pane(crate::touch_edit::Pane::Chords));
+        assert_eq!(now(&mut window).0, (Way::Duration, false));
+        done(&mut window, &|| keyflow.turn_way());
+        assert_eq!(now(&mut window).0, (Way::Duration, true));
+        // Text typed is written as the key turns, or stays with why.
+        let text = |window: &mut Headless, typed: &str| {
+            window.in_runtime(|| {
+                for key in typed.chars() {
+                    let _ = keyflow.keys().type_key(&key.to_string(), notation_view::keys::Held::default());
+                }
+            });
+        };
+        done(&mut window, &|| keyflow.turn_way());
+        text(&mut window, "Am7");
+        done(&mut window, &|| keyflow.turn_way());
+        assert_eq!(now(&mut window).0, (Way::Notes, true));
+        assert!(window.in_runtime(|| keyflow.chart.peek().text.contains("Am7")), "written");
+    }
+
+    /// The keys drawn, each with its place: left, top, width, height.
+    fn keys_drawn(window: &mut Headless, size: (u32, u32)) -> Vec<(String, (f32, f32, f32, f32))> {
+        ["Notes", "Chords", "Rhythms"]
+            .map(|kind| format!("kind-{kind}"))
+            .into_iter()
+            .chain(
+                [
+                    "names",
+                    "way",
+                    "pane-Select",
+                    "pane-Chords",
+                    "pane-Words",
+                    "pane-Marks",
+                    "double",
+                    "halve",
+                ]
+                .map(str::to_owned),
+            )
+            .chain(["Whole", "Half", "Quarter", "Eighth", "16th", "32nd"].map(|name| format!("length-{name}")))
+            .chain((1..=7).map(|n| format!("degree-{n}")))
+            .chain(["up", "down", "sharp", "flat", "octave"].map(str::to_owned))
+            .map(|mark| {
+                let at = window.find(&format!("[data-touch-key=\"{mark}\"]"));
+                (mark.clone(), at.unwrap_or_else(|| panic!("{mark} is drawn at {size:?}")))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn duration_mode_s_keys_stand_edge_to_edge_a_finger_wide_the_degrees_tallest() {
+        for size in [(375, 667), (393, 852), (844, 390)] {
+            let (mut window, keyflow, at) = a_new_chart(size);
+            window.in_runtime(|| keyflow.write_in(crate::turning::Way::Duration));
+            window.settle_until_quiet(at + 50.0, std::time::Duration::from_millis(100), std::time::Duration::from_secs(10));
+            let keys = keys_drawn(&mut window, size);
+            for (mark, (_, _, wide, high)) in &keys {
+                let least = if mark.starts_with("degree-") { 56.0 } else { 44.0 };
+                assert!(*wide >= 43.9 && *high >= least - 0.1, "{size:?} {mark}: {wide} by {high}");
+            }
+            let degrees: Vec<_> = keys
+                .iter()
+                .filter(|(mark, _)| mark.starts_with("degree-"))
+                .map(|(_, at)| *at)
+                .collect();
+            assert!(degrees[0].0.abs() < 0.6, "from the very edge: {degrees:?}");
+            for pair in degrees.windows(2) {
+                assert!((pair[0].0 + pair[0].2 - pair[1].0).abs() < 0.6, "nothing between two: {degrees:?}");
+            }
+        }
     }
 
     #[test]
@@ -2998,6 +3225,21 @@ mod live {
         assert_eq!(carried(had.len(), had, now), now.len());
         assert_eq!(carried(3, had, ""), 0);
         assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
+    }
+
+    #[test]
+    fn a_bar_is_followed_to_its_number_after_someone_elses_edit() {
+        let moved = |now: &str| crate::link::Moved::between("#G 92bpm 4/4\n\nVS 3\nG\nC\nD\n\nCH 2\nEm\nAm\n", now);
+        assert_eq!(
+            moved("#A 92bpm 4/4\n\nVS 3\nA\nD\nE\n\nCH 2\nF#m\nBm\n"),
+            None,
+            "every chord another, no bar moved"
+        );
+        let added = moved("#G 92bpm 4/4\n\nIN 1\nD\n\nVS 3\nG\nC\nD\n\nCH 2\nEm\nAm\n").expect("moved");
+        assert_eq!([1, 3, 5].map(|bar| added.bar(bar)), [Some(2), Some(4), Some(6)]);
+        assert_eq!([1, 2].map(|section| added.section(section)), [Some(2), Some(3)]);
+        let taken = moved("#G 92bpm 4/4\n\nVS 2\nG\nD\n\nCH 2\nEm\nAm\n").expect("moved");
+        assert_eq!([1, 2, 3, 4].map(|bar| taken.bar(bar)), [Some(1), None, Some(2), Some(3)]);
     }
 }
 

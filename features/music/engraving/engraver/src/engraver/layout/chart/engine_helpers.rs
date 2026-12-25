@@ -187,14 +187,14 @@ impl ChartLayoutEngine {
     }
 
     /// A section's name as a slim heading over its first line: a capsule for
-    /// each pass it is played as, then its note, from `left`. `staff_top` is
+    /// each pass it is played as, then its note, from `left` and not past `right`. `staff_top` is
     /// where the line's own ink starts from (its staff, or its highest note);
     /// `ink_above` keeps it over what that line writes above its chords (a
     /// sign, an ending's bracket).
     pub(super) fn create_section_heading(
         &self,
         section: &crate::sections::Section,
-        left: f64,
+        (left, right): (f64, f64),
         staff_top: f64,
         ink_above: bool,
         letter: Option<char>,
@@ -244,13 +244,15 @@ impl ChartLayoutEngine {
             x += width + sp * 0.8;
         }
         if let Some(comment) = &section.comment {
-            container.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::text(
+            let mut note = SceneNode::anonymous_leaf(vec![PaintCommand::text(
                 comment.to_uppercase(),
                 "FreeSans",
                 sp * 1.8,
                 Point::new(x, baseline),
                 Color::BLACK,
-            )]));
+            )]);
+            super::notation_renderer::shrink_node_to_max_right(&mut note, right, 0.2);
+            container.add_child(note);
         }
         container
     }
@@ -436,7 +438,25 @@ impl ChartLayoutEngine {
         beats_per_measure: f64,
     ) -> std::collections::HashMap<usize, super::types::MeasureMelodyData> {
         let key_signature = super::key_signature_fifths(chart);
-        let mut melody_data_map = super::expand_melodies_across_measures(section.measures(), beats_per_measure, key_signature);
+        // Notes written as scale degrees, by their names in their bar's key.
+        let is_degree = |bar: &crate::chart::types::Measure| {
+            let mut notes = bar.melodies.iter().flat_map(|melody| &melody.notes);
+            notes.any(|note| note.scale_degree.is_some())
+        };
+        let mut named = std::borrow::Cow::Borrowed(section.measures());
+        for at in 0..named.len() {
+            let changes = chart.key_changes.iter().rev();
+            let changed = changes
+                .map(|change| ((change.section_index, change.position.total_duration.measure), &change.to_key))
+                .find(|((in_section, bar), _)| (*in_section, usize::try_from(*bar).unwrap_or(0)) <= (section_idx, at));
+            let key = changed.map(|(_, key)| key).or(chart.initial_key.as_ref());
+            if let Some(key) = key.filter(|_| is_degree(&named[at])) {
+                for note in named.to_mut()[at].melodies.iter_mut().flat_map(|melody| &mut melody.notes) {
+                    *note = note.sounded_in(key);
+                }
+            }
+        }
+        let mut melody_data_map = super::expand_melodies_across_measures(&named, beats_per_measure, key_signature);
         let chart_proto_clef = self.section_proto_clef(chart, section);
         for (bar, md) in &mut melody_data_map {
             md.clef = chart_proto_clef;

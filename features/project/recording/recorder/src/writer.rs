@@ -4,9 +4,11 @@
 //! past that the capture writes headers saying frames had no room, and the
 //! writer keeps the file in time with silence there. Every file is flushed
 //! (its header brought up to date) at least every [`FLUSH_FRAMES`], so a
-//! crash mid-take leaves a file readable up to the last flush. A write that
-//! fails (a full disk, a folder gone) stops the recording: the capture
-//! stops writing, and the stop says why.
+//! crash mid-take leaves a file readable up to the last flush, and beside
+//! the files is a log of what they are ([`crate::log`]), so the takes can
+//! still be put in the song. A write that fails (a full disk, a folder
+//! gone) stops the recording: the capture stops writing, and the stop gives
+//! what was whole on disk before it, and says why.
 
 use std::{
     collections::BTreeMap,
@@ -20,7 +22,10 @@ use std::{
     time::Duration,
 };
 
-use crate::capture::{PULL, Piece, Shared};
+use crate::{
+    capture::{PULL, Piece, Shared},
+    log::Log,
+};
 
 /// How often (in frames written) every file is brought up to date on disk.
 pub const FLUSH_FRAMES: u64 = 12_000;
@@ -68,6 +73,7 @@ pub(crate) enum ToWriter {
     Begin {
         epoch: u64,
         files: Vec<Track>,
+        log: Option<Log>,
     },
     /// Write out everything for `epoch`, close its files, and say what was
     /// written.
@@ -78,7 +84,7 @@ pub(crate) enum ToWriter {
 }
 
 /// A run of frames the timeline played straight through: a pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Run {
     /// Timeline frame of its first frame.
     pub at: i64,
@@ -95,9 +101,24 @@ pub struct Written {
     pub midi: Vec<(i64, u16, [u8; 3])>,
     /// Frames written as silence because the ring had no room.
     pub dropped: u64,
-    /// Why writing stopped before the recording did: what's above is what
-    /// came until then.
-    pub failed: Option<WriteFailed>,
+    /// Why writing the files stopped, and how many frames of every one are
+    /// whole on disk: the passes may go on past them (the MIDI does).
+    pub failed: Option<(WriteFailed, u64)>,
+}
+
+impl Written {
+    /// The passes as far as the files hold them.
+    pub fn passes_on_disk(&self) -> Vec<Run> {
+        let mut left = self.failed.as_ref().map_or(u64::MAX, |(_, whole)| *whole);
+        self.passes
+            .iter()
+            .map_while(|run| {
+                let frames = run.frames.min(left);
+                left -= frames;
+                (frames > 0).then_some(Run { frames, ..*run })
+            })
+            .collect()
+    }
 }
 
 /// Why writing failed.
@@ -108,38 +129,48 @@ pub struct WriteFailed {
     pub why: String,
 }
 
+/// The most samples one file holds: a WAV counts its bytes in 32 bits, and
+/// past that its length starts again from nothing (3 hours of stereo at
+/// 48 kHz).
+const MOST_SAMPLES: u32 = (u32::MAX - 4_096) / 4;
+
 struct Session {
     files: Vec<Track>,
+    log: Option<Log>,
     written: Written,
     since_flush: u64,
     /// Where the last block written ended on the timeline.
     last_end: Option<i64>,
+    /// Frames of every file, and those of them whole on disk.
+    frames: u64,
+    flushed: u64,
 }
 
 impl Session {
-    fn new(files: Vec<Track>) -> Session {
+    fn new(files: Vec<Track>, log: Option<Log>) -> Session {
         Session {
             files,
+            log,
             written: Written::default(),
             since_flush: 0,
             last_end: None,
+            frames: 0,
+            flushed: 0,
         }
     }
 
     fn fail(&mut self, path: &Path, why: impl ToString, shared: &Shared) {
         if self.written.failed.is_none() {
-            self.written.failed = Some(WriteFailed {
+            let failed = WriteFailed {
                 path: path.display().to_string(),
                 why: why.to_string(),
-            });
+            };
+            self.written.failed = Some((failed, self.flushed));
             shared.failed.store(true, Ordering::Release);
         }
     }
 
     fn frames(&mut self, at: i64, frames: u32, samples: &[f32], channels: usize, shared: &Shared) {
-        if self.written.failed.is_some() {
-            return;
-        }
         // Pulled to a clock it follows, a block starts a sample or two off
         // where the last ended: the same pass. A jump is further.
         let near = (f64::from(frames) * PULL) as u64 + 1;
@@ -151,8 +182,23 @@ impl Session {
             }),
         }
         self.last_end = Some(at + i64::from(frames));
+        self.since_flush += u64::from(frames);
+        let due = self.since_flush >= FLUSH_FRAMES;
+        if self.written.failed.is_some() {
+            // The MIDI goes on: it's in the log, not the files.
+            if due {
+                self.since_flush = 0;
+                self.note();
+            }
+            return;
+        }
         let mut failure = None;
         for track in &mut self.files {
+            let more = frames as usize * track.places.len();
+            if u64::from(track.wav.len()) + more as u64 > u64::from(MOST_SAMPLES) {
+                failure = Some((track.path.clone(), hound::Error::TooWide));
+                break;
+            }
             'frames: for frame in 0..frames as usize {
                 for place in &track.places {
                     let sample = samples.get(frame * channels + place).copied().unwrap_or(0.0);
@@ -166,20 +212,43 @@ impl Session {
                 break;
             }
         }
-        self.since_flush += u64::from(frames);
-        if failure.is_none() && self.since_flush >= FLUSH_FRAMES {
-            self.since_flush = 0;
-            failure = self.flush();
+        if failure.is_none() {
+            self.frames += u64::from(frames);
+            if due {
+                self.since_flush = 0;
+                failure = self.flush();
+            }
         }
         if let Some((path, why)) = failure {
-            self.fail(&path, why, shared);
+            match why {
+                hound::Error::TooWide => self.fail(&path, "the take is as long as a WAV file can be (4 GB)", shared),
+                why => self.fail(&path, why, shared),
+            }
         }
     }
 
+    /// Every file, then the log of them, brought up to date.
     fn flush(&mut self) -> Option<(PathBuf, hound::Error)> {
-        self.files
+        let failed = self
+            .files
             .iter_mut()
-            .find_map(|track| track.wav.flush().err().map(|why| (track.path.clone(), why)))
+            .find_map(|track| track.wav.flush().err().map(|why| (track.path.clone(), why)));
+        if failed.is_none() {
+            self.flushed = self.frames;
+            self.note();
+        }
+        failed
+    }
+
+    /// The log brought up to date. It's only there for a crash: one that
+    /// can't be written never stops the recording.
+    fn note(&mut self) {
+        if let Some(log) = &mut self.log
+            && let Err(why) = log.note(&self.written, self.flushed)
+        {
+            tracing::warn!(%why, "the recording's log can't be written: a crash now would leave its takes to be found by hand");
+            self.log = None;
+        }
     }
 
     fn finish(mut self, shared: &Shared) -> Written {
@@ -194,9 +263,10 @@ impl Session {
                 closing.get_or_insert((track.path, why));
             }
         }
-        if let (None, Some((path, why))) = (&self.written.failed, closing) {
+        if let Some((path, why)) = closing {
             self.fail(&path, why, shared);
         }
+        self.note();
         self.written
     }
 }
@@ -221,8 +291,8 @@ fn drain(
         if !sessions.contains_key(&epoch) {
             while let Ok(message) = told.try_recv() {
                 match message {
-                    ToWriter::Begin { epoch, files } => {
-                        sessions.insert(epoch, Session::new(files));
+                    ToWriter::Begin { epoch, files, log } => {
+                        sessions.insert(epoch, Session::new(files, log));
                     }
                     finish => later.push(finish),
                 }
@@ -277,8 +347,8 @@ pub(crate) fn run(told: Receiver<ToWriter>, mut samples: rtrb::Consumer<f32>, mu
             },
         };
         match message {
-            ToWriter::Begin { epoch, files } => {
-                sessions.insert(epoch, Session::new(files));
+            ToWriter::Begin { epoch, files, log } => {
+                sessions.insert(epoch, Session::new(files, log));
             }
             ToWriter::Finish { epoch, reply } => {
                 // What the capture wrote before it stopped is on the rings.

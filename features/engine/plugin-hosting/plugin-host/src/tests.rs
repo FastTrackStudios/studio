@@ -200,8 +200,10 @@ fn a_change_reads_as_json() {
         parameter: ParameterId::Number(0),
         value: Normalized::new(0.5),
     };
-    let json = serde_json::to_string(&change).unwrap();
-    assert_eq!(serde_json::from_str::<ParameterChange>(&json).unwrap(), change);
+    for change in [change, ParameterChange::State] {
+        let json = serde_json::to_string(&change).unwrap();
+        assert_eq!(serde_json::from_str::<ParameterChange>(&json).unwrap(), change);
+    }
 }
 
 fn at(beats: f64, tempo: f64) -> SongPosition {

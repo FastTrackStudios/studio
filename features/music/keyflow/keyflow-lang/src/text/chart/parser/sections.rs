@@ -14,19 +14,37 @@ use chord_chart::chart::fold::played_length;
 
 // region:    --- Section Parsing
 
+/// Where `mark` is in `line`, but for those inside a note or a name:
+/// `VS 2 (soft: keys, pads)`, `[Solo: sax] 4`, `VS "in, then out"`.
+pub(super) fn marks_outside_notes(line: &str, mark: char) -> impl Iterator<Item = usize> + '_ {
+    let mut inside_until = 0;
+    line.char_indices().filter_map(move |(at, c)| {
+        if at < inside_until {
+            return None;
+        }
+        let close = match c {
+            '(' => Some(')'),
+            '[' => Some(']'),
+            '"' => Some('"'),
+            _ => None,
+        };
+        if let Some(end) = close.and_then(|close| line[at + 1..].find(close)) {
+            inside_until = at + 1 + end + 1;
+        }
+        (c == mark).then_some(at)
+    })
+}
+
 /// A line's section heading, and the music written on the line with it:
 /// `VS 8: Cm | Fm`, `VS 8, Cm | Fm`. A repeat sign's colon isn't one: the
 /// `C` of `C :|` is a chord, not a chorus.
 fn split_heading(line: &str) -> (&str, Option<&str>) {
-    let colon = line
-        .match_indices(':')
-        .map(|(at, _)| at)
-        .find(|at| !line[..*at].ends_with('|') && !line[at + 1..].starts_with('|'));
+    let colon = marks_outside_notes(line, ':').find(|at| !line[..*at].ends_with('|') && !line[at + 1..].starts_with('|'));
     match colon.map(|at| (&line[..at], &line[at + 1..])) {
         Some((_, content)) if content.trim().is_empty() => (line.trim(), None),
         Some((heading, content)) => (heading.trim(), Some(content.trim())),
-        None => match line.split_once(',') {
-            Some((heading, content)) => (heading.trim(), Some(content.trim())),
+        None => match marks_outside_notes(line, ',').next() {
+            Some(at) => (line[..at].trim(), Some(line[at + 1..].trim())),
             None => (line.trim(), None),
         },
     }

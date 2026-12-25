@@ -2,11 +2,13 @@
 //! `ch` the next section whose name starts so, `ch 2` the second of them.
 //! What is found is selected, so Space plays from there.
 
-use app_frame::look::{INK, RIM};
+use app_frame::look::{DIM, INK, PILL, RAISED, RIM};
 use chart::ChartPage;
 use dioxus::prelude::*;
 use notation_view::gesture::Selected;
 
+use crate::arrangement::TOUCH;
+use crate::parts::ACCENT;
 use crate::state::Keyflow;
 
 /// What `typed` names in `page`, looked for from bar `from` on and then from
@@ -55,54 +57,84 @@ pub fn find(page: &ChartPage, typed: &str, from: u32) -> Option<Selected> {
     first_bar(*starting(name.trim()).get(nth)?)
 }
 
-/// The field, over the chart while it's open.
+/// The field, over the chart while it's open; for a finger with what a
+/// keyboard's Enter and Escape do beside it. What names no bar or section
+/// says so once it's asked for.
 #[component]
 pub fn GoTo() -> Element {
     let mut keyflow: Keyflow = use_context();
     let mut open = keyflow.going_to;
     let mut typed = use_signal(String::new);
+    // Asked for, and not there.
+    let mut missed = use_signal(|| false);
     let page = keyflow.last_page;
     if !open() {
         return rsx! {};
     }
+    let by_finger = keyflow.phone() || keyflow.touch_pane().is_some();
     let found = find(&page.read(), &typed(), 0).is_some();
     let mut shut = move || {
         typed.set(String::new());
+        missed.set(false);
         open.set(false);
         keyflow.page_takes_keys();
     };
+    let mut go = move || {
+        let from = keyflow.page.peek().selected.bar().unwrap_or(0);
+        let to = find(&page.peek(), &typed.peek(), from);
+        if let Some(to) = to {
+            keyflow.go(crate::actions::SpaceId::Chart);
+            shut();
+            let _ = keyflow.keys().select(to);
+        } else {
+            missed.set(!typed.peek().trim().is_empty());
+        }
+    };
+    // Below a desktop's bars; a phone's keyboard leaves no room to spare.
+    let down = if by_finger { 12 } else { 56 };
     let edge = if found || typed.read().trim().is_empty() { RIM } else { "#B4545A" };
+    let ink = if found { "#ffffff" } else { DIM };
+    let ground = if found { ACCENT } else { RAISED };
+    let button = format!(
+        "flex:none; height:{TOUCH}px; padding:0 14px; box-sizing:border-box; display:flex; align-items:center; border-radius:12px; font-size:16px; font-weight:600; cursor:pointer; touch-action:manipulation; user-select:none; -webkit-user-select:none;"
+    );
     rsx! {
         div { "data-go-to": "", style: "position:absolute; inset:0; z-index:50;", onclick: move |_| shut(),
-            input {
-                "data-go-to-field": "",
-                r#type: "text",
-                placeholder: "Bar or section",
-                autocomplete: "off",
-                enterkeyhint: "go",
-                value: "{typed}",
-                style: "position:absolute; top:64px; left:50%; transform:translateX(-50%); width:min(280px, 80%); height:44px; box-sizing:border-box; \
-                        padding:0 14px; border-radius:12px; border:1px solid {edge}; background:#1D1E22; color:{INK}; font-size:17px;",
-                onmounted: move |event| async move { let _ = event.set_focus(true).await; },
+            div {
+                style: "position:absolute; top:calc(env(safe-area-inset-top, 0px) + {down}px); left:50%; transform:translateX(-50%); width:min(400px, calc(100% - 24px)); \
+                        box-sizing:border-box; padding:8px; border-radius:18px; border:1px solid {RIM}; background:{PILL}; color:{INK}; box-shadow:0 10px 28px rgba(0,0,0,0.45);",
                 onclick: move |event| event.stop_propagation(),
-                oninput: move |event| typed.set(event.value()),
-                // The field's keys are its own.
-                onkeydown: move |event| {
-                    event.stop_propagation();
-                    match event.key().to_string().as_str() {
-                        "Enter" => {
-                            let from = keyflow.page.peek().selected.bar().unwrap_or(0);
-                            let to = find(&page.peek(), &typed.peek(), from);
-                            if let Some(to) = to {
-                                keyflow.go(crate::actions::SpaceId::Chart);
-                                shut();
-                                let _ = keyflow.keys().select(to);
+                div { style: "display:flex; align-items:center; gap:6px;",
+                    input {
+                        "data-go-to-field": "",
+                        r#type: "text",
+                        placeholder: "Bar or section",
+                        "aria-label": "Bar or section",
+                        "aria-invalid": "{missed}",
+                        autocomplete: "off",
+                        enterkeyhint: "go",
+                        value: "{typed}",
+                        style: "flex:1 1 0; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 12px; border-radius:12px; border:1px solid {edge}; background:#1D1E22; color:{INK}; font-size:17px;",
+                        onmounted: move |event| async move { let _ = event.set_focus(true).await; },
+                        oninput: move |event| { missed.set(false); typed.set(event.value()); },
+                        // The field's keys are its own.
+                        onkeydown: move |event| {
+                            event.stop_propagation();
+                            match event.key().to_string().as_str() {
+                                "Enter" => go(),
+                                "Escape" => shut(),
+                                _ => {}
                             }
-                        }
-                        "Escape" => shut(),
-                        _ => {}
+                        },
                     }
-                },
+                    if by_finger {
+                        div { "data-go-to-cancel": "", role: "button", style: "{button} color:{INK};", onclick: move |_| shut(), "Cancel" }
+                        div { "data-go-to-go": "", role: "button", "aria-disabled": "{!found}", style: "{button} padding:0 18px; background:{ground}; color:{ink};", onclick: move |_| go(), "Go" }
+                    }
+                }
+                if missed() {
+                    div { "data-go-to-missed": "", role: "alert", style: "padding:8px 6px 2px; font-size:14px; overflow-wrap:anywhere;", "No bar or section \u{201c}{typed.read().trim()}\u{201d}" }
+                }
             }
         }
     }

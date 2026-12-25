@@ -17,12 +17,13 @@
 //! `Authorization: Bearer`, refreshed first when it's about to run out; the
 //! `drive_token` cookie goes too (same origin), for plain links.
 //!
-//! Only a browser has `fetch`: built for anything else it compiles (the
-//! workspace's checks build it natively) and every call says Drive can't be
-//! reached.
+//! An app with no page (a desktop or a phone build) reaches Drive the same
+//! way, once it has said how it keeps its sign-in and runs its work
+//! ([`native`]); until then every call says Drive can't be reached.
 
-#[cfg(target_arch = "wasm32")]
 mod live;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;
 pub mod sign_in;
 pub mod space;
 pub mod tree;
@@ -89,10 +90,17 @@ pub struct WebDrive {
     share: Option<(ShareLink, FileParts)>,
     /// Never sends the page's sign-in (the public demo: everyone is a guest, whoever is signed in here).
     anonymous: bool,
+    /// Whose page this is, from its first [`DriveAccess::session`] on: what is
+    /// read and written here is theirs, whoever signs in in another tab.
+    whose: Rc<RefCell<Option<Whose>>>,
+    /// The sign-in here as the page opened.
+    began: Option<String>,
     /// Drive's `/sync`, once something needs it.
-    #[cfg(target_arch = "wasm32")]
     live: Rc<RefCell<Option<live::Live>>>,
 }
+
+/// How long until a page whose sign-in ran out tries again to hear of changes.
+const SIGNED_OUT_WAIT_MS: u32 = 5_000;
 
 impl WebDrive {
     /// Drive's API at `base` (no trailing `/`), opened through `share` if given.
@@ -101,7 +109,8 @@ impl WebDrive {
             base: base.trim_end_matches('/').to_owned(),
             share: share.map(|link| (link, Rc::default())),
             anonymous: false,
-            #[cfg(target_arch = "wasm32")]
+            whose: Rc::default(),
+            began: sign_in::signed_in(),
             live: Rc::default(),
         }
     }
@@ -116,29 +125,86 @@ impl WebDrive {
     }
 
     /// The page's token, unless this drive is a guest's.
-    async fn token(&self) -> Option<String> {
+    ///
+    /// # Errors
+    ///
+    /// [`DriveError::SignedOut`]: the sign-in kept is another person's by now.
+    async fn token(&self) -> Result<Option<String>, DriveError> {
         if self.anonymous {
-            None
-        } else {
-            sign_in::fresh_token(FRESH_MS).await
+            return Ok(None);
         }
+        let Some(fresh) = sign_in::fresh(FRESH_MS).await else {
+            return Ok(None);
+        };
+        let whose = self.whose.borrow().clone();
+        // Opened with no network, for the sign-in here then: nobody else's.
+        // (A share link opens to anyone.)
+        if whose.is_none() && self.share.is_none() && self.began.as_ref().is_some_and(|began| *began != fresh.sign_in) {
+            return Err(DriveError::SignedOut);
+        }
+        if let Some(whose) = whose.filter(|whose| whose.sign_in != fresh.sign_in) {
+            let session = self.session_of(Some(fresh.token.clone())).await?;
+            if !whose.is(&session) {
+                return Err(DriveError::SignedOut);
+            }
+            *self.whose.borrow_mut() = Some(Whose {
+                sign_in: fresh.sign_in,
+                who: session.who,
+            });
+        }
+        Ok(Some(fresh.token))
+    }
+
+    /// `path` is `hash` on Drive itself, asked of it: a page whose browser has
+    /// no room for Drive's copy isn't told what became of its write.
+    async fn on_drive(&self, org: &OrgId, path: &DocPath, hash: &str) -> Result<(), DriveError> {
+        let folder = path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
+        for wait in [0, 500, 2000] {
+            drive_client::sleep(wait).await;
+            let listing = self.list(org, folder.as_ref()).await?;
+            if listing
+                .entries
+                .iter()
+                .any(|entry| entry.path == *path && entry.hash.as_deref() == Some(hash))
+            {
+                return Ok(());
+            }
+        }
+        Err(DriveError::Unreachable {
+            why: format!("Drive doesn't have {} as it is here yet", path.as_str()),
+        })
+    }
+
+    async fn session_of(&self, token: Option<String>) -> Result<Session, DriveError> {
+        let orgs = net::fetch("GET", self.url("/orgs"), None, None, token, "orgs".to_owned()).await?;
+        Ok(parsed::<Orgs>(&orgs)?.into())
     }
 
     /// Drive's `/sync`, connected the first time it's asked for, with the
     /// page's token (the newest, each time).
-    #[cfg(target_arch = "wasm32")]
-    async fn live(&self) -> live::Live {
-        let token = self.token().await;
+    async fn live(&self) -> Result<live::Live, DriveError> {
+        if !net::started() {
+            return Err(DriveError::Unreachable {
+                why: "this app hasn't said how it reaches Drive".into(),
+            });
+        }
+        let token = self.token().await?;
         if let Some(live) = self.live.borrow().clone() {
             live.set_token(token);
-            return live;
+            return Ok(live);
         }
-        let page = web_sys::window()
-            .and_then(|window| window.location().origin().ok())
-            .unwrap_or_default();
-        let live = live::Live::connect(sync_url(&self.base, &page), token);
+        let live = live::Live::connect(sync_url(&self.base, &net::origin()), token);
         *self.live.borrow_mut() = Some(live.clone());
-        live
+        Ok(live)
+    }
+
+    /// Whoever was signed in has left: nothing more is asked of Drive for
+    /// them, and `orgs`' documents are let go of, so what this device keeps
+    /// of them can be taken away. Not to be used afterwards.
+    pub fn leave(&self, orgs: &[OrgId]) {
+        if let Some(live) = self.live.borrow_mut().take() {
+            live.leave(orgs);
+        }
     }
 
     /// A share link's part for `path`, and the link.
@@ -169,52 +235,50 @@ impl WebDrive {
     /// own connection to it: each thing `met` is told. The document may be one
     /// that holds nothing, a place to meet.
     pub fn meet(&self, doc_id: &str, met: impl FnMut(Met) + 'static) -> Crowd {
-        #[cfg(target_arch = "wasm32")]
-        {
-            let (drive, doc) = (self.clone(), doc_id.to_owned());
-            let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
-            let (holding, stopped) = (held.clone(), Rc::new(std::cell::Cell::new(false)));
-            let stopping = stopped.clone();
-            let (again, mut met) = (drive.clone(), met);
-            let told: Box<dyn FnMut(Met)> = Box::new(move |now| {
-                if now == Met::Cut {
-                    // Its sign-in may have run out: the next connection has a fresh one.
-                    let drive = again.clone();
-                    wasm_bindgen_futures::spawn_local(async move { drop(drive.live().await) });
-                }
-                met(now);
-            });
-            let saying = (drive.clone(), doc.clone());
-            wasm_bindgen_futures::spawn_local(async move {
-                let live = drive.live().await;
-                if !stopping.get() {
-                    *holding.borrow_mut() = Some(live.listen(&doc, told));
-                }
-            });
-            // At once where there is a connection, so what's said stays in order;
-            // before there is one nobody would hear it.
-            let say: Rc<dyn Fn(String)> = Rc::new(move |json| {
-                let (drive, doc) = &saying;
-                let live = drive.live.borrow().clone();
-                if let Some(live) = live {
-                    live.say(doc, json);
-                }
-            });
-            Crowd {
-                say,
-                _listening: Subscription::new(move || {
-                    stopped.set(true);
-                    held.borrow_mut().take();
-                }),
+        let (drive, doc) = (self.clone(), doc_id.to_owned());
+        let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
+        let (holding, stopped) = (held.clone(), Rc::new(std::cell::Cell::new(false)));
+        let stopping = stopped.clone();
+        let (again, mut met) = (drive.clone(), met);
+        let told: Box<dyn FnMut(Met)> = Box::new(move |now| {
+            if now == Met::Cut {
+                // Its sign-in may have run out: the next connection has a fresh one.
+                let drive = again.clone();
+                net::spawn(async move { drop(drive.live().await) });
             }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = (doc_id, met);
-            Crowd {
-                say: Rc::new(|_| {}),
-                _listening: Subscription::new(|| {}),
+            met(now);
+        });
+        let saying = (drive.clone(), doc.clone());
+        net::spawn(async move {
+            let live = loop {
+                if let Ok(live) = drive.live().await {
+                    break live;
+                }
+                // Nobody signed in just now: once they are, it is heard again.
+                drive_client::sleep(SIGNED_OUT_WAIT_MS).await;
+                if stopping.get() {
+                    return;
+                }
+            };
+            if !stopping.get() {
+                *holding.borrow_mut() = Some(live.listen(&doc, told));
             }
+        });
+        // At once where there is a connection, so what's said stays in order;
+        // before there is one nobody would hear it.
+        let say: Rc<dyn Fn(String)> = Rc::new(move |json| {
+            let (drive, doc) = &saying;
+            let live = drive.live.borrow().clone();
+            if let Some(live) = live {
+                live.say(doc, json);
+            }
+        });
+        Crowd {
+            say,
+            _listening: Subscription::new(move || {
+                stopped.set(true);
+                held.borrow_mut().take();
+            }),
         }
     }
 
@@ -237,7 +301,7 @@ impl WebDrive {
 
     fn get(&self, route: &str, range: Option<ByteRange>, what: &str) -> impl Future<Output = Result<Vec<u8>, DriveError>> + 'static {
         let (url, what, drive) = (self.url(route), what.to_owned(), self.clone());
-        async move { net::fetch("GET", url, None, range, drive.token().await, what).await }
+        async move { net::fetch("GET", url, None, range, drive.token().await?, what).await }
     }
 
     /// `method` `route` with a JSON `body`, its answer's bytes.
@@ -255,7 +319,7 @@ impl WebDrive {
                 url,
                 Some((body.into_bytes(), "application/json")),
                 None,
-                drive.token().await,
+                drive.token().await?,
                 what,
             )
             .await
@@ -297,7 +361,8 @@ fn parsed<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, DriveError>
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser's fetch is refused"))]
 fn refused(status: u16, what: &str) -> DriveError {
     match status {
-        401 | 403 => DriveError::Denied,
+        401 => DriveError::SignedOut,
+        403 => DriveError::Denied,
         404 => DriveError::NotFound { path: what.to_owned() },
         410 => DriveError::Expired,
         409 => DriveError::Conflict {
@@ -490,9 +555,34 @@ fn changes(org: &OrgId, before: &Listing, after: &Listing) -> Vec<Change> {
     changed.chain(gone).collect()
 }
 
+/// The person a page is open for, and the sign-in last known to be theirs.
+#[derive(Debug, Clone, PartialEq)]
+struct Whose {
+    sign_in: String,
+    who: Option<String>,
+}
+
+impl Whose {
+    /// Whether `session` is the same person's.
+    fn is(&self, session: &Session) -> bool {
+        session.signed_in && session.who == self.who
+    }
+}
+
 impl DriveAccess for WebDrive {
     async fn session(&self) -> Result<Session, DriveError> {
-        Ok(parsed::<Orgs>(&self.get("/orgs", None, "orgs").await?)?.into())
+        let fresh = match self.anonymous {
+            true => None,
+            false => sign_in::fresh(FRESH_MS).await,
+        };
+        let session = self.session_of(fresh.as_ref().map(|fresh| fresh.token.clone())).await?;
+        if let Some(fresh) = fresh.filter(|_| session.signed_in) {
+            self.whose.borrow_mut().get_or_insert(Whose {
+                sign_in: fresh.sign_in,
+                who: session.who.clone(),
+            });
+        }
+        Ok(session)
     }
 
     async fn list(&self, org: &OrgId, folder: Option<&DocPath>) -> Result<Listing, DriveError> {
@@ -529,7 +619,7 @@ impl DriveAccess for WebDrive {
                 url,
                 Some((body.into_bytes(), "application/json")),
                 None,
-                self.token().await,
+                self.token().await?,
                 hash.to_owned(),
             )
             .await?,
@@ -549,14 +639,22 @@ impl DriveAccess for WebDrive {
 
     fn subscribe(&self, org: &OrgId, folder: &DocPath, changed: OnChange) -> Subscription {
         // Signed in: told over /sync as any device changes the tree.
-        #[cfg(target_arch = "wasm32")]
         if self.share.is_none() {
             let (drive, org, folder) = (self.clone(), org.clone(), folder.clone());
             let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
             let stopped = Rc::new(std::cell::Cell::new(false));
             let (holding, stopping) = (held.clone(), stopped.clone());
-            wasm_bindgen_futures::spawn_local(async move {
-                let live = drive.live().await;
+            net::spawn(async move {
+                let live = loop {
+                    if let Ok(live) = drive.live().await {
+                        break live;
+                    }
+                    // Nobody signed in just now: once they are, it is heard again.
+                    drive_client::sleep(SIGNED_OUT_WAIT_MS).await;
+                    if stopping.get() {
+                        return;
+                    }
+                };
                 if !stopping.get() {
                     *holding.borrow_mut() = Some(live.subscribe(&org, &folder, changed));
                 }
@@ -582,22 +680,14 @@ impl DriveAccess for WebDrive {
             self.url(&format!("/blobs/{hash}")),
             Some((bytes, "application/octet-stream")),
             None,
-            self.token().await,
+            self.token().await?,
             path.0.clone(),
         )
         .await?;
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.live().await.put(org, path, size, &hash, base).await?;
-            Ok(hash)
+        if self.live().await?.put(org, path, size, &hash, base).await? == live::Answer::Unsaid {
+            self.on_drive(org, path, &hash).await?;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = (org, size, base);
-            Err(DriveError::Unreachable {
-                why: "only a browser reaches Drive's /sync this way".into(),
-            })
-        }
+        Ok(hash)
     }
 
     async fn comments(&self, link: &ShareLink, path: &DocPath) -> Result<Vec<Comment>, DriveError> {
@@ -663,23 +753,22 @@ impl WebDrive {
     /// copy is here, and what it edited sent. Refused for a share link's
     /// page and when nobody is signed in: the registry is the org's.
     async fn in_registry<T>(&self, org: &OrgId, work: impl FnOnce(&loro::LoroDoc) -> Result<T, DriveError>) -> Result<T, DriveError> {
-        if self.share.is_some() || self.token().await.is_none() {
+        if self.share.is_some() {
             return Err(DriveError::Denied);
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let (live, doc_id) = (self.live().await, space::space_doc(org));
-            let doc = live.synced_doc(&doc_id).await?;
-            let done = work(&doc)?;
-            live.commit(&doc_id);
-            Ok(done)
+        if self.token().await?.is_none() {
+            return Err(DriveError::SignedOut);
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = (org, work);
-            Err(DriveError::Unreachable {
-                why: "only a browser reaches Drive's /sync this way".into(),
-            })
+        let (live, doc_id) = (self.live().await?, space::space_doc(org));
+        let doc = live.synced_doc(&doc_id).await?;
+        let done = work(&doc)?;
+        live.commit(&doc_id);
+        // A link handed out before Drive has it opens nothing.
+        match live.saved(&doc_id).await? {
+            live::Answer::Saved => Ok(done),
+            live::Answer::Unsaid => Err(DriveError::Unreachable {
+                why: "there is no room left here, so whether Drive has it isn't known: look before trying again".into(),
+            }),
         }
     }
 
@@ -890,6 +979,27 @@ mod net {
         Ok(js_sys::Uint8Array::new(&body).to_vec())
     }
 
+    /// A page is ready from the start.
+    pub fn started() -> bool {
+        true
+    }
+
+    pub fn origin() -> String {
+        web_sys::window()
+            .and_then(|window| window.location().origin().ok())
+            .unwrap_or_default()
+    }
+
+    /// Now, ms since the epoch.
+    pub fn now_ms() -> f64 {
+        js_sys::Date::now()
+    }
+
+    /// `work` on the page's own executor.
+    pub fn spawn(work: impl Future<Output = ()> + 'static) {
+        wasm_bindgen_futures::spawn_local(work);
+    }
+
     /// `ms` milliseconds, on the page's timer.
     async fn sleep(ms: u32) {
         let promise = js_sys::Promise::new(&mut |done, _| {
@@ -908,7 +1018,7 @@ mod net {
     ) -> Subscription {
         let stopped = Rc::new(Cell::new(false));
         let running = stopped.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        spawn(async move {
             while !running.get() {
                 let answer = ask().await;
                 if running.get() {
@@ -923,34 +1033,7 @@ mod net {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-mod net {
-    //! Not a browser: no `fetch`.
-
-    use std::future::Future;
-
-    use drive_access::{ByteRange, DriveError, Subscription};
-
-    pub async fn fetch(
-        _method: &str,
-        _url: String,
-        _body: Option<(Vec<u8>, &'static str)>,
-        _range: Option<ByteRange>,
-        _bearer: Option<String>,
-        _what: String,
-    ) -> Result<Vec<u8>, DriveError> {
-        Err(DriveError::Unreachable {
-            why: "only a browser reaches Drive this way".into(),
-        })
-    }
-
-    pub fn every<T: 'static, F: Future<Output = T> + 'static>(
-        _ms: u32,
-        _ask: impl Fn() -> F + 'static,
-        _told: impl FnMut(T) + 'static,
-    ) -> Subscription {
-        Subscription::new(|| {})
-    }
-}
+use native as net;
 
 #[cfg(test)]
 mod tests {
@@ -1080,8 +1163,14 @@ mod tests {
             token: "t".into(),
         };
         for drive in [WebDrive::new("/api", Some(link)), WebDrive::anonymous("/api")] {
-            assert!(matches!(pollster::block_on(drive.projects(&org)), Err(DriveError::Denied)));
-            assert!(matches!(pollster::block_on(drive.remove_share(&org, "t")), Err(DriveError::Denied)));
+            assert!(matches!(
+                pollster::block_on(drive.projects(&org)),
+                Err(DriveError::Denied | DriveError::SignedOut)
+            ));
+            assert!(matches!(
+                pollster::block_on(drive.remove_share(&org, "t")),
+                Err(DriveError::Denied | DriveError::SignedOut)
+            ));
         }
     }
 }

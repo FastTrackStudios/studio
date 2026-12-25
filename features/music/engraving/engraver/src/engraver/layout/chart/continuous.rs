@@ -27,6 +27,31 @@ use crate::sections::SectionType;
 use kurbo::Affine;
 use tracing::debug;
 
+/// A line laid down a column: from where to where, its air left out.
+struct Laid {
+    top: f64,
+    bottom: f64,
+}
+
+/// Where each of `lines` starts for every page `page` tall but the last to be
+/// full: what the page's last line leaves at its foot is shared between its
+/// lines, the first staying where it is.
+fn filled(lines: &[Laid], page: f64) -> Vec<f64> {
+    let on = |line: &Laid| (line.top / page).floor();
+    let mut tops = Vec::with_capacity(lines.len());
+    for lines in lines.chunk_by(|a, b| on(a) == on(b)) {
+        let last = tops.len() + lines.len() == tops.capacity();
+        let left = lines.last().map_or(0.0, |line| (on(line) + 1.0) * page - line.bottom);
+        let share = if last {
+            0.0
+        } else {
+            left.max(0.0) / (lines.len() - 1).max(1) as f64
+        };
+        tops.extend(lines.iter().enumerate().map(|(n, line)| line.top + share * n as f64));
+    }
+    tops
+}
+
 impl ChartLayoutEngine {
     /// Where a line `height` tall that would start at `y` starts in a column
     /// of pages `page` tall: there, else at the top of the next page when it
@@ -43,8 +68,23 @@ impl ChartLayoutEngine {
         if crosses && y > first + top + 0.01 { first + page + top } else { y }
     }
 
-    /// Layout chart in continuous scroll mode.
+    /// Layout chart in continuous scroll mode: a column in pages is laid
+    /// twice, first to learn which lines each page holds.
     pub(super) fn layout_continuous(&self, chart: &Chart, width: f64) -> ChartLayoutResult {
+        let (layout, lines) = self.lay_column(chart, width, None);
+        let Some(page) = self.config.column_page_height else {
+            return layout;
+        };
+        let tops = filled(&lines, page);
+        if tops.iter().zip(&lines).all(|(top, line)| (top - line.top).abs() < 0.01) {
+            return layout;
+        }
+        self.lay_column(chart, width, Some(&tops)).0
+    }
+
+    /// The column, its lines starting at `tops` where they're given, and
+    /// where each line came.
+    fn lay_column(&self, chart: &Chart, width: f64, tops: Option<&[f64]>) -> (ChartLayoutResult, Vec<Laid>) {
         let ctx_owned = LayoutContextOwned::new_minimal(self.styled_for_config());
         let ctx = ctx_owned.as_context();
         let (text_metrics, harmony_style) = self.measured_fonts();
@@ -55,6 +95,7 @@ impl ChartLayoutEngine {
 
         let mut root = SceneNode::group(SemanticId::new(ElementType::Page, 0));
         let mut total_height = self.config.margins.top;
+        let mut laid = Vec::new();
         let mut id_counter = 100u64;
         let mut global_system_index = 0usize;
         let mut global_measure_index = 0usize;
@@ -193,6 +234,8 @@ impl ChartLayoutEngine {
                     .iter()
                     .filter_map(|idx| chart_section.measures().get(*idx).cloned())
                     .collect();
+                // Room for one row of words is in the reserve; each more takes its own.
+                let more_rows = lyric_lane::lyric_rows(chart_section, measure_indices).saturating_sub(1);
                 let system_bottom_reserve = if section_folded {
                     self.config.spatium * 1.0
                 } else if self.config.section_labels_over_staff {
@@ -200,6 +243,10 @@ impl ChartLayoutEngine {
                 } else {
                     // Room for the lyric line under any cues.
                     self.config.spatium * if system_lyrics { 8.0 } else { 4.5 }
+                } + if section_folded {
+                    0.0
+                } else {
+                    3.1 * self.config.spatium * more_rows as f64
                 };
                 let labelled = sys_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header();
                 // A folded row's rule carries its name already.
@@ -246,6 +293,7 @@ impl ChartLayoutEngine {
                     + row_height
                     + melody_extra_below
                     + system_bottom_reserve;
+                let mut air = 0.0;
                 if let Some(page) = self.config.column_page_height {
                     // All of a line's own bars, and the next one's first: its push is drawn in this line.
                     let next = measure_indices
@@ -254,7 +302,11 @@ impl ChartLayoutEngine {
                         .or_else(|| chart.sections.get(section_idx + 1)?.measures().first());
                     let bare =
                         !section_folded && !system_lyrics && next.is_none_or(|bar| !opens_pushed(bar)) && only_slashes(&system_measures);
-                    total_height = self.column_line_top(total_height, system_height, page, if bare { 0.5 } else { 1.0 });
+                    air = if bare { 0.5 } else { 1.0 };
+                    total_height = match tops.and_then(|tops| tops.get(global_system_index)) {
+                        Some(top) => *top,
+                        None => self.column_line_top(total_height, system_height, page, air),
+                    };
                 }
                 let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
 
@@ -279,6 +331,7 @@ impl ChartLayoutEngine {
                     measure_offset: global_section_measure_offset,
                     text_metrics: &text_metrics,
                     measures_area_width: content_width - prefix_width - courtesy.width,
+                    words_width: plan.words.under(measure_indices),
                 });
                 let actual_system_width = widths.actual_system_width(prefix_width + courtesy.width, content_width);
                 let base_measure_width = widths.base_measure_width;
@@ -314,7 +367,7 @@ impl ChartLayoutEngine {
                     let letter = section_letters.get(&section_idx).copied();
                     let section_heading = self.create_section_heading(
                         &chart_section.section,
-                        content_x,
+                        (content_x, content_x + content_width),
                         staff_y - melody_extra_above - system_artic_lift,
                         ink_above,
                         letter,
@@ -492,6 +545,10 @@ impl ChartLayoutEngine {
                 } else {
                     system_height
                 };
+                laid.push(Laid {
+                    top: total_height,
+                    bottom: total_height + system_height - self.config.spatium * air,
+                });
                 total_height += system_height + spacing;
                 global_system_index += 1;
             }
@@ -509,12 +566,13 @@ impl ChartLayoutEngine {
 
         total_height += self.config.margins.bottom;
 
-        ChartLayoutResult {
+        let layout = ChartLayoutResult {
             scene: root,
             pages: Vec::new(),
             total_height,
             total_width: width,
             beat_positions,
-        }
+        };
+        (layout, laid)
     }
 }

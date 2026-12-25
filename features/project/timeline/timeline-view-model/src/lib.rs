@@ -402,9 +402,17 @@ pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
         .collect()
 }
 
+/// The items picked in `timeline`, to look each of a big song's up in.
+fn picked(timeline: Option<&Timeline>) -> rustc_hash::FxHashSet<ItemId> {
+    timeline
+        .map(|timeline| timeline.presence.items.iter().copied().collect())
+        .unwrap_or_default()
+}
+
 /// Every item's box, in the project's order, selection from the timeline.
 pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow> {
     let rigs = rigs(project);
+    let picked = picked(timeline);
     project
         .items
         .all()
@@ -425,7 +433,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 label: Some(name.clone()),
                 name,
                 muted: item.muted,
-                selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
+                selected: picked.contains(&item.id),
                 color: colour,
                 kind: item.kind.as_str().into(),
                 media: audio.as_ref().map(|audio| audio.source.clone()),
@@ -1004,6 +1012,7 @@ impl ItemsMemo {
     pub fn items(&mut self, project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow> {
         self.update(project);
         let (kept, tracks) = (&self.kept, &mut self.tracks);
+        let picked = picked(timeline);
         project
             .items
             .all()
@@ -1023,7 +1032,7 @@ impl ItemsMemo {
                     label: Some(memo.name.clone()),
                     name: memo.name.clone(),
                     muted: item.muted,
-                    selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
+                    selected: picked.contains(&item.id),
                     color: memo.colour,
                     kind: memo.kind.clone(),
                     media: memo.media.clone(),

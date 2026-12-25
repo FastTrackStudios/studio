@@ -4134,3 +4134,38 @@ fn an_item_that_plays_backwards_is_cut_at_either_end_by_its_text() {
         assert_eq!(from.apply_all(&edits).as_ref(), Ok(&to), "to {position}, {length} s, from {offset}");
     }
 }
+
+#[test]
+fn an_item_shortened_under_its_old_fades_by_its_text_is_cut() {
+    let whole = Item {
+        offset: 2.0,
+        fade_in: item::Fade::linear(1.0),
+        fade_out: item::Fade::linear(2.0),
+        snap_offset: 0.5,
+        ..Item::new(ItemId(1), TrackId(1), "audio", 4.0, 4.0)
+    };
+    let holding = |item: Item| ProjectState::from_parts([track::Track::new(TrackId(1), "Vox")], [item]);
+    let from = holding(whole.clone());
+    for (length, rate, fades) in [(1.0, 1.0, 0.25), (1.0, 2.0, 0.5), (3.0, 1.0, 0.0), (8.0, 0.5, 4.0)] {
+        let to = holding(Item {
+            length,
+            rate,
+            fade_in: item::Fade::linear(fades),
+            fade_out: item::Fade::linear(fades),
+            ..whole.clone()
+        });
+        let edits = crate::diff::changes(&from, &to);
+        let anew = |edit: &ProjectAction| {
+            matches!(
+                edit,
+                ProjectAction::Item(ItemAction::RemoveItem { .. } | ItemAction::AddItem { .. })
+            )
+        };
+        assert!(!edits.iter().any(anew), "in place: {edits:?}");
+        assert_eq!(
+            from.apply_all(&edits).as_ref(),
+            Ok(&to),
+            "{length} s at {rate}, fades of {fades}: {edits:?}"
+        );
+    }
+}

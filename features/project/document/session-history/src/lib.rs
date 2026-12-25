@@ -21,12 +21,16 @@
 //! - **a `.session` and no history**: a new history built from the text (one step).
 //! - **neither**: a new, empty session.
 //!
+//! What's changed in a text is read against the save it was made from
+//! (`disk`): steps made here since that save stay.
+//!
 //! Without a folder it's a document in memory, as `project-document` is.
 #![expect(
     clippy::result_large_err,
     reason = "SessionError says where and why a session did not read or write"
 )]
 
+mod disk;
 mod kept;
 mod store;
 #[cfg(test)]
@@ -36,7 +40,7 @@ mod writer;
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError},
 };
 
 use loro_project::LoroProject;
@@ -44,8 +48,9 @@ use project::{ProjectAction, ProjectError, ProjectState};
 use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
 
-use store::Store;
+use disk::{OnDisk, Stamps, stamp, write_over};
 pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
+use store::{Store, Written};
 use sync::{SyncError, Update, Version};
 
 /// The history's file name, in the session folder.
@@ -70,6 +75,11 @@ struct Shared {
     /// reads. `inner` is held across disk work (a save, a restore, an
     /// open), and a window asks every frame.
     folder_now: Mutex<Option<PathBuf>>,
+    /// Which document is open, copied out the same way.
+    which: Mutex<Which>,
+    /// Held while the song open and one made ready change places: until it's
+    /// let go, the one going out is in neither place.
+    switching: Mutex<()>,
     /// Songs made ready to open ([`SessionHistory::prepare`]), by folder:
     /// each opened whole, its project worked out. Opening one swaps it in.
     prepared: Mutex<std::collections::HashMap<PathBuf, Prepared>>,
@@ -97,6 +107,57 @@ struct Shared {
 struct HeldInner<'a> {
     inner: MutexGuard<'a, Inner>,
     folder_now: &'a Mutex<Option<PathBuf>>,
+    which: &'a Mutex<Which>,
+}
+
+/// Which document is open, and those open before it.
+struct Which {
+    id: u64,
+    /// How many times another took the open one's place.
+    replaced: u64,
+    /// Whether it's anyone's: no folder, and nothing ever done in it.
+    blank: bool,
+    /// Whether it's our copy of somebody else's session
+    /// ([`SessionHistory::follow`]): theirs to keep, not ours.
+    theirs: bool,
+    /// Whether it was blank as somebody else's session was joined: theirs
+    /// from its name on, with what was done in it before that arrived.
+    joining: bool,
+    /// The last ones let go, each with its folder: an edit still on its way
+    /// to one is put there ([`SessionHistory::receive_of`]).
+    left: std::collections::VecDeque<(u64, Option<PathBuf>)>,
+}
+
+/// How many documents let go are remembered ([`Which::left`]).
+const LEFT_KEPT: usize = 32;
+
+impl Which {
+    fn of(inner: &Inner) -> Which {
+        Which {
+            id: inner.id,
+            replaced: 0,
+            blank: inner.is_blank(),
+            theirs: false,
+            joining: false,
+            left: std::collections::VecDeque::new(),
+        }
+    }
+
+    /// `inner` is open now, in place of the one in `folder`, if it's another.
+    fn now(&mut self, inner: &Inner, folder: Option<&PathBuf>) {
+        if self.id != inner.id {
+            if self.left.len() == LEFT_KEPT {
+                self.left.pop_front();
+            }
+            self.left.push_back((self.id, folder.cloned()));
+            self.id = inner.id;
+            self.replaced += 1;
+            self.blank = true;
+            self.theirs = false;
+            self.joining = false;
+        }
+        self.blank = self.blank && inner.is_blank();
+    }
 }
 
 impl core::ops::Deref for HeldInner<'_> {
@@ -116,6 +177,10 @@ impl Drop for HeldInner<'_> {
     fn drop(&mut self) {
         let now = self.inner.folder.as_ref().map(|folder| &folder.path);
         let mut published = self.folder_now.lock().unwrap_or_else(PoisonError::into_inner);
+        self.which
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .now(&self.inner, published.as_ref());
         if published.as_ref() != now {
             *published = now.cloned();
         }
@@ -136,45 +201,28 @@ const HOLD_AT_MOST: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// A song opened ahead: the document (a session of its own, which
 /// [`SessionHistory::song`] hands out to read and edit while another song
-/// is open), its project as it was worked out, and its text file as it was
-/// then (a text changed since, by anyone but this document's own save, is
-/// read again on opening, by the rules above, not swapped in stale).
+/// is open), and its project as it was worked out. A text changed since, by
+/// anyone but this document's own save ([`Folder::seen`]), is taken in as
+/// it's opened, by the rules above, not swapped in stale.
 struct Prepared {
     doc: SessionHistory,
     state: ProjectState,
     /// The document's version when `state` was worked out: edited since,
     /// it's worked out again.
     version: Vec<u8>,
-    text: Option<(u64, std::time::SystemTime)>,
-    /// The document's saves when `text` was stamped.
-    saves: u64,
     /// Opened to be edited ([`SessionHistory::song`]): kept when the
     /// setlist's songs are forgotten, so an edit not yet saved isn't lost.
     pinned: bool,
 }
 
 impl Prepared {
-    /// `inner` as read from its folder, ready, its text stamped as it was
-    /// before the reading (`text`): a write while it was read leaves the
-    /// stamp behind the file, so the copy counts as stale and is read
-    /// again, never as fresh with the text before.
-    fn read(inner: Inner, state: ProjectState, text: Option<(u64, std::time::SystemTime)>) -> Prepared {
-        Prepared {
-            text,
-            ..Prepared::new(inner, state)
-        }
-    }
-
     /// `inner`, ready, its project `state` as it is now.
     fn new(inner: Inner, state: ProjectState) -> Prepared {
         let version = inner.doc.version();
-        let text = inner.folder.as_ref().and_then(|folder| stamp(&folder.text_file()));
         Prepared {
             doc: SessionHistory::holding(inner),
             state,
             version,
-            text,
-            saves: 0,
             pinned: false,
         }
     }
@@ -188,18 +236,6 @@ impl Prepared {
             inner.doc.state()
         }
     }
-
-    /// Whether its text on disk is still what it was made ready from (or
-    /// what it saved itself).
-    fn fresh(&self) -> bool {
-        self.doc.saves() != self.saves || self.doc.inner().folder.as_ref().and_then(|folder| stamp(&folder.text_file())) == self.text
-    }
-}
-
-/// A text file's length and when it was last written: whether it changed.
-fn stamp(file: &Path) -> Option<(u64, std::time::SystemTime)> {
-    let meta = fs::metadata(file).ok()?;
-    Some((meta.len(), meta.modified().ok()?))
 }
 
 struct Inner {
@@ -218,15 +254,20 @@ struct Folder {
     /// The history file, written on a thread of its own: an edit never
     /// waits for the disk.
     store: writer::Writer,
-    /// What's been queued for the history file (encoded version), so what's
-    /// appended is exactly what it lacks.
-    kept: Vec<u8>,
+    /// What's been queued for the history file, so what's appended is
+    /// exactly what it lacks.
+    kept: Upto,
+    /// The number the last append queued was given.
+    last_append: u64,
     /// What the history file is known to have: where appending starts
     /// again after a write that failed.
-    confirmed: std::sync::Arc<Mutex<Vec<u8>>>,
+    confirmed: std::sync::Arc<Mutex<Upto>>,
     /// Set by an append that failed; the next change appends from
     /// `confirmed`, so nothing is lost.
     append_failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// To do once the changes they came after are written
+    /// ([`SessionHistory::once_written`]), an append having failed.
+    once_written: std::sync::Arc<Mutex<Vec<Then>>>,
     /// Updates appended since the last snapshot: one is taken every
     /// [`SNAPSHOT_EVERY`].
     since_snapshot: i64,
@@ -234,7 +275,22 @@ struct Folder {
     /// (`Ignition/<name>.ignition`, `session_text::light_show`); none
     /// when the song's text holds its lighting itself.
     show: Option<String>,
+    /// The text files as this session last read or wrote them: otherwise
+    /// now, somebody else wrote them since.
+    seen: Stamps,
 }
+
+/// The document up to an append to the history file.
+#[derive(Clone)]
+struct Upto {
+    /// Which append: a later one holds everything an earlier one does.
+    append: u64,
+    /// The document's version there, encoded.
+    version: Vec<u8>,
+}
+
+/// Something to do once a change is written.
+type Then = Box<dyn FnOnce() + Send>;
 
 /// How a folder was opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,26 +353,28 @@ fn old_studio(folder: &Path) -> bool {
     manifest && folder.join("objects").is_dir()
 }
 
+impl SessionError {
+    /// Whether it's a file that is there and isn't a session's text.
+    fn is_unreadable(&self) -> bool {
+        match self {
+            SessionError::Text { .. } | SessionError::Refused { .. } => true,
+            SessionError::File { why, .. } => why.kind() == std::io::ErrorKind::InvalidData,
+            SessionError::History { .. }
+            | SessionError::NotAHistory { .. }
+            | SessionError::AlreadyASession { .. }
+            | SessionError::NoFolder
+            | SessionError::OldStudio { .. }
+            | SessionError::ShowName { .. } => false,
+        }
+    }
+}
+
 fn shown(path: &Path) -> String {
     path.display().to_string()
 }
 
 fn file_error(path: &Path) -> impl FnOnce(std::io::Error) -> SessionError + '_ {
     move |why| SessionError::File { path: shown(path), why }
-}
-
-/// `text` written to `file` beside it then moved over it, so a crash never
-/// leaves half a file.
-fn write_whole(file: &Path, text: &str) -> Result<(), SessionError> {
-    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let partial = file.with_file_name(format!(".{name}.partial"));
-    fs::write(&partial, text).map_err(file_error(&partial))?;
-    fs::rename(&partial, file).map_err(file_error(file))
-}
-
-/// A song's text made whole (`session_text::light_show::whole`).
-fn song_text(file: &Path, raw: &str) -> Result<(Option<String>, String), SessionError> {
-    session_text::light_show::whole(file, raw).map_err(unread)
 }
 
 fn unread(why: session_text::light_show::Unread) -> SessionError {
@@ -388,6 +446,8 @@ impl SessionHistory {
         SessionHistory {
             shared: Arc::new(Shared {
                 folder_now: Mutex::new(inner.folder.as_ref().map(|folder| folder.path.clone())),
+                which: Mutex::new(Which::of(&inner)),
+                switching: Mutex::new(()),
                 inner: Mutex::new(inner),
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
@@ -404,6 +464,7 @@ impl SessionHistory {
         HeldInner {
             inner: self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner),
             folder_now: &self.shared.folder_now,
+            which: &self.shared.which,
         }
     }
 
@@ -499,20 +560,20 @@ impl SessionHistory {
         Ok(())
     }
 
-    /// The session in `folder` read and made ready, its text stamped
-    /// first ([`Prepared::read`]).
+    /// The session in `folder` read and made ready.
     fn read_ready(&self, folder: &Path) -> Result<Prepared, SessionError> {
-        let text = stamp(&folder.join(format!("{}.{EXTENSION}", name_of(folder))));
         let before = self.inner().kept.files.clone();
         let (inner, _) = Self::read(folder, &before)?;
         let state = inner.doc.state();
-        Ok(Prepared::read(inner, state, text))
+        Ok(Prepared::new(inner, state))
     }
 
     /// The songs made ready dropped (another setlist opened), but for those
-    /// opened to be edited ([`song`](Self::song)).
+    /// opened to be edited ([`song`](Self::song)) and any whose edits its
+    /// disk refused.
     pub fn forget_prepared(&self) {
-        self.prepared().retain(|_, prepared| prepared.pinned);
+        self.prepared()
+            .retain(|_, prepared| prepared.pinned || prepared.doc.own_trouble() != std::task::Poll::Ready(None));
     }
 
     /// A prepared song's project, as it was made ready, left, or edited since.
@@ -535,20 +596,26 @@ impl SessionHistory {
             return Ok(None);
         }
         {
-            let mut prepared = self.prepared();
-            if let Some(ready) = prepared.get_mut(&key).filter(|ready| ready.fresh()) {
-                ready.pinned = true;
-                return Ok(Some(ready.doc.clone()));
+            let ready = self.prepared().get(&key).map(|ready| ready.doc.clone());
+            if let Some(song) = ready {
+                song.take_in_outside()?;
+                if let Some(ready) = self.prepared().get_mut(&key) {
+                    ready.pinned = true;
+                }
+                return Ok(Some(song));
             }
         }
-        let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        let reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
         // Opened here while this waited for the reading.
         if self.folder().is_some_and(|open| Self::key(&open) == key) {
             return Ok(None);
         }
-        // A stale copy (its text written since by someone else) goes first:
-        // its history file is read again, never open twice.
-        self.prepared().remove(&key);
+        // Made ready while this waited: that copy, its history file never
+        // open twice.
+        if self.prepared().contains_key(&key) {
+            drop(reading);
+            return self.song(folder);
+        }
         let mut ready = self.read_ready(folder)?;
         ready.pinned = true;
         let doc = ready.doc.clone();
@@ -596,7 +663,7 @@ impl SessionHistory {
         let mut doc = LoroProject::new(fresh_peer());
         if had_history {
             let stored = store.load().map_err(history_error(&history))?;
-            let all: Vec<Vec<u8>> = stored.snapshot.into_iter().chain(stored.updates).collect();
+            let all = stored.all();
             if !all.is_empty() {
                 doc.import_all(&all).map_err(|why| SessionError::NotAHistory {
                     path: shown(&history),
@@ -609,54 +676,20 @@ impl SessionHistory {
             .and_then(|last| Ok(last - store.last_snapshot()?))
             .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
-        let text_file = folder.text_file();
-        let text = match fs::read_to_string(&text_file) {
-            Ok(text) => {
-                let (show, text) = song_text(&text_file, &text)?;
-                folder.show = show;
-                Some(text)
-            }
-            Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
-            Err(why) => {
-                return Err(SessionError::File {
-                    path: shown(&text_file),
-                    why,
-                });
-            }
-        };
-        let last_save = folder.store.store().last_save().map_err(history_error(&history))?;
-        // A show named whose file isn't here (not synced yet, moved): the
-        // history's lighting stands, never taken away by its absence.
-        let show_missing = folder
-            .show
-            .as_ref()
-            .is_some_and(|name| !session_text::light_show::file(&folder.path, name).exists());
-        let opened = match (had_history, text) {
-            (true, Some(_)) if show_missing => Opened::History,
-            (true, Some(text)) if last_save.is_some_and(|save| save.hash == hash_of(&text)) => Opened::History,
-            (_, Some(text)) => {
-                let actions = session_text::import(&text, &doc.state()).map_err(|error| SessionError::Text {
-                    path: shown(&text_file),
-                    error,
-                })?;
-                let count = actions.len();
-                if !actions.is_empty() {
-                    doc.execute_all(&actions).map_err(|why| SessionError::Refused {
-                        path: shown(&text_file),
-                        why,
-                    })?;
-                }
-                folder.keep(&doc);
-                folder.check()?;
-                folder.note_save(&text)?;
-                if had_history {
-                    Opened::HistoryAndText { actions: count }
-                } else {
-                    Opened::Text
+        let (stamps, disk) = OnDisk::read(&folder.path, &folder.text_file())?;
+        folder.seen = stamps;
+        let opened = match disk {
+            Some(disk) => {
+                folder.show = disk.show_name().map(str::to_owned);
+                let taken = disk::take_in(&mut doc, &mut folder, &disk)?;
+                match (had_history, taken) {
+                    (_, None) => Opened::History,
+                    (true, Some(actions)) => Opened::HistoryAndText { actions },
+                    (false, Some(_)) => Opened::Text,
                 }
             }
-            (true, None) => Opened::History,
-            (false, None) => Opened::New,
+            None if had_history => Opened::History,
+            None => Opened::New,
         };
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
         Ok((
@@ -686,6 +719,206 @@ impl SessionHistory {
     /// in another's (`session_link::link::Link`).
     pub fn document(&self) -> u64 {
         self.inner().id
+    }
+
+    /// Which document is open, never waiting for whoever is changing it:
+    /// how many times another has taken the open one's place (a song
+    /// opened, the same folder read again; not a first save), and the
+    /// document's id, `None` for a blank one: nothing done in it yet, so
+    /// it's anyone's.
+    pub fn which(&self) -> (u64, Option<u64>) {
+        let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_named = !which.joining && (which.theirs || !which.blank);
+        (which.replaced, is_named.then_some(which.id))
+    }
+
+    /// Take in `updates` of `document`: the open one's, a song's kept ready,
+    /// or one let go since, read from its folder and put back. A blank
+    /// session becomes that document's copy. `false` when it isn't here.
+    /// Which it is, is looked at as they're taken in: a switch meanwhile
+    /// never puts one song's edits in another.
+    ///
+    /// # Errors
+    ///
+    /// One that isn't an update; the others were taken in.
+    pub fn receive_of(&self, document: u64, updates: Vec<Update>) -> Result<bool, SyncError> {
+        let mut updates = Some(updates);
+        let here = |inner: &Inner| inner.id == document;
+        let mut taken = self.taken_where(&here, &mut updates);
+        if taken.is_none() {
+            // Not in either place: perhaps just changing places. Nothing
+            // does while this is held.
+            let _switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
+            taken = self.taken_where(&here, &mut updates);
+        }
+        if let Some((session, taken)) = taken {
+            // Told with nothing held.
+            session.changed();
+            return taken.map(|()| true);
+        }
+        let left = {
+            let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+            which
+                .left
+                .iter()
+                .rev()
+                .find(|(id, _)| *id == document)
+                .map(|(_, folder)| folder.clone())
+        };
+        match left {
+            Some(Some(folder)) => self.receive_left(&folder, updates),
+            // Never saved: it went with its last edit.
+            Some(None) => Ok(false),
+            None => {
+                let mut inner = self.inner();
+                let (named, joining) = {
+                    let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+                    (which.theirs || !which.blank, which.joining)
+                };
+                if !joining && (named || !inner.is_blank()) {
+                    return Ok(false);
+                }
+                inner.id = document;
+                self.theirs_now(document);
+                let taken = inner.take_in(updates.take().unwrap_or_default());
+                drop(inner);
+                self.changed();
+                taken.map(|()| true)
+            }
+        }
+    }
+
+    /// The document open is a copy of `document`, somebody else's: named so,
+    /// not another in its place.
+    fn theirs_now(&self, document: u64) {
+        let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+        which.id = document;
+        which.theirs = true;
+        which.joining = false;
+    }
+
+    /// The session is shared from here: it has its name from now on, with
+    /// nothing in it yet too, for whoever joins.
+    pub fn is_shared(&self) {
+        // Held: not while another takes its place. So below.
+        let _inner = self.inner();
+        self.shared.which.lock().unwrap_or_else(PoisonError::into_inner).blank = false;
+    }
+
+    /// Somebody else's session is joined: a blank one here becomes a copy
+    /// of it, with what's done until it's heard of; one with something in
+    /// it and no folder is let go of for it when it `goes`, and stays
+    /// otherwise ([`follow`](Self::follow)).
+    pub fn joins(&self, goes: bool) {
+        let inner = self.inner();
+        if inner.folder.is_none() {
+            let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+            which.joining = inner.is_blank();
+            which.theirs = goes && !which.joining;
+        }
+    }
+
+    /// What's open is ours: it stays until it's kept somewhere.
+    pub fn is_ours(&self) {
+        let _inner = self.inner();
+        let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+        (which.theirs, which.joining) = (false, false);
+    }
+
+    /// `updates` taken in by the open session or the song made ready that
+    /// `is` says, whichever it is; left as they were when neither is.
+    fn taken_where(
+        &self,
+        is: &dyn Fn(&Inner) -> bool,
+        updates: &mut Option<Vec<Update>>,
+    ) -> Option<(SessionHistory, Result<(), SyncError>)> {
+        // Copied out first: a song being saved is waited for with the songs
+        // made ready free to be asked for.
+        let songs: Vec<SessionHistory> = self.prepared().values().map(|song| song.doc.clone()).collect();
+        std::iter::once(self.clone()).chain(songs).find_map(|session| {
+            let taken = {
+                let mut inner = session.inner();
+                if !is(&inner) {
+                    return None;
+                }
+                inner.take_in(updates.take()?)
+            };
+            Some((session, taken))
+        })
+    }
+
+    /// `updates` of a song let go since, put in the one in `folder`: open
+    /// again by now, made ready, or read from disk for this alone.
+    fn receive_left(&self, folder: &Path, mut updates: Option<Vec<Update>>) -> Result<bool, SyncError> {
+        let key = Self::key(folder);
+        let reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = |inner: &Inner| inner.folder.as_ref().is_some_and(|open| Self::key(&open.path) == key);
+        let taken = {
+            let _switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
+            self.taken_where(&same, &mut updates)
+        };
+        if let Some((session, taken)) = taken {
+            drop(reading);
+            session.changed();
+            return taken.map(|()| true);
+        }
+        // Reading makes a folder that isn't there: one deleted stays so.
+        if !folder.join(HISTORY).exists() {
+            return Ok(false);
+        }
+        match self.read_ready(folder) {
+            // Written to its history as it's let go.
+            Ok(song) => song.doc.inner().take_in(updates.unwrap_or_default()).map(|()| true),
+            Err(why) => {
+                tracing::warn!(%why, folder = %folder.display(), "an edit came for a song that was closed, and it couldn't be read");
+                Ok(false)
+            }
+        }
+    }
+
+    /// Become a copy of `document`, the song a session joined from
+    /// elsewhere has open now: what's open here is let go (a song in a
+    /// folder is kept there whole) and an empty copy, which they fill, takes
+    /// its place. `false`, and nothing changed, when what's open is ours and
+    /// was never saved: it would be gone; or while a song is being opened.
+    pub fn follow(&self, document: u64) -> bool {
+        // A song being read or let go of now: asked again soon. Held till
+        // this one is whole, so it's never read before that.
+        let _reading = match self.shared.reading.try_lock() {
+            Ok(reading) => reading,
+            Err(TryLockError::Poisoned(reading)) => reading.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        let mut empty = Inner::empty(fresh_peer());
+        empty.id = document;
+        let outgoing = {
+            let mut inner = self.inner();
+            if inner.id == document {
+                return true;
+            }
+            let (theirs, joining) = {
+                let which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+                (which.theirs, which.joining && inner.folder.is_none())
+            };
+            if joining || (!theirs && inner.is_blank()) {
+                // Nothing to let go: this one is theirs from now on.
+                inner.id = document;
+                self.theirs_now(document);
+                return true;
+            }
+            if inner.folder.is_none() && !theirs {
+                return false;
+            }
+            std::mem::replace(&mut *inner, empty)
+        };
+        {
+            let mut which = self.shared.which.lock().unwrap_or_else(PoisonError::into_inner);
+            which.theirs = which.id == document;
+        }
+        // Its writes finished with nothing locked.
+        self.hold_unwritten(outgoing);
+        self.changed();
+        true
     }
 
     /// [`SessionHistory::document`] when the session is a folder's (a song
@@ -729,9 +962,17 @@ impl SessionHistory {
         }
         let count = {
             let mut inner = self.inner();
+            {
+                let Inner { doc, folder, .. } = &mut *inner;
+                folder
+                    .as_mut()
+                    .ok_or(SessionError::NoFolder)?
+                    .take_in_changed(doc, Unreadable::Aside)?;
+            }
             let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
             let show_file = session_text::light_show::file(&folder.path, name);
             let state = inner.doc.state();
+            let as_read = stamp(&show_file);
             let actions = match fs::read_to_string(&show_file) {
                 Ok(show) => {
                     let (song, _) = session_text::light_show::split(&state);
@@ -760,6 +1001,8 @@ impl SessionHistory {
             let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
             folder.keep(doc);
             folder.show = Some(name.to_owned());
+            // Written since it was read just now, it's somebody else's change.
+            folder.seen.show = as_read;
             actions.len()
         };
         self.changed();
@@ -785,6 +1028,23 @@ impl SessionHistory {
         let last = std::mem::replace(&mut *self.inner(), Inner::empty(fresh_peer()));
         self.changed();
         drop(last);
+    }
+
+    /// Run what `make` makes of the project as it is, kept in the history
+    /// but no step of anyone's: undo leaves it be. Nobody's edit comes
+    /// between the two, to be written back over.
+    pub fn mend(&self, make: impl FnOnce(&ProjectState) -> Vec<ProjectAction>) -> Result<(), ProjectError> {
+        {
+            let mut inner = self.inner();
+            let actions = make(&inner.doc.state());
+            if actions.is_empty() {
+                return Ok(());
+            }
+            inner.doc.mend(&actions)?;
+            inner.keep();
+        }
+        self.changed();
+        Ok(())
     }
 
     /// Make a new session in `folder` (made if it isn't there) and open it.
@@ -816,8 +1076,12 @@ impl SessionHistory {
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
     pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
         let key = Self::key(folder);
-        // Ready, unless its text was written since (then read by the rules).
-        let ready = self.prepared().remove(&key).filter(Prepared::fresh);
+        // Ready: what somebody else wrote in its text since comes in first,
+        // or it stays ready as it is.
+        let beside = self.prepared().get(&key).map(|ready| ready.doc.clone());
+        let taken = beside.map_or(Ok(None), |song| song.take_in_outside())?;
+        let switching = self.shared.switching.lock().unwrap_or_else(PoisonError::into_inner);
+        let ready = self.prepared().remove(&key);
         if let Some(ready) = ready {
             let state = ready.state();
             let mut inner = ready.doc.take_inner();
@@ -836,10 +1100,12 @@ impl SessionHistory {
                 };
                 self.prepared().insert(path, Prepared::new(outgoing, state));
             }
+            drop(switching);
             self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.tell_state(&state);
-            return Ok(Opened::History);
+            return Ok(taken.map_or(Opened::History, |actions| Opened::HistoryAndText { actions }));
         }
+        drop(switching);
         let reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
         // Made ready while this waited for the reading: swapped in after all.
         if self.prepared().contains_key(&key) {
@@ -850,13 +1116,162 @@ impl SessionHistory {
         // What's open written whole first: reopening the same folder reads
         // its history file from a second handle, which a write still on
         // the writer's thread would hold locked.
-        self.flush();
+        self.write_all();
+        // Read again over edits the disk refused, they'd be gone.
+        if let Some(open) = &self.inner().folder
+            && Self::key(&open.path) == key
+        {
+            open.check()?;
+        }
         let (inner, opened) = Self::read(folder, &before)?;
-        *self.inner() = inner;
+        let (outgoing, reopened) = {
+            let mut current = self.inner();
+            let outgoing = std::mem::replace(&mut *current, inner);
+            // The same folder read again: what was done in it while it was
+            // read is in the copy going out, so it's taken in from there.
+            let reopened = outgoing.folder.as_ref().is_some_and(|open| Self::key(&open.path) == key);
+            if reopened {
+                let late = outgoing.doc.missing_from(&current.doc.version());
+                if current.doc.receive(&[late]).is_err() {
+                    tracing::warn!("what was done while the song was read again couldn't be taken in");
+                }
+            }
+            (outgoing, reopened)
+        };
+        // Its writes finished with nothing locked.
+        if reopened {
+            // And its history file let go of, before this one's writes to it.
+            drop(outgoing);
+            self.inner().keep();
+        } else {
+            self.hold_unwritten(outgoing);
+        }
         drop(reading);
         self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
         Ok(opened)
+    }
+
+    /// `then`, on the writer's thread, once the history file holds every
+    /// change made so far, however long that takes (a full disk): never
+    /// waited for here. Not at all if the session closes before, or has no
+    /// folder.
+    pub fn once_written(&self, then: impl FnOnce() + Send + 'static) {
+        let mut inner = self.inner();
+        inner.keep();
+        let Some(folder) = &inner.folder else { return };
+        let (upto, confirmed, waiting) = (folder.kept.append, folder.confirmed.clone(), folder.once_written.clone());
+        folder.store.after(move || {
+            // Asked of the file, not of whether an append failed: a retry
+            // queued since isn't written yet.
+            if confirmed.lock().unwrap_or_else(PoisonError::into_inner).append >= upto {
+                then();
+            } else {
+                waiting.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(then));
+            }
+        });
+    }
+
+    /// Leave what's open for an empty document of its own with no folder:
+    /// the song it was is whole in its folder, or kept here till it is.
+    pub fn blank(&self) {
+        // An edit on its way to it waits till it's whole, then finds it there.
+        let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        self.write_all();
+        let outgoing = {
+            let mut blank = Inner::empty(fresh_peer());
+            let mut open = self.inner();
+            blank.kept.reopened(&open.kept.files);
+            std::mem::replace(&mut *open, blank)
+        };
+        // Its writes finished with nothing locked.
+        self.hold_unwritten(outgoing);
+        self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.changed();
+    }
+
+    /// Every song edited here whole on disk: the one open, and those kept
+    /// ready beside it.
+    pub fn finish(&self) {
+        let beside: Vec<SessionHistory> = self.prepared().values().map(|song| song.doc.clone()).collect();
+        for song in std::iter::once(self).chain(&beside) {
+            song.write_all();
+        }
+    }
+
+    /// Everything the history file lacks written, what a write before was
+    /// refused included, and waited for.
+    fn write_all(&self) {
+        self.inner().keep();
+        self.flush();
+    }
+
+    /// A song just left, let go once it's whole in its history file. One
+    /// that can't be written (a full disk) is kept beside the song open, as
+    /// one being edited: its edits are only here, and they're written when
+    /// they can be ([`trouble`](Self::trouble)).
+    fn hold_unwritten(&self, left: Inner) {
+        if let Some(folder) = &left.folder {
+            folder.store.flush();
+        }
+        let Some(key) = left
+            .folder
+            .as_ref()
+            .filter(|folder| folder.store.failed().is_some())
+            .map(|folder| Self::key(&folder.path))
+        else {
+            return;
+        };
+        tracing::warn!(folder = %key.display(), "a song left with edits its disk refused: kept until they're written");
+        let state = left.doc.state();
+        let mut ready = Prepared::new(left, state);
+        ready.pinned = true;
+        self.prepared().insert(key, ready);
+    }
+
+    /// Why the changes of the song open, or of one kept beside it, aren't
+    /// being written to its history file (a full disk), or none when they
+    /// are. What isn't written is tried again, so asking now and then writes
+    /// it once it can be. `Pending` while the session is being changed:
+    /// never waited for.
+    pub fn trouble(&self) -> std::task::Poll<Option<String>> {
+        use std::task::Poll;
+        let Poll::Ready(open) = self.own_trouble() else {
+            return Poll::Pending;
+        };
+        let beside: Vec<SessionHistory> = {
+            let Ok(prepared) = self.shared.prepared.try_lock() else {
+                return Poll::Pending;
+            };
+            prepared.values().map(|song| song.doc.clone()).collect()
+        };
+        // Every one asked, so every one is tried again.
+        let beside: Vec<String> = beside
+            .iter()
+            .filter_map(|song| match song.own_trouble() {
+                Poll::Ready(Some(why)) => Some(format!(
+                    "{}: {why}",
+                    song.folder().map(|folder| name_of(&folder)).unwrap_or_default()
+                )),
+                _ => None,
+            })
+            .collect();
+        Poll::Ready(open.or_else(|| beside.into_iter().next()))
+    }
+
+    /// [`trouble`](Self::trouble) of this one song.
+    fn own_trouble(&self) -> std::task::Poll<Option<String>> {
+        let Ok(mut inner) = self.shared.inner.try_lock() else {
+            return std::task::Poll::Pending;
+        };
+        let why = inner.folder.as_ref().and_then(|folder| folder.store.failed());
+        if why.is_some() {
+            inner.keep();
+            if let Some(folder) = &inner.folder {
+                folder.store.retry();
+            }
+        }
+        std::task::Poll::Ready(why)
     }
 
     /// Wait until the history file holds every change made so far: they're
@@ -878,47 +1293,37 @@ impl SessionHistory {
     /// it, saved or not; a snapshot on every save made an agent saving
     /// after each placement keep the whole song again each time (half of
     /// an 84 MB history for a 570 KB song).
+    ///
+    /// A text somebody else wrote since it was read here is taken in first
+    /// ([`disk::take_in`]), as opening would, never written over; one that
+    /// doesn't read is kept beside the song.
     #[tracing::instrument(skip(self))]
     pub fn save(&self) -> Result<PathBuf, SessionError> {
-        let mut inner = self.inner();
-        let state = inner.doc.state();
-        let Inner { doc, folder, .. } = &mut *inner;
-        let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
-        folder.keep(doc);
-        folder.check()?;
-        let file = folder.text_file();
-        // The song's text and, when it plays a show of its own file, the
-        // show's; the two joined are what the history's save point notes.
-        let (text, joined) = match &folder.show {
-            Some(name) => {
-                let (song, show) = session_text::light_show::split(&state);
-                let (song, show) = (session_text::to_text(&song), session_text::to_text(&show));
-                let show_file = session_text::light_show::file(&folder.path, name);
-                if let Some(dir) = show_file.parent() {
-                    fs::create_dir_all(dir).map_err(file_error(dir))?;
-                }
-                write_whole(&show_file, &show)?;
-                let joined = session_text::light_show::join(&song, &show).map_err(|error| SessionError::Text {
-                    path: shown(&show_file),
-                    error,
-                })?;
-                (session_text::light_show::choosing(&song, name), joined)
-            }
-            None => {
-                let text = session_text::to_text(&state);
-                (text.clone(), text)
-            }
+        let (saved, taken) = {
+            let mut inner = self.inner();
+            let before = inner.doc.version();
+            let saved = inner.save();
+            (saved, inner.doc.version() != before)
         };
-        write_whole(&file, &text)?;
-        folder.note_save(&joined)?;
-        // The history file whole on disk, its log emptied, as of the save.
+        if saved.is_ok() {
+            self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        // What somebody else wrote came in: saved or not, the project has it.
+        if taken {
+            self.changed();
+        }
+        saved
+    }
+
+    /// What somebody else wrote in this song's text since it was read or
+    /// written here, taken in: how many actions it took, none when nobody
+    /// did. One that doesn't read is an error, and left as it is.
+    fn take_in_outside(&self) -> Result<Option<usize>, SessionError> {
+        let mut inner = self.inner();
+        let Inner { doc, folder, .. } = &mut *inner;
         folder
-            .store
-            .store()
-            .checkpoint()
-            .map_err(history_error(&folder.path.join(HISTORY)))?;
-        self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(file)
+            .as_mut()
+            .map_or(Ok(None), |folder| folder.take_in_changed(doc, Unreadable::Refused))
     }
 
     /// Import session text from `file`: its differences from the project
@@ -926,24 +1331,32 @@ impl SessionHistory {
     /// counts as saved. Gives how many actions it took.
     #[tracing::instrument(skip(self), fields(file = %file.display()))]
     pub fn import(&self, file: &Path) -> Result<usize, SessionError> {
-        let text = read_text(file)?;
+        let mut text = read_text(file)?;
         let count = {
             let mut inner = self.inner();
-            let actions =
-                session_text::import(&text, &inner.doc.state()).map_err(|error| SessionError::Text { path: shown(file), error })?;
+            let Inner { doc, folder, .. } = &mut *inner;
+            let now = doc.state();
+            let mut own = None;
+            if let Some(folder) = folder
+                && fs::canonicalize(file).ok() == fs::canonicalize(folder.text_file()).ok()
+                && let (stamps, Some(disk)) = OnDisk::read(&folder.path, file)?
+            {
+                // What's imported is what's noted, not a write since.
+                text = disk.joined(&folder.path, &now)?;
+                own = Some((stamps, disk));
+            }
+            let actions = session_text::import(&text, &now).map_err(|error| SessionError::Text { path: shown(file), error })?;
             if !actions.is_empty() {
-                inner
-                    .doc
-                    .execute_all(&actions)
+                doc.execute_all(&actions)
                     .map_err(|why| SessionError::Refused { path: shown(file), why })?;
             }
-            let Inner { doc, folder, .. } = &mut *inner;
             if let Some(folder) = folder {
                 folder.keep(doc);
                 folder.check()?;
-                let own = fs::canonicalize(file).ok() == fs::canonicalize(folder.text_file()).ok();
-                if own {
-                    folder.note_save(&text)?;
+                if let Some((stamps, disk)) = own {
+                    folder.note_written(&disk.written(&text))?;
+                    folder.note_finished(&text)?;
+                    folder.seen = stamps;
                 }
             }
             actions.len()
@@ -966,6 +1379,50 @@ impl Inner {
         }
     }
 
+    /// [`SessionHistory::save`]'s work: somebody else's changes come in on
+    /// the way, whether or not it's then saved.
+    fn save(&mut self) -> Result<PathBuf, SessionError> {
+        let Inner { doc, folder, .. } = self;
+        let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
+        folder.keep(doc);
+        folder.check()?;
+        let file = folder.text_file();
+        for _ in 0..SAVE_TRIES {
+            folder.take_in_changed(doc, Unreadable::Aside)?;
+            if folder.write_texts(&doc.state())? {
+                return Ok(file);
+            }
+        }
+        Err(SessionError::File {
+            path: shown(&file),
+            why: std::io::Error::other("something else keeps writing it"),
+        })
+    }
+
+    /// No folder, and nothing ever done in it.
+    fn is_blank(&self) -> bool {
+        // A version counts each peer's changes: with none, it's the one
+        // byte that says so.
+        self.folder.is_none() && self.doc.version().len() <= 1
+    }
+
+    /// Take in other copies' `updates`, kept in the history like any step.
+    fn take_in(&mut self, updates: Vec<Update>) -> Result<(), SyncError> {
+        let changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
+        let taken = {
+            let _span = tracing::info_span!(
+                "history.import",
+                changes = changes.len(),
+                bytes = changes.iter().map(Vec::len).sum::<usize>()
+            )
+            .entered();
+            self.doc.receive(&changes)
+        };
+        let _span = tracing::info_span!("history.keep").entered();
+        self.keep();
+        taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
+    }
+
     /// Append to the history whatever it lacks.
     fn keep(&mut self) {
         let Inner { doc, folder, .. } = self;
@@ -975,6 +1432,19 @@ impl Inner {
     }
 }
 
+/// What to do with a text somebody else wrote that doesn't read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unreadable {
+    /// Moved beside the song, about to be saved over it.
+    Aside,
+    /// An error, the file left where it is.
+    Refused,
+}
+
+/// How many times a save starts again when somebody else writes the text
+/// while it does.
+const SAVE_TRIES: usize = 3;
+
 impl Folder {
     fn text_file(&self) -> PathBuf {
         self.path.join(format!("{}.{EXTENSION}", self.name))
@@ -983,16 +1453,124 @@ impl Folder {
     /// A folder's history, `store`, holding the document at `kept`,
     /// `since_snapshot` updates past its last snapshot.
     fn new(path: &Path, store: Store, kept: Vec<u8>, since_snapshot: i64) -> Folder {
+        let kept = Upto { append: 0, version: kept };
         Folder {
             path: path.to_path_buf(),
             name: name_of(path),
             store: writer::Writer::new(store),
             confirmed: std::sync::Arc::new(Mutex::new(kept.clone())),
             kept,
+            last_append: 0,
             append_failed: std::sync::Arc::default(),
+            once_written: std::sync::Arc::default(),
             since_snapshot,
             show: None,
+            seen: Stamps::default(),
         }
+    }
+
+    /// The light show's file, when the song plays one of its own.
+    fn show_file(&self) -> Option<PathBuf> {
+        self.show.as_ref().map(|name| session_text::light_show::file(&self.path, name))
+    }
+
+    /// The text files taken in when somebody else wrote them since they
+    /// were last read or written here: how many actions it took.
+    fn take_in_changed(&mut self, doc: &mut LoroProject, unreadable: Unreadable) -> Result<Option<usize>, SessionError> {
+        let (before, now) = (self.seen, Stamps::of(self));
+        if before == now {
+            return Ok(None);
+        }
+        let taken = match OnDisk::read(&self.path, &self.text_file()) {
+            Ok((stamps, disk)) => {
+                let taken = match &disk {
+                    Some(disk) => disk::take_in(doc, self, disk),
+                    None => Ok(None),
+                };
+                taken.map(|taken| (stamps, disk, taken))
+            }
+            Err(why) => Err(why),
+        };
+        match taken {
+            Ok((stamps, disk, taken)) => {
+                self.seen = stamps;
+                if self.show.as_deref() != disk.as_ref().and_then(OnDisk::show_name) {
+                    // One chosen here, which the text doesn't name yet: its
+                    // file was read as it was chosen, not now.
+                    if now.show.is_some() && now.show != before.show {
+                        disk::keep_aside(self.show_file())?;
+                    }
+                    self.seen.show = Stamps::of(self).show;
+                }
+                Ok(taken)
+            }
+            Err(why) if unreadable == Unreadable::Aside && why.is_unreadable() => {
+                disk::keep_aside([Some(self.text_file()), self.show_file()].into_iter().flatten())?;
+                self.seen = Stamps::of(self);
+                Ok(None)
+            }
+            Err(why) => Err(why),
+        }
+    }
+
+    /// `state` written as the song's text and, when it plays a show of its
+    /// own file, the show's; the two joined are what the history notes.
+    /// `false` when somebody else wrote one of them meanwhile: what they
+    /// wrote is there, to be taken in.
+    fn write_texts(&mut self, state: &ProjectState) -> Result<bool, SessionError> {
+        let history = self.path.join(HISTORY);
+        let (text, joined, show) = match &self.show {
+            Some(name) => {
+                let (song, show) = session_text::light_show::split(state);
+                let (song, show) = (session_text::to_text(&song), session_text::to_text(&show));
+                let file = session_text::light_show::file(&self.path, name);
+                let joined =
+                    session_text::light_show::join(&song, &show).map_err(|error| SessionError::Text { path: shown(&file), error })?;
+                (session_text::light_show::choosing(&song, name), joined, Some((file, show)))
+            }
+            None => {
+                let text = session_text::to_text(state);
+                (text.clone(), text, None)
+            }
+        };
+        let written = Written {
+            text: joined,
+            song: hash_of(&text),
+            show: show.as_ref().map(|(_, show)| hash_of(show)),
+            after: None,
+        };
+        self.note_written(&written)?;
+        if let Some((file, show)) = show {
+            if let Some(dir) = file.parent() {
+                fs::create_dir_all(dir).map_err(file_error(dir))?;
+            }
+            let Some(stamp) = write_over(&file, &show, self.seen.show)? else {
+                return Ok(false);
+            };
+            self.seen.show = stamp;
+        }
+        let Some(stamp) = write_over(&self.text_file(), &text, self.seen.song)? else {
+            return Ok(false);
+        };
+        self.seen.song = stamp;
+        self.note_finished(&written.text)?;
+        // The history file whole on disk, its log emptied, as of the save.
+        self.store.store().checkpoint().map_err(history_error(&history))?;
+        Ok(true)
+    }
+
+    /// Note text files about to be written, or as they were read.
+    fn note_written(&self, written: &Written) -> Result<(), SessionError> {
+        let history = self.path.join(HISTORY);
+        self.store.store().put_write(written).map_err(history_error(&history))
+    }
+
+    /// The files last noted say `text`, all that's in the document: none
+    /// noted before them matter.
+    fn note_finished(&self, text: &str) -> Result<(), SessionError> {
+        self.note_save(text)?;
+        let history = self.path.join(HISTORY);
+        self.store.store().write_finished().map_err(history_error(&history))
     }
 
     /// Queue what the history file lacks of `doc`, and a snapshot every
@@ -1007,28 +1585,45 @@ impl Folder {
         if retrying {
             self.kept = self.confirmed.lock().unwrap_or_else(PoisonError::into_inner).clone();
         }
-        if version == self.kept {
+        if version == self.kept.version {
             return;
         }
-        let missing = doc.missing_from(&self.kept);
+        self.last_append += 1;
+        let upto = Upto {
+            append: self.last_append,
+            version,
+        };
+        let from = std::mem::replace(&mut self.kept, upto.clone());
+        let missing = doc.missing_from(&from.version);
         self.since_snapshot += 1;
         let snapshot = (self.since_snapshot >= SNAPSHOT_EVERY).then(|| doc.snapshot());
         if snapshot.is_some() {
             self.since_snapshot = 0;
         }
-        let (confirmed, failed) = (self.confirmed.clone(), self.append_failed.clone());
-        let written = version.clone();
+        let (confirmed, failed, once_written) = (self.confirmed.clone(), self.append_failed.clone(), self.once_written.clone());
         self.store.write("a change", move |store| {
             let appended = store
                 .append(&missing)
                 .and_then(|seq| snapshot.map_or(Ok(()), |snapshot| store.snapshot(seq, &snapshot)));
-            match &appended {
-                Ok(()) => *confirmed.lock().unwrap_or_else(PoisonError::into_inner) = written,
-                Err(_) => failed.store(true, Ordering::Release),
+            if appended.is_err() {
+                failed.store(true, Ordering::Release);
+                return appended;
             }
-            appended
+            // Written after one that wasn't: the file lacks what's between,
+            // so it's known to have no more than before, and it's all
+            // written again from there with the next.
+            let mut confirmed = confirmed.lock().unwrap_or_else(PoisonError::into_inner);
+            if confirmed.append < from.append {
+                failed.store(true, Ordering::Release);
+                return Err(StoreError::Unwritten("a change before it wasn't written".into()));
+            }
+            *confirmed = upto;
+            drop(confirmed);
+            for then in std::mem::take(&mut *once_written.lock().unwrap_or_else(PoisonError::into_inner)) {
+                then();
+            }
+            Ok(())
         });
-        self.kept = version;
     }
 
     /// Whether everything is in the history file: every queued write done,
@@ -1044,6 +1639,7 @@ impl Folder {
         }
     }
 
+    /// The files hold `text` now, as of the last update.
     fn note_save(&self, text: &str) -> Result<(), SessionError> {
         let history = self.path.join(HISTORY);
         let store = self.store.store();
@@ -1068,24 +1664,13 @@ impl sync::SharedDocument for SessionHistory {
     }
 
     fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
-        let changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
-        let taken = {
-            let mut inner = self.inner();
-            let taken = {
-                let _span = tracing::info_span!(
-                    "history.import",
-                    changes = changes.len(),
-                    bytes = changes.iter().map(Vec::len).sum::<usize>()
-                )
-                .entered();
-                inner.doc.receive(&changes)
-            };
-            let _span = tracing::info_span!("history.keep").entered();
-            inner.keep();
-            taken
-        };
+        let taken = self.inner().take_in(updates);
         self.changed();
-        taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
+        taken
+    }
+
+    fn put_back(&self) -> Option<Update> {
+        self.inner().doc.take_put_back().map(Update)
     }
 }
 

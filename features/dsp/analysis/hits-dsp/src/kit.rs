@@ -47,6 +47,9 @@ pub struct Settings {
     /// The crest a mic with no trigger is read at, dB.
     pub crest_db: f64,
     pub trust: Trust,
+    /// Nothing else is heard on its mic (an overdubbed part): no other
+    /// piece's strokes are looked for in it.
+    pub alone: bool,
     /// How much quieter a stroke may be and still be a hit, dB (over 0
     /// finds more, under 0 fewer): what one knob on a mic turns.
     pub sensitivity_db: f64,
@@ -68,6 +71,7 @@ impl Default for Settings {
             gate: None,
             crest_db: 5.0,
             trust: Trust::Auto,
+            alone: false,
             sensitivity_db: 0.0,
         }
     }
@@ -218,6 +222,7 @@ pub fn detect_kit(pieces: &[Piece<'_>], extra: &[&[f32]], rate: f64, settings: &
             .filter_map(|&i| {
                 let own = pieces.get(i)?;
                 let scan = scans.get(i)?;
+                let own_settings = own.settings.unwrap_or(*settings);
                 let others: Vec<Other<'_>> = mics
                     .iter()
                     .zip(&strokes)
@@ -225,10 +230,9 @@ pub fn detect_kit(pieces: &[Piece<'_>], extra: &[&[f32]], rate: f64, settings: &
                     .filter(|(n, _)| *n != i)
                     .map(|(_, (samples, strokes))| Other { samples, strokes })
                     .collect();
-                Some((i, {
-                    let own_settings = own.settings.unwrap_or(*settings);
-                    without_trigger(own.mic, scan, &others, own_settings.crest_db, own_settings.sensitivity_db)
-                }))
+                let others = (!own_settings.alone).then_some(others.as_slice());
+                let hits = without_trigger(own.mic, scan, others, own_settings.crest_db, own_settings.sensitivity_db);
+                Some((i, hits))
             })
             .collect()
     };

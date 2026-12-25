@@ -43,7 +43,9 @@ use chart_document::{
     Bar, BarId, ChartDocument, Chord, ChordId, Content, ContentId, Event, Header, Length, Link, Marks, Meter, Override, Push, Section,
     SectionId,
 };
+use chord_chart::chart::Measure;
 use chord_chart::sections::SectionType;
+use chord_chart::syntax::comment_start;
 use std::collections::HashMap;
 
 use keyflow_lang::text::chart::read_chart;
@@ -387,7 +389,12 @@ fn token_spans(text: &str) -> Vec<(usize, &str)> {
 }
 
 fn parse(text: &str) -> Result<(ChartDocument, Vec<String>), String> {
-    let chart = read_chart(text)?;
+    let mut chart = read_chart(text)?;
+    let apart = music_off_its_headings(text, &chart);
+    let text = apart.as_deref().unwrap_or(text);
+    if apart.is_some() {
+        chart = read_chart(text)?;
+    }
     let bodies = Bodies::of(text, &chart);
     let mut header = read_header(text.get(..bodies.header_end).unwrap_or_default());
     header.count_in = chart
@@ -742,7 +749,8 @@ fn read_bar(text: &str) -> Bar {
                 continue;
             }
             let mark = match token {
-                "\\accent" => Some(&mut chord.marks.accent),
+                // On a pushed chord it's the beat's, and the mark (`>'C`) the push's.
+                "\\accent" if chord.push.as_ref().is_none_or(|push| !push.early) => Some(&mut chord.marks.accent),
                 "\\staccato" => Some(&mut chord.marks.staccato),
                 "\\marcato" => Some(&mut chord.marks.marcato),
                 "\\fermata" => Some(&mut chord.marks.fermata),
@@ -960,11 +968,27 @@ fn read_header(text: &str) -> Header {
             read_title(first, &mut header);
         }
     }
-    for line in lines {
+    // Words between the title and the key line: the subtitle, then the part.
+    let titled = !header.title.is_empty();
+    let mut words = 0;
+    let mut keyed = false;
+    let apart = |line| {
+        let (said, comment) = str::split_at(line, comment_start(line).unwrap_or(line.len()));
+        [said.trim(), comment].into_iter().filter(|part| !part.is_empty())
+    };
+    for line in lines.flat_map(apart) {
         let lower = line.to_lowercase();
         if let Some(by) = lower.strip_prefix("transcribed by").filter(|by| by.starts_with(' ')) {
             header.transcriber = Some(line[line.len() - by.len()..].trim().to_owned());
-        } else if !read_key_line(line, &mut header) {
+        } else if read_key_line(line, &mut header) {
+            keyed = true;
+        } else if titled && !keyed && line.starts_with(char::is_alphabetic) && !line.contains(['=', '"']) && words < 2 {
+            // Said by name, for under the key line they'd be read as others.
+            let subtitle = words == 0 && header.subtitle.is_none();
+            words = if subtitle { 1 } else { 2 };
+            let name = if subtitle { "subtitle" } else { "part" };
+            header.settings.push((String::new(), format!("\\{name} \"{line}\"")));
+        } else {
             header.settings.push(setting(line));
         }
     }
@@ -994,7 +1018,9 @@ fn read_title(line: &str, header: &mut Header) {
 
 /// `\name = value`, else the line as written under no name.
 fn setting(line: &str) -> (String, String) {
-    match line.strip_prefix('\\').and_then(|rest| rest.split_once('=')) {
+    // Straight after the name: another `=` is the value's own (`\media "a?v=b"`).
+    let named = line.strip_prefix('\\').and_then(|rest| rest.split_once('='));
+    match named.filter(|(name, _)| !name.trim().contains(char::is_whitespace)) {
         Some((name, value)) => (name.trim().to_owned(), value.trim().to_owned()),
         None => (String::new(), line.to_owned()),
     }
@@ -1007,12 +1033,17 @@ const CLEFS: &[&str] = &["treble", "bass", "alto", "tenor", "percussion"];
 fn read_key_line(line: &str, header: &mut Header) -> bool {
     let mut read = header.clone();
     let mut said = false;
+    // `92 BPM`, the number and its word apart.
+    let is_bpm = |word: &str| word.eq_ignore_ascii_case("bpm");
+    let apart = line.split_whitespace().any(is_bpm);
     for word in line.split_whitespace() {
-        if let Some(key) = key_of(word) {
-            read.key = Some(key.to_owned());
+        if let Some(key) = key_of(word).map(str::to_owned).or_else(|| key_in_other_words(word)) {
+            read.key = Some(key);
+            said = true;
+        } else if apart && is_bpm(word) {
             said = true;
         } else if let Some(bpm) = Some(word)
-            .filter(|word| word.ends_with("bpm"))
+            .filter(|word| apart || word.to_lowercase().ends_with("bpm") || word.contains('='))
             .and_then(chord_chart::time::Tempo::parse_text)
         {
             read.tempo = Some(bpm.bpm);
@@ -1030,6 +1061,23 @@ fn read_key_line(line: &str, header: &mut Header) -> bool {
         *header = read;
     }
     said
+}
+
+/// `#Emin`, `#em`: the key as [`key_of`] has it, `Em`.
+fn key_in_other_words(word: &str) -> Option<String> {
+    let (sign, key) = word.split_at_checked(1)?;
+    let small = key.starts_with(|c: char| ('a'..='g').contains(&c));
+    // `bass` and `bb` are no keys.
+    if !matches!(sign, "#" | "b") || (small && sign == "b") {
+        return None;
+    }
+    let (letter, rest) = key.split_at_checked(1)?;
+    let key = format!(
+        "{}{}",
+        letter.to_uppercase(),
+        rest.strip_suffix("min").map_or_else(|| rest.to_owned(), |rest| format!("{rest}m"))
+    );
+    key_of(&key).map(str::to_owned)
 }
 
 /// A key as written in a header (`#D`, `bAb`, `F#m`): it without its
@@ -1113,12 +1161,165 @@ struct Heading {
     key: Option<String>,
 }
 
+/// `text` with the music written on a section's header line (`VS 2: Cm | Fm`)
+/// on a line of its own, where every other bar's is; none when it has none.
+fn music_off_its_headings(text: &str, chart: &chord_chart::chart::Chart) -> Option<String> {
+    let mut out = String::new();
+    let mut from = 0;
+    for (nth, section) in chart.sections.iter().enumerate() {
+        let Some(span) = section.source_span else { continue };
+        let Some(head) = text.get(span.start..span.start + span.len) else {
+            continue;
+        };
+        let heading = heading_only(head);
+        let rest = head[heading.len()..].trim_start();
+        // A comment goes under the heading too, with what else is.
+        let music = if rest.starts_with(';') {
+            Some(rest)
+        } else {
+            rest.strip_prefix([':', ',']).map(str::trim)
+        };
+        let Some(music) = music.filter(|music| !music.is_empty()) else {
+            continue;
+        };
+        if span.start < from {
+            continue;
+        }
+        out.push_str(&text[from..span.start]);
+        if music.starts_with(';') {
+            out.push_str(&format!("{heading}\n{music}"));
+        } else {
+            // On its own line it has to be as many bars as the heading says,
+            // and those written under it are the section's as well.
+            let under = chart.sections[nth + 1..].iter().take_while(|next| next.implicit);
+            let bars: usize = std::iter::once(section)
+                .chain(under)
+                .map(|part| Measure::counted(part.measures()))
+                .sum();
+            out.push_str(&format!("{}\n{music}", with_count(heading, bars)));
+        }
+        from = span.start + span.len;
+    }
+    (from > 0).then(|| out + &text[from..])
+}
+
+/// Where `heading` says how many bars its section has.
+fn count_at(heading: &str) -> Option<std::ops::Range<usize>> {
+    let name = heading.find(']').map_or(0, |close| close + 1);
+    let mut at = name;
+    for word in heading[name..].split([' ', '\n']) {
+        if at > 0 && !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(at..at + word.len());
+        }
+        if word.starts_with(['=', '(', '"']) {
+            break;
+        }
+        at += word.len() + 1;
+    }
+    None
+}
+
+fn count_of(heading: &str) -> Option<usize> {
+    heading[count_at(heading)?].parse().ok()
+}
+
+/// `heading` with its count made `bars` (one it hasn't stays unsaid).
+fn with_count(heading: &str, bars: usize) -> String {
+    match count_at(heading) {
+        Some(at) => format!("{}{bars}{}", &heading[..at.start], &heading[at.end..]),
+        None => heading.to_owned(),
+    }
+}
+
+fn without_count(heading: &str) -> String {
+    match count_at(heading) {
+        Some(at) => format!("{}{}", &heading[..at.start], heading[at.end..].trim_start_matches(' ')),
+        None => heading.to_owned(),
+    }
+}
+
+/// `text`, two people's changes to one chart as [`write`] writes it joined
+/// word by word, with each section headed by as many bars as it now has: each
+/// of them counted only their own. `held` is the typed chart as joined, whose
+/// blank bars aren't in the text: a section with none has the bars written
+/// under it. A linked section has its home's.
+#[must_use]
+pub fn counted(text: &str, held: &ChartDocument) -> String {
+    let headings = text
+        .split_inclusive('\n')
+        .zip(std::iter::once("\n").chain(text.split_inclusive('\n')))
+        .skip(1)
+        .filter(|(line, above)| above.trim().is_empty() && !line.trim().is_empty())
+        .count();
+    let with = |count: &dyn Fn(usize, &str) -> Option<usize>| {
+        let mut out = String::new();
+        let (mut nth, mut after_blank) = (0, false);
+        for line in text.split_inclusive('\n') {
+            let blank = line.trim().is_empty();
+            if after_blank && !blank {
+                out.push_str(&match (line.contains(" = "), count(nth, line)) {
+                    (true, _) => without_count(line),
+                    (false, Some(bars)) => with_count(line, bars),
+                    (false, None) => line.to_owned(),
+                });
+                nth += 1;
+            } else {
+                out.push_str(line);
+            }
+            after_blank = blank;
+        }
+        out
+    };
+    // With room to spare, every bar written is read, one a line.
+    let room = text.lines().count();
+    let Ok((roomy, _)) = parse(&with(&|_, _| Some(room))) else {
+        return text.to_owned();
+    };
+    if roomy.sections.len() != headings {
+        return text.to_owned();
+    }
+    let blank = |bar: &Bar| bar.events.is_empty() && bar.before.is_empty() && bar.meter.is_none();
+    with(&|nth, heading| {
+        let bars = roomy.bars_of(&roomy.sections[nth]);
+        let written = bars.iter().rposition(|bar| !blank(bar)).map_or(0, |last| last + 1);
+        let held = held
+            .sections
+            .get(nth)
+            .filter(|_| held.sections.len() == headings)
+            .map(|section| held.bars_of(section));
+        match held {
+            Some(held) if held.iter().any(blank) => Some(written.max(held.len())),
+            Some(_) => Some(written),
+            None => Some(written.max(count_of(heading)?)),
+        }
+    })
+}
+
+/// A header line without the music on it (`VS 2: Cm | Fm`) or a comment
+/// after it: up to the parser's `:` or `,`, those of a note aside.
+fn heading_only(head: &str) -> &str {
+    let head = head[..comment_start(head).unwrap_or(head.len())].trim();
+    let mut closes = None;
+    for (at, c) in head.char_indices() {
+        match (closes, c) {
+            (Some(close), c) if c == close => closes = None,
+            (Some(_), _) => {}
+            (None, '(') => closes = Some(')'),
+            (None, '[') => closes = Some(']'),
+            (None, '"') => closes = Some('"'),
+            (None, ':' | ',') => return head[..at].trim_end(),
+            (None, _) => {}
+        }
+    }
+    head
+}
+
 /// A section's header line: its name (`VS`, `[Last Chorus]`), its note
 /// (`(keys only)`, or inside a custom name's brackets) and its key (`#E`).
 /// Its count isn't kept (its bars are), nor `= VS` (its bars are written
 /// out).
 fn read_heading(head: &str) -> Heading {
-    let head = head.trim();
+    let head = heading_only(head);
     let mut note = None;
     let (mut name, rest) = match head.strip_prefix('[').and_then(|inner| inner.find(']').map(|close| (inner, close))) {
         Some((inner, close)) => {

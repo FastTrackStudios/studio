@@ -26,6 +26,8 @@ const run = async ([name, width, height]) => {
   const on = async (s) => { const r = await rect(s); if (!r) { check(`there is ${s}`, false); return; } await tap(r.cx, r.cy); };
   const row = async (id) => { await ev(`document.querySelector('[data-menu-row="${id}"]')?.scrollIntoView({ block: "center" })`); await on(`[data-menu-row="${id}"]`); };
   const key = (k) => on(`[data-touch-key="${k}"]`);
+  // The key that turns, pressed until it says `way`.
+  const turn = async (way) => { for (let i = 0; i < 3; i++) { await key("way"); await wait(150); if (await ev(`document.querySelector('[data-touch-key="way"]')?.dataset.now === "${way}"`)) return; } check(`the way of writing turns to ${way}`, false); };
   const lit = (k) => ev(`document.querySelector('[data-touch-key="${k}"]')?.dataset.lit === "true"`);
   const count = (kind) => ev(`document.querySelectorAll('[data-anchor][data-kind="${kind}"]').length`);
   const names = (kind) => ev(`[...document.querySelectorAll('[data-anchor][data-kind="${kind}"]')].map((e) => e.getAttribute("aria-label")).join("|")`);
@@ -127,7 +129,7 @@ const run = async ([name, width, height]) => {
     });
     await step("notes", async () => {
       const b0 = await bar(3); await tap(b0.x + b0.w * 0.3, b0.cy);
-      await key("pane-Notes"); await until(`document.querySelector('[data-touch-bar="Notes"]')`); await wait(700); await drawn(); await shot("5-notes");
+      await turn("Notes"); await until(`document.querySelector('[data-touch-bar="Notes"]')`); await wait(700); await drawn(); await shot("5-notes");
       const small = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);
       check("notes: every key is 44 px", !small.length, JSON.stringify(small));
       const foot = await rect("[data-touch-bar]"); let b = await bar(3); check("the bar edited is clear of the keys", b && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify([b, foot]));
@@ -186,7 +188,8 @@ const run = async ([name, width, height]) => {
       await ev(`document.querySelector('[data-menu-row="bars.paste-new"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="bars.paste-new"]'); await drawn(); await wait(300);
       check("a bar is put in", (await count("bar")) === bars + 1, `${bars} ${await count("bar")}`); await key("notes.cut"); await drawn(); await wait(300); check("and cut again", (await count("bar")) === bars, `${bars} ${await count("bar")}`);
       await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.go-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.go-to"]'); await wait(300); await shot("19-go-to");
-      check("the field to go to a bar has the keyboard", await ev(`document.activeElement?.matches("[data-go-to-field]") ?? false`)); await page("Input.insertText", { text: "3" }); await page("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await page("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await wait(700);
+      check("the field to go to a bar has the keyboard", await ev(`document.activeElement?.matches("[data-go-to-field]") ?? false`)); await page("Input.insertText", { text: "zz" }); await wait(150); await on("[data-go-to-go]"); await wait(200); await shot("19-go-to-missed");
+      check("no such bar is said", /zz/.test(await ev(`document.querySelector("[data-go-to-missed]")?.innerText ?? ""`))); await ev(`document.querySelector("[data-go-to-field]").select()`); await page("Input.insertText", { text: "3" }); await wait(150); await on("[data-go-to-go]"); await wait(700);
       const three = await bar(3), foot = await rect("[data-touch-bar]"); check("and bar 3 is there to see", !!foot && three.y >= 0 && three.y + three.h <= foot.y, JSON.stringify([three, foot]));
       await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.transpose-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.transpose-to"]'); await wait(300); await shot("20-transpose");
       const sheet = await rect("[data-transpose-to] [role=dialog]"); check("the keys to transpose to are on the page", !!sheet && sheet.x >= 0 && sheet.x + sheet.w <= width && sheet.y + sheet.h <= height, JSON.stringify(sheet)); await tap(width / 2, height - 6); await wait(200); check("and go away", !(await rect("[data-transpose-to]")));

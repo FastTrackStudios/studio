@@ -5,7 +5,7 @@
 use std::{
     f64::consts::TAU,
     sync::{
-        Arc, LazyLock,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -281,4 +281,85 @@ fn an_item_plays_tuned_once_its_take_has_been_heard_and_is_asked_about_once() {
     .write_into(&item.data);
     assert_eq!(heard(&item)[..], SUNG.channel(0)[24_000..28_800]);
     assert_eq!(asked.load(Ordering::Relaxed), 2);
+}
+
+/// A song that plays as it opens: an item stretched by a guide that isn't
+/// loaded yet is silent, as one whose own sound isn't, and then starts as it
+/// always does. One whose guide can't be had, or that's playing already,
+/// plays by its own sound.
+#[test]
+fn an_item_waits_for_its_guide_and_starts_as_it_always_does() {
+    use media::Loading;
+    let guided = {
+        let mut slow = Item::new(ItemId(1), TrackId(1), audio_item::KIND, 0.0, 1.5);
+        (slow.rate, slow.preserve_pitch) = (0.8, true);
+        let mut audio = AudioItem::new("lead.wav");
+        audio.guide = Some(Guide {
+            source: "room.wav".into(),
+            later: 0.0,
+        });
+        slow.data = audio.to_data();
+        slow
+    };
+    let alone = Item {
+        data: AudioItem::new("lead.wav").to_data(),
+        ..guided.clone()
+    };
+    // Another take of the same, its turns at other times.
+    let room: Arc<Decoded> = Arc::new(Decoded::new(
+        HZ,
+        HZ,
+        vec![SUNG.channel(0).iter().rev().map(|sample| sample * sample).collect()],
+    ));
+    let player = |guide: Arc<Mutex<Loading>>| {
+        let (store, room) = (FakeMediaStore::new(), room.clone());
+        store
+            .on_stream(|_, _, _| None)
+            .on_load_later(move |source| {
+                if source.0 == "room.wav" {
+                    guide.lock().unwrap().clone()
+                } else {
+                    Loading::Ready
+                }
+            })
+            .on_audio(move |source| Some(if source.0 == "room.wav" { room.clone() } else { SUNG.clone() }));
+        AudioItems {
+            media: Arc::new(store),
+            rate: RATE,
+            keep_pitch: Default::default(),
+            tuner: Arc::new(FakeTuner::new()),
+        }
+        .player()
+    };
+    let (tempo, timebases) = (tempo_map::TempoMap::default(), timebase::Timebases::default());
+    let song = item::Song::new(&tempo, &timebases);
+    let heard = |guide: Loading, items: &[&Item]| {
+        let (mut processor, follower) = player(Arc::new(Mutex::new(guide)));
+        for item in items {
+            follower.follow(&[item], &song);
+        }
+        play(&mut *processor, 0, 48_000, || {})
+    };
+    let (ready, unguided) = (heard(Loading::Ready, &[&guided]), heard(Loading::Ready, &[&alone]));
+    assert_ne!(ready, unguided, "the guide is heard");
+    let failed = Loading::Failed {
+        why: media::MediaError::NotFound { id: "room.wav".into() },
+    };
+    assert_eq!(heard(failed, &[&guided]), unguided);
+    assert_eq!(heard(Loading::Pending, &[&alone, &guided]), unguided, "it goes on");
+    // Stretched otherwise by an edit too: it never stops for its guide.
+    let edited = Item {
+        rate: 0.9,
+        ..guided.clone()
+    };
+    let sounds = heard(Loading::Pending, &[&alone, &edited]).iter().any(|sample| *sample != 0.0);
+    assert!(sounds, "it goes on");
+
+    let guide = Arc::new(Mutex::new(Loading::Pending));
+    let (mut processor, follower) = player(guide.clone());
+    follower.follow(&[&guided], &song);
+    assert!(play(&mut *processor, 0, 48_000, || {}).iter().all(|sample| *sample == 0.0));
+    *guide.lock().unwrap() = Loading::Ready;
+    follower.follow(&[&guided], &song);
+    assert_eq!(play(&mut *processor, 0, 48_000, || {}), ready);
 }

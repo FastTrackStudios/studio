@@ -25,6 +25,8 @@ pub enum Pane {
     Notes,
     /// Takes what is there in hand; the keys enter by length and degree.
     Duration,
+    /// Keyflow's text typed where the cursor is.
+    Text,
     /// Selects the beat the chord pad writes on.
     Chords,
     /// Selects what the next mark goes on.
@@ -32,14 +34,13 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 5] = [Pane::Select, Pane::Chords, Pane::Notes, Pane::Duration, Pane::Marks];
-
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Pane::Select => "Select",
             Pane::Notes => "Notes",
             Pane::Duration => "Duration",
+            Pane::Text => "Text",
             Pane::Chords => "Chords",
             Pane::Marks => "Marks",
         }
@@ -88,6 +89,8 @@ pub struct Touch {
     /// Duration mode's chord qualities, in its switches' place, and which of
     /// their pages.
     pub qualities: Option<usize>,
+    /// The list a key that turns has open.
+    pub turning: Option<crate::turning::Open>,
     /// The palette gives its room to the chart on a tablet: from the first
     /// finger on the page until it's asked for.
     pub clears: bool,
@@ -103,12 +106,14 @@ impl Touch {
             return None;
         }
         if !phone && !page.touched {
-            return None;
+            // Duration mode's keys are pressed with a mouse too.
+            return (entering && page.input.by_degree.is_some()).then_some(Pane::Duration);
         }
         match self.pane {
+            _ if page.input.mode == Mode::Syntax => Some(Pane::Text),
             _ if entering && page.input.by_degree.is_some() => Some(Pane::Duration),
             _ if entering => Some(Pane::Notes),
-            Some(pane @ (Pane::Chords | Pane::Marks | Pane::Duration)) => Some(pane),
+            Some(pane @ (Pane::Chords | Pane::Marks | Pane::Duration | Pane::Text)) => Some(pane),
             Some(_) => Some(Pane::Select),
             None => (page.selected != Selected::Nothing).then_some(Pane::Select),
         }
@@ -353,6 +358,7 @@ impl Keyflow {
             *touch = Touch {
                 pane: Some(pane),
                 octave: false,
+                turning: None,
                 qualities: None,
                 choices: None,
                 bass: false,
@@ -374,6 +380,7 @@ impl Keyflow {
         }
         match pane {
             Pane::Duration => self.touch_lengths(),
+            Pane::Text if mode != Mode::Syntax => self.touch_does(ChartViewAction::NoteInputViaSyntax),
             Pane::Notes if mode != Mode::NoteName || by_degree => self.touch_does(ChartViewAction::NoteInputByName),
             Pane::Select | Pane::Chords | Pane::Marks if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
             _ => {}

@@ -200,9 +200,22 @@ impl ChartFontBundle {
         let size = skrifa::instance::Size::new(font_size as f32);
         let mut out = kurbo::BezPath::new();
         let mut x = 0.0;
-        for c in text.chars() {
+        for c in in_drawn_order(text).chars() {
             let font = if face.charmap().map(c).is_some() { &face } else { &sans };
-            let Some(glyph) = font.charmap().map(c) else { continue };
+            let Some(glyph) = font.charmap().map(c) else {
+                // No face has it: an empty box, so a word isn't missing
+                // letters with nothing to say so.
+                if !takes_no_room(c) {
+                    let left = x + font_size * 0.08;
+                    let edge = kurbo::Rect::new(left, -font_size * 0.7, left + font_size * 0.44, 0.0);
+                    out.extend(kurbo::Shape::path_elements(&edge, 0.1));
+                    // Wound the other way, so it is a hole.
+                    let hole = edge.inset(-font_size * 0.05);
+                    out.extend(kurbo::Shape::to_path(&hole, 0.1).reverse_subpaths());
+                    x += font_size * 0.6;
+                }
+                continue;
+            };
             if let Some(path) = SMuFLFont::outline_of(font, c, font_size) {
                 out.extend(kurbo::Affine::translate((x, 0.0)) * path);
             }
@@ -456,4 +469,24 @@ impl ChartFontBundle {
             // FreeSans.
             .with_named_font_arc("sans-serif", self.freesans_font_data.clone())
     }
+}
+/// `text`'s characters from left to right as they are drawn: Hebrew and
+/// Arabic run the other way, the numbers and Latin in them don't.
+fn in_drawn_order(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.is_ascii() {
+        return text.into();
+    }
+    let bidi = unicode_bidi::BidiInfo::new(text, None);
+    if !bidi.has_rtl() {
+        return text.into();
+    }
+    let lines = bidi.paragraphs.iter().map(|line| bidi.reorder_line(line, line.range.clone()));
+    lines.collect::<String>().into()
+}
+
+/// A character that is never drawn: a control, a joiner, a direction mark,
+/// a variation selector.
+fn takes_no_room(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}')
 }

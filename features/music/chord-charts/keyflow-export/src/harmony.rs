@@ -140,6 +140,13 @@ fn kind_of(chord: &Chord) -> Kind {
             seventh: None,
             fifth: 1,
         },
+        (Q::Diminished, Some(F::Major7)) => Kind {
+            name: "major-minor",
+            top: 7,
+            sixth: false,
+            seventh: None,
+            fifth: 0,
+        },
         (_, Some(F::Major7)) => pick(["major-seventh", "major-ninth", "major-11th", "major-13th"]),
         (_, Some(F::Dominant7)) => pick(["dominant", "dominant-ninth", "dominant-11th", "dominant-13th"]),
         (_, Some(F::Minor7)) if top == 7 && flat_five => Kind {
@@ -243,6 +250,12 @@ fn degrees_of(chord: &Chord, kind: &Kind) -> Vec<Degree> {
     };
     if let Some(seventh) = kind.seventh {
         put(7, seventh);
+    }
+    // The triad's own fifth, under a seventh whose kind has a perfect one.
+    match chord.quality {
+        ChordQuality::Augmented => put(5, 1),
+        ChordQuality::Diminished => put(5, -1),
+        _ => {}
     }
     let suspended = matches!(chord.quality, ChordQuality::Suspended(_));
     for (value, extension) in [

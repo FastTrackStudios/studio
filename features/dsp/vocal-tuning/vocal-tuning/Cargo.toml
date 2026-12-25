@@ -16,6 +16,8 @@ fake = ["architect/fake"]
 [dependencies]
 architect.workspace = true
 audio-item.workspace = true
+# Which of an item's takes is heard: the one tuned.
+comping.workspace = true
 item.workspace = true
 # The recording a take plays, by name.
 media.workspace = true

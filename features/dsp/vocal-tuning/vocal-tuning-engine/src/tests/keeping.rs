@@ -51,6 +51,7 @@ impl Song {
 
     fn heard_by(&self, tuner: impl FnOnce(MediaStoreRef) -> TakeTuner) -> Arc<Heard> {
         let media = FakeMediaStore::new();
+        media.on_availability(|_| media::Availability::Offline);
         let reads = self.reads.clone();
         media.on_read(move |_| {
             reads.fetch_add(1, Ordering::Relaxed);

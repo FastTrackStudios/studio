@@ -2,7 +2,7 @@ use chart_document::{ChartDocument, Event, Length, Push};
 use marker::MarkId;
 use tempo_map::{TempoMap, TimeSignature};
 
-use crate::{Read, read, reread, write};
+use crate::{Read, counted, read, reread, write};
 
 /// Every chart the round trip is held to, from this crate's folder.
 const CHARTS: &[&str] = &[
@@ -512,5 +512,81 @@ fn a_chart_nobody_has_named_begins_with_its_key_line() {
     for name in ["A", "24/7"] {
         let header = bound(&format!("{name}\n#G 92bpm 3/4\n\nVS 1\nG\n")).document.header;
         assert_eq!((header.title.as_str(), header.meter), (name, (3, 4)));
+    }
+}
+
+/// What a chart says that its page doesn't: its header and its commands.
+fn said(text: &str) -> String {
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("reads");
+    let meta = &chart.metadata;
+    let commands: Vec<_> = chart
+        .sections
+        .iter()
+        .flat_map(|section| section.measures())
+        .flat_map(|bar| &bar.chords)
+        .map(|chord| (&chord.full_symbol, &chord.commands))
+        .collect();
+    format!(
+        "{:?} {:?} {:?} {:?} {:?} {:?} {commands:?}",
+        meta.title,
+        meta.subtitle,
+        meta.part_name,
+        meta.artist,
+        chart.initial_key.as_ref().map(|key| key.short_name()),
+        chart.settings.media,
+    )
+}
+
+#[test]
+fn a_chart_saved_is_the_chart_it_was() {
+    for text in [
+        "Song - Band\n#C 120bpm 4/4\n\nVS 2: Cm | Fm\n",
+        "Song - Band\n#C 120bpm 4/4\n\nVS 2 ; slow\nCm\nFm\n",
+        "Song - Band\nbEb 100 BPM 4/4\n\nVS 1\nEb\n",
+        "Song - Band\n#Emin 100bpm 3/4 ; live\nAlto sax\n\nVS 1\nEm\n",
+        "Song - Band\nA lullaby\n#G 120bpm 4/4\n\nVS 1\nG\n",
+        "Song - Band\nA lullaby\nAlto sax\n#G 120bpm 4/4\n\nVS 1\nG\n",
+        "Song - Band\n#C 120bpm 4/4\n\\media \"https://a.example/watch?v=b\"\n\nVS 1\nC\n",
+        "Song - Band\n#C 120bpm 4/4\n\nVS 2 (soft: keys, pads)\nC\n'F \\accent\n",
+    ] {
+        let once = written(&bound(text));
+        assert_eq!(said(&once), said(text), "{text}\nwritten as:\n{once}");
+        assert_eq!(written(&bound(&once)), once, "written again");
+        assert_eq!(page(&once), page(text), "{text}\nwritten as:\n{once}");
+        assert_eq!(once.contains(';'), text.contains(';'), "its comment: {once}");
+    }
+}
+
+#[test]
+fn bars_on_a_heading_and_under_it_are_all_kept() {
+    for text in ["VS 2: Cm | Fm | Gm | Ab\n", "VS 2: Cm | Fm\nGm | D\n"] {
+        let once = written(&bound(&format!("Song - Band\n#C 120bpm 4/4\n\n{text}")));
+        assert!(once.contains("VS 4\n"), "{once}");
+        assert_eq!(page(&once).sections[0].bars.len(), 4, "{once}");
+    }
+}
+
+/// What two people's changes leave: `held` as the chart with its bars, `text`
+/// headed with either one's count.
+#[test]
+fn a_joined_chart_is_headed_with_the_bars_it_has() {
+    let held = |text: &str| read(text, &mut || 0).expect("it reads").document;
+    let head = "#C 120bpm 4/4\n\n";
+    for (joined, holds, headed) in [
+        // Both put bars in; both took one away.
+        ("VS 3\nC\nF\nG\nDm", "VS 4\nC\nF\nG\nDm", "VS 4\nC\nF\nG\nDm"),
+        ("VS 3\nC\nF", "VS 3\nC\nF\nG", "VS 2\nC\nF"),
+        // Bars not written yet stay, and slashes and rests are bars.
+        ("VS 4\nC\nF\nDm", "VS 8\nC\nF", "VS 8\nC\nF\nDm"),
+        ("VS 3\n/\nr1\nC\nC", "VS 4\n/\nr1\nC\nC", "VS 4\n/\nr1\nC\nC"),
+        // A line above a bar isn't one; a name's own number isn't a count.
+        ("[Tag 2] 1 (soft)\ndyn mf\nC\nF", "VS 2\nC\nF", "[Tag 2] 2 (soft)\ndyn mf\nC\nF"),
+        // Played again: as many as what it plays.
+        ("VS 1\nC\nF\n\nCH 1 = VS", "VS 2\nC\nF\n\nCH 2 = VS", "VS 2\nC\nF\n\nCH = VS"),
+    ] {
+        assert_eq!(
+            counted(&format!("{head}{joined}\n"), &held(&format!("{head}{holds}\n"))),
+            format!("{head}{headed}\n")
+        );
     }
 }

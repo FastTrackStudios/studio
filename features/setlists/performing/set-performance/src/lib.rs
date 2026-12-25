@@ -14,11 +14,11 @@
 //!
 //! What it needs of the engine is [`Engine`], which the assembly gives it.
 //! What it decides is the contracts': `setlist::Stage::apply`,
-//! `SetState::apply` and `tick`, and two pure rules here, [`key_actions`]
+//! `SetState::apply` and `tick`, and one pure rule here, [`key_actions`]
 //! (an entry's key applied to the song: `song_key`'s change of the whole
-//! song's key, which moves the pitched items and the chart with it) and
-//! [`heard_by_reference`] (reference mode: what the engine plays of a song
-//! heard by its reference alone).
+//! song's key, which moves the pitched items and the chart with it). What
+//! the engine plays of a song heard by its reference alone (reference mode)
+//! is `reference-playback`'s.
 //!
 //! The key is a step in the open song's own history: undoable there, and
 //! saved only if someone saves that song. Hearing is the engine's, never a
@@ -26,13 +26,11 @@
 //! saved with the setlist (`Details::hear`).
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
-use item::Items;
-use mixer::{MixerAction, StripId};
 use project::{ProjectAction, ProjectState};
 use set_playback::{SetAction, SetError, SetPlayback, SetState, SongId as PlayingId};
 use setlist::{
@@ -40,13 +38,19 @@ use setlist::{
     SetlistStoreRef, Stage, Transition,
 };
 use song_key::{Key, KeyChange, SongKeyAction};
-use track::TrackId;
 
 /// The engine, as playing a setlist needs it. Every method is the
 /// engine's own, done now.
 pub trait Engine: Send + Sync {
     /// Open the session in `folder` as the project, in place of what's open.
     fn load(&self, folder: &Path) -> Result<(), String>;
+    /// Whether the session in `folder` is still the one open: another may
+    /// have been opened since it was loaded, by hand or by an agent.
+    /// `true` for an engine nothing else opens songs in.
+    fn is_open(&self, folder: &Path) -> bool {
+        let _ = folder;
+        true
+    }
     /// The project open.
     fn project(&self) -> ProjectState;
     /// Run project actions as one step of the open project's history.
@@ -110,102 +114,6 @@ pub fn key_actions(project: &ProjectState, own: Option<Key>, key: Key) -> Vec<Pr
         }));
     }
     actions
-}
-
-/// Whether a track's own name makes it a guide: the click, count-ins and
-/// spoken cues a band plays to (`Guide`, `Click`, `Count-in`, `Cues`, any
-/// case), or tagged `+G:GUIDE` or `+G:CLICK`.
-fn names_a_guide(name: &str) -> bool {
-    let plain: String = name
-        .trim()
-        .to_ascii_lowercase()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect();
-    let upper = name.to_ascii_uppercase();
-    [
-        "guide",
-        "guides",
-        "guidetrack",
-        "click",
-        "clicks",
-        "clicktrack",
-        "countin",
-        "count",
-        "cue",
-        "cues",
-    ]
-    .contains(&plain.as_str())
-        || upper.contains("+G:GUIDE")
-        || upper.contains("+G:CLICK")
-}
-
-/// The reference tracks of `project`: each track named or tagged a
-/// reference, and every track in one (a `Reference` folder's children).
-pub fn reference_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
-    song_base::reference_tracks(&project.tracks)
-}
-
-/// The guide tracks of `project`, as [`reference_tracks`]: each named or
-/// tagged a guide, and every track in a guide folder.
-pub fn guide_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
-    song_base::tracks_named(&project.tracks, names_a_guide)
-}
-
-/// What the engine plays of `project` in reference mode: only the
-/// reference tracks' sound, heard even where the session mutes them (the
-/// tracks and the folders they're in unmuted), every item of a kind that
-/// `sounds` (audio, MIDI) on any other track left out, so it's never
-/// loaded or streamed. Everything else (lighting, video, the chart,
-/// markers, the buses a reference is sent through) is the session's.
-/// `None` when no reference track has anything that sounds: the song is
-/// heard as its session says. With `guide`, its guide tracks are heard
-/// too. Never a step in the song's history.
-pub fn heard_by_reference(project: &ProjectState, sounds: impl Fn(&str) -> bool, guide: bool) -> Option<ProjectState> {
-    let reference = reference_tracks(project);
-    let all = project.items.all();
-    if !all.iter().any(|item| reference.contains(&item.track) && sounds(&item.kind)) {
-        return None;
-    }
-    let mut kept = reference;
-    if guide {
-        kept.extend(guide_tracks(project));
-    }
-    let mut heard = project.clone();
-    heard.items = Items::from_items(all.iter().filter(|item| kept.contains(&item.track) || !sounds(&item.kind)).cloned());
-    // Each track kept, and the folders it's in, heard.
-    let mut unmute: BTreeSet<TrackId> = BTreeSet::new();
-    for id in &kept {
-        let mut at = Some(*id);
-        while let Some(one) = at.filter(|one| unmute.insert(*one)) {
-            at = project.tracks.get(one).and_then(|track| track.parent);
-        }
-    }
-    for id in unmute {
-        if heard.mixer.strip(id).muted {
-            let action = ProjectAction::Mixer(MixerAction::SetMute {
-                id: StripId::Track(id),
-                muted: false,
-            });
-            // A track that's there can always be unmuted.
-            if let Ok(unmuted) = heard.apply(&action) {
-                heard = unmuted;
-            }
-        }
-    }
-    Some(heard)
-}
-
-/// What the engine plays of `project` in reference mode, a playback
-/// session: [`heard_by_reference`] (the song as its session says when it
-/// has no reference), with no effect at all on any track, input, item or
-/// the master, so no plug-in is ever made. Only the engine's copy: the
-/// saved chains are the session's, back as they were when reference mode
-/// is off.
-pub fn reference_playback(project: &ProjectState, sounds: impl Fn(&str) -> bool, guide: bool) -> ProjectState {
-    let mut heard = heard_by_reference(project, sounds, guide).unwrap_or_else(|| project.clone());
-    heard.effects = Default::default();
-    heard
 }
 
 struct Inner {
