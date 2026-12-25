@@ -50,7 +50,7 @@ fn items(name: &str, blocks: &[Block], copied: Option<&str>) -> Vec<Item> {
 pub(super) fn open(rig: &Rig, host: Option<PopupHost>, name: &str, ids: Vec<String>, module: Option<Module>, (x, y): (f64, f64)) {
     let mut all = items(name, &blocks(rig, &ids), COPIED.peek().as_ref().map(|(name, _)| name.as_str()));
     if let Some(module) = &module {
-        let playing = rig.modules_applied.peek().get(&module.name).cloned();
+        let playing = rig.module_applied(&module.name);
         all.push(Item::Sep);
         // Its own heading is there already.
         all.extend(
