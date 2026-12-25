@@ -71,7 +71,20 @@ pub fn parse_with_options(input: &str, opts: &ParseOptions) -> Result<Document, 
         let line_span = Span::new(original_start, original_end - original_start);
 
         if let Some(parsed) = parse_one_line(line, line_span, opts) {
+            let heading =
+                matches!(&parsed, Line::Directive(directive) if matches!(directive.kind, DirectiveKind::StartOfEnvironment { .. }));
             doc.lines.push(parsed);
+            // `Intro: [G] [D]`: the chords after a plain heading are its first line.
+            if heading
+                && !line.trim_start().starts_with('{')
+                && let Some((_, after)) = line.split_once(':')
+                && !after.trim().is_empty()
+            {
+                doc.lines.push(Line::Lyric {
+                    chunks: parse_lyric_chunks(after, line_span),
+                    span: line_span,
+                });
+            }
         }
 
         i = if line_end == bytes.len() { bytes.len() } else { line_end + 1 };

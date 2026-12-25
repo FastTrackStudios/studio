@@ -195,7 +195,9 @@ impl ChartLayoutEngine {
                     // Nothing hangs below the staff but the odd repeat arm.
                     self.config.spatium * 1.5
                 } else {
-                    self.config.spatium * 4.5
+                    // Room for one row of words; each more takes its own.
+                    let more_rows = lyric_lane::lyric_rows(chart_section, measure_indices).saturating_sub(1);
+                    self.config.spatium * (4.5 + 3.1 * more_rows as f64)
                 };
                 let SystemRow { label_height, row_height } =
                     self.system_row(chart_section, section_folded, section_letters.get(&section_idx).copied(), &ctx);
@@ -299,6 +301,7 @@ impl ChartLayoutEngine {
                     measure_offset: global_section_measure_offset,
                     text_metrics: &text_metrics,
                     measures_area_width: content_width - prefix_width - courtesy.width,
+                    words_width: plan.words.under(measure_indices),
                 });
                 let scaled_harmony_style;
                 let harmony_style: &HarmonyStyle = if widths.symbol_scale < 1.0 {
