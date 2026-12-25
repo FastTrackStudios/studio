@@ -12222,6 +12222,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "fts-theme",
+ "futures-channel",
  "futures-timer",
  "headless-window",
  "item",

@@ -7,7 +7,10 @@
 //! read is written to Drive over the version read (its hash as listed);
 //! one changed elsewhere first is refused by Drive ([`DriveError::Conflict`])
 //! and read again ([`watch`] does the same for every change another
-//! device makes), so an edit is never written over one not seen. What was
+//! device makes), so an edit is never written over one not seen. The hash
+//! is always that of the text held here ([`DriveAccess::hash_of`]), never one
+//! a listing said of a text that didn't come. A file taken away elsewhere and
+//! changed here is written anew. What was
 //! done here by [`change`] is done again on top of it, and waits on the
 //! device while Drive can't be reached ([`Waiting`]).
 //!
@@ -20,6 +23,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
+use std::task::{Context, Waker};
 
 mod waiting;
 
@@ -73,8 +77,36 @@ pub type Spawn = fn(Pin<Box<dyn Future<Output = ()>>>);
 /// What opening is doing, as words, for the page to show as it goes.
 pub type Progress = Rc<dyn Fn(String)>;
 
-/// Puts what waits to be written away on the device (JSON; empty: nothing waits).
-pub type PutAway = Rc<dyn Fn(Vec<u8>)>;
+/// Puts what waits to be written away on the device (JSON; empty: nothing
+/// waits). Whether it's kept there.
+pub type PutAway = Rc<dyn Fn(Vec<u8>) -> Pin<Box<dyn Future<Output = bool>>>>;
+
+/// Where what waits is put away: one at a time, the newest last.
+#[derive(Default)]
+struct Away {
+    put: RefCell<Option<PutAway>>,
+    putting: Cell<bool>,
+    again: Cell<bool>,
+    kept: Cell<bool>,
+}
+
+impl Away {
+    async fn keep(self: Rc<Self>, waiting: Rc<RefCell<Waiting>>) {
+        self.again.set(true);
+        if self.putting.replace(true) {
+            return;
+        }
+        while self.again.replace(false) {
+            let Some(put) = self.put.borrow().clone() else { break };
+            let json = match &*waiting.borrow() {
+                waiting if waiting.is_empty() => Vec::new(),
+                waiting => waiting.to_json(),
+            };
+            self.kept.set(put(json).await);
+        }
+        self.putting.set(false);
+    }
+}
 
 /// A library open: where it came from, and its store.
 pub struct Library<D, S> {
@@ -95,7 +127,7 @@ pub struct Library<D, S> {
     waiting: Rc<RefCell<Waiting>>,
     /// How much of it couldn't be done again on another device's change.
     lost: Rc<Cell<usize>>,
-    put_away: Rc<RefCell<Option<PutAway>>>,
+    away: Rc<Away>,
 }
 
 impl<D: Clone, S> Clone for Library<D, S> {
@@ -112,7 +144,7 @@ impl<D: Clone, S> Clone for Library<D, S> {
             spawn: self.spawn,
             waiting: self.waiting.clone(),
             lost: self.lost.clone(),
-            put_away: self.put_away.clone(),
+            away: self.away.clone(),
         }
     }
 }
@@ -164,15 +196,18 @@ pub async fn open<D: DriveAccess + Clone, S>(
     }))
     .buffer_unordered(AT_ONCE);
     let mut read: std::collections::BTreeMap<DocPath, String> = std::collections::BTreeMap::new();
-    while let Some((path, bytes)) = reads.next().await {
-        read.insert(path, String::from_utf8_lossy(&bytes?).into_owned());
-        progress(format!("Reading setlists… {}/{total}", read.len()));
-    }
-    drop(reads);
-    let hashes: BTreeMap<DocPath, String> = listed
+    // Each at the version its text is of, whatever the listing said of it.
+    let mut hashes: BTreeMap<DocPath, String> = listed
         .iter()
         .filter_map(|entry| Some((entry.path.clone(), entry.hash.clone()?)))
         .collect();
+    while let Some((path, bytes)) = reads.next().await {
+        let bytes = bytes?;
+        hashes.insert(path.clone(), drive.hash_of(&bytes));
+        read.insert(path, String::from_utf8_lossy(&bytes).into_owned());
+        progress(format!("Reading setlists… {}/{total}", read.len()));
+    }
+    drop(reads);
     let saved: BTreeMap<PathBuf, String> = read
         .iter()
         .filter_map(|(path, text)| Some((store_path(path)?, text.clone())))
@@ -193,7 +228,7 @@ pub async fn open<D: DriveAccess + Clone, S>(
         spawn,
         waiting: Rc::default(),
         lost: Rc::default(),
-        put_away: Rc::default(),
+        away: Rc::default(),
     })
 }
 
@@ -215,28 +250,47 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
         !self.waiting.borrow().is_empty()
     }
 
-    /// What `kept` holds from a page closed before it was written, done here
+    /// Whether what waits is kept on the device: a page closed now loses nothing.
+    #[must_use]
+    pub fn is_kept(&self) -> bool {
+        !self.waits() || self.away.kept.get()
+    }
+
+    /// What pages closed before it was written left (`kept`), done here
     /// again; from now on what waits is `put_away`. The next [`save`] writes it.
-    pub fn resume(&self, kept: Option<&[u8]>, put_away: PutAway) {
-        let mut waiting = kept.and_then(Waiting::from_json).unwrap_or_default();
-        // Written after all, the page closed before it heard so.
-        for path in waiting.files() {
-            if let Some(text) = self.saved.borrow().get(&path) {
-                waiting.written(&path, text);
+    pub fn resume(&self, kept: impl IntoIterator<Item = Waiting>, put_away: PutAway) {
+        for mut left in kept {
+            // Written after all, the page closed before it heard so.
+            for path in left.files() {
+                if let Some(text) = self.saved.borrow().get(&path) {
+                    left.written(&path, text);
+                }
             }
+            let lost = left.again(&*self.store, None);
+            self.lost.set(self.lost.get() + lost);
+            self.waiting.borrow_mut().join(left);
         }
-        let lost = waiting.again(&*self.store, None);
-        self.lost.set(self.lost.get() + lost);
-        *self.waiting.borrow_mut() = waiting;
-        *self.put_away.borrow_mut() = Some(put_away);
+        *self.away.put.borrow_mut() = Some(put_away);
         self.keep();
     }
 
+    /// What waits put away now. Whether it's kept on the device.
+    pub async fn kept(&self) -> bool {
+        self.away.clone().keep(self.waiting.clone()).await;
+        self.away.kept.get()
+    }
+
+    /// What waits put away: now where the device takes it at once, else on its own.
     fn keep(&self) {
-        if let Some(put_away) = &*self.put_away.borrow() {
-            let waiting = self.waiting.borrow();
-            put_away(if waiting.is_empty() { Vec::new() } else { waiting.to_json() });
+        let mut putting: Pin<Box<dyn Future<Output = ()>>> = Box::pin(self.away.clone().keep(self.waiting.clone()));
+        if putting.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {
+            (self.spawn)(putting);
         }
+    }
+
+    /// `path`'s text here isn't what Drive had when it was last read or written.
+    fn edited(&self, path: &Path) -> bool {
+        self.store.in_memory().read(path).ok().as_ref() != self.saved.borrow().get(path)
     }
 }
 
@@ -264,39 +318,53 @@ const ROUNDS: usize = 5;
 /// was done here still waits.
 pub async fn save<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D, S>) -> Result<Saved, DriveError> {
     let mut saved = Saved::default();
-    let mut done = Ok(());
+    // Left at its rounds' end: something else writes it as fast.
+    let mut done = Err(DriveError::Unreachable {
+        why: "it keeps changing".to_owned(),
+    });
     for _ in 0..ROUNDS {
         match write_changed(library, &mut saved).await {
             Ok(true) => {}
-            Ok(false) => break,
+            Ok(false) => {
+                done = Ok(());
+                break;
+            }
             Err(why) => {
                 done = Err(why);
                 break;
             }
         }
     }
-    library.keep();
-    done?;
+    library.away.clone().keep(library.waiting.clone()).await;
+    if let Err(why) = done {
+        // Said by the save that gets through.
+        library.lost.set(library.lost.get() + saved.conflicts.len());
+        return Err(why);
+    }
     saved.lost = library.lost.take();
     Ok(saved)
 }
 
 /// The changed files written once; whether another device's change was put
-/// under one, which is still to be written.
+/// under one, which is still to be written. One refused doesn't keep the
+/// others from being written.
 async fn write_changed<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D, S>, saved: &mut Saved) -> Result<bool, DriveError> {
+    // Changed here and changed back: there's nothing to write, and nothing waits.
+    let waited = library.waiting.borrow().files();
+    for path in waited.iter().filter(|path| !library.edited(path)) {
+        if let Some(text) = library.saved.borrow().get(path) {
+            library.waiting.borrow_mut().written(path, text);
+        }
+    }
     let changed: Vec<(PathBuf, DocPath, String)> = library
         .store
         .in_memory()
         .listed()
         .into_iter()
-        .filter(|(_, known)| *known)
-        .filter_map(|(path, _)| {
-            let text = library.store.in_memory().read(&path).ok()?;
-            let same = library.saved.borrow().get(&path) == Some(&text);
-            (!same).then_some((path.clone(), doc_path(&path)?, text))
-        })
+        .filter(|(path, known)| *known && library.edited(path))
+        .filter_map(|(path, _)| Some((path.clone(), doc_path(&path)?, library.store.in_memory().read(&path).ok()?)))
         .collect();
-    let mut again = false;
+    let (mut again, mut refused) = (false, None);
     for (path, doc, text) in changed {
         let base = library.hashes.borrow().get(&doc).cloned();
         library.writing.borrow_mut().insert(doc.clone());
@@ -314,17 +382,18 @@ async fn write_changed<D: DriveAccess, S: InMemory + SetlistStore>(library: &Lib
             }
             Err(DriveError::Conflict { .. }) => {
                 let waited = library.waiting.borrow().files().contains(&path);
-                reread(library, &doc).await?;
-                if waited {
-                    again = true;
-                } else {
-                    saved.conflicts.push(doc);
+                match reread(library, &doc).await {
+                    Ok(()) if waited || library.edited(&path) => again = true,
+                    Ok(()) => saved.conflicts.push(doc),
+                    Err(why @ DriveError::Unreachable { .. }) => return Err(why),
+                    Err(why) => refused = Some(why),
                 }
             }
-            Err(other) => return Err(other),
+            Err(why @ DriveError::Unreachable { .. }) => return Err(why),
+            Err(why) => refused = Some(why),
         }
     }
-    Ok(again)
+    refused.map_or(Ok(again), Err)
 }
 
 /// [`save`] soon: one at a time, a save asked for while one runs done after it.
@@ -348,32 +417,41 @@ where
 }
 
 /// `doc` read again from Drive into the store (Drive's version now), and
-/// what waits to be written to it done again on top.
+/// what waits to be written to it done again on top. One that's gone from
+/// Drive is gone from here, unless it was changed here.
 async fn reread<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D, S>, doc: &DocPath) -> Result<(), DriveError> {
     let Some(path) = store_path(doc) else { return Ok(()) };
-    // The hash first, then the text: a change landing between the two leaves
-    // the older hash, so the next write is refused and read again. The other
-    // way round it would be written over.
-    let hash = match doc.as_str().rsplit_once('/') {
-        Some((folder, _)) => library
-            .drive
-            .list(&library.org, DocPath::new(folder).as_ref())
-            .await
-            .ok()
-            .and_then(|listing| listing.entries.into_iter().find(|entry| &entry.path == doc)?.hash),
-        None => None,
+    let bytes = match library.drive.read(&library.org, doc).await {
+        Ok(bytes) => bytes,
+        Err(DriveError::NotFound { .. }) => {
+            gone(library, doc, &path);
+            return Ok(());
+        }
+        Err(why) => return Err(why),
     };
-    let bytes = library.drive.read(&library.org, doc).await?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     library.store.in_memory().fill(&path, text.clone());
-    library.saved.borrow_mut().insert(path.clone(), text);
-    // Together with the text: until here, what's written is over the version before.
-    if let Some(hash) = hash {
-        library.hashes.borrow_mut().insert(doc.clone(), hash);
-    }
-    let lost = library.waiting.borrow_mut().again(&*library.store, Some(&path));
+    library.hashes.borrow_mut().insert(doc.clone(), library.drive.hash_of(&bytes));
+    library.saved.borrow_mut().insert(path.clone(), text.clone());
+    let mut waiting = library.waiting.borrow_mut();
+    // Ours, there after all: a write that got through and wasn't heard to,
+    // or another page's of the same device.
+    waiting.written(&path, &text);
+    let lost = waiting.again(&*library.store, Some(&path));
     library.lost.set(library.lost.get() + lost);
     Ok(())
+}
+
+/// `doc` was taken away elsewhere. Changed here since it was read, it stays,
+/// and is written anew: a change is never thrown away for that.
+fn gone<D, S: InMemory + SetlistStore>(library: &Library<D, S>, doc: &DocPath, path: &Path) {
+    let edited = library.store.in_memory().read(path).ok().as_ref() != library.saved.borrow().get(path);
+    library.hashes.borrow_mut().remove(doc);
+    library.saved.borrow_mut().remove(path);
+    if !edited {
+        // Not here either: as wanted.
+        let _ = library.store.in_memory().remove(path);
+    }
 }
 
 /// Told, until dropped, each file another device changes in the
@@ -409,7 +487,14 @@ where
                         return;
                     }
                     let known = library.hashes.borrow().get(&change.path).cloned();
-                    if change.gone || library.writing.borrow().contains(&change.path) || (change.hash.is_some() && change.hash == known) {
+                    if change.gone && !library.writing.borrow().contains(&change.path) {
+                        if let Some(path) = store_path(&change.path) {
+                            gone(&library, &change.path, &path);
+                            changed();
+                        }
+                        return;
+                    }
+                    if library.writing.borrow().contains(&change.path) || (change.hash.is_some() && change.hash == known) {
                         return;
                     }
                     // A setlist's or song's file is read now (a new one too); one
@@ -444,6 +529,9 @@ pub async fn fetch_files<D: DriveAccess + Clone, S: InMemory>(library: &Library<
     for (file, read) in futures_util::future::join_all(reads).await {
         if let Ok(bytes) = read {
             let text = String::from_utf8_lossy(&bytes).into_owned();
+            if let Some(path) = doc_path(&file) {
+                library.hashes.borrow_mut().insert(path, library.drive.hash_of(&bytes));
+            }
             library.store.in_memory().fill(&file, text.clone());
             library.saved.borrow_mut().insert(file, text);
         }

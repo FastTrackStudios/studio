@@ -129,6 +129,10 @@ impl DriveAccess for AnyDrive {
         either!(self, drive => drive.read(org, path).await)
     }
 
+    fn hash_of(&self, bytes: &[u8]) -> String {
+        either!(self, drive => drive.hash_of(bytes))
+    }
+
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {
         either!(self, drive => drive.range(org, path, range).await)
     }
