@@ -987,7 +987,8 @@ fn rides_let_go_of_together_are_written_on_the_lanes_shown_as_one_step() {
     // Both latched a quarter down; what's left of them is written at the stop.
     let ride = || {
         engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
-        engine.transport.execute(TransportAction::Play).unwrap();
+        // The first time it plays already.
+        drop(engine.transport.execute(TransportAction::Play));
         for track in [1, 2] {
             let begun = run(WritingAction::BeginTouch {
                 address: volume(track),
