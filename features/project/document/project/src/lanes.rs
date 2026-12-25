@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
-use crate::{ProjectError, ProjectRefusal, ProjectState};
+use crate::{ProjectAction, ProjectError, ProjectRefusal, ProjectState};
 
 /// Whose lanes. A track's count in project seconds; an item's in the
 /// item's content seconds (`Item::content_time`).
@@ -110,6 +110,55 @@ pub enum TakesAction {
 }
 
 impl ProjectState {
+    /// The kits' mics heard as they were recorded for now, to compare with
+    /// their edits, each with its recording's lane.
+    pub fn compared(&self) -> Vec<(TrackId, LaneId)> {
+        let mics = self.editing.groups().iter().flat_map(|kit| &kit.tracks);
+        mics.filter_map(|mic| {
+            let source = mic.lanes?.source;
+            let heard = self.compings.get(Owner::Track(mic.track))?.auditioned();
+            (heard == Some(source)).then_some((mic.track, source))
+        })
+        .collect()
+    }
+
+    /// What ends that ([`compared`](Self::compared)): each plays its edit.
+    pub fn no_longer_compared(&self) -> Vec<LaneAction> {
+        let over = |(track, _)| LaneAction {
+            owner: Owner::Track(track),
+            action: CompingAction::AuditionLane { lane: None },
+        };
+        self.compared().into_iter().map(over).collect()
+    }
+
+    /// Whether `action` changes how a recording sounds that is on only to
+    /// compare its edit with it ([`compared`](Self::compared)): meant for the
+    /// edit, which wouldn't have it. An item added is not: a take recorded
+    /// meanwhile is kept.
+    pub fn changes_compared(&self, action: &ProjectAction) -> bool {
+        use item::ItemAction as A;
+        let ProjectAction::Item(action) = action else {
+            return false;
+        };
+        let id = action.moves_or_reshapes().or(match action {
+            A::RemoveItem { id }
+            | A::SetItemMute { id, .. }
+            | A::SetItemData { id, .. }
+            | A::SetReverse { id, .. }
+            | A::SetPitch { id, .. }
+            | A::SetPreservePitch { id, .. }
+            | A::SetLoopSource { id, .. }
+            | A::PlaceItem { id, .. } => Some(*id),
+            _ => None,
+        });
+        let changed = id.and_then(|id| self.items.get(id));
+        changed.is_some_and(|item| {
+            self.compared()
+                .iter()
+                .any(|(track, lane)| (item.track, item.lane) == (*track, Some(*lane)))
+        })
+    }
+
     /// Whether `owner` is there.
     pub fn has_owner(&self, owner: Owner) -> bool {
         match owner {

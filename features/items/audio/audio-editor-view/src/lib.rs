@@ -64,6 +64,9 @@ pub enum Edit {
     Items(Vec<ItemAction>),
     /// What the project keeps of the hits, one undo step.
     Editing(Vec<EditingAction>),
+    /// A slice slid by hand: one undo step with what
+    /// [`placed`](model::hits::placed) says of its hits.
+    Slipped(Vec<ItemAction>),
     /// In order, off the window's thread.
     Engine(Vec<Ask>),
     /// Asked the same way, nothing changed: its answer comes back in

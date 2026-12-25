@@ -1,11 +1,9 @@
-// The fixture session stays in tests/: the `fixture` example includes it too.
 mod chart;
 mod conformance;
 mod follow;
 mod input;
 mod null;
 mod sampler;
-#[path = "../tests/session/mod.rs"]
-mod session;
+// In tests/: the `fixture` example includes it too.
 #[path = "../tests/session/tones.rs"]
 mod tones;

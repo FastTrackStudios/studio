@@ -47,6 +47,10 @@ use says::{Says, Word};
 /// How long after coming into a room, or hearing someone new, before anything
 /// is decided: everyone there has spoken by then.
 pub const SETTLE_MS: f64 = 1_500.0;
+/// The longest that newcomers one after another put that off.
+const MOST_SETTLE_MS: f64 = 6_000.0;
+/// How long nobody new is waited for once they have.
+const UNWAITED_MS: f64 = 30_000.0;
 /// How often each says what it has.
 const SAY_MS: f64 = 2_000.0;
 /// Someone not heard for this long has gone.
@@ -120,6 +124,10 @@ struct Inner {
     apart: bool,
     /// When we came in, or last heard someone new.
     since: f64,
+    /// When we began to wait for who is new.
+    waits: f64,
+    /// Nobody new is waited for until then.
+    unwaited: f64,
     said: f64,
     /// The history asked for, and when.
     asked: Option<(u64, f64)>,
@@ -179,6 +187,8 @@ impl SongRoom {
                 new: true,
                 apart: false,
                 since: now,
+                waits: now,
+                unwaited: f64::NEG_INFINITY,
                 said: f64::NEG_INFINITY,
                 asked: None,
                 given: BTreeMap::new(),
@@ -211,6 +221,7 @@ impl SongRoom {
         inner.inside = Inside::over(carrier.clone());
         inner.carrier = Some(carrier);
         inner.since = now;
+        inner.waits = now;
         inner.said = f64::NEG_INFINITY;
         Arc::new(inner.inside.clone())
     }
@@ -380,7 +391,7 @@ impl SongRoom {
                 Event::Joined { peer } => {
                     // Nothing is decided by a guest, so nothing waits for one.
                     if inner.is_member(peer) {
-                        inner.since = now;
+                        inner.someone_new();
                     }
                     inner.said = f64::NEG_INFINITY;
                     inner.inside.arrived(Event::Joined { peer });
@@ -483,6 +494,22 @@ impl Inner {
         self.given.insert(from, now).is_none()
     }
 
+    /// A member not heard before: given time to speak, but whoever makes up
+    /// one after another doesn't keep the rest from deciding.
+    fn someone_new(&mut self) {
+        if self.now < self.unwaited {
+            return;
+        }
+        if self.is_settled() {
+            self.waits = self.now;
+        }
+        let last = self.waits + MOST_SETTLE_MS - SETTLE_MS;
+        self.since = self.now.min(last);
+        if self.now > last {
+            self.unwaited = last + SETTLE_MS + UNWAITED_MS;
+        }
+    }
+
     fn is_settled(&self) -> bool {
         self.now - self.since >= SETTLE_MS
     }
@@ -558,7 +585,7 @@ impl Inner {
         }
         if !self.others.contains_key(&from) {
             if self.is_member(from) {
-                self.since = self.now;
+                self.someone_new();
             }
             self.said = f64::NEG_INFINITY;
         }

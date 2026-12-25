@@ -70,6 +70,7 @@ old-signal-import.workspace = true
 signal-performance.workspace = true
 signal-cues.workspace = true
 setlist.workspace = true
+reference-playback.workspace = true
 song.workspace = true
 # The song played beside the rig (`src/song_player.rs`): Session's engine,
 # handed the song as a value.
@@ -114,6 +115,9 @@ signal-live.workspace = true
 library-bundle.workspace = true
 # tests/integration/setlists.rs: the setlist every app makes and opens.
 setlist-conformance.workspace = true
+# The song every engine and app is heard on.
+song-fixture.workspace = true
+song-key.workspace = true
 setlist.workspace = true
 launcher-model.workspace = true
 # A rig with no sound card, and Session's side of the show link.

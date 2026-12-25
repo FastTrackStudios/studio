@@ -1,6 +1,7 @@
 //! What lies between the phrases of a recorded part, and where its notes start.
 //!
 //! - [`sounding`]: the stretches worth keeping (strip silence).
+//! - [`played`]: which of several microphones anybody played on.
 //! - [`between_phrases`]: silence, breaths, clicks and noise between sung phrases.
 //! - [`attacks`]: where notes and words start, to the sample.
 //! - [`zero_near`]: a quiet place to cut.
@@ -20,7 +21,7 @@ pub use attacks::attacks;
 pub use between::between_phrases;
 #[doc(hidden)]
 pub use frames::table;
-pub use keep::sounding;
+pub use keep::{played, sounding};
 pub use zero::zero_near;
 
 /// What a stretch between phrases is.
