@@ -1130,6 +1130,7 @@ impl InputState {
                 Event {
                     tie: false,
                     marks: 0,
+                    grace: [None; 2],
                     slur_start: false,
                     slur_stop: false,
                     beam: (false, false),
@@ -2188,6 +2189,7 @@ impl InputState {
                 duration: self.duration,
                 tie: false,
                 marks: 0,
+                grace: [None; 2],
                 slur_start: false,
                 slur_stop: false,
                 beam: (false, false),

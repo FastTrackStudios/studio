@@ -133,7 +133,9 @@ impl<'a> ChartParser<'a> {
             }
 
             // Check for melody variable definition (e.g., "mainRiff = m{ C_8 D_8 E_4 }")
-            if trimmed.contains("= m{") || trimmed.contains("= m {") || trimmed.starts_with("m{") || trimmed.starts_with("m {") {
+            // (With other bars on the line it is one of them: a chord line's.)
+            let alone = crate::text::chart::parser::bar_cells(trimmed).len() < 2;
+            if trimmed.contains("= m{") || trimmed.contains("= m {") || alone && (trimmed.starts_with("m{") || trimmed.starts_with("m {")) {
                 match Melody::parse_block_with_defaults(trimmed, section_melody_duration.as_deref(), section_melody_octave) {
                     Ok((name, melody)) => {
                         if let Some(var_name) = name {
@@ -296,7 +298,11 @@ impl<'a> ChartParser<'a> {
             // A long rest's cell (`"Drums" R1*4`) is the text of all its bars.
             // One with more in it (`C R1*4`) says no bar's own.
             let mut cells = Vec::new();
-            for (start, len) in crate::text::chart::parser::bar_cells(line) {
+            // `x2` after them is no bar of its own.
+            let written = Self::extract_repeat_syntax(line).0;
+            let from = (written.as_ptr() as usize).saturating_sub(line.as_ptr() as usize);
+            for (start, len) in crate::text::chart::parser::bar_cells(written) {
+                let start = from + start;
                 let cell = &line[start..start + len];
                 let bars = match cell.split_whitespace().next_back().and_then(Self::bars_of_token) {
                     Some(_) if cell.split_whitespace().count() > 1 + crate::edit::commit::lead(cell).split_whitespace().count() => return,
@@ -305,20 +311,18 @@ impl<'a> ChartParser<'a> {
                 };
                 cells.resize(cells.len() + bars, (start, len));
             }
-            let copies = measures.iter().skip(cells.len()).all(|m| m.source_span.is_none());
+            // The bars past them play the line again (`x2`). When a cell held
+            // more bars than one, which text is whose isn't said here.
+            let copies = measures
+                .iter()
+                .skip(cells.len())
+                .all(|m| m.source_span.is_none() && m.plays_back.is_some());
             if cells.len() <= measures.len() && copies {
-                let repeated = cells.len() < measures.len();
+                // `| A | B | x2`: the copies have no text of their own.
                 for (i, m) in measures.iter_mut().enumerate() {
                     m.source_span = cells
                         .get(i)
-                        .filter(|_| !repeated || i < cells.len())
                         .map(|&(start, len)| crate::text::parsing::TextSpan::with_location(start, len, 0, 0));
-                }
-                if repeated {
-                    // `| A | B | x2`: the copies have no text of their own.
-                    for m in measures.iter_mut().skip(cells.len()) {
-                        m.source_span = None;
-                    }
                 }
             }
         }
@@ -326,7 +330,8 @@ impl<'a> ChartParser<'a> {
         // text, as a melody line's is, so a section that replays this one
         // finds the bar it plays.
         // (A cue may be written before the block: `"Stop groove" << … >>`.)
-        let trimmed = line.trim();
+        // (Or how often it is played after it: `<< … >> x2`.)
+        let trimmed = Self::extract_repeat_syntax(line).0.trim();
         let mut block = trimmed;
         while let Some(rest) = block
             .strip_prefix("^\"")
@@ -336,8 +341,9 @@ impl<'a> ChartParser<'a> {
             let Some(end) = rest.find('"') else { break };
             block = rest[end + 1..].trim_start();
         }
-        if let [only] = measures
+        if let [only, copies @ ..] = &mut *measures
             && only.source_span.is_none()
+            && copies.iter().all(|copy| copy.plays_back.is_some())
             && block.starts_with("<<")
             && block.ends_with(">>")
         {
