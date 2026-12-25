@@ -204,3 +204,21 @@ fn once_signed_out_nothing_opens_here_with_no_network_either() {
     assert!(block_on(next.session()).is_err(), "nobody's songs to list");
     assert!(device.things.borrow().is_empty(), "and none of them are left on the device");
 }
+
+/// Ann signed out in another app, Bob signed in, and there's no network: what
+/// was kept for Ann isn't shown to Bob, and what's Bob's isn't shown on the
+/// page Ann has open.
+#[test]
+fn what_is_kept_is_shown_to_whom_it_was_kept_for_alone() {
+    let (drive, device, anns) = kept();
+    *device.sign_in.borrow_mut() = "ann".into();
+    block_on(anns.session()).expect("signed in");
+    open(&anns).1.expect("read, so kept");
+    drive.network(Network::Down);
+    open(&anns).1.expect("hers, with no network");
+    *device.sign_in.borrow_mut() = "bob".into();
+    for page in [anns, Kept::new(drive, device)] {
+        assert!(block_on(page.session()).is_err());
+        assert!(open(&page).1.is_err());
+    }
+}

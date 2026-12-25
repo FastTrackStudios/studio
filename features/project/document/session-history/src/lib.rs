@@ -239,6 +239,8 @@ struct Folder {
     seen: Stamps,
 }
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// A song's text file and its light show's, each as [`stamp`] has it.
 type Stamps = [Option<Stamp>; 2];
 type Stamp = (u64, std::time::SystemTime);
@@ -717,6 +719,8 @@ impl SessionHistory {
         if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
             return Err(SessionError::ShowName { name: name.to_owned() });
         }
+        // The show it played keeps what was changed in it.
+        self.save()?;
         let count = {
             let mut inner = self.inner();
             let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
@@ -750,6 +754,7 @@ impl SessionHistory {
             let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
             folder.keep(doc);
             folder.show = Some(name.to_owned());
+            folder.seen = folder.stamps();
             actions.len()
         };
         self.changed();
@@ -912,7 +917,7 @@ impl SessionHistory {
     /// was last read or written here. Whether that changed the project.
     fn take_in_text(&self) -> Result<bool, SessionError> {
         let mut inner = self.inner();
-        let Inner { doc, folder, .. } = &mut *inner;
+        let Inner { doc, folder, kept, .. } = &mut *inner;
         let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
         if folder.seen == folder.stamps() {
             return Ok(false);
@@ -926,11 +931,17 @@ impl SessionHistory {
             Err(why) => return Err(SessionError::File { path: shown(&file), why }),
         };
         match folder.take_in(doc, &raw, read, false) {
-            Ok(actions) => Ok(actions.is_some_and(|actions| actions > 0)),
+            Ok(actions) => {
+                kept.list_new_versions(folder).map_err(history_error(&folder.path.join(HISTORY)))?;
+                Ok(actions.is_some_and(|actions| actions > 0))
+            }
             // Not a song's text: kept as it is beside the one saved now.
             Err(SessionError::Text { path, error }) => {
-                let aside = file.with_extension(format!("{EXTENSION}.unread-{}", now_seconds()));
-                fs::copy(&file, &aside).map_err(file_error(&aside))?;
+                let show = folder.show_file().filter(|show| shown(show) == path);
+                let unread = show.unwrap_or(file);
+                let name = unread.file_name().unwrap_or_default().to_string_lossy();
+                let aside = unread.with_file_name(format!("{name}.unread-{}", now_seconds()));
+                fs::copy(&unread, &aside).map_err(file_error(&aside))?;
                 tracing::warn!(session.text = path, session.aside = %aside.display(), %error, "the song's text was changed elsewhere and doesn't read; kept aside");
                 Ok(false)
             }
@@ -1050,6 +1061,13 @@ impl Folder {
             .map_err(history_error(&history))?
             .map(|save| save.hash);
         if !blank && last.as_deref() == Some(hash_of(&text).as_str()) {
+            // Another version's save: what this one doesn't know in it, it says
+            // here, and never drops at the next save.
+            let store = self.store.store();
+            if store.read_by().map_err(history_error(&history))?.as_deref() != Some(VERSION) {
+                session_text::from_text(&text).map_err(unread)?;
+                store.set_read_by(VERSION).map_err(history_error(&history))?;
+            }
             self.seen = [read, self.stamps()[1]];
             return Ok(None);
         }
@@ -1089,6 +1107,7 @@ impl Folder {
                         when,
                     })
                     .map_err(history_error(&history))?;
+                tracing::warn!(session.text = %file.display(), session.version = %format!("Not saved {when}"), "a song's text was changed elsewhere where it was edited here; the song as edited here is kept as a version");
             }
         }
         if !actions.is_empty() {
@@ -1156,6 +1175,7 @@ impl Folder {
         self.seen = self.stamps();
         let history = self.path.join(HISTORY);
         let store = self.store.store();
+        store.set_read_by(VERSION).map_err(history_error(&history))?;
         let upto = store.last_update().map_err(history_error(&history))?;
         store
             .save_point(upto, &hash_of(text), &format!("{}.{EXTENSION}", self.name), text)

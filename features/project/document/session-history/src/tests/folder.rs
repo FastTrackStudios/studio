@@ -442,3 +442,52 @@ fn a_history_left_with_nothing_in_it_is_made_again_from_the_text() {
     reopened.open(&folder).unwrap();
     assert_eq!(reopened.state(), song());
 }
+
+/// Another show picked: the one played till then keeps its lighting, with
+/// what was changed in it, and the song names the new one.
+#[test]
+fn picking_another_light_show_leaves_the_one_before_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    session.choose_light_show("First").unwrap();
+    let first = fs::read_to_string(folder.join("Ignition/First.ignition")).unwrap();
+    let other = "not a show yet";
+    session.choose_light_show("Second").unwrap();
+    assert_eq!(
+        session.light_shows().unwrap(),
+        (Some("Second".into()), vec!["First".into(), "Second".into()])
+    );
+    assert_eq!(fs::read_to_string(folder.join("Ignition/First.ignition")).unwrap(), first);
+    session.choose_light_show("First").unwrap();
+    session.save().unwrap();
+    assert_eq!(session.light_shows().unwrap().0.as_deref(), Some("First"));
+    // Its file changed to something that doesn't read: still there after a save.
+    fs::write(folder.join("Ignition/First.ignition"), other).unwrap();
+    session.save().unwrap();
+    let mut kept = files_in(&folder.join("Ignition")).into_iter();
+    assert!(kept.any(|(_, bytes)| bytes == other.as_bytes()));
+}
+
+/// A newer app's song, with something this one doesn't know: said, and left
+/// as it is.
+#[test]
+fn a_newer_apps_song_is_never_saved_without_what_it_has_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = made(&folder);
+    let file = session.save().unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let newer = text.replace("{id 2, name Bass}", "{id 2, name Bass, sparkle 3}");
+    assert_ne!(newer, text);
+    drop(session);
+    fs::write(&file, &newer).unwrap();
+    let store = crate::store::Store::open(&folder.join(HISTORY)).unwrap();
+    store
+        .save_point(store.last_update().unwrap(), &crate::hash_of(&newer), "Song.session", &newer)
+        .unwrap();
+    store.set_read_by("99.1.0").unwrap();
+    drop(store);
+    assert!(matches!(SessionHistory::new(1).open(&folder), Err(SessionError::Text { .. })));
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+}

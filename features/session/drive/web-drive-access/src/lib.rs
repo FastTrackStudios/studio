@@ -81,6 +81,8 @@ pub struct WebDrive {
     /// Whose page this is, from its first [`DriveAccess::session`] on: what is
     /// read and written here is theirs, whoever signs in in another tab.
     whose: Rc<RefCell<Option<Whose>>>,
+    /// The sign-in here as the page opened.
+    began: Option<String>,
     /// Drive's `/sync`, once something needs it.
     #[cfg(target_arch = "wasm32")]
     live: Rc<RefCell<Option<live::Live>>>,
@@ -94,6 +96,7 @@ impl WebDrive {
             share: share.map(|link| (link, Rc::default())),
             anonymous: false,
             whose: Rc::default(),
+            began: sign_in::signed_in(),
             #[cfg(target_arch = "wasm32")]
             live: Rc::default(),
         }
@@ -121,6 +124,10 @@ impl WebDrive {
             return Ok(None);
         };
         let whose = self.whose.borrow().clone();
+        // Opened with no network, for the sign-in here then: nobody else's.
+        if whose.is_none() && self.began.as_ref().is_some_and(|began| *began != fresh.sign_in) {
+            return Err(DriveError::SignedOut);
+        }
         if let Some(whose) = whose.filter(|whose| whose.sign_in != fresh.sign_in) {
             let session = self.session_of(Some(fresh.token.clone())).await?;
             if !whose.is(&session) {

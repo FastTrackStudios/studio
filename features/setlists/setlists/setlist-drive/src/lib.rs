@@ -292,13 +292,14 @@ impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
         }
     }
 
-    /// `text`, another's version of the session `path`, kept in a file beside
+    /// `text`, another's version of the song's file `path`, kept in a file beside
     /// it, written with the next save.
     pub fn keep_beside(&self, path: &Path, text: &str) {
         let taken: BTreeSet<PathBuf> = self.store.in_memory().listed().into_iter().map(|(path, _)| path).collect();
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        // Not a song's file by its ending: a folder's song is looked for by it.
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
         let copy = (1..)
-            .map(|number| path.with_file_name(format!("{stem} (changed elsewhere {number}).{SESSION}")))
+            .map(|number| path.with_file_name(format!("{name}.changed-elsewhere-{number}")))
             .find(|copy| !taken.contains(copy));
         if let Some(copy) = copy {
             self.store.in_memory().fill(&copy, text.to_owned());
@@ -459,7 +460,7 @@ async fn reread<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D,
     };
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let mut now = text.clone();
-    if is_session(&path)
+    if is_song_text(&path)
         && let Ok(here) = library.store.in_memory().read(&path)
         && library.edited(&path)
     {
@@ -495,11 +496,10 @@ fn gone<D, S: InMemory + SetlistStore>(library: &Library<D, S>, doc: &DocPath, p
     }
 }
 
-/// A song's session: its text is edited in its page.
-const SESSION: &str = "session";
-
-fn is_session(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| ext == SESSION)
+/// A song's session or a light show of its: text edited in its page.
+fn is_song_text(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext == "session" || ext == session_text::light_show::EXTENSION)
 }
 
 /// Told, until dropped, each file another device changes in the

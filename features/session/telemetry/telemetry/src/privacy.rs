@@ -199,11 +199,12 @@ pub fn scrub(text: &str, home: Option<&str>) -> String {
 /// song's name in an error's `Debug` is always in quotes) and no path, which
 /// names a song, a disk or a person. A path to the code stays (`…/lib.rs:42`).
 pub fn scrub_message(text: &str, home: Option<&str>) -> String {
-    let lines: Vec<String> = text.split('\n').map(|line| withhold_paths(&withhold_quoted(line))).collect();
+    let unquoted = withhold_quoted(text);
+    let lines: Vec<String> = unquoted.split('\n').map(withhold_paths).collect();
     scrub(&lines.join("\n"), home)
 }
 
-/// `"anything"` → `"…"`, an unfinished one to the end of the line.
+/// `"anything"` → `"…"`, over lines too; an unfinished one to the end.
 fn withhold_quoted(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut chars = line.chars();
@@ -421,6 +422,7 @@ mod tests {
             ("read ~/Music/x.session", "read <path>"),
             (r"read D:\Songs\Amazing Grace.kf", "read <path>"),
             ("cut short: \"Amazing Gr", "cut short: \"…\""),
+            ("a line \"Amazing\nGrace, how\" was", "a line \"…\" was"),
             ("index 3 / 4 is out, and/or \"\" is", "index 3 / 4 is out, and/or \"\" is"),
             (
                 "at /home/ada/dev/studio/src/lib.rs:42 it stopped",

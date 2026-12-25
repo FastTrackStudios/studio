@@ -72,7 +72,11 @@ pub fn keep_session(library: &Library, file: &Path, was: &ProjectState, now: &Pr
         let (was, now) = (light_show::split(was).1, light_show::split(now).1);
         if was != now {
             let there = files.read(&show).unwrap_or_else(|_| to_text(&was));
-            files.fill(&show, together::texts(Some(&to_text(&was)), &to_text(&now), &there).0);
+            let (text, certain) = together::texts(Some(&to_text(&was)), &to_text(&now), &there);
+            if !certain {
+                library.keep_beside(&show, &there);
+            }
+            files.fill(&show, text);
         }
     }
     more

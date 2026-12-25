@@ -184,7 +184,8 @@ kept, so it works again when the device comes back.
   the toggle in Settings that writes it.
 - Signed in, it sends the Drive/fts-auth access token it already holds
   (`web-drive-access::sign_in::fresh_token`); the made-up library (no
-  Drive) sends `fts.device.token` from `localStorage` (tests, local relay).
+  Drive) sends `fts.device.token` from `localStorage` (tests, local relay):
+  only to a relay on this computer or the one `fts.device.relay` names.
 - Its id is per tab (`sessionStorage`), its name says the browser and app;
   two tabs are two devices.
 - **Lifecycle**: the link lives while the tab does. A hidden tab keeps its

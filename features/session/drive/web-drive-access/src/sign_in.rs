@@ -46,9 +46,47 @@ impl Tokens {
     fn fresh(&self) -> Fresh {
         Fresh {
             token: self.access_token.clone(),
-            sign_in: self.sign_in.clone(),
+            sign_in: self.sign_in(),
         }
     }
+
+    /// Which sign-in these are from: the person's own id where they weren't
+    /// kept by this crate.
+    fn sign_in(&self) -> String {
+        match self.sign_in.as_str() {
+            "" => subject(&self.access_token).unwrap_or_default(),
+            sign_in => sign_in.to_owned(),
+        }
+    }
+}
+
+/// Whom `token` (a JWT) is about, if it says.
+fn subject(token: &str) -> Option<String> {
+    let claims: serde_json::Value = serde_json::from_slice(&from_base64_url(token.split('.').nth(1)?)?).ok()?;
+    claims.get("sub")?.as_str().map(str::to_owned)
+}
+
+/// [`base64_url`]'s text as the bytes it is of.
+fn from_base64_url(text: &str) -> Option<Vec<u8>> {
+    let (mut out, mut held, mut bits) = (Vec::new(), 0u32, 0);
+    for c in text.bytes() {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        };
+        held = (held << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((held >> bits) & 0xff).ok()?);
+            held &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
 }
 
 /// What a refresh leaves of the page's sign-in.
@@ -217,7 +255,7 @@ fn base64_url(bytes: &[u8]) -> String {
     out
 }
 
-pub use page::{begin, finish, fresh, has_signed_in, is_callback, sign_out};
+pub use page::{begin, finish, fresh, has_signed_in, is_callback, sign_out, signed_in};
 
 /// The access token, refreshed when within `margin_ms` of running out;
 /// none when signed out (or the refresh was refused: then signed out).
@@ -403,6 +441,11 @@ mod page {
         get(TOKENS).is_some()
     }
 
+    /// Which sign-in is kept here; none once signed out.
+    pub fn signed_in() -> Option<String> {
+        has_signed_in().then(|| load().map(|tokens| tokens.sign_in()).unwrap_or_default())
+    }
+
     /// [`super::fresh_token`], with the sign-in it is from.
     pub async fn fresh(margin_ms: f64) -> Option<Fresh> {
         let in_date = |tokens: &Tokens| tokens.expires_at - now() > margin_ms;
@@ -524,6 +567,10 @@ mod page {
         false
     }
 
+    pub fn signed_in() -> Option<String> {
+        None
+    }
+
     pub async fn fresh(_margin_ms: f64) -> Option<super::Fresh> {
         None
     }
@@ -548,6 +595,16 @@ mod tests {
         assert!(url.starts_with("https://auth.fasttrackstudio.app/oauth2/authorize?response_type=code&client_id=drive&redirect_uri=https%3A%2F%2Fnext.fasttrackstudio.app%2Fstudio%2Fauth%2Fcallback"));
         assert!(url.contains("code_challenge_method=S256") && url.contains(&format!("state={}", "b".repeat(64))));
         assert!(Attempt::new(|| None).is_none(), "no randomness, no sign-in");
+    }
+
+    #[test]
+    fn a_token_says_whose_it_is() {
+        let token = |claims: &str| format!("e30.{}.sig", base64_url(claims.as_bytes()));
+        assert_eq!(subject(&token(r#"{"sub":"ann-1","name":"Ann"}"#)).as_deref(), Some("ann-1"));
+        assert_eq!(subject("not a jwt"), None);
+        for bytes in [&b""[..], b"a", b"ab", b"abc", &[0xfb, 0xff, 0]] {
+            assert_eq!(from_base64_url(&base64_url(bytes)).as_deref(), Some(bytes));
+        }
     }
 
     #[test]

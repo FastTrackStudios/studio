@@ -156,10 +156,10 @@ impl Saver {
 
 /// What was in `path`'s file, in a copy beside it with a name of its own.
 fn keep_beside(path: &Path, there: &[u8]) -> std::io::Result<()> {
-    let name = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
-    let (stem, ending) = (name(path.file_stem()), name(path.extension()));
+    // Not a chart by its ending: a folder's song is looked for by it.
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
     for number in 1.. {
-        let copy = path.with_file_name(format!("{stem} (changed elsewhere {number}).{ending}"));
+        let copy = path.with_file_name(format!("{name}.changed-elsewhere-{number}"));
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&copy) {
             Ok(mut file) => {
                 tracing::warn!(keyflow.path = %path.display(), keyflow.copy = %copy.display(), "keyflow: changed by something else; that version is kept beside it");
@@ -366,7 +366,7 @@ mod tests {
             let saver = Saver::new();
             assert!(saver.write(saver.ticket(), &path, || Some(read), || here.clone()).expect("written"));
             assert_eq!(std::fs::read_to_string(&path).expect("read"), here);
-            let copy = path.with_file_name(name.replace('.', " (changed elsewhere 1)."));
+            let copy = path.with_file_name(format!("{name}.changed-elsewhere-1"));
             assert_eq!(std::fs::read_to_string(copy).expect("kept"), there);
         }
     }

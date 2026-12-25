@@ -18,7 +18,7 @@
 pub mod browser;
 pub mod memory;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::pin::pin;
 use std::rc::Rc;
 
@@ -41,9 +41,9 @@ pub trait Device {
     /// Returns when Drive has been waited for long enough, given that what it
     /// was asked is kept here.
     async fn patience(&self);
-    /// Whether whoever was signed in here has signed out (and is not only
-    /// taken for a stranger while their sign-in can't be renewed).
-    fn left(&self) -> bool;
+    /// Which sign-in is here, also while it can't be renewed; none once
+    /// whoever it was has signed out.
+    fn signed_in(&self) -> Option<String>;
     /// `key` this page's own, until the claim is dropped or the page closed;
     /// none while another page has it.
     async fn claim(&self, key: &str) -> Option<Claim>;
@@ -72,9 +72,13 @@ pub struct Kept<D, S> {
     drive: D,
     device: S,
     away: Rc<Cell<bool>>,
+    /// The sign-in this page is open for: what's kept is shown to it alone.
+    page: Rc<RefCell<Option<String>>>,
 }
 
 const SESSION: &str = "session";
+/// The sign-in what's kept is of.
+const SIGN_IN: &str = "sign-in";
 
 fn folder_key(org: &OrgId, folder: Option<&DocPath>) -> String {
     format!("folder/{}/{}", org.0, folder.map_or("", DocPath::as_str))
@@ -95,7 +99,28 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
             drive,
             device,
             away: Rc::default(),
+            page: Rc::default(),
         }
+    }
+
+    /// Whether what's kept here is for this page: whoever is signed in now is
+    /// who it was kept for, and who the page was opened for.
+    async fn ours(&self) -> bool {
+        let Some(now) = self.device.signed_in() else { return false };
+        if let Some(page) = &*self.page.borrow() {
+            return *page == now;
+        }
+        // A sign-in kept before they were told apart has no name.
+        let of = self.device.get(SIGN_IN).await.unwrap_or_default();
+        let ours = of == now.as_bytes();
+        if ours {
+            *self.page.borrow_mut() = Some(now);
+        }
+        ours
+    }
+
+    async fn kept_for_us(&self, key: &str) -> Option<Vec<u8>> {
+        if self.ours().await { self.device.get(key).await } else { None }
     }
 
     /// Whether the last answer was one kept here, Drive not having been reached.
@@ -125,7 +150,7 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         let mut ask = pin!(ask);
         let asked = match select(ask.as_mut(), pin!(self.device.patience())).await {
             Either::Left((asked, _)) => asked,
-            Either::Right(((), _)) => match self.device.get(key).await {
+            Either::Right(((), _)) => match self.kept_for_us(key).await {
                 Some(bytes) => {
                     self.away.set(true);
                     return Err(Instead::Kept(bytes));
@@ -136,17 +161,16 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         match asked {
             Ok(answer) => {
                 self.away.set(false);
+                *self.page.borrow_mut() = self.device.signed_in();
                 Ok(answer)
             }
-            Err(why @ (DriveError::Unreachable { .. } | DriveError::SignedOut)) if !self.device.left() => {
-                match self.device.get(key).await {
-                    Some(bytes) => {
-                        self.away.set(true);
-                        Err(Instead::Kept(bytes))
-                    }
-                    None => Err(Instead::Refused(why)),
+            Err(why @ (DriveError::Unreachable { .. } | DriveError::SignedOut)) => match self.kept_for_us(key).await {
+                Some(bytes) => {
+                    self.away.set(true);
+                    Err(Instead::Kept(bytes))
                 }
-            }
+                None => Err(Instead::Refused(why)),
+            },
             Err(why) => Err(Instead::Refused(why)),
         }
     }
@@ -243,23 +267,24 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
                     self.device.clear().await;
                 }
                 self.put(SESSION, &session).await;
+                if let Some(now) = self.device.signed_in() {
+                    self.device.put(SIGN_IN, now.into_bytes()).await;
+                }
                 Ok(session)
             }
             Ok(session) => {
-                if self.device.left() {
+                if self.device.signed_in().is_none() {
                     self.device.clear().await;
                 }
                 Ok(session)
             }
-            // Signed out since: nobody's to open here any more, network or not.
-            Err(Instead::Kept(_)) if self.device.left() => {
-                self.device.clear().await;
-                Err(DriveError::SignedOut)
-            }
             Err(Instead::Kept(bytes)) => read_back(&bytes),
             Err(Instead::Refused(why)) => {
-                if self.device.left() {
+                // Signed out since: nobody's to open here any more, network or not.
+                let someones = self.device.get(SESSION).await.is_some();
+                if self.device.signed_in().is_none() && someones {
                     self.device.clear().await;
+                    return Err(DriveError::SignedOut);
                 }
                 Err(why)
             }

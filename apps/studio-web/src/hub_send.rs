@@ -147,7 +147,17 @@ pub fn Send(
                     return;
                 }
                 let listed = match project_of(&library, &setlist).await {
-                    Ok(Some(project)) => sent_of(&library, &project, &origin()).await,
+                    Ok(Some(project)) => {
+                        // What the links open, as it is now: those made before the
+                        // set's people were taken out of it open them no more.
+                        let parts = parts(&library, &setlist);
+                        if !parts.is_empty()
+                            && let Err(why) = library.drive.set_parts(&library.org, &project, &parts).await
+                        {
+                            said.set(Some(format!("What the links open couldn't be brought up to date: {why}")));
+                        }
+                        sent_of(&library, &project, &origin()).await
+                    }
                     Ok(None) => Ok(Vec::new()),
                     Err(why) => Err(why),
                 };

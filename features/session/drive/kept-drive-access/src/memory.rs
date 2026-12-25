@@ -14,6 +14,8 @@ pub struct Memory {
     pub impatient: Rc<Cell<bool>>,
     /// Whoever was signed in signed out.
     pub left: Rc<Cell<bool>>,
+    /// Whose sign-in is here.
+    pub sign_in: Rc<RefCell<String>>,
     /// It has no room: nothing more is kept.
     pub full: Rc<Cell<bool>>,
     claimed: Rc<RefCell<BTreeSet<String>>>,
@@ -53,8 +55,8 @@ impl Device for Memory {
         }
     }
 
-    fn left(&self) -> bool {
-        self.left.get()
+    fn signed_in(&self) -> Option<String> {
+        (!self.left.get()).then(|| self.sign_in.borrow().clone())
     }
 
     async fn claim(&self, key: &str) -> Option<Claim> {
