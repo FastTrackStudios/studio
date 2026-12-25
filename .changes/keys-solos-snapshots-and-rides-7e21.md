@@ -13,3 +13,4 @@
 ---
 
 "Key from" makes the effect listen to its key, and a copied, moved or deleted key never leaves a gate shut. Stems and listens hold only what was asked for, whatever is soloed or kept safe from a solo; a safe track is heard in its folder. Gain staging says when a trim isn't on what a bus plays. A snapshot brings back trims, pan modes and an effect's mix, and never puts one effect's settings on another. A ride is written on a lane just shown and from where the loop starts, one refused loses no other, a group's ride is one undo, and automation keeps its shape round a cut, with time put in, and through a tempo change on a track that keeps its beats.
+- A ride drawn on an item stays on its sound when the start of the item is trimmed, its rate is changed, or the tempo stretches it.

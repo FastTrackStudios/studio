@@ -1211,7 +1211,8 @@ fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
 }
 
 /// The tempo halved, a beats track's ride stays on the notes it was made
-/// for; a time track's, and an item's own (from the item's start), stay.
+/// for, and so does its item's own (from the item's start); a time track's
+/// stays.
 #[test]
 fn a_tempo_change_moves_a_beats_tracks_automation_with_its_items() {
     use automation::{AutomationAction, Envelope, EnvelopeId, Target};
@@ -1235,7 +1236,46 @@ fn a_tempo_change_moves_a_beats_tracks_automation_with_its_items() {
         let points = &slower.automation.get(id).unwrap().points;
         [points[0].at, points[1].at]
     });
-    assert_eq!(times, [[2.0, 6.0], [1.0, 3.0], [1.0, 3.0], [2.0, 6.0]]);
+    assert_eq!(times, [[2.0, 6.0], [1.0, 3.0], [2.0, 6.0], [2.0, 6.0]]);
+}
+
+/// An item's own ride is counted from its start: trimmed, dragged out again
+/// or played slower, each point stays on the sound it was drawn on.
+#[test]
+fn an_items_ride_stays_on_its_sound_when_its_start_is_trimmed_or_its_rate_changes() {
+    use automation::{AutomationAction, Envelope};
+    let id = EnvelopeId(901);
+    let envelope = Envelope {
+        points: vec![Point::new(0.0, 0.0), Point::new(1.0, 0.5), Point::new(2.0, 0.25)],
+        ..Envelope::new(id, Target::ItemPan(ItemId(11)))
+    };
+    let project = timed().apply(&AutomationAction::AddEnvelope { envelope }.into()).unwrap();
+    let item = project.items.get(ItemId(11)).unwrap().clone();
+    let ride = |project: &ProjectState| -> Vec<(f64, f64)> {
+        let points = &project.automation.get(id).unwrap().points;
+        points.iter().map(|point| (point.at, point.value)).collect()
+    };
+    let trim = |project: &ProjectState, start: f64| {
+        let end = item.end();
+        project.apply(&ItemAction::TrimItem { id: item.id, start, end }.into()).unwrap()
+    };
+    let later = trim(&project, item.position + 0.5);
+    assert_eq!(ride(&later), [(0.0, 0.25), (0.5, 0.5), (1.5, 0.25)]);
+    let out_again = trim(&later, item.position);
+    assert_eq!(ride(&out_again), [(0.5, 0.25), (1.0, 0.5), (2.0, 0.25)]);
+    let from_the_right = project
+        .apply(
+            &ItemAction::TrimItem {
+                id: item.id,
+                start: item.position,
+                end: item.end() - 0.5,
+            }
+            .into(),
+        )
+        .unwrap();
+    assert_eq!(ride(&from_the_right), ride(&project));
+    let slower = project.apply(&ItemAction::SetRate { id: item.id, rate: 0.5 }.into()).unwrap();
+    assert_eq!(ride(&slower), [(0.0, 0.0), (2.0, 0.5), (4.0, 0.25)]);
 }
 
 #[test]

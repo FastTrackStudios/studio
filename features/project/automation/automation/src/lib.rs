@@ -709,6 +709,27 @@ impl Automation {
         self
     }
 
+    /// The envelopes `held` takes, counted in seconds from the start of an
+    /// item, once that start went `later` by so much and what's under them
+    /// got `scale` times as long: each point stays on the sound it was on.
+    /// What was before a later start is gone, the curve from there on as it
+    /// was. One counted in beats is left as it is.
+    pub fn recount(&mut self, later: f64, scale: f64, held: impl Fn(&Address) -> bool) {
+        for envelope in &mut self.envelopes {
+            if envelope.time != EnvelopeTime::Seconds || !held(&envelope.target) {
+                continue;
+            }
+            if later > 0.0 && envelope.points.first().is_some_and(|point| point.at < later) {
+                *envelope = edits::pin_edges(envelope, edits::Span { from: later, to: later });
+                envelope.retain_points(|point| point.at >= later);
+                envelope.prune_authors();
+            }
+            for point in &mut envelope.points {
+                point.at = (point.at - later) * scale;
+            }
+        }
+    }
+
     pub fn envelopes(&self) -> &[Envelope] {
         &self.envelopes
     }
