@@ -119,6 +119,20 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.symphonia-format-ogg]
 opt-level = 3
+[profile.release.package.deesser-engine]
+opt-level = 3
+[profile.release.package.pitch-engine]
+opt-level = 3
+[profile.release.package.synth-dsp]
+opt-level = 3
+[profile.release.package.synth-engine]
+opt-level = 3
+[profile.release.package.transient-dsp]
+opt-level = 3
+[profile.release.package.transient-engine]
+opt-level = 3
+[profile.release.package.unison-engine]
+opt-level = 3
 [profile.release.package.transpose]
 opt-level = 3
 [profile.release.package.transport-engine]

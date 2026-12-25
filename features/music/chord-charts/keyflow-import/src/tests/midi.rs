@@ -208,3 +208,63 @@ fn a_song_of_hours_is_refused_not_written() {
     play(&mut keys, 0, 0, 200_000_000, &[48, 52, 55]);
     assert!(refused("long.mid", &file(vec![keys])).to_string().contains("bars"));
 }
+
+#[test]
+fn a_song_on_one_track_is_not_what_its_title_sounds_like() {
+    for title in ["Little Drummer Boy", "Supercalifragilistic", "Lead Sheet", "Voices of Spring"] {
+        let mut all = vec![name(title)];
+        play(&mut all, 0, 0, BAR, &[48, 52, 55]);
+        play(&mut all, 0, BAR, BAR, &[53, 57, 60]);
+        let done = imported("one.mid", &file(vec![all]));
+        assert_eq!(chords_of(&done.text), ["C", "F"], "{title}: {}", done.text);
+    }
+    for title in ["Drum Kit", "Latin Percussion"] {
+        let mut drums = vec![name(title)];
+        play(&mut drums, 0, 0, BAR, &[36, 38, 42]);
+        assert!(refused("d.mid", &file(vec![drums])).to_string().contains("no notes"));
+    }
+    // Two of twenty-four together is still a tune.
+    let mut lead = vec![name("Lead Vocal")];
+    for nth in 0..24 {
+        play(&mut lead, 0, nth * QUARTER, QUARTER, &[72]);
+    }
+    play(&mut lead, 0, 0, QUARTER, &[76]);
+    assert!(imported("v.mid", &file(vec![lead])).text.contains("m{"));
+}
+
+#[test]
+fn the_last_chord_is_kept_short_or_never_let_go() {
+    for (length, let_go) in [(QUARTER / 4, true), (BAR, false)] {
+        let mut keys = vec![name("Keys")];
+        play(&mut keys, 0, 0, BAR, &[53, 57, 60]);
+        for pitch in [48, 52, 55] {
+            keys.push((BAR, vec![0x90, pitch, 90]));
+            if let_go {
+                keys.push((BAR + length, vec![0x80, pitch, 0]));
+            }
+        }
+        // The file ends long after the music.
+        keys.push((BAR * 40, meta(1, b"end")));
+        let done = imported("last.mid", &file(vec![keys]));
+        assert_eq!(chords_of(&done.text), ["F", "C"], "{}", done.text);
+        assert_eq!(bars_of(&done.text), [2], "{}", done.text);
+    }
+}
+
+#[test]
+fn a_note_nobody_let_go_does_not_sound_on() {
+    let mut keys = vec![name("Keys"), (0, vec![0x90, 49, 90])];
+    play(&mut keys, 0, 0, BAR, &[53, 57, 60]);
+    play(&mut keys, 0, BAR, BAR, &[48, 52, 55]);
+    let effect = vec![name("FX"), (BAR / 2, vec![0x90, 49, 90]), (BAR * 2, meta(1, b"end"))];
+    let done = imported("stuck.mid", &file(vec![keys, effect]));
+    assert_eq!(chords_of(&done.text), ["F", "C"], "{}", done.text);
+    assert!(done.losses.join(" ").contains("never lets go"), "{:?}", done.losses);
+}
+
+#[test]
+fn a_chunk_longer_than_any_file_is_refused() {
+    let mut bytes = b"MThd\0\0\0\x06\0\x01\0\x01\x01\xE0XXXX".to_vec();
+    bytes.extend(0xFFFF_FFF8_u32.to_be_bytes());
+    assert!(refused("a.mid", &bytes).to_string().contains("cut short"));
+}

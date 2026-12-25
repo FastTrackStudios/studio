@@ -15,6 +15,7 @@ use keyflow_pages::state::{Entry, Keyflow};
 use web_drive_access::{WebDrive, native, sign_in};
 
 use crate::account::{AccountSets, Later, Place, Signs, Theirs};
+use crate::recordings::{self, Wanted};
 use crate::rooms::Rooms;
 
 /// Drive's API, where the web app reaches it too.
@@ -34,6 +35,9 @@ fn theirs() -> Option<Rc<Theirs<WebDrive, Folder>>> {
 pub struct App {
     /// The account's own folder, never the charts'.
     pub folder: PathBuf,
+    /// Where its songs' recordings are played from ([`crate::recordings`]):
+    /// a folder of nothing else, which the system may empty.
+    pub recordings: Option<PathBuf>,
     /// Where this device's charts are, for what can't be sent.
     pub charts: Option<PathBuf>,
     /// A chart of this device read; none: it doesn't read.
@@ -65,6 +69,7 @@ fn copies(folder: &Path) -> PathBuf {
 /// The device's part in signing in.
 struct Here {
     folder: PathBuf,
+    recordings: Option<PathBuf>,
     page: Page,
 }
 
@@ -86,21 +91,23 @@ impl Signs for Here {
 
     fn sign_out(&self) {
         sign_in::sign_out();
-        forget_copies(&self.folder);
+        forget_copies(&self.folder, self.recordings.as_deref());
     }
 
     fn ran_out(&self) {
-        forget_copies(&self.folder);
+        forget_copies(&self.folder, self.recordings.as_deref());
     }
 }
 
-/// Drive's client's copies taken away: they are of whoever was signed in.
-fn forget_copies(folder: &Path) {
-    let copies = copies(folder);
-    if let Err(why) = std::fs::remove_dir_all(&copies)
-        && why.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!(%why, "keyflow: Drive's copies couldn't be taken away");
+/// Drive's client's copies and the songs' recordings taken away: they are of
+/// whoever was signed in.
+fn forget_copies(folder: &Path, recordings: Option<&Path>) {
+    for copies in [Some(copies(folder)), recordings.map(Path::to_owned)].into_iter().flatten() {
+        if let Err(why) = std::fs::remove_dir_all(&copies)
+            && why.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%why, "keyflow: Drive's copies couldn't be taken away");
+        }
     }
 }
 
@@ -108,6 +115,7 @@ fn forget_copies(folder: &Path) {
 pub fn open(keyflow: Keyflow, app: App) {
     let App {
         folder,
+        recordings,
         charts,
         entry,
         settled,
@@ -134,7 +142,7 @@ pub fn open(keyflow: Keyflow, app: App) {
     });
     // Whatever a sign-out left, or a sign-in that ran out.
     if !sign_in::has_signed_in() {
-        forget_copies(&folder);
+        forget_copies(&folder, recordings.as_deref());
     }
     let place = Place {
         drive: || WebDrive::new(DRIVE, None),
@@ -147,7 +155,7 @@ pub fn open(keyflow: Keyflow, app: App) {
         entry,
         settled,
         sets,
-        signs: Rc::new(Here { folder, page }),
+        signs: Rc::new(Here { folder, recordings, page }),
     };
     let theirs = Theirs::new(place, keyflow);
     THEIRS.with(|kept| *kept.borrow_mut() = Some(theirs));
@@ -157,6 +165,15 @@ pub fn open(keyflow: Keyflow, app: App) {
 #[must_use]
 pub fn live(entry: &Entry) -> Option<Live> {
     theirs()?.live(entry)
+}
+
+/// The recordings `wanted` names brought into `into`, how it goes told as it
+/// does. Nothing with no account open: its songs aren't in the window then.
+pub fn bring(into: PathBuf, wanted: Wanted) {
+    let Some(account) = theirs().and_then(|theirs| theirs.account()) else {
+        return;
+    };
+    dioxus::core::spawn_forever(async move { recordings::bring(&account, &into, &wanted).await });
 }
 
 /// A song of the account changed in the window.

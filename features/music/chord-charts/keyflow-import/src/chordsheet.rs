@@ -108,6 +108,11 @@ enum Mark {
 
 /// `line` as chords, bar lines and marks; none when any of it is anything else.
 fn marks(line: &str) -> Option<Vec<(usize, Mark)>> {
+    marks_and(line, false)
+}
+
+/// `marks`, with any other word taken as the player's when `remarks`.
+fn marks_and(line: &str, remarks: bool) -> Option<Vec<(usize, Mark)>> {
     let mut out: Vec<(usize, Mark)> = Vec::new();
     let chars: Vec<char> = line.chars().collect();
     let mut at = 0;
@@ -125,9 +130,14 @@ fn marks(line: &str) -> Option<Vec<(usize, Mark)>> {
             let inside = inside.trim();
             match times(inside) {
                 Some(times) => out.push((start, Mark::Times(times))),
+                None if no_chord(inside) => out.push((start, Mark::NoChord)),
                 None if is_chord(inside) => out.push((start, Mark::Chord(inside.to_owned()))),
-                None if !inside.is_empty() => out.push((start, Mark::Note(inside.to_owned()))),
-                None => {}
+                None if inside.is_empty() => {}
+                // `(F G)`: chords all the same. `(hold)` isn't.
+                None => match marks(inside).filter(|all| all.iter().all(|(_, mark)| matches!(mark, Mark::Chord(_)))) {
+                    Some(all) => out.extend(all.into_iter().map(|(at, mark)| (start + 1 + at, mark))),
+                    None => out.push((start, Mark::Note(inside.to_owned()))),
+                },
             }
             continue;
         }
@@ -156,9 +166,103 @@ fn marks(line: &str) -> Option<Vec<(usize, Mark)>> {
             at -= 1;
         }
         let word: String = chars[start..at].iter().collect();
-        out.extend(mark(&word)?.into_iter().map(|mark| (start, mark)));
+        match mark(&word).or_else(|| over_bass(&word, &out)) {
+            Some(all) => out.extend(all.into_iter().map(|mark| (start, mark))),
+            None if remarks => match out.last_mut() {
+                Some((_, Mark::Note(said))) => {
+                    said.push(' ');
+                    said.push_str(&word);
+                }
+                _ => out.push((start, Mark::Note(word))),
+            },
+            None => return None,
+        }
     }
     Some(out)
+}
+
+/// `marks` with each part between repeat signs written out, where they are
+/// round only some of the line (`|: G | D :| Em |`); none where they're round
+/// all of it, or none. The part played again is at no column: the words are the
+/// first time's.
+fn unrolled(marks: &[(usize, Mark)]) -> Option<Vec<(usize, Mark)>> {
+    let sounds = |mark: &Mark| matches!(mark, Mark::Chord(_) | Mark::NoChord | Mark::Again);
+    let mut out: Vec<(usize, Mark)> = Vec::new();
+    // Where the part being repeated starts in `out`, and a count written in it.
+    let mut from: Option<usize> = None;
+    let mut inside: Option<usize> = None;
+    let (mut parts, mut outside) = (0, false);
+    let mut at = 0;
+    while let Some((column, mark)) = marks.get(at) {
+        at += 1;
+        match mark {
+            Mark::Opens if from.is_some() => return None,
+            Mark::Opens => from = Some(out.len()),
+            Mark::Times(times) if from.is_some() => inside = Some(*times),
+            Mark::Closes => {
+                let from = from.take()?;
+                let mut part: Vec<Mark> = out[from..].iter().map(|(_, mark)| mark.clone()).collect();
+                // `%` first is the bar before the sign, the second time too.
+                if let Some(first) = part
+                    .iter()
+                    .position(|mark| *mark != Mark::Bar)
+                    .filter(|at| part[*at] == Mark::Again)
+                {
+                    let mut bars = out[..from].split(|(_, mark)| *mark == Mark::Bar);
+                    if let Some(bar) = bars.rfind(|bar| bar.iter().any(|(_, mark)| sounds(mark))) {
+                        part.splice(first..=first, bar.iter().map(|(_, mark)| mark.clone()));
+                    }
+                }
+                // `:| x3`: the count is this part's.
+                let counted = marks[at..].iter().take(2).position(|(_, mark)| matches!(mark, Mark::Times(_)));
+                let said = counted.and_then(|after| match marks[at + after].1 {
+                    Mark::Times(times) => Some(times),
+                    _ => None,
+                });
+                at += counted.map_or(0, |after| after + 1);
+                let times = said.or(inside.take()).unwrap_or(2);
+                if times > MOST_TIMES {
+                    return None;
+                }
+                parts += 1;
+                for _ in 1..times {
+                    out.push((usize::MAX, Mark::Bar));
+                    out.extend(part.iter().map(|mark| (usize::MAX, mark.clone())));
+                }
+                out.push((usize::MAX, Mark::Bar));
+            }
+            // Any other count is the whole line's.
+            mark => {
+                outside |= from.is_none() && sounds(mark);
+                out.push((*column, mark.clone()));
+            }
+        }
+    }
+    (from.is_none() && parts > 0 && (outside || parts > 1)).then_some(out)
+}
+
+/// `/B` after `C`: the chord before, over another bass.
+fn over_bass(word: &str, before: &[(usize, Mark)]) -> Option<Vec<Mark>> {
+    let named = |bass: &str| bass.starts_with(|c| matches!(c, 'A'..='G'));
+    let bass = word.strip_prefix('/').filter(|bass| named(bass))?;
+    let chord = before.iter().rev().find_map(|(_, mark)| match mark {
+        Mark::Chord(chord) => Some(chord.as_str()),
+        _ => None,
+    })?;
+    let chord = chord
+        .rsplit_once('/')
+        .filter(|(_, bass)| named(bass))
+        .map_or(chord, |(chord, _)| chord);
+    let whole = format!("{chord}/{}", bass.trim_end_matches([',', '*', '.', '~']));
+    is_chord(&whole).then(|| vec![Mark::Chord(whole)])
+}
+
+/// `N.C.`, `NC`, `N/C`.
+fn no_chord(word: &str) -> bool {
+    matches!(
+        word.trim_end_matches([',', '*', '.']).to_ascii_uppercase().as_str(),
+        "N.C" | "NC" | "N/C"
+    )
 }
 
 /// What one word of a line of chords is.
@@ -171,7 +275,8 @@ fn mark(word: &str) -> Option<Vec<Mark>> {
         "%" => return one(Mark::Again),
         "." | "-" | "–" => return one(Mark::Dot),
         "—" | "->" | "→" | "," | "..." | "…" | "~" | "*" => return Some(Vec::new()),
-        "x" | "X" | "N.C." | "NC" | "N.C" | "n.c." => return one(Mark::NoChord),
+        "x" | "X" => return one(Mark::NoChord),
+        _ if no_chord(word) => return one(Mark::NoChord),
         _ => {}
     }
     if word.chars().all(|c| c == '/') {
@@ -196,8 +301,32 @@ fn times(word: &str) -> Option<usize> {
 
 /// Whether `line` is chords: at least one, and nothing that isn't a chord's.
 fn chord_line(line: &str) -> Option<Vec<(usize, Mark)>> {
-    // `x 2` apart is `x2`.
-    let line = line.replace(" x ", " x").replace(" X ", " x");
+    only_chords(line).or_else(|| among_bars(line))
+}
+
+/// `|1. Em  C |`, `| Am | F | 4 times`: between bar lines, a word or two nobody
+/// here reads are remarks. More of them than chords are words after all.
+fn among_bars(line: &str) -> Option<Vec<(usize, Mark)>> {
+    let marks = marks_and(&counts_joined(line), true).filter(|_| line.contains('|'))?;
+    let count = |of: fn(&Mark) -> usize| marks.iter().map(|(_, mark)| of(mark)).sum::<usize>();
+    let chords = count(|mark| usize::from(matches!(mark, Mark::Chord(_))));
+    let said = count(|mark| match mark {
+        Mark::Note(said) => said.split(' ').count(),
+        _ => 0,
+    });
+    // `G | 320003` is a fingering.
+    let of_bars = chords > 1 || chords == 1 && line.trim_start().starts_with('|');
+    (of_bars && chords >= said).then_some(marks)
+}
+
+/// `x 2` apart is `x2`.
+fn counts_joined(line: &str) -> String {
+    line.replace(" x ", " x").replace(" X ", " x")
+}
+
+/// `chord_line`, with no word in it that isn't known.
+fn only_chords(line: &str) -> Option<Vec<(usize, Mark)>> {
+    let line = counts_joined(line);
     marks(&line).or_else(|| with_a_word_after(&line)).filter(|marks| {
         marks
             .iter()
@@ -240,7 +369,7 @@ pub(crate) fn is_sung(text: &str) -> bool {
             && heads(line).is_none()
     };
     let lines: Vec<&str> = text.lines().collect();
-    !text.to_lowercase().contains("[lyrics") && lines.windows(2).any(|two| words(two[1]) && chord_line(two[0]).is_some())
+    !text.to_lowercase().contains("[lyrics") && lines.windows(2).any(|two| words(two[1]) && only_chords(two[0]).is_some())
 }
 
 /// Whether `line` is a string of guitar tablature: `e|---0---|`, `B:--1--2--`.
@@ -271,7 +400,9 @@ fn heads(line: &str) -> Option<(Head, usize, &str)> {
         )
     } else if let Some((name, rest)) = line.split_once(':').filter(|(_, rest)| !rest.starts_with('|')) {
         // `Chorus:` alone is a heading; so is `Guitar Solo:`, but not any words with a colon in them.
-        let short = rest.trim().is_empty() && name.split_whitespace().count() <= 3 && !name.contains([',', '.']);
+        // `Riff 1: Am G` is one with its chords; `Break it down: A` is words.
+        let chords = chord_line(rest).is_some_and(|marks| marks.iter().filter(|(_, mark)| matches!(mark, Mark::Chord(_))).count() > 1);
+        let short = (rest.trim().is_empty() || chords) && name.split_whitespace().count() <= 3 && !name.contains([',', '.']);
         (name, rest, short && last_word_heads(name))
     } else {
         (line, "", false)
@@ -364,6 +495,9 @@ struct Reader {
     /// What sounds at the end of the last bar with bar lines.
     sounding: Option<Sound>,
     capo: Option<String>,
+    /// The key and tempo last said.
+    key_now: Option<String>,
+    tempo_now: Option<u32>,
     /// Lines over the music that are none of the header's.
     aside: Vec<String>,
     titled: bool,
@@ -399,6 +533,17 @@ impl Reader {
         self.in_tab = false;
         if self.header(line) || self.chart_header(line) {
             return;
+        }
+        // `4/4 | Am | F |`: the song's meter, over its first bars.
+        if let Some((before, _)) = line.split_once('|')
+            && let Some(meter) = meter_of(before.trim())
+            && self.over.is_none()
+            && self.song.sections.iter().all(|section| section.rows.is_empty())
+            && let line = format!("{}{}", " ".repeat(before.chars().count()), &line[before.len()..])
+            && chord_line(&line).is_some()
+        {
+            self.song.meter = Some(meter);
+            return self.line(&line);
         }
         if let Some((head, times, rest)) = heads(line) {
             self.flush("");
@@ -468,7 +613,14 @@ impl Reader {
             // `Key: A minor`, `Key: Am`, `Key: G (capo 2)`.
             let read = key_syntax(&key.replace(' ', "")).or_else(|| key_syntax(first));
             match read {
-                Some(key) => self.song.key = self.song.key.take().or(Some(key)),
+                // `Original key:` is the song's, not where this chart goes.
+                Some(key) if lower.starts_with("original") => self.song.key = self.song.key.take().or(Some(key)),
+                Some(key) => match self.key_now.replace(key.clone()) {
+                    // The first is the song's, wherever it is written.
+                    None => self.song.key = self.song.key.take().or(Some(key)),
+                    Some(before) if before != key && self.begun() => self.changes(key),
+                    Some(_) => {}
+                },
                 None => self.aside.push(line.to_owned()),
             }
             if let Some((_, fret)) = key.to_lowercase().split_once("capo")
@@ -483,7 +635,11 @@ impl Reader {
                 .take_while(char::is_ascii_digit)
                 .collect();
             match digits.parse::<u32>().ok().filter(|bpm| (20..=400).contains(bpm)) {
-                Some(bpm) => self.song.tempo = self.song.tempo.or(Some(bpm)),
+                Some(bpm) => match self.tempo_now.replace(bpm) {
+                    None => self.song.tempo = self.song.tempo.or(Some(bpm)),
+                    Some(before) if before != bpm && self.begun() => self.changes(format!("->{bpm}bpm")),
+                    Some(_) => {}
+                },
                 None => self.aside.push(line.to_owned()),
             }
         } else if let Some(time) = value(&["time signature", "time", "meter", "metre"]) {
@@ -588,9 +744,21 @@ impl Reader {
         }
     }
 
+    /// Whether there are chords already.
+    fn begun(&self) -> bool {
+        self.bars > 0 || self.over.is_some()
+    }
+
+    /// From here on, `written`: a key or a tempo.
+    fn changes(&mut self, written: String) {
+        self.flush("");
+        self.row(Row::Change { written, meter: None });
+    }
+
     /// The chords waiting are written, over `words`.
     fn flush(&mut self, words: &str) {
         let Some(marks) = self.over.take() else { return };
+        let marks = unrolled(&marks).unwrap_or(marks);
         let repeats: usize = marks
             .iter()
             .filter_map(|(_, mark)| if let Mark::Times(times) = mark { Some(*times) } else { None })
@@ -848,6 +1016,11 @@ mod tests {
             "G - D - Em",
             "Am  (let ring)  F",
             "G-D-Em",
+            "|1. Em  C |",
+            "| Am | F | 4 times",
+            "C  /B  Am  /G",
+            "(N.C.)  G",
+            "N/C  G",
         ] {
             assert!(chord_line(line).is_some(), "{line}");
         }
@@ -860,6 +1033,12 @@ mod tests {
             "|  |",
             "Baby come back",
             "Capo 2",
+            "| Am | F | well I never |",
+            "Emma, Emma",
+            "Hey /B Am",
+            "G | 320003",
+            "D | xx0232",
+            "/G",
         ] {
             assert!(chord_line(line).is_none(), "{line}");
         }

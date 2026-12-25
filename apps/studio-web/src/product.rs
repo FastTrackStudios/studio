@@ -6,6 +6,8 @@ use std::sync::OnceLock;
 use launcher_model::device_mode::Mode;
 use launcher_model::navigation::App;
 
+use crate::engine::Hears;
+
 /// One app of the family on the web.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Product {
@@ -44,20 +46,29 @@ impl Product {
         matches!(self.app, App::Studio | App::Session)
     }
 
-    /// Whether it may hear each song's reference (Synced): the apps that play
-    /// tracks, and FastTrackStudio, whose gig prep is the reference with the
-    /// chart and lyrics, and Ignition, which plays its show to it (docs/apps.md).
-    pub fn hears_references(self) -> bool {
-        self.plays_tracks() || matches!(self.app, App::FastTrackStudio | App::Ignition)
+    /// What of a set's songs it plays: every track in Session, the song as its
+    /// set has it beside Signal's rig, and each song's reference in
+    /// FastTrackStudio (gig prep: with the chart and lyrics) and Ignition,
+    /// which plays its show to it (docs/apps.md).
+    pub fn hears(self) -> Hears {
+        match self.app {
+            App::Signal => Hears::AsTheSetSays,
+            _ if self.plays_tracks() => Hears::Tracks,
+            _ => Hears::References,
+        }
     }
 
-    /// The mode the page opens in, when `asked` for one or not. Ignition is
-    /// heard from the first Play, as on a computer; elsewhere a page opens
-    /// hearing nothing: listening is a choice.
+    /// The mode the page opens in, when `asked` for one or not. Ignition and
+    /// Signal are heard from the first Play, as on a computer; elsewhere a
+    /// page opens hearing nothing: listening is a choice.
     pub fn mode(self, asked: Option<Mode>) -> Mode {
-        let mode = asked.unwrap_or(if self.app == App::Ignition { Mode::Synced } else { Mode::Control });
-        match (self.plays_tracks(), self.hears_references(), mode) {
-            (true, ..) | (_, true, Mode::Synced) => mode,
+        let mode = asked.unwrap_or(match self.app {
+            App::Ignition | App::Signal => Mode::Synced,
+            _ => Mode::Control,
+        });
+        match mode {
+            Mode::Synced => mode,
+            _ if self.plays_tracks() => mode,
             _ => Mode::Control,
         }
     }
@@ -100,14 +111,19 @@ mod tests {
     }
 
     #[test]
-    fn references_are_heard_in_all_but_signal_and_ignition_opens_with_them() {
+    fn signal_and_ignition_open_heard_and_each_plays_its_part_of_the_song() {
         let as_app = |app| Product { app, ..Product::STUDIO };
-        assert!(as_app(App::FastTrackStudio).hears_references() && as_app(App::Session).hears_references());
-        assert!(as_app(App::Ignition).hears_references() && !as_app(App::Signal).hears_references());
-        assert_eq!(as_app(App::Ignition).mode(None), Mode::Synced);
-        assert_eq!(as_app(App::Ignition).mode(Some(Mode::Control)), Mode::Control, "asked for silence");
-        assert_eq!(as_app(App::Ignition).mode(Some(Mode::Full)), Mode::Control, "never the stems");
-        assert_eq!(as_app(App::Signal).mode(Some(Mode::Synced)), Mode::Control);
+        assert_eq!(as_app(App::Signal).hears(), Hears::AsTheSetSays);
+        assert_eq!([App::Studio, App::Session].map(|app| as_app(app).hears()), [Hears::Tracks; 2]);
+        assert_eq!(
+            [App::Ignition, App::FastTrackStudio].map(|app| as_app(app).hears()),
+            [Hears::References; 2]
+        );
+        for app in [App::Ignition, App::Signal] {
+            assert_eq!(as_app(app).mode(None), Mode::Synced);
+            assert_eq!(as_app(app).mode(Some(Mode::Control)), Mode::Control, "asked for silence");
+            assert_eq!(as_app(app).mode(Some(Mode::Full)), Mode::Control, "Session's only");
+        }
         assert_eq!(
             [App::Session, App::FastTrackStudio].map(|app| as_app(app).mode(None)),
             [Mode::Control; 2]

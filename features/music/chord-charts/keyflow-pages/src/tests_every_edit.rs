@@ -55,6 +55,11 @@ fn apart(a: &str, b: &str) -> String {
     }
 }
 
+/// Where two songs part.
+fn states_apart(a: &ProjectState, b: &ProjectState) -> String {
+    apart(&format!("{a:#?}"), &format!("{b:#?}"))
+}
+
 #[test]
 fn any_edit_of_a_songs_chart_is_undone_redone_saved_and_opened() {
     let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(or);
@@ -73,7 +78,16 @@ fn any_edit_of_a_songs_chart_is_undone_redone_saved_and_opened() {
         let mut chart = OpenChart::of_song("Song", laid);
         let mut stored = loro_project::LoroProject::new(1);
         stored.execute_all(&laying).expect("the song stored");
+        let faults = std::cell::Cell::new(0);
+        let mut keep = |name: String, said: String| {
+            faults.set(faults.get() + 1);
+            keep(name, said);
+        };
         for _ in 0..steps {
+            // What's wrong once is wrong from then on: one fault a walk.
+            if faults.get() > 0 {
+                break;
+            }
             let Ok(page) = chart.page() else { break };
             let action = throws::action(&mut dice, &page);
             if page.check(&action).is_err() {
@@ -129,7 +143,7 @@ fn any_edit_of_a_songs_chart_is_undone_redone_saved_and_opened() {
                 }
                 let after = stored.state();
                 if after != song {
-                    keep(format!("{name}: the document has another song"), about(String::new()));
+                    keep(format!("{name}: the document has another song"), about(states_apart(&song, &after)));
                 }
                 let step = |stored: &mut loro_project::LoroProject, what| stored.execute_all(&[ProjectAction::History(what)]);
                 match step(&mut stored, HistoryAction::Undo) {
@@ -141,7 +155,10 @@ fn any_edit_of_a_songs_chart_is_undone_redone_saved_and_opened() {
                             keep(format!("{name}: undone, not as it was"), about(apart(&was.text, &undone.text)));
                         }
                         if step(&mut stored, HistoryAction::Redo).is_err() || stored.state() != after {
-                            keep(format!("{name}: redone, not as it was"), about(String::new()));
+                            keep(
+                                format!("{name}: redone, not as it was"),
+                                about(states_apart(&after, &stored.state())),
+                            );
                         }
                     }
                 }

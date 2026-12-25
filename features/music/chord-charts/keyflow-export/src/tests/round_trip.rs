@@ -153,3 +153,37 @@ fn a_sign_for_several_bars_comes_back_as_one() {
         assert_eq!(chart(&read).sections[0].measures().len(), count * 2 + 1, "{read}");
     }
 }
+
+#[test]
+fn a_chord_under_a_resting_tune_goes_on() {
+    let text = back(&chart(
+        "Song - Nobody\n#C 100bpm 4/4 treble\n\nVS\n<< C ; m{ C:41 } >>\n<< C ; m{ r1 } >>\n",
+    ))
+    .0;
+    let bars = chart(&text);
+    let last = bars.sections.last().unwrap().measures().last().unwrap();
+    assert_eq!(last.chords.first().map(|chord| chord.full_symbol.as_str()), Some("C"), "{text}");
+}
+
+#[test]
+fn swing_comes_back_as_it_was() {
+    let text = back(&chart("Song - Nobody\n#C 100bpm 4/4 treble\n\\swing 0.62\n\nVS\nC F\n")).0;
+    assert!(text.contains("swing 0.62\n") || text.contains("swing = 0.62\n"), "{text}");
+}
+
+#[test]
+fn a_tie_between_slashes_and_a_note_left_to_ring_come_back() {
+    let (text, _) = back(&chart("VS 1\n<< C ; m{ C:44 s4 /4~ /4 } >>\n"));
+    assert!(text.contains("/4~"), "{text}");
+    let (text, _) = back(&chart("VS 1\n<< C ; m{ C:44-lv C:44 D:42 } >>\n"));
+    assert!(text.contains("-lv") && !text.contains('~'), "{text}");
+}
+
+#[test]
+fn a_pulled_chord_is_struck_once() {
+    let text = back(&chart("Song - Nobody\n#C 100bpm 4/4 treble\n\nVS\nC // G' //\n")).0;
+    let chart = chart(&text);
+    let bars = chart.sections.iter().flat_map(|section| section.measures());
+    let late = bars.flat_map(|bar| &bar.chords).filter(|chord| chord.full_symbol == "G");
+    assert_eq!(late.count(), 1, "{text}");
+}

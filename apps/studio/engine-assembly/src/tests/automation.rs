@@ -1464,14 +1464,14 @@ fn several_vca_leads_envelopes_play_as_their_product() {
         points: vec![Point::new(0.0, 1.0), Point::new(1.0, 0.0)],
         scaling: curve::Scaling::Amplitude,
     };
-    let alone = crate::automate::multiplied(vec![ramp.clone()]).expect("one lane");
+    let alone = strip_fader::strips::multiplied(vec![ramp.clone()]).expect("one lane");
     assert_eq!(alone, ramp, "one lead's envelope plays as it is");
-    let both = crate::automate::multiplied(vec![half, ramp]).expect("a product");
+    let both = strip_fader::strips::multiplied(vec![half, ramp]).expect("a product");
     for (at, gain) in [(0.0, 0.5), (0.25, 0.375), (0.5, 0.25), (1.0, 0.0)] {
         let played = curve::value_at(&both.points, at).expect("a value");
         assert!((played - gain).abs() < 1e-9, "at {at}: {played}");
     }
-    assert!(crate::automate::multiplied(Vec::new()).is_none());
+    assert!(strip_fader::strips::multiplied(Vec::new()).is_none());
 }
 
 #[test]
@@ -1490,11 +1490,11 @@ fn several_vca_leads_mute_envelopes_mute_wherever_one_does() {
     let early = steps(&[(0.0, 1.0), (1.0, 0.0)]);
     let late = steps(&[(0.0, 0.0), (2.0, 1.0)]);
     assert_eq!(
-        crate::automate::any_muting(vec![early.clone()]),
+        strip_fader::strips::any_muting(vec![early.clone()]),
         Some(early.clone()),
         "one lead's as it is"
     );
-    let both = crate::automate::any_muting(vec![early, late]).expect("a lane");
+    let both = strip_fader::strips::any_muting(vec![early, late]).expect("a lane");
     for (at, muted) in [(0.5, true), (1.5, false), (2.5, true)] {
         let value = curve::value_at(&both.points, at).expect("a value");
         assert_eq!(value > 0.5, muted, "at {at}");

@@ -2197,6 +2197,12 @@ impl Keyflow {
                 } else {
                     self.stop_typing();
                 }
+                if let Some(why) = (live.barred)() {
+                    self.follow(&live);
+                    self.said.set(Some(why));
+                    self.read_page();
+                    return;
+                }
                 let refused = live.project.execute_all(actions).err();
                 // What the document made of it is the chart now (a refusal: as it was).
                 self.follow(&live);
@@ -2312,6 +2318,10 @@ impl Keyflow {
         };
         self.flush_typed();
         self.stop_typing();
+        let barred = (live.barred)();
+        if barred.is_some() {
+            return barred;
+        }
         let before = self.chart.peek().revision;
         let refused = live.project.execute(project::ProjectAction::History(history)).err();
         self.follow(&live);

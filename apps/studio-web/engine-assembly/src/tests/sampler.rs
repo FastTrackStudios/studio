@@ -1,12 +1,12 @@
 //! A track of the song's own on a sampled instrument ([`tones`]).
 
 use super::null::{desktop_with, web_with};
-use super::session::RATE;
 use super::tones::{KEY, TRACK, packed, tones, track_on};
 use crate::{Command, WebEngine};
 use mixer::{Input, MixerAction, Monitoring};
 use project::ProjectState;
 use sample_stream::cache::PackCodec;
+use song_fixture::RATE;
 use transport::TransportAction;
 
 fn loudest(sound: &[f32], from: f64, to: f64) -> f32 {

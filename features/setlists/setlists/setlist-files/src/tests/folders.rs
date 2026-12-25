@@ -498,6 +498,14 @@ fn each_publish_is_a_file_kept_as_sent_and_goes_with_its_setlist() {
             .contains("published {revision 2, note \"Swapped them\"}")
     );
 
+    // One that doesn't read (a newer version's): its number is published
+    // again, and what it says is kept.
+    fs::write(published.join("2.setlist"), "a newer version's").unwrap();
+    store.execute(publish("Once more")).unwrap();
+    assert!(fs::read_to_string(published.join("2.setlist")).unwrap().contains("Once more"));
+    assert_eq!(fs::read_to_string(published.join("2.setlist.unread")).unwrap(), "a newer version's");
+    fs::remove_file(published.join("2.setlist.unread")).unwrap();
+
     store.execute(SetlistAction::DeleteSetlist { setlist: recital.clone() }).unwrap();
     assert!(!published.exists(), "a deleted setlist's revisions go with it");
 }

@@ -174,12 +174,17 @@ pub fn reply(id: &Value, answer: Result<Value, Value>) -> Value {
 
 /// The effect a request says it has: an op's `effect`; `ops` and
 /// `windows` and `look` read; a group and an action `run` change (the
-/// device knows better, and checks again).
+/// device knows better, and checks again). A look that presses changes, and
+/// so does one with anything else in the same request: the app may do that.
 pub fn effect_of(request: &Value) -> &str {
     if let Some(op) = request.get("op") {
         return op["effect"].as_str().unwrap_or("changes");
     }
-    if request.get("ops").is_some() || request.get("windows").is_some() || request.get("look").is_some() {
+    let has = |kind: &str| request.get(kind).is_some();
+    let is_pressing = request["look"]["press"]
+        .as_array()
+        .map_or_else(|| !request["look"]["press"].is_null(), |press| !press.is_empty());
+    if (has("ops") || has("windows") || has("look")) && !is_pressing && !has("run") && !has("point") && !has("group") {
         return "reads";
     }
     "changes"
