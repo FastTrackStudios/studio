@@ -862,6 +862,9 @@ impl Busk {
                     out.push(Drive::HoldOff { hold: was });
                 }
                 self.hold_pressed = true;
+                // A look waiting for the downbeat waits on: landing by itself
+                // it would take this off again.
+                self.pending_at = None;
                 out.push(Drive::Hold { hold, fade: 0.0 });
             }
             BuskPress::Change { change, at } => match (self.took(&change), self.go, self.next_downbeat(at)) {
@@ -1078,13 +1081,16 @@ impl Busk {
                 // plays when the walk-in after it is let go.
                 let pending = std::mem::take(&mut self.pending);
                 self.pending_at = None;
+                let held = self.hold;
                 // One tapped before and still going is over already
                 // (`EndingDown`): what lands calls off nothing of this one.
                 out.extend(
                     self.land(pending, false)
                         .into_iter()
-                        .filter(|drive| !matches!(drive, Drive::Look { .. } | Drive::Release)),
+                        .filter(|drive| !matches!(drive, Drive::Look { .. } | Drive::Release | Drive::HoldOff { .. })),
                 );
+                // A black out on is on till the ending's own.
+                self.hold = held;
                 let Some(ending) = &self.ending else { return out };
                 let beat = self.beat_ms();
                 let times = self.ending_times;

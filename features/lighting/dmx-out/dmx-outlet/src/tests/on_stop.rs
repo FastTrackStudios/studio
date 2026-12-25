@@ -388,14 +388,18 @@ fn a_seeks_pre_roll_isnt_a_stop() {
     for on_stop in [OnStop::Black, OnStop::FadeToBlack { seconds: 1.0 }] {
         let mut outlet = Outlet::new(on_stop);
         assert_eq!(outlet.block(true, Some(200)), 200);
-        outlet.controller.set_moving(true);
+        outlet.controller.set_moving(1);
         assert_eq!(outlet.stopped_for(15), 200, "held while it moves");
         assert_eq!(outlet.block(true, Some(120)), 120, "and on at the new place");
-        outlet.controller.set_moving(true);
+        assert_eq!(outlet.block(true, None), 120);
+        let _ = outlet.stopped_for(1);
+        assert_eq!(outlet.stopped_for(110), 0, "a stop once it plays on is a stop");
+        assert_eq!(outlet.block(true, Some(120)), 120);
+        outlet.controller.set_moving(2);
         assert_eq!(outlet.stopped_for(15), 120);
-        outlet.controller.set_moving(false);
+        outlet.controller.set_moving(0);
         let first = outlet.block(false, None);
-        assert_eq!(outlet.stopped_for(110), 0, "a real stop goes dark");
+        assert_eq!(outlet.stopped_for(110), 0, "a stop during a move goes dark");
         if on_stop != OnStop::Black {
             assert!(first > 100, "fading from its beginning: {first}");
         }

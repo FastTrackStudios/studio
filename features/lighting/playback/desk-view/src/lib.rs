@@ -183,6 +183,8 @@ fn Button(entry: EntryButton, look: DeskLook, press: EventHandler<PlaybackAction
             press.call(action);
         }
     });
+    // Its panel closed with a finger on it: let go too.
+    use_drop(move || let_go.call(()));
     let flash = if entry.flash { " ⚡" } else { "" };
     rsx! {
         div {

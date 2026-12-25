@@ -186,10 +186,10 @@ fn a_flash_on_a_button_is_let_go_with_it() {
         .and_then(|desk| {
             desk.controls
                 .iter()
-                .find(|control| control.id.eq_ignore_ascii_case("f1"))
+                .find(|control| control.id.eq_ignore_ascii_case("rewind"))
                 .map(|control| control.id.clone())
         })
-        .expect("an F1");
+        .expect("a rewind button");
     let was = host
         .surfaces()
         .surface("desk")
@@ -213,14 +213,14 @@ fn a_flash_on_a_button_is_let_go_with_it() {
         },
     })
     .unwrap();
-    assert_eq!(host.input("desk", &[0x90, 0x36, 0x7f], &project), [flash(true)]);
+    assert_eq!(host.input("desk", &[0x90, 0x5b, 0x7f], &project), [flash(true)]);
     host.apply(&SurfaceAction::BankSurface {
         surface: "desk".into(),
         by: 1,
     })
     .unwrap();
-    assert_eq!(host.input("desk", &[0x90, 0x36, 0x00], &project), [flash(false)]);
-    assert!(host.input("desk", &[0x90, 0x36, 0x00], &project).is_empty(), "once");
+    assert_eq!(host.input("desk", &[0x90, 0x5b, 0x00], &project), [flash(false)]);
+    assert!(host.input("desk", &[0x90, 0x5b, 0x00], &project).is_empty(), "once");
 }
 
 #[test]

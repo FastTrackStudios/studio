@@ -1606,6 +1606,27 @@ fn a_black_out_shows_through_a_held_stop() {
     assert!(!busk.tick(500.0).iter().any(|drive| matches!(drive, Drive::Freeze(_))));
 }
 
+/// A look waiting for the downbeat doesn't take off a black out pressed
+/// meanwhile, and lands when it's asked for.
+#[test]
+fn a_look_on_its_way_leaves_a_black_out_on() {
+    let mut busk = playing("Verse");
+    for tap in 0..4 {
+        busk.press(BuskPress::Tap(f64::from(tap) * 500.0));
+    }
+    busk.go = GoMode::NextBeat;
+    busk.press(BuskPress::Change {
+        change: Change::Look(Some("Chorus".into())),
+        at: 1_600.0,
+    });
+    busk.press(BuskPress::Hold(Hold::BlackOut));
+    for at in [2_000.0, 4_000.0, 8_000.0] {
+        assert!(!busk.tick(at).iter().any(|drive| matches!(drive, Drive::HoldOff { .. })));
+    }
+    assert_eq!(busk.hold, Some(Hold::BlackOut));
+    assert_eq!(busk.look.as_deref(), Some("Verse"));
+}
+
 /// What's queued waits under a black out: a fill let go doesn't land it.
 #[test]
 fn a_fill_let_go_leaves_a_black_out_on() {

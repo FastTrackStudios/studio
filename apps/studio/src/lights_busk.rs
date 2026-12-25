@@ -936,6 +936,7 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
             let mut ticks: u32 = 0;
             let mut was_playing = screen.transport.peek().playing;
             let mut hold_laid = false;
+            let mut masters = None;
             loop {
                 futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
                 // Its window's content mounted again (a hot-patch): this
@@ -957,6 +958,22 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                 was_playing = playing;
                 if ticks.is_multiple_of(LIVE_EVERY) && *shown.peek() {
                     refresh_live(&screen, live);
+                }
+                // A master moved elsewhere (an agent, another window) is the
+                // busk's too: moving another doesn't put it back.
+                if ticks.is_multiple_of(LIVE_EVERY) {
+                    let now = screen.desk_live().masters;
+                    let now = launcher_model::busk::Masters {
+                        intensity: now.intensity,
+                        fx_size: now.fx_size,
+                        fx_speed: now.fx_speed,
+                    };
+                    if masters != Some(now) {
+                        masters = Some(now);
+                        if busk.peek().masters != now {
+                            busk.write().masters = now;
+                        }
+                    }
                 }
                 // A hold laid outlasts anything that drops what's live
                 // (another song opened, its desk with it): laid again while
@@ -1194,16 +1211,6 @@ fn plan_acts(
         let presses = as_presses(&act, &busk.peek(), &palette, at, clock);
         let mut drives = Vec::new();
         for press in presses {
-            // A master moved elsewhere (an agent, another window) isn't put
-            // back by moving another.
-            if matches!(press, BuskPress::Master(..)) {
-                let now = screen.desk_live().masters;
-                busk.write().masters = launcher_model::busk::Masters {
-                    intensity: now.intensity,
-                    fx_size: now.fx_size,
-                    fx_speed: now.fx_speed,
-                };
-            }
             drives.extend(busk.write().press(press));
         }
         let state = busk.peek().clone();

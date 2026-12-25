@@ -508,6 +508,12 @@ fn Looks(
             hand_over(up, run, refused);
         }
     });
+    // Another page shown with a finger on one: let go too.
+    use_drop(move || {
+        for (_, up) in held.take() {
+            hand_over(up, run, refused);
+        }
+    });
     let columns = model::columns(&columns, &entries, &families);
     if columns.is_empty() {
         return rsx! { div { style: "padding:10px; color:{faint}; font-size:12px;", "The show has no desk yet: Lighting ▸ Desk from rig makes one." } };

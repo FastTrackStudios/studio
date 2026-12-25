@@ -227,6 +227,18 @@ pub(crate) fn nudge(sum: &mut patch::Vec3, delta: patch::Vec3, level: f32) {
     sum.z += delta.z * level;
 }
 
+/// How far, in degrees of pan and tilt, `chan` turns to look `delta` metres
+/// from `aim`. Added over what its head shows, so a fade to the aim, or
+/// another movement about it, goes on.
+pub(crate) fn turned(chan: ChanId, aim: patch::Vec3, delta: patch::Vec3, rig: &light_patch::selection::Rig) -> Option<(f32, f32)> {
+    let (from, to) = (
+        light_patch::focus::resolve_focus_delta(chan, aim, NO_NUDGE, rig)?,
+        light_patch::focus::resolve_focus_delta(chan, aim, delta, rig)?,
+    );
+    let around = (to.0 - from.0 + 180.0).rem_euclid(360.0) - 180.0;
+    Some((around, to.1 - from.1))
+}
+
 /// What one contribution sets, before its level and blend.
 /// `below`: what the layers under it show, for an effect played over them
 /// ([`modulates`]).
@@ -542,10 +554,10 @@ impl Layers {
                 recoloured.insert(key.0);
             }
             if key.1 == Attribute::Pan && (moved - under).abs() > f32::EPSILON {
-                match aimed.points.get(&key.0).filter(|_| level >= 1.0) {
-                    Some(point) => self.aims.points.insert(key.0, *point),
-                    None => self.aims.points.remove(&key.0),
-                };
+                // Moved about it, it's aimed where it was.
+                if let Some(point) = aimed.points.get(&key.0).filter(|_| level >= 1.0) {
+                    self.aims.points.insert(key.0, *point);
+                }
             }
             self.out.insert(key, moved);
         }
@@ -566,15 +578,15 @@ impl Layers {
         let Layers {
             mut out,
             intents,
-            moved,
+            mut moved,
             aims,
             ..
         } = self;
         for (chan, delta) in aims.deltas {
             let aim = aims.points.get(&chan).copied();
-            if let Some((pan, tilt)) = aim.and_then(|aim| light_patch::focus::resolve_focus_delta(chan, aim, delta, show.rig)) {
-                out.insert((chan, Attribute::Pan), pan);
-                out.insert((chan, Attribute::Tilt), tilt);
+            if let Some((pan, tilt)) = aim.and_then(|aim| turned(chan, aim, delta, show.rig)) {
+                *moved.entry((chan, Attribute::Pan)).or_insert(0.0) += pan;
+                *moved.entry((chan, Attribute::Tilt)).or_insert(0.0) += tilt;
             }
         }
         for (key, offset) in moved {

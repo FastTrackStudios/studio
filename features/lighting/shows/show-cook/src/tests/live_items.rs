@@ -978,9 +978,11 @@ fn a_circle_in_metres_moves_the_aim_another_clip_sets() {
         hz: HZ,
     };
     let mut speeds = crate::stage::default_speeds();
-    let cooked = frame(cook, &read, 40, &mut speeds);
-    for (n, live) in stage.table.universes().iter().zip(&moved[40]) {
-        assert!(cooked.universe(*n) == Some(live), "universe {n:?}");
+    for k in [0, 7, 40, 79] {
+        let cooked = frame(cook, &read, k as u64, &mut speeds);
+        for (n, live) in stage.table.universes().iter().zip(&moved[k]) {
+            assert!(cooked.universe(*n) == Some(live), "frame {k}, universe {n:?}");
+        }
     }
 }
 

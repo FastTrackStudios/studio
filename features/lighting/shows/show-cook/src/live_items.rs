@@ -307,6 +307,9 @@ pub struct ItemLights {
     /// The channels that step, a shutter's and a wheel's, as a universe's
     /// slot and a byte: a crossfade leaves them alone.
     steps: Vec<(usize, usize)>,
+    /// Each aim in two bytes, as a universe's slot, its coarse and its fine
+    /// one: a crossfade mixes them as the one number they are.
+    wide: Vec<(usize, usize, usize)>,
     arena: Arena,
     frame: Frame,
     /// What a crossfade back to the show starts from: the frame sent
@@ -362,6 +365,7 @@ impl Clone for ItemLights {
             byte_safety: self.byte_safety.clone(),
             limited: self.limited.clone(),
             steps: self.steps.clone(),
+            wide: self.wide.clone(),
             arena: Arena::with_capacity(self.arena.allocated_bytes()),
             frame: self.frame.clone(),
             from: self.from.clone(),
@@ -579,6 +583,7 @@ impl ItemLights {
             byte_safety: Vec::new(),
             limited: Vec::new(),
             steps: Vec::new(),
+            wide: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
@@ -659,6 +664,7 @@ impl ItemLights {
             byte_safety: Vec::new(),
             limited: Vec::new(),
             steps: Vec::new(),
+            wide: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
@@ -742,12 +748,7 @@ impl ItemLights {
             .table
             .iter()
             .flat_map(|(_, patched)| {
-                let stepped = |a: &Attribute| {
-                    // A coarse byte mixed apart from its fine one is off by a
-                    // step: an aim is the show's at once.
-                    let aim = matches!(a, Attribute::Pan | Attribute::PanFine | Attribute::Tilt | Attribute::TiltFine);
-                    aim || matches!(a, Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. })
-                };
+                let stepped = |a: &Attribute| matches!(a, Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. });
                 let offsets = patched.map.channels.iter().filter(move |(_, a)| stepped(a));
                 offsets.flat_map(move |(offset, _)| {
                     patched
@@ -756,6 +757,23 @@ impl ItemLights {
                 })
             })
             .filter_map(|(universe, at)| Some((slot_of(universe)?, at)).filter(|_| at < CHANNELS))
+            .collect();
+        let slots = &self.frame.numbers;
+        self.wide = stage
+            .table
+            .iter()
+            .flat_map(|(_, patched)| {
+                [(Attribute::Pan, Attribute::PanFine), (Attribute::Tilt, Attribute::TiltFine)]
+                    .into_iter()
+                    .filter_map(move |(coarse, fine)| Some((patched.map.offset_of(&coarse)?, patched.map.offset_of(&fine)?)))
+                    .flat_map(move |(coarse, fine)| {
+                        patched.addresses().filter_map(move |a| {
+                            let slot = slots.iter().position(|n| *n == a.universe && a.universe != 0)?;
+                            let at = |offset: u16| usize::from(a.start_channel.saturating_sub(1).saturating_add(offset));
+                            Some((slot, at(coarse), at(fine))).filter(|(_, coarse, fine)| *coarse < CHANNELS && *fine < CHANNELS)
+                        })
+                    })
+            })
             .collect();
         self.safety = Some((rules.clone(), state));
         let mut dimmers: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
@@ -1217,10 +1235,10 @@ impl ItemLights {
                         recoloured.insert(key.0);
                     }
                     if key.1 == Attribute::Pan && (moved - under).abs() > f32::EPSILON {
-                        match aimed.get(&key.0).filter(|_| level >= 1.0) {
-                            Some(point) => aims.insert(key.0, *point),
-                            None => aims.remove(&key.0),
-                        };
+                        // Moved about it, it's aimed where it was.
+                        if let Some(point) = aimed.get(&key.0).filter(|_| level >= 1.0) {
+                            aims.insert(key.0, *point);
+                        }
                     }
                     out.insert(key, moved);
                     continue;
@@ -1251,6 +1269,18 @@ impl ItemLights {
                         Some(point) => aims.insert(key.0, *point),
                         None => aims.remove(&key.0),
                     };
+                }
+                // A colour an effect sets outright is that, not the look's
+                // named one beneath.
+                if played_per_frame
+                    && matches!(
+                        key.1,
+                        Attribute::ColorAdd {
+                            channel: fixture::ColorChannel::Red | fixture::ColorChannel::Green | fixture::ColorChannel::Blue
+                        }
+                    )
+                {
+                    recoloured.insert(key.0);
                 }
                 let value = if key.1 == Attribute::Dimmer { value * level } else { value };
                 match found.blend {
@@ -1287,9 +1317,9 @@ impl ItemLights {
         }
         for (chan, delta) in nudged.iter() {
             let aim = aims.get(chan).copied();
-            if let Some((pan, tilt)) = aim.and_then(|aim| light_patch::focus::resolve_focus_delta(*chan, aim, *delta, show.rig)) {
-                out.insert((*chan, Attribute::Pan), pan);
-                out.insert((*chan, Attribute::Tilt), tilt);
+            if let Some((pan, tilt)) = aim.and_then(|aim| crate::items::turned(*chan, aim, *delta, show.rig)) {
+                *moved.entry((*chan, Attribute::Pan)).or_insert(0.0) += pan;
+                *moved.entry((*chan, Attribute::Tilt)).or_insert(0.0) += tilt;
             }
         }
         for (key, offset) in moved.iter() {
@@ -1393,12 +1423,24 @@ impl ItemLights {
                 self.from.levels[*slot][*at] = frame.levels[*slot][*at];
             }
             let t = t.clamp(0.0, 1.0);
+            let mut wide = alloc.list();
+            for (slot, coarse, fine) in &self.wide {
+                let word = |levels: &[u8; CHANNELS]| f32::from(u16::from_be_bytes([levels[*coarse], levels[*fine]]));
+                let (was, now) = (word(&self.from.levels[*slot]), word(&frame.levels[*slot]));
+                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a word between two words")]
+                let mixed = (was + (now - was) * t).round() as u16;
+                wide.push((*slot, *coarse, *fine, mixed.to_be_bytes()));
+            }
             for (levels, old) in frame.levels.iter_mut().zip(self.from.levels.iter()) {
                 for (byte, was) in levels.iter_mut().zip(old.iter()) {
                     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a byte between two bytes")]
                     let mixed = (f32::from(*was) + (f32::from(*byte) - f32::from(*was)) * t).round() as u8;
                     *byte = mixed;
                 }
+            }
+            for (slot, coarse, fine, [high, low]) in wide.iter().copied() {
+                frame.levels[slot][coarse] = high;
+                frame.levels[slot][fine] = low;
             }
         }
         if let Some((rules, _)) = self.safety.as_ref() {

@@ -191,10 +191,14 @@ pub struct DmxOutlet {
     #[init(OnStop::Hold)]
     pub on_stop: OnStop,
     /// The transport stands still only to move (a seek's pre-roll) and plays
-    /// on by itself: the frame is held meanwhile, no on-stop.
+    /// on by itself: the frame is held meanwhile, no on-stop. Each such move
+    /// has its own number, 0 none.
     #[value]
-    #[init(false)]
-    pub moving: bool,
+    #[init(0)]
+    pub moving: u32,
+    /// The last of them that played on: a stop since is a stop.
+    #[init(0)]
+    moved: u32,
     /// What an on-stop doesn't dim, taken with the frame the wire has when
     /// the transport stops.
     #[value]
@@ -379,7 +383,12 @@ impl DmxOutletProcessor {
             .and_then(|timeline| timeline.iter().last())
             .map(|event| event.playing);
         match (playing, self.stopped_for) {
-            (Some(true), _) => self.stopped_for = None,
+            (Some(true), stopped) => {
+                if stopped.is_some() {
+                    self.moved = *self.moving.read();
+                }
+                self.stopped_for = None;
+            }
             (Some(false), None) if self.was_playing => {
                 self.stopped_for = Some(0);
                 *self.at_stop = *self.held;
@@ -392,7 +401,7 @@ impl DmxOutletProcessor {
         if let Some(playing) = playing {
             self.was_playing = playing;
         }
-        if *self.moving.read() {
+        if self.on_its_way() {
             self.stopped_for = self.stopped_for.map(|_| 0);
         }
         let on_stop = self.rule();
@@ -400,8 +409,14 @@ impl DmxOutletProcessor {
     }
 
     /// What a stop does now.
-    fn rule(&self) -> OnStop {
-        if *self.moving.read() { OnStop::Hold } else { *self.on_stop.read() }
+    fn rule(&mut self) -> OnStop {
+        if self.on_its_way() { OnStop::Hold } else { *self.on_stop.read() }
+    }
+
+    /// Whether the stop is a move's, still to play on.
+    fn on_its_way(&mut self) -> bool {
+        let moving = *self.moving.read();
+        moving != 0 && moving != self.moved
     }
 }
 
@@ -558,7 +573,8 @@ struct Outlet {
     /// in), while there's none: the rig still has it, and is to go dark.
     left: Option<Box<Lights>>,
     on_stop: OnStop,
-    moving: bool,
+    /// The move under way ([`DmxOutlet::moving`]), and the last one's number.
+    moving: (u32, u32),
     steady: Steady,
     hands: Hands,
 }
@@ -659,7 +675,7 @@ impl Source {
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(outlet) = &outlet {
             outlet.set_on_stop(source.on_stop);
-            outlet.set_moving(source.moving);
+            outlet.set_moving(source.moving.0);
             outlet.set_steady(source.steady);
         }
         source.left = match (&source.current, &outlet) {
@@ -698,12 +714,11 @@ impl Source {
     /// plays on by itself (a seek's pre-roll): told before it stops.
     pub fn set_moving(&self, moving: bool) {
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        if source.moving == moving {
-            return;
-        }
-        source.moving = moving;
+        let last = source.moving.1;
+        let next = if moving { last.wrapping_add(1).max(1) } else { last };
+        source.moving = (if moving { next } else { 0 }, next);
         if let Some(outlet) = &source.current {
-            outlet.set_moving(moving);
+            outlet.set_moving(source.moving.0);
         }
     }
 
