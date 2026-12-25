@@ -67,10 +67,17 @@ fn inside(spans: &[Span], at: f64) -> bool {
     spans.iter().any(|s| s.contains(at))
 }
 
+/// Whether `at` is on a beat of the song, within a millisecond or so.
+fn on_a_beat(song: &Song, at: f64) -> bool {
+    let into = song.tempo.bar_at(Seconds(at)).fraction;
+    at.is_finite() && into.min(1.0 - into) < 0.002
+}
+
 /// The stretches of `place`. A section starts three quarters of a
 /// thirty-second early and ends so: its first hit played ahead of the line
 /// is its own and the next one's isn't, and a roll's last stroke stays on
-/// its side.
+/// its side. So does each end of a stretch picked by hand that is on a
+/// beat: bars picked are the bars as played.
 pub(crate) fn reached_by(song: &Song, place: &Where) -> Result<Vec<Span>, RequestError> {
     let early = |at: f64| at - written::sixteenth(song, at) * 0.375;
     let sections = Where {
@@ -81,7 +88,14 @@ pub(crate) fn reached_by(song: &Song, place: &Where) -> Result<Vec<Span>, Reques
         from: early(section.from),
         to: early(section.to),
     });
-    Ok(place.spans.iter().copied().chain(named).collect())
+    let by_hand = place.spans.iter().map(|span| {
+        let end = |at: f64| if on_a_beat(song, at) { early(at) } else { at };
+        Span {
+            from: end(span.from),
+            to: end(span.to),
+        }
+    });
+    Ok(by_hand.chain(named).collect())
 }
 
 /// The stretches `asked` reaches, its plan's steps' among them; none:

@@ -847,6 +847,36 @@ fn levels_and_key_notes_are_where_the_hits_play() {
     assert!((last.at + last.length - to).abs() < 1e-9, "{last:?} ends at {to}");
 }
 
+/// Bars picked by hand start and end as a section does, a hit played ahead
+/// of the line among the bar's own; what is picked between the beats is
+/// taken as it is.
+#[test]
+fn bars_picked_by_hand_are_the_bars_as_played() {
+    let (song, ..) = prepared();
+    let bar = |bar| {
+        let line = tempo_map::BarPosition {
+            bar,
+            beat: 1,
+            fraction: 0.0,
+        };
+        song.tempo.seconds_at_bar(line).0
+    };
+    let reached = |from: f64, to: f64| {
+        let place = Where {
+            spans: vec![editing::Span { from, to }],
+            ..Where::everywhere()
+        };
+        crate::quantize::reached_by(&song, &place).unwrap()[0]
+    };
+    let sixteenth = (bar(3) - bar(2)) / 16.0;
+    let bars = reached(bar(2), bar(3));
+    assert!((bar(2) - bars.from - sixteenth * 0.375).abs() < 1e-6, "{bars:?}");
+    assert!((bar(3) - bars.to - sixteenth * 0.375).abs() < 1e-6, "{bars:?}");
+    let (from, to) = (bar(2) + 0.1, bar(3) - 0.05);
+    let picked = reached(from, to);
+    assert_eq!((picked.from, picked.to), (from, to));
+}
+
 #[test]
 fn written_notes_cut_in_two_are_each_played_once_after_the_next_edit() {
     let (song, _, _, engine) = prepared();
