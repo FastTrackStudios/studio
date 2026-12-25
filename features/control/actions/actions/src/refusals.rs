@@ -650,7 +650,7 @@ reasons! {
     }
     project_file::ProjectFileError {
         NotFound: NoSuchVersion NoSuchTemplate;
-        Conflict: NoSong Untitled VersionExists AlreadyThere;
+        Conflict: NoSong Untitled VersionExists AlreadyThere InAnotherSongsFolder;
         Refused: OpenWhat NoName PruneByWhat NotASection TempoOutOfRange FormFromFile OldSession ImportWhere;
         NotServed: NotYet;
         Failed: Disk;

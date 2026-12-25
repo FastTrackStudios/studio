@@ -166,6 +166,11 @@ fn takes_that_werent_heard_are_said() {
             .unwrap()
             .starts_with("2 takes changed")
     );
+    assert!(
+        said(serde_json::json!({ "analysed": [], "another_song": true }))
+            .unwrap()
+            .starts_with("another song")
+    );
 }
 
 /// An item with a second take playing: its notes are the ones shown, and an

@@ -76,6 +76,7 @@ impl Engine {
         Ok(::media_finding::find(
             missing.iter().map(String::as_str),
             |name| places.get(name).cloned().unwrap_or_default(),
+            media_store::finding::same_contents(),
             |path| playing.contains(Path::new(path)),
         ))
     }
