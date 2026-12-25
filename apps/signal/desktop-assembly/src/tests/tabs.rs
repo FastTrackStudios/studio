@@ -275,6 +275,8 @@ fn a_rig_copied_renamed_and_deleted_comes_back() {
     let copy = desktop.duplicate_rig(BASS).expect("copied");
     assert_eq!(copy, "Worship Bass 2");
     assert!(desktop.rename_rig(BASS, &copy).is_err(), "never over another");
+    desktop.rename_rig(&copy, "École").expect("renamed");
+    assert!(desktop.rename_rig(BASS, "école").is_err(), "the same file on a Mac's disk");
     desktop.rename_rig(BASS, "Low end").expect("renamed");
     desktop.tick();
     assert!(plays(&desktop, "Low end"), "its tab is called so");

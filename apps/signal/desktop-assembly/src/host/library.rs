@@ -118,7 +118,8 @@ pub(super) fn new_name(home: &Path, name: &str) -> Result<String, String> {
     if name.contains(['/', '\\', ':']) || name.starts_with('.') {
         return Err("A rig's name has no / \\ or : and doesn't start with a dot".to_owned());
     }
-    if names(home).iter().any(|taken| taken.eq_ignore_ascii_case(&name)) {
+    // As the disk has it too: one that folds case has "école" for "École".
+    if names(home).iter().any(|taken| taken.to_lowercase() == name.to_lowercase()) || profile_path_in(home, &name).exists() {
         return Err(format!("There's a rig named {name} already"));
     }
     Ok(name)
@@ -150,7 +151,7 @@ impl Desktop {
     /// Rig `name` called `to` from now on: its file, its changes not saved,
     /// its tab, and the songs that name it.
     pub(super) fn move_rig(&self, name: &str, to: &str) -> Result<(), String> {
-        let to = if to.trim().eq_ignore_ascii_case(name) && to.trim() != name {
+        let to = if to.trim().to_lowercase() == name.to_lowercase() && to.trim() != name {
             // Only its capitals change: the name is its own.
             to.trim().to_owned()
         } else {
@@ -171,7 +172,7 @@ impl Desktop {
         if kept.is_file() {
             let moved = WorkingCopy::named(&kept, &to).and_then(|copy| write_whole(&kept_path(&self.home, &to), &copy));
             match moved {
-                Ok(()) if !to.eq_ignore_ascii_case(name) => {
+                Ok(()) if to.to_lowercase() != name.to_lowercase() => {
                     let _ = std::fs::remove_file(&kept);
                 }
                 Ok(()) => {}

@@ -121,12 +121,10 @@ impl Gate {
             if self.open {
                 self.hold_left = ((self.cfg.hold_ms / 1000.0) * self.sample_rate) as usize;
             }
+        } else if self.hold_left > 0 {
+            self.hold_left -= 1;
         } else {
-            if self.hold_left > 0 {
-                self.hold_left -= 1;
-            } else {
-                self.open = false;
-            }
+            self.open = false;
         }
 
         let target = if self.open { 1.0 } else { self.floor };
