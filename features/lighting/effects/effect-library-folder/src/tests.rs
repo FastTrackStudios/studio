@@ -97,3 +97,30 @@ fn a_file_that_never_loaded_is_listed_with_its_error() {
 mod conformance;
 mod frame_allocations;
 mod show;
+
+/// A write that fails (here, as a full disk's does, before the file is
+/// whole) leaves the effect as it was.
+#[test]
+fn an_effect_that_cant_be_written_stays_as_it_was() {
+    let folder = scratch("full-disk");
+    let library = FolderLibrary::new(&folder);
+    let source = |dim: &str| {
+        format!(
+            "return {{ family = 'intensity', about = 'a pulse — tests', phaser = {{ speed = {{ beats = 1 }}, steps = {{ {{ Dimmer = {dim} }}, {{ Dimmer = 0 }} }} }} }}"
+        )
+    };
+    let write = |source: String| A::UpdateEffectFile {
+        name: "pulse".into(),
+        source,
+    };
+    library
+        .execute(&A::CreateEffectFile {
+            name: "pulse".into(),
+            source: source("1"),
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir(folder.join("pulse.part")).unwrap_or_else(|e| panic!("{e}"));
+    assert!(library.execute(&write(source("0.5"))).is_err());
+    assert_eq!(std::fs::read_to_string(folder.join("pulse.luau")).ok(), Some(source("1")));
+    let _ = std::fs::remove_dir_all(&folder);
+}

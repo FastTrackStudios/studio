@@ -173,7 +173,13 @@ impl FolderLibrary {
             });
         }
         std::fs::create_dir_all(&self.folder).map_err(storage)?;
-        std::fs::write(self.folder.join(file_of(name)), source).map_err(storage)?;
+        // Beside it first: a full disk must not leave the effect empty.
+        let file = self.folder.join(file_of(name));
+        let part = file.with_extension("part");
+        std::fs::write(&part, source)
+            .and_then(|()| std::fs::rename(&part, &file))
+            .inspect_err(|_| _ = std::fs::remove_file(&part))
+            .map_err(storage)?;
         library.load(name, source);
         self.read(library, name, presets)
     }

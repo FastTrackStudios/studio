@@ -321,6 +321,10 @@ fn the_changes_are_kept_in_a_file_and_read_back() {
     let again = PluginInput::new(offered(), saved::read(&file).expect("read"));
     assert_eq!(again.keys(), input.keys());
     assert_eq!(again.mouse(), input.mouse());
+    // A write that fails, as on a full disk, leaves them as they were.
+    std::fs::create_dir(file.with_extension("part")).expect("in the way");
+    assert!(saved::write(&file, &key_bindings::KeyBindings::default()).is_err());
+    assert_eq!(&saved::read(&file).expect("still there"), input.changes());
     std::fs::write(&file, "not json").expect("written");
     assert!(matches!(saved::read(&file), Err(saved::SavedError::Format { .. })));
     std::fs::remove_dir_all(&folder).expect("cleaned up");

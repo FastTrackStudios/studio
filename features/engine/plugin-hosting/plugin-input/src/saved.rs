@@ -63,7 +63,12 @@ pub fn write(path: &Path, changes: &KeyBindings) -> Result<(), SavedError> {
         std::fs::create_dir_all(folder).map_err(io)?;
     }
     let text = serde_json::to_string_pretty(changes).expect("bindings are plain data");
-    std::fs::write(path, text).map_err(io)
+    // Beside it first: a full disk must not leave the bindings empty.
+    let part = path.with_extension("part");
+    std::fs::write(&part, text)
+        .and_then(|()| std::fs::rename(&part, path))
+        .inspect_err(|_| _ = std::fs::remove_file(&part))
+        .map_err(io)
 }
 
 /// The changes kept for `plugin`: none where it has no settings folder or
