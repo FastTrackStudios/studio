@@ -252,6 +252,11 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::RespellNote => Some(Op::Respell),
         A::ChartDigit { digit } | A::ChooseLength { digit } => Value::from_key(digit).map(Op::Duration),
         A::EnterDegree { degree, octave } => Some(Op::Degree { degree, octave }),
+        A::EnterShape { degree, shape, sign } => Some(Op::Shape {
+            degree,
+            quality: shape.map(chart::ChordShape::quality),
+            sign,
+        }),
         A::SetVoice { voice } => (1..=4).contains(&voice).then(|| Op::Voice(voice - 1)),
         A::AddInterval { interval } => Some(Op::Interval(interval)),
         A::MakeTuplet { notes } => (2..=9).contains(&notes).then_some(Op::Tuplet(notes)),

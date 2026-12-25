@@ -252,6 +252,12 @@ impl Keyflow {
         self.touch.with_mut(|touch| (touch.octave, touch.under) = (false, false));
     }
 
+    /// The key's chord on a degree with a shape of its own: one step.
+    pub(crate) fn enter_shaped(self, shaped: V) {
+        self.in_lengths();
+        self.touch_does(shaped);
+    }
+
     /// An arrow: a step of the scale, or the octave asked for.
     fn press_arrow(mut self, up: bool) {
         if std::mem::take(&mut self.touch.write().octave) {
@@ -366,14 +372,18 @@ fn Tools(kind: Kind, high: f64) -> Element {
                     } }
                     {signs}
                     Key { mark: "bass", says: under.as_ref().map_or_else(|| "/".to_owned(), |under| format!("/{under}")), lit: now.bass || under.is_some(), off: hand.is_none(), high, onpress: move |()| keyflow.press_bass() }
-                    Key { mark: "qualities", says: "Type", lit: now.qualities.is_some(), high, onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
+                    Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot, high }
                     Opens { choices: Choices::Section, says: "Section", lit: false, high }
                     Opens { choices: Choices::Bar, says: "Bar", lit: false, high }
                 }
             }
         }
         (true, true) => rsx! {
-            Line { {arrows} {ties} }
+            Line {
+                {arrows}
+                {ties}
+                Key { mark: "qualities", says: "Type", lit: now.qualities.is_some(), high, onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
+            }
         },
         (false, false) => rsx! {
             Line {
@@ -467,11 +477,12 @@ pub fn LengthPad() -> Element {
                         key: "{degree}",
                         mark: "degree-{degree}",
                         says: scale.says(degree, says, now.lengths.names),
-                        lit: false,
+                        lit: chord && !now.bass && keyflow.hand_is_on(degree),
                         strong: true,
                         high: DEGREE,
                         tint: crate::degree_tints::of(degree),
                         onpress: move |()| keyflow.press_degree(degree, 0),
+                        onslide: (chord && !now.bass).then(|| EventHandler::new(move |slide| keyflow.slides(degree, slide, false))),
                         onflick: (!chord).then(|| EventHandler::new(move |octave: i8| keyflow.press_degree(degree, octave))),
                     }
                 }

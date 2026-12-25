@@ -459,7 +459,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         let edit = context.take(step);
         // Entered by its name over the same: the place moved on, no more.
         context.entered_again = edit.is_none()
-            && matches!(action, ChartViewAction::ChartLetter { .. } | ChartViewAction::EnterDegree { .. })
+            && matches!(action, ChartViewAction::ChartLetter { .. } | ChartViewAction::EnterDegree { .. } | ChartViewAction::EnterShape { .. })
             && matches!(context.input.mode(), Mode::NoteName)
             && context.input.state.cursor != from;
         if was_input && !context.input.mode().is_input() {

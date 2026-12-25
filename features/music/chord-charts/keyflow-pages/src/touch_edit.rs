@@ -83,6 +83,8 @@ pub struct Touch {
     pub qualities: Option<usize>,
     /// The list a key that turns has open.
     pub turning: Option<crate::turning::Open>,
+    /// The chord key held has its shapes open.
+    pub shaping: Option<crate::shapes::Shaping>,
     /// The palette gives its room to the chart on a tablet: from the first
     /// finger on the page until it's asked for.
     pub clears: bool,
@@ -355,6 +357,7 @@ impl Keyflow {
                 pane: Some(pane),
                 octave: false,
                 turning: None,
+                shaping: None,
                 qualities: None,
                 choices: None,
                 bass: false,

@@ -1702,6 +1702,7 @@ actions! {
         NoteInputViaSyntax "note_input_via_syntax" Changes,
         NoteInputByDegree "note_input_by_degree" Changes,
         EnterDegree "enter_degree" Changes,
+        EnterShape "enter_shape" Changes,
         ChooseLength "choose_length" Changes,
         LeaveChartInput "leave_chart_input" Changes,
         StepChart "step_chart" Changes,

@@ -13,6 +13,7 @@ use crate::degree_tints::{BREATH, PRESSED, Tint};
 use crate::navigation;
 use crate::parts::{ACCENT, ACCENT_TEXT, Glyph};
 use crate::piano::Piano;
+use crate::shapes::{HoldMark, Slide};
 use crate::state::Keyflow;
 use crate::supply::Saving;
 use crate::touch_edit::{Choices, Pane};
@@ -76,6 +77,16 @@ pub(crate) fn keeps_keyboard(event: &Event<PointerData>) {
     }
 }
 
+/// How long a chord's key is held for its shapes, milliseconds.
+pub(crate) const SHAPES: u64 = 300;
+
+/// Where a key is in the window: left, top, how wide and high.
+pub(crate) async fn place_of(face: Signal<Option<std::rc::Rc<MountedData>>>) -> Option<[i32; 4]> {
+    let face = face.peek().clone()?;
+    let at = face.get_client_rect().await.ok()?;
+    Some([at.origin.x, at.origin.y, at.size.width, at.size.height].map(|px| px.round() as i32))
+}
+
 /// One key.
 #[component]
 pub(crate) fn Key(
@@ -117,13 +128,16 @@ pub(crate) fn Key(
     /// Held: told where the key is and how high.
     #[props(default)]
     onhold: Option<EventHandler<((i32, i32), i32)>>,
+    /// Held: its shapes, and the finger on them ([`crate::shapes`]).
+    #[props(default)]
+    onslide: Option<EventHandler<Slide>>,
     /// A flick on it up (1) or down (-1), in place of a press.
     #[props(default)]
     onflick: Option<EventHandler<i8>>,
 ) -> Element {
     let keyflow: Keyflow = use_context();
     let high = if high == 0.0 { SIDE } else { high };
-    let holds = if onflick.is_some() { "none" } else { "manipulation" };
+    let holds = if onflick.is_some() || onslide.is_some() { "none" } else { "manipulation" };
     // Only a length or a mark that is on is filled; a mode is underlined,
     // a degree keeps its own colour.
     let (ground, ink) = match (tint, lit, off) {
@@ -170,6 +184,9 @@ pub(crate) fn Key(
     let mut went_on = use_signal(|| false);
     // Where a finger came down on it.
     let mut flick = use_signal(|| None::<f64>);
+    // Its shapes are open, the finger still down.
+    let mut slides = use_signal(|| false);
+    let mut face = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut let_go = move || {
         let next = turn.peek().wrapping_add(1);
         turn.set(next);
@@ -185,12 +202,45 @@ pub(crate) fn Key(
             "aria-pressed": "{lit}",
             "aria-disabled": "{off}",
             // In the app: a finger that comes up over another key was this one's.
-            "data-pointer-capture": onflick.is_some().then_some(""),
+            "data-pointer-capture": (onflick.is_some() || onslide.is_some()).then_some(""),
+            "aria-haspopup": onslide.is_some().then_some("menu"),
+            onmounted: move |event: MountedEvent| face.set(Some(event.data())),
+            // A long press's own menu; with a mouse, the shapes at once.
+            oncontextmenu: move |event| {
+                let Some(onslide) = onslide else { return };
+                event.prevent_default();
+                if *slides.peek() || off {
+                    return;
+                }
+                let_go();
+                let at = event.client_coordinates();
+                spawn(async move {
+                    if let Some(key) = place_of(face).await {
+                        onslide.call(Slide::Open(key));
+                        onslide.call(Slide::Lift(at.x, at.y));
+                    }
+                });
+            },
             style: "flex:{grows} 1 {least}px; min-width:0; height:{high}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:{holds}; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;",
             onpointerdown: move |event| {
                 flick.set(Some(event.client_coordinates().y));
                 // A flick has no click after it in a browser: this press is another.
                 went_on.set(false);
+                slides.set(false);
+                if let Some(onslide) = onslide.filter(|_| !off) {
+                    let_go();
+                    let mine = *turn.peek();
+                    spawn(async move {
+                        futures_timer::Delay::new(std::time::Duration::from_millis(SHAPES)).await;
+                        let key = place_of(face).await;
+                        if let Some(key) = key.filter(|_| *turn.peek() == mine) {
+                            went_on.set(true);
+                            slides.set(true);
+                            onslide.call(Slide::Open(key));
+                        }
+                    });
+                    return;
+                }
                 if !repeats && onhold.is_none() {
                     return;
                 }
@@ -217,8 +267,25 @@ pub(crate) fn Key(
                     }
                 });
             },
+            onpointermove: move |event| {
+                let Some(onslide) = onslide else { return };
+                let at = event.client_coordinates();
+                if *slides.peek() {
+                    onslide.call(Slide::To(at.x, at.y));
+                } else if flick.peek().is_some_and(|from| (from - at.y).abs() >= FLICK) {
+                    let_go();
+                }
+            },
             onpointerup: move |event| {
                 let_go();
+                if std::mem::take(&mut *slides.write())
+                    && let Some(onslide) = onslide
+                {
+                    flick.set(None);
+                    let at = event.client_coordinates();
+                    onslide.call(Slide::Lift(at.x, at.y));
+                    return;
+                }
                 let from = flick.write().take();
                 let up = from.map_or(0.0, |from| from - event.client_coordinates().y);
                 if let Some(onflick) = onflick.filter(|_| up.abs() >= FLICK && !off) {
@@ -226,7 +293,14 @@ pub(crate) fn Key(
                     onflick.call(if up > 0.0 { 1 } else { -1 });
                 }
             },
-            onpointercancel: move |_| let_go(),
+            onpointercancel: move |_| {
+                let_go();
+                if std::mem::take(&mut *slides.write())
+                    && let Some(onslide) = onslide
+                {
+                    onslide.call(Slide::Lost);
+                }
+            },
             onpointerleave: move |_| let_go(),
             onclick: move |_| {
                 if !std::mem::take(&mut *went_on.write()) && !off {
@@ -235,6 +309,9 @@ pub(crate) fn Key(
             },
             // The face is the whole key: edge to edge, a hairline between two.
             div { style: "--press:{press}; position:relative; box-sizing:border-box; width:100%; height:100%; border-top:1px solid {HAIR}; border-right:1px solid {side}; display:flex; flex-direction:column; align-items:center; justify-content:center; background:{ground}; color:{ink}; font-size:{font}px; line-height:1.1; font-weight:600; white-space:nowrap;",
+                if onslide.is_some() {
+                    HoldMark {}
+                }
                 if let Some(icon) = icon {
                     IconView { icon, size: 20.0 }
                 } else if let Some(glyph) = glyph {

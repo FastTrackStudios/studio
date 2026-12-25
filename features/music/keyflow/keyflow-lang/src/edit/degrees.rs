@@ -289,6 +289,7 @@ impl InputState {
                 return None;
             }
             Op::Degree { degree, octave } => self.enter_degree(score, kind, degree, octave),
+            Op::Shape { degree, quality, sign } if chord => self.enter_shape(score, degree, quality, sign),
             Op::Duration(value) if kind == Kind::Rhythms => {
                 self.duration = Duration::new(value);
                 self.enter(score, EventKind::Slash)
@@ -335,8 +336,7 @@ impl InputState {
         match kind {
             Kind::Rhythms => Outcome::refuse("A rhythm has no pitch: choose a length"),
             Kind::Chords => {
-                let root = score.root_in(bar, scale.note(degree));
-                self.enter_chord_on(score, &format!("{root}{}", scale.triad(degree)), self.chord_ticks(score))
+                self.enter_shape(score, degree, None, 0)
             }
             Kind::Notes => {
                 let mut pitch = scale.closest(degree, score.pitch_before(self.cursor).unwrap_or(score.middle));
@@ -345,6 +345,21 @@ impl InputState {
                 self.enter(score, EventKind::Note(pitch))
             }
         }
+    }
+
+    /// The chord on `degree` with `quality` (none: the key's own), its root
+    /// `sign` half steps from the key's.
+    fn enter_shape(&mut self, score: &mut Score, degree: u8, quality: Option<&str>, sign: i8) -> Outcome {
+        if !(1..=7).contains(&degree) {
+            return Outcome::refuse(format!("A key has seven degrees: there is no {degree}"));
+        }
+        self.past_the_end(score);
+        let bar = self.cursor.bar;
+        let scale = score.scale_at(bar);
+        let note = scale.note(degree);
+        let root = score.root_in(bar, Pitch::new(note.letter, note.alter + sign.clamp(-1, 1), note.octave));
+        let chord = format!("{root}{}", quality.unwrap_or_else(|| scale.triad(degree)));
+        self.enter_chord_on(score, &chord, self.chord_ticks(score))
     }
 
     /// The note in hand made as long as `change` says, and the cursor after
