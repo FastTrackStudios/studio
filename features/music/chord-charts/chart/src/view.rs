@@ -14,6 +14,18 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// What duration mode enters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Enters {
+    #[default]
+    Notes,
+    /// The key's own chord on each degree.
+    Chords,
+    /// Rhythmic slashes.
+    Rhythms,
+}
+
 /// A chart view's action, as JSON `{"action": "step_chart", "by": 1}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -25,6 +37,21 @@ pub enum ChartViewAction {
     NoteInputByDuration,
     /// Keyflow's syntax typed at the cursor (Ctrl+T).
     NoteInputViaSyntax,
+    /// Duration mode (Shift+M): a length chosen, then the key's degrees, 1
+    /// to 7, entered as notes or chords; or the lengths alone, as rhythms.
+    /// While it's on ↑ ↓ step along the scale, - and + are half steps, and
+    /// both, an octave, W and Q change the note just entered.
+    NoteInputByDegree { enters: Enters },
+    /// In duration mode a degree of the key, 1 to 7, in the octave closest
+    /// to the note before, or `octave` octaves from it.
+    EnterDegree {
+        degree: u8,
+        #[serde(default)]
+        octave: i8,
+    },
+    /// The duration by its digit (1 a 64th, 5 a quarter, 7 a whole), in every
+    /// mode: in duration mode too, where a digit alone is a degree.
+    ChooseLength { digit: u8 },
     /// Out of note input; in Normal mode, nothing selected (Escape).
     LeaveChartInput,
     /// The input's cursor `by` notes on (back below zero); in Normal mode

@@ -30,6 +30,8 @@ pub mod hitch;
 pub mod privacy;
 #[cfg(feature = "setup")]
 pub mod setup;
+#[cfg(feature = "setup")]
+pub mod withheld;
 
 /// Every metric. The prefix is the kind: `monotonic_counter.` only goes up,
 /// `counter.` goes up and down, `gauge.` is a reading, `histogram.` is a

@@ -1,0 +1,20 @@
+[package]
+name = "drive-carrier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A carrier over a document on Drive: whoever has it open is on it, and what they send each other is its presence, handed on by the node and never stored"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+carrier.workspace = true
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json.workspace = true
+# Presence is text.
+base64.workspace = true
+
+[dev-dependencies]
+carrier-conformance.workspace = true

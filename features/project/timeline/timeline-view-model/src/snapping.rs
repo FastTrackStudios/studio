@@ -119,6 +119,7 @@ pub fn pointer(grab: Grab, at: PointerAt, snapping: Snapping) -> PointerAt {
         Grab::Marquee { .. }
         | Grab::Fade { .. }
         | Grab::Slip { .. }
+        | Grab::Pull { .. }
         | Grab::FadeCurve { .. }
         | Grab::NextFadeShape { .. }
         | Grab::Gain { .. }

@@ -55,7 +55,18 @@ pub struct Heard {
     pub json: Option<String>,
 }
 
-/// This page among everyone else in an org's tree ([`WebDrive::crowd`]).
+/// What happens to a page in a document others are in too ([`WebDrive::meet`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Met {
+    /// The node has let the page in: at first, and after each cut.
+    There,
+    /// The connection was cut: nobody is heard until it is back.
+    Cut,
+    /// Someone said something, or left.
+    Heard(Heard),
+}
+
+/// This page among everyone else in a document ([`WebDrive::crowd`], [`WebDrive::meet`]).
 /// Dropping it stops listening.
 pub struct Crowd {
     say: Rc<dyn Fn(String)>,
@@ -146,24 +157,48 @@ impl WebDrive {
     /// Everyone else in `org`'s tree, live: each thing one says of themselves
     /// (or that they left) is `heard`; what this page says goes through the
     /// [`Crowd`]. Presence only: never stored (the demo's shared transport).
-    pub fn crowd(&self, org: &OrgId, heard: impl FnMut(Heard) + 'static) -> Crowd {
+    pub fn crowd(&self, org: &OrgId, mut heard: impl FnMut(Heard) + 'static) -> Crowd {
+        self.meet(&format!("{}/drive:files", org.0), move |met| {
+            if let Met::Heard(said) = met {
+                heard(said);
+            }
+        })
+    }
+
+    /// Everyone else who has the document `doc_id` open, live, and this page's
+    /// own connection to it: each thing `met` is told. The document may be one
+    /// that holds nothing, a place to meet.
+    pub fn meet(&self, doc_id: &str, met: impl FnMut(Met) + 'static) -> Crowd {
         #[cfg(target_arch = "wasm32")]
         {
-            let (drive, org) = (self.clone(), org.clone());
+            let (drive, doc) = (self.clone(), doc_id.to_owned());
             let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
             let (holding, stopped) = (held.clone(), Rc::new(std::cell::Cell::new(false)));
             let stopping = stopped.clone();
-            let mut heard = Some(Box::new(heard) as Box<dyn FnMut(Heard)>);
-            let (saying, said_org) = (drive.clone(), org.clone());
+            let (again, mut met) = (drive.clone(), met);
+            let told: Box<dyn FnMut(Met)> = Box::new(move |now| {
+                if now == Met::Cut {
+                    // Its sign-in may have run out: the next connection has a fresh one.
+                    let drive = again.clone();
+                    wasm_bindgen_futures::spawn_local(async move { drop(drive.live().await) });
+                }
+                met(now);
+            });
+            let saying = (drive.clone(), doc.clone());
             wasm_bindgen_futures::spawn_local(async move {
                 let live = drive.live().await;
-                if let (false, Some(heard)) = (stopping.get(), heard.take()) {
-                    *holding.borrow_mut() = Some(live.listen(&org, heard));
+                if !stopping.get() {
+                    *holding.borrow_mut() = Some(live.listen(&doc, told));
                 }
             });
+            // At once where there is a connection, so what's said stays in order;
+            // before there is one nobody would hear it.
             let say: Rc<dyn Fn(String)> = Rc::new(move |json| {
-                let (drive, org) = (saying.clone(), said_org.clone());
-                wasm_bindgen_futures::spawn_local(async move { drive.live().await.say(&org, json) });
+                let (drive, doc) = &saying;
+                let live = drive.live.borrow().clone();
+                if let Some(live) = live {
+                    live.say(doc, json);
+                }
             });
             Crowd {
                 say,
@@ -175,7 +210,7 @@ impl WebDrive {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (org, heard);
+            let _ = (doc_id, met);
             Crowd {
                 say: Rc::new(|_| {}),
                 _listening: Subscription::new(|| {}),

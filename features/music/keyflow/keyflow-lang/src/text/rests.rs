@@ -10,6 +10,20 @@ use chord_chart::chart::types::Measure;
 /// The most bars one rest can be: what a repeat may write out, too.
 pub(crate) const MOST_BARS: usize = 256;
 
+/// What is printed over a rest where the band plays no chord.
+pub(crate) const NO_CHORD: &str = "N.C.";
+
+/// The rest a "no chord" is, as it's written on a chord line: `N.C.` (or
+/// `NC`) is `r`, and with a length, `N.C._2`, `r2`. None for any other token.
+#[must_use]
+pub(crate) fn no_chord(token: &str) -> Option<String> {
+    let (word, length) = token.split_once('_').unwrap_or((token, ""));
+    ["N.C.", "N.C", "NC"]
+        .iter()
+        .any(|spelling| word.eq_ignore_ascii_case(spelling))
+        .then(|| format!("r{length}"))
+}
+
 /// The bars `token` rests for: `R1*4`, or `r1*4`. None for any other token,
 /// a rest of no bars and one past the most a chart holds.
 #[must_use]

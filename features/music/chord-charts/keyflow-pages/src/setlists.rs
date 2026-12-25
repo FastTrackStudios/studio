@@ -13,7 +13,7 @@ use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::{Does, Launcher, RunningOrder};
 use launcher_view::editing::{Change, Chart, Charts, Editing, SignIn};
 use launcher_view::{I, Icon, LauncherPage};
-use setlist::SetlistId;
+use setlist::{SetlistId, Transition};
 
 use crate::actions::{Action, SpaceId};
 use crate::notes::OpeningSong;
@@ -42,6 +42,8 @@ pub struct Up {
     pub playing: Playing,
     /// Where its entry is from.
     pub from: String,
+    /// The song before it ran on into it: it plays once it's shown.
+    pub plays: bool,
 }
 
 /// A set's song on its way: it's up once its chart is open.
@@ -51,6 +53,7 @@ pub struct Coming {
     playing: Option<Playing>,
     /// The set's song before it, closed then.
     leaves: Option<TabId>,
+    plays: bool,
 }
 
 /// The setlists as the app has them: it reads and keeps them, the pages
@@ -173,7 +176,10 @@ impl Keyflow {
     ///
     /// It has no project, or it can't be found, in words.
     pub fn open_project(self, sets: &Setlists, open: &Open) -> Result<(), String> {
-        let entry = (sets.projects.0)(open)?;
+        let found = (sets.projects.0)(open)?;
+        // One of the window's own charts is as the window has it now.
+        let own = self.library.peek().iter().find(|entry| entry.from == found.from).cloned();
+        let entry = own.unwrap_or(found);
         let shown = self.shown_tab();
         let leaves = sets
             .up
@@ -186,6 +192,7 @@ impl Keyflow {
             from: entry.from.clone(),
             playing: open.playing.clone(),
             leaves,
+            plays: false,
         }));
         self.open(&entry);
         self.arrived(sets);
@@ -197,9 +204,75 @@ impl Keyflow {
         let (mut coming, mut up) = (sets.coming, sets.up);
         let here = coming.peek().as_ref().is_some_and(|coming| coming.from == self.chart.peek().from);
         let Some(now) = here.then(|| coming.take()).flatten() else { return };
-        up.set(now.playing.map(|playing| Up { playing, from: now.from }));
+        up.set(now.playing.map(|playing| Up {
+            playing,
+            from: now.from,
+            plays: now.plays,
+        }));
         if let Some(tab) = now.leaves {
             self.close_tab(tab);
+        }
+    }
+
+    /// The set's song has played to its end (`at`) and runs on into the next:
+    /// that one opened, to play from its start. Whether it does; one that
+    /// stops there, or a loop, is left alone.
+    pub(crate) fn runs_on(self, at: f64) -> bool {
+        let ends = *self.ends.peek();
+        if ends <= 0.0 || at < ends || self.practice_now().looped.is_some() {
+            return false;
+        }
+        let Some(sets) = self.setlists() else { return false };
+        let up = sets.up.peek().clone().filter(|up| up.from == self.chart.peek().from);
+        let runs = up.is_some_and(|up| {
+            let shelf = sets.shelf.peek();
+            let entry = shelf.setlists.get(&up.playing.setlist).and_then(|set| set.entry(up.playing.entry));
+            entry.is_some_and(|entry| entry.transition == Transition::Segue) && editing::step(&shelf, &up.playing, 1).is_some()
+        });
+        if !runs {
+            return false;
+        }
+        self.stop();
+        let mut resume = self.resume;
+        resume.set(0.0);
+        if let Some(why) = self.step_song(1) {
+            let mut note = self.note;
+            note.set(Some(why));
+        }
+        // Read first, it's still on its way; else it's up already.
+        let (mut coming, mut up) = (sets.coming, sets.up);
+        if let Some(coming) = coming.write().as_mut() {
+            coming.plays = true;
+        } else if let Some(up) = up.write().as_mut().filter(|up| up.from == self.chart.peek().from) {
+            up.plays = true;
+        }
+        true
+    }
+
+    /// The song the one before ran on into, played once it's shown and heard
+    /// as it is. Another chart opened meanwhile, it waits to be started.
+    pub(crate) fn play_run_on(self) {
+        let Some(mut up) = self.setlists().map(|sets| sets.up) else {
+            return;
+        };
+        if !up.peek().as_ref().is_some_and(|up| up.plays) {
+            return;
+        }
+        let mut here = false;
+        if let Some(up) = up.write().as_mut() {
+            up.plays = false;
+            here = up.from == self.chart.peek().from;
+        }
+        if here {
+            self.play_from(0.0);
+        }
+    }
+
+    /// `from` is opened now: a set's song on its way that isn't it, isn't.
+    pub(crate) fn only_coming(self, from: &str) {
+        let other = |sets: &Setlists| sets.coming.peek().as_ref().is_some_and(|coming| coming.from != from);
+        if self.setlists().is_some_and(|sets| other(&sets)) {
+            self.not_coming();
         }
     }
 

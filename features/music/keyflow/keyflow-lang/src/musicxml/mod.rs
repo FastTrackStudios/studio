@@ -78,7 +78,7 @@ pub fn xml_of(bytes: &[u8]) -> Result<String, ImportError> {
             MAX_XML_BYTES / 1024 / 1024
         )));
     }
-    let text = String::from_utf8(xml).map_err(|_| ImportError::Parse("the score is not UTF-8 text".into()))?;
+    let text = decoded(xml).ok_or_else(|| ImportError::Parse("the score is not UTF-8 text".into()))?;
     let text = text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text);
     // Before the parser below, which recurses once for each level and would overflow a browser's stack.
     if nests_deeper_than(&text, MAX_XML_DEPTH) {
@@ -96,6 +96,30 @@ pub fn xml_of(bytes: &[u8]) -> Result<String, ImportError> {
         "score-partwise" => Ok(text),
         "score-timewise" => Err(ImportError::Parse("this is a timewise score; only partwise scores are read".into())),
         other => Err(ImportError::Parse(format!("this is not a MusicXML score (its root is <{other}>)"))),
+    }
+}
+
+/// `xml` in the encoding it says it's in: UTF-16 by its byte-order mark,
+/// Latin-1 by its declaration, else UTF-8.
+fn decoded(xml: Vec<u8>) -> Option<String> {
+    let units = |bytes: &[u8], unit: fn([u8; 2]) -> u16| {
+        char::decode_utf16(bytes.chunks_exact(2).map(|pair| unit([pair[0], pair[1]])))
+            .collect::<Result<String, _>>()
+            .ok()
+    };
+    match xml.as_slice() {
+        [0xFF, 0xFE, rest @ ..] => return units(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => return units(rest, u16::from_be_bytes),
+        _ => {}
+    }
+    let declaration = String::from_utf8_lossy(&xml[..xml.len().min(120)]).to_ascii_lowercase();
+    let latin = declaration
+        .split_once("?>")
+        .is_some_and(|(declaration, _)| declaration.contains("iso-8859-1") || declaration.contains("windows-1252"));
+    match String::from_utf8(xml) {
+        Ok(text) => Some(text),
+        Err(not) if latin => Some(not.into_bytes().into_iter().map(char::from).collect()),
+        Err(_) => None,
     }
 }
 

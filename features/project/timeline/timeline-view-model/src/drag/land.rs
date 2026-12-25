@@ -12,10 +12,10 @@ use track::TrackId;
 
 use super::{
     Grab, ItemEdge, SHORTEST,
-    along::along,
+    along::{along, along_alone, along_off, of_one_kit},
     fades, gain,
     joins::{self, Join, Part},
-    next_item_id,
+    next_item_id, pull,
 };
 use crate::Edit;
 use crate::bindings::{Bindings, Held};
@@ -128,11 +128,18 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             offset,
             copy,
         } => {
-            let to = ((at.seconds - offset).max(0.0), at.track.unwrap_or(track));
+            // Over another mic of its own kit it stays on its track.
+            let onto = at.track.filter(|onto| !of_one_kit(project, track, *onto));
+            let to = ((at.seconds - offset).max(0.0), onto.unwrap_or(track));
             if to == (position, track) {
                 Vec::new()
             } else {
-                moved(project, &with(item), to, copy || bindings.copies(held))
+                let going = if to.1 == track {
+                    with(item)
+                } else {
+                    along_off(project, timeline, item)
+                };
+                moved(project, &going, to, copy || bindings.copies(held))
             }
         }
         Grab::Trim { item, edge, .. } => trimmed(project, &with(item), edge, at.seconds),
@@ -155,6 +162,10 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             shaped(&with(item), edge, fades::next(shape))
         }
         Grab::Slip { item, from } => slipped(&with(item), at.seconds - from),
+        Grab::Pull { item, from, note } => pull::pulled(&with(item), note, note + at.seconds - from)
+            .into_iter()
+            .map(|(item, actions)| Landing::staying(item, Reshape::Slip, actions))
+            .collect(),
         Grab::Gain { item, from, line } => {
             let to = gain::at_line(gain_line((from, line), at.across, held));
             let Some(was) = project.items.get(item).and_then(gain::of) else {
@@ -164,7 +175,7 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             if at.across == from && line == gain::line(was) {
                 Vec::new()
             } else {
-                gained(project, &with(item), |db| gain::moved(db, by))
+                gained(project, &along_alone(project, timeline, item), |db| gain::moved(db, by))
             }
         }
         Grab::Roll { join, from } => rolled(project, &joins::pairs(project, timeline, &join), &join, at.seconds - from),
@@ -524,7 +535,7 @@ fn gained(project: &ProjectState, items: &[&Item], to: impl Fn(f64) -> f64) -> V
 /// gain line asks for.
 #[must_use]
 pub fn unity(project: &ProjectState, timeline: &Timeline, item: ItemId) -> Vec<Edit> {
-    edit(gained(project, &along(project, timeline, item), |_| 0.0))
+    edit(gained(project, &along_alone(project, timeline, item), |_| 0.0))
 }
 
 /// `pairs` of items with their join dragged `by`: its middle moves both

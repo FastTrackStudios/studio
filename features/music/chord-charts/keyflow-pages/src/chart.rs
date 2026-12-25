@@ -157,6 +157,21 @@ impl OpenChart {
         Ok(())
     }
 
+    /// `actions` done to the chart one after another, or none of them.
+    ///
+    /// # Errors
+    ///
+    /// The first one the rule refused; the chart is as it was.
+    pub fn apply_all(&mut self, actions: &[ChartAction]) -> Result<(), ChartRefusal> {
+        let [one] = actions else {
+            let mut done = self.clone();
+            actions.iter().try_for_each(|action| done.apply(action))?;
+            *self = done;
+            return Ok(());
+        };
+        self.apply(one)
+    }
+
     /// Where page bar `bar` (from 1) is: its section's region and its
     /// place in the section (from 0), on the song's typed chart.
     #[must_use]
