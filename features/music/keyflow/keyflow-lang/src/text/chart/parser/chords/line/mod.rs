@@ -48,7 +48,11 @@ impl LineState {
         let filled = empty && !self.measure_was_created_by_separator;
         match self.measures.last_mut().filter(|_| filled) {
             Some(last) => last.melodies.push(melody),
-            None => self.current_measure.melodies.push(melody),
+            None => {
+                self.current_measure.melodies.push(melody);
+                // A bar of notes alone owns its `|:` too.
+                self.pending_start_repeat = false;
+            }
         }
     }
 }
