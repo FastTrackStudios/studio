@@ -584,6 +584,11 @@ fn a_repeat_round_part_of_a_line_repeats_that_part() {
     assert_eq!(sheet("|: G | D :|: Em | C :|"), "G | D | G | D | Em | C | Em | C");
     assert_eq!(sheet("G | D |: Em :| x3 C |"), "G | D | Em | Em | Em | C");
     assert_eq!(sheet("|: G | D :| x2"), "G | D | G | D");
+    assert_eq!(sheet("|: G :| Em | x2"), "G | G | Em | G | G | Em");
+    assert_eq!(sheet("|: G x3 :| Em |"), "G | G | G | Em");
+    let text = text_of("a.txt", "[Verse]\nC |: % | D :| Em |\n");
+    assert_eq!(bars_of(&text), [6], "{text}");
+    assert_eq!(text.matches('D').count(), 2, "{text}");
 }
 
 #[test]
@@ -605,6 +610,23 @@ fn a_key_and_a_tempo_later_on_start_where_they_are() {
     assert!(
         !first.contains("#D") && !first.contains("140") && rest.contains("#D") && rest.contains("->140bpm"),
         "{text}"
+    );
+}
+
+#[test]
+fn a_key_that_isnt_a_change_isnt_one() {
+    let text = text_of("a.txt", "Key: G\n[Verse]\nG C\n\nOriginal key: Bb\n[Chorus]\nG D\n");
+    assert!(text.contains("#G") && !text.contains("Bb"), "{text}");
+    let text = text_of("a.txt", "Key: G\nG D Em C\nKey: A\nA E\n");
+    assert!(text.contains("#G") && text.contains("#A"), "{text}");
+    let text = text_of("a.cho", "[G]a [C]b\n{key: G}\n");
+    assert!(text.lines().nth(1).is_some_and(|head| head.contains("#G")), "{text}");
+    let done = imported("a.cho", b"{soc}\n[G]Sing [D]it\n{eoc}\n{chorus}\n{c: D.S. al Fine}\n");
+    assert!(
+        !done.text.contains("D.S.") && done.losses.join(" ").contains("D.S. al Fine"),
+        "{} {:?}",
+        done.text,
+        done.losses
     );
 }
 

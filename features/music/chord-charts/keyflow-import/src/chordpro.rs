@@ -231,6 +231,13 @@ pub(crate) struct Section {
     pub stanza: bool,
 }
 
+impl Section {
+    fn has_chords(&self) -> bool {
+        let chords = |row: &Row| matches!(row, Row::Line(chunks) if chunks.iter().any(|chunk| chunk.chord.is_some()));
+        self.rows.iter().any(chords)
+    }
+}
+
 /// A ChordPro file, sorted into what a chart is made of.
 #[derive(Debug, Default)]
 pub(crate) struct Song {
@@ -263,6 +270,12 @@ impl Song {
         // The key in force where the reading is.
         let mut key_now: Option<String> = None;
         let mut stanzas = 0usize;
+        // Whether chords come after line `at`: a key said after them all is the song's.
+        let more = |at: usize| {
+            document.lines[at..]
+                .iter()
+                .any(|line| matches!(line, Line::Lyric { chunks, .. } if chunks.iter().any(|chunk| chunk_of(chunk).chord.is_some())))
+        };
         for (at, line) in document.lines.iter().enumerate() {
             // A block nobody ended ends where the next begins.
             let begins = matches!(line, Line::Directive(directive) if match &directive.kind {
@@ -315,7 +328,7 @@ impl Song {
                         DirectiveKind::Meta(meta) => match meta.item.as_str() {
                             "artist" => song.artist = song.artist.take().or_else(|| non_empty(&meta.value)),
                             "key" => match key_syntax(&meta.value) {
-                                Some(key) if (key_now.is_some() && !song.sections.is_empty()) || song.has_music() => {
+                                Some(key) if (key_now.is_some() && !song.sections.is_empty()) || (song.has_music() && more(at)) => {
                                     if key_now.as_ref() != Some(&key) {
                                         key_now = Some(key.clone());
                                         song.change(open, &mut carried, key, None);
@@ -330,7 +343,7 @@ impl Song {
                             "tempo" => match meta.value.split_whitespace().next().and_then(|n| n.parse::<f32>().ok()) {
                                 Some(bpm) if (20.0..=400.0).contains(&bpm) => {
                                     let bpm = bpm.round() as u32;
-                                    if (song.tempo.is_some() && !song.sections.is_empty()) || song.has_music() {
+                                    if (song.tempo.is_some() && !song.sections.is_empty()) || (song.has_music() && more(at)) {
                                         song.change(open, &mut carried, format!("->{bpm}bpm"), None);
                                     } else {
                                         song.tempo = song.tempo.or(Some(bpm));
@@ -464,20 +477,26 @@ impl Song {
         }
         // What was said after the last section is said at its end.
         let said = carried.into_iter().filter(|row| matches!(row, Row::Cue(_)));
-        if let Some(last) = song.sections.last_mut() {
-            last.rows.extend(said);
+        let mut unsaid: Vec<String> = Vec::new();
+        match song.sections.last_mut().filter(|last| last.has_chords()) {
+            Some(last) => last.rows.extend(said),
+            // Over chords recalled, it would stand on the first of them.
+            None => unsaid.extend(said.filter_map(|row| match row {
+                Row::Cue(text) => Some(format!("A comment after the last section: “{text}”")),
+                _ => None,
+            })),
         }
         // Stanzas are said to be made only when nothing was headed.
         song.stanzas = if headed { 0 } else { stanzas };
         song.losses = lost.said();
+        song.losses.extend(unsaid);
         song.losses.extend(symbols.losses());
         song
     }
 
-    /// Whether a line of it is read already.
+    /// Whether chords of it are read already.
     fn has_music(&self) -> bool {
-        let mut rows = self.sections.iter().flat_map(|section| &section.rows);
-        rows.any(|row| matches!(row, Row::Line(_)))
+        self.sections.iter().any(Section::has_chords)
     }
 
     /// A section headed `head` from here on, with what was said before it.

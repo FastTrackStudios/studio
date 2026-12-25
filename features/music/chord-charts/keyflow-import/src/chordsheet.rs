@@ -172,8 +172,9 @@ fn marks(line: &str) -> Option<Vec<(usize, Mark)>> {
 fn unrolled(marks: &[(usize, Mark)]) -> Option<Vec<(usize, Mark)>> {
     let sounds = |mark: &Mark| matches!(mark, Mark::Chord(_) | Mark::NoChord | Mark::Again);
     let mut out: Vec<(usize, Mark)> = Vec::new();
-    // Where the part being repeated starts in `out`.
+    // Where the part being repeated starts in `out`, and a count written in it.
     let mut from: Option<usize> = None;
+    let mut inside: Option<usize> = None;
     let (mut parts, mut outside) = (0, false);
     let mut at = 0;
     while let Some((column, mark)) = marks.get(at) {
@@ -181,23 +182,40 @@ fn unrolled(marks: &[(usize, Mark)]) -> Option<Vec<(usize, Mark)>> {
         match mark {
             Mark::Opens if from.is_some() => return None,
             Mark::Opens => from = Some(out.len()),
+            Mark::Times(times) if from.is_some() => inside = Some(*times),
             Mark::Closes => {
-                let part: Vec<(usize, Mark)> = out[from.take()?..].iter().map(|(_, mark)| (usize::MAX, mark.clone())).collect();
-                let said = marks[at..].iter().take(2).find_map(|(_, mark)| match mark {
-                    Mark::Times(times) => Some(*times),
+                let from = from.take()?;
+                let mut part: Vec<Mark> = out[from..].iter().map(|(_, mark)| mark.clone()).collect();
+                // `%` first is the bar before the sign, the second time too.
+                if let Some(first) = part
+                    .iter()
+                    .position(|mark| *mark != Mark::Bar)
+                    .filter(|at| part[*at] == Mark::Again)
+                {
+                    let mut bars = out[..from].split(|(_, mark)| *mark == Mark::Bar);
+                    if let Some(bar) = bars.rfind(|bar| bar.iter().any(|(_, mark)| sounds(mark))) {
+                        part.splice(first..=first, bar.iter().map(|(_, mark)| mark.clone()));
+                    }
+                }
+                // `:| x3`: the count is this part's.
+                let counted = marks[at..].iter().take(2).position(|(_, mark)| matches!(mark, Mark::Times(_)));
+                let said = counted.and_then(|after| match marks[at + after].1 {
+                    Mark::Times(times) => Some(times),
                     _ => None,
                 });
-                let times = said.unwrap_or(2);
+                at += counted.map_or(0, |after| after + 1);
+                let times = said.or(inside.take()).unwrap_or(2);
                 if times > MOST_TIMES {
                     return None;
                 }
                 parts += 1;
                 for _ in 1..times {
                     out.push((usize::MAX, Mark::Bar));
-                    out.extend(part.iter().cloned());
+                    out.extend(part.iter().map(|mark| (usize::MAX, mark.clone())));
                 }
+                out.push((usize::MAX, Mark::Bar));
             }
-            Mark::Times(_) => {}
+            // Any other count is the whole line's.
             mark => {
                 outside |= from.is_none() && sounds(mark);
                 out.push((*column, mark.clone()));
@@ -517,10 +535,12 @@ impl Reader {
             // `Key: A minor`, `Key: Am`, `Key: G (capo 2)`.
             let read = key_syntax(&key.replace(' ', "")).or_else(|| key_syntax(first));
             match read {
+                // `Original key:` is the song's, not where this chart goes.
+                Some(key) if lower.starts_with("original") => self.song.key = self.song.key.take().or(Some(key)),
                 Some(key) => match self.key_now.replace(key.clone()) {
                     // The first is the song's, wherever it is written.
                     None => self.song.key = self.song.key.take().or(Some(key)),
-                    Some(before) if before != key && self.bars > 0 => self.changes(key),
+                    Some(before) if before != key && self.begun() => self.changes(key),
                     Some(_) => {}
                 },
                 None => self.aside.push(line.to_owned()),
@@ -539,7 +559,7 @@ impl Reader {
             match digits.parse::<u32>().ok().filter(|bpm| (20..=400).contains(bpm)) {
                 Some(bpm) => match self.tempo_now.replace(bpm) {
                     None => self.song.tempo = self.song.tempo.or(Some(bpm)),
-                    Some(before) if before != bpm && self.bars > 0 => self.changes(format!("->{bpm}bpm")),
+                    Some(before) if before != bpm && self.begun() => self.changes(format!("->{bpm}bpm")),
                     Some(_) => {}
                 },
                 None => self.aside.push(line.to_owned()),
@@ -644,6 +664,11 @@ impl Reader {
         if let Some(section) = self.song.sections.last_mut() {
             section.rows.push(row);
         }
+    }
+
+    /// Whether there are chords already.
+    fn begun(&self) -> bool {
+        self.bars > 0 || self.over.is_some()
     }
 
     /// From here on, `written`: a key or a tempo.
