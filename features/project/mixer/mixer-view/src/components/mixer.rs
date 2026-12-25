@@ -568,7 +568,14 @@ pub fn MixerPanel(
         div { "data-mixer": "", style: "height:100%; width:100%; display:flex; flex-direction:column; overflow:{cut}; background:{look.mixer.strip.css()};",
             onmousemove: move |evt: MouseEvent| follow_move(evt, false),
             onmouseup: move |evt: MouseEvent| follow_up(evt, true),
-            onmouseleave: move |evt: MouseEvent| follow_leave(evt, true),
+            // A held control goes on past the panel's edge (the strips keep the
+            // pointer, `data-pointer-capture`): the button let go ends it. A
+            // browser's page has no such hold, and it ends here.
+            onmouseleave: move |evt: MouseEvent| {
+                if cfg!(target_arch = "wasm32") || evt.held_buttons().is_empty() {
+                    follow_leave(evt, true);
+                }
+            },
             // One meter feed for the whole mixer, and its readings copied to
             // the canvas (a leaf: a meter moving renders it alone).
             if let Some(levels) = levels {
@@ -601,6 +608,7 @@ pub fn MixerPanel(
             // The strips: one painted widget, and one surface over it that
             // takes every press, move and wheel.
             div {
+                "data-pointer-capture": "strips",
                 style: "position:relative; flex:1 1 0; min-height:0; overflow:{cut};",
                 onresize: move |evt| {
                     if let Ok(size_box) = evt.get_content_box_size()
