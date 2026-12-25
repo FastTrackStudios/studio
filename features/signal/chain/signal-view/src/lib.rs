@@ -596,6 +596,11 @@ fn Block(
     }
 }
 
+/// Told when the hand takes hold of an effect's face, and when it lets go:
+/// what an effect's own window gives its face.
+#[derive(Clone, Copy)]
+pub(crate) struct Holding(pub(crate) Callback<bool>);
+
 /// A block's face in `form`: a control moved sends the parameter by its
 /// id, and is remembered as the last touched (for a macro's "assign").
 #[component]
@@ -611,6 +616,12 @@ fn BlockFace(
 ) -> Element {
     let taps = try_use_context::<LiveTaps>();
     let own_feeds = try_use_context::<ReadFeeds>();
+    let holding = try_use_context::<Holding>();
+    let on_hold = use_callback(move |holds: bool| {
+        if let Some(Holding(hold)) = holding {
+            hold.call(holds);
+        }
+    });
     let selected = (form == FormFactor::Panel && matches!(block.processor.as_str(), "fts:comp" | "fts:de-esser")).then(|| block.id.clone());
     let meters = use_memo(use_reactive!(|selected| {
         let id = selected.as_ref()?;
@@ -686,7 +697,7 @@ fn BlockFace(
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
             div { style: "width:900px; max-width:100%; height:620px;",
-                effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change }
+                effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change, on_hold }
             }
         };
     }

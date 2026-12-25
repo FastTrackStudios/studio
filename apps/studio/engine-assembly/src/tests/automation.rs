@@ -1591,6 +1591,10 @@ fn a_knob_of_our_own_effect_is_ridden_as_a_fader_is() {
         assert!((heard - wanted).abs() < 0.01, "{when}: {heard}, not {wanted}");
     };
     is(level(9_600), 0.0, "before");
+    let named = |id: &str| parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::name(id));
+    assert!(engine.rides(&output), "a knob");
+    assert!(!engine.rides(&named(eq::id::PHASE_MODE)), "a switch is not");
+    assert!(!engine.rides(&named("nothing")), "nor what it hasn't");
     let at = engine.playhead();
     let begun = run(WritingAction::BeginTouch {
         address: output.clone(),
@@ -1600,8 +1604,10 @@ fn a_knob_of_our_own_effect_is_ridden_as_a_fader_is() {
     let value = gain.normalize(-12.0).get();
     run(WritingAction::TouchValue { touch, value, at: None });
     is(level(12_000), -12.0, "under the hand");
+    assert_eq!(engine.held_on(10), [(output.parameter.clone(), value)], "shown so");
     run(WritingAction::EndTouch { touch, at: None });
     is(level(24_000), 0.0, "let go");
+    assert_eq!(engine.held_on(10), []);
     let state = engine.project.state();
     let written = state.automation.on(&output).expect("written");
     assert_eq!(written.value_at(0.0), Some(gain.normalize(0.0).get()), "from the knob's own value");

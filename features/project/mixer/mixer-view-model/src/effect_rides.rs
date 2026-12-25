@@ -1,7 +1,6 @@
 //! An effect's knobs under automation: what the envelopes on its parameters
-//! say now ([`Moving`]), and which of a window's edits are a ride to be
-//! written while the song plays rather than the block's own values
-//! ([`ridden`]). An envelope holds a parameter normalized.
+//! say now ([`Moving`]), and a window's edits as the rides they are while
+//! the song plays and its track writes ([`ridden`]). An envelope holds a parameter normalized.
 
 use effect_chains::EffectsAction;
 use parameters::{Address, Holder, Normalized, Parameter, ParameterId};
@@ -33,12 +32,6 @@ impl Moving {
         )
     }
 
-    /// Whether none plays: it shows its own values wherever the song is.
-    #[must_use]
-    pub fn none(&self) -> bool {
-        self.0.is_empty()
-    }
-
     /// Where each is at `seconds`.
     #[must_use]
     pub fn at(&self, seconds: f64) -> Played {
@@ -62,73 +55,61 @@ pub fn show(parameters: &[Parameter], values: &mut [f64], played: &Played) {
     }
 }
 
-/// `edits`, made while the song plays, as what a hand rides (each parameter
-/// whose track writes it, and its value, normalized) and what's left for
-/// the document. `parameters` are those of a block, by its number.
+/// `edits`, made while the song plays, less each value `ride` takes: told
+/// the parameter it's of and the value, normalized, it answers whether that
+/// was written on its envelope. `parameters` are those of a block, by its
+/// number.
 #[must_use]
 pub fn ridden(
     project: &ProjectState,
     edits: Vec<EffectsAction>,
     parameters: &dyn Fn(u64) -> Vec<Parameter>,
-) -> (Vec<(Address, f64)>, Vec<EffectsAction>) {
-    let mut rides = Vec::new();
-    // Whether `value` of `key` on `block` is written, and its ride taken.
-    let mut ride = |block: &str, key: &str, value: f64| {
+    ride: &mut dyn FnMut(Address, f64) -> bool,
+) -> Vec<EffectsAction> {
+    let mut taken = |block: &str, key: &str, value: f64| {
         let Ok(block) = block.parse::<u64>() else { return false };
         let known = parameters(block);
-        let Some(parameter) = known.iter().find(|each| signal::parameter_key(&each.id) == key) else {
+        let Some(place) = known.iter().position(|each| signal::parameter_key(&each.id) == key) else {
             return false;
         };
+        let parameter = &known[place];
         // One whose envelope is under its place, as an older song has it.
-        let place = known
-            .iter()
-            .position(|each| each.id == parameter.id)
-            .and_then(|at| u32::try_from(at).ok());
-        let named = Address::new(Holder::Slot(block), parameter.id.clone());
-        let placed = place.map(|place| Address::new(Holder::Slot(block), ParameterId::Number(place)));
-        let address = placed.filter(|placed| project.automation.on(placed).is_some()).unwrap_or(named);
-        let written = parameter.automatable && crate::modes::is_written(project, &address);
-        if written {
-            rides.push((address, parameter.normalize(value).get()));
-        }
-        written
+        let placed = u32::try_from(place).map(|place| Address::new(Holder::Slot(block), ParameterId::Number(place)));
+        let address = placed
+            .ok()
+            .filter(|placed| project.automation.on(placed).is_some())
+            .unwrap_or_else(|| Address::new(Holder::Slot(block), parameter.id.clone()));
+        ride(address, parameter.normalize(value).get())
     };
-    let left = edits
-        .into_iter()
-        .filter_map(|EffectsAction { owner, action }| {
-            let action = match action {
-                ChainAction::SetBlockParameter {
-                    layer,
-                    block,
-                    parameter,
-                    value,
-                } => (!ride(&block, &parameter, value)).then_some(ChainAction::SetBlockParameter {
-                    layer,
-                    block,
-                    parameter,
-                    value,
-                }),
+    let mut left = Vec::new();
+    for EffectsAction { owner, action } in edits {
+        let action = match action {
+            ChainAction::SetBlockParameter {
+                block, parameter, value, ..
+            } if taken(&block, &parameter, value) => continue,
+            ChainAction::EditBlock {
+                layer,
+                block,
+                mut changes,
+                editor,
+            } => {
+                let any = !changes.is_empty();
+                changes.retain(|(key, value)| !taken(&block, key, *value));
+                if any && changes.is_empty() && editor.is_none() {
+                    continue;
+                }
                 ChainAction::EditBlock {
                     layer,
                     block,
-                    mut changes,
+                    changes,
                     editor,
-                } => {
-                    let any = !changes.is_empty();
-                    changes.retain(|(key, value)| !ride(&block, key, *value));
-                    (!any || !changes.is_empty() || editor.is_some()).then_some(ChainAction::EditBlock {
-                        layer,
-                        block,
-                        changes,
-                        editor,
-                    })
                 }
-                other => Some(other),
-            };
-            Some(EffectsAction { owner, action: action? })
-        })
-        .collect();
-    (rides, left)
+            }
+            other => other,
+        };
+        left.push(EffectsAction { owner, action });
+    }
+    left
 }
 
 #[cfg(test)]
@@ -144,14 +125,7 @@ mod tests {
 
     fn parameters() -> Vec<Parameter> {
         let ranged = |id: &str| Parameter::new(id, id, parameters::Unit::Number { decimals: 1 }, 0.0, 20.0, 5.0);
-        vec![
-            ranged("mix"),
-            ranged(DRIVE),
-            Parameter {
-                automatable: false,
-                ..ranged("quality")
-            },
-        ]
+        vec![ranged("mix"), ranged(DRIVE), ranged("quality")]
     }
 
     fn song(mode: Mode) -> ProjectState {
@@ -186,23 +160,31 @@ mod tests {
         }]
     }
 
-    /// A knob turned while its track writes is a ride, with what can't be
-    /// automated left as the edit it was; where the track doesn't write, all
-    /// of it is.
+    /// What a ride takes leaves the edit, normalized; what it doesn't stays
+    /// as it was.
     #[test]
-    fn a_knob_turned_is_ridden_where_its_track_writes() {
-        let edits = || turned(&[(DRIVE, 10.0), ("quality", 1.0)]);
-        let (rides, left) = ridden(&song(Mode::Touch), edits(), &|_| parameters());
-        let drive = Address::new(Holder::Slot(7), ParameterId::name(DRIVE));
-        assert_eq!(rides, [(drive, 0.5)]);
+    fn a_knob_ridden_leaves_the_edit() {
+        let song = song(Mode::Touch);
+        let mut rides = Vec::new();
+        let mut only_drive = |address: Address, value: f64| {
+            let drive = address.parameter == ParameterId::name(DRIVE);
+            rides.extend(drive.then_some((address, value)));
+            drive
+        };
+        let left = ridden(
+            &song,
+            turned(&[(DRIVE, 10.0), ("quality", 1.0)]),
+            &|_| parameters(),
+            &mut only_drive,
+        );
         assert_eq!(left, turned(&[("quality", 1.0)]));
+        let left = ridden(&song, turned(&[(DRIVE, 20.0)]), &|_| parameters(), &mut only_drive);
+        assert_eq!(left, [], "nothing left to edit");
+        let drive = || Address::new(Holder::Slot(7), ParameterId::name(DRIVE));
+        assert_eq!(rides, [(drive(), 0.5), (drive(), 1.0)]);
 
-        let (rides, left) = ridden(&song(Mode::Touch), turned(&[(DRIVE, 10.0)]), &|_| parameters());
-        assert_eq!((rides.len(), left), (1, vec![]), "nothing left to edit");
-
-        for mode in [Mode::TrimRead, Mode::Read, Mode::Off] {
-            assert_eq!(ridden(&song(mode), edits(), &|_| parameters()), (vec![], edits()), "{mode:?}");
-        }
+        let edits = || turned(&[(DRIVE, 10.0), ("unknown", 1.0)]);
+        assert_eq!(ridden(&song, edits(), &|_| parameters(), &mut |_, _| false), edits(), "none taken");
     }
 
     /// A knob shows where its envelope has it, by its name or its place;
@@ -223,8 +205,12 @@ mod tests {
             show(&parameters(), &mut values, &Moving::on(&song, 7).at(2.0));
             assert_eq!(values, [5.0, 10.0, 5.0], "half way along");
             assert_eq!(Moving::on(&song, 8), Moving::default());
-            let (rides, _) = ridden(&song, turned(&[(DRIVE, 20.0)]), &|_| parameters());
-            assert_eq!(rides, [(Address::new(Holder::Slot(7), id), 1.0)]);
+            let mut on = None;
+            let _ = ridden(&song, turned(&[(DRIVE, 20.0)]), &|_| parameters(), &mut |address, _| {
+                on = Some(address);
+                true
+            });
+            assert_eq!(on, Some(Address::new(Holder::Slot(7), id)), "on the envelope there is");
         }
     }
 }

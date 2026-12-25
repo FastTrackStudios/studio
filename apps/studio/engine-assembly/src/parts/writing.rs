@@ -55,6 +55,8 @@ pub(crate) struct Writing {
     /// The effect parameters a plug-in's own window moves: held at what it
     /// says itself.
     own_windows: Mutex<std::collections::BTreeSet<Address>>,
+    /// Where a hand holds an effect's parameters, for whoever shows them.
+    held: Mutex<BTreeMap<Address, f64>>,
     /// The effect parameters let go of, held till what was written of them
     /// plays ([`Engine::let_go`]).
     letting_go: Mutex<Vec<LettingGo>>,
@@ -102,6 +104,7 @@ impl Default for Writing {
             passes: Mutex::default(),
             modes_seen: Mutex::default(),
             own_windows: Mutex::default(),
+            held: Mutex::default(),
             letting_go: Mutex::default(),
         }
     }
@@ -760,10 +763,66 @@ impl Engine {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains(address);
+        if !own {
+            let mut held = self.writing.held.lock().unwrap_or_else(PoisonError::into_inner);
+            held.insert(address.clone(), value);
+        }
         // The project is read before the mix is held.
         let state = self.project.state();
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.hold_parameter(&state, block, &address.parameter, Some((!own).then_some(value)));
+    }
+
+    /// Whether a value of the effect parameter at `address`, turned now, is
+    /// written on its envelope and heard: one of our own effects', a knob
+    /// (a switch changes what is built, and a compressor's lookahead the
+    /// song's latency: neither is ridden), while the song plays on a track
+    /// that writes.
+    pub fn rides(&self, address: &Address) -> bool {
+        const NOT_PLAYED: [&str; 3] = ["drum-trigger", "synth", "sampler"];
+        let Holder::Slot(block) = address.holder else { return false };
+        if !self.transport.sent().playing {
+            return false;
+        }
+        let state = self.project.state();
+        let mode = self.writing.writer.overriding().unwrap_or_else(|| state.mode_for(address));
+        let ready = |envelope: &automation::Envelope| envelope.armed || nothing_on(&state, envelope);
+        if !matches!(mode, automation::Mode::Touch | automation::Mode::Latch | automation::Mode::Write)
+            || !state.automation.on(address).is_none_or(ready)
+        {
+            return false;
+        }
+        let Some((_, _, on)) = state.effects.block(block) else {
+            return false;
+        };
+        let processor = on.kind.processor();
+        let Some(listed) = effects::parameters_of(on, &self.built_ins()).filter(|_| !NOT_PLAYED.contains(&processor.id.as_str())) else {
+            return false;
+        };
+        let ids: Vec<ParameterId> = listed.iter().map(|has| has.id.clone()).collect();
+        let place = automate::place_of(&address.parameter, &ids);
+        let knob = place.and_then(|place| listed.get(place as usize)).is_some_and(|has| {
+            has.automatable
+                && has.steps == parameters::Steps::Continuous
+                && !matches!(has.unit, parameters::Unit::Choice(_) | parameters::Unit::Toggle)
+                && !matches!(&has.id, ParameterId::Name(name) if name.contains("lookahead"))
+        });
+        // One run in a chain with others has no slot of its own.
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        knob && mix
+            .effects
+            .get(&project_graph::Effect::Block(block))
+            .is_some_and(|node| node.controller.is_some())
+    }
+
+    /// Where a hand holds `block`'s parameters now (normalized): what's
+    /// heard of them, before it's written.
+    pub fn held_on(&self, block: u64) -> Vec<(ParameterId, f64)> {
+        let held = self.writing.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.iter()
+            .filter(|(address, _)| address.holder == Holder::Slot(block))
+            .map(|(address, value)| (address.parameter.clone(), *value))
+            .collect()
     }
 
     /// The effect parameters let go of, freed once what was written of them
@@ -797,6 +856,9 @@ impl Engine {
         if free.is_empty() {
             return;
         }
+        let mut held = self.writing.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|address, _| !free.contains(address));
+        drop(held);
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         for address in free {
             if let Holder::Slot(block) = address.holder {

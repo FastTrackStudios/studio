@@ -83,7 +83,9 @@ pub enum Convert {
 /// The lowest dB a gain is edited at: what 0 (−inf) becomes, and back.
 const FLOOR_DB: f64 = -150.0;
 
-fn is_gain(address: &Address) -> bool {
+/// Whether the parameter at `address` is a strip's gain, edited in dB.
+#[must_use]
+pub fn is_gain(address: &Address) -> bool {
     matches!(&address.parameter, ParameterId::Name(name)
         if strip::describe(address.holder, name).is_some_and(|parameter| parameter.unit == Unit::Gain))
 }

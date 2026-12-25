@@ -20,6 +20,14 @@ use automation_writing::{Context, Effect, Event, OnStop, Phase, Refused, Touch, 
 use curve::{Point, Shape};
 use parameters::Address;
 
+/// How long a hand sends nothing before its value counts as held, seconds.
+const STILL: f64 = 0.2;
+/// How long the step from a held value to the next one takes, seconds.
+const STEP: f64 = 0.005;
+/// How far a thinned pass may stray where the parameter isn't a gain, along
+/// its range: a five hundredth, under what a knob shows.
+const THINNED: f64 = 0.002;
+
 /// What the writer has for others to do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Written {
@@ -175,7 +183,17 @@ impl Inner {
                     open.before = self.automation.on(address).cloned();
                     open.returning = None;
                 }
-                Effect::Record(value) => open.pass.get_or_insert_with(Vec::new).push((at, value)),
+                Effect::Record(value) => {
+                    let pass = open.pass.get_or_insert_with(Vec::new);
+                    // Still, then moved: heard as a step, not a slope from there.
+                    if let Some(&(before, held)) = pass.last()
+                        && at - before > STILL
+                        && held != value
+                    {
+                        pass.push((at - STEP, held));
+                    }
+                    pass.push((at, value));
+                }
                 Effect::RecordHeld => {
                     if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last)
                         && at.is_finite()
@@ -244,7 +262,13 @@ fn written(before: &Envelope, pass: &[(f64, f64)], returning: Option<f64>, exten
         .iter()
         .map(|&(at, value)| Point::new(at, edits::to_space(&before.target, value)))
         .collect();
-    let keep = curve::thin(&in_space, settings.thin_tolerance);
+    // The setting is a gain's, in dB.
+    let (low, high) = automation::range(&before.target);
+    let tolerance = match (high - low) * THINNED {
+        along if along.is_finite() && !edits::is_gain(&before.target) => along,
+        _ => settings.thin_tolerance,
+    };
+    let keep = curve::thin(&in_space, tolerance);
     points.extend(
         pass.iter()
             .zip(keep)
@@ -379,6 +403,14 @@ impl Writer for AutomationWriter {
 
     fn transport(&self, event: Transport, at: f64) {
         let mut inner = self.lock();
+        // A source with no touch sense is timed along the timeline: what
+        // breaks the timeline ends it, or it would hold its value for good.
+        if event != Transport::Play {
+            for (address, (touch, _)) in std::mem::take(&mut inner.untouched) {
+                inner.touches.remove(&touch);
+                inner.step(&address, Event::End, at);
+            }
+        }
         inner.playing = match event {
             Transport::Play => true,
             Transport::Stop => false,
