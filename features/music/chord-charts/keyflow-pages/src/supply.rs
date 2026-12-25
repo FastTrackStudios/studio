@@ -243,8 +243,8 @@ pub enum Saving {
     Saved,
     /// Kept on this device, with nobody signed in: as kept as it gets.
     Here,
-    /// Kept on this device, and written to the account once there is a connection.
-    Waiting,
+    /// Kept on this device until the account can be written, and what that waits for.
+    Waiting(String),
     /// Written, with a change made elsewhere meanwhile merged into it.
     Merged,
     /// Changed elsewhere first, and overlapping: this version is kept as the
@@ -263,7 +263,7 @@ impl Saving {
             Saving::Saving => Some("Saving…".to_owned()),
             Saving::Saved => Some("Saved".to_owned()),
             Saving::Here => Some("Kept on this device".to_owned()),
-            Saving::Waiting => Some("No connection: kept on this device, and saved once it is back".to_owned()),
+            Saving::Waiting(why) => Some(why.clone()),
             Saving::Merged => Some("Saved, with a change made elsewhere merged in".to_owned()),
             Saving::KeptAs(title) => Some(format!(
                 "Changed elsewhere first: your version is kept as “{title}”, the original is as it was left"

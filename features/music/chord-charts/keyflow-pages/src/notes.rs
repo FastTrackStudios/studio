@@ -97,7 +97,7 @@ fn kind_of(saving: &Saving) -> &'static str {
     match saving {
         Saving::Saving => "saving",
         Saving::Saved | Saving::Here => "saved",
-        Saving::Waiting => "waiting",
+        Saving::Waiting(_) => "waiting",
         Saving::Merged => "merged",
         Saving::KeptAs(_) => "kept-as-copy",
         Saving::Failed(_) | Saving::Idle => "failed",
@@ -112,7 +112,7 @@ pub fn phone_line(saving: &Saving) -> &'static str {
         Saving::Idle => "",
         Saving::Saving => "Saving…",
         Saving::Saved | Saving::Merged => "Saved",
-        Saving::Here | Saving::Waiting => "Kept on this device",
+        Saving::Here | Saving::Waiting(_) => "Kept on this device",
         Saving::KeptAs(_) => "Kept as a copy",
         Saving::Failed(_) => "Not saved",
     }
@@ -124,7 +124,7 @@ pub fn phone_line(saving: &Saving) -> &'static str {
 pub fn PhoneSaveNote() -> Element {
     let keyflow: Keyflow = use_context();
     let saving = keyflow.saving.read().clone();
-    if !matches!(saving, Saving::Merged | Saving::KeptAs(_) | Saving::Failed(_)) {
+    if !matches!(saving, Saving::Merged | Saving::KeptAs(_) | Saving::Waiting(_) | Saving::Failed(_)) {
         return rsx! {};
     }
     let ink = if matches!(saving, Saving::Failed(_)) {
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn what_the_device_keeps_is_no_reason_to_ask_before_leaving() {
-        assert!(!Saving::Here.unsaved() && !Saving::Waiting.unsaved());
+        assert!(!Saving::Here.unsaved() && !Saving::Waiting(String::new()).unsaved());
         assert!(Saving::Saving.unsaved() && Saving::Failed(String::new()).unsaved());
     }
 
@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(phone_line(&Saving::Saving), "Saving…");
         assert_eq!(phone_line(&Saving::Saved), "Saved");
         assert_eq!(phone_line(&Saving::Here), "Kept on this device");
-        assert_eq!(phone_line(&Saving::Waiting), "Kept on this device");
+        assert_eq!(phone_line(&Saving::Waiting("No connection".into())), "Kept on this device");
         assert_eq!(phone_line(&Saving::Failed("no network".into())), "Not saved");
         assert_eq!(phone_line(&Saving::KeptAs("Tide 2".into())), "Kept as a copy");
     }

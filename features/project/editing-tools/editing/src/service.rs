@@ -181,7 +181,8 @@ impl Song {
             .collect()
     }
 
-    /// The stretches a `Where` names: its spans and its sections'.
+    /// The stretches a `Where` names: its spans and its sections', every one
+    /// of a name (a song has more than one `Chorus`).
     ///
     /// # Errors
     ///
@@ -189,12 +190,11 @@ impl Song {
     pub fn spans(&self, place: &crate::Where) -> Result<Vec<Span>, RequestError> {
         let mut out = place.spans.clone();
         for name in &place.sections {
-            let section = self
-                .sections
-                .iter()
-                .find(|s| &s.name == name)
-                .ok_or_else(|| RequestError::NoSuchSection { name: name.clone() })?;
-            out.push(section.span);
+            let before = out.len();
+            out.extend(self.sections.iter().filter(|s| &s.name == name).map(|s| s.span));
+            if out.len() == before {
+                return Err(RequestError::NoSuchSection { name: name.clone() });
+            }
         }
         Ok(out)
     }

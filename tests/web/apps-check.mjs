@@ -279,6 +279,71 @@ async function run() {
     check(`${tag}: Back after a reload goes on to ${first}`, !!further, further ?? (await js(`location.href`)));
   };
 
+  // Ignition's sound: the song's reference alone, from the first Play; and its
+  // lights, which run by the page's clock, sound or none.
+  const heardWalk = async (app, tag, origin) => {
+    // The page tells the stage where the song is: `song` its seconds while
+    // it plays, else null. What it was told and when, as the stage hears it
+    // (its own drawing is slow where a browser has no graphics card).
+    const listen = `(() => {
+      const stage = document.getElementById("ignition-stage-frame")?.contentWindow;
+      if (stage?.document.getElementById("ignition-stage-host")?.dataset.stage !== "drawn") return false;
+      globalThis.told = [];
+      stage.addEventListener("message", ({ data }) => {
+        if (data?.at !== undefined) told.push([performance.now() / 1000, data.song, data.at]);
+      });
+      return true;
+    })()`;
+    const { identifier } = await page("Page.addScriptToEvaluateOnNewDocument", { source: `if (window === top) {
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (to, ...rest) {
+        if (to === this.context.destination) {
+          const ear = new AnalyserNode(this.context, { fftSize: 8192 });
+          connect.call(this, ear);
+          globalThis.ear = () => { const heard = new Float32Array(ear.fftSize); ear.getFloatTimeDomainData(heard); return Math.max(...heard.map(Math.abs)); };
+        }
+        return connect.call(this, to, ...rest);
+      };
+    }` });
+    for (const mode of ["", "&mode=control"]) {
+      await page("Page.navigate", { url: `${origin}/?fixture${mode}` });
+      await until(app.shows(app.view[0]), 60000);
+      check(`${tag}${mode}: the stage draws before Play`, (await until(listen, 60000)) === true);
+      const fetched = () => js(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((path) => path.includes("/engine/"))`);
+      check(`${tag}${mode}: nothing of the sound is fetched before Play`, (await fetched()).length === 0);
+      await page("Runtime.evaluate", { expression: `document.querySelector("[data-home-press=play-song]").click()`, userGesture: true });
+      // With no graphics card, the stage's first lit frame can take ten seconds.
+      const moves = await until(`told.some(([, song]) => song > 0.3)`, 60000);
+      check(`${tag}${mode}: the lights go on Play`, moves === true);
+      // The seconds the lights are at, against the world's, while the sound opens and after.
+      await wait(6000);
+      const seen = (await js(`told`)).filter(([, song]) => song !== null);
+      const off = seen.map(([now, at]) => at - now);
+      const apart = Math.max(...off) - Math.min(...off);
+      const back = Math.min(0, ...seen.slice(1).map(([, at], n) => at - seen[n][1]));
+      const longest = Math.max(...seen.slice(1).map(([now], n) => now - seen[n][0]));
+      check(`${tag}${mode}: the lights keep the clock's time`, seen.length > 0 && apart < 0.25 && back > -0.001, `told ${seen.length} times, ${apart.toFixed(3)} s apart at most, ${(-back).toFixed(3)} s back at most, ${longest.toFixed(3)} s between two at most`);
+      if (mode) {
+        check(`${tag}${mode}: silent, and no engine fetched`, (await fetched()).length === 0 && !(await js(`!!globalThis.ear`)));
+        continue;
+      }
+      const heard = await until(`document.documentElement.dataset.engine === "open" && globalThis.ear?.() > 0.001 && globalThis.ear()`, 20000);
+      check(`${tag}: the reference is heard`, heard > 0.001, `peak ${heard}, engine ${await js(`document.documentElement.dataset.engine`)}`);
+      await press("[data-home-press=play-song]");
+      check(`${tag}: Pause silences it`, (await until(`globalThis.ear() === 0`, 5000)) === true);
+      // Told it stopped, then the place it stopped at.
+      await until(`told.at(-1)[1] === null`, 20000);
+      await wait(3000);
+      const held = await js(`told.at(-1)`);
+      await wait(800);
+      const after = await js(`told.at(-1)`);
+      check(`${tag}: and holds the lights`, held[1] === null && after[1] === null && after[2] === held[2], `at ${held[2]}, then ${after[2]}`);
+      await press("[data-home-press=play-song]");
+      check(`${tag}: Play again is heard again`, (await until(`globalThis.ear() > 0.001`, 8000)) === true);
+    }
+    await page("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  };
+
   // An app that is its view alone (Ignition): its own window, on the busk
   // page at once, the set loaded; each page opens from the phone's foot or
   // the desktop's bar; Home lists the set and loads another; no Overview,
@@ -333,6 +398,7 @@ async function run() {
       await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
     await historyWalk(app, tag, app.shows);
+    if (!live) await heardWalk(app, tag, origin);
     await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
     const foreign = await until(app.shows(app.view[0]), 60000);
     check(`${tag}: ${app.foreign} (another app's) lands on the busk page`, foreign === true);

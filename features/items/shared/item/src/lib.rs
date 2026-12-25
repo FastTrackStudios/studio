@@ -754,6 +754,32 @@ impl Item {
             && stretch_markers_are_valid(&self.stretch_markers)
     }
 
+    /// Its fades and snap point made to fit its length: worked out from
+    /// other numbers they come out a hair too long, and two people changing
+    /// one item at once (one its end, one its fade) leave a fade longer than
+    /// the item. Never a reason to lose the item.
+    fn fit(&mut self) {
+        let fades = self.fade_in.seconds + self.fade_out.seconds;
+        if !(self.length > 0.0 && self.length.is_finite() && fades.is_finite()) {
+            return;
+        }
+        self.snap_offset = self.snap_offset.min(self.length);
+        if fades > self.length && self.fade_in.seconds >= 0.0 && self.fade_out.seconds >= 0.0 {
+            self.fade_in.seconds = (self.fade_in.seconds * (self.length / fades)).min(self.length);
+            self.fade_out.seconds = self.length - self.fade_in.seconds;
+            while self.fade_in.seconds + self.fade_out.seconds > self.length {
+                self.fade_out.seconds = self.fade_out.seconds.next_down().max(0.0);
+            }
+        }
+    }
+
+    /// Played at `rate`, its snap point still at the same place of its
+    /// content.
+    fn play_at(&mut self, rate: f64) {
+        self.snap_offset *= self.rate / rate;
+        self.rate = rate;
+    }
+
     /// Where the timebase rules see it, with its timebase resolved.
     pub fn placed(&self, timebase: Timebase) -> Placed {
         Placed {
@@ -773,11 +799,11 @@ impl Item {
     pub fn set_placed(&mut self, placed: &Placed) {
         self.position = placed.position;
         self.length = placed.length;
-        self.rate = placed.rate;
+        self.play_at(placed.rate);
         self.fade_in.seconds = placed.fade_in;
         self.fade_out.seconds = placed.fade_out;
         self.beats = placed.beats;
-        self.snap_offset = self.snap_offset.min(self.length);
+        self.fit();
     }
 }
 
@@ -901,10 +927,15 @@ impl PartialEq for Items {
 
 impl Items {
     /// The items to show and play, from whatever a merged document holds:
-    /// invalid ones are left out, a repeated id keeps its first.
+    /// fades too long for their item are made to fit, invalid items are left
+    /// out, a repeated id keeps its first.
     pub fn from_items(items: impl IntoIterator<Item = Item>) -> Items {
         let mut list: Vec<Item> = items
             .into_iter()
+            .map(|mut item| {
+                item.fit();
+                item
+            })
             .filter(Item::is_valid)
             .map(|mut item| {
                 // One rule for takes' order, whatever a merge or an importer left: by lane.
@@ -1149,6 +1180,9 @@ impl Items {
                 second.snap_offset = 0.0;
                 item.cut_to(item.position, *at);
                 item.fade_out = Fade::NONE;
+                // Cut where a fade ends: the length comes out a hair under it.
+                second.fit();
+                item.fit();
                 let list = Arc::make_mut(&mut next.list);
                 let at = list.partition_point(|item| item.id < second.id);
                 list.insert(at, second);
@@ -1163,7 +1197,8 @@ impl Items {
                 item.length *= scale;
                 item.fade_in.seconds *= scale;
                 item.fade_out.seconds *= scale;
-                item.rate = *rate;
+                item.play_at(*rate);
+                item.fit();
                 check(item)?;
             }
             ItemAction::SetFades { id, fade_in, fade_out } => {

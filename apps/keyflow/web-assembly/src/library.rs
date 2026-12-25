@@ -164,10 +164,8 @@ pub struct Keeper<D, S> {
 
 /// Why a chart wasn't written.
 enum NotKept {
-    /// It can be tried again as it is (the sign-in ran out).
+    /// It can be tried again as it is (Drive wasn't reached, the sign-in ran out).
     Yet(Saving),
-    /// Drive wasn't reached: tried again too.
-    Away,
     /// It can't: it stays in this page only.
     Ever(Saving),
 }
@@ -209,7 +207,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
     }
 
     /// The device keeps the song at `at` as it is here while that isn't
-    /// written, and nothing of it once it is. Whether what isn't is on the device.
+    /// written, and nothing of it once it is. Whether it could.
     pub async fn put_away(&self, at: &str) -> bool {
         let _telling = self.telling.lock().await;
         match self.unsaved.latest(at) {
@@ -239,8 +237,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         let mut saving = self.keyflow.saving;
         let mut next = self.unsaved.begin();
         while let Some((song, chart)) = next {
-            let on_device = self.put_away(&song).await;
-            let said = match self.write(&song, &chart).await {
+            let kept = self.put_away(&song).await;
+            let said = match self.write(&song, &chart, kept).await {
                 // Nothing to write (what a merge made the window read again): what was said stands.
                 Ok(None) => self.said.borrow().clone().unwrap_or(Saving::Saved),
                 Ok(Some(said)) => {
@@ -248,15 +246,9 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                     said
                 }
                 Err(NotKept::Ever(said)) => said,
-                Err(why) => {
+                Err(NotKept::Yet(said)) => {
                     self.unsaved.failed();
-                    saving.set(match why {
-                        NotKept::Yet(said) | NotKept::Ever(said) => said,
-                        NotKept::Away if on_device => Saving::Waiting,
-                        NotKept::Away => {
-                            Saving::Failed("no connection: leave this page open until it is back, or what you changed is lost".to_owned())
-                        }
-                    });
+                    saving.set(said);
                     self.try_again_later();
                     return;
                 }
@@ -284,7 +276,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
     }
 
     /// `chart` written as the song at `at`; what the status line says of it.
-    async fn write(&self, at: &str, chart: &OpenChart) -> Result<Option<Saving>, NotKept> {
+    /// `kept`: the device has it until then.
+    async fn write(&self, at: &str, chart: &OpenChart, kept: bool) -> Result<Option<Saving>, NotKept> {
         let never = |why: String| NotKept::Ever(Saving::Failed(why));
         let song = chart.song.clone().ok_or_else(|| never("this chart is not a song".to_owned()))?;
         let path = DocPath::new(at).ok_or_else(|| never(format!("{at} is no place on Drive")))?;
@@ -382,7 +375,18 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 }
                 Err(NotKept::Ever(read_only()))
             }
-            Err(DriveError::Unreachable { .. }) => Err(NotKept::Away),
+            // Put away on the device meanwhile (`unwritten`).
+            Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(match kept {
+                true => Saving::Waiting("No connection. Kept on this device until there is one".to_owned()),
+                false => Saving::Failed("no connection, and no room on this device: leave this page open until it is saved".to_owned()),
+            })),
+            Err(DriveError::SignedOut) => Err(NotKept::Yet(match kept {
+                true => Saving::Waiting("You're signed out. Kept on this device: reload the page and sign in to save it".to_owned()),
+                false => Saving::Failed(
+                    "you're signed out, and there is no room on this device: sign in again in another tab, and leave this one open"
+                        .to_owned(),
+                ),
+            })),
             Err(why) => Err(NotKept::Yet(Saving::Failed(format!(
                 "{}: {why}. Trying again shortly",
                 chart.title

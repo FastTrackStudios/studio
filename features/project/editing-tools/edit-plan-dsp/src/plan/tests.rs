@@ -57,6 +57,7 @@ fn request(hits: Vec<PlayedEvent>, notes: Vec<Note>) -> PlanRequest {
         hits,
         notes,
         bars: bars(8),
+        beats: Vec::new(),
         sections: vec![Section {
             name: "VS".into(),
             from: 1.5,
@@ -589,5 +590,42 @@ fn a_flam_between_two_drums_is_not_spread_over_two_lines() {
             (lands(&part, &hits, "tom") - at(3, 2.5)).abs() < 0.001,
             "{early}: the tom on its line"
         );
+    }
+}
+
+/// 120 bpm for two beats of every bar, 90 for the other two: a hit near each
+/// beat goes to that beat, not to a quarter of the bar.
+#[test]
+fn beats_of_a_bar_the_tempo_changes_in_are_where_they_are() {
+    let lengths = [0.5, 0.5, 60.0 / 90.0, 60.0 / 90.0];
+    let bar: f64 = lengths.iter().sum();
+    let mut beats = vec![1.0];
+    for n in 0..32 {
+        beats.push(beats[n] + lengths[n % 4]);
+    }
+    let hits: Vec<PlayedEvent> = beats[..32]
+        .iter()
+        .enumerate()
+        .map(|(n, at)| hit(&format!("h{n}"), if n % 2 == 0 { "Kick" } else { "Snare" }, at + 0.006))
+        .collect();
+    let uneven = PlanRequest {
+        bars: (0..8)
+            .map(|n| BarLine {
+                bar: n + 1,
+                at: 1.0 + f64::from(n) * bar,
+                beats: 4,
+                unit: 4,
+                beat: bar / 4.0,
+            })
+            .collect(),
+        beats: beats.clone(),
+        sections: Vec::new(),
+        settings: Settings::default(),
+        ..request(hits, Vec::new())
+    };
+    let plan = plan(&uneven);
+    for (n, at) in beats[..32].iter().enumerate() {
+        let to = target(&plan, &format!("h{n}"));
+        assert!((to - at).abs() < 0.007, "beat {n} is at {at}, sent to {to}");
     }
 }

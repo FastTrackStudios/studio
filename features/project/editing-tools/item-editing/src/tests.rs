@@ -825,6 +825,44 @@ mod kits {
     }
 
     #[test]
+    fn time_put_in_on_one_mic_is_put_in_on_its_whole_kit() {
+        let insert = |tracks| R::InsertTime {
+            at: 3.0,
+            seconds: 2.0,
+            tracks,
+        };
+        let (one, _) = after(&kit(), &insert(vec![DI]));
+        let (all, _) = after(&kit(), &insert(vec![AMP, DI]));
+        assert_eq!(hits(&one), hits(&all));
+    }
+
+    /// Slices recorded early in the song played late in it: time put in
+    /// there moves the recording after it, and its hits with it.
+    #[test]
+    fn time_put_in_where_what_plays_was_recorded_elsewhere_moves_the_hits_too() {
+        let mut before = kit();
+        for track in [AMP, DI] {
+            for slice in lane(&before, track, EDIT).into_iter().skip(3) {
+                before = before.apply(&ItemAction::RemoveItem { id: slice.id }.into()).unwrap();
+            }
+            let mut early = lane(&before, track, EDIT)[0].clone();
+            early.id = ItemId(900 + track.0);
+            early.position += 4.0;
+            before = before.apply(&ItemAction::AddItem { item: early }.into()).unwrap();
+        }
+        let insert = R::InsertTime {
+            at: 5.5,
+            seconds: 2.0,
+            tracks: vec![],
+        };
+        let (wide, _) = after(&before, &insert);
+        let at = |project: &ProjectState| project.editing.group(KIT).unwrap().events[5].at;
+        assert!(close(at(&wide), at(&before) + 2.0), "the last hit's recording, and its event");
+        let source = lane(&wide, AMP, SOURCE);
+        assert!(close(source.last().unwrap().content_time(at(&wide)), RECORDED[5]));
+    }
+
+    #[test]
     fn bars_taken_out_of_a_kit_are_gone_from_its_recording_too() {
         let bars = On {
             tracks: vec![AMP, DI],
