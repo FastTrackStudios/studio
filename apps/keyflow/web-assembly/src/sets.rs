@@ -969,6 +969,26 @@ mod tests {
         assert_eq!(device.things.borrow().get("setlists/unread"), Some(&bytes));
     }
 
+    #[test]
+    fn what_another_page_set_aside_is_taken_up_by_one_that_reads_it() {
+        let (drive, device) = (drive(), Memory::default());
+        let here = page(&drive, &device);
+        drive.network(Network::Down);
+        let id = made(&here);
+        assert!(save(&here).is_some() && here.is_kept());
+        drop(here);
+        device.close_pages();
+        let waits = device.things.borrow_mut().remove("setlists").expect("put away");
+        device.things.borrow_mut().insert("setlists/unread".to_owned(), waits);
+        drive.network(Network::Up);
+        let next = page(&drive, &device);
+        assert!(next.waits() && next.shelf().setlists.get(&id).is_some());
+        assert!(
+            !device.things.borrow().contains_key("setlists/unread"),
+            "in the page's own place now"
+        );
+    }
+
     thread_local! {
         /// The device of the window under test: a page opened again has the same.
         static DEVICE: Memory = Memory::default();

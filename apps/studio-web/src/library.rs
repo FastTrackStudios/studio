@@ -102,17 +102,28 @@ pub fn keep_session(library: &Library, file: &Path, was: &ProjectState, now: &Pr
 
 /// What the page opens on kept in this browser too, ahead of its being opened
 /// (each song's session, and its light show); and, while Drive can't be
-/// reached, asked for again until it is, what changed meanwhile then `changed`.
+/// reached or an older copy came in place of its newer one, asked for again
+/// until it is, what changed meanwhile then `changed`. Never done.
 pub async fn keep_up(library: Library, changed: impl Fn() + Clone + 'static) {
     let AnyDrive::Kept(drive) = &library.drive else { return };
-    while library.drive.away() {
-        crate::browser::sleep(AGAIN_AFTER_MS).await;
-        // Refused, or still not there: asked again.
-        let _ = setlist_drive::catch_up(&library, changed.clone()).await;
-    }
+    catch_up(&library, drive, &changed).await;
     crate::browser::sleep(KEEP_AFTER_MS).await;
     let ahead = opened_later(&library.hashes.borrow());
     studio_web_assembly::keep_ahead(drive, &library.org, ahead).await;
+    // From then on too: a file told of can come late, on a slow network.
+    loop {
+        catch_up(&library, drive, &changed).await;
+        crate::browser::sleep(AGAIN_AFTER_MS).await;
+    }
+}
+
+/// What changed on Drive asked for until it's all here.
+async fn catch_up(library: &Library, drive: &studio_web_assembly::OnDevice, changed: &(impl Fn() + Clone + 'static)) {
+    while drive.away() || library.is_behind() {
+        crate::browser::sleep(AGAIN_AFTER_MS).await;
+        // Refused, or still not there: asked again.
+        let _ = setlist_drive::catch_up(library, || !drive.away(), changed.clone()).await;
+    }
 }
 
 /// Before the songs are kept ahead: what's opened first is read first.

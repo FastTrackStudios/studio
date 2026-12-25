@@ -137,6 +137,9 @@ pub struct Library<D, S> {
     /// Drive couldn't be reached, and that was told; another try is due.
     unreached: Rc<Cell<Option<std::mem::Discriminant<DriveError>>>>,
     due: Rc<Cell<bool>>,
+    /// Files Drive has newer than what is here: told of or listed, and an
+    /// older copy came when they were read, or none.
+    behind: Rc<RefCell<BTreeSet<DocPath>>>,
 }
 
 impl<D: Clone, S> Clone for Library<D, S> {
@@ -158,6 +161,7 @@ impl<D: Clone, S> Clone for Library<D, S> {
             stays: self.stays.clone(),
             unreached: self.unreached.clone(),
             due: self.due.clone(),
+            behind: self.behind.clone(),
         }
     }
 }
@@ -216,9 +220,13 @@ pub async fn open<D: DriveAccess + Clone, S>(
         .iter()
         .filter_map(|entry| Some((entry.path.clone(), entry.hash.clone()?)))
         .collect();
+    let mut behind = BTreeSet::new();
     while let Some((path, bytes)) = reads.next().await {
         let bytes = bytes?;
-        hashes.insert(path.clone(), drive.hash_of(&bytes));
+        let hash = drive.hash_of(&bytes);
+        if hashes.insert(path.clone(), hash.clone()).is_some_and(|listed| listed != hash) {
+            behind.insert(path.clone());
+        }
         read.insert(path, String::from_utf8_lossy(&bytes).into_owned());
         progress(format!("Reading setlists… {}/{total}", read.len()));
     }
@@ -234,6 +242,7 @@ pub async fn open<D: DriveAccess + Clone, S>(
     let library = empty(drive, org, spawn, store);
     *library.hashes.borrow_mut() = hashes;
     *library.saved.borrow_mut() = saved;
+    *library.behind.borrow_mut() = behind;
     Ok(library)
 }
 
@@ -257,10 +266,18 @@ pub fn empty<D, S>(drive: D, org: OrgId, spawn: Spawn, store: S) -> Library<D, S
         stays: Rc::default(),
         unreached: Rc::default(),
         due: Rc::default(),
+        behind: Rc::default(),
     }
 }
 
 impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
+    /// Whether Drive has a file newer than what is here, to be asked for
+    /// again ([`catch_up`]).
+    #[must_use]
+    pub fn is_behind(&self) -> bool {
+        !self.behind.borrow().is_empty()
+    }
+
     /// `action` done here; it waits until it's on Drive.
     ///
     /// # Errors
@@ -691,19 +708,29 @@ where
     }
     let (library, changed, spawn) = (library.clone(), changed.clone(), library.spawn);
     spawn(Box::pin(async move {
-        if reread(&library, &change.path).await.is_ok() {
+        let read = reread(&library, &change.path).await;
+        let held = library.hashes.borrow().get(&change.path).cloned();
+        // On a slow network what the device had kept comes in its place: asked for again.
+        if read.is_err() || (held.is_some() && change.hash.is_some() && held != change.hash) {
+            library.behind.borrow_mut().insert(change.path);
+        } else {
+            library.behind.borrow_mut().remove(&change.path);
+        }
+        if read.is_ok() {
             changed();
         }
     }));
 }
 
 /// What changed on Drive while it couldn't be reached, heard now as
-/// [`watch`] would have: for a library opened on what the device had kept.
+/// [`watch`] would have: for a library opened on what the device had kept,
+/// or one with files [`is_behind`](Library::is_behind). `fresh`: whether the
+/// last answer was Drive's own, not one the device had kept.
 ///
 /// # Errors
 ///
 /// Drive refused, or still can't be reached.
-pub async fn catch_up<D, S>(library: &Library<D, S>, changed: impl Fn() + 'static) -> Result<(), DriveError>
+pub async fn catch_up<D, S>(library: &Library<D, S>, fresh: impl Fn() -> bool, changed: impl Fn() + 'static) -> Result<(), DriveError>
 where
     D: DriveAccess + Clone + 'static,
     S: InMemory + SetlistStore + 'static,
@@ -711,6 +738,14 @@ where
     let changed: Rc<dyn Fn()> = Rc::new(changed);
     let progress: Progress = Rc::new(|_| {});
     let listed = list_all(&library.drive, &library.org, &progress).await?;
+    if fresh() {
+        let hashes = library.hashes.borrow();
+        let is_here = |path: &DocPath| {
+            let entry = listed.iter().find(|entry| entry.path == *path);
+            entry.is_none_or(|entry| entry.hash.as_ref() == hashes.get(path))
+        };
+        library.behind.borrow_mut().retain(|path| !is_here(path));
+    }
     let there: BTreeSet<&DocPath> = listed.iter().map(|entry| &entry.path).collect();
     // One not listed any more is asked for by name: gone only when Drive says so.
     let known: Vec<DocPath> = library.hashes.borrow().keys().cloned().collect();
@@ -742,7 +777,11 @@ pub async fn fetch_files<D: DriveAccess + Clone, S: InMemory>(library: &Library<
         if let Ok(bytes) = read {
             let text = String::from_utf8_lossy(&bytes).into_owned();
             if let Some(path) = doc_path(&file) {
-                library.hashes.borrow_mut().insert(path, library.drive.hash_of(&bytes));
+                let hash = library.drive.hash_of(&bytes);
+                let listed = library.hashes.borrow_mut().insert(path.clone(), hash.clone());
+                if listed.is_some_and(|listed| listed != hash) {
+                    library.behind.borrow_mut().insert(path);
+                }
             }
             library.store.in_memory().fill(&file, text.clone());
             library.saved.borrow_mut().insert(file, text);

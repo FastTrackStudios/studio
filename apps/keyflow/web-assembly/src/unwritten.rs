@@ -86,7 +86,16 @@ impl<S: Device> Unwritten<S> {
     }
 
     async fn keep(&self, place: &str, at: &str, json: Vec<u8>) -> bool {
-        if !self.device.put(&format!("{place}/{at}"), json).await {
+        let (key, unread) = (format!("{place}/{at}"), format!("{place}/{at}/unread"));
+        // A newer page's change to the song, that this one can't read, is set
+        // aside, and back in its place once this page's is written.
+        if let Some(there) = self.device.get(&key).await
+            && serde_json::from_slice::<Waiting>(&there).is_err()
+            && (self.device.get(&unread).await.is_some() || !self.device.put(&unread, there).await)
+        {
+            return false;
+        }
+        if !self.device.put(&key, json).await {
             return false;
         }
         let mut songs = self.songs(place).await;
@@ -98,10 +107,17 @@ impl<S: Device> Unwritten<S> {
     }
 
     async fn forget(&self, place: &str, at: &str) {
+        let (key, unread) = (format!("{place}/{at}"), format!("{place}/{at}/unread"));
+        if let Some(aside) = self.device.get(&unread).await
+            && self.device.put(&key, aside).await
+        {
+            self.device.remove(&unread).await;
+            return;
+        }
         let mut songs = self.songs(place).await;
         songs.retain(|song| song != at);
         self.list(place, &songs).await;
-        self.device.remove(&format!("{place}/{at}")).await;
+        self.device.remove(&key).await;
     }
 
     /// `chart`, about to be written to the song at `at`, put away until it

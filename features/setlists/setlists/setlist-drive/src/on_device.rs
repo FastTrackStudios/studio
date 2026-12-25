@@ -36,12 +36,17 @@ where
     T: InMemory + SetlistStore,
     S: Device + Clone + 'static,
 {
-    let Left { own, others, waiting } = left(&device, key).await;
+    let Left {
+        own,
+        others,
+        waiting,
+        set_aside,
+    } = left(&device, key).await;
     library.resume(waiting, put_away(device.clone(), own));
     // Theirs goes once it's in this page's.
     if library.kept().await {
-        for (place, _claim) in others {
-            device.remove(&place).await;
+        for place in others.iter().map(|(place, _claim)| place).chain(&set_aside) {
+            device.remove(place).await;
         }
     }
 }
@@ -109,7 +114,8 @@ fn places(key: &str) -> impl Iterator<Item = String> {
     })
 }
 
-/// What's kept that this build can't read, beside its place: never thrown away.
+/// What's kept that a build couldn't read, beside its place: never thrown
+/// away, and taken up by one that can.
 fn unread(place: &str) -> String {
     format!("{place}/unread")
 }
@@ -121,6 +127,8 @@ struct Left {
     /// Those of closed pages.
     others: Vec<(String, Claim)>,
     waiting: Vec<Waiting>,
+    /// Where some of it was set aside by a build that couldn't read it.
+    set_aside: Vec<String>,
 }
 
 async fn left<S: Device>(device: &S, key: &str) -> Left {
@@ -128,15 +136,22 @@ async fn left<S: Device>(device: &S, key: &str) -> Left {
         own: None,
         others: Vec::new(),
         waiting: Vec::new(),
+        set_aside: Vec::new(),
     };
     for place in places(key) {
         let Some(claim) = device.claim(&place).await else { continue };
+        let aside = device.get(&unread(&place)).await;
+        let taken = aside.is_some();
+        if let Some(waiting) = aside.and_then(|aside| Waiting::from_json(&aside)) {
+            left.waiting.push(waiting);
+            left.set_aside.push(unread(&place));
+        }
         let kept = device.get(&place).await;
         let had = kept.is_some();
         if let Some(kept) = kept {
             match Waiting::from_json(&kept) {
                 Some(waiting) => left.waiting.push(waiting),
-                None if device.put(&unread(&place), kept).await => {
+                None if !taken && device.put(&unread(&place), kept).await => {
                     tracing::warn!(
                         setlists.place = place,
                         "setlist changes put away don't read, and are kept as they are"

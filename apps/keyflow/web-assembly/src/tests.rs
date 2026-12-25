@@ -656,6 +656,29 @@ mod account {
         resumed.into_iter().map(|chart| (chart.from, chart.text)).collect()
     }
 
+    /// An older page finds a change it can't read: its own to the same song
+    /// doesn't take its place for good.
+    #[test]
+    fn a_change_a_page_cant_read_is_back_once_its_own_is_written() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        let am = edited(&read(&account, &Unsaved::default(), &entries[1]), "Am");
+        assert!(pollster::block_on(unwritten(&device).put(&account, HARBOR, &am)));
+        device.close_pages();
+        let key = |device: &Memory| {
+            let things = device.things.borrow();
+            things.keys().find(|key| key.ends_with(HARBOR)).cloned().expect("put away")
+        };
+        let newer = b"from a newer page".to_vec();
+        device.things.borrow_mut().insert(key(&device), newer.clone());
+        let older = unwritten(&device);
+        assert!(pollster::block_on(older.resume(&account)).is_empty());
+        assert!(pollster::block_on(older.put(&account, HARBOR, &am)));
+        assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), am.text)]);
+        pollster::block_on(older.done(HARBOR));
+        assert_eq!(device.things.borrow().get(&key(&device)), Some(&newer));
+    }
+
     #[test]
     fn a_change_made_while_a_write_hangs_is_on_the_device_when_the_page_is_killed() {
         let (drive, account, entries) = account();
@@ -1066,6 +1089,17 @@ mod marks {
         assert!(pollster::block_on((marks.0)(SONG, mine.clone())).is_err());
         drive.network(Network::Up);
         assert_eq!(keep(&marks, &mine).marks().len(), 1, "on Drive they are kept");
+    }
+
+    #[test]
+    fn marks_set_aside_by_a_page_that_couldnt_read_them_come_back() {
+        let device = Memory::default();
+        let here = || kept::<FakeDrive, Memory>(device.clone(), None);
+        keep(&here(), &drawn(&Annotations::default(), 1));
+        let (key, marks) = device.things.borrow_mut().pop_first().expect("kept");
+        device.things.borrow_mut().insert(format!("{key}/unread"), marks);
+        assert_eq!(keep(&here(), &drawn(&Annotations::default(), 2)).marks().len(), 2);
+        assert_eq!(device.things.borrow().keys().collect::<Vec<_>>(), [&key], "in their place again");
     }
 
     #[test]
