@@ -1203,20 +1203,96 @@ fn music_off_its_headings(text: &str, chart: &chord_chart::chart::Chart) -> Opti
     (from > 0).then(|| out + &text[from..])
 }
 
-/// `heading` with its count made `bars` (one it hasn't stays unsaid).
-fn with_count(heading: &str, bars: usize) -> String {
+/// Where `heading` says how many bars its section has.
+fn count_at(heading: &str) -> Option<std::ops::Range<usize>> {
     let name = heading.find(']').map_or(0, |close| close + 1);
     let mut at = name;
-    for word in heading[name..].split(' ') {
+    for word in heading[name..].split([' ', '\n']) {
         if at > 0 && !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) {
-            return format!("{}{bars}{}", &heading[..at], &heading[at + word.len()..]);
+            return Some(at..at + word.len());
         }
         if word.starts_with(['=', '(', '"']) {
             break;
         }
         at += word.len() + 1;
     }
-    heading.to_owned()
+    None
+}
+
+fn count_of(heading: &str) -> Option<usize> {
+    heading[count_at(heading)?].parse().ok()
+}
+
+/// `heading` with its count made `bars` (one it hasn't stays unsaid).
+fn with_count(heading: &str, bars: usize) -> String {
+    match count_at(heading) {
+        Some(at) => format!("{}{bars}{}", &heading[..at.start], &heading[at.end..]),
+        None => heading.to_owned(),
+    }
+}
+
+fn without_count(heading: &str) -> String {
+    match count_at(heading) {
+        Some(at) => format!("{}{}", &heading[..at.start], heading[at.end..].trim_start_matches(' ')),
+        None => heading.to_owned(),
+    }
+}
+
+/// `text`, two people's changes to one chart as [`write`] writes it joined
+/// word by word, with each section headed by as many bars as it now has: each
+/// of them counted only their own. `held` is the typed chart as joined, whose
+/// blank bars aren't in the text: a section with none has the bars written
+/// under it. A linked section has its home's.
+#[must_use]
+pub fn counted(text: &str, held: &ChartDocument) -> String {
+    let headings = text
+        .split_inclusive('\n')
+        .zip(std::iter::once("\n").chain(text.split_inclusive('\n')))
+        .skip(1)
+        .filter(|(line, above)| above.trim().is_empty() && !line.trim().is_empty())
+        .count();
+    let with = |count: &dyn Fn(usize, &str) -> Option<usize>| {
+        let mut out = String::new();
+        let (mut nth, mut after_blank) = (0, false);
+        for line in text.split_inclusive('\n') {
+            let blank = line.trim().is_empty();
+            if after_blank && !blank {
+                out.push_str(&match (line.contains(" = "), count(nth, line)) {
+                    (true, _) => without_count(line),
+                    (false, Some(bars)) => with_count(line, bars),
+                    (false, None) => line.to_owned(),
+                });
+                nth += 1;
+            } else {
+                out.push_str(line);
+            }
+            after_blank = blank;
+        }
+        out
+    };
+    // With room to spare, every bar written is read, one a line.
+    let room = text.lines().count();
+    let Ok((roomy, _)) = parse(&with(&|_, _| Some(room))) else {
+        return text.to_owned();
+    };
+    if roomy.sections.len() != headings {
+        return text.to_owned();
+    }
+    let blank = |bar: &Bar| bar.events.is_empty() && bar.before.is_empty() && bar.meter.is_none();
+    with(&|nth, heading| {
+        let bars = roomy.bars_of(&roomy.sections[nth]);
+        let written = bars.iter().rposition(|bar| !blank(bar)).map_or(0, |last| last + 1);
+        let held = held
+            .sections
+            .get(nth)
+            .filter(|_| held.sections.len() == headings)
+            .map(|section| held.bars_of(section));
+        match held {
+            Some(held) if held.iter().any(blank) => Some(written.max(held.len())),
+            Some(_) => Some(written),
+            None => Some(written.max(count_of(heading)?)),
+        }
+    })
 }
 
 /// A header line without the music on it (`VS 2: Cm | Fm`) or a comment
