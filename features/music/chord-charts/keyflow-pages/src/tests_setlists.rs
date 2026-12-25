@@ -31,6 +31,8 @@ thread_local! {
     /// Songs are read before they open, each when the test says ([`Person::read`]).
     static SLOW: Cell<bool> = const { Cell::new(false) };
     static READING: std::cell::RefCell<Vec<futures_channel::oneshot::Sender<bool>>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The chart asked to be put in a set, and which.
+    static ADDED: Cell<Option<(SetlistId, String)>> = const { Cell::new(None) };
     static OPENED: Cell<Option<Keyflow>> = const { Cell::new(None) };
 }
 
@@ -102,6 +104,18 @@ fn slowly(entry: &Entry) -> crate::supply::Reading {
     })
 }
 
+/// A chart in a file of its own.
+fn loose(title: &str, kind: &str) -> Entry {
+    Entry {
+        title: title.to_owned(),
+        from: format!("/charts/{title}{kind}"),
+        text: format!("{title}\n#C 120bpm 4/4\n\nVS 4\nC | Am | F | G\n"),
+        song: None,
+        snippet: kind != ".kf",
+        unread: false,
+    }
+}
+
 #[component]
 fn Root() -> Element {
     let store = use_hook(|| Rc::new(store()));
@@ -134,6 +148,7 @@ fn Root() -> Element {
         shelf.set(after);
         home.set(editing::listed(&shelf_of(&store), "/songs", TODAY));
     });
+    let add_chart = use_callback(|(set, entry): (SetlistId, Entry)| ADDED.set(Some((set, entry.from))));
     let supply = use_hook(|| Supply {
         sets: Some(Setlists {
             home,
@@ -143,6 +158,7 @@ fn Root() -> Element {
             up,
             coming,
             act: Some(act),
+            add_chart: Some(add_chart),
             show,
             projects: Projects(Rc::new(project)),
             read: Some(crate::supply::Reader(Rc::new(slowly))),
@@ -153,7 +169,7 @@ fn Root() -> Element {
     rsx! {
         KeyflowWindow {
             title: "Keyflow",
-            library: vec![],
+            library: vec![loose("Loose", ".kf"), loose("Tide", ".kf"), loose("Riff", ".snippet.kf")],
             open: None,
             supply,
             ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))),
@@ -451,4 +467,19 @@ fn the_strip_says_the_key_the_set_plays_a_song_in() {
     });
     person.look();
     assert!(person.has("[data-set-plays-in]"));
+}
+
+#[test]
+fn a_chart_that_is_no_song_yet_is_offered_with_the_songs() {
+    let mut person = Person::at_the_set(LAPTOP);
+    person.press("[data-home-press=add-songs]");
+    assert!(!person.has("[data-set-add-chart=Tide]"), "the library has that song");
+    assert!(!person.has("[data-set-add-chart=Riff]"), "a few bars are no song");
+    person.picture("laptop-add-chart");
+    person.press("[data-set-add-chart=Loose]");
+    let (set, from) = ADDED.take().expect("asked for");
+    assert_eq!(from, "/charts/Loose.kf");
+    let sets = person.does(|keyflow| keyflow.setlists().unwrap());
+    assert!(person.does(|_| sets.shelf.peek().setlists.get(&set).is_some()));
+    assert!(!person.has("[data-set-add-chart=Loose]"), "not asked for twice");
 }
