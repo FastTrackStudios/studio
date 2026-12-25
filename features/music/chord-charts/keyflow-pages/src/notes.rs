@@ -19,6 +19,7 @@ pub fn LibraryNotes() -> Element {
     // with the same button: one of them, not both.
     let said_by_import = keyflow.imports.read().said.is_some() && banner.as_ref().is_some_and(|banner| banner.offer.is_some());
     let banner = banner.filter(|_| !said_by_import);
+    let also = keyflow.supply.read().as_ref().map(|supply| supply.also.clone()).unwrap_or_default();
     let size = if keyflow.phone() {
         format!(
             "height:{}px; padding:0 18px; font:700 14px system-ui, sans-serif;",
@@ -37,6 +38,15 @@ pub fn LibraryNotes() -> Element {
                     button {
                         "data-action": "library.offer",
                         style: "{size} border-radius:999px; border:0; background:{ACCENT}; color:{ON_ACCENT}; cursor:pointer;",
+                        onclick: move |_| (offer.press)(),
+                        "{offer.label}"
+                    }
+                }
+                for offer in also {
+                    button {
+                        key: "{offer.label}",
+                        "data-action": "library.also",
+                        style: "{size} border-radius:999px; border:1px solid {RIM}; background:transparent; color:{INK}; cursor:pointer;",
                         onclick: move |_| (offer.press)(),
                         "{offer.label}"
                     }

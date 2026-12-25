@@ -17,6 +17,11 @@ serde_json.workspace = true
 futures-util.workspace = true
 
 # The browser's store of what is kept, and its timer.
+# An app with no page keeps things in a folder, each under its key's hash.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+blake3.workspace = true
+futures-timer.workspace = true
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
@@ -24,6 +29,7 @@ js-sys = "0.3.104"
 web-sys = { version = "0.3.104", features = ["Window", "Cache", "CacheStorage", "Response"] }
 
 [dev-dependencies]
+tempfile = "3"
 drive-access-conformance.workspace = true
 drive-access-fake.workspace = true
 pollster.workspace = true

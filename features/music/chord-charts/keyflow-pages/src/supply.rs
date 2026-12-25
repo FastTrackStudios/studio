@@ -21,6 +21,11 @@ pub struct Supply {
     pub place: Option<Placer>,
     /// What Home says of the library, above it.
     pub banner: Option<Banner>,
+    /// More to press beside the banner's own button, quieter than it (Sign out).
+    pub also: Vec<Offer>,
+    /// An account's songs, listed on Home under a name of their own, below
+    /// this device's charts; none: Home has one list.
+    pub shelf: Option<Shelf>,
     /// Keeps a chart brought in from a file ([`crate::import`]) in the library.
     pub take: Option<Taker>,
     /// Picks the files Import brings in, where the page's own file input
@@ -191,6 +196,23 @@ impl PartialEq for Taker {
 pub struct Banner {
     pub text: String,
     pub offer: Option<Offer>,
+}
+
+/// The songs of the library that are an account's, not this device's.
+#[derive(Clone)]
+pub struct Shelf {
+    /// What Home calls them.
+    pub name: String,
+    /// Whether the chart kept there is one of them.
+    pub holds: fn(&str) -> bool,
+    /// Moves a chart of this device among them, asked for on its row.
+    pub bring: Rc<dyn Fn(&Entry)>,
+}
+
+impl PartialEq for Shelf {
+    fn eq(&self, other: &Shelf) -> bool {
+        self.name == other.name && Rc::ptr_eq(&self.bring, &other.bring)
+    }
 }
 
 /// A button: its words, and what it does.

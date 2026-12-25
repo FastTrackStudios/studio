@@ -18,7 +18,7 @@ use app_shell::gestures::{Detent, Settle};
 use app_shell::ui::{Icon, IconView, TopBar, icons};
 use dioxus::prelude::*;
 
-use crate::actions::{Action, InputMode, SpaceId};
+use crate::actions::{Action, SpaceId};
 use crate::arrangement::{self, Arrangement, Sheet, TOUCH};
 use crate::navigation;
 use crate::parts;
@@ -247,12 +247,6 @@ fn SongProgress(first: bool) -> Element {
 fn Position(inline: bool) -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), keyflow.at());
-    // Before its first bar it's counted in.
-    let bar = match at.bar {
-        Some(bar) => keyflow.last_page.read().called(bar),
-        None if at.counting_in => "Count-in".to_owned(),
-        None => "Bar –".to_owned(),
-    };
     let mut practising = keyflow.practising;
     let practice = keyflow.practice();
     let slower = if practice.speed == 1.0 {
@@ -273,7 +267,8 @@ fn Position(inline: bool) -> Element {
             style: "flex:1 1 0; min-width:0; overflow:hidden; min-height:{TOUCH}px; display:flex; {lines} font-size:{size}px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
             onclick: move |_| practising.toggle(),
             div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
-                "{bar}{slower}"
+                span { "data-place": "", style: "font-variant-numeric:tabular-nums;", if at.place.is_empty() { "\u{2013}" } else { "{at.place}" } }
+                "{slower}"
                 if practice.looped.is_some() {
                     IconView { icon: navigation::ROUND, size: 13.0 }
                 }
@@ -561,36 +556,14 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     }
 }
 
-/// How notes go in (Text, Note, Duration): three segments in the Palette's
-/// header, one lit.
+/// How music is written, in the Palette's header.
 #[component]
 fn InputModes() -> Element {
-    let keyflow: Keyflow = use_context();
-    let page = keyflow.page.read().clone();
     rsx! {
         div {
             "data-phone": "input-modes",
             style: "flex:none; display:flex; padding:2px; border-radius:12px; background:var(--as-bg); border:1px solid var(--as-border);",
-            for each in InputMode::SHOWN {
-                {
-                    let lit = crate::palette::lit(Action::Input(each), &page, &[]);
-                    let (bg, ink) = if lit { ("var(--as-accent)", "#ffffff") } else { ("transparent", "var(--as-muted)") };
-                    let action = Action::Input(each);
-                    rsx! {
-                        div {
-                            key: "{each.name()}",
-                            "data-phone": "input",
-                            "data-action": "{action.id()}",
-                            "data-lit": "{lit}",
-                            role: "button",
-                            title: action.tip(&action.label()),
-                            style: "height:{TOUCH}px; min-width:{TOUCH + 8.0}px; box-sizing:border-box; padding:0 10px; display:flex; align-items:center; justify-content:center; border-radius:10px; background:{bg}; color:{ink}; font-size:13px; font-weight:650; cursor:pointer; touch-action:manipulation;",
-                            onclick: move |_| keyflow.run(action),
-                            "{each.name()}"
-                        }
-                    }
-                }
-            }
+            crate::turning::WayButton { tall: TOUCH }
         }
     }
 }
@@ -601,15 +574,12 @@ fn InputModes() -> Element {
 pub fn Playing() -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), (keyflow.playhead)().max(0.0));
-    let bar = at
-        .bar
-        .map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
     let width = at.fraction * 100.0;
     rsx! {
         div { "data-phone": "transport", style: "padding:10px 14px 0;",
             div { style: "display:flex; align-items:baseline; gap:10px; font-size:14px;",
                 span { style: "font-weight:700;", "Playing" }
-                span { style: "flex:1 1 0; color:var(--as-muted);", "{bar}" }
+                span { style: "flex:1 1 0; color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.place}" }
                 span { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
             div { style: "margin-top:8px; height:3px; border-radius:2px; background:var(--as-border);",

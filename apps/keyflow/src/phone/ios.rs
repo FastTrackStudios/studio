@@ -136,7 +136,31 @@ define_class!(
     unsafe impl NSObjectProtocol for PasteTarget {}
 );
 
+define_class!(
+    // SAFETY: a plain NSObject subclass with no ivars.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "KeyflowSignInAnchor"]
+    struct SignInAnchor;
+
+    impl SignInAnchor {
+        /// The window the sign-in sheet is shown over (`ASWebAuthenticationPresentationContextProviding`).
+        #[unsafe(method_id(presentationAnchorForWebAuthenticationSession:))]
+        fn anchor(&self, _session: &AnyObject) -> Option<Retained<UIWindow>> {
+            window()
+        }
+    }
+
+    unsafe impl NSObjectProtocol for SignInAnchor {}
+);
+
+// ASWebAuthenticationSession's own framework: nothing else here links it.
+#[link(name = "AuthenticationServices", kind = "framework")]
+unsafe extern "C" {}
+
 thread_local! {
+    // layout:allow(static) the sign-in sheet on screen, and what it asks its window of, which it holds weakly (UIKit's main thread)
+    static SIGNING_IN: RefCell<Option<(Retained<AnyObject>, Retained<SignInAnchor>)>> = const { RefCell::new(None) };
     // layout:allow(static) the paste button on screen, and its target, which it holds weakly (UIKit's main thread)
     static PASTING: RefCell<Option<(Retained<UIPasteControl>, Retained<PasteTarget>)>> = const { RefCell::new(None) };
     // layout:allow(static) winit's window, once the app's root has handed it over (UIKit's main thread)
@@ -299,6 +323,59 @@ pub fn paste_button(at: Option<[f64; 4]>) {
     button.setFrame(frame);
     view.addSubview(&button);
     PASTING.with(|kept| *kept.borrow_mut() = Some((button, target)));
+}
+
+/// The address the sign-in sheet ends at, registered for Drive's client. iOS
+/// hands it to the sheet itself, so `Info.plist` names no scheme.
+pub const SIGNED_IN: &str = "app.fasttrackstudio.drive://auth/callback";
+
+/// iOS's own sign-in sheet over the app, on the issuer's `page`: the address
+/// it ended at, one of [`SIGNED_IN`]'s.
+///
+/// # Errors
+///
+/// Closed by the person, or it couldn't be shown.
+pub async fn sign_in(page: String) -> Result<String, String> {
+    let (tell, told) = futures_channel::oneshot::channel();
+    let tell = std::cell::Cell::new(Some(tell));
+    let ended = block2::RcBlock::new(move |url: *mut NSURL, _why: *mut AnyObject| {
+        // SAFETY: the address it ended at, or nil when it was closed.
+        let ended = unsafe { url.as_ref() }.and_then(NSURL::absoluteString).map(|url| url.to_string());
+        if let Some(tell) = tell.take() {
+            let _ = tell.send(ended);
+        }
+    });
+    show_sign_in(&page, &ended)?;
+    let ended = told.await;
+    SIGNING_IN.with(|kept| kept.borrow_mut().take());
+    ended.ok().flatten().ok_or_else(|| "the sign-in page was closed".to_owned())
+}
+
+fn show_sign_in(page: &str, ended: &block2::RcBlock<dyn Fn(*mut NSURL, *mut AnyObject)>) -> Result<(), String> {
+    const CANT: &str = "the sign-in page couldn't be shown";
+    let mtm = MainThreadMarker::new().ok_or(CANT)?;
+    let url = NSURL::URLWithString(&NSString::from_str(page)).ok_or(CANT)?;
+    let scheme = SIGNED_IN.split_once(':').map_or(SIGNED_IN, |(scheme, _)| scheme);
+    // SAFETY: NSObject's own `init`.
+    let anchor: Retained<SignInAnchor> = unsafe { msg_send![SignInAnchor::alloc(mtm), init] };
+    // SAFETY: `-[ASWebAuthenticationSession initWithURL:callbackURLScheme:completionHandler:]`,
+    // `setPresentationContextProvider:` and `start` as Apple declares them (iOS 12 and 13), on
+    // the main thread; the block is copied by it, and the provider kept until it has ended.
+    let (session, started): (Retained<AnyObject>, bool) = unsafe {
+        let new: objc2::rc::Allocated<AnyObject> = msg_send![class!(ASWebAuthenticationSession), alloc];
+        let session: Option<Retained<AnyObject>> = msg_send![
+            new,
+            initWithURL: &*url,
+            callbackURLScheme: &*NSString::from_str(scheme),
+            completionHandler: &**ended
+        ];
+        let session = session.ok_or(CANT)?;
+        let () = msg_send![&*session, setPresentationContextProvider: &*anchor];
+        let started = msg_send![&*session, start];
+        (session, started)
+    };
+    SIGNING_IN.with(|kept| *kept.borrow_mut() = Some((session, anchor)));
+    if started { Ok(()) } else { Err(CANT.to_owned()) }
 }
 
 /// iOS's share sheet for the file at `path`: print it, save it to Files, send it.

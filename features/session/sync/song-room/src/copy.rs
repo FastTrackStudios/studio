@@ -263,4 +263,8 @@ impl SharedDocument for Song {
     fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
         self.copy().shared.receive(updates)
     }
+
+    fn put_back(&self) -> Option<Update> {
+        self.copy().shared.put_back()
+    }
 }

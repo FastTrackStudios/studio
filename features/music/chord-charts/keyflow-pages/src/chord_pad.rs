@@ -430,7 +430,7 @@ pub fn ChordPad() -> Element {
                     let says = on_its_key(&if now.bass { root_of(&name) } else { name.clone() });
                     let lit = there && if now.bass { root_of(&name) == under } else { name == whole };
                     rsx! {
-                        Key { key: "{n}", mark: "degree-{n + 1}", says, under: if now.bass { "" } else { numeral }, lit, strong: true, onpress: move |()| keyflow.chord_pressed(&name) }
+                        Key { key: "{n}", mark: "degree-{n + 1}", says, under: if now.bass { "" } else { numeral }, lit, strong: true, tint: u8::try_from(n + 1).ok().and_then(crate::degree_tints::of), onpress: move |()| keyflow.chord_pressed(&name) }
                     }
                 }
             }
