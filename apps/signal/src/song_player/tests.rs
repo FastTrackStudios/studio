@@ -60,6 +60,7 @@ fn asked(session: &Path, from: f64, hear: Hearing) -> Asked {
         entry: EntryId(7),
         session: session.to_owned(),
         from,
+        part: (0.0, None),
         hear,
     }
 }
@@ -140,6 +141,26 @@ fn at_its_end_a_song_stops_and_plays_again_from_its_start() {
     assert!((ended.seconds - 1.0).abs() < 1e-6, "{ended:?}");
     song.play(asked(&session, ended.seconds, Hearing::Stems));
     until(&mut card, "its start", |_| song.now().is_some_and(|now| now.playing && now.seconds > 0.0 && now.seconds < 0.5));
+}
+
+#[test]
+fn a_part_of_a_session_ends_at_its_end_and_starts_again_at_its_start() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let session = session(folder.path(), 4.0);
+    let (song, mut card) = player();
+    let part = |from| Asked {
+        part: (1.0, Some(2.0)),
+        ..asked(&session, from, Hearing::Stems)
+    };
+    song.play(part(1.8));
+    until(&mut card, "the part's end", |_| !song.now().expect("on").playing);
+    let ended = song.now().expect("still on").seconds;
+    assert!((ended - 2.0).abs() < 1e-6, "{ended}");
+    // As the bar has it, a hair before the end; and moved there, still stopped.
+    song.seek(ended - 1e-4);
+    assert!(!song.now().expect("still on").playing);
+    song.play(part(ended - 1e-4));
+    until(&mut card, "the part's start", |_| song.now().is_some_and(|now| now.playing && now.seconds > 1.0 && now.seconds < 1.5));
 }
 
 #[test]

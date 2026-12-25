@@ -73,13 +73,19 @@ impl SharedCard {
         }
     }
 
-    /// The card on `setup`'s interface, open for as long as it's held.
+    /// The card open for as long as it's held: the one the rigs are on,
+    /// whatever `setup` says now (a song never moves them), else opened on
+    /// `setup`'s interface.
     ///
     /// # Errors
     ///
     /// The device wouldn't open.
     pub fn hold(&self, setup: &RigSetup) -> Result<Held, RigError> {
-        Ok(Held::new(self.card(setup)?))
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner).upgrade();
+        match open {
+            Some(card) => Ok(Held::new(card)),
+            None => Ok(Held::new(self.card(setup)?)),
+        }
     }
 
     /// The rig of `profile` on the interface `setup` names (its device,

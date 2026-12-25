@@ -26,7 +26,7 @@ use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
 use crate::agents::{Agents, Ask};
 use crate::card::MakeRig;
-use crate::own_song::{Asked, SongPlayer};
+use crate::own_song::{Asked as SongAsked, SongPlayer};
 use crate::pedal::Pedal;
 use signal_cues::{AutoPatches, Change, ChangePoint, CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH, Spot};
 use song_base::SongBase;
@@ -395,6 +395,12 @@ impl Desktop {
         let sections: Vec<usize> = state.songs.iter().map(|(_, title)| state.sheet.cues(title).len()).collect();
         let at = signal_cues::step(&sections, state.place.unwrap_or_default(), forward);
         state.place = Some(at);
+        // Stopped, Play is from where the set is.
+        if let Some(song) = &self.song
+            && song.now().is_some_and(|on| !on.playing)
+        {
+            song.forget();
+        }
         self.cue(state);
     }
 
@@ -964,27 +970,37 @@ impl Desktop {
 
     /// The song the set is at (its first, before any is chosen), from
     /// `from`: where its entry starts it when that's the very start.
-    fn song_to_play(&self, from: f64) -> Option<Asked> {
-        let (entry, session, hear) = {
+    fn song_to_play(&self, from: f64) -> Option<SongAsked> {
+        let (entry, session, hear, end) = {
             let state = self.state.borrow();
             let at = state.place.map_or(0, |place| place.song);
             let entry = state.songs.get(at)?.0;
             let (_, folder) = state.folders.iter().find(|(each, _)| *each == entry)?;
-            let hear = state
-                .set
-                .as_ref()
-                .and_then(|set| Some(self.store.setlists().get(set)?.hear))
-                .unwrap_or_default();
-            (entry, session_file(Path::new(folder.as_deref()?))?, hear)
+            let sets = self.store.setlists();
+            let set = state.set.as_ref().and_then(|set| sets.get(set));
+            let piece = set.and_then(|set| Some(&set.entries.iter().find(|each| each.id == entry)?.piece));
+            let end = match piece {
+                Some(setlist::Piece::Song { part, .. }) => part.and_then(|part| part.end),
+                _ => None,
+            };
+            let hear = set.map(|set| set.hear).unwrap_or_default();
+            (entry, session_file(Path::new(folder.as_deref()?))?, hear, end)
         };
-        let from = if from > 0.0 { from } else { self.entry_start(entry).max(0.0) };
-        Some(Asked { entry, session, from, hear })
+        let start = self.entry_start(entry).max(0.0);
+        Some(SongAsked {
+            entry,
+            session,
+            from: from.max(start),
+            part: (start, end),
+            hear,
+        })
     }
 
-    /// Another song than `entry` played here is let go.
+    /// The set goes to `entry`: another song played here is let go, and so is
+    /// this one where it was stopped, as Play is from where the set is then.
     fn leave_song(&self, entry: EntryId) {
         if let Some(song) = &self.song
-            && song.now().is_some_and(|on| on.entry != entry)
+            && song.now().is_some_and(|on| on.entry != entry || !on.playing)
         {
             song.forget();
         }
@@ -1671,6 +1687,7 @@ impl SignalHost for Desktop {
         self.lay_overrides(&mut state, false);
         let mut link = Link::None;
         let mut transport = None;
+        let mut stopped = None;
         let mut asked = Vec::new();
         let mut wanted = None;
         let mut source = None;
@@ -1730,14 +1747,11 @@ impl SignalHost for Desktop {
             // A show is followed: its sound is its own.
             (Links::Device { follow: Some(_), .. } | Links::Controller { .. }, Some(song)) => song.forget(),
             (_, Some(song)) => {
-                let at = state.place.and_then(|at| state.songs.get(at.song)).map(|(entry, _)| *entry);
-                // Stopped, and the foot has gone on to another song: that one's next.
-                if song.now().is_some_and(|on| !on.playing && at.is_some_and(|at| at != on.entry)) {
-                    song.forget();
-                }
                 let on = song.now();
                 transport = Some(on.is_some_and(|on| on.playing));
-                wanted = on.map(|on| follower::Followed {
+                // Stopped, the set is the player's to step through.
+                stopped = on.filter(|on| !on.playing);
+                wanted = on.filter(|on| on.playing).map(|on| follower::Followed {
                     entry: Some(on.entry.0),
                     seconds: on.seconds,
                     playing: on.playing,
@@ -1747,13 +1761,13 @@ impl SignalHost for Desktop {
             }
             (_, None) => {}
         }
-        let seconds = wanted.as_ref().map(|wanted| wanted.seconds);
+        let seconds = wanted.as_ref().map(|wanted| wanted.seconds).or(stopped.map(|on| on.seconds));
         let rate = wanted.as_ref().map_or(1.0, |wanted| wanted.rate);
         let said = wanted
             .as_ref()
             .and_then(|wanted| Some((EntryId(wanted.entry?), wanted.section.clone())));
         let followed = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
-        let following = followed.or(state.following);
+        let following = followed.or(stopped.map(|on| (on.entry, false))).or(state.following);
         if followed.is_some()
             && following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
             && let Some((entry, _)) = following

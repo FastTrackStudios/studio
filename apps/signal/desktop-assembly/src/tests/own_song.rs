@@ -100,6 +100,12 @@ fn play_with_no_show_plays_the_sets_song_and_the_bar_goes_by_it() {
     let tick = desktop.tick();
     assert_eq!((tick.transport, tick.seconds), (Some(false), Some(3.0)));
 
+    // Stopped, going to a place in it is where Play is from next.
+    desktop.go_to(entries[0], 0);
+    assert_eq!(kept.asked(), ["forget"]);
+    assert!(desktop.transport(Transport::Play { from: 0.0 }));
+    kept.asked();
+
     // Another song chosen: this one is let go, and Play is that one's.
     desktop.choose(entries[1]);
     assert_eq!(kept.asked(), ["forget"]);

@@ -12,8 +12,11 @@ pub struct Asked {
     pub entry: EntryId,
     /// Its `.session`, its recordings beside it. Read, never written.
     pub session: PathBuf,
-    /// From here, seconds; past its end, from its start.
+    /// From here, seconds; at its end or past it, from its start.
     pub from: f64,
+    /// The part of the session it is: from its start to its end, when the set
+    /// names one (a session may hold several songs), else to the last thing in it.
+    pub part: (f64, Option<f64>),
     /// Its tracks or its reference, as the set says.
     pub hear: Hearing,
 }

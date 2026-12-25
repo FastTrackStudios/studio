@@ -23,6 +23,10 @@ const BLOCK: u32 = 512;
 const RING_OUT: f64 = 1.5;
 /// How long a full ring is left before it's looked at.
 const FULL: Duration = Duration::from_millis(10);
+/// How long what's stopped goes on ringing (reverbs, delays), as in Session, seconds.
+const TAILS: f64 = 3.0;
+/// Closer to its end than this, a song is at it, seconds.
+const AT_THE_END: f64 = 0.05;
 /// How long the card is kept open with nothing playing.
 const IDLE: Duration = Duration::from_secs(30);
 /// How often the engine frees what it's done with.
@@ -31,7 +35,8 @@ const TIDY: Duration = Duration::from_secs(2);
 enum Ask {
     Play(Asked),
     Stop,
-    Seek(f64),
+    /// To there, and whether it was playing as the window saw it.
+    Seek(f64, bool),
 }
 
 /// Where the song is, as the window sees it.
@@ -98,6 +103,8 @@ impl Feed {
             engine: None,
             song: None,
             samples: Vec::new(),
+            answered: 0,
+            ringing: 0.0,
         };
         let started = std::thread::Builder::new().name("signal song".into()).spawn(move || desk.run(&asked));
         if let Err(why) = started {
@@ -144,7 +151,9 @@ impl SongPlayer for EngineSong {
     }
 
     fn seek(&self, seconds: f64) {
-        self.press(Ask::Seek(seconds), |now| now.map(|now| silent(Now { seconds, ..now })));
+        let now = self.now();
+        let playing = now.is_some_and(|now| now.playing);
+        self.press(Ask::Seek(seconds, playing), |_| now.map(|now| silent(Now { seconds, ..now })));
     }
 
     fn forget(&self) {
@@ -178,6 +187,10 @@ struct Desk {
     engine: Option<(u32, Engine)>,
     song: Option<OnDesk>,
     samples: Vec<f32>,
+    /// The press done last.
+    answered: u64,
+    /// Seconds still to render of what rings on after a stop.
+    ringing: f64,
 }
 
 impl Desk {
@@ -203,22 +216,44 @@ impl Desk {
         }
     }
 
+    /// Whether something was pressed since `turn`.
+    fn outdated(&self, turn: u64) -> bool {
+        *lock(&self.turn) != turn
+    }
+
     fn answer(&mut self, turn: u64, ask: Ask) {
+        self.answered = turn;
         let done = match ask {
+            // Pressed past already: the press that's wanted comes next.
+            Ask::Play(_) | Ask::Seek(..) if self.outdated(turn) => {
+                self.stop();
+                Ok(())
+            }
             Ask::Play(song) => self.play(turn, &song),
             Ask::Stop => {
                 self.stop();
                 Ok(())
             }
-            Ask::Seek(seconds) if self.song.as_ref().is_some_and(|song| song.at.is_some()) => self.go(turn, seconds),
+            Ask::Seek(seconds, true) => self.go(turn, seconds),
             // Stopped: Play says where from.
-            Ask::Seek(_) => Ok(()),
+            Ask::Seek(_, false) => Ok(()),
         };
         if let Err(why) = done {
             tracing::warn!(%why, "signal: the song isn't played");
             self.stop();
-            self.say(turn, |place| place.now.playing = false);
+            self.say_stopped();
         }
+    }
+
+    /// The window told that the song isn't playing, unless something was
+    /// pressed since the last press done.
+    fn say_stopped(&self) {
+        self.say(self.answered, |place| {
+            *place = silent(Now {
+                playing: false,
+                ..place.now()
+            });
+        });
     }
 
     /// The window's place changed, unless something was pressed since `turn`.
@@ -242,13 +277,17 @@ impl Desk {
         engine
             .play_project(&chart_playback::played_only(&song), folder)
             .map_err(|why| why.to_string())?;
-        let ends = end_of(&song);
+        let (start, end) = asked.part;
+        let ends = end.unwrap_or_else(|| end_of(&song));
         self.song = Some(OnDesk {
             entry: asked.entry,
             ends,
             at: None,
         });
-        self.go(turn, if asked.from < ends { asked.from } else { 0.0 })
+        if self.outdated(turn) {
+            return Ok(());
+        }
+        self.go(turn, if asked.from < ends - AT_THE_END { asked.from } else { start })
     }
 
     /// Playing on from `seconds`, what was rendered ahead of it gone.
@@ -261,6 +300,7 @@ impl Desk {
         told(engine, TransportAction::Play);
         filler.cut();
         song.at = Some(seconds);
+        self.ringing = 0.0;
         let (entry, ends) = (song.entry, song.ends);
         let since = Some((filler.played(), filler.next(), *rate));
         self.say(turn, |place| {
@@ -275,8 +315,10 @@ impl Desk {
     }
 
     fn stop(&mut self) {
-        if let Some(song) = &mut self.song {
-            song.at = None;
+        if let Some(song) = &mut self.song
+            && song.at.take().is_some()
+        {
+            self.ringing = TAILS;
         }
         if let Some((_, engine)) = &self.engine {
             told(engine, TransportAction::Stop);
@@ -314,12 +356,14 @@ impl Desk {
 
     /// One block more rendered into the ring, if there's a song on and room.
     fn fill(&mut self) -> Filled {
-        let Some(at) = self.song.as_ref().and_then(|song| song.at) else {
+        let at = self.song.as_ref().and_then(|song| song.at);
+        let closed = self.filler.as_ref().is_some_and(Filler::is_closed);
+        if at.is_none() && (closed || self.ringing <= 0.0) {
             return Filled::Nothing;
-        };
-        if self.filler.as_ref().is_some_and(Filler::is_closed) {
+        }
+        if closed && let Some(at) = at {
             // Another interface was chosen: on from there on the new card.
-            let turn = *lock(&self.turn);
+            let turn = self.answered;
             let here = lock(&self.shared.place).as_ref().map_or(at, |place| place.now().seconds);
             let on = self.open_card().and_then(|()| {
                 let rate = self.filler.as_ref().map(Filler::rate);
@@ -331,7 +375,7 @@ impl Desk {
             if let Err(why) = on {
                 tracing::warn!(%why, "signal: the song stopped with its card");
                 self.stop();
-                self.say(turn, |place| *place = silent(Now { playing: false, ..place.now() }));
+                self.say_stopped();
                 return Filled::Nothing;
             }
         }
@@ -344,14 +388,19 @@ impl Desk {
         self.samples.clear();
         if let Err(why) = engine.render_into(u64::from(BLOCK), &mut self.samples) {
             tracing::warn!(%why, "signal: the song stopped rendering");
-            song.at = None;
+            (song.at, self.ringing) = (None, 0.0);
+            self.say_stopped();
             return Filled::Nothing;
         }
         filler.put(&self.samples);
-        let at = at + f64::from(BLOCK) / f64::from(*rate);
-        song.at = (at < song.ends + RING_OUT).then_some(at);
-        if song.at.is_none() {
-            told(engine, TransportAction::Stop);
+        let block = f64::from(BLOCK) / f64::from(*rate);
+        match at {
+            Some(at) if at + block < song.ends + RING_OUT => song.at = Some(at + block),
+            Some(_) => {
+                told(engine, TransportAction::Stop);
+                (song.at, self.ringing) = (None, TAILS);
+            }
+            None => self.ringing -= block,
         }
         Filled::More
     }
