@@ -5,15 +5,20 @@
 //! and what a hand decided about them go along; or the next cut would put
 //! the old song back.
 
-use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    vec,
+    vec::Vec,
+};
 
 use comping::LaneId;
-use editing::{EditGroup, EditGroupId, EditingAction, Moment, service::SOURCE};
+use editing::{EditGroup, EditGroupId, EditingAction, GroupTrack, Moment, service::SOURCE};
 use item::{Item, ItemError, ItemId, Items};
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
 
-use crate::{Edited, edited::SHORTEST};
+use crate::{Edited, Groups, edited::SHORTEST, plays, reach::plays_in};
 
 /// How long before its hit a slice may start and still be the one that is
 /// meant by the hit's place (a bar line it was moved to), seconds.
@@ -63,7 +68,7 @@ pub fn whole<'a>(project: &'a ProjectState, tracks: &'a [TrackId]) -> impl Itera
 /// go together, those of a mic with nothing there too.
 pub fn with_groups(project: &ProjectState, tracks: &[TrackId], items: &[Item]) -> Vec<TrackId> {
     let groups = project.editing.groups().iter();
-    let reached = groups.filter(|group| items.iter().any(|item| is_on(group, item)));
+    let reached = groups.filter(|group| items.iter().any(|item| is_on(group, item) || is_uncut(project, group, item)));
     let members = reached.flat_map(|group| group.tracks.iter().map(|member| member.track));
     let all: BTreeSet<TrackId> = tracks.iter().copied().chain(members).collect();
     all.into_iter().collect()
@@ -85,6 +90,37 @@ fn is_edit(group: &EditGroup, track: TrackId, lane: LaneId) -> Option<bool> {
 /// Whether `item` is on either lane of `group`.
 pub fn is_on(group: &EditGroup, item: &Item) -> bool {
     on_edit(group, item).is_some()
+}
+
+/// Whether `lane` of `track` is either lane of `group`.
+pub fn has_lane(group: &EditGroup, track: TrackId, lane: LaneId) -> bool {
+    is_edit(group, track, lane).is_some()
+}
+
+/// Whether `item` is a mic's recording in `group` before its first cut: the
+/// mic has no lanes yet, and what it plays is what was recorded.
+pub fn is_uncut(project: &ProjectState, group: &EditGroup, item: &Item) -> bool {
+    let member = group.tracks.iter().find(|member| member.track == item.track);
+    member.is_some_and(|member| member.lanes.is_none()) && plays(project, item)
+}
+
+/// `rows` of items, those of one kit's mics that play made one row: what is
+/// done to a row is done to all of its mics at once.
+pub fn as_one(project: &ProjectState, rows: Vec<Vec<Item>>) -> Vec<Vec<Item>> {
+    let mut kits: BTreeMap<EditGroupId, Vec<Item>> = BTreeMap::new();
+    let mut out = Vec::new();
+    for row in rows {
+        let kit = row.first().and_then(|item| project.editing.group_of(item.track));
+        match kit.filter(|_| row.iter().all(|item| plays(project, item))) {
+            Some(kit) => kits.entry(kit.id).or_default().extend(row),
+            None => out.push(row),
+        }
+    }
+    for mut row in kits.into_values() {
+        row.sort_by(|a, b| a.position.total_cmp(&b.position));
+        out.push(row);
+    }
+    out
 }
 
 /// Whether `item` is on the edit lane of `group`.
@@ -172,13 +208,13 @@ impl<'a> Kit<'a> {
             recorded: played.min(until_seam.recorded),
         })
     }
+}
 
-    /// The name of its first item that is locked and reaches past `at`.
-    pub fn locked(&self, project: &ProjectState, at: f64) -> Option<String> {
-        let held = |item: &&Item| item.locked && item.end() > at && is_on(self.group, item);
-        let item = project.items.all().iter().find(held)?;
-        project.tracks.get(item.track).map(|track| track.name.clone())
-    }
+/// The track of the first item of `group` that is locked and reaches past `at`.
+pub fn locked(project: &ProjectState, group: &EditGroup, at: f64) -> Option<String> {
+    let held = |item: &&Item| item.locked && item.end() > at && (is_on(group, item) || is_uncut(project, group, item));
+    let item = project.items.all().iter().find(held)?;
+    project.tracks.get(item.track).map(|track| track.name.clone())
 }
 
 /// Where `at` is for `item`, in a group of `seams` or in none.
@@ -219,6 +255,17 @@ pub fn fades_over(items: &Items, seams: &[(&EditGroup, Seam)], item: &Item, at: 
 }
 
 impl Gone {
+    /// A stretch closed up alike on both lanes, or on a kit that has none yet.
+    pub fn alike((from, until): (f64, f64)) -> Gone {
+        let seam = |at| Seam { played: at, recorded: at };
+        Gone {
+            from: seam(from),
+            until: seam(until),
+            played: until - from,
+            recorded: until - from,
+        }
+    }
+
     /// The stretch on the edit lane (`edit`) or the source lane, and how
     /// much earlier what is after it there comes.
     fn on(&self, edit: bool) -> (f64, f64, f64) {
@@ -237,19 +284,27 @@ impl Gone {
 
 /// `item`, on a lane of `group`, cut at the ends of every stretch of `gone`
 /// (in order) in it: the pieces inside them, to be removed. `before` is
-/// what was there before any cut.
+/// what was there before any cut; `groups`, those the later pieces go in.
 ///
 /// # Errors
 /// What the item contract refuses.
-pub fn cut_out(to: &mut Edited, before: &Items, group: &EditGroup, item: &Item, gone: &[Gone]) -> Result<Vec<ItemId>, ItemError> {
+pub fn cut_out(
+    to: &mut Edited,
+    before: &Items,
+    group: &EditGroup,
+    item: &Item,
+    gone: &[Gone],
+    groups: &mut Groups,
+) -> Result<Vec<ItemId>, ItemError> {
     let edited = is_edited(group, item);
     let mut out = Vec::new();
     let mut piece = item.id;
     let over = |from: f64, until: f64| item.end() > from + SHORTEST && item.position < until - SHORTEST;
-    for (from, until, _) in gone
+    for (n, (from, until, _)) in gone
         .iter()
         .map(|stretch| stretch.on(edited))
-        .filter(|(from, until, _)| over(*from, *until))
+        .enumerate()
+        .filter(|(_, (from, until, _))| over(*from, *until))
     {
         if edited && only_fades(before, item, from) {
             continue;
@@ -260,7 +315,10 @@ pub fn cut_out(to: &mut Edited, before: &Items, group: &EditGroup, item: &Item, 
             break;
         }
         match to.split(inside, until)? {
-            Some(later) => piece = later,
+            Some(later) => {
+                to.regroup(later, item.group, n, groups)?;
+                piece = later;
+            }
             None => break,
         }
     }
@@ -325,6 +383,159 @@ pub fn opened(project: &ProjectState, seams: &[(&EditGroup, Seam)], seconds: f64
         .map(|(group, seam)| {
             let to = |at: f64, from: f64| Moment::At(if at >= from - SHORTEST { at + seconds } else { at });
             (group.id, group.retimed(|at| to(at, seam.recorded), |at| to(at, seam.played)))
+        })
+        .collect();
+    put(project, &changed)
+}
+
+/// Items of one mic by time, each with the furthest end so far.
+struct Row<'a>(Vec<(&'a Item, f64)>);
+
+impl<'a> Row<'a> {
+    fn of(items: impl Iterator<Item = &'a Item>) -> Row<'a> {
+        let mut row: Vec<(&Item, f64)> = items.map(|item| (item, item.end())).collect();
+        row.sort_by(|(a, _), (b, _)| a.position.total_cmp(&b.position));
+        let mut furthest = f64::NEG_INFINITY;
+        for (_, till) in &mut row {
+            furthest = furthest.max(*till);
+            *till = furthest;
+        }
+        Row(row)
+    }
+
+    /// Those with `at` in them, the latest first.
+    fn holding(&self, at: f64) -> impl Iterator<Item = &'a Item> + '_ {
+        let after = self.0.partition_point(|(item, _)| item.position <= at + SHORTEST);
+        let near = self.0[..after].iter().rev().take_while(move |(_, till)| *till > at);
+        near.map(|(item, _)| *item).filter(move |item| item.end() > at)
+    }
+}
+
+/// One mic's recordings, as they were and as they are.
+struct Recorded<'a> {
+    project: &'a ProjectState,
+    /// It has no lanes yet: what was recorded is what plays, on any lane.
+    uncut: bool,
+    was: Row<'a>,
+    now: Row<'a>,
+    items: &'a Items,
+    /// Those that are there since the edit.
+    new: Vec<&'a Item>,
+}
+
+/// Whether two items play the same of the same recording at the same time.
+fn same_sound(a: &Item, b: &Item) -> bool {
+    let place = |item: &Item| {
+        (
+            item.id,
+            item.lane,
+            item.position,
+            item.length,
+            item.offset,
+            item.rate,
+            item.reversed,
+        )
+    };
+    place(a) == place(b) && a.data.get(SOURCE) == b.data.get(SOURCE)
+}
+
+impl<'a> Recorded<'a> {
+    fn of(project: &'a ProjectState, now: &'a Items, member: &GroupTrack) -> Recorded<'a> {
+        let recorded = |item: &&Item| match member.lanes {
+            Some(lanes) => item.lane == Some(lanes.source),
+            None => plays(project, item),
+        };
+        let was: Vec<&Item> = project.items.on(member.track).filter(recorded).collect();
+        let ids: BTreeSet<ItemId> = was.iter().map(|item| item.id).collect();
+        // One that went off the track or the lane is not there any more.
+        let lanes: BTreeSet<Option<LaneId>> = was.iter().map(|item| item.lane).collect();
+        let is_new = |item: &Item| project.items.get(item.id).is_none();
+        let there = now.on(member.track).filter(|item| lanes.contains(&item.lane));
+        let there: Vec<&Item> = there.filter(|item| ids.contains(&item.id) || is_new(item)).collect();
+        Recorded {
+            project,
+            uncut: member.lanes.is_none(),
+            new: there.iter().copied().filter(|item| is_new(item)).collect(),
+            now: Row::of(there.into_iter()),
+            was: Row::of(was.into_iter()),
+            items: now,
+        }
+    }
+
+    fn went(&self) -> bool {
+        let (was, now) = (&self.was.0, &self.now.0);
+        was.len() != now.len() || was.iter().zip(now).any(|((was, _), (now, _))| !same_sound(was, now))
+    }
+
+    /// Where what was recorded at `at` is now, if this mic had anything
+    /// there: where it was when it's gone.
+    fn now(&self, at: f64) -> Option<f64> {
+        let heard = |item: &&Item| !self.uncut || plays_in(self.project, item, (at, at + SHORTEST));
+        let was = self.was.holding(at).find(heard)?;
+        let content = was.content_time(at);
+        let same = |item: &Item| (item.track, item.lane) == (was.track, was.lane) && item.data.get(SOURCE) == was.data.get(SOURCE);
+        // Where it was, to the last bit, when it hasn't gone anywhere.
+        let stayed = |item: &Item| same(item) && (item.content_time(at) - content).abs() < 1e-9;
+        if self.now.holding(at).any(stayed) {
+            return Some(at);
+        }
+        let itself = self.items.get(was.id).into_iter();
+        let there = itself
+            .chain(self.new.iter().copied())
+            .filter(|item| same(item))
+            .map(|item| (item.timeline_time(content), item))
+            .filter(|(there, item)| *there >= item.position - SHORTEST && *there < item.end())
+            .min_by(|(a, _), (b, _)| (a - at).abs().total_cmp(&(b - at).abs()));
+        Some(there.map_or(at, |(there, _)| there))
+    }
+
+    /// The first and the last moment between `from` and `to` that it has
+    /// something at: in the item that ends there, not in what follows it.
+    fn within(&self, from: f64, to: f64) -> Option<(f64, f64)> {
+        let over = self.was.0.iter().map(|(item, _)| item);
+        over.filter(|item| item.position < to && item.end() > from)
+            .map(|item| (item.position.max(from), (item.end() - 2.0 * SHORTEST).min(to)))
+            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+    }
+}
+
+/// The groups whose recordings are somewhere else in `now`: their hits,
+/// zones and what a hand decided gone along, wherever every mic went alike.
+/// A kit that isn't cut yet has nothing else that says where its hits are.
+#[must_use]
+pub fn hits_go_along(project: &ProjectState, now: &Items) -> Vec<ProjectAction> {
+    let changed: Vec<_> = project
+        .editing
+        .groups()
+        .iter()
+        .filter_map(|group| {
+            let mics = group.tracks.iter().map(|member| Recorded::of(project, now, member));
+            let mics: Vec<Recorded<'_>> = mics.collect();
+            if !mics.iter().any(Recorded::went) {
+                return None;
+            }
+            let there = |at: f64| {
+                let mut there = mics.iter().filter_map(|mic| mic.now(at));
+                let first = there.next().unwrap_or(at);
+                let alike = there.all(|other| (other - first).abs() < SHORTEST);
+                if alike { first.max(0.0) } else { at }
+            };
+            // A stretch goes as far as what is in it does. One whose two
+            // ends went apart stays: what it was drawn over is there no more.
+            let span = |from: f64, to: f64| {
+                let within = mics.iter().filter_map(|mic| mic.within(from, to));
+                let Some((first, last)) = within.reduce(|(a, b), (c, d)| (a.min(c), b.max(d))) else {
+                    return Some((from, to));
+                };
+                let last = last.max(first);
+                let (start, end) = (from + (there(first) - first), to + (there(last) - last));
+                let whole = end - start >= editing::events::SAME_STROKE;
+                Some(if whole { (start.max(0.0), end) } else { (from, to) })
+            };
+            // What is played is what was recorded until the first cut.
+            let uncut = mics.iter().all(|mic| mic.uncut);
+            let played = |at: f64| Moment::At(if uncut { there(at) } else { at });
+            Some((group.id, group.retimed_with(|at| Moment::At(there(at)), played, span)))
         })
         .collect();
     put(project, &changed)

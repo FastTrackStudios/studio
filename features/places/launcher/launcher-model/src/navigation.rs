@@ -883,12 +883,15 @@ impl Where {
     }
 
     /// Whether the transport (and the song's progress bar) shows under the
-    /// page: a set's Chart and Lyrics, and in Ignition each of its own tabs
-    /// in a set (not Realtime's busk, which has no song).
+    /// page: a set's Chart and Lyrics, in Ignition each of its own tabs in a
+    /// set (not Realtime's busk, which has no song), and in Signal each page
+    /// of the rig there, the song played beside it.
     pub fn shows_transport(&self) -> bool {
         match (self.top(), self.tab()) {
             (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => true,
-            (Some(Opened::Setlist(_)), Some(tab)) => self.drives_the_engine() && tab.is_lights(),
+            (Some(Opened::Setlist(_)), Some(tab)) => {
+                (self.drives_the_engine() && tab.is_lights()) || (self.app == App::Signal && tab.set() == Some(TabSet::Signal))
+            }
             _ => false,
         }
     }

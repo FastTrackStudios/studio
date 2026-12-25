@@ -149,6 +149,12 @@ impl<'a> Beats<'a> {
     fn step(&self, i: usize, division: u32) -> f64 {
         f64::from(self.bars[i].unit.max(1)) / f64::from(division.max(1))
     }
+
+    /// The line nearest `beat` of those `step` beats apart from the start of
+    /// bar `i`: an odd bar before it may not hold a whole number of them.
+    fn line_at(&self, i: usize, beat: f64, step: f64) -> f64 {
+        self.first[i] + ((beat - self.first[i]) / step).round() * step
+    }
 }
 
 /// A leader's line: where, why, how sure, the line nearest it as played
@@ -167,7 +173,7 @@ fn nearest_line(beats: &Beats<'_>, t: f64, division: u32) -> f64 {
     let b = beats.beat_of(t);
     let (bi, _) = beats.in_bar(b);
     let step = beats.step(bi, division);
-    beats.time_of((b / step).round() * step)
+    beats.time_of(beats.line_at(bi, b, step))
 }
 
 /// What became of a hit before its line is chosen.
@@ -941,9 +947,9 @@ fn candidates(
     };
     for div in divs {
         let step = beats.step(bi, div);
-        let k = (b / step).round();
+        let near = beats.line_at(bi, b, step);
         for dk in -2..=2 {
-            let lb = (k + f64::from(dk)) * step;
+            let lb = near + f64::from(dk) * step;
             // A triplet line only where its beat is a triplet beat (or
             // on the beat itself), a 16th only off them.
             let beat = lb.floor() as i64;
@@ -976,7 +982,7 @@ fn candidates(
         let div = grid.unwrap_or_else(|| triplet.get(&(nb.floor() as i64)).copied().unwrap_or(16));
         let (nbi, _) = beats.in_bar(nb);
         let step = beats.step(nbi, div);
-        let line = beats.time_of((nb / step).round() * step);
+        let line = beats.time_of(beats.line_at(nbi, nb, step));
         if let Some(e) = out.iter_mut().find(|(l, ..)| (l - line).abs() < 0.0005) {
             // A written note's line costs its distance alone, less the
             // pull: no penalty for being far, within the window.

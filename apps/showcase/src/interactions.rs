@@ -259,6 +259,7 @@ impl Fast {
             let (project, timeline, transport) = (desk.project(), desk.timeline(), desk.transport());
             let now = timeline_view_model::commands::Now {
                 held: &[],
+                held_from: None,
                 project,
                 timeline,
                 playing: transport.playing,

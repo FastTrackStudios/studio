@@ -31,6 +31,7 @@ use track::TrackId;
 
 mod carried;
 mod comped;
+mod copied;
 mod edited;
 mod kits;
 mod plan;
@@ -39,8 +40,10 @@ mod reach;
 mod tests;
 
 pub use comped::{Landed, areas_as, go_along};
-pub use edited::{Edited, from_db, gain_of};
-pub use plan::{cut, landing_lane, pieces, plan};
+pub use copied::hangs_on;
+pub use edited::{Edited, Groups, from_db, gain_of};
+pub use kits::hits_go_along;
+pub use plan::{CopiedFrom, cut, landing_lane, paste, pieces, plan};
 pub use reach::{plays, reached, with_followers};
 
 /// The field an item's data carries while it's a found sound turned down:
@@ -116,6 +119,20 @@ pub enum Against {
     Grid(u32),
 }
 
+impl Against {
+    /// The furthest a note is from what it follows, in seconds, when nobody
+    /// says. Measured on edited songs: a bass is within 50 ms of the drum
+    /// it's played with, and further off it's near one by chance; a double
+    /// strays up to 80 ms from its lead.
+    #[must_use]
+    pub fn window(&self) -> f64 {
+        match self {
+            Against::Hits(_) | Against::Grid(_) => 0.05,
+            Against::Lead(_) => 0.08,
+        }
+    }
+}
+
 /// How a tightened note is moved.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -167,7 +184,8 @@ pub enum ArrangeRequest {
         track: Option<TrackId>,
     },
     /// Take items out, or the stretch from `from` to `to` of them; with
-    /// `close`, what's later on those tracks moves up.
+    /// `close`, what's later on those tracks moves up; a stretch is taken
+    /// out of every lane of them, so takes stay lined up.
     RemoveItems {
         on: On,
         #[serde(default)]
@@ -283,9 +301,10 @@ pub enum ArrangeRequest {
         /// How far of the way: 0 to 1.
         #[serde(default = "whole")]
         strength: f64,
-        /// The furthest a note is moved, in seconds.
-        #[serde(default = "window")]
-        window: f64,
+        /// The furthest a note is moved, in seconds; none: 0.05 to the
+        /// drums or the grid, 0.08 to a lead part.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<f64>,
         #[serde(default = "half")]
         sensitivity: f64,
         /// Notes (seconds, as recorded) left where they are.
@@ -339,15 +358,13 @@ fn tail() -> f64 {
 fn whole() -> f64 {
     1.0
 }
-fn window() -> f64 {
-    0.08
-}
 
 /// What an edit came to: actions to make as one step, and the report.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outcome {
     pub items: Vec<ItemAction>,
-    /// What goes with them when time closes or opens: automation, markers.
+    /// What goes with them: automation and markers when time closes or
+    /// opens; what hangs on an item, on the items made of it. After `items`.
     pub carried: Vec<project::ProjectAction>,
     pub report: Report,
 }

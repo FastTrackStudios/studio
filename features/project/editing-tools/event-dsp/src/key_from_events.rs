@@ -106,7 +106,8 @@ pub fn made_name(source: &str) -> String {
 
 /// Whether an event is sure enough to key a gate: placed or checked by
 /// hand, or heard by a signal track, not bleed, and not doubted.
-fn sure(event: &Event) -> bool {
+#[must_use]
+pub fn is_sure(event: &Event) -> bool {
     event.origin != Origin::Auto || (by_signal(event) && !event.has(Flag::Bleed) && event.confidence >= MIN_CONFIDENCE)
 }
 
@@ -116,7 +117,7 @@ fn sure(event: &Event) -> bool {
 pub fn sure_events(events: &[Event], class: &str) -> Vec<f64> {
     let mut at: Vec<f64> = events
         .iter()
-        .filter(|e| e.class.as_str() == class && sure(e))
+        .filter(|e| e.class.as_str() == class && is_sure(e))
         .map(|e| e.at)
         .collect();
     at.sort_by(f64::total_cmp);

@@ -40,7 +40,7 @@ fn envelopes<'a>(project: &'a ProjectState, tracks: &'a [TrackId]) -> impl Itera
 }
 
 /// Whether effect `block` is in an item's own chain.
-fn on_item(project: &ProjectState, block: u64) -> bool {
+pub(crate) fn on_item(project: &ProjectState, block: u64) -> bool {
     matches!(project.effects.block(block), Some((effect_chains::Owner::Item(_), ..)))
 }
 

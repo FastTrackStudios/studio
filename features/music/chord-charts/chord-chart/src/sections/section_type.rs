@@ -455,7 +455,8 @@ impl SectionType {
         if input.starts_with('[') && input.contains(']') {
             // Find the closing bracket
             if let Some(close_bracket_idx) = input[1..].find(']') {
-                let name = &input[1..close_bracket_idx + 1]; // Extract name between brackets
+                // Its own spaces aside: a note taken out of `[Tag (down)]` leaves one.
+                let name = input[1..close_bracket_idx + 1].trim();
 
                 let remaining = input[close_bracket_idx + 2..].trim();
 
@@ -905,6 +906,14 @@ mod tests {
         assert!(!SectionType::Instrumental.should_number());
         assert!(!SectionType::Pre(Box::new(SectionType::Chorus)).should_number());
         assert!(!SectionType::Post(Box::new(SectionType::Chorus)).should_number());
+    }
+
+    /// A note taken out of a custom name's brackets leaves no space in it.
+    #[test]
+    fn a_custom_name_with_a_note_is_its_name() {
+        let tag = SectionType::parse_with_measure_count("[Tag (down)] 1").expect("a section");
+        assert_eq!(tag.section_type, SectionType::Custom("Tag".into()));
+        assert_eq!(tag.comment.as_deref(), Some("down"));
     }
 
     #[test]

@@ -16,7 +16,7 @@
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
-use comping::{Comping, LaneId};
+use comping::{Comping, LaneId, Segment};
 use item::{Item, ItemId, Items, KindValue};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -86,30 +86,34 @@ impl Song {
     }
 
     /// What a group track is cut from: its source lane's items once its
-    /// lanes are set up, else what it holds on no lane.
+    /// lanes are set up, else what it plays.
     #[must_use]
     pub fn source_items(&self, track: &GroupTrack) -> Vec<Item> {
-        self.on_lane(track.track, track.lanes.map(|lanes| lanes.source))
+        match track.lanes {
+            Some(lanes) => self.on_lane(track.track, Some(lanes.source)),
+            None => self.heard_items(track.track),
+        }
     }
 
     /// What `track` plays now, in time order: the items of the lane chosen
-    /// (a comp's areas, each lane's items there), else those on no lane.
+    /// (of a comp, each area's part of its lane's), and those on no lane.
     #[must_use]
     pub fn heard_items(&self, track: TrackId) -> Vec<Item> {
         let segments = self.lanes.get(&track).map(Comping::segments).unwrap_or_default();
-        if segments.is_empty() {
-            return self.on_lane(track, None);
-        }
-        let mut items: Vec<Item> = segments
-            .iter()
-            .flat_map(|s| {
-                self.on_lane(track, Some(s.lane))
-                    .into_iter()
-                    .filter(|i| i.position < s.end && s.start < i.end())
+        let in_area = |s: &Segment| {
+            let (start, end) = (s.start, s.end);
+            let over = move |i: &Item| i.position < end && start < i.end();
+            let parts = self.on_lane(track, Some(s.lane)).into_iter().filter(over);
+            parts.map(move |mut item| {
+                if item.position < start || end < item.end() {
+                    item.cut_to(item.position.max(start), item.end().min(end));
+                }
+                item
             })
-            .collect();
+        };
+        let mut items = self.on_lane(track, None);
+        items.extend(segments.iter().flat_map(in_area));
         items.sort_by(|a, b| a.position.total_cmp(&b.position).then(a.id.cmp(&b.id)));
-        items.dedup_by(|a, b| a.id == b.id);
         items
     }
 

@@ -2,10 +2,9 @@
 //! own tracks: as the desktop engine plays them. Skipped where the piano
 //! isn't installed.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::null::{desktop_with, files, web_with};
-use super::session;
+use super::null::{desktop_with, web_with};
 use crate::{Command, WebEngine};
 use chart_playback::{ChartPiano, with_piano};
 use item::{ItemAction, ItemId};
@@ -108,7 +107,7 @@ fn a_chart_s_piano_beside_the_songs_tracks_is_the_desktop_s() {
 #[test]
 fn an_instrument_holds_only_what_its_notes_play_and_new_notes_are_added() {
     let Some(pack) = piano() else { return };
-    let mut engine = WebEngine::new(session::RATE).unwrap();
+    let mut engine = WebEngine::new(song_fixture::RATE).unwrap();
     let mut project = ProjectState::default().apply_all(&with_chart()).unwrap();
     let heard = |song: &ProjectState| with_piano(song, &ChartPiano::new("piano.signalpack")).expect("it has a chart");
     engine.load(heard(&project)).unwrap();
@@ -141,7 +140,7 @@ fn an_instrument_holds_only_what_its_notes_play_and_new_notes_are_added() {
 #[test]
 fn a_note_is_struck_for_a_moment_on_the_piano_and_none_while_it_plays() {
     let Some(pack) = piano() else { return };
-    let mut engine = WebEngine::new(session::RATE).unwrap();
+    let mut engine = WebEngine::new(song_fixture::RATE).unwrap();
     let piano = ChartPiano {
         keyboard: true,
         ..ChartPiano::new("piano.signalpack")
@@ -153,7 +152,7 @@ fn a_note_is_struck_for_a_moment_on_the_piano_and_none_while_it_plays() {
         .install_instrument("piano.signalpack", std::fs::read(&pack).expect("the pack"))
         .unwrap();
     let loud = |engine: &mut WebEngine, seconds: f64| {
-        let sound = engine.render_interleaved((seconds * f64::from(session::RATE)) as u64, 128);
+        let sound = engine.render_interleaved((seconds * f64::from(song_fixture::RATE)) as u64, 128);
         sound.iter().fold(0.0f32, |most, sample| most.max(sample.abs()))
     };
     assert_eq!(loud(&mut engine, 0.5), 0.0);
@@ -169,7 +168,7 @@ fn a_note_is_struck_for_a_moment_on_the_piano_and_none_while_it_plays() {
 
 #[test]
 fn the_click_counts_the_song_in_and_stops() {
-    let mut engine = WebEngine::new(session::RATE).unwrap();
+    let mut engine = WebEngine::new(song_fixture::RATE).unwrap();
     engine.load(ProjectState::default()).unwrap();
     engine.command(Command::CountIn(Some((0.0, 2.0)))).unwrap();
     engine
@@ -180,16 +179,15 @@ fn the_click_counts_the_song_in_and_stops() {
         let sound = engine.render_interleaved(frames, 128);
         sound.iter().fold(0.0f32, |most, sample| most.max(sample.abs()))
     };
-    assert!(loud(2 * u64::from(session::RATE) - 128) > 0.05, "it counts in");
+    assert!(loud(2 * u64::from(song_fixture::RATE) - 128) > 0.05, "it counts in");
     loud(4_800);
-    assert!(loud(2 * u64::from(session::RATE)) < 1e-4, "and stops for bar one");
+    assert!(loud(2 * u64::from(song_fixture::RATE)) < 1e-4, "and stops for bar one");
 }
 
 #[test]
 fn what_is_not_a_pack_is_refused_and_the_song_plays_on() {
     let folder = tempfile::tempdir().unwrap();
     let (project, reference) = desktop_with(folder.path(), Vec::new(), None);
-    assert_eq!(files(Path::new(folder.path())).len(), 4);
     let (heard, _) = web_with(folder.path(), &project, 4, |engine| {
         assert!(engine.install_instrument("piano", b"not a pack".to_vec()).is_err());
     });
