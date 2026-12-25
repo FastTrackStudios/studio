@@ -12,7 +12,8 @@ use std::path::Path;
 use drive_access::{Level, OrgId, Project, ShareLink, Shared, SharedFile};
 use project::ProjectState;
 use setlist::SetlistStore as _;
-use studio_web_assembly::{FakeDrive, Files as _, MemoryFiles};
+use studio_web_assembly::FakeDrive;
+use text_files::{Files as _, MemoryFiles};
 
 /// The songs of the made-up library, each with its chart.
 pub const MADE_UP: [(&str, &str); 3] = [

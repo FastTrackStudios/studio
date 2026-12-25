@@ -48,6 +48,7 @@ pub(crate) const LEAVE: Icon = Icon(&["M18 6 6 18", "m6 6 12 12"]);
 pub(crate) const WRITE: Icon = Icon(&["M20 6 9 17l-5-5"]);
 pub(crate) const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
 pub(crate) const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
+const FIND: Icon = Icon(&["M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0", "m21 21-5-5"]);
 const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
 const EXTEND: Icon = Icon(&["M4 5v14", "M20 5v14", "M8 12h8", "m13 9 3 3-3 3", "m11 9-3 3 3 3"]);
 pub(crate) const EDIT: Icon = Icon(&[
@@ -101,7 +102,7 @@ pub(crate) fn Key(
     };
     // A long word is smaller, to stay in its key.
     let font = match says.chars().count() {
-        _ if wide > 1.0 => 15,
+        _ if wide > 1.0 => 14,
         0..=3 if strong => 18,
         0..=4 => 15,
         5 => 13,
@@ -245,7 +246,10 @@ fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
 /// The page's own word (`Notes · Quarter note · bar 1, beat 2`) with its
 /// place first and the rest under it.
 fn placed(status: &str) -> (String, String) {
-    let mut words: Vec<&str> = status.split(" \u{b7} ").filter(|word| *word != "Notes").collect();
+    let mut words: Vec<&str> = status
+        .split(" \u{b7} ")
+        .filter(|word| !["Notes", "voice 1"].contains(word))
+        .collect();
     let Some(at) = words.iter().position(|word| word.to_lowercase().starts_with("bar")) else {
         return (words.join(", "), String::new());
     };
@@ -317,7 +321,11 @@ fn TouchBar(pane: Pane) -> Element {
     };
     let panes = rsx! {
         for each in Pane::ALL {
-            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: 1.6, onpress: move |()| keyflow.choose_pane(each) }
+            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: 1.2, onpress: move |()| keyflow.choose_pane(each) }
+            // Words are typed on the phone's own keyboard, in the keys' place.
+            if each == Pane::Notes {
+                Key { mark: "pane-Words", says: "Words", lit: false, plain: true, wide: 1.2, onpress: move |()| keyflow.touch_words() }
+            }
         }
         match pane {
             Pane::Chords => rsx! {
@@ -328,6 +336,9 @@ fn TouchBar(pane: Pane) -> Element {
                     Key { mark: "joins", says: "Add", lit: now.joins, plain: true, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
                 }
                 Key { mark: "piano", says: "Piano", lit: now.piano, plain: true, icon: KEYS, onpress: move |()| touch.with_mut(|touch| touch.piano = !touch.piano) }
+            },
+            Pane::Marks => rsx! {
+                Key { mark: "find", says: "Find a mark", lit: false, plain: true, icon: FIND, onpress: move |()| keyflow.run(Action::Palette) }
             },
             Pane::Select => rsx! {
                 Key { mark: "more", says: "More", lit: (keyflow.menu)().is_some(), plain: true, icon: MORE, onpress: move |()| crate::menu::open(keyflow, (0.0, 0.0)) }
@@ -364,6 +375,7 @@ fn TouchBar(pane: Pane) -> Element {
                     Pane::Notes => rsx! { NoteKeys {} },
                     Pane::Select => rsx! { SelectionKeys {} },
                     Pane::Chords => rsx! { ChordPad {} },
+                    Pane::Marks => rsx! { crate::mark_pad::MarkPad {} },
                 }
                 Line { {panes} }
             }
@@ -577,7 +589,7 @@ fn SelectionKeys() -> Element {
             Does { action: Action::Transpose(-1), says: "Down", icon: DOWN }
         }
         Line {
-            Does { action: Action::Words, says: "Words", wide: 1.2 }
+            Does { action: Action::RemoveBar, says: "\u{2212} Bar", wide: 1.1 }
             Opens { choices: Choices::Section, says: "Section", lit: false, wide: 1.4 }
             Does { action: Action::AddBar, says: "+ Bar", wide: 1.1 }
             Opens { choices: Choices::Bar, says: "Bar", lit: false }
@@ -619,6 +631,11 @@ mod tests {
     fn the_line_over_the_keys_has_the_place_first() {
         let say = |main: &str, sub: &str| (main.to_owned(), sub.to_owned());
         assert_eq!(placed("Notes · Quarter note · bar 1, beat 2"), say("Bar 1, beat 2", "Quarter note"));
+        assert_eq!(
+            placed("Note C4 · quarter · voice 1 · bar 3, beat 2"),
+            say("Bar 3, beat 2", "Note C4, quarter"),
+            "the only voice there is, mostly"
+        );
         assert_eq!(placed("Bars 3 to 4"), say("Bars 3 to 4", ""));
         assert_eq!(placed("Rehearsal mark"), say("Rehearsal mark", ""));
         assert_eq!(placed(""), say("", ""));

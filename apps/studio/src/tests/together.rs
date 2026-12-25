@@ -474,6 +474,37 @@ fn a_batch_in_a_window_is_sent_once_when_its_step_closes() {
     );
 }
 
+/// A finger's drag on a phone's mixer: each move is sent as it's made, so
+/// the engine plays it, and one undo takes the whole drag back, the edit
+/// before it kept.
+#[test]
+fn a_fingers_drag_is_heard_as_it_goes_and_is_one_undo() {
+    let mut room = room(0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let gain_to = |gain: f64| {
+        let id = StripId::Track(TrackId(1));
+        run(&cody, MixerAction::SetVolume { id, gain }).expect("the fader moves");
+    };
+    let gain_in = |project: &project::ProjectState| project.mixer.strip(TrackId(1)).gain;
+    gain_to(0.8);
+    room.pump();
+    cody.borrow_mut().drag(true);
+    for gain in [0.7, 0.6, 0.5] {
+        gain_to(gain);
+        room.pump();
+        assert_eq!(gain_in(&room.engine.project.state()), gain, "heard as it goes");
+    }
+    cody.borrow_mut().drag(false);
+    gain_to(0.4);
+    run(&cody, project::HistoryAction::Undo).expect("the edit after it");
+    assert_eq!(gain_in(&cody.borrow().project()), 0.5, "the drag stays");
+    run(&cody, project::HistoryAction::Undo).expect("the drag");
+    assert_eq!(gain_in(&cody.borrow().project()), 0.8, "one undo takes the drag back");
+    run(&cody, project::HistoryAction::Redo).expect("the drag again");
+    assert_eq!(gain_in(&cody.borrow().project()), 0.5);
+}
+
 /// An agent's step open in a window: another client's isn't begun over it,
 /// nor does ending that one end it, and left open it ends by itself, so a
 /// person's next undo takes back their own edit and no more.

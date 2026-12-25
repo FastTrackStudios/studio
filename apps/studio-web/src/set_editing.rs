@@ -13,6 +13,9 @@ use drive_access::DriveError;
 /// What to say of a save that didn't go through as asked; none when it did.
 pub fn wrong(saved: Result<Saved, DriveError>) -> Option<String> {
     match saved {
+        Ok(saved) if saved.lost > 0 => {
+            Some("Changed elsewhere first, and part of what you changed is no longer in the set.".to_owned())
+        }
         Ok(saved) if saved.conflicts.is_empty() => None,
         Ok(_) => Some("Changed elsewhere first: read again from Drive. Make the edit again.".to_owned()),
         Err(why) => Some(format!("Not saved to Drive: {why}")),
@@ -47,18 +50,15 @@ pub fn use_editing(
     let library = library.clone();
     let act = use_callback(move |change: Change| {
         for action in change.actions {
-            if let Err(why) = library.store.execute(action) {
+            if let Err(why) = library.change(action) {
                 told(Some(why.to_string()));
                 return;
             }
         }
         told(None);
         let after = told.clone();
-        library::save_soon(&library, move |saved| {
-            if let Some(why) = wrong(saved) {
-                after(Some(why));
-            }
-        });
+        // Shown again too: another device's change may be under this one now.
+        library::save_soon(&library, move |saved| after(wrong(saved)));
         if let Some(set) = change.then {
             made(set);
         }
@@ -73,6 +73,7 @@ mod tests {
     use super::*;
     use crate::{fixture, library::Progress};
     use launcher_model::editing::{NewSet, add_song, make, move_by};
+    use setlist::SetlistAction;
     use std::rc::Rc;
     use studio_web_assembly::AnyDrive;
 
@@ -103,7 +104,7 @@ mod tests {
         let meant = now.after(&actions[actions.len() - 1..]).unwrap();
         assert_ne!(meant, now, "the last went up one");
         for action in actions {
-            here.store.execute(action).unwrap();
+            here.change(action).unwrap();
         }
         let saved = pollster::block_on(library::save(&here));
         assert_eq!(wrong(saved), None);
@@ -116,22 +117,22 @@ mod tests {
     }
 
     #[test]
-    fn a_set_changed_on_two_devices_says_so_and_keeps_the_first() {
+    fn a_set_changed_on_two_devices_has_what_both_did() {
         let drive = AnyDrive::Fake(fixture::drive(20_000).unwrap());
         let (here, there) = (opened(&drive), opened(&drive));
         let first = here.store.setlists().setlists().next().unwrap().clone();
         let set = first.id.clone();
         let named = |name: &str| launcher_model::editing::rename(&first, name).unwrap();
-        here.store.execute(named("First")).unwrap();
-        there.store.execute(named("Second")).unwrap();
+        let entries = first.entries.len();
+        let last = first.entries.last().unwrap().id;
+        here.change(named("First")).unwrap();
+        there.change(SetlistAction::RemoveEntry { setlist: set.clone(), entry: last }).unwrap();
         assert_eq!(wrong(pollster::block_on(library::save(&here))), None);
-        assert!(
-            wrong(pollster::block_on(library::save(&there)))
-                .unwrap()
-                .starts_with("Changed elsewhere first")
-        );
-        for library in [&here, &there, &opened(&drive)] {
-            assert_eq!(library.store.setlists().get(&set).unwrap().name, "First");
+        assert_eq!(wrong(pollster::block_on(library::save(&there))), None);
+        for library in [&there, &opened(&drive)] {
+            let sets = library.store.setlists();
+            let now = sets.get(&set).unwrap();
+            assert_eq!((now.name.as_str(), now.entries.len()), ("First", entries - 1));
         }
     }
 }

@@ -271,6 +271,7 @@ render-view = { path = "features/project/render/render-view" }
 routing-matrix = { path = "features/project/routing/routing-matrix" }
 sampler-pack-builder = { path = "features/instruments/sampler/sampler-pack-builder" }
 session-chart = { path = "features/music/chord-charts/session-chart" }
+setlist-drive = { path = "features/setlists/setlists/setlist-drive" }
 setlist-planner = { path = "features/setlists/planning/setlist-planner" }
 setlist-send = { path = "features/setlists/sending/setlist-send" }
 show-follow = { path = "features/session/transport-link/show-follow" }
@@ -563,6 +564,7 @@ telemetry-view = { path = "features/session/telemetry/telemetry-view" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
 tempo-map = { path = "features/project/tempo/tempo-map" }
 test-plugins = { path = "features/engine/plugin-hosting/test-plugins" }
+text-files = { path = "features/setlists/setlists/text-files" }
 theme = { path = "features/ui/kit/theme" }
 theme-widget = { path = "features/ui/kit/theme-widget" }
 time = { path = "foundation/time" }
