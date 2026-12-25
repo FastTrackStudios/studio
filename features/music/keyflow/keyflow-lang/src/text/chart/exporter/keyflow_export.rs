@@ -17,16 +17,20 @@ use crate::text::rests;
 pub fn chart_to_keyflow(chart: &Chart) -> String {
     let mut out = String::new();
 
-    if let Some(title) = chart.metadata.title.as_deref() {
-        out.push_str(title);
-        // `Title - Artist` is the header form the parser recognizes. Without
-        // the artist half, a title made of words that scan as chords ("American
-        // Idiot") is read back as a bar line, and the chart grows a section.
-        if let Some(artist) = chart.metadata.artist.as_deref()
-            && !artist.trim().is_empty()
-        {
-            out.push_str(" - ");
-            out.push_str(artist.trim());
+    if let Some(title) = chart.metadata.title.as_deref().map(str::trim) {
+        let artist = chart.metadata.artist.as_deref().map(str::trim).filter(|artist| !artist.is_empty());
+        // `Title - Artist` is the header form the parser recognizes.
+        let line = |name: &str| artist.map_or_else(|| name.to_owned(), |artist| format!("{name} - {artist}"));
+        // A title that would be read as music or a section (`Bridge`,
+        // "American Idiot") is named as the title.
+        let plain = line(title);
+        let reads = crate::text::chart::parse_chart(&format!("{plain}\n#C 120bpm 4/4\n\nVS 1\nC\n")).is_ok_and(|read| {
+            read.metadata.title.as_deref() == Some(title) && read.metadata.artist.as_deref() == artist && read.sections.len() == 1
+        });
+        if reads || title.contains('"') {
+            out.push_str(&plain);
+        } else {
+            out.push_str(&format!("{}\n\\title \"{title}\"", line("Chart")));
         }
         out.push('\n');
     }

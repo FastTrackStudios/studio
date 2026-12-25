@@ -348,3 +348,30 @@ fn a_twelve_eight_count_in_has_a_number_for_each_beat() {
     });
     assert!(numbers >= 2, "each bar's fourth beat: {numbers}");
 }
+
+#[test]
+fn a_last_line_has_company() {
+    for lines in 9..=22 {
+        let page = laid_out(&format!("Song - Band\n#C 100bpm 4/4\n\nVS\n{}", "C | F | G | C\n".repeat(lines)));
+        assert!(page.pages.last().expect("a page").systems.len() > 1, "{lines} lines");
+        assert_eq!(page.pages.iter().map(|page| page.systems.len()).sum::<usize>(), lines);
+    }
+}
+
+#[test]
+fn stacked_marks_stay_off_the_staff_above() {
+    let page = laid_out("Song - Band\n#C 100bpm 4/4\n\nVS 8\nC | F | G | C\n^\"One\" ^\"Two\" ^\"Three\" ->80bpm a tempo C | F | G | C\n");
+    let (size, at) = text(&page, "a tempo");
+    let upper = page.beat_positions.iter().find(|beat| beat.system == 0).expect("line one");
+    assert!(at.y - size > upper.staff_y + upper.staff_height, "{at:?}");
+}
+
+#[test]
+fn words_side_by_side_take_one_row() {
+    let second_line = |bar: &str| {
+        let page = laid_out(&format!("Song - Band\n#C 100bpm 4/4\n\nVS 8\nC | F | G | C\n{bar} | F | G\n"));
+        page.beat_positions.iter().find(|beat| beat.system == 1).expect("line two").staff_y
+    };
+    let beside = second_line("^\"A\" C / ^\"B\" F / | ^\"C\" G ^\"D\" Am ^\"E\" F ^\"F\" C");
+    assert_eq!(beside, second_line("^\"A\" C / F / | ^\"C\" G Am F C"));
+}

@@ -202,3 +202,10 @@ fn a_sections_first_chord_pushed_leaves_its_own_bar_plain() {
         );
     }
 }
+
+#[test]
+fn a_chord_pushed_over_a_barline_of_six_eight_has_its_own_beat() {
+    let page = render("Song - Band\n#C 100bpm 6/8\n\nVS 2\nC /// Bbmaj7 /// | 'F#m7b5\n");
+    let places: Vec<f64> = symbols(&page.scene).iter().map(|symbol| symbol.1).collect();
+    assert!(places.windows(2).all(|pair| pair[1] - pair[0] > 20.0), "{places:?}");
+}
