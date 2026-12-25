@@ -166,8 +166,10 @@ pub fn says(pick: Pick, name: &str, degree: u8, names: Names) -> String {
         };
         match names {
             Names::Letters => {
-                let root = format!("{}{sign}", theory::shown(root));
-                format!("{root}{}", short(quality))
+                let root = theory::shown(root);
+                // A chart in numbers says its sign first: ♭5.
+                let (before, after) = if root.contains(|c: char| c.is_ascii_digit()) { (sign, "") } else { ("", sign) };
+                format!("{before}{root}{after}{}", short(quality))
             }
             Names::Numbers => format!("{sign}{degree}{}", short(quality)),
             Names::Roman => {
@@ -184,6 +186,16 @@ pub fn says(pick: Pick, name: &str, degree: u8, names: Names) -> String {
         Pick::Flat => shape(own, "♭"),
         Pick::Sharp => shape(own, "♯"),
         Pick::Bass => "/".to_owned(),
+    }
+}
+
+/// A number with a figure after it (`5` and `7`), to be told apart: what
+/// stands on the line, and what is raised.
+fn raised(says: &str) -> (&str, &str) {
+    let mut figures = says.match_indices(|c: char| c.is_ascii_digit());
+    match (figures.next(), figures.next()) {
+        (Some((one, _)), Some((two, _))) if two == one + 1 => says.split_at(two),
+        _ => (says, ""),
     }
 }
 
@@ -372,7 +384,11 @@ pub fn ShapeKeys() -> Element {
                                 keyflow.pick_shape(shaping, n);
                             }
                         },
-                        "{says}"
+                        "aria-label": "{says}",
+                        "{raised(&says).0}"
+                        if !raised(&says).1.is_empty() {
+                            span { style: "font-size:0.72em; margin:0 0 0.6em 1px;", "{raised(&says).1}" }
+                        }
                     }
                 }
             }
@@ -455,5 +471,8 @@ mod tests {
         assert_eq!(says(Pick::Shape(ChordShape::HalfDiminished), "Bdim", 7, Names::Roman), "viiø");
         assert_eq!(says(Pick::Flat, "Am", 6, Names::Letters), "A♭m");
         assert_eq!(says(Pick::Flat, "Am", 6, Names::Numbers), "♭6m");
+        assert_eq!(says(Pick::Flat, "6m", 6, Names::Letters), "♭6m", "a chart in numbers");
+        assert_eq!(raised("57"), ("5", "7"), "not fifty-seven");
+        assert_eq!(["5maj7", "2m7", "G7", "♭5"].map(|says| raised(says).1), [""; 4]);
     }
 }

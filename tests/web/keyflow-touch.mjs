@@ -108,7 +108,7 @@ const run = async ([name, width, height]) => {
       await key("way"); await until(`document.querySelector('[data-touch-bar="Write"] [data-touch-key="kind-Chords"][data-lit="true"]')`); const b = await bar(2); await tap(b.x + 4, b.cy); await wait(150);
       const was = await names("chord");
       const tall = async () => (await rect("[data-touch-bar]")).h, stands = await tall();
-      for (const k of ["degree-2", "sharp", "qualities", "quality-7", "qualities-more", "quality-9", "qualities"]) { await key(k); await drawn(); }
+      for (const k of ["degree-2", "sharp", "rest", "qualities", "quality-7", "qualities-more", "quality-9", "qualities"]) { await key(k); await drawn(); }
       check("a chord written, the caret goes on by itself a bar", await until(`/3\\.1\\.00/.test(document.querySelector("[data-touch-told]")?.innerText ?? "")`), await told());
       await key("bass"); check("the keys say the bass is next", /Choose the bass/.test(await told()), await told()); await key("degree-3"); await drawn(); await wait(200); await shot("3-chords");
       await key("rest"); await wait(150); check("the other keys take the first ones' place", !!(await rect('[data-touch-key="up"]')) && (await tall()) === stands, `${stands} ${await tall()}`);
@@ -124,6 +124,31 @@ const run = async ([name, width, height]) => {
       await two(3); check("three fingers redo it", (await names("chord")) === moved);
       for (let i = 0; i < 8 && (await names("chord")) !== was; i++) await two(2);
       check("and undo goes all the way back", (await names("chord")) === was);
+    });
+    // A chord's key held: its shapes, over the finger.
+    await step("shapes", async () => {
+      const b = await bar(2), was = await names("chord"), five = await rect('[data-touch-key="degree-5"]'), open = '[data-shapes="5"]';
+      const says = (f) => ev(`(() => { const e = [...document.querySelectorAll("[data-shape]")], r = e.map((x) => x.getBoundingClientRect()); return (${f})(e, r); })()`);
+      const held = async () => { await touch("touchStart", [[five.cx, five.cy]]); return until(`document.querySelector('${open}')`, 4000); };
+      const gone = () => until(`!document.querySelector("[data-shapes]")`, 4000);
+      const turned = async (from) => { await until(`[...document.querySelectorAll('[data-anchor][data-kind="chord"]')].map((e) => e.getAttribute("aria-label")).join("|") !== ${JSON.stringify(from)}`, 6000); await drawn(); return names("chord"); };
+      const undo = async (to) => { await key("undo"); return until(`[...document.querySelectorAll('[data-anchor][data-kind="chord"]')].map((e) => e.getAttribute("aria-label")).join("|") === ${JSON.stringify(to)}`, 6000); };
+      await tap(b.x + 4, b.cy); await drawn(); const stood = await scroll();
+      check("a chord's key held opens its shapes", await held()); await shot("4-shapes");
+      const box = await says(`(e, r) => ({ n: e.length, small: r.filter((x) => x.width < 43.9 || x.height < 44).length, out: r.filter((x) => x.x < 0 || x.y < 0 || x.right > innerWidth || x.bottom > innerHeight).length, top: Math.min(...r.map((x) => x.y)) })`);
+      check("each a finger wide and on the page", box.n === 15 && !box.small && !box.out, JSON.stringify(box));
+      const first = await says(`(e, r) => { const i = r.findIndex((x) => ${five.cx} >= x.x && ${five.cx} < x.right && ${five.y} - x.bottom < 12); return i < 0 ? "" : e[i].dataset.shape; }`);
+      await touch("touchMove", [[five.cx, five.y - 30]]); check("what suits it is right over the finger, and lit when slid to", /7$/.test(first) && await until(`document.querySelector('[data-over="true"]')?.dataset.shape === ${JSON.stringify(first)}`, 3000), first);
+      await touch("touchEnd", []); const put = await turned(was);
+      check("lifted on it, it is written", put !== was && await gone(), put.slice(0, 200)); check("and the page stood still", String(await scroll()) === String(stood) && !(await ev("getSelection().toString()")));
+      check("one undo takes it away", await undo(was), (await names("chord")).slice(0, 200));
+      await tap(b.x + 4, b.cy); await drawn(); await held(); await touch("touchMove", [[five.cx, five.y - 30]]); await wait(60); await touch("touchMove", [[width / 2, box.top - 12]]); await wait(60); await touch("touchEnd", []);
+      check("lifted outside, nothing is", (await gone()) && (await names("chord")) === was);
+      await key("degree-5"); const plain = await turned(was);
+      await held(); await touch("touchEnd", []); await wait(200); const sus = await rect('[data-shape$="sus4"]'); check("lifted on the key, they stay", !!sus);
+      if (sus) await tap(sus.cx, sus.cy); const shaped = await turned(plain); check("and one pressed shapes the chord in hand", /sus4/.test(shaped) && shaped.split("|").length === plain.split("|").length, shaped.slice(0, 200));
+      for (let i = 0; i < 6 && (await names("chord")) !== was; i++) { await key("undo"); await wait(250); await drawn(); }
+      check("and undo goes back", (await names("chord")) === was);
     });
     await step("notes", async () => {
       const b0 = await bar(3); await tap(b0.x + b0.w * 0.3, b0.cy);

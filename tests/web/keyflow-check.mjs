@@ -2012,6 +2012,9 @@ async function typedOver(origin) {
     check(at("a chart opens"), await ann.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')`));
     await nowait(500);
     await ann.click('[data-phone="edit"]');
+    // The pencil opens what is written with; a thing is selected first in Select.
+    await ann.until(`document.querySelector('[data-touch-key="pane-Select"]')`, 5000);
+    await ann.click('[data-touch-key="pane-Select"]');
     await ann.until(`document.querySelector('[data-touch-key="more"]')`, 5000);
     for (const chord of ["C", "Dm", "F#m7"]) {
       const opened = await opens(), was = await held();
