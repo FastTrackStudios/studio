@@ -653,6 +653,8 @@ fn push_strokes(cuts: &[Ticks], place: &Place, step: Ticks, out: &mut Vec<Stroke
         if end > start {
             let pushed = end == place.written;
             let pulled_on = end == place.written_end && place.end > place.written_end;
+            // The rest of the beat a pull comes in on.
+            let late = step > 0 && start == place.start && start > place.written && end - start < step && end < place.end;
             // Off its beats, it's a value of its own.
             let beat = step > 0 && !pushed && start < place.written_end;
             out.push(Stroke {
@@ -660,7 +662,7 @@ fn push_strokes(cuts: &[Ticks], place: &Place, step: Ticks, out: &mut Vec<Stroke
                 end,
                 kind: Kind::Chord,
                 beat,
-                tied: pushed || pulled_on,
+                tied: pushed || pulled_on || late,
                 marks: Vec::new(),
             });
         }
