@@ -972,6 +972,23 @@ impl ChannelModel {
         }
     }
 
+    /// The makeup, dB, in force.
+    const fn makeup_db(&self) -> f64 {
+        match self {
+            Self::Generic(c) => c.makeup_db,
+            Self::La2a(c) => c.makeup_db(),
+            Self::ProC(c) => c.makeup_db,
+        }
+    }
+
+    fn set_makeup_db(&mut self, db: f64) {
+        match self {
+            Self::Generic(c) => c.makeup_db = db,
+            Self::La2a(c) => c.set_makeup_db(db),
+            Self::ProC(c) => c.makeup_db = db,
+        }
+    }
+
     fn reduction(&self) -> f64 {
         match self {
             Self::Generic(c) => c.gain_reduction_db(),
@@ -1129,6 +1146,9 @@ pub struct CompressorProcessor {
     /// How far the mix comes after the dry signal beside it, instead of
     /// inside a style that has its own: 0 to 1.
     mix_last: Glide,
+    /// The simple models' mix, and their makeup, dB.
+    simple_mix: Glide,
+    simple_makeup: Glide,
     /// The simple models' [`CompressorConfig::mix_over`].
     mix_over: Glide,
     program: Program,
@@ -1185,6 +1205,8 @@ impl CompressorProcessor {
                 if prepared.config.parallel.is_none() { 0.0 } else { 1.0 },
                 prepared.effective_rate(),
             ),
+            simple_mix: Glide::at(prepared.config.mix, prepared.effective_rate()),
+            simple_makeup: Glide::at(prepared.channel.makeup_db(), prepared.effective_rate()),
             mix_over: Glide::at(prepared.config.mix_over, prepared.effective_rate()),
             program: Program::new(prepared.effective_rate()),
             // The simple models are made on the audio thread, and the chain
@@ -1211,6 +1233,8 @@ impl CompressorProcessor {
         self.parallel.aim(prepared.config.parallel, rate);
         self.aim_mix(rate);
         self.mix_over.aim(prepared.config.mix_over, rate);
+        self.simple_mix.aim(prepared.config.mix, rate);
+        self.simple_makeup.aim(prepared.channel.makeup_db(), rate);
         self.program.set_rate(rate);
         match prepared.config.model {
             Model::Generic(_) | Model::La2aGray(_) => {
@@ -1323,6 +1347,8 @@ impl CompressorProcessor {
         self.aim_mix(self.spec.sample_rate * self.oversampler.factor().ratio() as f64);
         self.mix_last.snap();
         self.mix_over.snap();
+        self.simple_mix.snap();
+        self.simple_makeup.snap();
         self.program.reset();
         self.meter = MeterSnapshot::default();
         if let Model::ProC(c) = self.config.model {
@@ -1450,10 +1476,12 @@ impl CompressorProcessor {
 
     fn process_simple_frame(&mut self, input: [f64; 2], sidechain: [f64; 2]) -> [f64; 2] {
         let peak = sidechain[0].abs().max(sidechain[1].abs());
-        let mix = self.config.mix * (1.0 + self.mix_over.step());
+        let mix = self.simple_mix.step() * (1.0 + self.mix_over.step());
+        let makeup_db = self.simple_makeup.step();
         let mut output = input;
         for ((sample, detector_sample), channel) in output.iter_mut().zip(sidechain).zip(&mut self.channels) {
             let detector = self.config.stereo_link.mul_add(peak - detector_sample.abs(), detector_sample.abs());
+            channel.set_makeup_db(makeup_db);
             let wet = channel.process(*sample, detector);
             *sample = if self.parallel.is_idle() {
                 mix.mul_add(wet - *sample, *sample)

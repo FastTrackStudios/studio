@@ -375,7 +375,7 @@ fn Told(pane: Pane) -> Element {
         // While the next change is being kept, what was said of the last one stands: no flicker at each press.
         match &*saving {
             Saving::Saving => {}
-            Saving::Here | Saving::Waiting(_) => kept.set(crate::notes::phone_line(&saving)),
+            Saving::Here | Saving::HereForNow | Saving::Waiting(_) => kept.set(crate::notes::phone_line(&saving)),
             _ => kept.set(""),
         }
         matches!(*saving, Saving::Failed(_))

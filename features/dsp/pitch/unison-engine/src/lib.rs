@@ -158,6 +158,8 @@ pub struct Unison {
     playing: Values,
     granted: Option<u32>,
     gain: f64,
+    /// The gain on each side, on its way there.
+    level: [dsp_core::Glide; 2],
     engine: Box<UnisonEngine>,
     /// The block in `f64`, left and right.
     left: Vec<f64>,
@@ -191,6 +193,7 @@ impl Unison {
             values,
             None,
             output_gain(&values),
+            [dsp_core::Glide::new(f64::from(rate.hz())); 2],
             Box::new(engine(&values, rate, max_frames)),
             vec![0.0; frames],
             vec![0.0; frames],
@@ -334,7 +337,7 @@ impl Processor for UnisonProcessor {
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {
-                    *into = (*from * self.gain) as f32;
+                    *into = (*from * self.level[channel].next(self.gain)) as f32;
                 }
             }
         }

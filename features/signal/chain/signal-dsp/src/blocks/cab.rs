@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use crate::block::{BlockProcessor, Unavailable};
 use crate::param::{ParamSpec, Unit};
 
-/// The longest IR kept: 4096 taps, about 85 ms at 48 kHz.
+/// The longest IR kept: 4096 taps, about 85 ms at 48 kHz (as long at a higher rate).
 pub const MAX_TAPS: usize = 4096;
 
 pub(super) const PARAMS: &[ParamSpec] = &[ParamSpec::new("level", "Level", Unit::Db, -24.0, 24.0, 0.0)];
@@ -28,13 +28,14 @@ pub struct Cab {
 }
 
 impl Cab {
-    /// From a WAV file's bytes (channel 0).
+    /// From a WAV file's bytes (channel 0), brought to `sample_rate`: a
+    /// response measured at another rate would be a cabinet of another size.
     ///
     /// # Errors
     ///
     /// When the bytes aren't a WAV this reads, or hold no samples.
-    pub fn from_wav(bytes: &[u8]) -> Result<Self, Unavailable> {
-        let ir = crate::wav::first_channel(bytes).map_err(|why| Unavailable::Failed {
+    pub fn from_wav(bytes: &[u8], sample_rate: f64) -> Result<Self, Unavailable> {
+        let (mut ir, recorded_at) = crate::wav::first_channel(bytes).map_err(|why| Unavailable::Failed {
             why: alloc::format!("cab IR: {why}"),
         })?;
         if ir.is_empty() {
@@ -42,16 +43,26 @@ impl Cab {
                 why: "cab IR has no samples".into(),
             });
         }
-        Ok(Self::from_ir(ir))
+        let recorded_at = f64::from(recorded_at);
+        let kept = |rate: f64| dsp_core::f64_to_index(dsp_core::count_to_f64(MAX_TAPS) * (rate / 48_000.0).max(1.0));
+        // No more than is kept (a room's file can be long).
+        ir.truncate(kept(recorded_at));
+        let ir = dsp_core::resample::resample_response(ir, recorded_at, sample_rate);
+        Ok(Self::kept(ir, kept(sample_rate)))
     }
 
     /// From an IR in memory.
     #[must_use]
-    pub fn from_ir(mut ir: Vec<f32>) -> Self {
+    pub fn from_ir(ir: Vec<f32>) -> Self {
+        Self::kept(ir, MAX_TAPS)
+    }
+
+    /// From no more than `most` taps of `ir`.
+    fn kept(mut ir: Vec<f32>, most: usize) -> Self {
         if ir.is_empty() {
             ir.push(1.0);
         }
-        ir.truncate(MAX_TAPS);
+        ir.truncate(most);
         let taps = trim_tail(&ir);
         ir.truncate(taps);
         ir.reverse();
@@ -154,6 +165,22 @@ impl BlockProcessor for Cab {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_response_measured_at_another_rate_lasts_as_long_and_is_as_loud() {
+        let ir: Vec<f32> = (0..600u16).map(|i| 0.1 * libm::expf(-f32::from(i) / 100.0)).collect();
+        let bytes = crate::wav::write_mono_f32(&ir, 48_000);
+        let steady = |rate: f64| {
+            let mut cab = Cab::from_wav(&bytes, rate).ok().expect("a cabinet");
+            let (mut l, mut r) = (vec![1.0_f32; 2_000], vec![1.0_f32; 2_000]);
+            cab.process(&mut l, &mut r);
+            (cab.taps(), l.last().copied().unwrap_or(0.0))
+        };
+        let (taps, level) = steady(48_000.0);
+        let (twice, same) = steady(96_000.0);
+        assert!(twice.abs_diff(taps * 2) < 40, "{twice} taps at 96 kHz for {taps} at 48");
+        assert!((same / level - 1.0).abs() < 0.02, "{same} is not {level}");
+    }
 
     #[test]
     fn an_impulse_comes_out_as_the_ir() {

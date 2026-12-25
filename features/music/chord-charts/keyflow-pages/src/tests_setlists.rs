@@ -192,6 +192,7 @@ fn Root() -> Element {
             projects: Projects(Rc::new(project)),
             read: Some(crate::supply::Reader(Rc::new(slowly))),
             sign_in: None,
+            only_here: None,
         }),
         home_first: true,
         ..Supply::default()
@@ -612,6 +613,7 @@ fn SignedOut() -> Element {
         projects: use_hook(|| Projects(Rc::new(|_| Err("none".to_owned())))),
         read: None,
         sign_in: Some(use_callback(|()| SIGNED_IN.set(SIGNED_IN.get() + 1))),
+        only_here: None,
     };
     let supply = use_hook(|| Supply {
         sets: Some(sets),
