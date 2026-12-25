@@ -494,7 +494,16 @@ fn followed(
     let takes = |item| project.compings.get(Owner::Item(item));
     let sounding: Vec<item::Item> = match kind {
         audio_item::KIND => audio_item::comp::pieces(on_track, lanes, takes),
-        midi_item::KIND => audio_item::comp::pieces_uncrossed(on_track, lanes, takes),
+        midi_item::KIND => {
+            let song = item::Song::new(&project.tempo, &project.timebases);
+            let pieces = |whole| audio_item::comp::pieces_uncrossed([whole], lanes, takes);
+            on_track
+                .flat_map(|whole| {
+                    let cut = pieces(whole).into_iter();
+                    cut.map(|piece| midi_item_player::piece_of(whole, piece, &song)).collect::<Vec<_>>()
+                })
+                .collect()
+        }
         _ => on_track.cloned().collect(),
     };
     sounding.into_iter().filter(|item| item_plays(checked, kinds, item)).collect()

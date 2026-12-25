@@ -216,6 +216,25 @@ fn of_a_midi_tracks_takes_only_what_is_chosen_is_heard() {
     engine.project.execute_all(comp).unwrap();
     // The first take's third note is on the edge: it's the second's there.
     assert_eq!(heard(), [12_000, 36_000, 72_000, 96_000], "the first take, then the second");
+    // Half the tempo from 1 s: the second take's third beat and a half is
+    // 1.5 s on, wherever the comp cuts it.
+    let slower = tempo_map::TempoAction::AddTempoPoint {
+        point: tempo_map::TempoPoint::new(1.0, 60.0),
+    };
+    engine.project.execute_all(vec![slower.into()]).unwrap();
+    let whole = on(CompingAction::AuditionLane { lane: Some(LaneId(2)) });
+    engine.project.execute_all(vec![whole]).unwrap();
+    let take = heard();
+    engine
+        .project
+        .execute_all(vec![on(CompingAction::AuditionLane { lane: None })])
+        .unwrap();
+    let comped = heard();
+    let areas = engine.project.state().comping(project::lanes::Owner::Track(TrackId(1)));
+    let edge = (areas.comps()[0].areas[1].start * 48_000.0) as usize;
+    let after = |all: &[usize]| all.iter().copied().filter(|at| *at >= edge).collect::<Vec<_>>();
+    assert!(!after(&take).is_empty(), "{take:?} from {edge}");
+    assert_eq!(after(&comped), after(&take), "from the edge on, the second take's own notes");
 }
 
 #[test]

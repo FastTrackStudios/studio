@@ -8,7 +8,7 @@
 use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
 
 use editing::{EditGroup, EditGroupId, EditingAction, Moment, service::SOURCE};
-use item::{Item, ItemError, ItemId};
+use item::{Item, ItemError, ItemId, Items};
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
 
@@ -181,13 +181,16 @@ pub fn place(seams: &[(&EditGroup, Seam)], item: &Item, at: f64) -> f64 {
 
 /// Whether slice `item` only fades out over `at`, under the next one: it is
 /// left whole.
-fn only_fades(item: &Item, at: f64) -> bool {
-    item.position < at && item.end() - at <= item.fade_out.seconds + SHORTEST
+fn only_fades(items: &Items, item: &Item, at: f64) -> bool {
+    let next = |other: &Item| {
+        (other.lane, other.id != item.id) == (item.lane, true) && other.position > item.position && other.position <= at + SHORTEST
+    };
+    item.position < at && item.end() - at <= item.fade_out.seconds + SHORTEST && items.on(item.track).any(next)
 }
 
 /// Whether `item` is a slice of a group of `seams` that [`only_fades`] there.
-pub fn fades_over(seams: &[(&EditGroup, Seam)], item: &Item, at: f64) -> bool {
-    seams.iter().any(|(group, _)| is_edited(group, item)) && only_fades(item, at)
+pub fn fades_over(items: &Items, seams: &[(&EditGroup, Seam)], item: &Item, at: f64) -> bool {
+    seams.iter().any(|(group, _)| is_edited(group, item)) && only_fades(items, item, at)
 }
 
 impl Gone {
@@ -222,12 +225,12 @@ pub fn cut_out(to: &mut Edited, group: &EditGroup, item: &Item, gone: &[Gone]) -
         .map(|stretch| stretch.on(edited))
         .filter(|(from, until, _)| over(*from, *until))
     {
-        if edited && only_fades(item, from) {
+        if edited && only_fades(&to.items, item, from) {
             continue;
         }
         let inside = to.split(piece, from)?.unwrap_or(piece);
         out.push(inside);
-        if edited && only_fades(item, until) {
+        if edited && only_fades(&to.items, item, until) {
             break;
         }
         match to.split(inside, until)? {

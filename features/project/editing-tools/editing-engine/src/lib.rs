@@ -635,8 +635,9 @@ const WRITTEN_FROM: &str = "written_from";
 
 /// Generated notes as a MIDI item on each track they're for, from the
 /// song's start (positions in the project's beats, 960 ticks a quarter).
-/// One written there from this group before is written again: its notes of
-/// these pitches are replaced, the others stay.
+/// What was written there from this group before is written again: the notes
+/// of these pitches are replaced, and everything else about its items (other
+/// notes, name, colour, lane) stays.
 fn written(song: &Song, group: &EditGroup, notes: &[editing::GeneratedNote], ids: &mut Ids) -> Vec<item::ItemAction> {
     let ticks = |at: f64| (song.tempo.beats_at(time::Seconds(at)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
     let mark = KindValue::Number(group.id.0 as f64);
@@ -646,36 +647,59 @@ fn written(song: &Song, group: &EditGroup, notes: &[editing::GeneratedNote], ids
     }
     let mut out = Vec::new();
     for (track, notes) in by_track {
-        let before: Vec<&item::Item> = song
+        let again: BTreeSet<u8> = notes.iter().map(|note| note.pitch.min(127)).collect();
+        let mut before: Vec<(&item::Item, midi_item::MidiItem)> = song
             .items
             .on(track)
             .filter(|item| item.data.get(WRITTEN_FROM) == Some(&mark))
+            .filter_map(|item| Some((item, midi_item::MidiItem::of(item)?)))
             .collect();
-        out.extend(before.iter().map(|item| item::ItemAction::RemoveItem { id: item.id }));
-        let first = before.first();
-        let mut content = first
-            .filter(|item| item.position == 0.0 && item.offset == 0.0)
-            .and_then(|item| midi_item::MidiItem::of(item))
-            .unwrap_or_default();
-        let again: BTreeSet<u8> = notes.iter().map(|note| note.pitch.min(127)).collect();
-        content.notes.retain(|_, note| !again.contains(&note.pitch));
-        let kept: BTreeSet<midi_item::NoteId> = content.notes.keys().copied().collect();
-        content.notation.retain(|id, _| kept.contains(id));
-        let next = kept.last().map_or(0, |id| id.0) + 1;
-        for (id, note) in (next..).zip(&notes) {
-            let start = ticks(note.at).max(0);
-            let length = (ticks(note.at + note.length.max(0.001)) - start).max(1);
-            content.notes.insert(
-                midi_item::NoteId(id),
-                midi_item::Note::new(start, length, note.pitch.min(127), note.velocity.clamp(1, 127)),
-            );
+        for (_, content) in &mut before {
+            content.notes.retain(|_, note| !again.contains(&note.pitch));
+            let kept: BTreeSet<midi_item::NoteId> = content.notes.keys().copied().collect();
+            content.notation.retain(|id, _| kept.contains(id));
+        }
+        // The one whose beats are the song's is written into. One that was
+        // moved or cut since keeps what else it holds.
+        let in_place =
+            |item: &item::Item| (item.position, item.offset, item.rate) == (0.0, 0.0, 1.0) && item.ruler == timebase::Ruler::Project;
+        let at = before.iter().position(|(item, _)| in_place(item));
+        let into = at.map(|at| before.remove(at));
+        for (item, content) in before {
+            let id = item.id;
+            out.push(if content.notes.is_empty() && content.events.is_empty() {
+                item::ItemAction::RemoveItem { id }
+            } else {
+                let data = content.write_into(&item.data);
+                item::ItemAction::SetItemData { id, data }
+            });
         }
         let end = notes.iter().map(|n| n.at + n.length).fold(0.0, f64::max) + 1.0;
-        let end = first.map_or(end, |item| end.max(item.end()));
-        let id = first.map_or_else(|| ids.take(), |item| item.id);
-        let mut item = content.item(id, track, 0.0, end);
-        item.data.insert(WRITTEN_FROM.to_string(), mark.clone());
-        out.push(item::ItemAction::AddItem { item });
+        let add = |content: &mut midi_item::MidiItem| {
+            let next = content.notes.keys().map(|id| id.0 + 1).max().unwrap_or(0);
+            for (id, note) in (next..).zip(&notes) {
+                let start = ticks(note.at).max(0);
+                let length = (ticks(note.at + note.length.max(0.001)) - start).max(1);
+                content.notes.insert(
+                    midi_item::NoteId(id),
+                    midi_item::Note::new(start, length, note.pitch.min(127), note.velocity.clamp(1, 127)),
+                );
+            }
+        };
+        if let Some((item, mut content)) = into {
+            add(&mut content);
+            let (id, data) = (item.id, content.write_into(&item.data));
+            out.push(item::ItemAction::SetItemData { id, data });
+            if end > item.end() {
+                out.push(item::ItemAction::TrimItem { id, start: 0.0, end });
+            }
+        } else {
+            let mut content = midi_item::MidiItem::default();
+            add(&mut content);
+            let mut item = content.item(ids.take(), track, 0.0, end);
+            item.data.insert(WRITTEN_FROM.to_string(), mark.clone());
+            out.push(item::ItemAction::AddItem { item });
+        }
     }
     out
 }

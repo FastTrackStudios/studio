@@ -750,6 +750,33 @@ mod kits {
     }
 
     #[test]
+    fn time_taken_from_the_last_slices_long_fade_is_taken_from_the_slice_too() {
+        let mut before = kit();
+        for track in [AMP, DI] {
+            let last = lane(&before, track, EDIT)[5].clone();
+            let end = ItemAction::TrimItem {
+                id: last.id,
+                start: last.position,
+                end: last.position + 1.9,
+            };
+            let fade = ItemAction::SetFades {
+                id: last.id,
+                fade_in: 0.005,
+                fade_out: 1.5,
+            };
+            before = but(&before, &[end, fade]);
+        }
+        let (cut, _) = after(&before, &bars(6.8, 7.2));
+        let length = |project: &ProjectState| lane(project, AMP, EDIT)[5..].iter().map(|slice| slice.length).sum::<f64>();
+        assert!(
+            (length(&before) - length(&cut) - 0.4).abs() < 0.03,
+            "{} then {}",
+            length(&before),
+            length(&cut)
+        );
+    }
+
+    #[test]
     fn a_locked_recording_keeps_its_kits_time() {
         let before = kit();
         let id = lane(&before, AMP, SOURCE)[0].id;
