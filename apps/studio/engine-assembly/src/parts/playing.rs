@@ -7,7 +7,6 @@ use std::path::Path;
 #[allow(unused_imports)]
 use crate::*;
 
-use mixer::{Input, MixerAction, Monitoring};
 use project::Project as _;
 
 /// How many of a song's changes the document takes at once: a big song
@@ -67,7 +66,7 @@ impl Engine {
     /// Whether the song plays a click of its own (a click track): the
     /// metronome is off for it.
     pub fn song_has_a_click(&self) -> bool {
-        song_transport::has_its_own_click(&self.project.state())
+        chart_playback::has_its_own_click(&self.project.state())
     }
 
     /// The metronome, when it's on, only on the beats from `span`'s start to
