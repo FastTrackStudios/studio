@@ -67,6 +67,29 @@ pub struct Live {
     tapped: Cell<Option<f64>>,
     /// The patch played before the one playing: its tail may still ring.
     before: RefCell<Option<String>>,
+    /// The patch the rig last said it plays, and when one was last asked of
+    /// it here (a rig on another machine says the old one a moment longer).
+    heard: RefCell<String>,
+    asked: Cell<Option<Instant>>,
+}
+
+/// How long the rig may take to say it plays what was asked of it.
+const ANSWERS: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// `profile` on the patch the rig calls `heard`, if it has it.
+fn put_on(profile: &mut Profile, heard: &str) -> bool {
+    for stack in &mut profile.stacks {
+        let is = |patch: &signal_performance::Patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == heard;
+        if let Some(at) = stack.patches.iter().position(is) {
+            stack.playing_patch = at;
+            profile.playing = Playing {
+                stack: stack.id.clone(),
+                patch: stack.patches[at].id.clone(),
+            };
+            return true;
+        }
+    }
+    false
 }
 
 impl Live {
@@ -85,7 +108,10 @@ impl Live {
     ) -> Live {
         let rate = rig.rate();
         let tuner = Tuner::start(Arc::downgrade(&rig), rate);
+        let heard = RefCell::new(rig.playing());
         Live {
+            heard,
+            asked: Cell::default(),
             rig,
             document,
             files,
@@ -101,6 +127,23 @@ impl Live {
             tapped: Cell::default(),
             before: RefCell::default(),
         }
+    }
+
+    /// Whether a tempo was tapped on it.
+    #[must_use]
+    pub fn is_tapped(&self) -> bool {
+        self.tapped.get().is_some()
+    }
+
+    /// The tempo tapped, bpm.
+    #[must_use]
+    pub fn tapped_bpm(&self) -> Option<f64> {
+        self.tapped.get()
+    }
+
+    /// The tapped tempo was another song's.
+    pub fn forget_tap(&self) {
+        self.tapped.set(None);
     }
 
     /// Taking over from `before`, the same rig made again: what was done on
@@ -123,21 +166,7 @@ impl Live {
         if let Some(bpm) = self.tapped.get() {
             profile.tempo_bpm = bpm;
         }
-        let heard = self.rig.playing();
-        for stack in &mut profile.stacks {
-            if let Some(at) = stack
-                .patches
-                .iter()
-                .position(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == heard)
-            {
-                stack.playing_patch = at;
-                profile.playing = signal_performance::Playing {
-                    stack: stack.id.clone(),
-                    patch: stack.patches[at].id.clone(),
-                };
-                break;
-            }
-        }
+        put_on(&mut profile, &self.rig.playing());
         profile
     }
 }
@@ -314,6 +343,16 @@ pub struct SongOverridesNow {
     pub on_edit: Callback<signal_cues::OverrideEdit, Result<(), String>>,
 }
 
+impl SongOverridesNow {
+    /// What it overrides in `scope`.
+    fn blocks(&self, scope: &signal_cues::Scope) -> signal_cues::Blocks {
+        match scope {
+            signal_cues::Scope::Song => self.overrides.song_wide.clone(),
+            signal_cues::Scope::Scene(patch) => self.overrides.scenes.get(patch).cloned().unwrap_or_default(),
+        }
+    }
+}
+
 impl PartialEq for Rig {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.live, &other.live)
@@ -387,7 +426,7 @@ pub fn module_of(profile: &Profile, module: &signal_performance::layout::Module)
 }
 
 /// Where an edit of the song's own values goes, and what keeps it.
-type OverrideScope = (signal_cues::Scope, Callback<signal_cues::OverrideEdit, Result<(), String>>);
+type OverrideScope = (signal_cues::Scope, SongOverridesNow);
 
 impl Rig {
     /// Made once, in the root (its signals are the root's).
@@ -427,15 +466,68 @@ impl Rig {
             EditScope::Song => signal_cues::Scope::Song,
             EditScope::Scene => signal_cues::Scope::Scene(self.profile.peek().playing_id()),
         };
-        Some((scope, song.on_edit))
+        Some((scope, song))
     }
 
     /// `edit` of the song on's overrides kept (the app's), said when refused.
     pub fn edit_overrides(&self, edit: signal_cues::OverrideEdit) {
         let Some(song) = self.song.peek().clone() else { return };
-        if let Err(why) = song.on_edit.call(edit) {
+        if let Err(why) = self.edit_song(&song, edit, None) {
             self.say(format!("Not changed: {why}"));
         }
+    }
+
+    /// `edit` of `song`'s overrides kept, and heard: a rig on another machine
+    /// has nobody else to lay them.
+    fn put_song(&self, song: &SongOverridesNow, edit: signal_cues::OverrideEdit) -> Result<(), String> {
+        let mut next = song.overrides.clone();
+        next.edit(&edit)?;
+        song.on_edit.call(edit)?;
+        let profile = self.profile.peek();
+        let id = profile.playing_id();
+        let laid = |overrides: &signal_cues::SongOverrides| {
+            let mut chain = profile.playing_patch().chain.clone();
+            overrides.apply(&id, &mut chain);
+            chain
+        };
+        let rig = &*self.live.rig;
+        let tells = follow::chain_changes(&id, &laid(&song.overrides), &laid(&next), &|block, key| {
+            follow::rest_of(rig, block, key)
+        });
+        follow::tell(rig, tells).map_err(|why| why.to_string())
+    }
+
+    /// `edit` of `song`'s overrides kept, and undoable: knob `knob` on the
+    /// move is one step.
+    fn edit_song(&self, song: &SongOverridesNow, edit: signal_cues::OverrideEdit, knob: Option<&str>) -> Result<(), String> {
+        use signal_cues::OverrideEdit as Edit;
+        let scope = match &edit {
+            Edit::Set { scope, .. }
+            | Edit::Bypass { scope, .. }
+            | Edit::RevertParam { scope, .. }
+            | Edit::RevertBlock { scope, .. }
+            | Edit::RevertScope { scope }
+            | Edit::Put { scope, .. } => Some(scope.clone()),
+            Edit::SetProfile { .. } => None,
+        };
+        self.put_song(song, edit)?;
+        let Some(scope) = scope else { return Ok(()) };
+        let title = song.title.clone();
+        let was = || Step::Song {
+            blocks: song.blocks(&scope),
+            title: title.clone(),
+            scope: scope.clone(),
+        };
+        match knob {
+            Some(knob) => {
+                let knob = format!("{title} {scope:?} {knob}");
+                if self.live.history.borrow_mut().turned(&knob, Instant::now(), was) {
+                    self.history_changed();
+                }
+            }
+            None => self.did(was()),
+        }
+        Ok(())
     }
 
     /// Block `block` of the playing scene as the song on plays it: the
@@ -522,11 +614,12 @@ impl Rig {
     /// the order they came.
     fn take_waiting(&self) {
         let Some(footswitch) = &self.live.footswitch else { return };
-        for (switch, hold) in footswitch.take_presses() {
-            self.perform(PerformAction::Press { switch, hold });
+        let now = Instant::now();
+        for action in footswitch.take_programmed() {
+            self.perform_at(action, now, true);
         }
-        for action in footswitch.take_actions() {
-            self.perform(action);
+        for (action, ago) in footswitch.take_aged() {
+            self.perform_at(action, now.checked_sub(ago).unwrap_or(now), false);
         }
     }
 
@@ -551,7 +644,8 @@ impl Rig {
             .flat_map(|stack| &stack.patches)
             .find(|patch| patch.id == playing.patch)
             .map_or_else(|| playing.patch.0.clone(), |patch| patch.name.clone());
-        match host.program.call(playing.patch.0.clone()) {
+        let called = signal_cues::called(&self.profile.peek(), &playing);
+        match host.program.call(called) {
             Ok(()) => self.say(format!("Programmed: {name}")),
             Err(why) => self.say(format!("Not programmed: {why}")),
         }
@@ -572,11 +666,21 @@ impl Rig {
     /// Does `action` on the profile, and what it says on the rig.
     /// What it played, when it played a patch.
     pub fn perform(&self, action: PerformAction) -> Option<Playing> {
+        self.perform_at(action, Instant::now(), false)
+    }
+
+    /// As [`perform`](Self::perform), done at `at`; `programmed` by the show
+    /// followed, which leaves a tuner that's up as it is.
+    fn perform_at(&self, action: PerformAction, at: Instant, programmed: bool) -> Option<Playing> {
         let mut profile = self.profile;
         let outcome = profile.write().apply(action.clone());
         if let Ok(outcome) = &outcome {
             let shown = self.tuner.peek().shown;
-            let (after, carry) = logic::tuner_rule(shown, outcome);
+            let (after, carry) = if programmed {
+                (shown, true)
+            } else {
+                logic::tuner_rule(shown, outcome)
+            };
             if after != shown {
                 self.show_tuner(after);
             }
@@ -592,14 +696,14 @@ impl Rig {
                     self.live.before.replace(Some(was));
                 }
                 // Playing, not editing: the session's profile isn't changed.
-                if !self.live.rig.play(&id) {
+                if !self.ask(&id) {
                     tracing::warn!(%id, "the rig has no such patch");
                 }
                 self.keep_tapped();
                 return Some(playing);
             }
-            Ok(Outcome::Toggle { block }) => self.set_bypass(&block, None),
-            Ok(Outcome::Tap) => self.tap_tempo(),
+            Ok(Outcome::Toggle { block }) => self.toggle_heard(&block),
+            Ok(Outcome::Tap) => self.tapped(at),
             Ok(Outcome::Song) => match crate::tablet::song_now() {
                 Some(song) => song.next.call(()),
                 None => tracing::info!("a Song switch with no set open"),
@@ -614,8 +718,12 @@ impl Rig {
 
     /// The tempo tapped once: from the second tap on, it's the tempo.
     pub fn tap_tempo(&self) {
+        self.tapped(Instant::now());
+    }
+
+    fn tapped(&self, at: Instant) {
         let mut taps = self.taps;
-        let bpm = taps.write().tap(Instant::now());
+        let bpm = taps.write().tap(at);
         if let Some(bpm) = bpm {
             self.play_at(bpm);
         }
@@ -633,6 +741,7 @@ impl Rig {
     /// playing: at a tap, and whenever the patch is another or is built again.
     fn keep_tapped(&self) {
         let Some(bpm) = self.live.tapped.get() else { return };
+        self.live.rig.follow_tempo(bpm);
         let profile = self.profile.peek();
         let id = profile.playing_id();
         for each in signal_cues::synced_times(&profile.playing_patch().chain, bpm) {
@@ -733,21 +842,38 @@ impl Rig {
     /// Apply block preset `name` to block `block` of the playing patch:
     /// every value it holds and its on/off, on the rig and in the profile.
     pub fn apply_block_preset(&self, block: &str, kind: &str, name: &str) {
-        let preset = match self.live.files.load_preset(kind, name) {
+        let mut preset = match self.live.files.load_preset(kind, name) {
             Ok(preset) => preset,
             Err(why) => {
                 self.say(format!("Preset {name} didn't load: {why}"));
                 return;
             }
         };
-        if self.override_scope().is_some() {
-            for (key, value) in &preset.params {
-                self.set_parameter(block, key, *value);
+        let found = self.profile.peek().blocks().into_iter().find(|each| each.id == block);
+        let Some(found) = found.map(|each| self.shown(&each)) else { return };
+        preset.params = crate::library::stated(kind, &preset, &found.params);
+        if let Some((scope, song)) = self.override_scope() {
+            if self.scene_keeps(|_| true, block) {
+                return self.say("This scene has its own: change it in SCENE");
             }
-            self.set_bypass(block, Some(preset.bypass));
+            let mut wanted = preset.params.clone();
+            // What the preset doesn't say rests, whatever the block had.
+            for key in found.params.keys().filter(|key| !preset.params.contains_key(*key)) {
+                if let Some(rest) = follow::rest_of(&*self.live.rig, &found, key) {
+                    wanted.insert(key.clone(), rest);
+                }
+            }
+            // One edit, and one step to undo.
+            let mut blocks = song.blocks(&scope);
+            let own = blocks.entry(block.to_owned()).or_default();
+            own.params.extend(wanted);
+            own.bypass = Some(preset.bypass);
+            if let Err(why) = self.edit_song(&song, signal_cues::OverrideEdit::Put { scope, blocks }, None) {
+                return self.say(format!("Not changed: {why}"));
+            }
         } else {
             self.change_block(block, |found| {
-                found.params.extend(preset.params.iter().map(|(key, value)| (key.clone(), *value)));
+                found.params.clone_from(&preset.params);
                 found.bypass = preset.bypass;
             });
         }
@@ -790,7 +916,9 @@ impl Rig {
                 .iter()
                 .any(|block| block.id == *id && block.kind == signal::BlockKind::Signal(kind.to_owned()))
         };
-        if let Some(block) = self.replacing.peek().clone().filter(|id| !of_kind(id)) {
+        // Looked up first: a block in its place is picked, which writes it.
+        let replacing = self.replacing.peek().clone();
+        if let Some(block) = replacing.filter(|id| !of_kind(id)) {
             self.edit_blocks(BlockEdit::Replace {
                 block,
                 with: crate::library::from_preset(kind, name, &preset),
@@ -798,6 +926,9 @@ impl Rig {
             return self.say(name);
         }
         if let Ok(id) = self.change_playing(|chain| crate::library::apply_block(chain, kind, &preset, target.as_deref())) {
+            let mut preset = preset;
+            let had = self.profile.peek().blocks().into_iter().find(|each| each.id == id);
+            preset.params = crate::library::stated(kind, &preset, &had.map(|had| had.params).unwrap_or_default());
             let mut applied = self.applied;
             applied.write().insert(id.clone(), (name.to_owned(), preset));
             self.say(format!("{name} on {id}"));
@@ -950,6 +1081,30 @@ impl Rig {
         }));
     }
 
+    /// `back` as it's put on now: what is being played stays, the patch and
+    /// each stack's last one, where `back` has them.
+    fn as_played(&self, mut back: Profile) -> Profile {
+        let here = self.profile.peek();
+        let has = |playing: &Playing| {
+            let stack = back.stacks.iter().find(|stack| stack.id == playing.stack);
+            stack.is_some_and(|stack| stack.patches.iter().any(|patch| patch.id == playing.patch))
+        };
+        if has(&here.playing) {
+            back.playing = here.playing.clone();
+        }
+        for stack in &mut back.stacks {
+            let last = here
+                .stacks
+                .iter()
+                .find(|mine| mine.id == stack.id)
+                .and_then(|mine| mine.patches.get(mine.playing_patch));
+            if let Some(at) = last.and_then(|last| stack.patches.iter().position(|patch| patch.id == last.id)) {
+                stack.playing_patch = at;
+            }
+        }
+        back
+    }
+
     /// Hear the patch as it was before the browser's try, or with it.
     pub fn compare(&self, before: bool) {
         let Some(mut now) = self.trying.peek().clone() else { return };
@@ -961,7 +1116,7 @@ impl Rig {
             now.after = self.profile.peek().clone();
         }
         now.before_heard = before;
-        self.put_profile(if before { now.before.clone() } else { now.after.clone() });
+        self.put_profile(self.as_played(if before { now.before.clone() } else { now.after.clone() }));
         let mut trying = self.trying;
         trying.set(Some(now));
     }
@@ -972,14 +1127,29 @@ impl Rig {
         let mut trying = self.trying;
         let Some(now) = trying.take() else { return };
         if !keep {
-            self.change(now.before);
+            // The patch tried on, and no other edited since.
+            let mut back = self.profile.peek().clone();
+            let tried = now.before.playing.clone();
+            let was = now.before.stacks.into_iter().find(|stack| stack.id == tried.stack);
+            let was = was.and_then(|stack| stack.patches.into_iter().find(|patch| patch.id == tried.patch));
+            let on = back.stacks.iter_mut().find(|stack| stack.id == tried.stack);
+            let on = on.and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == tried.patch));
+            if let (Some(on), Some(was)) = (on, was) {
+                *on = was;
+            }
+            self.change(back);
         }
     }
 
     /// Knob `knob` turned, from the profile `was`: undoable, a turn a step.
     fn turned(&self, knob: &str, was: impl FnOnce() -> Profile) {
         let knob = format!("{} {knob}", self.profile.peek().playing_id());
-        if self.live.history.borrow_mut().turned(&knob, Instant::now(), was) {
+        if self
+            .live
+            .history
+            .borrow_mut()
+            .turned(&knob, Instant::now(), || Step::Profile(was()))
+        {
             self.history_changed();
         }
     }
@@ -992,6 +1162,8 @@ impl Rig {
             .blocks()
             .into_iter()
             .find(|b| b.id == block)
+            // As it's shown and heard: the song's own values too.
+            .map(|b| self.shown(&b))
             .map(|b| signal_performance::presets::BlockPreset {
                 params: b.params,
                 bypass: b.bypass,
@@ -1062,18 +1234,62 @@ impl Rig {
         toast.set(Some((text.into(), Instant::now())));
     }
 
+    /// Whether an edit in the SONG scope isn't what's heard: the scene
+    /// playing has its own of it in `block`, which the song plays.
+    fn scene_keeps(&self, has: impl Fn(&signal_cues::BlockOverride) -> bool, block: &str) -> bool {
+        let song = self.song.peek();
+        *self.scope.peek() == EditScope::Song
+            && song
+                .as_ref()
+                .and_then(|song| song.overrides.scenes.get(&self.profile.peek().playing_id()))
+                .and_then(|scene| scene.get(block))
+                .is_some_and(has)
+    }
+
+    /// A switch's block turned the other way from how it's heard: where the
+    /// song on has its own say of it, that is what's flipped. The profile's
+    /// would change nothing, laid over again a moment later.
+    fn toggle_heard(&self, block: &str) {
+        let id = self.profile.peek().playing_id();
+        let says = |blocks: &std::collections::BTreeMap<String, signal_cues::BlockOverride>| {
+            blocks.get(block).is_some_and(|over| over.bypass.is_some())
+        };
+        let scope = self.song.peek().as_ref().and_then(|song| {
+            if song.overrides.scenes.get(&id).is_some_and(says) {
+                Some(signal_cues::Scope::Scene(id.clone()))
+            } else {
+                says(&song.overrides.song_wide).then_some(signal_cues::Scope::Song)
+            }
+        });
+        let found = self.profile.peek().blocks().into_iter().find(|b| b.id == block);
+        let (Some(scope), Some(found)) = (scope, found) else {
+            return self.set_bypass(block, None);
+        };
+        let now = !self.shown(&found).bypass;
+        self.edit_overrides(signal_cues::OverrideEdit::Bypass {
+            scope,
+            block: block.to_owned(),
+            bypass: Some(now),
+        });
+        self.live.rig.bypass(&id, block, now);
+    }
+
     /// Bypass block `block` of the playing patch (`None`: flip it), in the
     /// profile (the engine follows).
     pub fn set_bypass(&self, block: &str, bypass: Option<bool>) {
-        if let Some((scope, on_edit)) = self.override_scope() {
+        if let Some((scope, song)) = self.override_scope() {
             let found = self.profile.peek().blocks().into_iter().find(|b| b.id == block);
             let Some(found) = found.map(|b| self.shown(&b)) else { return };
             let now = bypass.unwrap_or(!found.bypass);
-            if let Err(why) = on_edit.call(signal_cues::OverrideEdit::Bypass {
+            if self.scene_keeps(|over| over.bypass.is_some(), block) {
+                return self.say("This scene has its own: change it in SCENE");
+            }
+            let edit = signal_cues::OverrideEdit::Bypass {
                 scope,
                 block: block.to_owned(),
                 bypass: Some(now),
-            }) {
+            };
+            if let Err(why) = self.edit_song(&song, edit, None) {
                 return self.say(format!("Not changed: {why}"));
             }
             self.live.rig.bypass(&self.profile.peek().playing_id(), block, now);
@@ -1088,13 +1304,17 @@ impl Rig {
     /// profile (the engine follows).
     pub fn set_parameter(&self, block: &str, key: &str, value: f64) {
         // The song on's, not the profile's: kept with the song, heard now.
-        if let Some((scope, on_edit)) = self.override_scope() {
-            if let Err(why) = on_edit.call(signal_cues::OverrideEdit::Set {
+        if let Some((scope, song)) = self.override_scope() {
+            if self.scene_keeps(|over| over.params.contains_key(key), block) {
+                return self.say("This scene has its own: change it in SCENE");
+            }
+            let edit = signal_cues::OverrideEdit::Set {
                 scope,
                 block: block.to_owned(),
                 param: key.to_owned(),
                 value,
-            }) {
+            };
+            if let Err(why) = self.edit_song(&song, edit, Some(&format!("{block}/{key}"))) {
                 return self.say(format!("Not changed: {why}"));
             }
             self.live.rig.set(&self.profile.peek().playing_id(), block, key, value);
@@ -1144,7 +1364,14 @@ impl Rig {
     /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
     pub fn nudge(&self, block: &str, parameter: &Parameter, delta: f64) {
         let key = signal::parameter_key(&parameter.id);
-        let now = self.value(block, &key, parameter);
+        // From where the layer it goes to has it.
+        let now = match self.override_scope() {
+            Some(_) => self.value(block, &key, parameter),
+            None => {
+                let own = self.profile.peek().blocks().into_iter().find(|each| each.id == block);
+                own.and_then(|own| own.params.get(&key).copied()).unwrap_or(parameter.default)
+            }
+        };
         self.set_parameter(block, &key, stepped(parameter, now, delta));
     }
 
@@ -1202,8 +1429,24 @@ impl Rig {
                 if back == now {
                     back.name = called;
                 }
-                self.put_profile(back);
+                self.put_profile(self.as_played(back));
                 Some(Step::Profile(now))
+            }
+            Step::Song { title, scope, blocks } => {
+                let Some(song) = self.song.peek().clone().filter(|song| song.title == title) else {
+                    self.say(format!("That was changed in {title}: not undone here"));
+                    return None;
+                };
+                let now = song.blocks(&scope);
+                let edit = signal_cues::OverrideEdit::Put {
+                    scope: scope.clone(),
+                    blocks,
+                };
+                if let Err(why) = self.put_song(&song, edit) {
+                    self.say(format!("Not undone: {why}"));
+                    return None;
+                }
+                Some(Step::Song { title, scope, blocks: now })
             }
             Step::File(file) => match file.revert(&*self.live.files) {
                 Ok(inverse) => Some(Step::File(inverse)),
@@ -1218,7 +1461,14 @@ impl Rig {
     /// The playing patch's blocks that module `module` (of the layout)
     /// holds, kept as its preset `name`.
     pub fn save_module_preset(&self, module: &signal_performance::layout::Module, name: &str) {
-        let preset = module_of(&self.profile.peek(), module);
+        // As it's shown and heard: the song's own values too.
+        let mut heard = self.profile.peek().clone();
+        for block in self.profile.peek().blocks() {
+            if let Some(own) = heard.block_mut(&block.id) {
+                *own = self.shown(&block);
+            }
+        }
+        let preset = module_of(&heard, module);
         if preset.blocks.is_empty() {
             return self.say(format!("{} has nothing in this patch to keep", module.name));
         }
@@ -1331,7 +1581,7 @@ impl Rig {
         let mut signal = self.profile;
         signal.set(profile);
         self.say_refused(self.edit());
-        if was != now && !self.live.rig.play(&now) {
+        if was != now && !self.ask(&now) {
             tracing::info!(%now, "signal: the patch plays once the rig reloads");
         }
         self.keep_tapped();
@@ -1363,6 +1613,31 @@ impl Rig {
         }
     }
 
+    /// The rig to patch `id`; false when it hasn't it.
+    fn ask(&self, id: &str) -> bool {
+        self.live.asked.set(Some(Instant::now()));
+        self.live.rig.play(id)
+    }
+
+    /// Another controller of the rig (a phone, the pedal at the device)
+    /// switched it: the patch it plays is the one shown, and the one a knob
+    /// or a switch pressed here is for.
+    fn follow_rig(&self) {
+        let waits = self.live.asked.get().is_some_and(|at| at.elapsed() < ANSWERS);
+        let heard = self.live.rig.playing();
+        if waits || *self.live.heard.borrow() == heard {
+            return;
+        }
+        self.live.heard.replace(heard.clone());
+        let mut signal = self.profile;
+        let mut shown = signal.peek().clone();
+        let was = shown.playing_id();
+        if was != heard && put_on(&mut shown, &heard) {
+            self.live.before.replace(Some(was));
+            signal.set(shown);
+        }
+    }
+
     /// The session's profile, read back: another window's edits shown. What
     /// is being played here (the patch playing, each stack's last patch,
     /// the tapped tempo) stays as it is.
@@ -1378,6 +1653,14 @@ impl Rig {
             }
         }
         if held != here && held.validate().is_ok() {
+            // Undone on its own, not along with the last thing done here.
+            let named = Profile {
+                name: held.name.clone(),
+                ..here.clone()
+            };
+            if held != named {
+                self.turned("elsewhere", || here);
+            }
             signal.set(held);
         }
     }
@@ -1398,6 +1681,7 @@ impl Rig {
     /// reached its time, the toast's end.
     pub fn tick(&self) {
         self.follow_document();
+        self.follow_rig();
         let peak = self.live.rig.take_peak();
         let status = self.live.rig.health();
         let now = Instant::now();
@@ -1552,14 +1836,25 @@ impl RigFiles for NoFiles {
 }
 
 /// The profile held here alone.
-struct Held(std::cell::RefCell<Profile>);
+struct Held {
+    profile: std::cell::RefCell<Profile>,
+    /// Who keeps it for good, when the rig is another machine's.
+    rig: Arc<dyn LiveRig>,
+}
 
 impl ProfileDocument for Held {
     fn profile(&self) -> Option<Profile> {
-        Some(self.0.borrow().clone())
+        Some(self.profile.borrow().clone())
     }
     fn edit(&self, profile: &Profile) -> Result<(), signal_performance::RigError> {
-        *self.0.borrow_mut() = profile.clone();
+        let was = self.profile.replace(profile.clone());
+        let chains = |profile: &Profile| profile.rig_patches().patches;
+        let before = chains(&was);
+        for (id, now) in chains(profile) {
+            if let Some((_, was)) = before.iter().find(|(each, was)| *each == id && *was != now) {
+                self.rig.keep(&id, was, &now);
+            }
+        }
         Ok(())
     }
 }
@@ -1578,8 +1873,11 @@ impl Live {
         let playing = Mutex::new(patches.first().cloned().unwrap_or_default());
         let rig: Arc<dyn LiveRig> = Arc::new(Unplugged { patches, playing });
         Live::new(
-            rig,
-            Rc::new(Held(std::cell::RefCell::new(profile.clone()))),
+            rig.clone(),
+            Rc::new(Held {
+                profile: std::cell::RefCell::new(profile.clone()),
+                rig,
+            }),
             Arc::new(NoFiles),
             None,
             "Not running".to_owned(),
@@ -1604,8 +1902,11 @@ impl Live {
     #[must_use]
     pub fn held(rig: Arc<dyn LiveRig>, device: String, profile: Profile) -> Live {
         Live::new(
-            rig,
-            Rc::new(Held(std::cell::RefCell::new(profile.clone()))),
+            rig.clone(),
+            Rc::new(Held {
+                profile: std::cell::RefCell::new(profile.clone()),
+                rig,
+            }),
             Arc::new(NoFiles),
             None,
             device,
@@ -1624,7 +1925,9 @@ mod tests {
     use signal_performance::{PerformAction, Profile, ProfileDocument as _};
     use signal_performance_fake::{FakeDocument, FakeFiles, FakeFootswitch, FakeRig};
 
-    use super::{Live, Rig};
+    use parameters::Parameter;
+
+    use super::{Live, Rig, SongOverridesNow};
 
     fn profile() -> Profile {
         signal_performance::worship_bass("/made/up/captures")
@@ -2074,5 +2377,216 @@ mod tests {
         });
         assert_eq!(shown.stacks[0].name, "Renamed Elsewhere", "their edit shows");
         assert_ne!(shown.playing, profile().playing, "the patch playing here stays");
+    }
+
+    /// Undo after an edit made elsewhere takes that back, not the turn made
+    /// here before it with it.
+    #[test]
+    fn undo_takes_an_edit_from_elsewhere_and_one_from_here_apart() {
+        let (_, _, shown) = after_on(guitar, |rig, document| {
+            rig.set_parameter("delay", "mix", 0.11);
+            let mut elsewhere = rig.profile.peek().clone();
+            elsewhere.stacks[0].name = "Renamed Elsewhere".into();
+            document.changed_elsewhere(elsewhere);
+            rig.tick();
+            rig.undo();
+        });
+        assert_eq!(shown.stacks[0].name, guitar().stacks[0].name);
+        let mix = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]);
+        assert_eq!(mix, Some(0.11), "the turn made here stays");
+    }
+
+    /// Undoing a turn made on another patch leaves the one being played.
+    #[test]
+    fn undo_doesnt_switch_the_patch() {
+        let (_, rig, shown) = after_on(guitar, |rig, _| {
+            rig.set_parameter("delay", "mix", 0.11);
+            let other = other_patch(&rig.profile.peek());
+            rig.play_patch(&other.stack, &other.patch);
+            rig.undo();
+        });
+        let other = other_patch(&guitar());
+        assert_eq!(shown.playing, other, "on the screen");
+        assert_eq!(
+            signal_performance::LiveRig::playing(&*rig),
+            signal_performance::patch_id(&other.stack.0, &other.patch.0),
+            "and heard"
+        );
+        let mut first = shown;
+        first.playing = guitar().playing;
+        let mix = |profile: &Profile| {
+            profile
+                .blocks()
+                .into_iter()
+                .find(|b| b.id == "delay")
+                .map(|b| b.params.get("mix").copied())
+        };
+        assert_eq!(mix(&first), mix(&guitar()), "the turn is taken back");
+    }
+
+    /// A phone at the same rig switched it: the patch it plays is shown.
+    #[test]
+    fn a_patch_played_from_elsewhere_is_the_one_shown() {
+        let (_, _, shown) = after_on(guitar, |rig, _| {
+            let other = other_patch(&rig.profile.peek());
+            rig.live.rig.play(&signal_performance::patch_id(&other.stack.0, &other.patch.0));
+            rig.tick();
+        });
+        assert_eq!(shown.playing, other_patch(&guitar()));
+    }
+
+    /// A patch that isn't the one `profile` plays.
+    fn other_patch(profile: &Profile) -> signal_performance::Playing {
+        let mut all = profile.stacks.iter().flat_map(|stack| {
+            stack.patches.iter().map(|patch| signal_performance::Playing {
+                stack: stack.id.clone(),
+                patch: patch.id.clone(),
+            })
+        });
+        all.find(|playing| *playing != profile.playing).expect("two patches")
+    }
+
+    /// A preset kept of a block the song has its own value of is what's
+    /// heard; a nudge that goes to the profile starts at the profile's value.
+    #[test]
+    fn a_songs_own_value_is_in_a_preset_and_never_nudged_into_the_profile() {
+        let (_, _, shown) = after_on(guitar, |rig, _| {
+            rig.set_parameter("delay", "mix", 0.3);
+            let mut overrides = signal_cues::SongOverrides::default();
+            overrides
+                .edit(&signal_cues::OverrideEdit::Set {
+                    scope: signal_cues::Scope::Song,
+                    block: "delay".into(),
+                    param: "mix".into(),
+                    value: 0.8,
+                })
+                .expect("the song's");
+            let mut song = rig.song;
+            song.set(Some(SongOverridesNow {
+                title: "Washed".into(),
+                overrides,
+                on_edit: Callback::new(|_| Ok(())),
+            }));
+            assert_eq!(rig.as_preset("delay").expect("a delay").params["mix"], 0.8);
+            let mix = Parameter::new("mix", "Mix", parameters::Unit::Percent, 0.0, 1.0, 0.5);
+            rig.nudge("delay", &mix, 0.05);
+        });
+        let mix = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]);
+        assert!(mix.is_some_and(|mix| (mix - 0.35).abs() < 1e-6), "{mix:?}");
+    }
+
+    /// The song on overriding `edits`, each edit of it kept in `song`.
+    fn song_on(rig: &Rig, edits: &[signal_cues::OverrideEdit]) {
+        let mut overrides = signal_cues::SongOverrides::default();
+        for edit in edits {
+            overrides.edit(edit).expect("an edit");
+        }
+        let (mut song, mut scope) = (rig.song, rig.scope);
+        scope.set(super::EditScope::Song);
+        song.set(Some(SongOverridesNow {
+            title: "Washed".into(),
+            overrides,
+            on_edit: Callback::new(move |edit| {
+                let mut next = song.peek().clone().expect("a song");
+                next.overrides.edit(&edit)?;
+                song.set(Some(next));
+                Ok(())
+            }),
+        }));
+    }
+
+    /// In SONG, undo puts the song's value back, not the profile's last edit;
+    /// a drag is one step.
+    #[test]
+    fn an_edit_in_a_song_is_what_undo_undoes() {
+        let (_, told, shown) = after_on(guitar, |rig, _| {
+            rig.set_parameter("delay", "mix", 0.3);
+            song_on(rig, &[]);
+            let own = |rig: &Rig| {
+                rig.song
+                    .peek()
+                    .as_ref()
+                    .and_then(|song| song.overrides.song_wide.get("delay").cloned())
+            };
+            rig.set_parameter("delay", "mix", 0.5);
+            rig.set_parameter("delay", "mix", 0.8);
+            rig.set_bypass("delay", Some(true));
+            assert!(rig.undo());
+            assert_eq!(own(rig).map(|own| (own.bypass, own.params["mix"])), Some((None, 0.8)));
+            assert!(rig.undo());
+            assert_eq!(own(rig), None, "the drag, whole");
+            assert!(rig.redo());
+            assert_eq!(own(rig).map(|own| own.params["mix"]), Some(0.8));
+            assert!(rig.undo());
+        });
+        let playing = shown.playing_id();
+        let heard = &told.told().values[&(playing, "delay".to_owned())];
+        assert_eq!(heard["mix"], 0.3, "and is heard");
+        let mix = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]);
+        assert_eq!(mix, Some(0.3), "the profile's own stays");
+    }
+
+    /// A preset loaded in SONG is one step, and says every value.
+    #[test]
+    fn a_preset_loaded_in_a_song_is_the_whole_block() {
+        after_on(guitar, |rig, _| {
+            rig.set_parameter("delay", "mix", 0.3);
+            rig.save_block_preset("delay", "delay", "Wash");
+            rig.set_parameter("delay", "mix", 0.9);
+            song_on(rig, &[]);
+            rig.apply_block_preset("delay", "delay", "Wash");
+            let shown = |rig: &Rig| rig.as_preset("delay").expect("a delay").params["mix"];
+            assert_eq!(shown(rig), 0.3);
+            assert!(rig.undo());
+            assert_eq!(shown(rig), 0.9);
+        });
+    }
+
+    /// The tuner stays up while the show changes patch under it, and comes
+    /// down for a press of the player's.
+    #[test]
+    fn the_show_changing_patch_leaves_the_tuner_up() {
+        after_on(guitar, |rig, _| {
+            let to = other_patch(&rig.profile.peek());
+            let play = PerformAction::PlayPatch {
+                stack: to.stack,
+                patch: to.patch,
+            };
+            rig.show_tuner(true);
+            rig.perform_at(play.clone(), super::Instant::now(), true);
+            assert!(rig.tuner.peek().shown);
+            rig.perform_at(play, super::Instant::now(), false);
+            assert!(!rig.tuner.peek().shown);
+        });
+    }
+
+    /// A switch on a block the song has its own say of flips the song's.
+    #[test]
+    fn a_switch_flips_what_is_heard() {
+        let (_, _, shown) = after_on(guitar, |rig, _| {
+            let was = rig
+                .profile
+                .peek()
+                .blocks()
+                .into_iter()
+                .find(|b| b.id == "delay")
+                .expect("a delay")
+                .bypass;
+            song_on(
+                rig,
+                &[signal_cues::OverrideEdit::Bypass {
+                    scope: signal_cues::Scope::Song,
+                    block: "delay".into(),
+                    bypass: Some(!was),
+                }],
+            );
+            rig.toggle_heard("delay");
+            assert_eq!(rig.as_preset("delay").expect("a delay").bypass, was);
+        });
+        assert_eq!(
+            shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.bypass),
+            guitar().blocks().into_iter().find(|b| b.id == "delay").map(|b| b.bypass),
+            "the profile's own stays"
+        );
     }
 }

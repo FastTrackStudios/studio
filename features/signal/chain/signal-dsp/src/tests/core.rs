@@ -968,3 +968,44 @@ fn a_block_applies_only_what_was_queued_when_it_began() {
     let _ = play(&mut proc, &input, 2, 2, 256);
     assert!(ctl.queued() < COMMAND_CAPACITY, "the next block takes what was left");
 }
+
+/// A phase switched off holds nothing back: its late block doesn't run, so
+/// the lane beside it isn't delayed for it.
+#[test]
+fn a_phase_switched_off_adds_no_latency() {
+    let mut late = BlockSpec::signal("late", "late").param("frames", 100.0);
+    late.phase = Some(signal::Phase::Tone);
+    let mut wet = LaneSpec {
+        input: vec![0],
+        blocks: vec![late],
+        ..lane("Wet")
+    };
+    let latency = |wet: LaneSpec| {
+        let preset = Preset {
+            bypass: false,
+            name: "Phases".into(),
+            inputs: 1,
+            outputs: 2,
+            lanes: vec![
+                wet,
+                LaneSpec {
+                    input: vec![0],
+                    ..lane("Dry")
+                },
+            ],
+            macros: vec![],
+        };
+        let factories: [&dyn BlockFactory; 2] = [&LateFactory, &BuiltinFactory];
+        let (g, _) = graph::build(&preset, &opts(&factories, &NoHost));
+        let mut proc = Processor::new();
+        let _ = proc.install(g);
+        let mut input = vec![0.0_f32; 512];
+        input[10] = 1.0;
+        let out = play(&mut proc, &input, 2, 1, 64);
+        let clicks: Vec<usize> = (0..out[0].len()).filter(|i| out[0][*i].abs() > 1e-6).collect();
+        (proc.latency(), clicks)
+    };
+    assert_eq!(latency(wet.clone()), (100, vec![110]));
+    wet.bypass_phases = vec![signal::Phase::Tone];
+    assert_eq!(latency(wet), (0, vec![10]));
+}

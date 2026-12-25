@@ -84,6 +84,7 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
     let mut stage = crate::stage(&values, RATE);
     let parameters = saturation::parameters();
     let mut out = [Vec::new(), Vec::new()];
+    let [mut mixes, mut outputs] = [dsp_core::Glide::new(f64::from(RATE.hz())); 2];
     for n in 0..blocks {
         let before = values;
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
@@ -95,7 +96,9 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
         }
         for k in n * FRAMES as usize..(n + 1) * FRAMES as usize {
             let dry = [input(k, 0), input(k, 1)];
+            let output = outputs.next(f64::from(stage.output)) as f32;
             let played = if stage.engine == Engine::Preamp {
+                let mix = mixes.next(f64::from(stage.mix)) as f32;
                 let mut played = [0.0; 2];
                 for channel in 0..2 {
                     let mut wet = stage.pre[channel].process_wet(channel, stage.emphasis[channel].pre(dry[channel]));
@@ -103,7 +106,7 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
                         wet = stage.quantiser[channel].process(channel, wet);
                     }
                     wet = stage.emphasis[channel].post(wet);
-                    played[channel] = (wet - dry[channel]).mul_add(stage.mix, dry[channel]) * stage.output;
+                    played[channel] = (wet - dry[channel]).mul_add(mix, dry[channel]) * output;
                 }
                 played
             } else {
@@ -114,8 +117,8 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
                     stage.bluebox.process(left, right)
                 };
                 [
-                    stage.emphasis[0].post(left as f32) * stage.output,
-                    stage.emphasis[1].post(right as f32) * stage.output,
+                    stage.emphasis[0].post(left as f32) * output,
+                    stage.emphasis[1].post(right as f32) * output,
                 ]
             };
             for channel in 0..2 {

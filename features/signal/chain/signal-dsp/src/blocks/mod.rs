@@ -89,8 +89,11 @@ pub fn build(name: &str, spec: &BlockSpec, cx: &BuildContext<'_>) -> Result<Box<
             cx.sample_rate,
             cx.max_block,
         )?)),
-        "cab" => Ok(Box::new(cab::Cab::from_wav(&cx.asset_bytes(spec)?)?)),
-        "sample" => Ok(Box::new(sample::Sample::from_wav(&cx.asset_bytes(spec)?)?)),
+        "cab" => Ok(Box::new(cab::Cab::from_wav(&cx.asset_bytes(spec)?, f64::from(cx.sample_rate))?)),
+        "sample" => Ok(Box::new(sample::Sample::from_wav(
+            &cx.asset_bytes(spec)?,
+            f64::from(cx.sample_rate),
+        )?)),
         crate::offline::level::NAME => Ok(Box::new(crate::offline::level::LevelApply::new(cx.sample_rate))),
         crate::offline::align::NAME => Ok(Box::new(crate::offline::align::AlignApply::new(
             cx.sample_rate,

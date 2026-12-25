@@ -135,3 +135,24 @@ fn a_new_delay_repeats_on_the_songs_eighth() {
     let heard = play_values(values, 40_000, &[1_000], Some(90.0), None);
     assert_eq!(loudest(&heard, 6_000..24_000), 17_000, "at 90, 16,000");
 }
+
+/// A bucket-brigade delay holds 80 to 800 ms: a quarter at 70 bpm is 857,
+/// so it plays the eighth, 429, not 800, which is no note of the song. The
+/// same when the host has no transport and writes the note's time itself.
+#[test]
+fn a_note_too_long_for_the_machine_plays_its_half() {
+    let mut values = quarter_note();
+    let analog = delay::profiles::PROFILES
+        .iter()
+        .position(|p| p.style == delay::DelayStyle::Bbd)
+        .expect("a bucket-brigade profile");
+    values.0[delay::position(id::PROFILE).unwrap()] = analog as f64;
+    let quarter = 60_000.0 / 70.0;
+    let first = |tempo, values: &Values| crate::repeats(values, tempo, 3_000.0, 1)[0].time_ms[0];
+    assert!((first(Some(70.0), &values) - quarter / 2.0).abs() < 1.0);
+    values.0[delay::position(id::TIME_LEFT).unwrap()] = quarter;
+    assert!((first(None, &values) - quarter / 2.0).abs() < 1.0);
+    // A free time stays the time that was dialled, held to the machine's.
+    values.0[delay::position(id::TIME_SYNC).unwrap()] = 0.0;
+    assert!((first(None, &values) - 800.0).abs() < 1.0);
+}

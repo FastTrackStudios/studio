@@ -26,6 +26,7 @@
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
+use dsp_core::Glide;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use parameters::{Normalized, Parameter, ParameterId};
 use pitch::{MAX_SEMITONES, PARAMETER_COUNT, id};
@@ -196,6 +197,8 @@ pub struct Pitch {
     /// back to land `declared` frames after it went in.
     ring: Vec<[f64; 4]>,
     ring_at: usize,
+    /// The mix and the output on their way to where they're set.
+    glides: [Glide; 2],
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -234,6 +237,7 @@ impl Pitch {
             None,
             vec![[0.0; 4]; RING],
             0,
+            [Glide::new(f64::from(rate.hz())); 2],
         )
     }
 }
@@ -399,6 +403,8 @@ impl Processor for PitchProcessor {
             let [wet_left, wet_right, ..] = self.ring[(self.ring_at + RING - wet_back) & (RING - 1)];
             let [.., dry_left, dry_right] = self.ring[(self.ring_at + RING - self.declared) & (RING - 1)];
             self.ring_at = (self.ring_at + 1) & (RING - 1);
+            let [mixes, gains] = &mut self.glides;
+            let (mix, gain) = (mixes.next(mix), gains.next(gain));
             self.left[k] = (wet_left - dry_left).mul_add(mix, dry_left) * gain;
             self.right[k] = (wet_right - dry_right).mul_add(mix, dry_right) * gain;
         }

@@ -30,6 +30,10 @@ pub fn control(control: &PatchesControl, command: Command) -> Result<Value, Stri
             value,
         } => done(control.set(&patch, &block, &parameter, value), "no such block"),
         Command::Bypass { patch, block, bypass } => done(control.bypass(&patch, &block, bypass), "no such block"),
+        Command::Tempo(bpm) => {
+            control.follow_tempo(bpm);
+            Ok(Value::Bool(true))
+        }
         Command::Mute(muted) => {
             control.mute_input(muted);
             Ok(Value::Bool(true))
@@ -46,6 +50,8 @@ pub fn control(control: &PatchesControl, command: Command) -> Result<Value, Stri
             "blocks": control.blocks(),
         })),
         Command::Heard => Ok(json!(control.heard())),
+        // The page keeps its own profile.
+        Command::Keep { .. } => Ok(Value::Bool(true)),
         Command::Load { .. } | Command::Unload | Command::Wanted { .. } => Err("the module's, not the rig's".into()),
     }
 }
