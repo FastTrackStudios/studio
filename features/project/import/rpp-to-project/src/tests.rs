@@ -1274,6 +1274,15 @@ fn pooled_items_are_carried_on_their_pool() {
 /// `REC`'s input `| 1024` is a stereo pair from that channel (1026: inputs
 /// 3 and 4); without it, one channel.
 #[test]
+fn every_midi_input_is_every_one_in_either_of_reapers_numbers() {
+    let every = Some(Input::Midi {
+        device: None,
+        channel: None,
+    });
+    assert_eq!((carry::input(5088), carry::input(6112)), (every, every));
+}
+
+#[test]
 fn a_stereo_record_input_is_carried_as_a_pair() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Keys\n    REC 1 1026 1 0 0 0 0 0\n  >\n  <TRACK\n    NAME Vox\n    REC 1 3 1 0 0 0 0 0\n  >\n>\n";
     let (state, _) = opened(file);
