@@ -1235,7 +1235,7 @@ fn a_held_show_keeps_its_cue() {
     use crate::live_items::{DeskOverlay, ShowAs};
     use crate::tick::Evaluate;
     let stage = Arc::new(norco());
-    let level = |level: f32| ClipContent::Preset {
+    let level = |level: f64| ClipContent::Preset {
         kind: PresetKind::Set,
         name: "Level".into(),
         palettes: Palettes {
