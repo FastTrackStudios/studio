@@ -28,6 +28,8 @@ const RING_OUT = 1.5;
 const PATIENCE = 1500;
 /** How long the device may hold the sound (ms) before what played counts as stopped. */
 const HALT = 3000;
+/** What the clock's pace is judged over, ms: some buffers, whose steps it goes in (43 ms is a common one). */
+const PACE = 120;
 
 const words = (why) => (why && why.message) || String(why);
 const nameOf = (id) => id.split('/').pop() || id;
@@ -84,6 +86,8 @@ export class KeyflowEngine {
     // What the engine is told, one after the other.
     this.telling = Promise.resolve();
     this.closed = false;
+    // Something was decoded since the clock was last seen at its pace.
+    this.unsettled = true;
     // The device holds the sound (a call, another app): since when, and
     // whether it held it so long that what played is stopped.
     this.heldSince = null;
@@ -150,6 +154,7 @@ export class KeyflowEngine {
     this.piano = why ? 'failed' : 'ready';
     this.pianoWhy = why ? `The piano didn't load: ${why}. Press Play to try again` : null;
     if (!why) this.readyAt = performance.now();
+    this.unsettled = true;
     this.pianoKnown?.();
   }
 
@@ -170,6 +175,7 @@ export class KeyflowEngine {
    */
   follow(json) {
     const { song, edits, ...told } = JSON.parse(json);
+    if (song || edits.length) this.unsettled = true;
     this.told = told;
     const command = (each) => this.studio.command(each);
     const transport = (action) => command({ transport: action });
@@ -275,16 +281,21 @@ export class KeyflowEngine {
    * The context's clock back at the pace of the world's. Decoding what the
    * piano plays holds the worklet's thread, and then it renders what it missed in
    * a burst: what was played into that would be raced through unheard.
+   * With nothing decoded since it was last so, there is nothing to wait for.
    */
   async settled(wanted) {
+    const now = () => [this.context.currentTime, performance.now()];
+    const seen = [now()];
     let steady = 0;
-    let before = [this.context.currentTime, performance.now()];
-    for (const end = performance.now() + 2000; wanted() && steady < 2 && performance.now() < end; ) {
+    for (const end = performance.now() + 2000; this.unsettled && wanted() && performance.now() < end; ) {
       await pause(25);
-      const now = [this.context.currentTime, performance.now()];
-      const pace = ((now[0] - before[0]) * 1000) / (now[1] - before[1]);
+      const last = now();
+      seen.push(last);
+      while (last[1] - seen[1][1] >= PACE) seen.shift();
+      if (last[1] - seen[0][1] < PACE) continue;
+      const pace = ((last[0] - seen[0][0]) * 1000) / (last[1] - seen[0][1]);
       steady = pace > 0.5 && pace < 1.6 ? steady + 1 : 0;
-      before = now;
+      if (steady === 2) this.unsettled = false;
     }
   }
 
