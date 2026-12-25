@@ -247,12 +247,6 @@ fn SongProgress(first: bool) -> Element {
 fn Position(inline: bool) -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), keyflow.at());
-    // Before its first bar it's counted in.
-    let bar = match at.bar {
-        Some(bar) => keyflow.last_page.read().called(bar),
-        None if at.counting_in => "Count-in".to_owned(),
-        None => "Bar –".to_owned(),
-    };
     let mut practising = keyflow.practising;
     let practice = keyflow.practice();
     let slower = if practice.speed == 1.0 {
@@ -273,7 +267,8 @@ fn Position(inline: bool) -> Element {
             style: "flex:1 1 0; min-width:0; overflow:hidden; min-height:{TOUCH}px; display:flex; {lines} font-size:{size}px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
             onclick: move |_| practising.toggle(),
             div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
-                "{bar}{slower}"
+                span { "data-place": "", style: "font-variant-numeric:tabular-nums;", if at.place.is_empty() { "\u{2013}" } else { "{at.place}" } }
+                "{slower}"
                 if practice.looped.is_some() {
                     IconView { icon: navigation::ROUND, size: 13.0 }
                 }
@@ -601,15 +596,12 @@ fn InputModes() -> Element {
 pub fn Playing() -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), (keyflow.playhead)().max(0.0));
-    let bar = at
-        .bar
-        .map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
     let width = at.fraction * 100.0;
     rsx! {
         div { "data-phone": "transport", style: "padding:10px 14px 0;",
             div { style: "display:flex; align-items:baseline; gap:10px; font-size:14px;",
                 span { style: "font-weight:700;", "Playing" }
-                span { style: "flex:1 1 0; color:var(--as-muted);", "{bar}" }
+                span { style: "flex:1 1 0; color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.place}" }
                 span { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
             div { style: "margin-top:8px; height:3px; border-radius:2px; background:var(--as-border);",
