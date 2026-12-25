@@ -499,8 +499,9 @@ pub fn EngravedPage(
     let mut scroller: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     // The page, to take the keys: focused when it mounts and on every press.
     let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
+    let typed_beside = aim.is_some_and(|aim| aim.typed);
     let focus = move || {
-        if let Some(root) = root.peek().clone() {
+        if let Some(root) = root.peek().clone().filter(|_| !typed_beside) {
             spawn(async move {
                 // A page that can't take focus keeps the keys where they are.
                 let _ = root.set_focus(true).await;
