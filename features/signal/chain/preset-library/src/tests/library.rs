@@ -163,13 +163,16 @@ fn deleting_one_of_an_old_file_s_presets_keeps_the_others() {
         found.id.clone()
     };
     library
-        .apply(Chain::default(), PresetAction::DeletePreset { id: id_of("Glue / Hard") })
+        .apply(
+            Chain::serial("Rig", Vec::new()),
+            PresetAction::DeletePreset { id: id_of("Glue / Hard") },
+        )
         .unwrap();
     let rename = PresetAction::RenamePreset {
         id: id_of("Glue / Soft"),
         name: "Gentle".into(),
     };
-    library.apply(Chain::default(), rename).unwrap();
+    library.apply(Chain::serial("Rig", Vec::new()), rename).unwrap();
     assert_eq!(names(&library), ["Gentle", "Glue"]);
     let again = PresetFiles::open(Some(dir.path()), None);
     assert_eq!(names(&again), ["Gentle", "Glue"], "at the next launch too");

@@ -103,6 +103,12 @@ impl Live {
         }
     }
 
+    /// Whether a tempo was tapped on it.
+    #[must_use]
+    pub fn is_tapped(&self) -> bool {
+        self.tapped.get().is_some()
+    }
+
     /// Taking over from `before`, the same rig made again: what was done on
     /// it can still be undone, and its tapped tempo stands.
     #[must_use]
@@ -1657,7 +1663,9 @@ mod tests {
     use signal_performance::{PerformAction, Profile, ProfileDocument as _};
     use signal_performance_fake::{FakeDocument, FakeFiles, FakeFootswitch, FakeRig};
 
-    use super::{Live, Rig};
+    use parameters::Parameter;
+
+    use super::{Live, Rig, SongOverridesNow};
 
     fn profile() -> Profile {
         signal_performance::worship_bass("/made/up/captures")

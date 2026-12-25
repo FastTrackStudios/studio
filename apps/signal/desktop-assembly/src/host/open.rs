@@ -101,7 +101,7 @@ impl Open {
 
     /// Whether its delays play at a tempo tapped on its pages.
     pub fn is_tapped(&self) -> bool {
-        self.live.as_ref().is_some_and(|(_, live)| live.tapped.get().is_some())
+        self.live.as_ref().is_some_and(|(_, live)| live.is_tapped())
     }
 
     /// It's being made, or waits to be.

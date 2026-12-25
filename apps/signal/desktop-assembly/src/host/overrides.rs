@@ -54,7 +54,7 @@ impl Laid {
 
 impl Desktop {
     /// The song the set is at, by title.
-    fn song_on(state: &State) -> Option<String> {
+    pub(super) fn song_on(state: &State) -> Option<String> {
         state.place.and_then(|at| state.songs.get(at.song)).map(|(_, title)| title.clone())
     }
 

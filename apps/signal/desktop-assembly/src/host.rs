@@ -657,7 +657,7 @@ impl Desktop {
         // What Load plays, and the next start opens: a rig of the library's.
         if let Some(open) = state.tabs.active().filter(|open| open.copy.is_librarys()) {
             *self.profile.borrow_mut() = open.name();
-            if let Some(playing) = &open.playing {
+            if open.playing.is_some() {
                 if remembered_rig(&self.home).as_deref() != Some(open.name().as_str()) {
                     library::opened(&self.home, &open.name());
                 }
