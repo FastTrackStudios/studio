@@ -110,17 +110,17 @@ fn an_effect_that_cant_be_written_stays_as_it_was() {
         )
     };
     let write = |source: String| A::UpdateEffectFile {
-        name: "pulse".into(),
+        name: "own-pulse".into(),
         source,
     };
     library
         .execute(&A::CreateEffectFile {
-            name: "pulse".into(),
+            name: "own-pulse".into(),
             source: source("1"),
         })
         .unwrap_or_else(|e| panic!("{e}"));
-    std::fs::create_dir(folder.join("pulse.part")).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir(folder.join("own-pulse.part")).unwrap_or_else(|e| panic!("{e}"));
     assert!(library.execute(&write(source("0.5"))).is_err());
-    assert_eq!(std::fs::read_to_string(folder.join("pulse.luau")).ok(), Some(source("1")));
+    assert_eq!(std::fs::read_to_string(folder.join("own-pulse.luau")).ok(), Some(source("1")));
     let _ = std::fs::remove_dir_all(&folder);
 }

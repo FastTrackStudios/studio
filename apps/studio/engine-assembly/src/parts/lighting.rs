@@ -1167,10 +1167,10 @@ impl Engine {
                     return None;
                 };
                 let back = (dir.clone(), files.clone());
-                let now = RIG_FILE_NAMES
-                    .iter()
-                    .map(|name| (*name, std::fs::read_to_string(back.0.join(name)).ok()))
-                    .collect();
+                let now = match pairing::rig_files(&back.0) {
+                    Ok(now) => now,
+                    Err(why) => return Some(Err(unreadable(why))),
+                };
                 if let Err(why) = pairing::restore(&back.0, &back.1) {
                     return Some(Err(unreadable(why)));
                 }
@@ -1229,8 +1229,6 @@ impl Engine {
         }
     }
 }
-
-use show_import::pairing::RIG_FILES as RIG_FILE_NAMES;
 
 impl Engine {
     /// Lay the effect library in `folder` (the user's effects over the

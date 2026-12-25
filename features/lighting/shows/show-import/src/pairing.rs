@@ -1170,15 +1170,23 @@ pub type RigFiles = Vec<(&'static str, Option<String>)>;
 /// The venue isn't there, or a file of it doesn't read.
 pub fn snapshot(venue: &str) -> Result<(PathBuf, RigFiles), PairError> {
     let dir = find(venue)?;
-    let mut files = RigFiles::new();
-    for name in RIG_FILES {
-        let text = read_if_there(&dir.join(name)).map_err(|why| PairError::Unreadable {
-            venue: venue.to_string(),
-            why: format!("{name}: {why}"),
-        })?;
-        files.push((name, text));
-    }
+    let files = rig_files(&dir)?;
     Ok((dir, files))
+}
+
+/// The rig files in the venue's folder `dir` as they are now.
+///
+/// # Errors
+/// A file that is there doesn't read.
+pub fn rig_files(dir: &Path) -> Result<RigFiles, PairError> {
+    let text = |name: &'static str| match read_if_there(&dir.join(name)) {
+        Ok(text) => Ok((name, text)),
+        Err(why) => Err(PairError::Unreadable {
+            venue: dir.display().to_string(),
+            why: format!("{name}: {why}"),
+        }),
+    };
+    RIG_FILES.into_iter().map(text).collect()
 }
 
 /// A [`snapshot`]'s files written back (one it had none of, taken out).
