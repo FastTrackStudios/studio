@@ -111,6 +111,37 @@ fn a_text_with_no_history_builds_one() {
 }
 
 #[test]
+fn a_folder_renamed_and_sent_without_its_history_is_still_its_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song (1)");
+    fs::create_dir_all(&folder).unwrap();
+    let sent = folder.join("Song.session");
+    fs::write(&sent, session_text::to_text(&song())).unwrap();
+    assert!(matches!(
+        SessionHistory::new(1).create(&folder),
+        Err(SessionError::AlreadyASession { .. })
+    ));
+    let session = SessionHistory::new(1);
+    assert_eq!(session.open(&folder).unwrap(), Opened::Text);
+    assert_eq!(session.state(), song());
+    session.execute_all(&[volume(1, 0.5)]).unwrap();
+    let after = session.state();
+    let saved = session.save().unwrap();
+    assert_eq!(saved, folder.join("Song (1).session"));
+    assert_eq!(fs::read_to_string(&sent).unwrap(), session_text::to_text(&song()), "left as it was");
+    let again = SessionHistory::new(2);
+    assert_eq!(again.open(&folder).unwrap(), Opened::History);
+    assert_eq!(again.state(), after);
+    // Two of them, and none the folder's own: neither is guessed at.
+    let other = dir.path().join("Other");
+    fs::create_dir_all(&other).unwrap();
+    for name in ["A.session", "B.session"] {
+        fs::copy(&sent, other.join(name)).unwrap();
+    }
+    assert_eq!(SessionHistory::new(1).open(&other).unwrap(), Opened::New);
+}
+
+#[test]
 fn neither_is_a_new_empty_session_and_making_one_over_a_session_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("Empty");
