@@ -104,8 +104,9 @@ fn bundled_record(folders: &Folders) -> PathBuf {
 /// - one the phone hasn't: copied;
 /// - one as the bundle has it: left (so only what changed is copied);
 /// - one as the factory last gave it: the bundle's;
-/// - one changed on the phone, or with no record of what was given: the
-///   phone's copy kept as `<name>.user-<stamp>`, the bundle's in its place;
+/// - one changed on the phone, the bundle's still as it was given: left;
+/// - one changed in both, or with no record of what was given: the phone's
+///   copy kept as `<name>.user-<stamp>`, the bundle's in its place;
 /// - one the record has and the bundle hasn't: removed (kept as
 ///   `.user-<stamp>` if the phone changed it), and its folder if empty.
 ///
@@ -139,11 +140,24 @@ pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result
     };
     for (relative, from, print) in &files {
         let to = destination(folders, relative);
-        let now = fingerprint(&to).ok();
-        let result = match (now, record.print_of(relative)) {
+        let now = match there(&to) {
+            Ok(now) => now,
+            Err(why) => {
+                done.failed.push(why);
+                continue;
+            }
+        };
+        // As the last build printed a large text.
+        let had = match record.print_of(relative) {
+            Some(had) if had != *print && sampled(from).is_ok_and(|print| print == had) => Some(*print),
+            had => had,
+        };
+        let result = match (now, had) {
             (Some(now), _) if now == *print => Ok(()),
             (None, _) => place(from, &to).map(|()| done.copied += 1),
             (Some(now), Some(had)) if now == had => place(from, &to).map(|()| done.updated += 1),
+            // Changed on the phone, and by no factory since: the phone's stays.
+            (Some(_), Some(had)) if had == *print => Ok(()),
             (Some(_), _) => keep_users(&to, stamp).and_then(|()| place(from, &to)).map(|()| done.kept_user += 1),
         };
         if let Err(why) = result {
@@ -155,12 +169,13 @@ pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result
             continue;
         }
         let at = destination(folders, relative);
-        let result = match fingerprint(&at).ok() {
-            None => Ok(()),
-            Some(now) if now == *had => std::fs::remove_file(&at)
+        let result = match there(&at) {
+            Err(why) => Err(why),
+            Ok(None) => Ok(()),
+            Ok(Some(now)) if now == *had => std::fs::remove_file(&at)
                 .map_err(|why| format!("{}: {why}", at.display()))
                 .map(|()| done.removed += 1),
-            Some(_) => keep_users(&at, stamp).map(|()| done.kept_user += 1),
+            Ok(Some(_)) => keep_users(&at, stamp).map(|()| done.kept_user += 1),
         };
         match result {
             Ok(()) => remove_empty_folders(&at, folders),
@@ -265,9 +280,25 @@ fn bundled_files(bundled: &Path) -> std::io::Result<Vec<(String, PathBuf, u64)>>
 }
 
 /// A file's fingerprint, the same from build to build (FNV-1a): its length
-/// and its bytes; of a large file (a proxy), its first 256 KiB and last
-/// 64 KiB, so a launch doesn't read every proxy whole.
+/// and its bytes; of a large recording (a proxy), what [`sampled`] takes, so
+/// a launch doesn't read every proxy whole. A text is read whole: a value
+/// changed in the middle of a song is a change.
 fn fingerprint(file: &Path) -> std::io::Result<u64> {
+    use std::io::Read as _;
+    let mut head = Vec::new();
+    std::fs::File::open(file)?.take(64 * 1024).read_to_end(&mut head)?;
+    if head.contains(&0) {
+        return sampled(file);
+    }
+    let bytes = std::fs::read(file)?;
+    let mut print = Fnv::new();
+    print.write(&(bytes.len() as u64).to_le_bytes());
+    print.write(&bytes);
+    Ok(print.0)
+}
+
+/// The fingerprint of a file's length, its first 256 KiB and its last 64 KiB.
+fn sampled(file: &Path) -> std::io::Result<u64> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     const HEAD: u64 = 256 * 1024;
     const TAIL: u64 = 64 * 1024;
@@ -286,6 +317,16 @@ fn fingerprint(file: &Path) -> std::io::Result<u64> {
         print.write(&bytes);
     }
     Ok(print.0)
+}
+
+/// The fingerprint of the phone's `file`; none: it hasn't one. One that is
+/// there and can't be read (the phone is locked) is never taken for missing.
+fn there(file: &Path) -> Result<Option<u64>, String> {
+    match fingerprint(file) {
+        Ok(print) => Ok(Some(print)),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(format!("{}: {why}", file.display())),
+    }
 }
 
 /// FNV-1a, 64 bits: a hash that stays the same across Rust versions.
@@ -549,6 +590,46 @@ mod bundled_tests {
         assert_eq!(read(folders.songs.join("Hey!/Ignition/Recital 2026.ignition")), "show of Hey!");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_song_that_cant_be_read_just_now_is_never_taken_for_missing() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (built, _root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1")], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        let song = folders.songs.join("Fire/Fire.session");
+        std::fs::write(&song, "mine").expect("edited");
+        let may = |mode| std::fs::set_permissions(&song, std::fs::Permissions::from_mode(mode)).expect("set");
+        may(0o000);
+        // (Root reads it all the same.)
+        let locked = std::fs::read(&song).is_err();
+        bundle(built.path(), &[("Fire", "v2")], None);
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("the rest is given");
+        if locked {
+            assert_eq!(done.failed.len(), 1, "{done:?}");
+            may(0o600);
+            assert_eq!(read(song.clone()), "mine");
+            // The next launch, the phone unlocked.
+            assert_eq!(refresh_bundled(&folders, built.path(), STAMP).expect("given").kept_user, 1);
+        }
+        assert_eq!(read(beside(&song, &format!(".user-{STAMP}"))), "mine");
+        assert_eq!(read(song), "v2");
+    }
+
+    /// A value changed deep in a long song, its length the same.
+    #[test]
+    fn an_edit_in_the_middle_of_a_long_song_is_an_edit() {
+        let (built, _root, folders) = phone();
+        let long = |level: &str| format!("{}{level}{}", "a".repeat(400_000), "b".repeat(400_000));
+        bundle(built.path(), &[("Fire", &long("0.50"))], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        let song = folders.songs.join("Fire/Fire.session");
+        std::fs::write(&song, long("0.75")).expect("edited");
+        bundle(built.path(), &[("Fire", "v2")], None);
+        assert_eq!(refresh_bundled(&folders, built.path(), STAMP).expect("given").kept_user, 1);
+        assert_eq!(read(beside(&song, &format!(".user-{STAMP}"))), long("0.75"));
+    }
+
     #[test]
     fn a_song_the_factory_dropped_is_removed_and_its_folder_with_it() {
         let (built, _root, folders) = phone();
@@ -592,6 +673,25 @@ mod bundled_tests {
             read(folders.songs.join(format!("Fire/Fire.session.user-{STAMP}"))),
             "an older build's"
         );
+    }
+
+    /// Another file is new in the update: an edit to this one stays, until
+    /// the factory's own changes.
+    #[test]
+    fn an_edit_stays_when_the_update_didnt_change_its_file() {
+        let (built, _root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1")], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        let fire = folders.songs.join("Fire/Fire.session");
+        std::fs::write(&fire, "my edit").expect("written");
+        bundle(built.path(), &[("Fire", "v1")], Some(b"a proxy"));
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (1, 0, 0, 0), "the proxy copied");
+        assert_eq!(read(fire.clone()), "my edit");
+        bundle(built.path(), &[("Fire", "v2")], Some(b"a proxy"));
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (0, 0, 1, 0));
+        assert_eq!(read(fire), "v2");
     }
 
     #[test]

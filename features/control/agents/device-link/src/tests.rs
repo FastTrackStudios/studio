@@ -42,6 +42,15 @@ fn a_request_says_its_effect() {
     );
     assert_eq!(effect_of(&json!({ "ops": {} })), "reads");
     assert_eq!(effect_of(&json!({ "run": { "action": "transport.play" } })), "changes");
+    assert_eq!(effect_of(&json!({ "look": { "elements": true, "press": [] } })), "reads");
+    // A look isn't a way round what the device allows.
+    for request in [
+        json!({ "look": {}, "run": { "action": "remove_track", "id": 1 } }),
+        json!({ "windows": {}, "point": {} }),
+        json!({ "look": { "press": ["[data-console-act=Hit]"] } }),
+    ] {
+        assert_eq!(effect_of(&request), "changes", "{request}");
+    }
 }
 
 #[cfg(feature = "relay")]
