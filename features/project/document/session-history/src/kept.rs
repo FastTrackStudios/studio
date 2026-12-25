@@ -21,7 +21,7 @@
 //!   database; here the history stays one line, the checkpoint's text kept).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -130,7 +130,7 @@ impl Inner {
         let version = version.clone();
         folder
             .store
-            .write("a history step", move |store| store.put_step(revision.0 as i64, &version, &json));
+            .write_until_done("a history step", move |store| store.put_step(revision.0 as i64, &version, &json));
     }
 
     /// The document as it was after `at`, or why it can't be gone back to.
@@ -196,13 +196,17 @@ impl HistoryStore for SessionHistory {
                 HistoryAction::MarkHistory { name } => {
                     if let (Some(folder), Some(mark)) = (&inner.folder, next.mark(name)) {
                         let (name, at, when) = (name.clone(), mark.at.0 as i64, mark.when.0);
-                        folder.store.write("a mark", move |store| store.put_mark(&name, at, when));
+                        folder
+                            .store
+                            .write_until_done("a mark", move |store| store.put_mark(&name, at, when));
                     }
                 }
                 HistoryAction::RemoveHistoryMark { name } => {
                     if let Some(folder) = &inner.folder {
                         let name = name.clone();
-                        folder.store.write("a mark taken out", move |store| store.delete_mark(&name));
+                        folder
+                            .store
+                            .write_until_done("a mark taken out", move |store| store.delete_mark(&name));
                     }
                 }
                 HistoryAction::RestoreHistory { to } => {
@@ -291,10 +295,25 @@ fn size_of(path: &Path) -> u64 {
 }
 
 /// A song's text read whole into an empty project, as opening it would.
-fn rebuilt(text: &str) -> Result<ProjectState, String> {
+pub(crate) fn rebuilt(text: &str) -> Result<ProjectState, String> {
     let empty = ProjectState::default();
     let actions = session_text::import(text, &empty).map_err(|why| why.to_string())?;
     empty.apply_all(&actions).map_err(|why| why.to_string())
+}
+
+/// What a backup is missing, said: the song's sound files that weren't
+/// there to be copied, the first few by name. None with all of them.
+fn left_out(missing: &BTreeSet<&str>) -> Option<String> {
+    const NAMED: usize = 3;
+    let count = missing.len();
+    let named: Vec<&str> = missing.iter().take(NAMED).copied().collect();
+    let more = if count > NAMED { ", …" } else { "" };
+    (count > 0).then(|| {
+        format!(
+            "{count} of the song's sound files weren't there to copy: {}{more}",
+            named.join(", ")
+        )
+    })
 }
 
 /// `path` without `.session` on it.
@@ -303,6 +322,26 @@ fn without_extension(path: &str) -> &str {
 }
 
 impl SessionHistory {
+    /// The song as its text is written in `folder`: in another than its
+    /// own, media beside it is named by its whole path, or the copy would
+    /// look for it there and play nothing.
+    fn for_a_folder(&self, folder: &Path) -> ProjectState {
+        let state = self.state();
+        let Some(own) = self.folder().and_then(|own| std::path::absolute(own).ok()) else {
+            return state;
+        };
+        if std::path::absolute(folder).is_ok_and(|folder| folder == own) {
+            return state;
+        }
+        let whole =
+            |source: &str| (!source.is_empty() && Path::new(source).is_relative()).then(|| own.join(source).to_string_lossy().into_owned());
+        let named: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), whole)
+            .into_iter()
+            .map(ProjectAction::Item)
+            .collect();
+        state.apply_all(&named).unwrap_or(state)
+    }
+
     /// A backup of the song as it is: a session folder of plain files.
     fn backup(&self, to: Option<&str>, now: When) -> Result<BackupReport, ProjectFileError> {
         let (folder, text_file, state) = {
@@ -328,19 +367,36 @@ impl SessionHistory {
         // Media from outside the folder, copied in and pointed at.
         // Each file once, however many items, takes and guides name it.
         let mut copied: BTreeMap<&str, String> = BTreeMap::new();
-        for source in audio_item::sources(state.items.all()) {
+        let mut missing: BTreeSet<&str> = BTreeSet::new();
+        for source in audio_item::sources(state.items.all()).filter(|source| !source.is_empty()) {
+            if copied.contains_key(source) {
+                continue;
+            }
+            // Copied with the song's own folder: played there, by the name
+            // it has from the backup's.
             let source_path = Path::new(source);
-            if copied.contains_key(source) || !source_path.is_absolute() || !source_path.is_file() || source_path.starts_with(&folder) {
+            let inside = source_path.strip_prefix(&folder).unwrap_or(source_path);
+            let is_inside = inside.components().all(|part| matches!(part, std::path::Component::Normal(_)));
+            if is_inside && target.join(inside).is_file() {
+                if source_path.is_absolute() {
+                    copied.insert(source, inside.to_string_lossy().into_owned());
+                }
+                continue;
+            }
+            let source_path = folder.join(source_path);
+            if !source_path.is_file() {
+                missing.insert(source);
                 continue;
             }
             let media = target.join("media");
             fs::create_dir_all(&media).map_err(disk(&media))?;
-            let file = format!(
-                "{}-{}",
-                copied.len() + 1,
-                source_path.file_name().unwrap_or_default().to_string_lossy()
-            );
-            fs::copy(source_path, media.join(&file)).map_err(disk(source_path))?;
+            // Never the name of one copied with the song's own folder.
+            let name = source_path.file_name().unwrap_or_default().to_string_lossy();
+            let file = (copied.len() + 1..)
+                .map(|n| format!("{n}-{name}"))
+                .find(|file| !media.join(file).exists())
+                .expect("a name is free among this many");
+            fs::copy(&source_path, media.join(&file)).map_err(disk(&source_path))?;
             copied.insert(source, format!("media/{file}"));
         }
         let repoint: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), |source| copied.get(source).cloned())
@@ -360,12 +416,16 @@ impl SessionHistory {
         let read = fs::read_to_string(&file).map_err(disk(&file))?;
         let check = match rebuilt(&read) {
             Ok(opened) => IntegrityCheck {
-                ok: opened == state,
+                ok: opened == state && missing.is_empty(),
                 opened: true,
                 versions: 1,
                 steps: 1,
                 song_loaded: opened == state,
-                why: (opened != state).then(|| "the copy reads back as a different song".into()),
+                why: if opened == state {
+                    left_out(&missing)
+                } else {
+                    Some("the copy reads back as a different song".into())
+                },
             },
             Err(why) => IntegrityCheck {
                 ok: false,
@@ -408,7 +468,8 @@ impl SessionHistory {
     /// Save as a session in `folder`, the song kept as it is: the folder's
     /// history begins with the whole document.
     fn save_as(&self, folder: &Path) -> Result<PathBuf, ProjectFileError> {
-        if folder.join(crate::HISTORY).exists() {
+        let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+        if folder.join(crate::HISTORY).exists() || text.exists() || crate::old_studio(folder) {
             return Err(ProjectFileError::AlreadyThere {
                 path: folder.display().to_string(),
             });
@@ -585,8 +646,18 @@ impl ProjectFiles for SessionHistory {
                 } else {
                     format!("{to}{FILE_EXTENSION}")
                 };
-                let text = session_text::to_text(&self.state());
-                fs::write(&file, text).map_err(disk(Path::new(&file)))?;
+                // A copy is a new file: never over another song, nor the
+                // place of one's text not saved yet.
+                let path = Path::new(&file);
+                let unsaved = path.parent().is_some_and(|folder| {
+                    folder.join(crate::HISTORY).exists() && path == folder.join(format!("{}.{EXTENSION}", name_of(folder)))
+                });
+                let there = || ProjectFileError::AlreadyThere { path: file.clone() };
+                if unsaved {
+                    return Err(there());
+                }
+                let text = session_text::to_text(&self.for_a_folder(path.parent().unwrap_or(Path::new(""))));
+                crate::disk::write_over(path, &text, None).map_err(disk_error)?.ok_or_else(there)?;
                 FileDone::Saved { path: file }
             }
             ProjectFileAction::CheckpointSession { name } => {

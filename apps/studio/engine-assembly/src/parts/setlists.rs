@@ -35,17 +35,24 @@ impl Engine {
                 let store = self.setlist_store().ok_or_else(not_served)?;
                 let resolved = store.resolve(setlist.clone()).map_err(Refusal::Setlist)?;
                 let open = self.session.folder().ok_or(Refusal::Setlist(setlist::SetlistError::NoSongOpen))?;
-                Ok(answer(Ok(copy_lighting(&self.project.state(), &open, &resolved))))
+                Ok(answer(Ok(copy_lighting(&self.session, &self.project.state(), &open, &resolved))))
             }
             Action::Library(change) => self
                 .setlist_store()
                 .ok_or_else(not_served)
                 .and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
             // Set playback: the performer's, which loads and plays the set's songs.
-            Action::SetPlayback(act) => self
-                .set_playback()
-                .ok_or_else(not_served)
-                .and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
+            Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| {
+                if let set_playback::SetAction::PlaySong { song, .. } = *act {
+                    self.leave_for_set().map_err(|unkept| {
+                        self.tell(unkept.to_string());
+                        Refusal::SetPlayback(set_playback::SetError::NotHere { song })
+                    })?;
+                }
+                // It may go to another song.
+                let _step = self.recording_step();
+                set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)
+            }),
             // Reference mode, with a setlist open or not.
             Action::Perform(setlist::PerformAction::Hear { by }) => self.hear(*by).map(|()| None).map_err(Refusal::Perform),
             // Studio a remote: the outside player moves, the setlist as it's heard to.
@@ -163,6 +170,7 @@ impl Engine {
             session: self.session.clone(),
             project: self.project.clone(),
             transport: self.transport.clone(),
+            recorder: self.recorder.clone(),
             media: self.media.clone(),
             streamed: self.streamed.clone(),
             ready: ready.clone(),
@@ -251,9 +259,25 @@ impl Engine {
     /// performs: [`performer`](Self::performer)'s own `perform` switches
     /// songs without their on-open steps, until the engine next runs.
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        use setlist::PerformAction as Act;
         use setlist::SetPerformer as _;
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
-        let done = performer.perform(action);
+        // The song open may be left for another: what its plug-ins' windows
+        // did is kept first, while their instances are still its.
+        if matches!(
+            action,
+            Act::OpenSetlist { .. } | Act::NextSong | Act::PreviousSong | Act::GoToSong { .. }
+        ) {
+            self.leave_for_set().map_err(|unkept| setlist::PerformError::Stage {
+                folder: unkept.folder,
+                why: unkept.why,
+            })?;
+        }
+        let done = {
+            // Never while a recording's takes are being put in the song open.
+            let _step = self.recording_step();
+            performer.perform(action)
+        };
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click
         // sent to an outside player is placed in it before that player has
@@ -639,10 +663,11 @@ fn prepare_song(media: &media_store::FileStore, folder: &Path, reference: setlis
     (loaded, streamed)
 }
 
-/// `source`'s lighting (the song open in `open`) written into the session
-/// text of every other song of `set` that's here; what happened to each.
-/// A song folder whose text isn't there (never saved) is left, and said.
-fn copy_lighting(source: &ProjectState, open: &Path, set: &setlist::Resolved) -> serde_json::Value {
+/// `source`'s lighting (the song open in `open`) put in every other song of
+/// `set` that's here, each through its own history (`SessionHistory::song`)
+/// and saved: what was done in one since its last save stays. What happened
+/// to each. A song folder with nothing of a session in it is left, and said.
+fn copy_lighting(session: &SessionHistory, source: &ProjectState, open: &Path, set: &setlist::Resolved) -> serde_json::Value {
     let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
     let songs: Vec<serde_json::Value> = set
         .availability
@@ -656,20 +681,23 @@ fn copy_lighting(source: &ProjectState, open: &Path, set: &setlist::Resolved) ->
             let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
             let done = (|| -> Result<&'static str, String> {
-                let text =
-                    std::fs::read_to_string(&file).map_err(|why| format!("{}: {why} (open the song once and save it)", file.display()))?;
-                if let (Some(show), _) = session_text::light_show::chosen(&text) {
+                if !file.exists() && !folder.join(session_history::HISTORY).exists() {
+                    return Err(format!("{}: no song there (open the song once and save it)", file.display()));
+                }
+                let Some(song) = session.song(&folder).map_err(|why| why.to_string())? else {
+                    return Ok("same"); // Opened meanwhile: it's the song copied from.
+                };
+                if let Some((Some(show), _)) = song.light_shows() {
                     return Err(format!(
                         "it plays the light show \"{show}\" from its own file: choose a show for it instead"
                     ));
                 }
-                let song = session_text::from_text(&text).map_err(|why| why.to_string())?;
-                let actions = song.lighting_actions_from(source);
+                let actions = song.state().lighting_actions_from(source);
                 if actions.is_empty() {
                     return Ok("same");
                 }
-                let lit = song.apply_all(&actions).map_err(|why| why.to_string())?;
-                std::fs::write(&file, session_text::to_text(&lit)).map_err(|why| format!("{}: {why}", file.display()))?;
+                song.execute_all(&actions).map_err(|why| why.to_string())?;
+                song.save().map_err(|why| why.to_string())?;
                 Ok("changed")
             })();
             match done {
@@ -686,6 +714,7 @@ pub(crate) struct SetStage {
     pub(crate) session: SessionHistory,
     pub(crate) project: ProjectRef,
     pub(crate) transport: TransportRef,
+    pub(crate) recorder: Arc<recorder::Recorder>,
     pub(crate) media: MediaStoreRef,
     /// The media store itself, to make songs ready in.
     pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
@@ -722,6 +751,10 @@ impl set_performance::Engine for SetStage {
         if let Some(cooked) = self.lighting.take(folder) {
             self.lighting.source.offer(cooked);
         }
+        // What's recording is the song's before, till this one lands:
+        // nothing of this one goes in it (`Engine::recording_over` puts the
+        // takes where they belong).
+        self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
@@ -756,6 +789,13 @@ impl set_performance::Engine for SetStage {
             }
         }
         Ok(())
+    }
+
+    /// Compared as the disk names them: a folder is reached by several paths.
+    fn is_open(&self, folder: &Path) -> bool {
+        self.session
+            .folder()
+            .is_some_and(|open| open == folder || Cooking::key(&open) == Cooking::key(folder))
     }
 
     fn project(&self) -> ProjectState {

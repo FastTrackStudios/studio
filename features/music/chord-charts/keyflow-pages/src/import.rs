@@ -156,7 +156,11 @@ impl Keyflow {
         }
         // A library whose charts are read when they're opened lists this one so too: opened
         // again it is read as kept, not as it began.
-        let reads = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
+        let reads = self
+            .supply
+            .peek()
+            .as_ref()
+            .is_some_and(|supply| supply.take.is_some() && supply.read.is_some());
         let listed = if reads {
             Entry {
                 text: String::new(),

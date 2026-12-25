@@ -8,6 +8,8 @@
 //!   each item's takes: the audible pieces, as ordinary items the player
 //!   already plays (position, length, offset, fades, the take's fields).
 //! - [`flatten`]: a comp's pieces as new items on one lane.
+//! - [`played`]: an item as the take heard in it, and [`with_data`]: that
+//!   take's fields changed.
 //!
 //! **What a fade means for audio:** a crossfade centred on the area's
 //! edge. A segment's piece reaches half its fade-in before the segment's
@@ -28,7 +30,7 @@
 use alloc::vec::Vec;
 
 use comping::{Comping, LaneId, Segment};
-use item::{Fade, Item, ItemId};
+use item::{Fade, Item, ItemAction, ItemId, Items, KindData, Take};
 
 /// `item` kept from `start` to `end` on the timeline, fading in and out
 /// over `fade_in` and `fade_out` where those ends cut it (its own fades
@@ -162,6 +164,61 @@ pub fn pieces_by_take(item: &Item, takes: &Comping) -> Vec<(LaneId, Item)> {
     pieces
 }
 
+/// The take heard in `item`, when it has content of its own: of several
+/// comped within it, the one heard longest (the first of two as long).
+fn heard_take<'i>(item: &'i Item, takes: Option<&Comping>) -> Option<&'i Take> {
+    let (from, to) = (item.offset, item.content_time(item.end()));
+    let mut heard: Vec<(LaneId, f64)> = Vec::new();
+    for segment in takes?.segments() {
+        let seconds = segment.end.min(to) - segment.start.max(from);
+        if seconds <= 0.0 {
+            continue;
+        }
+        match heard.iter_mut().find(|(lane, _)| *lane == segment.lane) {
+            Some((_, so_far)) => *so_far += seconds,
+            None => heard.push((segment.lane, seconds)),
+        }
+    }
+    let most = heard.into_iter().reduce(|most, next| if next.1 > most.1 { next } else { most })?;
+    item.take(most.0)
+}
+
+/// The fields of the take heard in `item`: what's read of it, and what
+/// [`with_data`] changes.
+pub fn played_data<'i>(item: &'i Item, takes: Option<&Comping>) -> &'i KindData {
+    heard_take(item, takes).map_or(&item.data, |take| &take.data)
+}
+
+/// `item` as the take heard in it, with no others.
+pub fn played(item: &Item, takes: Option<&Comping>) -> Item {
+    let mut played = item.clone();
+    if let Some(take) = heard_take(item, takes) {
+        played.offset = take.offset;
+        played.data.clone_from(&take.data);
+    }
+    played.takes = Vec::new();
+    played
+}
+
+/// `items`, each as the take heard in it ([`played`]).
+pub fn played_items<'c>(items: &Items, takes: impl Fn(ItemId) -> Option<&'c Comping>) -> Items {
+    if items.all().iter().all(|item| item.takes.is_empty()) {
+        return items.clone();
+    }
+    Items::from_items(items.all().iter().map(|item| played(item, takes(item.id))))
+}
+
+/// What gives the take heard in `item` the fields `data`, and no other.
+pub fn with_data(item: &Item, takes: Option<&Comping>, data: KindData) -> ItemAction {
+    match heard_take(item, takes) {
+        Some(take) => ItemAction::SetTake {
+            id: item.id,
+            take: Take { data, ..take.clone() },
+        },
+        None => ItemAction::SetItemData { id: item.id, data },
+    }
+}
+
 /// What sounds of a track's `items`: each through its takes
 /// (`takes(item)`, its own comping if it has one), then through the
 /// track's `lanes`. An item on no lane always sounds; one on a lane sounds
@@ -249,7 +306,7 @@ mod tests {
     use std::vec;
 
     use comping::{Area, Choice, Comp, CompId, Lane};
-    use item::{KindData, KindValue, Take};
+    use item::KindValue;
     use track::TrackId;
 
     use super::*;
@@ -385,6 +442,49 @@ mod tests {
                 (5.0, 12.0, 8.0, 0.0, 0.0, KindValue::Text("b".into()))
             ]
         );
+    }
+
+    /// What's done to an item's recording is done to the take that's heard.
+    #[test]
+    fn the_take_heard_is_the_one_read_and_changed() {
+        let item = Item {
+            offset: 1.0,
+            takes: vec![Take::new(l(8), 5.0, source("b"))],
+            ..take(1, 1, "a")
+        };
+        let lanes = || [Lane::new(l(7), "own"), Lane::new(l(8), "b")];
+        let whole = |lane| Comping::from_parts(lanes(), None, [], Some(Choice::Lane(l(lane))));
+        let heard = |takes: Option<&Comping>| {
+            let played = played(&item, takes);
+            assert_eq!(&played.data, played_data(&item, takes));
+            (played.offset, played.data)
+        };
+        assert_eq!(heard(None), (1.0, source("a")));
+        assert_eq!(heard(Some(&whole(7))), (1.0, source("a")), "its lane has no content of its own");
+        assert_eq!(heard(Some(&whole(8))), (5.0, source("b")));
+
+        let done = |takes: Option<&Comping>| {
+            let items = Items::from_items([item.clone()]);
+            let after = items.apply(&with_data(&item, takes, source("new"))).unwrap();
+            let after = after.get(item.id).unwrap().clone();
+            (after.data, after.takes[0].clone())
+        };
+        assert_eq!(done(None), (source("new"), item.takes[0].clone()));
+        assert_eq!(done(Some(&whole(8))), (source("a"), Take::new(l(8), 5.0, source("new"))));
+
+        // Comped within: 1 s to 4 s of its own content, then 7 s of b.
+        let comped = Comping::from_parts(
+            lanes(),
+            None,
+            [Comp {
+                areas: vec![Area::new(0.0, 4.0, l(7)), Area::new(4.0, 20.0, l(8))],
+                ..Comp::new(CompId(1), "c")
+            }],
+            Some(Choice::Comp(CompId(1))),
+        );
+        assert_eq!(heard(Some(&comped)).1, source("b"), "the one heard longest");
+        let all = played_items(&Items::from_items([item.clone()]), |_| Some(&comped));
+        assert_eq!(all.get(item.id).unwrap().data, source("b"));
     }
 
     #[test]

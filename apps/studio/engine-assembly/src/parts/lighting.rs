@@ -445,7 +445,10 @@ impl Engine {
             }
             *seen = opens;
         }
+        // Still recording the song before: its takes put in that one.
+        self.recording_over();
         self.song_opened();
+        self.recover_recordings();
     }
 
     /// `show_import.pair_venue`: [`pair_opened`](Self::pair_opened) on the

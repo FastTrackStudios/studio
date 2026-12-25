@@ -42,6 +42,45 @@ mod tests {
         item.data.clear();
         assert!(kinds.plays(&item), "an empty MIDI item is still one");
         item.data.insert("event:1".into(), KindValue::Text("0 expression 9 1 0.5".into()));
-        assert!(!kinds.plays(&item), "expression on a note that isn't there");
+        assert!(kinds.plays(&item), "expression on a note deleted as it was drawn is no note's");
+    }
+
+    /// One person deletes a note as another writes notation and expression
+    /// on it: the item still plays, and is edited, without them. The note
+    /// back, so are they.
+    #[test]
+    fn a_note_deleted_under_anothers_notation_leaves_the_rest_playing() {
+        let kinds = ItemKinds::default().with_document(MidiItemDocument);
+        let (gone, stays) = (NoteId(1), NoteId(2));
+        let mut whole = MidiItem::new();
+        whole.notes.insert(gone, Note::new(0, 960, 60, 100));
+        whole.notes.insert(stays, Note::new(960, 960, 62, 100));
+        let mut item = whole.item(ItemId(1), TrackId(1), 0.0, 1.0);
+        item.data.insert("event:1".into(), KindValue::Text("0 expression 1 1 0.5".into()));
+        item.data.insert("notation:1".into(), KindValue::Text("articulation accent".into()));
+        let noted = MidiItem::of(&item).expect("reads");
+        assert_eq!((noted.events.len(), noted.notation.len()), (1, 1));
+
+        let mut merged = item.clone();
+        merged.data.remove("note:1");
+        assert!(kinds.plays(&merged));
+        let left = MidiItem::of(&merged).expect("reads");
+        assert_eq!((left.notes.len(), left.events.len(), left.notation.len()), (1, 0, 0));
+        assert_eq!(
+            noted.reread(&item.data, &merged.data).expect("reads").0,
+            left,
+            "read by what changed"
+        );
+        let edited = left.apply(&midi_item::MidiItemAction::SetVelocity {
+            id: ItemId(1),
+            notes: vec![stays].into(),
+            velocity: 80,
+        });
+        assert_eq!(edited.expect("edits").notes[&stays].velocity, 80);
+        assert_eq!(
+            left.reread(&merged.data, &item.data).expect("reads").0,
+            noted,
+            "undone: the note with all it had"
+        );
     }
 }

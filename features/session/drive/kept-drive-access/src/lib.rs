@@ -16,6 +16,8 @@
 //!   it goes.
 
 pub mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod folder;
 pub mod memory;
 
 use std::cell::{Cell, RefCell};

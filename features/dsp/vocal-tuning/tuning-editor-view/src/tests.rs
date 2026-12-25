@@ -65,6 +65,18 @@ fn score(count: u32, edit: NoteEdit) -> Score {
     }
 }
 
+/// Two songs both have a `Media/Lead.wav`: one's curve isn't the other's.
+#[test]
+fn a_curve_is_its_own_songs() {
+    let (lead, sung) = (media::MediaId::from("Media/Lead.wav"), Rc::new(Sung::default()));
+    let mut heard = Heard::of(1);
+    heard.take_in(1, lead.clone(), sung.clone());
+    assert!(heard.get(&lead).is_some());
+    heard = Heard::of(2);
+    heard.take_in(1, lead.clone(), sung);
+    assert!(heard.get(&lead).is_none(), "asked for before the other song was opened");
+}
+
 const CAMERA: Camera = Camera {
     from: 0.0,
     zoom: 100.0,

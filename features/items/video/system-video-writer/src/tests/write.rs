@@ -7,7 +7,7 @@ use media::MediaId;
 use video::FrameRate;
 #[cfg(target_os = "macos")]
 use video_decoder::card;
-use video_decoder::writer::VideoEncoder;
+use video_decoder::writer::{EncodeError, VideoEncoder};
 
 #[cfg(target_os = "macos")]
 #[test]
@@ -32,5 +32,16 @@ fn every_frame_written_is_in_the_file() {
 #[test]
 fn without_an_encoder_creating_says_so() {
     let refused = SystemWriter::new().create(&MediaId::from("take.mov"), 64, 36, FrameRate::PAL);
-    assert!(matches!(refused, Err(video_decoder::writer::EncodeError::NotAvailable { .. })));
+    assert!(matches!(refused, Err(EncodeError::NotAvailable { .. })));
+}
+
+#[test]
+fn a_take_is_never_written_over_another() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("take.mov"), "the take before").unwrap();
+    let writer = SystemWriter::new();
+    writer.set_folder(&folder.path().display().to_string());
+    let refused = writer.create(&MediaId::from("take.mov"), 64, 36, FrameRate::PAL);
+    assert!(matches!(refused, Err(EncodeError::Failed { .. })));
+    assert_eq!(std::fs::read(folder.path().join("take.mov")).unwrap(), b"the take before");
 }

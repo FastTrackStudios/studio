@@ -23,6 +23,9 @@ pub struct SongNow {
     pub marks: Marks,
     pub items_end: f64,
     pub selection: Option<(f64, f64)>,
+    /// The sound files it plays, as it names them (beside it, or by their
+    /// whole path): never rendered over.
+    pub media: Vec<String>,
     /// Changes with anything in the song.
     pub key: u64,
 }

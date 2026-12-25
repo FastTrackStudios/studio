@@ -3,6 +3,7 @@ mod judged;
 mod midi_ports;
 mod old_session_sync;
 mod reference;
+mod two_people;
 
 use super::*;
 

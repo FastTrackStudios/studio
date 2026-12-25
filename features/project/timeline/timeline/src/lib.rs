@@ -32,6 +32,7 @@ extern crate alloc;
 pub mod arrangement;
 mod gesture;
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use item::ItemId;
@@ -279,29 +280,33 @@ pub enum Pick {
     Toggle,
 }
 
-fn pick<T: Copy + PartialEq>(selected: &mut Vec<T>, these: &[T], how: Pick) {
+/// Looked up in sets: a big song's 25,000 items picked at once against each
+/// other one by one held the window a quarter of a second.
+fn pick<T: Copy + Ord>(selected: &mut Vec<T>, these: &[T], how: Pick) {
     match how {
         Pick::Only => {
             selected.clear();
             pick(selected, these, Pick::Add);
         }
-        Pick::Add => {
-            for one in these {
-                if !selected.contains(one) {
-                    selected.push(*one);
-                }
+        // One click: no set for it.
+        Pick::Add if these.len() == 1 => {
+            if !selected.contains(&these[0]) {
+                selected.push(these[0]);
             }
         }
-        Pick::Remove => selected.retain(|one| !these.contains(one)),
+        Pick::Add => {
+            let mut has: BTreeSet<T> = selected.iter().copied().collect();
+            selected.extend(these.iter().filter(|one| has.insert(**one)));
+        }
+        Pick::Remove => {
+            let out: BTreeSet<T> = these.iter().copied().collect();
+            selected.retain(|one| !out.contains(one));
+        }
         Pick::Toggle => {
-            for one in these {
-                match selected.iter().position(|other| other == one) {
-                    Some(at) => {
-                        selected.remove(at);
-                    }
-                    None => selected.push(*one),
-                }
-            }
+            let mut had: BTreeSet<T> = selected.iter().copied().collect();
+            let out: BTreeSet<T> = these.iter().copied().collect();
+            selected.retain(|one| !out.contains(one));
+            selected.extend(these.iter().filter(|one| had.insert(**one)));
         }
     }
 }

@@ -85,6 +85,12 @@ pub trait SharedDocument {
     /// update is taken in, once however often it comes; the first that
     /// isn't is the error, and changes nothing.
     fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError>;
+
+    /// What this copy made of its own as it took updates in (something of
+    /// ours that theirs took the place of, put back elsewhere), handed over
+    /// once: nobody else has it, so it's sent on at once.
+    #[traced(skip)]
+    fn put_back(&self) -> Option<Update>;
 }
 
 /// The per-device lock: old Studio's `Hold` (`session-sync/src/hold.rs`).
