@@ -148,6 +148,22 @@ fn a_repeat_s_bars_keep_every_voice_and_the_repeat_its_signs() {
 }
 
 #[test]
+fn a_repeat_closes_after_the_last_bar_of_a_block_or_after_a_barline() {
+    let signs = |line: &str| -> Vec<bool> {
+        let bars = read(&format!("{HEAD}vs 2\n{line}\n"));
+        bars.iter().map(|bar| bar.contains("Backward x3")).collect()
+    };
+    assert_eq!(signs("|: << C ; m{ A:41 B:41 } >> :|x3"), [false, true]);
+    assert_eq!(signs("|: C | << C ; m{ A:41 } ; m{ E:41 } >> | :|x3"), [false, true]);
+}
+
+#[test]
+fn a_block_not_closed_yet_is_said_and_not_left_out() {
+    let text = format!("{HEAD}vs 2\n\"In\" << C ; m{{ A:41 }} >> << D ; m{{ B:41 }}\n");
+    assert!(parse_chart(&text).is_err());
+}
+
+#[test]
 fn a_pickup_of_two_voices_is_still_a_pickup() {
     let sung = read(&format!(
         "{HEAD}vs 2\n<< !T1/4 pickup m{{ G:44 }} ; m{{ E:44 }} >>\nC | F // G //\n"

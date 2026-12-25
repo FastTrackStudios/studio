@@ -116,6 +116,16 @@ impl<'a> ChartParser<'a> {
             if trimmed.is_empty() {
                 continue;
             }
+            // A repeat closed after a block, or after a barline: its last bar's.
+            let (cell, closes) = Self::closed_after(trimmed);
+            let ends_block = cell.is_empty() || (cell.starts_with("<<") && cell.ends_with(">>"));
+            let (trimmed, closes) = if ends_block { (cell, closes) } else { (trimmed, None) };
+            if trimmed.is_empty() {
+                if let (Some(passes), Some(last)) = (closes, measures.last_mut()) {
+                    Self::close_repeat_on(last, passes);
+                }
+                continue;
+            }
             let measure_offset = line_byte_offset + part_offset + trim_left;
             let (bars_before, tempos_before) = (measures.len(), self.tempo_changes.len());
             let keys_before = self.key_changes.len();
@@ -131,6 +141,9 @@ impl<'a> ChartParser<'a> {
                 )?;
                 if let [block] = read.as_mut_slice() {
                     block.source_span = Some(TextSpan::with_location(measure_offset, trimmed.len(), 0, 0));
+                }
+                if let (Some(passes), Some(last)) = (closes, read.last_mut()) {
+                    Self::close_repeat_on(last, passes);
                 }
                 self.add_cell(&mut measures, read, &mut opening);
             } else {
@@ -255,13 +268,23 @@ impl<'a> ChartParser<'a> {
     pub(super) fn blocks_are_bars(line: &str) -> bool {
         let line = Self::separate_parallel_blocks(&Self::normalize_repeats_around_blocks(line));
         Self::split_top_level_measures_spanned(&line).iter().all(|(_, bar)| {
-            let bar = bar.trim();
+            let (bar, _) = Self::closed_after(bar.trim());
             match Self::top_level_blocks(bar) {
                 0 => true,
                 1 => bar.starts_with("<<") && bar.ends_with(">>"),
                 _ => false,
             }
         })
+    }
+
+    /// `cell` without the closed repeat it ends in, and how often that says it
+    /// is played (`<< … >> @repeat-end:4`).
+    fn closed_after(cell: &str) -> (&str, Option<&str>) {
+        let last = cell.split_whitespace().next_back().unwrap_or_default();
+        match last.strip_prefix("@repeat-end") {
+            Some(passes) => (cell[..cell.len() - last.len()].trim_end(), Some(passes)),
+            None => (cell, None),
+        }
     }
 
     /// `line`'s blocks (true) and the text before, between and after them.
@@ -374,7 +397,12 @@ impl<'a> ChartParser<'a> {
         // What is left to write of the text after the last block.
         let mut between = pieces.first().map_or("", |(_, text)| *text);
         for (nth, pair) in pieces[1..].chunks(2).enumerate() {
-            let [(_, block), (_, after)] = pair else { break };
+            let [(_, block), (_, after)] = pair else {
+                // A block not closed yet: as it is.
+                out.push_str(between);
+                between = pair[0].1;
+                break;
+            };
             let bar = barlines(between).last().map_or(0, |at| at + 1);
             let (earlier, opening) = between.split_at(bar);
             let opening = Some(opening.trim()).filter(|text| is_annotation(text));
@@ -383,25 +411,14 @@ impl<'a> ChartParser<'a> {
                 out.push_str(" | ");
                 changed = true;
             }
-            // A repeat closed after it, before its barline.
-            let (closing, rest) = after.split_at(barlines(after).first().copied().unwrap_or(after.len()));
-            let closing = Some(closing.trim()).filter(|text| text.starts_with("@repeat-end"));
-            between = if closing.is_some() { rest } else { after };
-            if opening.is_none() && closing.is_none() {
+            between = after;
+            let Some(opening) = opening else {
                 out.push_str(block);
                 continue;
-            }
+            };
             changed = true;
             let inner = block.trim_start_matches("<<").trim_start();
-            let lane = Self::split_top_level_parallel_branches_spanned(inner.trim_end_matches(">>"))
-                .first()
-                .map_or(0, |(at, lane)| at + lane.trim_end().len());
-            let (first, others) = inner.split_at(lane);
-            out.push_str(&format!(
-                "<< {} {first} {} {others}",
-                opening.unwrap_or_default(),
-                closing.unwrap_or_default()
-            ));
+            out.push_str(&format!("<< {opening} {inner}"));
         }
         out.push_str(between);
         if !changed {
