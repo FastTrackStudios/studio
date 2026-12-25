@@ -7,10 +7,11 @@ use chord_chart::transpose::{ChartView, transpose_source};
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess as _};
 use setlist::SetlistId;
+use setlist_drive::STUDIO;
 use setlist_planner::icons::{Icon, IconName};
 use setlist_send::mine::MineChart;
 
-use crate::library::{Library, STUDIO};
+use crate::library::Library;
 
 /// Where a chart is on Drive: `path` is relative to the songs' folder.
 fn doc_of(path: &song::RelativePath) -> Option<DocPath> {
