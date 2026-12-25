@@ -120,6 +120,9 @@ pub(crate) struct Mix {
     /// that lands it (`GraphController::commit_held`, `release_at`), so the
     /// graph, its players and the playhead change on one block.
     pub(crate) switching: bool,
+    /// The nodes ending what MIDI sources that left had sounding, each with
+    /// whether it has: taken away at the change after.
+    pub(crate) letting_go: Vec<(NodeId, Arc<std::sync::atomic::AtomicBool>)>,
     /// The set rolls on into the song open now while the one before plays
     /// out: the faders they share stay where that one has them until it
     /// has ended ([`Mix::levels_land`]).
@@ -270,6 +273,8 @@ pub(crate) struct Live {
     /// A recording is under way: an armed track on auto hears its input
     /// (the recording contract's `hears_input`), stopped or playing.
     pub(crate) recording: bool,
+    /// What each tap's node holds.
+    pub(crate) held: BTreeMap<TrackId, Arc<held_notes::Shared>>,
 }
 
 impl Live {
@@ -311,7 +316,14 @@ impl Live {
         let route = self.route(&project.mixer, track);
         let (tap, node, hearing) = self.control.tap(route, Live::heard(&strip, self.recording))?;
         self.taps.insert(track, (tap, route, hearing));
+        self.held.insert(track, node.held());
         Some(node)
+    }
+
+    /// What ends the notes held on `track`'s input as it leaves the graph.
+    fn let_go(&mut self, track: TrackId) -> Option<(Box<dyn processor::Processor>, Arc<std::sync::atomic::AtomicBool>)> {
+        let (node, done) = held_notes::LetGo::new(self.held.remove(&track)?);
+        Some((Box::new(node), done))
     }
 
     pub(crate) fn untap(&mut self, track: TrackId) {
@@ -1339,8 +1351,10 @@ impl Mix {
             .copied()
             .filter(|(_, kind)| *kind != lighting_item::KIND)
             .collect();
+        self.tidy_let_go();
         for key in outgoing {
             let role = Role::Player { track: key.0, kind: key.1 };
+            self.let_go(role, &[]);
             let (Some(node), Some(player)) = (self.nodes.remove(&role), self.players.remove(&key)) else {
                 continue;
             };
@@ -1511,6 +1525,47 @@ impl Mix {
         }
     }
 
+    /// The MIDI source `role` is about to leave the graph: what it has
+    /// sounding ended in its place, in the same commit, wherever it goes but
+    /// what leaves with it (`leaving`).
+    fn let_go(&mut self, role: Role, leaving: &[Role]) {
+        let ends = match role {
+            Role::Player { track, kind } => self.players.get(&(track, kind)).and_then(|player| player.let_go()),
+            Role::MidiInput(track) => self.live.let_go(track),
+            _ => None,
+        };
+        let Some((node, done)) = ends else { return };
+        let heard_by: Vec<(NodeId, &'static str)> = self
+            .applied
+            .connections()
+            .iter()
+            .filter(|connection| connection.from == role && !leaving.contains(&connection.to))
+            .filter_map(|connection| Some((*self.nodes.get(&connection.to)?, connection.input)))
+            .collect();
+        if heard_by.is_empty() {
+            return;
+        }
+        // No room for it: what it would end rings on, and nothing else is lost.
+        let Ok(node) = self.graph.add_boxed(node) else { return };
+        // Rendered ahead as that was: live, it would take the instrument with it.
+        let _ = self.graph.set_ahead(node, self.ahead.contains(&role));
+        for (to, input) in heard_by {
+            let _ = self.graph.connect(node, "out", to, input);
+        }
+        self.letting_go.push((node, done));
+    }
+
+    fn tidy_let_go(&mut self) {
+        let graph = &mut self.graph;
+        self.letting_go.retain(|(node, done)| {
+            let done = done.load(std::sync::atomic::Ordering::Acquire);
+            if done {
+                let _ = graph.remove(*node);
+            }
+            !done
+        });
+    }
+
     /// Make `changes`: break, remove, add, connect.
     #[tracing::instrument(skip_all, name = "mix.change")]
     pub(crate) fn change(&mut self, changes: &Changes<Role>, project: &ProjectState) -> Result<(), GraphError> {
@@ -1522,7 +1577,9 @@ impl Mix {
                 connection.input,
             )?;
         }
+        self.tidy_let_go();
         for role in &changes.remove {
+            self.let_go(*role, &changes.remove);
             // A lighting player kept parked, not removed (its tick thread).
             if let Role::Player { track, kind } = *role
                 && kind == lighting_item::KIND

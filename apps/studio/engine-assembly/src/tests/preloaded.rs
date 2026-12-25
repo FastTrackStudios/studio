@@ -570,3 +570,58 @@ fn tone_wav(path: &Path, at: impl Fn(u32) -> f32) {
     (0..RATE * 10).for_each(|k| writer.write_sample(at(k)).unwrap());
     writer.finalize().unwrap();
 }
+
+/// Two songs from one template, the pad's synth kept from one to the next.
+/// Song 1 holds a chord as the set goes on: it ends there, whether or not
+/// song 2 has a part for the pad.
+#[test]
+fn a_pad_held_as_the_set_goes_on_does_not_ring_through_the_next_song() {
+    use effect_chains::{EffectsAction, Owner};
+    use project::ProjectAction;
+    use track::{Track, TrackAction, TrackId};
+    let part = |at: i64, length: i64| {
+        let mut part = midi_item::MidiItem::new();
+        let note = midi_item::Note::new(at * midi_item::TICKS_PER_QUARTER, length * midi_item::TICKS_PER_QUARTER, 60, 100);
+        part.notes.insert(midi_item::NoteId(1), note);
+        ProjectAction::from(item::ItemAction::AddItem {
+            item: part.item(item::ItemId(1), TrackId(1), 0.0, 60.0),
+        })
+    };
+    // Song 2's own note is a minute away.
+    for second in [None, Some(part(100, 1))] {
+        let root = tempfile::tempdir().unwrap();
+        let folders = Folders {
+            songs: root.path().join("Songs"),
+            setlists: root.path().join("Setlists"),
+        };
+        let engine = playing();
+        for (n, part) in [(1, Some(part(0, 100))), (2, second)] {
+            engine.new_session(&folders.songs.join(format!("Song {n}"))).unwrap();
+            let synth = plugin_host::PluginId::parse("fts:synth").unwrap();
+            let mut actions = vec![
+                ProjectAction::from(TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Pad"),
+                }),
+                ProjectAction::Effects(EffectsAction {
+                    owner: Owner::Track(TrackId(1)),
+                    action: signal::ChainAction::AddBlock {
+                        layer: signal::MAIN.into(),
+                        block: signal::Block::new("10", signal::BlockKind::from_processor(&synth, String::new())),
+                        at: None,
+                    },
+                }),
+            ];
+            actions.extend(part);
+            engine.project.execute_all(actions).unwrap();
+            engine.save().unwrap();
+        }
+        let performer = open_setlist(&engine, folders, 2);
+        let loudest = |heard: &[f32]| heard.iter().fold(0.0_f32, |most, sample| most.max(sample.abs()));
+        let second = u64::from(RATE);
+        assert!(loudest(&render(&engine, second)) > 0.01, "the chord sounds");
+        performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+        let _ = render(&engine, 4 * second);
+        let after = loudest(&render(&engine, second));
+        assert!(after < 1e-3, "it rings on in song 2: {after}");
+    }
+}

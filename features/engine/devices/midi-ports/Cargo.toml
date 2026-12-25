@@ -12,6 +12,7 @@ kind = "impl"
 [dependencies]
 midi-device.workspace = true
 midi.workspace = true
+held-notes.workspace = true
 # The one cross-platform MIDI library: CoreMIDI, ALSA, WinMM.
 midir = "0.11.1"
 # The callback's and the audio thread's queues: wait-free, preallocated.

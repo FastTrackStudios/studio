@@ -23,7 +23,7 @@ use carrier::PeerId;
 use session::Author;
 use setlist::{PerformAction, SetPerformer as _};
 // `::`: this module shares the contract's name.
-use ::show_follow::{Ask, Cue, Here};
+use ::show_follow::{Ask, Beside, Cue, Here};
 use follower::{ChaseRules, Chaser, Followed, Follower, Move, Sections, Span, SyncStatus};
 use project::Project as _;
 use show_link::ShowHost;
@@ -95,6 +95,11 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
     } else {
         sections.of(entry, now, read)
     };
+    let state = engine.transport.sent();
+    let looping = state
+        .active_loop()
+        .filter(|_| !plays_out)
+        .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0));
     Cue {
         entry,
         position: ShowPosition {
@@ -104,10 +109,11 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
             playing,
             // Practised at 80 %, what follows runs at 80 % between two
             // cues, not ahead and put back at each.
-            rate: engine.transport.sent().play_rate,
+            rate: state.play_rate,
             ..ShowPosition::default()
         },
         section: follower::section_at(spans, seconds).map(str::to_owned),
+        looping,
     }
 }
 
@@ -194,6 +200,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
             engine.chase(true);
             let mut chaser = Chaser::new(rules);
             let mut set = SessionSet::default();
+            let mut round = None;
             let mut was = "waiting";
             let mut trouble = None;
             loop {
@@ -222,6 +229,12 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                 };
                 leader.stands(matches!(status, SyncStatus::Up { .. }) && led);
                 for ask in asked.try_iter() {
+                    let songs: Vec<u64> = engine
+                        .performer()
+                        .and_then(|performer| performer.performance())
+                        .map(|performance| performance.playable.iter().map(|entry| entry.0).collect())
+                        .unwrap_or_default();
+                    let ask = ask.pressed_in(followed.as_ref().and_then(|followed| followed.entry), &songs);
                     if !link.ask(ask) {
                         tracing::info!(?ask, "following the session: not joined, the press is nobody's");
                     }
@@ -234,6 +247,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                 if let Some(followed) = followed.filter(|_| led && !leader.by_hand()) {
                     STEERING.with(|on| on.set(true));
                     steer(&engine, &mut chaser, &followed, matches!(status, SyncStatus::Up { .. }), now);
+                    go_round(&engine, &mut round, &followed);
                     STEERING.with(|on| on.set(false));
                 }
                 std::thread::sleep(TICK);
@@ -383,6 +397,30 @@ fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, up: bool, no
     }
 }
 
+/// Session's loop taken up here as it changes there (`was`, the last taken
+/// up): turned back on its own frame, and the set not gone on past it.
+fn go_round(engine: &Engine, was: &mut Option<(u64, (f64, f64))>, followed: &Followed) {
+    let here = engine.heard_now().performance.map(|performance| performance.current.0);
+    if !followed.playing || here != followed.entry {
+        return;
+    }
+    let round = followed.entry.zip(followed.looping);
+    if round == *was {
+        return;
+    }
+    let looping = |on| Action::Transport(TransportAction::SetLooping { on });
+    let actions = match round {
+        Some((_, (start, end))) => vec![Action::Transport(TransportAction::SetLoopRange { start, end }), looping(true)],
+        None => vec![looping(false)],
+    };
+    *was = round;
+    for action in actions {
+        if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
+            tracing::warn!(?round, ?why, "following the session round its loop: refused");
+        }
+    }
+}
+
 thread_local! {
     // layout:allow(static) whether this thread is the follower steering its own engine (its moves aren't presses to send)
     static STEERING: Cell<bool> = const { Cell::new(false) };
@@ -464,7 +502,10 @@ fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
 /// A setlist move as Session is asked it; anything else stays home.
 fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
     match action {
-        PerformAction::GoToSong { entry } => Some(Ask::GoToSong { entry: entry.0 }),
+        PerformAction::GoToSong { entry } => Some(Ask::GoToSong {
+            entry: entry.0,
+            beside: None,
+        }),
         PerformAction::NextSong => Some(Ask::NextSong),
         PerformAction::PreviousSong => Some(Ask::PreviousSong),
         PerformAction::PlaySetlist => Some(Ask::Play),
@@ -480,10 +521,24 @@ fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
 /// What a follower asked, done by Session's engine as its own press.
 fn do_asked(engine: &Engine, ask: Ask) {
     let action = match ask {
+        Ask::GoToSong {
+            beside: Some(Beside { from, after }),
+            ..
+        } => {
+            let open = engine.performer().and_then(|performer| performer.performance());
+            if open.is_some_and(|open| open.current.0 != from) {
+                tracing::info!(?ask, "a follower's press: of a song left already");
+                return;
+            }
+            Action::Perform(match after {
+                true => PerformAction::NextSong,
+                false => PerformAction::PreviousSong,
+            })
+        }
         Ask::Play => Action::Transport(TransportAction::Play),
         Ask::Stop => Action::Transport(TransportAction::Stop),
         Ask::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
-        Ask::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {
+        Ask::GoToSong { entry, beside: None } => Action::Perform(PerformAction::GoToSong {
             entry: setlist::EntryId(entry),
         }),
         Ask::NextSong => Action::Perform(PerformAction::NextSong),
@@ -506,6 +561,7 @@ mod tests {
             playing: true,
             section: None,
             rate: 1.0,
+            looping: None,
         }
     }
 

@@ -107,10 +107,6 @@ impl Engine for FakeEngine {
         self.room().at.1
     }
 
-    fn is_open(&self, folder: &Path) -> bool {
-        self.room().open.as_ref().is_some_and(|(open, _)| Path::new(open) == folder)
-    }
-
     fn leave_song(&self) {
         self.room().looping = false;
     }

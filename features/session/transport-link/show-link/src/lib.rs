@@ -132,6 +132,7 @@ fn moved(last: &Cue, next: &Cue, now: f64) -> bool {
     let (a, b) = (&last.position, &next.position);
     last.entry != next.entry
         || last.section != next.section
+        || last.looping != next.looping
         || a.song != b.song
         || a.playing != b.playing
         || (a.rate - b.rate).abs() > 1e-6
@@ -249,7 +250,7 @@ impl ShowLink {
         }
         Some(Wanted {
             entry: cue.entry,
-            seconds: cue.position.at(now + self.offset()),
+            seconds: cue.at(now + self.offset()),
             playing: cue.position.playing,
         })
     }
@@ -266,6 +267,13 @@ impl ShowLink {
     #[must_use]
     pub fn setlist(&self) -> Option<&str> {
         Some(self.cue.as_ref()?.position.song.as_ref()?.setlist.as_str())
+    }
+
+    /// The part of the song the coordinator goes round, seconds: as of its
+    /// last cue, playing.
+    #[must_use]
+    pub fn looping(&self) -> Option<(f64, f64)> {
+        self.cue.as_ref().filter(|cue| cue.position.playing)?.looping
     }
 
     /// The playback rate the coordinator last said (1: as recorded).

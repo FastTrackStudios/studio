@@ -116,6 +116,7 @@ audio-item-player.workspace = true
 vocal-tuning-engine.workspace = true
 midi-item-document.workspace = true
 midi-item-player.workspace = true
+held-notes.workspace = true
 lighting-item-document.workspace = true
 lighting-item-player.workspace = true
 # `lighting_item_read.unreachable`: what an item plays that no press could.

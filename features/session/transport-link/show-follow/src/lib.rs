@@ -43,6 +43,26 @@ pub struct Cue {
     /// the wire, so a follower or host from before it reads the rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<alloc::string::String>,
+    /// The part of the song it goes round while it plays, seconds, from and
+    /// to: a follower turns back there by itself, not a moment late. As
+    /// optional on the wire as the section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looping: Option<(f64, f64)>,
+}
+
+impl Cue {
+    /// Seconds into the song at `now` (ms, the stamp's clock): on from the
+    /// position, and round the loop it's in.
+    #[must_use]
+    pub fn at(&self, now: f64) -> f64 {
+        let at = self.position.at(now);
+        match self.looping {
+            Some((start, end)) if self.position.playing && end > start && self.position.seconds < end && at >= end => {
+                start + (at - end) % (end - start)
+            }
+            _ => at,
+        }
+    }
 }
 
 /// What the coordinator sends.
@@ -76,9 +96,42 @@ pub enum Ask {
     /// The song of this setlist entry, at its start.
     GoToSong {
         entry: u64,
+        /// Pressed as the song before or after another. As optional on the
+        /// wire as a cue's section: a host from before it goes to `entry`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beside: Option<Beside>,
     },
     NextSong,
     PreviousSong,
+}
+
+/// A press of next (`after`) or previous in the song `from`: come late or
+/// twice (a link that stalled), it takes the set no further than one song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Beside {
+    pub from: u64,
+    pub after: bool,
+}
+
+impl Ask {
+    /// A next or previous pressed in the song `from`, said with the song it
+    /// was pressed in and the one it means in `songs` (the set's, in order);
+    /// as it was when that isn't known.
+    #[must_use]
+    pub fn pressed_in(self, from: Option<u64>, songs: &[u64]) -> Ask {
+        let (Ask::NextSong | Ask::PreviousSong, Some(from)) = (self, from) else {
+            return self;
+        };
+        let after = self == Ask::NextSong;
+        let beside = songs.iter().position(|song| *song == from).and_then(|at| match after {
+            true => songs.get(at + 1),
+            false => songs.get(at.checked_sub(1)?),
+        });
+        beside.map_or(self, |entry| Ask::GoToSong {
+            entry: *entry,
+            beside: Some(Beside { from, after }),
+        })
+    }
 }
 
 /// Where the coordinator is, on the follower's clock.

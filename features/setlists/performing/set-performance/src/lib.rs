@@ -61,9 +61,6 @@ pub trait Engine: Send + Sync {
     fn stop(&self);
     /// Whether the transport plays: anyone may stop it without a word here.
     fn playing(&self) -> bool;
-    /// Whether `folder`'s session is the project open: anyone may open
-    /// another in its place.
-    fn is_open(&self, folder: &Path) -> bool;
     /// Another song of the set is come to: what belonged to the one before
     /// (the loop played round) ends with it. Nothing by default.
     fn leave_song(&self) {}

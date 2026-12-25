@@ -39,6 +39,8 @@
 mod timeline;
 
 pub use crate::timeline::timeline;
+use std::sync::{Arc, atomic::AtomicBool};
+
 use item::{Item, ItemPlayer, KindPlayer, Song};
 use midi::{Midi, MidiEvent};
 use midi_item::{Body, Message, MidiItem, TICKS_PER_QUARTER};
@@ -402,6 +404,11 @@ pub struct MidiItemPlayer {
     /// thing in the next.
     #[init(false)]
     owed: bool,
+    /// What it has sounding, for what ends it once this has left the graph.
+    #[init(Arc::default())]
+    held: Arc<held_notes::Shared>,
+    #[init(held_notes::Held::default())]
+    told: held_notes::Held,
     /// How many notes were sounding at the end of the last block.
     #[measure]
     pub sounding: u32,
@@ -477,6 +484,15 @@ impl Processor for MidiItemPlayerProcessor {
             *next = Some(until);
         });
         self.sounding.set(self.playing.count());
+        let held = held_notes::Held {
+            notes: self.playing.0,
+            leaned: held_notes::LEANED_ON.map(|controller| if controller == SUSTAIN { self.pedals } else { 0 }),
+            bent: 0,
+        };
+        if held != self.told {
+            self.told = held;
+            self.held.store(&held);
+        }
     }
 }
 
@@ -506,11 +522,13 @@ impl KindPlayer for MidiItems {
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = MidiItemPlayer::pair();
+        let held = processor.held.clone();
         (
             Box::new(processor),
             Box::new(Follower {
                 controller,
                 rate: self.rate,
+                held,
                 decoded: std::sync::Mutex::default(),
             }),
         )
@@ -521,6 +539,7 @@ impl KindPlayer for MidiItems {
 struct Follower {
     controller: MidiItemPlayerController,
     rate: SampleRate,
+    held: Arc<held_notes::Shared>,
     /// Each item's content decoded, by its data's shared map (the copy kept
     /// so the address stays its own): decoded once a map, not on every
     /// follow (going to another song of a setlist and back decoded every
@@ -551,6 +570,11 @@ impl ItemPlayer for Follower {
         let schedule = schedule_with(items, song, self.rate, content);
         drop(decoded);
         self.controller.play(schedule);
+    }
+
+    fn let_go(&self) -> Option<(Box<dyn Processor>, Arc<AtomicBool>)> {
+        let (node, done) = held_notes::LetGo::new(self.held.clone());
+        Some((Box::new(node), done))
     }
 }
 

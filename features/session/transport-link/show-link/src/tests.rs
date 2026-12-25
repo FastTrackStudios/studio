@@ -32,6 +32,7 @@ fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
             ..ShowPosition::default()
         },
         section: None,
+        looping: None,
     }
 }
 
@@ -143,10 +144,10 @@ fn a_followers_presses_go_to_the_host_in_order_and_nowhere_without_it() {
     let (mut host, mut link) = pair(&network);
     host.poll(0.0);
     link.poll(0.0);
-    assert!(link.ask(Ask::Seek { seconds: 42.5 }) && link.ask(Ask::Play) && link.ask(Ask::GoToSong { entry: 3 }));
+    assert!(link.ask(Ask::Seek { seconds: 42.5 }) && link.ask(Ask::Play) && link.ask(Ask::GoToSong { entry: 3, beside: None }));
     assert_eq!(
         host.poll(10.0),
-        [Ask::Seek { seconds: 42.5 }, Ask::Play, Ask::GoToSong { entry: 3 }]
+        [Ask::Seek { seconds: 42.5 }, Ask::Play, Ask::GoToSong { entry: 3, beside: None }]
     );
     assert_eq!(host.poll(20.0), [], "each once");
     drop(host);
@@ -218,5 +219,25 @@ fn followers_and_hosts_from_before_sections_travelled_read_each_other() {
     let Ok(ToFollower::Cue(read)) = serde_json::from_slice::<ToFollower>(&old) else {
         panic!("a new follower reads it")
     };
-    assert_eq!((read.entry, read.section), (Some(4), None));
+    assert_eq!((read.entry, read.section, read.looping), (Some(4), None, None));
+}
+
+/// Session goes round a section: the follower turns back where it does, on
+/// the last word it had, not when the next one comes.
+#[test]
+fn a_loop_turns_back_on_time_on_the_follower() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    link.poll(0.0);
+    host.poll(0.0);
+    let round = Cue {
+        looping: Some((10.0, 20.0)),
+        ..cue(2, 19.5, true, 0.0)
+    };
+    host.publish(round, 0.0);
+    assert!(link.poll(0.0));
+    let at = |now| link.wanted(now).expect("a cue").seconds;
+    assert!((at(400.0) - 19.9).abs() < 1e-9);
+    assert!((at(600.0) - 10.1).abs() < 1e-9, "{}", at(600.0));
+    assert_eq!(link.looping(), Some((10.0, 20.0)));
 }

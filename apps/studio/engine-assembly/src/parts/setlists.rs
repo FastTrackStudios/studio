@@ -991,12 +991,6 @@ impl set_performance::Engine for SetStage {
         self.transport.sent().playing || self.preroll.lock().unwrap_or_else(PoisonError::into_inner).under_way()
     }
 
-    fn is_open(&self, folder: &Path) -> bool {
-        self.session
-            .folder()
-            .is_some_and(|open| Cooking::key(&open) == Cooking::key(folder))
-    }
-
     fn leave_song(&self) {
         use transport::Transport as _;
         // Its loop is a stretch of its own timeline. The players are told

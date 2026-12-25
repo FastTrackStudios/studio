@@ -26,6 +26,7 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
+use held_notes::{Held, Shared};
 use midi::{Midi, MidiEvent};
 use processor::{Events, Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -366,73 +367,13 @@ pub fn set_heard(hearing: &AtomicU8, heard: Heard) {
 pub struct LiveInput {
     from: Consumer<Handed>,
     hearing: Arc<AtomicU8>,
-    /// What each input slot has let through and not ended.
+    /// What each input slot has let through and not ended…
     held: [Held; INPUT_SLOTS],
     /// The slots whose hold is over and didn't fit the block it ended in.
     ending: u16,
-}
-
-/// What's held of one input.
-#[derive(Debug, Clone, Copy, Default)]
-struct Held {
-    /// Notes: a bit per channel and pitch.
-    notes: [u128; 16],
-    /// Channels whose [`LEANED_ON`] controllers and bend are off their rest.
-    leaned: [u16; LEANED_ON.len()],
-    bent: u16,
-}
-
-/// Controllers a hand or foot holds, which spring back to 0: the
-/// modulation wheel, the sustain and sostenuto pedals.
-const LEANED_ON: [u8; 3] = [1, 64, 66];
-
-impl Held {
-    fn heard(&mut self, event: &MidiEvent) {
-        let [status, first, second] = event.bytes;
-        let (channel, on) = (usize::from(status & 0x0f), 1u16 << (status & 0x0f));
-        let set = |bits: &mut u16, held: bool| if held { *bits |= on } else { *bits &= !on };
-        let bit = 1u128 << (first & 0x7f);
-        match status & 0xf0 {
-            0x90 if second > 0 => self.notes[channel] |= bit,
-            0x80 | 0x90 => self.notes[channel] &= !bit,
-            0xb0 => {
-                if let Some(at) = LEANED_ON.iter().position(|controller| *controller == first) {
-                    set(&mut self.leaned[at], second > 0);
-                }
-            }
-            0xe0 => set(&mut self.bent, (first, second) != (0, 0x40)),
-            _ => {}
-        }
-    }
-
-    /// End it from `offset`. Whether it all fitted.
-    fn end(&mut self, offset: u32, out: &mut Events<MidiEvent>) -> bool {
-        for (channel, notes) in self.notes.iter_mut().enumerate() {
-            while *notes != 0 {
-                if !out.push(MidiEvent::note_off(offset, channel as u8, notes.trailing_zeros() as u8)) {
-                    return false;
-                }
-                *notes &= *notes - 1;
-            }
-        }
-        for (controller, channels) in LEANED_ON.iter().zip(&mut self.leaned) {
-            while *channels != 0 {
-                let bytes = [0xb0 | channels.trailing_zeros() as u8, *controller, 0];
-                if !out.push(MidiEvent { offset, bytes }) {
-                    return false;
-                }
-                *channels &= *channels - 1;
-            }
-        }
-        while self.bent != 0 {
-            let bytes = [0xe0 | self.bent.trailing_zeros() as u8, 0, 0x40];
-            if !out.push(MidiEvent { offset, bytes }) {
-                return false;
-            }
-            self.bent &= self.bent - 1;
-        }
-        true
-    }
+    /// …and all of it, for what ends it once this has left the graph.
+    shared: Arc<Shared>,
+    told: Held,
 }
 
 impl LiveInput {
@@ -442,6 +383,21 @@ impl LiveInput {
             hearing,
             held: [Held::default(); INPUT_SLOTS],
             ending: 0,
+            shared: Arc::default(),
+            told: Held::default(),
+        }
+    }
+
+    /// What it holds, to be let go once it has left the graph.
+    pub fn held(&self) -> Arc<Shared> {
+        self.shared.clone()
+    }
+
+    fn tell(&mut self) {
+        let held = self.held.iter().fold(Held::default(), |all, held| all.with(held));
+        if held != self.told {
+            self.told = held;
+            self.shared.store(&held);
         }
     }
 
@@ -486,6 +442,7 @@ impl Processor for LiveInput {
             while self.from.pop().is_ok() {}
             // What it let through ends as hearing stops.
             self.end(u16::MAX, 0, out);
+            self.tell();
             return;
         }
         self.end(self.ending, 0, out);
@@ -498,6 +455,7 @@ impl Processor for LiveInput {
                 held.heard(&event);
             }
         }
+        self.tell();
     }
 }
 
