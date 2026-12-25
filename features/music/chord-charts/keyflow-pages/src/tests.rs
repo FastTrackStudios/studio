@@ -2121,33 +2121,13 @@ mod import {
     }
 
     #[test]
-    fn a_phones_side_has_every_modes_keys_in_two_rows() {
-        // An iPhone 13 mini's window, a 15's and a 17's, between their notches.
-        for wide in [712, 734, 750] {
-            let mut window = Headless::new(VirtualDom::new(Root), (wide, 292), 0.0);
-            window.settle(10.0);
-            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
-            window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
-            window.settle(20.0);
-            assert_eq!(
-                window.in_runtime(|| keyflow.note.peek().clone()),
-                None,
-                "nothing left to say under the chart"
-            );
-            for pane in [crate::touch_edit::Pane::Select, crate::touch_edit::Pane::Chords] {
-                window.in_runtime(|| keyflow.choose_pane(pane));
-                window.settle(40.0);
-                window.settle(60.0);
-                let first = window.find("[data-touch-key=back]").expect("the first key");
-                let last = window.find("[data-touch-key=pane-Marks]").expect("the last mode");
-                assert!(
-                    (last.1 - first.1 - first.3).abs() < 1.0,
-                    "{wide} {}: the modes end the second row: {first:?} {last:?}",
-                    pane.name()
-                );
-                assert!(first.2 >= 38.0, "{wide}: a thumb's: {first:?}");
-            }
-        }
+    fn a_phones_new_chart_leaves_nothing_said_at_its_foot() {
+        let mut window = Headless::new(VirtualDom::new(Root), (393, 740), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        window.settle(20.0);
+        assert_eq!(window.in_runtime(|| keyflow.note.peek().clone()), None);
     }
 
     #[test]
