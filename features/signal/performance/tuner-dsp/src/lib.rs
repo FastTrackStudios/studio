@@ -159,11 +159,13 @@ mod tests {
     #[test]
     fn a_pure_low_string_reads_in_tune() {
         for rate in [44_100.0f32, 48_000.0, 96_000.0] {
-            for hz in [41.203f32, 82.407, 110.0] {
+            for (hz, note) in [(41.203f32, "E1"), (82.407, "E2"), (110.0, "A2")] {
                 let tone: Vec<f32> = (0..8_192)
                     .map(|n| 0.3 * (std::f64::consts::TAU * f64::from(hz) * f64::from(n) / f64::from(rate)).sin() as f32)
                     .collect();
                 let reading = read(&tone, rate, BASS_FLOOR_HZ);
+                assert!(reading.active, "{hz} Hz at {rate} isn't read");
+                assert_eq!(reading.note, note, "{hz} Hz at {rate}");
                 assert!(reading.cents.abs() < 1.5, "{hz} Hz at {rate}: {} {}", reading.note, reading.cents);
             }
         }
