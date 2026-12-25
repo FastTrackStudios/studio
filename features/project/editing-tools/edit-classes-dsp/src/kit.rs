@@ -2,7 +2,7 @@
 //! holds anything, each a source for the class its name and folders say
 //! (`Trig` under `Snare` is the snare's key), read against a preset.
 
-use editing::{ClassLabel, EditGroup, EditGroupId, GroupTrack, Preset, kit_kind_of};
+use editing::{ClassLabel, EditGroup, EditGroupId, GroupTrack, KitKind, Preset, kit_kind_of};
 use track::{Track, TrackId, Tracks};
 
 use crate::{class_of_any_token, class_of_name, is_group_folder, is_key_name, is_parked_name, lane_of_track, presets, score_group};
