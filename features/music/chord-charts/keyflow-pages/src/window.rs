@@ -314,6 +314,7 @@ pub fn KeyflowWindow(
             crate::paste::Paste {}
             crate::paste::Listens {}
             crate::menu::ChartMenu {}
+            crate::turning::TurnList {}
         }
     }
 }

@@ -13,8 +13,9 @@ use crate::actions::{Action, NOTE_VALUES, value_name};
 use crate::chord_pad::{MORE, QUALITIES};
 use crate::parts::Glyph;
 use crate::state::Keyflow;
-use crate::touch_bar::{BACK, DOWN, Does, Key, Line, NextRow, SIDE, UP};
+use crate::touch_bar::{BACK, DEGREE, DOWN, Does, Key, Line, NextRow, SIDE, UP};
 use crate::touch_edit::{Pane, is_on, quality};
+use crate::turning::Way;
 
 /// What duration mode is remembered as.
 pub(crate) const LENGTHS: &str = "duration-mode";
@@ -29,6 +30,8 @@ pub struct Lengths {
     pub kind: Kind,
     pub names: Names,
     pub value: Value,
+    /// How music was last written: this mode or another.
+    pub way: Way,
 }
 
 impl Default for Lengths {
@@ -38,6 +41,7 @@ impl Default for Lengths {
             kind: Kind::default(),
             names: Names::default(),
             value: Value::Quarter,
+            way: Way::default(),
         }
     }
 }
@@ -47,7 +51,13 @@ impl Lengths {
     #[must_use]
     pub fn id(self) -> String {
         let on = if self.on { "on" } else { "off" };
-        format!("{on} {} {} {}", self.kind.name(), self.names.name(), value_name(self.value).0)
+        format!(
+            "{on} {} {} {} {}",
+            self.kind.name(),
+            self.names.name(),
+            value_name(self.value).0,
+            self.way.id()
+        )
     }
 
     /// What was remembered; a word that isn't one is as at first.
@@ -63,6 +73,11 @@ impl Lengths {
                 .into_iter()
                 .find(|value| has(value_name(*value).0))
                 .unwrap_or(first.value),
+            // Kept before there was a word for it: this mode, when it was on.
+            way: Way::ALL
+                .into_iter()
+                .find(|way| has(way.id()))
+                .unwrap_or(if has("on") { Way::Duration } else { first.way }),
         }
     }
 }
@@ -86,7 +101,7 @@ fn length(value: Value) -> V {
 
 impl Keyflow {
     /// Duration mode as `lengths` from here on, and in the next window.
-    fn keep_lengths(mut self, lengths: Lengths) {
+    pub(crate) fn keep_lengths(mut self, lengths: Lengths) {
         if self.touch.peek().lengths == lengths {
             return;
         }
@@ -221,73 +236,19 @@ impl Keyflow {
     }
 }
 
-/// One of a few: the choices side by side, the one that is on lighter.
-#[component]
-fn Switch(
-    /// Its choices' names, and what scripts find each by.
-    mark: &'static str,
-    names: Vec<&'static str>,
-    on: usize,
-    onchoose: EventHandler<usize>,
-) -> Element {
-    let keyflow: Keyflow = use_context();
-    let (grows, least) = if keyflow.sideways() { (3.6, SIDE * 3.2) } else { (1.0, 0.0) };
-    rsx! {
-        div { role: "radiogroup", style: "flex:{grows} 1 {least}px; min-width:0; height:{SIDE}px; display:flex; align-items:center; padding:0 2.5px; box-sizing:border-box;",
-            for (n, name) in names.into_iter().enumerate() {
-                div {
-                    key: "{name}",
-                    "data-touch-key": "{mark}-{name}",
-                    "data-lit": "{n == on}",
-                    class: "kf-touch",
-                    role: "radio",
-                    "aria-checked": "{n == on}",
-                    "aria-label": "{name}",
-                    style: "flex:1 1 0; min-width:0; height:{SIDE}px; display:flex; align-items:center; cursor:pointer; touch-action:manipulation; -webkit-user-select:none; user-select:none;",
-                    onclick: move |_| onchoose.call(n),
-                    div {
-                        style: format!(
-                            "width:100%; height:{}px; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:600; {}",
-                            SIDE - 13.0,
-                            if n == on {
-                                "background:rgba(255,255,255,0.18); color:#ffffff; border-radius:8px;"
-                            } else {
-                                "background:transparent; color:rgba(237,237,239,0.72); border-radius:8px;"
-                            },
-                        ),
-                        "{name}"
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// What duration mode enters, and what its keys say.
+/// What duration mode enters, and what its keys say: three keys in view, as
+/// it changes in the middle of a phrase, and one that turns.
 #[component]
 fn Switches() -> Element {
     let keyflow: Keyflow = use_context();
     let lengths = (keyflow.touch)().lengths;
     let kind = keyflow.page.read().input.by_degree.unwrap_or(lengths.kind);
-    let at = |names: Names| Names::ALL.iter().position(|each| *each == names).unwrap_or(0);
     rsx! {
         Line {
-            Switch {
-                mark: "kind",
-                names: Kind::ALL.map(Kind::name).to_vec(),
-                on: Kind::ALL.iter().position(|each| *each == kind).unwrap_or(0),
-                onchoose: move |n: usize| keyflow.choose_kind(Kind::ALL[n]),
+            for each in Kind::ALL {
+                Key { key: "{each.name()}", mark: "kind-{each.name()}", says: each.name(), lit: each == kind, plain: true, wide: 1.2, onpress: move |()| keyflow.choose_kind(each) }
             }
-            div { style: "flex:none; width:1px; height:{SIDE - 22.0}px; align-self:center; background:rgba(255,255,255,0.14);" }
-            Switch {
-                mark: "names",
-                names: Names::ALL.map(Names::name).to_vec(),
-                on: at(lengths.names),
-                onchoose: move |n: usize| {
-                    let lengths = keyflow.touch.peek().lengths;
-                    keyflow.keep_lengths(Lengths { names: Names::ALL[n], ..lengths });
-                },
-            }
+            crate::turning::NamesKey { wide: 1.2 }
         }
     }
 }
@@ -332,7 +293,10 @@ pub fn LengthPad() -> Element {
     let (up, down) = if now.octave { ("8va", "8vb") } else { ("Up", "Down") };
     let arrow = |icon: Icon| (!now.octave).then_some(icon);
     let sideways = keyflow.sideways();
-    let tall = rhythms && !sideways;
+    // Rhythms have no degrees: the lengths have their room.
+    let tall = if rhythms && !sideways { SIDE + DEGREE } else { SIDE };
+    // On a phone's side what shapes them is on the degrees' row.
+    let high = if sideways { DEGREE } else { SIDE };
     let choices = rsx! {
         if let Some(qualities) = now.qualities.filter(|_| chord) {
             QualityRow { page: qualities }
@@ -346,21 +310,21 @@ pub fn LengthPad() -> Element {
         if !sideways {
             {choices.clone()}
         }
-        div { style: if sideways { "display:contents;" } else if tall { "display:flex; width:100%; height:{2.0 * SIDE}px;" } else { "display:flex; width:100%; height:{SIDE}px;" },
+        div { style: if sideways { "display:contents;" } else { "display:flex; width:100%; height:{tall}px;" },
             for value in NOTE_VALUES {
                 {
                     let lit = crate::palette::lit(Action::Note(value), &keyflow.page.read(), &[]);
                     rsx! {
-                        Key { key: "{value_name(value).0}", mark: "length-{value_name(value).0}", says: value_name(value).0, lit, tall, glyph: Glyph::Note(value), onpress: move |()| keyflow.press_length(value) }
+                        Key { key: "{value_name(value).0}", mark: "length-{value_name(value).0}", says: value_name(value).0, lit, high: tall, glyph: Glyph::Note(value), onpress: move |()| keyflow.press_length(value) }
                     }
                 }
             }
-            Key { mark: "double", says: "×2", lit: false, tall, onpress: move |()| keyflow.touch_does(V::DoubleDuration) }
-            Key { mark: "halve", says: "÷2", lit: false, tall, onpress: move |()| keyflow.touch_does(V::HalveDuration) }
+            Key { mark: "double", says: "×2", lit: false, high: tall, onpress: move |()| keyflow.touch_does(V::DoubleDuration) }
+            Key { mark: "halve", says: "÷2", lit: false, high: tall, onpress: move |()| keyflow.touch_does(V::HalveDuration) }
         }
         NextRow {}
         if !rhythms {
-            Line {
+            div { style: if sideways { "display:contents;" } else { "display:flex; width:100%; height:{DEGREE}px;" },
                 for degree in 1..=7_u8 {
                     Key {
                         key: "{degree}",
@@ -368,6 +332,8 @@ pub fn LengthPad() -> Element {
                         says: scale.says(degree, kind, now.lengths.names),
                         lit: false,
                         strong: true,
+                        high: DEGREE,
+                        tint: crate::degree_tints::of(degree),
                         onpress: move |()| keyflow.press_degree(degree, 0),
                         onflick: (!chord).then(|| EventHandler::new(move |octave: i8| keyflow.press_degree(degree, octave))),
                     }
@@ -375,18 +341,18 @@ pub fn LengthPad() -> Element {
             }
         }
         Line {
-            Key { mark: "up", says: up, lit: false, off: rhythms, repeats: !now.octave, icon: arrow(UP), onpress: move |()| keyflow.press_arrow(true) }
-            Key { mark: "down", says: down, lit: false, off: rhythms, repeats: !now.octave, icon: arrow(DOWN), onpress: move |()| keyflow.press_arrow(false) }
-            Key { mark: "sharp", says: "♯", lit: false, strong: true, off: rhythms, onpress: move |()| keyflow.press_sign(true) }
-            Key { mark: "flat", says: "♭", lit: false, strong: true, off: rhythms, onpress: move |()| keyflow.press_sign(false) }
+            Key { mark: "up", says: up, lit: false, high, off: rhythms, repeats: !now.octave, icon: arrow(UP), onpress: move |()| keyflow.press_arrow(true) }
+            Key { mark: "down", says: down, lit: false, high, off: rhythms, repeats: !now.octave, icon: arrow(DOWN), onpress: move |()| keyflow.press_arrow(false) }
+            Key { mark: "sharp", says: "♯", lit: false, high, off: rhythms, onpress: move |()| keyflow.press_sign(true) }
+            Key { mark: "flat", says: "♭", lit: false, high, off: rhythms, onpress: move |()| keyflow.press_sign(false) }
             if chord {
-                Key { mark: "qualities", says: "Type", lit: now.qualities.is_some(), onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
+                Key { mark: "qualities", says: "Type", lit: now.qualities.is_some(), high, onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
             } else {
-                Key { mark: "octave", says: "Oct", lit: now.octave, off: rhythms, onpress: move |()| touch.with_mut(|touch| touch.octave = !touch.octave) }
+                Key { mark: "octave", says: "Oct", lit: now.octave, high, off: rhythms, onpress: move |()| touch.with_mut(|touch| touch.octave = !touch.octave) }
             }
-            Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest }
-            Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot }
-            Does { action: Action::Tie, says: "Tie", glyph: Glyph::Tie }
+            Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest, high }
+            Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot, high }
+            Does { action: Action::Tie, says: "Tie", glyph: Glyph::Tie, high }
         }
         NextRow {}
         if sideways {
@@ -404,16 +370,24 @@ mod tests {
         for kind in Kind::ALL {
             for names in Names::ALL {
                 for value in NOTE_VALUES {
-                    let lengths = Lengths {
-                        on: true,
-                        kind,
-                        names,
-                        value,
-                    };
-                    assert_eq!(Lengths::named(&lengths.id()), lengths, "{}", lengths.id());
+                    for way in Way::ALL {
+                        let lengths = Lengths {
+                            on: true,
+                            kind,
+                            names,
+                            value,
+                            way,
+                        };
+                        assert_eq!(Lengths::named(&lengths.id()), lengths, "{}", lengths.id());
+                    }
                 }
             }
         }
         assert_eq!(Lengths::named("nothing of ours"), Lengths::default());
+        assert_eq!(
+            Lengths::named("on Notes Numbers Quarter").way,
+            Way::Duration,
+            "as it was kept before"
+        );
     }
 }

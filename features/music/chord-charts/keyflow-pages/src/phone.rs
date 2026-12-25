@@ -18,7 +18,7 @@ use app_shell::gestures::{Detent, Settle};
 use app_shell::ui::{Icon, IconView, TopBar, icons};
 use dioxus::prelude::*;
 
-use crate::actions::{Action, InputMode, SpaceId};
+use crate::actions::{Action, SpaceId};
 use crate::arrangement::{self, Arrangement, Sheet, TOUCH};
 use crate::navigation;
 use crate::parts;
@@ -556,36 +556,14 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     }
 }
 
-/// How notes go in (Text, Note, Duration): three segments in the Palette's
-/// header, one lit.
+/// How music is written, in the Palette's header.
 #[component]
 fn InputModes() -> Element {
-    let keyflow: Keyflow = use_context();
-    let page = keyflow.page.read().clone();
     rsx! {
         div {
             "data-phone": "input-modes",
             style: "flex:none; display:flex; padding:2px; border-radius:12px; background:var(--as-bg); border:1px solid var(--as-border);",
-            for each in InputMode::SHOWN {
-                {
-                    let lit = crate::palette::lit(Action::Input(each), &page, &[]);
-                    let (bg, ink) = if lit { ("var(--as-accent)", "#ffffff") } else { ("transparent", "var(--as-muted)") };
-                    let action = Action::Input(each);
-                    rsx! {
-                        div {
-                            key: "{each.name()}",
-                            "data-phone": "input",
-                            "data-action": "{action.id()}",
-                            "data-lit": "{lit}",
-                            role: "button",
-                            title: action.tip(&action.label()),
-                            style: "height:{TOUCH}px; min-width:{TOUCH + 8.0}px; box-sizing:border-box; padding:0 10px; display:flex; align-items:center; justify-content:center; border-radius:10px; background:{bg}; color:{ink}; font-size:13px; font-weight:650; cursor:pointer; touch-action:manipulation;",
-                            onclick: move |_| keyflow.run(action),
-                            "{each.name()}"
-                        }
-                    }
-                }
-            }
+            crate::turning::WayButton { tall: TOUCH }
         }
     }
 }
