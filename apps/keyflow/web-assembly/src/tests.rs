@@ -2,6 +2,8 @@
 
 use project::{HistoryAction, Project as _, ProjectAction};
 
+mod pitches;
+
 #[test]
 fn every_made_up_chart_reads_and_has_its_document() {
     let library = super::made_up();
@@ -31,7 +33,7 @@ mod account {
     use keyflow_drive::Account;
     use keyflow_pages::state::Entry;
     use project::Project as _;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::future::Future as _;
     use std::rc::Rc;
 
@@ -42,7 +44,11 @@ mod account {
 
     use kept_drive_access::memory::Memory;
 
+    use keyflow_live_assembly::Together;
+    use web_drive_access::{Heard, Met};
+
     use super::super::library::{Keeper, Unsaved};
+    use super::super::rooms::{Place, Rooms, Say};
     use super::super::unwritten::Unwritten;
 
     const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
@@ -144,7 +150,7 @@ mod account {
         let mut chart = entry.opened();
         let write = |chart: &keyflow_pages::chart::OpenChart| {
             let song = *chart.song.clone().expect("a song");
-            pollster::block_on(account.write(&path, song, &mut |_| None)).expect("written");
+            pollster::block_on(account.write(&path, song, &mut |_, _| None)).expect("written");
         };
         let set = |chart: &mut keyflow_pages::chart::OpenChart, action| chart.apply(&action).expect("applied");
         set(
@@ -384,7 +390,7 @@ mod account {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()), None);
             let (anchor, harbor) = (
                 edited(&read(&account, &unsaved, &entries[0]), "Am"),
                 edited(&read(&account, &unsaved, &entries[1]), "Dm"),
@@ -398,6 +404,120 @@ mod account {
         });
     }
 
+    /// Drive's `/sync` in memory: who is in the one document there, and what
+    /// they said that the others have yet to hear.
+    #[derive(Clone, Default)]
+    struct Meeting(Rc<RefCell<Vec<Pages>>>, Rc<RefCell<Vec<(u64, String)>>>);
+    type Pages = (String, u64, Box<dyn FnMut(Met)>);
+    /// A page with the song open.
+    type Page = (Rooms, Together, Place, Unsaved, Rc<Keeper<FakeDrive, Memory>>, Entry);
+
+    impl Meeting {
+        fn rooms(&self, account: &Account<FakeDrive>, page: u64) -> Rooms {
+            let meeting = self.clone();
+            let meets = move |doc: &str, mut met: Box<dyn FnMut(Met)>| -> Say {
+                met(Met::There);
+                meeting.0.borrow_mut().push((doc.to_owned(), page, met));
+                let said = meeting.1.clone();
+                Box::new(move |json| said.borrow_mut().push((page, json)))
+            };
+            Rooms::met(Rc::new(meets), org(), "someone@example.com", account.clone())
+        }
+
+        fn carry(&self) {
+            for (from, json) in self.1.take() {
+                let mut pages = self.0.borrow_mut();
+                let doc = pages.iter().find(|(_, page, _)| *page == from).expect("it's in").0.clone();
+                for (_, _, met) in pages.iter_mut().filter(|(at, page, _)| *at == doc && *page != from) {
+                    met(Met::Heard(Heard {
+                        peer: from,
+                        json: Some(json.clone()),
+                    }));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_song_open_in_two_pages_is_edited_in_both_and_written_by_one() {
+        let (drive, _, entries) = account();
+        let meeting = Meeting::default();
+        in_a_window(entries.clone(), move |keyflow| {
+            let mut now = 1_000.0;
+            let mut pages: Vec<_> = [1, 2]
+                .map(|page| {
+                    let account = Account::new(drive.clone(), org());
+                    let rooms = meeting.rooms(&account, page);
+                    let unsaved = Unsaved::default();
+                    let entry = read(&account, &unsaved, &entries[1]);
+                    let (together, _) = rooms.opened(&entry, now).expect("it's shared");
+                    let keeper = Keeper::new(
+                        account,
+                        keyflow,
+                        unsaved.clone(),
+                        unwritten(&Memory::default()),
+                        Some(rooms.clone()),
+                    );
+                    (rooms, together, Place::default(), unsaved, keeper, entry)
+                })
+                .into();
+            let mut turns = |pages: &mut Vec<Page>, ms: u32| {
+                for _ in 0..ms / 40 {
+                    now += 40.0;
+                    for (rooms, together, place, ..) in pages.iter_mut() {
+                        rooms.turn(together, HARBOR, place, now);
+                    }
+                    meeting.carry();
+                }
+            };
+            let chord = |together: &Together, bar: u32, chord: &str| {
+                let song = together.room().song();
+                let edit = chart::ChartAction::SetChord {
+                    bar,
+                    beat: 1,
+                    chord: chord.to_owned(),
+                };
+                song.execute_all(session_chart::edit(&song.state(), &edit).expect("the chart takes it"))
+                    .expect("the song takes it");
+            };
+            let written = |page: &Page| {
+                let (_, together, _, unsaved, keeper, entry) = page;
+                let mut chart = entry.opened();
+                chart.song = Some(Box::new(together.room().song().state()));
+                unsaved.changed(HARBOR, chart);
+                pollster::block_on(keeper.flush());
+                assert_eq!(*keyflow.saving.peek(), Saving::Saved);
+            };
+            turns(&mut pages, 3_000);
+            chord(&pages[0].1, 1, "Am");
+            chord(&pages[1].1, 2, "Em");
+            turns(&mut pages, 400);
+            assert_eq!(
+                session_text::to_text(&pages[0].1.room().song().state()),
+                session_text::to_text(&pages[1].1.room().song().state())
+            );
+            let writers = pages.iter().filter(|page| page.1.room().keeps()).count();
+            assert_eq!(writers, 1, "one writes the file");
+            // Heard by whoever writes, and said so.
+            turns(&mut pages, 2_500);
+            pages.iter().for_each(&written);
+            let text = text_of(&stored(&drive, HARBOR));
+            assert!(text.contains("Am") && text.contains("Em"), "{text}");
+            // Said before it was written, so it's on its way however soon the writer goes.
+            turns(&mut pages, 40);
+            // Whoever wrote it closes: the other writes from now on, and nothing is a copy.
+            let writer = pages.iter().position(|page| page.1.room().keeps()).expect("a writer");
+            drop(pages.remove(writer));
+            turns(&mut pages, 9_000);
+            chord(&pages[0].1, 1, "Dm");
+            pages.iter().for_each(&written);
+            let text = text_of(&stored(&drive, HARBOR));
+            assert!(text.contains("Dm") && text.contains("Em") && !text.contains("Am"), "{text}");
+            let songs = pollster::block_on(Account::new(drive.clone(), org()).songs(|_| {})).expect("listed");
+            assert_eq!(songs.len(), entries.len(), "no copy was made");
+        });
+    }
+
     /// An edit of Harbor Lights made with no network, by a page then closed.
     fn left_unwritten(drive: &FakeDrive, account: &Account<FakeDrive>, entries: &[Entry], device: &Memory) -> OpenChart {
         let chart = edited(&read(account, &Unsaved::default(), &entries[1]), "Am");
@@ -405,7 +525,7 @@ mod account {
         let (account, library, device, left) = (account.clone(), entries.to_vec(), device.clone(), chart.clone());
         in_a_window(library, move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device));
+            let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device), None);
             unsaved.changed(HARBOR, left);
             pollster::block_on(keeper.flush());
             assert!(
@@ -444,7 +564,7 @@ mod account {
             for chart in resumed {
                 unsaved.changed(&chart.from.clone(), chart);
             }
-            let keeper = Keeper::new(next, keyflow, unsaved, unwritten(&written));
+            let keeper = Keeper::new(next, keyflow, unsaved, unwritten(&written), None);
             pollster::block_on(keeper.flush());
         });
         let kept = stored(&drive, HARBOR);
@@ -542,7 +662,7 @@ mod account {
         let device = Memory::default();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device), None);
             let first = edited(&read(&account, &unsaved, &entries[1]), "Am");
             let anchor = edited(&read(&account, &unsaved, &entries[0]), "Dm");
             unsaved.changed(HARBOR, first);
@@ -568,7 +688,7 @@ mod account {
         let device = Memory::default();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device), None);
             unsaved.changed(HARBOR, edited(&read(&account, &unsaved, &entries[1]), "Am"));
             // Someone adds a track; the chart changes again as the write reads that.
             let theirs = with_a_track(&stored(&drive, HARBOR));
@@ -617,7 +737,7 @@ mod account {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()), None);
             let anchor = read(&account, &unsaved, &entries[0]);
             let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
             drive.put(
@@ -649,7 +769,7 @@ mod account {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()), None);
             let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
             let theirs = edited(&entry_at(&drive, HARBOR), "F");
             drive.put(
@@ -765,12 +885,16 @@ fn write_the_browser_checks_songs_out() {
 /// What the page tells the worklet: the files it names, and what it hears.
 mod playback {
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
-    use item::ItemId;
-    use keyflow_pages::playback::{Heard, Reference};
-    use track::TrackId;
+    use chart_playback::piano_track;
+    use item::{ItemAction, ItemId};
+    use keyflow_pages::chart::OpenChart;
+    use keyflow_pages::playback::Heard;
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackAction, TrackId};
 
-    use super::super::playback::{follow_of, media_id};
+    use super::super::playback::{Telling, media_id};
 
     #[test]
     fn a_recordings_id_is_its_path_in_the_tree() {
@@ -788,30 +912,94 @@ mod playback {
         assert_eq!(media_id(Path::new("/Studio/a.wav")), "Studio/a.wav", "a root is no folder either");
     }
 
-    #[test]
-    fn what_is_heard_names_each_recording_by_its_id() {
-        let reference = |file: &str| Reference {
-            item: audio_item::AudioItem::new(file).item(ItemId(9), TrackId(9), 0.0, 6.0),
-            file: PathBuf::from(file),
-        };
-        let midi = audio_item::AudioItem::new("x").item(ItemId(1), TrackId(1), 0.0, 8.0);
-        let heard = Heard {
-            item: midi.clone(),
-            references: vec![reference("Studio/Songs/A/./Media/take.mp3")],
-            count_in: Some((0.0, 2.4)),
-            ..Heard::nothing()
-        };
-        let told = follow_of(&heard);
-        assert_eq!(told.item, midi);
-        assert_eq!(told.count_in, Some((0.0, 2.4)), "the count-in is told as it is");
-        assert_eq!(told.references.len(), 1);
-        assert_eq!(told.references[0].media, "Studio/Songs/A/Media/take.mp3");
-        assert_eq!(told.references[0].item, heard.references[0].item, "the item is told as it is");
-        let none = follow_of(&Heard {
-            references: Vec::new(),
+    /// `text`'s chart in the folder of song A, beside a recording there.
+    fn heard(text: &str) -> Heard {
+        let chart = OpenChart::new("Tide", &format!("Tide\n120bpm 4/4 #C\n\nVS 2\n{text}\n"));
+        let heard = keyflow_pages::playback::heard(&chart).expect("it plays");
+        let made: [ProjectAction; 2] = [
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(900), "Bass"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: audio_item::AudioItem::new("./Media/take.mp3").item(ItemId(900), TrackId(900), 0.0, 4.0),
+            }
+            .into(),
+        ];
+        Heard {
+            song: Arc::new(heard.song.apply_all(&made).expect("a recording beside it")),
+            folder: PathBuf::from("Studio/Songs/A"),
             ..heard
-        });
-        assert!(none.references.is_empty(), "a chart with no recording names none");
+        }
+    }
+
+    /// `before` as the engine has it once `edits` are in.
+    fn edited(before: &ProjectState, edits: &[ProjectAction]) -> ProjectState {
+        before.apply_all(edits).expect("edits it takes")
+    }
+
+    #[test]
+    fn a_song_is_told_whole_once_and_then_what_changed_of_it() {
+        let mut telling = Telling::default();
+        let first = telling.next(&heard("C\nF"), 1.0);
+        let song = first.song.expect("whole, the first time");
+        assert!(first.edits.is_empty());
+        assert_eq!(first.media, ["Studio/Songs/A/Media/take.mp3"], "named by its id");
+        assert!(audio_item::sources(song.items.all()).eq(["Studio/Songs/A/Media/take.mp3"]));
+        let piano = piano_track(&heard("C\nF").song);
+        assert!(song.items.on(piano).next().is_some(), "its chart on the piano");
+
+        let again = telling.next(&heard("C\nF"), 1.0);
+        assert!(again.song.is_none() && again.edits.is_empty(), "nothing changed: nothing is told");
+
+        let changed = telling.next(&heard("C\nG"), 1.0);
+        assert!(changed.song.is_none(), "an edit isn't another song");
+        let after = edited(&song, &changed.edits);
+        let whole = Telling::default().next(&heard("C\nG"), 1.0).song.expect("whole");
+        assert_eq!(after.items.all(), whole.items.all(), "and brings it to the same");
+
+        let elsewhere = Heard {
+            folder: PathBuf::from("Studio/Songs/B"),
+            ..heard("C\nG")
+        };
+        assert!(telling.next(&elsewhere, 1.0).song.is_some(), "another folder's is another song");
+    }
+
+    #[test]
+    fn the_pianos_level_is_an_edit_of_its_own_track_only() {
+        let mut telling = Telling::default();
+        let song = telling.next(&heard("C\nF"), 1.0).song.expect("whole");
+        let level = |song: &ProjectState, track: TrackId| {
+            let strip = song.mixer.strip(track);
+            (strip.gain, strip.muted)
+        };
+        let piano = piano_track(&heard("C\nF").song);
+        let halved = telling.next(&heard("C\nF"), 0.5);
+        assert!(halved.song.is_none(), "a fader is no other song");
+        let quieter = edited(&song, &halved.edits);
+        assert_eq!(level(&quieter, piano), (0.5, false));
+        assert_eq!(
+            level(&quieter, TrackId(900)),
+            level(&song, TrackId(900)),
+            "the song's own as it was"
+        );
+        let silent = telling.next(&heard("C\nF"), 0.0);
+        assert!(level(&edited(&quieter, &silent.edits), piano).1, "at nothing it's muted");
+    }
+
+    #[test]
+    fn how_its_practised_is_told_beside_the_song() {
+        let heard = Heard {
+            speed: 0.5,
+            looped: Some((2.0, 4.0)),
+            count_in: Some((0.0, 2.4)),
+            ..heard("C\nF")
+        };
+        let told = Telling::default().next(&heard, 1.0);
+        assert_eq!((told.speed, told.looped, told.count_in), (0.5, Some((2.0, 4.0)), Some((0.0, 2.4))));
+        assert!(told.counts, "with no click of its own, the metronome's counts it in");
+        assert!(!told.click);
+        assert_eq!(told.song.expect("whole").tempo, heard.song.tempo, "the song as it was written");
     }
 }
 

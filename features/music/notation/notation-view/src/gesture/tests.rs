@@ -437,6 +437,11 @@ fn ctrl_a_selects_what_is_typed_and_the_next_key_replaces_it() {
         key(&page, &all, "Backspace", plain()).editing.typing.map(|t| t.text),
         Some(String::new())
     );
+    // Pasted: over what is selected, else after it; the first line of it.
+    let pasted = key(&page, &all, "Paste:Am7\nC", plain()).editing;
+    assert_eq!(pasted.typing.as_ref().map(|t| t.text.as_str()), Some("Am7"));
+    let on = key(&page, &pasted, "Paste:/G", plain()).editing;
+    assert_eq!(on.typing.map(|t| t.text), Some("Am7/G".into()));
 }
 
 #[test]

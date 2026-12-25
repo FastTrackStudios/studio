@@ -17,12 +17,17 @@ use keyflow_pages::state::{Entry, Keyflow, new_chart_text};
 use keyflow_pages::supply::{Banner, Brought, Placer, Reader, Saving, Supply, Taken, Taker};
 use project::Project as _;
 
+use crate::rooms::Rooms;
 use crate::unwritten::Unwritten;
 
 /// How long after the last change the song is written.
 pub const SAVE_AFTER_MS: u32 = 800;
 /// How long after a write that failed it is tried again.
 pub const AGAIN_AFTER_MS: u32 = 10_000;
+
+/// How often, and how many times, it's looked at who is to write a shared chart.
+const SHARED_LOOK_MS: u32 = 100;
+const SHARED_LOOKS: usize = 50;
 /// How often opening a song looks whether its last change is written yet.
 const LOOK_AGAIN_MS: u32 = 50;
 
@@ -147,6 +152,7 @@ pub struct Keeper<D, S> {
     telling: Mutex<()>,
     keyflow: Keyflow,
     unsaved: Unsaved,
+    rooms: Option<Rooms>,
     /// Whether a failed write is waiting to be tried again.
     again: Cell<bool>,
     /// Songs Drive refused a write to: not tried again (they are not this person's to change).
@@ -166,13 +172,14 @@ enum NotKept {
 
 impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
     #[must_use]
-    pub fn new(account: Account<D>, keyflow: Keyflow, unsaved: Unsaved, unwritten: Unwritten<S>) -> Rc<Keeper<D, S>> {
+    pub fn new(account: Account<D>, keyflow: Keyflow, unsaved: Unsaved, unwritten: Unwritten<S>, rooms: Option<Rooms>) -> Rc<Keeper<D, S>> {
         Rc::new(Keeper {
             account,
             unwritten,
             telling: Mutex::default(),
             keyflow,
             unsaved,
+            rooms,
             again: Cell::new(false),
             refused: RefCell::default(),
             said: RefCell::default(),
@@ -280,7 +287,33 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         // A change made elsewhere is done to the page's copy, which is then what's written:
         // the document of the tab it's open in, or, when that has been closed since, the song alone.
         let mut closed = (*song).clone();
-        let mut merged = |actions: Vec<project::ProjectAction>| {
+        let together = self.rooms.as_ref().and_then(|rooms| rooms.of(at));
+        if let Some(together) = &together {
+            match shared(together).await {
+                Shared::Ours => {}
+                Shared::Theirs => return Ok(Some(Saving::Saved)),
+                Shared::Unsettled => return Err(NotKept::Yet(Saving::Saving)),
+            }
+        }
+        // As it is by now: others' changes with it, and nothing older than what they have.
+        let song = match &together {
+            Some(together) => {
+                let now = together.room().song().state();
+                together.room().writes(&now);
+                Box::new(now)
+            }
+            None => song,
+        };
+        let mut merged = |actions: Vec<project::ProjectAction>, theirs: &project::ProjectState| {
+            if let Some(together) = &together {
+                let now = crate::rooms::taking_in(together)(actions, theirs)?;
+                self.unsaved.amend(at, |later| {
+                    if let Some(song) = &mut later.song {
+                        **song = now.clone();
+                    }
+                });
+                return Some(now);
+            }
             // Changed here since: written next, over what this leaves, so it takes theirs too.
             self.unsaved.amend(at, |later| {
                 if let Some(song) = &mut later.song
@@ -298,7 +331,21 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 Some(closed.clone())
             }
         };
-        match self.account.write(&path, *song, &mut merged).await {
+        let holds = |text: &str| together.as_ref().is_some_and(|together| together.room().includes(text));
+        let written = if together.as_ref().is_some_and(|together| together.room().is_apart()) {
+            self.account.keep_apart(&path, &song).await
+        } else {
+            self.account.write_together(&path, *song, &holds, &mut merged).await
+        };
+        if let (Some(together), Ok(Saved::Written | Saved::Merged { .. } | Saved::Copied { .. })) = (&together, &written)
+            && let Some(now) = self.account.base(match &written {
+                Ok(Saved::Copied { path, .. }) => path,
+                _ => &path,
+            })
+        {
+            together.room().wrote(&now);
+        }
+        match written {
             Ok(Saved::Unchanged) => Ok(None),
             Ok(Saved::Written) => Ok(Some(Saving::Saved)),
             Ok(Saved::Merged { .. }) => Ok(Some(Saving::Merged)),
@@ -306,6 +353,9 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 // The page's version is the copy from here on; the original, opened again, is its own.
                 self.unsaved.moved(at, copy.as_str());
                 self.keyflow.moved(at, copy.as_str());
+                if let Some(rooms) = &self.rooms {
+                    rooms.moved(at, copy.as_str());
+                }
                 let mut library = self.keyflow.library;
                 library.write().push(Entry {
                     title: title.clone(),
@@ -319,6 +369,10 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
             }
             Err(DriveError::Denied) => {
                 self.refused.borrow_mut().insert(at.to_owned());
+                // Someone who may writes what is changed together.
+                if let Some(together) = &together {
+                    together.room().may_only_look();
+                }
                 Err(NotKept::Ever(read_only()))
             }
             // Put away on the device meanwhile (`unwritten`).
@@ -344,6 +398,31 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
             )))),
         }
     }
+}
+
+/// Whose a shared chart's change is to write.
+enum Shared {
+    Ours,
+    /// Someone else writes the file, and has all of it.
+    Theirs,
+    /// Not known yet.
+    Unsettled,
+}
+
+/// Whose `together`'s file is to write, waited for a moment: who is there has
+/// to be heard first, and a change to reach whoever writes it.
+async fn shared(together: &keyflow_live_assembly::Together) -> Shared {
+    let room = together.room();
+    for _ in 0..SHARED_LOOKS {
+        if room.is_apart() || (room.is_settled() && room.keeps()) {
+            return Shared::Ours;
+        }
+        if room.is_handed_over() {
+            return Shared::Theirs;
+        }
+        web_page::sleep(SHARED_LOOK_MS).await;
+    }
+    Shared::Unsettled
 }
 
 /// What's said of a song Drive won't take a write to.

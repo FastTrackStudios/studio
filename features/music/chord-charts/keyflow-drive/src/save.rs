@@ -33,6 +33,19 @@ pub enum Saved {
 /// Drive refused ([`DriveError::Denied`]: it isn't this person's to change), or
 /// couldn't be reached. Nothing is written in either case.
 pub async fn save<D: DriveAccess>(drive: &D, org: &OrgId, held: &mut Held, mine: &ProjectState) -> Result<Saved, DriveError> {
+    save_over(drive, org, held, mine, &|_| false).await
+}
+
+/// As [`save`], where `mine` is edited together with others who may have
+/// written the song meanwhile: a version `holds` knows is all in `mine`
+/// already, so it is written over with nothing to merge.
+pub(crate) async fn save_over<D: DriveAccess>(
+    drive: &D,
+    org: &OrgId,
+    held: &mut Held,
+    mine: &ProjectState,
+    holds: &dyn Fn(&str) -> bool,
+) -> Result<Saved, DriveError> {
     let text = session_text::to_text(mine);
     if held.hash.is_some() && text == session_text::to_text(&held.state) {
         return Ok(Saved::Unchanged);
@@ -50,14 +63,20 @@ pub async fn save<D: DriveAccess>(drive: &D, org: &OrgId, held: &mut Held, mine:
             held.state = mine.clone();
             Ok(Saved::Written)
         }
-        Err(DriveError::Conflict { now: Some(_), .. }) => changed_elsewhere(drive, org, held, mine).await,
+        Err(DriveError::Conflict { now: Some(_), .. }) => changed_elsewhere(drive, org, held, mine, holds).await,
         Err(other) => Err(other),
     }
 }
 
-/// The song changed since it was read: theirs read, and the two changes merged
-/// or the page's kept as a copy.
-async fn changed_elsewhere<D: DriveAccess>(drive: &D, org: &OrgId, held: &mut Held, mine: &ProjectState) -> Result<Saved, DriveError> {
+/// The song changed since it was read: theirs read, and the two
+/// changes merged or the page's kept as a copy.
+async fn changed_elsewhere<D: DriveAccess>(
+    drive: &D,
+    org: &OrgId,
+    held: &mut Held,
+    mine: &ProjectState,
+    holds: &dyn Fn(&str) -> bool,
+) -> Result<Saved, DriveError> {
     // A song not on Drive when this page began is somebody else's: never merged into.
     if held.hash.is_some() {
         let theirs = drive.read(org, &held.path).await?;
@@ -69,7 +88,7 @@ async fn changed_elsewhere<D: DriveAccess>(drive: &D, org: &OrgId, held: &mut He
             });
         }
         if let Ok(theirs) = String::from_utf8(theirs)
-            && let Some((song, actions)) = merge(&held.state, mine, &theirs)
+            && let Some((song, actions)) = told(&held.state, mine, &theirs, holds)
         {
             held.state = song;
             held.hash = Some(now);
@@ -77,6 +96,19 @@ async fn changed_elsewhere<D: DriveAccess>(drive: &D, org: &OrgId, held: &mut He
         }
     }
     keep_copy(drive, org, held, mine).await
+}
+
+/// `theirs`, and what of it `mine` lacks: nothing, when `holds` knows it.
+pub(crate) fn told(
+    base: &ProjectState,
+    mine: &ProjectState,
+    theirs: &str,
+    holds: &dyn Fn(&str) -> bool,
+) -> Option<(ProjectState, Vec<ProjectAction>)> {
+    if holds(theirs) {
+        return Some((session_text::from_text(theirs).ok()?, Vec::new()));
+    }
+    merge(base, mine, theirs)
 }
 
 /// `mine` kept as a song of its own beside `held`'s, called `<title> (your changes)`,

@@ -827,6 +827,11 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
                 ..typed.clone()
             }),
         }),
+        // One line is all these fields hold.
+        (pasted, _, _) if pasted.starts_with(crate::keys::PASTED) => {
+            let line = pasted[crate::keys::PASTED.len()..].trim().lines().next().unwrap_or_default();
+            keep(format!("{}{line}", if typed.selected { "" } else { &typed.text }))
+        }
         ("Backspace", _, _) if typed.selected => keep(String::new()),
         ("Backspace", _, _) => {
             let mut text = typed.text.clone();

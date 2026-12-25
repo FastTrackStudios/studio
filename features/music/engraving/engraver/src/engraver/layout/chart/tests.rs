@@ -2838,6 +2838,34 @@ fn a_column_in_pages_breaks_between_its_lines() {
     }
 }
 
+/// A page of a column is full to its foot: what is left under its last line,
+/// too little for another, is shared between its lines.
+#[test]
+fn a_column_s_pages_are_filled_to_the_foot() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let mut config = ChartLayoutConfig::master_rhythm();
+    config.section_labels_over_staff = true;
+    config.tight_system_spacing = true;
+    let chart = long_chart(9, 8, "G");
+    for page in [300.0, 411.5, 455.0, 520.0, 700.0] {
+        config.column_page_height = Some(page);
+        let layout = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 460.0 }, &config);
+        let mut ends: Vec<f64> = layout.beat_positions.iter().map(|beat| beat.staff_y + beat.staff_height).collect();
+        ends.sort_by(f64::total_cmp);
+        ends.dedup();
+        let pages = (ends.last().unwrap() / page).ceil();
+        for n in 1..pages as usize {
+            let end = n as f64 * page;
+            let last = ends.iter().rfind(|staff| **staff < end).unwrap();
+            assert!(
+                end - last <= config.spatium * 5.0,
+                "{} empty at the foot of page {n} of {page}",
+                end - last
+            );
+        }
+    }
+}
+
 /// The air under a line's staff is for what hangs there. A line of chords and
 /// slashes has nothing there, so a page that ends in that air still holds it;
 /// a line with a stem, or the next line's push, goes to the next page.
@@ -3289,5 +3317,43 @@ fn an_untitled_chart_has_its_header_on_a_page_and_a_phone() {
     assert_eq!(
         places(engine.layout_chart_with_config(&bare, &snippet, &ChartLayoutConfig::snippet())),
         [false, false]
+    );
+}
+
+#[test]
+fn a_chord_tied_over_the_barline_has_a_slash_where_the_melody_rests() {
+    let line = |text: &str| -> Vec<String> {
+        let chart = keyflow_lang::text::chart::parse_chart(&format!("Song\n120bpm 4/4 #C\n\nvs 2\n{text}\n")).expect("it reads");
+        let bars = expand_melodies_across_measures(chart.sections[0].measures(), 4.0, 0);
+        let said = |seg: &MelodyNoteSegment| format!("{}{}", if seg.is_rest { "r" } else { &seg.pitch }, seg.beats);
+        (0..2)
+            .map(|m| {
+                bars.get(&m)
+                    .map(|data| data.segments.iter().map(said).collect::<Vec<_>>().join(" "))
+            })
+            .map(Option::unwrap_or_default)
+            .collect()
+    };
+    let melody = "m{ C4_2 D4_4 r4 }";
+    assert_eq!(line(&format!("| << r2. Am_4~ ; {melody} >> | Am_4 r2. |"))[0], "C2 D1 s1");
+    assert_eq!(
+        line(&format!("| << r2. Am_4 ; {melody} >> | F_1 |"))[0],
+        "C2 D1 r1",
+        "a chord not tied: the rest is the line's"
+    );
+    assert_eq!(
+        line(&format!("| << r2. Am_4~ ; m{{ C4_2 r2 }} >> | Am_4 r2. |"))[0],
+        "C2 r1 s1",
+        "a longer rest is cut"
+    );
+    assert_eq!(
+        line(&format!("| << C_1~ ; {melody} >> | C_1 |"))[0],
+        "C2 D1 r1",
+        "notes under it are what is read"
+    );
+    assert_eq!(
+        line("| C_1~ | << C_4 r2. ; m{ r4 D4_4 E4_2 } >> |")[1],
+        "s1 D1 E2",
+        "where it arrives"
     );
 }

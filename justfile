@@ -657,7 +657,7 @@ engine-into out:
     bash web/engine/build.sh
     test -f web/engine/dist/fixture/drums.wav || cargo run -q -p studio-web-engine --example fixture -- web/engine/dist/fixture
     mkdir -p {{out}}/media
-    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js {{out}}/
+    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/media-decoder.wasm web/engine/dist/*.js {{out}}/
     cp web/engine/dist/fixture/*.wav {{out}}/media/
 
 # Ignition's stage (apps/studio-web/stage-page, its own wasm, bundled by dx) beside the
@@ -690,6 +690,7 @@ web-app-session:
     cd apps/session && dx bundle --platform web -p session-app --bin session --release
     just engine-into target/dx/session/release/web/public/engine
     just landing-into session target/dx/session/release/web/public
+    cp apps/studio-web/web/* target/dx/session/release/web/public/
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.
@@ -698,6 +699,7 @@ web-app-ignition:
     cd apps/ignition && dx bundle --platform web -p ignition --release
     just stage-into target/dx/ignition/release/web/public/stage stage
     just landing-into ignition target/dx/ignition/release/web/public
+    cp apps/studio-web/web/* target/dx/ignition/release/web/public/
 
 # Ignition's web page while working on it, hot-reloaded, on every interface
 # (port 8082): the stage's page beside it in apps/ignition/public/stage.
@@ -715,6 +717,7 @@ web-app-signal:
     cd apps/signal && dx bundle --platform web -p signal-app --bin signal --release
     just signal-into target/dx/signal/release/web/public/signal
     just landing-into signal target/dx/signal/release/web/public
+    cp apps/studio-web/web/* target/dx/signal/release/web/public/
 
 # Signal's desktop window under dx serve, hot-patched (docs/dev/hot-patch.md,
 # "Signal"): `just serve signal`. Its web build live: `just signal-serve`.
@@ -756,6 +759,7 @@ web-app-fasttrackstudio:
     rm -rf target/dx/fasttrackstudio/release/web/public
     cd apps/fasttrackstudio && dx bundle --platform web -p fasttrackstudio --release
     just engine-into target/dx/fasttrackstudio/release/web/public/engine
+    cp apps/studio-web/web/* target/dx/fasttrackstudio/release/web/public/
 
 # Keyflow, the charts (keyflow.fasttrackstudio.app): the same crate as the desktop's,
 # its sound beside it (engine/): the worklet, and the piano as a static file (below).
@@ -814,24 +818,24 @@ keyflow-engine-into out hashed="files":
         echo "  <data dir>/FastTrackStudio/content/ (THIRD_PARTY.md says how it's made)." >&2
         exit 1
     fi
-    bash web/engine/build.sh --module keyflow
+    bash web/engine/build.sh
     mkdir -p "{{out}}/piano" "{{out}}/{{hashed}}"
-    cp web/engine/dist/keyflow-engine.js web/engine/dist/keyflow-processor.js "{{out}}/"
-    module=web/engine/dist/keyflow-web-engine.wasm
+    (cd web/engine/dist && cp keyflow-engine.js studio-engine.js engine-processor.js decoder-worker.js media-decoder.wasm "{{absolute_path(out)}}/")
+    module=web/engine/dist/studio-web-engine.wasm
     named() { echo "{{hashed}}/$1.$(sha256sum "$2" | cut -c1-16).$3"; }
-    wasm="$(named keyflow-web-engine "$module" wasm)"
+    wasm="$(named studio-web-engine "$module" wasm)"
     piano="$(named salamander-grand "$pack" signalpack)"
     cp "$module" "{{out}}/$wasm"
     cp "$pack" "{{out}}/$piano"
     # A brotli copy beside the module, as dx makes for the page's own (the pack is compressed as it is).
     node -e 'const { readFileSync, writeFileSync } = require("fs"); const [, file] = process.argv; writeFileSync(file + ".br", require("zlib").brotliCompressSync(readFileSync(file)));' "{{out}}/$wasm"
     printf '{"module":"%s","piano":"%s"}\n' "$wasm" "$piano" > "{{out}}/sound.json"
-    cp apps/keyflow/web-engine-assembly/piano/NOTICE.txt licenses/CC-BY-3.0-Salamander-Grand-Piano.txt "{{out}}/piano/"
+    cp apps/keyflow/piano/NOTICE.txt licenses/CC-BY-3.0-Salamander-Grand-Piano.txt "{{out}}/piano/"
 
 # Keyflow's web build served live with hot reload, on every interface (its sound
 # into apps/keyflow/public/engine, as dx serves the crate's public/).
 keyflow-serve port="8084":
-    [ -f apps/keyflow/public/engine/sound.json ] || just keyflow-engine-into apps/keyflow/public/engine
+    [ -f apps/keyflow/public/engine/media-decoder.wasm ] || just keyflow-engine-into apps/keyflow/public/engine
     cd apps/keyflow && dx serve --platform web -p keyflow-app --bin keyflow --addr 0.0.0.0 --port {{port}} --open false --hot-patch false
 
 # All five.
@@ -842,6 +846,10 @@ web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudi
 # at a phone's and a desktop's width, no console errors.
 web-apps-check:
     node tests/web/apps-check.mjs target/dx
+
+# Those apps' service worker (apps/studio-web/web) in headless Chrome, on a made-up page: no bundle needed.
+web-offline-check:
+    node tests/web/offline-check.mjs
 
 # FastTrackStudio's bundle in headless Chrome: Home, a set, Lineup, Send, a
 # musician's page, a chart engraved, Play (`just web-app-fasttrackstudio` first).

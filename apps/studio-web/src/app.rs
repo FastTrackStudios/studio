@@ -127,11 +127,12 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
                 return Err("Signed in: going back…".into());
             }
             // The demo is a guest's: its own API, and no sign-in sent whoever is signed in here.
-            let drive = match &sandbox {
-                Some(sandbox) => studio_web_assembly::guest_drive(&sandbox.api),
-                None => studio_web_assembly::web_drive(&config.drive, link.clone()),
+            let drive = match (&sandbox, &link) {
+                (Some(sandbox), _) => AnyDrive::Web(studio_web_assembly::guest_drive(&sandbox.api)),
+                (None, Some(link)) => AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, Some(link.clone()))),
+                (None, None) => AnyDrive::Kept(studio_web_assembly::kept_drive(&config.drive)),
             };
-            (AnyDrive::Web(drive), None)
+            (drive, None)
         }
         None => (
             AnyDrive::Fake(fixture::drive(browser::today_days())?),
@@ -467,6 +468,34 @@ pub fn Studio(ready: Ready) -> Element {
             });
         });
     }
+    // Over the rig's own page: shown when its foot asks for the setlists,
+    // away again at Home, which is the rig.
+    let over = try_use_context::<OverRig>();
+    // Each press once: what `go` reads would run this again.
+    let mut answered = use_hook(|| CopyValue::new(0_usize));
+    use_effect({
+        let mut go = go.clone();
+        move || {
+            let asked = over.map_or(0, |over| (over.asked)());
+            if answered.replace(asked) != asked {
+                let app = at.peek().app;
+                go(Where::at(launcher_model::navigation::Place::Setlists).within(app));
+            }
+        }
+    });
+    use_effect(move || {
+        let is_home = {
+            let at = at.read();
+            at.stack.is_empty()
+                && matches!(
+                    at.place,
+                    launcher_model::navigation::Place::Home | launcher_model::navigation::Place::Rig
+                )
+        };
+        if let Some(OverRig { mut shown, .. }) = over {
+            shown.set(!is_home);
+        }
+    });
     // What another device changes on Drive, read again and shown.
     // Drive's changes and saves land in drive-client's callbacks, outside
     // Dioxus: each enters the page's runtime before it touches a signal.
@@ -526,6 +555,11 @@ pub fn Studio(ready: Ready) -> Element {
     let _watching = use_hook({
         let (library, refresh) = (library.clone(), refresh.clone());
         move || Rc::new(library::watch(&library, refresh))
+    });
+    // Opened with no network: what others changed meanwhile is heard once there is one.
+    use_hook({
+        let (library, refresh) = (library.clone(), refresh.clone());
+        move || spawn(library::keep_up(library, refresh))
     });
     // An edit saved to Drive: written over the version read, or (changed
     // elsewhere first) read again and said.
@@ -939,34 +973,88 @@ const GIVE_UP_SECS: u32 = 150;
 /// with the step it was on, and a panic is shown too (`browser::show_panic`).
 #[component]
 pub fn App() -> Element {
-    let name = crate::product::get().name();
+    use_hook(browser::keep_page);
     let opening = use_hook(Opening::from_page);
-    // Signal's site opens straight into the rig, with no library to open
-    // and no sign-in (the set's library lives on fasttrackstudio.app).
     #[cfg(feature = "signal-pages")]
     if crate::product::get().app == launcher_model::navigation::App::Signal && opening.wants_rig_first() {
-        let theme = crate::product::get().theme_css();
-        let props = crate::signal::SignalTabProps {
-            tab: launcher_model::navigation::Tab::Signal,
-            library: None,
-            door: None,
-            whole: true,
-        };
-        return rsx! {
-            style { {theme} }
-            div { "data-studio-web": "", "data-signal-rig-first": "", style: "position:fixed; inset:0; background:var(--desk, #000); display:flex;",
-                style { {WEB_CSS} }
-                crate::split::Split { chunk: crate::split::Chunk::Signal(props) }
-            }
-        };
+        return rsx! { RigAndSets { opening } };
     }
+    rsx! { Page { opening } }
+}
+
+/// The setlists over the rig's own page: how many times they were asked
+/// for, and whether they show now.
+#[derive(Clone, Copy)]
+pub(crate) struct OverRig {
+    pub(crate) asked: Signal<usize>,
+    pub(crate) shown: Signal<bool>,
+}
+
+/// Signal's site at its root: the rig at once, with no library to open and
+/// no sign-in. Its setlists open over it when they're first asked for, and
+/// the rig plays on beneath; Home there is the rig again.
+#[cfg(feature = "signal-pages")]
+#[component]
+fn RigAndSets(opening: Opening) -> Element {
+    let OverRig { mut asked, mut shown } = use_context_provider(|| OverRig {
+        asked: Signal::new(0),
+        shown: Signal::new(false),
+    });
+    let to_sets = use_callback(move |()| {
+        shown.set(true);
+        asked += 1;
+    });
+    use_context_provider(|| crate::signal::ToSets(to_sets));
+    let props = crate::signal::SignalTabProps {
+        tab: launcher_model::navigation::Tab::Signal,
+        library: None,
+        door: None,
+        whole: true,
+    };
+    let theme = crate::product::get().theme_css();
+    rsx! {
+        style { {theme} }
+        // Not shown under the setlists, but there: its sound isn't the page's.
+        div { "data-studio-web": "", "data-signal-rig-first": "",
+            style: format!("position:fixed; inset:0; background:var(--desk, #000); display:{};", if shown() { "none" } else { "flex" }),
+            style { {WEB_CSS} }
+            crate::split::Split { chunk: crate::split::Chunk::Signal(props) }
+        }
+        if asked() > 0 {
+            div { "data-over-rig": "{shown}", style: if shown() { "position:fixed; inset:0;" } else { "display:none;" },
+                Page { opening }
+            }
+        }
+    }
+}
+
+/// The rig beneath, when the setlists couldn't be opened over it.
+#[component]
+fn BackToRig() -> Element {
+    let over = try_use_context::<OverRig>();
+    rsx! {
+        if let Some(OverRig { mut shown, .. }) = over {
+            button {
+                "data-back-to-rig": "",
+                style: "height:44px; padding:0 24px; border-radius:22px; border:0; background:var(--accent, #2dd4bf); color:var(--accent-ink, #04211d); font:600 15px system-ui, sans-serif; cursor:pointer;",
+                onclick: move |_| shown.set(false),
+                "Rig"
+            }
+        }
+    }
+}
+
+/// The library and Studio's pages over it.
+#[component]
+fn Page(opening: Opening) -> Element {
+    let name = crate::product::get().name();
     let progress = use_signal(String::new);
     let mut slow = use_signal(|| false);
     use_future(move || async move {
         browser::sleep(SLOW_SECS * 1000).await;
         slow.set(true);
     });
-    let ready = use_resource(move || {
+    let mut ready = use_resource(move || {
         let opening = opening.clone();
         let say: library::Progress = Rc::new(move |text| {
             let mut progress = progress;
@@ -984,6 +1072,14 @@ pub fn App() -> Element {
             }
         }
     });
+    // Asked for again after it couldn't open: tried again.
+    let over = try_use_context::<OverRig>();
+    use_effect(move || {
+        let again = over.is_some_and(|over| (over.asked)() > 1);
+        if again && matches!(&*ready.peek(), Some(Err(_))) {
+            ready.restart();
+        }
+    });
     let theme = crate::product::get().theme_css();
     let screen = match &*ready.read() {
         None => rsx! {
@@ -997,6 +1093,7 @@ pub fn App() -> Element {
                 if slow() {
                     div { "data-opening-slow": "", style: "font-size:13px; max-width:28em;", "This is taking longer than it should. If it does not move, reload the page." }
                 }
+                BackToRig {}
             }
         },
         Some(Err(Refused::SignIn { issuer, callback })) => {
@@ -1014,7 +1111,10 @@ pub fn App() -> Element {
             }
         }
         Some(Err(Refused::Said(why))) => rsx! {
-            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:var(--desk, #000); color:var(--ink, #dfe2e8); display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "{name} couldn't open: {why}" }
+            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:var(--desk, #000); color:var(--ink, #dfe2e8); display:flex; flex-direction:column; gap:18px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
+                div { "{name} couldn't open: {why}" }
+                BackToRig {}
+            }
         },
         // FastTrackStudio is the hub: its own pages, the Launcher's Chart under a song.
         #[cfg(feature = "hub-pages")]
@@ -1053,5 +1153,63 @@ impl crate::device::Page for DevicePage {
     }
     fn now(&self) -> f64 {
         show::now_ms()
+    }
+}
+
+#[cfg(all(test, feature = "signal-pages"))]
+mod tests {
+    use headless_window::Headless;
+
+    use super::*;
+
+    /// A window of the tests, its presses in time.
+    struct Hand {
+        window: Headless,
+        now: f64,
+    }
+
+    impl Hand {
+        fn press(&mut self, selector: &str) {
+            let spot = self.window.middle(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+            self.window.down(spot, self.now);
+            self.window.up(spot, self.now + 40.0);
+            self.settle();
+        }
+
+        fn settle(&mut self) {
+            for _ in 0..20 {
+                self.now += 50.0;
+                self.window.settle(self.now);
+            }
+        }
+
+        fn sees(&self, selector: &str) -> bool {
+            self.window.find(selector).is_some()
+        }
+    }
+
+    #[test]
+    fn signals_rig_page_opens_the_setlists_over_the_rig_and_home_is_the_rig_again() {
+        let opening = crate::opening::parse("/home", "fixture").expect("an address");
+        assert!(opening.wants_rig_first());
+        let props = RigAndSetsProps { opening };
+        let window = Headless::new(VirtualDom::new_with_props(RigAndSets, props), (1440, 900), 0.0);
+        let mut hand = Hand { window, now: 0.0 };
+        hand.settle();
+        assert!(hand.sees("[data-signal-whole]"), "the rig, at once");
+        assert!(!hand.sees("[data-over-rig]"), "nothing opened yet");
+
+        hand.press("[data-foot=way-out]");
+        assert!(hand.sees("[data-over-rig=true]"), "the setlists");
+        assert!(hand.sees("[data-home-place=Setlists]"));
+
+        hand.press("[data-home-place=Home]");
+        assert!(
+            hand.sees("[data-signal-whole]") && !hand.sees("[data-over-rig=true]"),
+            "Home is the rig"
+        );
+
+        hand.press("[data-foot=way-out]");
+        assert!(hand.sees("[data-over-rig=true]"), "asked for again");
     }
 }

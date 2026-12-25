@@ -1,0 +1,26 @@
+[package]
+name = "song-room"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "One song open on several devices as one history: which copy stays when two began apart, and which device writes the file"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+carrier.workspace = true
+sync.workspace = true
+project.workspace = true
+# A version of the file: read into a copy, and told from another.
+session-text.workspace = true
+# A chart two people changed at once, laid again.
+session-chart.workspace = true
+chart-editing.workspace = true
+midi-conventions.workspace = true
+item.workspace = true
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

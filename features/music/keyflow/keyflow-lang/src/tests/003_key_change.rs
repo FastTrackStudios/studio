@@ -159,3 +159,15 @@ I IV vi V
     // Display the chart
     println!("\n{}", chart);
 }
+
+/// A key written in a bar with a melody, after another such bar on its line.
+#[test]
+fn a_key_change_among_bars_with_melodies_is_in_its_own_bar() {
+    let chart = crate::parse("Song\n120bpm 4/4 #C\n\nVS 3\n| << C ; m{ E1 } >> | F | << #D Em ; m{ F#1 } >> |\n").unwrap();
+    let bars: Vec<i32> = chart
+        .key_changes
+        .iter()
+        .map(|change| change.position.total_duration.measure)
+        .collect();
+    assert_eq!(bars, [2]);
+}
