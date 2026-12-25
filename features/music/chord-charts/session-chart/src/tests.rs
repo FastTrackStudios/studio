@@ -637,3 +637,66 @@ fn a_songs_chart_heads_with_the_songs_tempo() {
     let text = text_of(&faster, &open(&faster).expect("a chart"));
     assert_eq!(text.lines().nth(1), Some("#G 150bpm 4/4"), "{text}");
 }
+
+/// A chart that was only text is given its numbers by the first edit: a
+/// section added there shares none of its bars' (a song keeps bars by their
+/// numbers, and would keep one of the two).
+#[test]
+fn a_first_edit_gives_every_bar_a_number_of_its_own() {
+    let song = song();
+    let add = ChartAction::AddSection {
+        after: 1,
+        name: "Bridge".into(),
+        bars: 4,
+    };
+    for action in [
+        add,
+        ChartAction::SetChartText {
+            text: format!("{CHART}\nBR 2\nEm\nC // D //\n"),
+        },
+    ] {
+        let after = song.apply_all(&edit(&song, &action).expect("an edit")).expect("runs");
+        let document = after.chart.document.expect("typed");
+        let mut bars: Vec<u64> = document.bars().map(|(_, bar)| bar.id.0).collect();
+        let mut chords: Vec<u64> = document.chords().map(|(_, chord)| chord.id.0).collect();
+        let had = (bars.len(), chords.len());
+        for ids in [&mut bars, &mut chords] {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        assert_eq!((bars.len(), chords.len()), had, "{action:?}: {document:?}");
+    }
+}
+
+/// A section the song never comes to (after its `Fine`) has no region; it
+/// keeps the name it was written with.
+#[test]
+fn a_section_never_played_keeps_its_name() {
+    let song = charted("Steady\n#G 92bpm 4/4\n\nVS 2\nG\nC\n\nCH 2\nD\n\"D.S. al Fine\" G\n\nOUT 1\n\"Fine\" G\n");
+    let add = ChartAction::AddSection {
+        after: 3,
+        name: "Break".into(),
+        bars: 3,
+    };
+    let after = song.apply_all(&edit(&song, &add).expect("an edit")).expect("runs");
+    let text = text_of(&after, &open(&after).expect("typed"));
+    assert!(text.contains("\n[Break] 3\n"), "{text}");
+}
+
+/// A bar put in before the first moves the chart's item off the start, and
+/// the text laid next brings it back there, its content with it.
+#[test]
+fn a_bar_before_the_first_is_put_in_and_written_on() {
+    let song = charted("New\n#C 120bpm 4/4\n\nVS 2\nr1\nr1\n");
+    let region = regions(&song)[0].1;
+    let grown = crate::structure::edit(&song, &crate::structure::SongEdit::Resize { region, at: 0, bars: 1 })
+        .expect("a bar longer")
+        .song;
+    let text = "New\n#C 120bpm 4/4\n\nVS 3\nG\nr1\nr1\n".to_owned();
+    let after = grown
+        .apply_all(&edit(&grown, &ChartAction::SetChartText { text }).expect("an edit"))
+        .expect("runs");
+    let item = chart_editing::chart_item(&after).expect("the chart's item");
+    assert_eq!((item.position, item.offset), (0.0, 0.0));
+    assert_eq!(chord_ids(&open(&after).expect("typed")).len(), 1);
+}

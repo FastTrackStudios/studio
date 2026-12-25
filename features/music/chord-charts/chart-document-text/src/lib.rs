@@ -46,7 +46,7 @@ use chart_document::{
 use chord_chart::chart::Measure;
 use chord_chart::sections::SectionType;
 use chord_chart::syntax::comment_start;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use keyflow_lang::text::chart::read_chart;
 use marker::MarkId;
@@ -1557,6 +1557,33 @@ fn number(document: &mut ChartDocument, previous: Option<&ChartDocument>, fresh:
     }
     for content in &mut document.contents {
         content.id = renumbered(content.id);
+    }
+    one_each(document, fresh);
+}
+
+/// A bar or chord whose number one before it has, given one of its own: a
+/// song keeps them by number, and would keep one of the two.
+fn one_each(document: &mut ChartDocument, fresh: &mut dyn FnMut() -> u64) {
+    let (mut bars, mut chords) = (BTreeSet::new(), BTreeSet::new());
+    let own = document.sections.iter_mut().flat_map(|section| {
+        let overrides = section.link.iter_mut().flat_map(|link| &mut link.overrides);
+        section.bars.iter_mut().chain(overrides.map(|over| &mut over.with))
+    });
+    let contents = document.contents.iter_mut().flat_map(|content| &mut content.bars);
+    for bar in own.chain(contents) {
+        // Once: a reader who wants no numbers gives the same one always.
+        if !bars.insert(bar.id) {
+            bar.id = BarId(fresh());
+            bars.insert(bar.id);
+        }
+        for event in &mut bar.events {
+            if let Event::Chord(chord) = event {
+                if !chords.insert(chord.id) {
+                    chord.id = ChordId(fresh());
+                    chords.insert(chord.id);
+                }
+            }
+        }
     }
 }
 

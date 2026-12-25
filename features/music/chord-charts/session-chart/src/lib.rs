@@ -74,9 +74,14 @@ pub fn heading(name: &str) -> String {
 #[must_use]
 pub fn text_of(project: &ProjectState, document: &ChartDocument) -> String {
     let regions = project.marks.regions();
-    let written = chart_editing::chart_text(project, chart_editing::UNTITLED)
-        .and_then(|text| chart_document_text::read(&text, &mut || 0).ok())
-        .map(|read| read.names)
+    let names_in = |text: &str| chart_document_text::read(text, &mut || 0).ok().map(|read| read.names);
+    // As it was written when that has these sections: read back from what the
+    // song plays, one it never comes to (after a `Fine`) isn't there.
+    let written = chart_editing::chart_item(project)
+        .and_then(together::source)
+        .and_then(names_in)
+        .filter(|names| names.len() == document.sections.len())
+        .or_else(|| names_in(&chart_editing::chart_text(project, chart_editing::UNTITLED)?))
         .unwrap_or_default();
     let names: Vec<(MarkId, Option<String>)> = document
         .sections
@@ -206,6 +211,11 @@ fn place(document: &ChartDocument, bar: u32) -> Option<(usize, usize)> {
 }
 
 fn next_id(project: &ProjectState) -> impl FnMut() -> u64 {
+    ids_past(project, 0)
+}
+
+/// Numbers past every one the song has, and past `largest`.
+fn ids_past(project: &ProjectState, largest: u64) -> impl FnMut() -> u64 {
     let tracks = project.tracks.all().iter().map(|track| track.id.0);
     let items = project.items.all().iter().map(|item| item.id.0);
     let marks = project
@@ -215,7 +225,7 @@ fn next_id(project: &ProjectState) -> impl FnMut() -> u64 {
         .map(|mark| mark.id.0)
         .chain(project.marks.regions().iter().map(|region| region.id.0));
     let chart = project.chart.document.as_ref().map_or(0, ChartDocument::largest_id);
-    let mut next = tracks.chain(items).chain(marks).max().unwrap_or(0).max(chart);
+    let mut next = tracks.chain(items).chain(marks).max().unwrap_or(0).max(chart).max(largest);
     move || {
         next += 1;
         next
@@ -296,8 +306,11 @@ pub fn edit(project: &ProjectState, action: &ChartAction) -> Result<Vec<ProjectA
         });
     }
     let title = title(project);
-    let mut fresh = next_id(project);
     let previous = open(project);
+    // Past the numbers just given to a chart that's only text till now, too:
+    // given again, two bars would share one, and one's chords be lost.
+    let largest = previous.as_ref().map_or(0, ChartDocument::largest_id);
+    let mut fresh = ids_past(project, largest);
     // A typed chart is the truth: the edit is made on its text (a structure
     // change moves the chart's item whole, so the item's own text can be
     // behind it), and that text laid over the song.
