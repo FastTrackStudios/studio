@@ -204,7 +204,11 @@ impl EnginePlayer {
         };
         let plain = matches!(self.media, Media::Plain(_));
         let song = if self.references {
-            Cow::Owned(reference_playback::reference_playback(&read.project, |kind| matches!(kind, "audio" | "midi"), false))
+            Cow::Owned(reference_playback::reference_playback(
+                &read.project,
+                |kind| matches!(kind, "audio" | "midi"),
+                false,
+            ))
         } else {
             Cow::Borrowed(&read.project)
         };
@@ -524,11 +528,11 @@ mod web {
     pub fn keep_up(player: &EnginePlayer, clock: &ShowPosition) {
         let strayed = {
             let engine = player.engine.borrow();
-            let Some(js) = engine.js.as_ref().filter(|js| runs(js)) else { return };
+            let Some(js) = engine.js.as_ref().filter(|js| runs(js)) else {
+                return;
+            };
             let now = now_ms();
-            !engine.bringing
-                && now - engine.brought > SETTLING
-                && astray((clock.at(now), clock.playing), heard(&engine, js, clock))
+            !engine.bringing && now - engine.brought > SETTLING && astray((clock.at(now), clock.playing), heard(&engine, js, clock))
         };
         if strayed {
             bring(player.clone());

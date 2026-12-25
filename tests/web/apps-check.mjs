@@ -331,10 +331,13 @@ async function run() {
       check(`${tag}: the reference is heard`, heard > 0.001, `peak ${heard}, engine ${await js(`document.documentElement.dataset.engine`)}`);
       await press("[data-home-press=play-song]");
       check(`${tag}: Pause silences it`, (await until(`globalThis.ear() === 0`, 5000)) === true);
+      // Told it stopped, then the place it stopped at.
+      await until(`told.at(-1)[1] === null`, 20000);
+      await wait(3000);
       const held = await js(`told.at(-1)`);
       await wait(800);
       const after = await js(`told.at(-1)`);
-      check(`${tag}: and holds the lights`, held[1] === null && after[1] === null && after[2] === held[2], `at ${held[2]}`);
+      check(`${tag}: and holds the lights`, held[1] === null && after[1] === null && after[2] === held[2], `at ${held[2]}, then ${after[2]}`);
       await press("[data-home-press=play-song]");
       check(`${tag}: Play again is heard again`, (await until(`globalThis.ear() > 0.001`, 8000)) === true);
     }

@@ -20476,10 +20476,7 @@ dependencies = [
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
- "item",
- "mixer",
  "project",
- "reference-playback",
  "serde_json",
  "set-playback",
  "set-playback-conformance",
@@ -20489,7 +20486,6 @@ dependencies = [
  "song",
  "song-key",
  "thiserror 2.0.21",
- "track",
 ]
 
 [[package]]
@@ -23043,6 +23039,7 @@ dependencies = [
  "recorder",
  "recording",
  "reference-compare",
+ "reference-playback",
  "render",
  "render-ahead",
  "render-ahead-player",
@@ -23155,8 +23152,8 @@ dependencies = [
  "lan-carrier",
  "launcher-model",
  "project",
+ "reference-playback",
  "session-text",
- "set-performance",
  "setlist",
  "setlist-files",
  "track",

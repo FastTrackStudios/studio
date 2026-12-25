@@ -112,16 +112,21 @@ fn reference() -> Vec<project::ProjectAction> {
         let item = audio_item::AudioItem::new(source).item(ItemId(1100 + n), id, n as f64 * 4.0, 4.0);
         ItemAction::AddItem { item }.into()
     });
-    std::iter::once(track::TrackAction::AddTrack { track: track::Track::new(id, name) }.into())
-        .chain(items)
-        .chain(std::iter::once(
-            mixer::MixerAction::SetMute {
-                id: mixer::StripId::Track(id),
-                muted: true,
-            }
-            .into(),
-        ))
-        .collect()
+    std::iter::once(
+        track::TrackAction::AddTrack {
+            track: track::Track::new(id, name),
+        }
+        .into(),
+    )
+    .chain(items)
+    .chain(std::iter::once(
+        mixer::MixerAction::SetMute {
+            id: mixer::StripId::Track(id),
+            muted: true,
+        }
+        .into(),
+    ))
+    .collect()
 }
 
 /// A Drive with nothing on it, and its org: what the page has with nobody

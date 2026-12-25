@@ -225,7 +225,8 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         match (mode.opens_audio(), follow.as_deref()) {
             // Ignition joined to another device follows it, and leaves the sound to it.
             (true, follow) if follow.is_none() || product.plays_tracks() => {
-                let engine = crate::engine::EnginePlayer::new(made_from.clone(), media.clone(), follow.map(str::to_owned), !product.plays_tracks());
+                let engine =
+                    crate::engine::EnginePlayer::new(made_from.clone(), media.clone(), follow.map(str::to_owned), !product.plays_tracks());
                 (Rc::new(engine.clone()), Some(engine))
             }
             #[cfg(target_arch = "wasm32")]

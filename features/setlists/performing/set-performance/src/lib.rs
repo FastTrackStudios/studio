@@ -14,11 +14,11 @@
 //!
 //! What it needs of the engine is [`Engine`], which the assembly gives it.
 //! What it decides is the contracts': `setlist::Stage::apply`,
-//! `SetState::apply` and `tick`, and two pure rules here, [`key_actions`]
+//! `SetState::apply` and `tick`, and one pure rule here, [`key_actions`]
 //! (an entry's key applied to the song: `song_key`'s change of the whole
-//! song's key, which moves the pitched items and the chart with it) and
-//! [`heard_by_reference`] (reference mode: what the engine plays of a song
-//! heard by its reference alone).
+//! song's key, which moves the pitched items and the chart with it). What
+//! the engine plays of a song heard by its reference alone (reference mode)
+//! is `reference-playback`'s.
 //!
 //! The key is a step in the open song's own history: undoable there, and
 //! saved only if someone saves that song. Hearing is the engine's, never a
@@ -31,8 +31,6 @@ use std::{
 };
 
 use project::{ProjectAction, ProjectState};
-/// The song heard by its reference alone, here for whoever plays a set.
-pub use reference_playback::{guide_tracks, heard_by_reference, reference_playback, reference_tracks};
 use set_playback::{SetAction, SetError, SetPlayback, SetState, SongId as PlayingId};
 use setlist::{
     Availability, EntryId, Followed, Hearing, PerformAction, PerformError, Performance, Piece, Resolved, SetPerformer, SetlistStore,

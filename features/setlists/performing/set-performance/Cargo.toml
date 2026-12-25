@@ -13,11 +13,6 @@ kind = "impl"
 setlist.workspace = true
 set-playback.workspace = true
 project.workspace = true
-# A song heard by its reference alone.
-reference-playback.workspace = true
-mixer.workspace = true
-track.workspace = true
-item.workspace = true
 song-key.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 

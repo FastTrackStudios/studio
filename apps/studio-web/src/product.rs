@@ -108,7 +108,10 @@ mod tests {
         assert_eq!(as_app(App::Ignition).mode(Some(Mode::Control)), Mode::Control, "asked for silence");
         assert_eq!(as_app(App::Ignition).mode(Some(Mode::Full)), Mode::Control, "never the stems");
         assert_eq!(as_app(App::Signal).mode(Some(Mode::Synced)), Mode::Control);
-        assert_eq!([App::Session, App::FastTrackStudio].map(|app| as_app(app).mode(None)), [Mode::Control; 2]);
+        assert_eq!(
+            [App::Session, App::FastTrackStudio].map(|app| as_app(app).mode(None)),
+            [Mode::Control; 2]
+        );
         assert_eq!(as_app(App::Session).mode(Some(Mode::Full)), Mode::Full);
     }
 }

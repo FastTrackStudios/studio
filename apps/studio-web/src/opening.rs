@@ -185,7 +185,8 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
             "follow" => opening.follow = Some(value),
             "device" => opening.device = Some(value),
             "mode" => {
-                opening.mode = Some(crate::engine::mode_named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?)
+                opening.mode =
+                    Some(crate::engine::mode_named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?)
             }
             // Anything else is someone else's (a tracking word, a cache buster).
             _ => {}
