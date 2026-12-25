@@ -2735,7 +2735,9 @@ fn blend_intents<'a>(
                         (Some(a), Some(b)) => Intent::Xy {
                             x: (b.x - a.x).mul_add(t, a.x),
                             y: (b.y - a.y).mul_add(t, a.y),
-                            luminance: (b.luminance - a.luminance).mul_add(t, a.luminance),
+                            // As bright as each is, not as its colour looks: a
+                            // deep red at full has a fifth of a white's.
+                            luminance: (to.brightness() - from.brightness()).mul_add(t, from.brightness()),
                         },
                         _ if t < 0.5 => from.clone(),
                         _ => to.clone(),
@@ -6060,6 +6062,28 @@ mod arrival_tests {
             fade_secs,
             recipes: vec![Recipe::new(Selection::Chans(vec![1]), RecipeApply::Color(Ref::Named(preset.into()))).into()],
             ..Default::default()
+        }
+    }
+
+    /// Red to blue, both at full: at full all the way.
+    #[test]
+    fn a_crossfade_between_deep_colours_stays_as_bright() {
+        let deep = |name: &str, red, blue| ColorPreset::from_intent(name, Intent::Rgb(crate::color::Rgb::new(red, 0.02, blue))).unwrap();
+        let palettes = Palettes {
+            colors: vec![deep("Warm", 1.0, 0.02), deep("Cool", 0.02, 1.0)],
+            ..Default::default()
+        };
+        let mut show = bare();
+        show.palettes = &palettes;
+        let mut player = CuePlayer::new(vec![colour_cue("Warm", 0.0, "Warm"), colour_cue("Cool", 2.0, "Cool")]);
+        player.go(&show);
+        player.go(&show);
+        for _ in 0..39 {
+            player.tick(0.05);
+            let now = player.output_intents(&show).get(&1).unwrap().clone();
+            assert!(now.brightness() > 0.99, "{now:?}");
+            let rgb = now.rgb().unwrap();
+            assert!(rgb.red.max(rgb.green).max(rgb.blue) > 0.99, "with no emitters known: {rgb:?}");
         }
     }
 

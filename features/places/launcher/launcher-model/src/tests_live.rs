@@ -1592,3 +1592,32 @@ fn a_build_goes_on_from_where_it_is_at_another_tempo() {
     busk.tick(10_040.0);
     assert!((strength(&busk) - 0.75).abs() < 0.02, "{}", strength(&busk));
 }
+
+/// A black out pressed while the stage is frozen: the freeze goes, or the
+/// stage would stay as it was held, and nothing freezes it again.
+#[test]
+fn a_black_out_shows_through_a_held_stop() {
+    let mut busk = playing("Verse");
+    busk.press(BuskPress::Groove { down: true, at: 0.0 });
+    let drives = busk.press(BuskPress::Hold(Hold::BlackOut));
+    let at = |wanted: &dyn Fn(&Drive) -> bool| drives.iter().position(wanted);
+    let thawed = at(&|drive| *drive == Drive::Freeze(None)).expect("let go");
+    assert!(thawed < at(&|drive| matches!(drive, Drive::Hold { .. })).unwrap());
+    assert!(!busk.tick(500.0).iter().any(|drive| matches!(drive, Drive::Freeze(_))));
+}
+
+/// What's queued waits under a black out: a fill let go doesn't land it.
+#[test]
+fn a_fill_let_go_leaves_a_black_out_on() {
+    let mut busk = playing("Verse");
+    busk.press(BuskPress::SetGoMode(GoMode::Queued));
+    busk.press(BuskPress::Change {
+        change: Change::Look(Some("Chorus".into())),
+        at: 0.0,
+    });
+    busk.press(BuskPress::Fill(Some(tagged("Roll", &["fill"]).item)));
+    busk.press(BuskPress::Hold(Hold::BlackOut));
+    let drives = busk.press(BuskPress::Fill(None));
+    assert_eq!(busk.hold, Some(Hold::BlackOut));
+    assert!(!drives.iter().any(|drive| matches!(drive, Drive::HoldOff { .. } | Drive::Look { .. })), "{drives:?}");
+}

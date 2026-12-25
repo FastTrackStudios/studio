@@ -1194,6 +1194,16 @@ fn plan_acts(
         let presses = as_presses(&act, &busk.peek(), &palette, at, clock);
         let mut drives = Vec::new();
         for press in presses {
+            // A master moved elsewhere (an agent, another window) isn't put
+            // back by moving another.
+            if matches!(press, BuskPress::Master(..)) {
+                let now = screen.desk_live().masters;
+                busk.write().masters = launcher_model::busk::Masters {
+                    intensity: now.intensity,
+                    fx_size: now.fx_size,
+                    fx_speed: now.fx_speed,
+                };
+            }
             drives.extend(busk.write().press(press));
         }
         let state = busk.peek().clone();

@@ -201,10 +201,25 @@ impl Mover {
     /// asked for `asked`. `held`: the wire holds a stop's frame, so it's sent
     /// nowhere new.
     pub(crate) fn turn(&mut self, asked: Aim, seconds: f32, held: bool) -> Turned {
-        let turned = self.turned(asked, seconds, held);
+        let turned = self.turned(self.the_short_way(asked), seconds, held);
         self.past[self.next] = Some(on_the_wire(turned.aim));
         self.next = (self.next + 1) % REMEMBERED;
         turned
+    }
+
+    /// `asked`, by the whole turn nearest to where it was sent: an aim solved
+    /// from a place is within half a turn of straight, so one that crosses
+    /// behind the head would send it all the way round, lit.
+    fn the_short_way(&self, asked: Aim) -> Aim {
+        let Some((was, _)) = self.sent else { return asked };
+        let mut pan = asked.0;
+        for other in [asked.0 - 360.0, asked.0 + 360.0] {
+            let there = (self.pan.from_deg..=self.pan.to_deg).contains(&other);
+            if there && (other - was).abs() < (pan - was).abs() {
+                pan = other;
+            }
+        }
+        (pan, asked.1)
     }
 
     fn turned(&mut self, asked: Aim, seconds: f32, held: bool) -> Turned {

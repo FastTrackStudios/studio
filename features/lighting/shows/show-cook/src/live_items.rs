@@ -742,7 +742,12 @@ impl ItemLights {
             .table
             .iter()
             .flat_map(|(_, patched)| {
-                let stepped = |a: &Attribute| matches!(a, Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. });
+                let stepped = |a: &Attribute| {
+                    // A coarse byte mixed apart from its fine one is off by a
+                    // step: an aim is the show's at once.
+                    let aim = matches!(a, Attribute::Pan | Attribute::PanFine | Attribute::Tilt | Attribute::TiltFine);
+                    aim || matches!(a, Attribute::Strobe | Attribute::ColorWheel { .. } | Attribute::GoboWheel { .. })
+                };
                 let offsets = patched.map.channels.iter().filter(move |(_, a)| stepped(a));
                 offsets.flat_map(move |(offset, _)| {
                     patched
@@ -1212,6 +1217,16 @@ impl ItemLights {
                         .get(&key)
                         .copied()
                         .unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0));
+                    // A white moved alone lands beside the look's colour.
+                    let mixes = matches!(
+                        key.1,
+                        Attribute::ColorAdd {
+                            channel: fixture::ColorChannel::Red | fixture::ColorChannel::Green | fixture::ColorChannel::Blue
+                        }
+                    );
+                    if mixes && ((value - under) * level).abs() > f32::EPSILON {
+                        recoloured.insert(key.0);
+                    }
                     out.insert(key, (value - under).mul_add(level, under));
                     continue;
                 }

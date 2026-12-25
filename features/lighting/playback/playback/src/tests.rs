@@ -874,6 +874,27 @@ fn recalling_a_look_releases_the_rest_and_plays_its_cell() {
         },
     );
     assert_eq!(kept.columns[&LOOKS].live, vec![EntryId(1)], "kept as it was");
+    // A hit held down through it is still held, until it's let go.
+    let flash = |live: &Live, down| {
+        let flash = PlaybackAction::FlashEntry {
+            column: HITS,
+            entry: EntryId(1),
+            down,
+        };
+        pressed(live, flash)
+    };
+    let through = pressed(
+        &flash(&walk_in, true),
+        PlaybackAction::RecallLook {
+            look: SET,
+            energy: 0.00,
+            focus: Focus::Lead.at(),
+            fade: None,
+            keep: Vec::new(),
+        },
+    );
+    assert_eq!(through.columns[&HITS].held, vec![EntryId(1)]);
+    assert!(flash(&through, false).columns.get(&HITS).is_none_or(|state| state.held.is_empty()));
     assert_eq!(kept.columns[&WASH].live, vec![EntryId(2)], "the look's cell plays all the same");
     assert_eq!(recalled.columns[&ZONES].live, vec![EntryId(1)], "a protected column stays");
     let wash = &recalled.columns[&WASH];

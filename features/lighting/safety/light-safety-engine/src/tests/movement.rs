@@ -263,10 +263,31 @@ fn a_head_is_held_to_every_limit_that_names_it() {
 fn a_head_with_no_limits_is_left_alone() {
     let rules = SafetyRules::default();
     let mut state = state(&rules, hung());
-    for aim in [(180.0, 45.0), (-400.0, 200.0), (270.0, -135.0)] {
+    for aim in [(180.0, 45.0), (100.0, 200.0), (270.0, -135.0)] {
         assert_eq!(frame(&rules, &mut state, aim), (aim, 1.0, SafetyReading::default()));
     }
     assert!(!state.moving());
+}
+
+/// An aim faded across the back of a head goes on the way it was turning, as
+/// far as the head turns; it doesn't come all the way round.
+#[test]
+fn a_head_crossing_behind_itself_goes_the_short_way() {
+    let rules = SafetyRules::default();
+    let mut state = state(&rules, hung());
+    let mut sent = Vec::new();
+    for turned in 0..=20u8 {
+        let straight = -170.0 - f32::from(turned) * 5.0;
+        let solved = if straight < -180.0 { straight + 360.0 } else { straight };
+        let ((pan, tilt), ..) = frame(&rules, &mut state, (solved, 70.0));
+        assert!(near((pan - solved).rem_euclid(360.0).min((solved - pan).rem_euclid(360.0)), 0.0), "the same aim");
+        assert!(near(tilt, 70.0));
+        sent.push(pan);
+    }
+    assert!(sent.windows(2).all(|two| (two[1] - two[0]).abs() < 6.0), "{sent:?}");
+    // Past its end there's only the long way.
+    let ((pan, _), ..) = frame(&rules, &mut state, (80.0, 70.0));
+    assert!(near(pan, 80.0), "{pan}");
 }
 
 #[test]

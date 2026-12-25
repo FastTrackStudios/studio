@@ -261,6 +261,14 @@ impl Ignition {
 
     /// A press on the busk's controls, done.
     pub fn busk_press(&mut self, press: BuskPress) {
+        // A master moved elsewhere (an agent, another window) isn't put back
+        // by moving another.
+        let now = self.live.masters;
+        self.busk.masters = launcher_model::busk::Masters {
+            intensity: now.intensity,
+            fx_size: now.fx_size,
+            fx_speed: now.fx_speed,
+        };
         let drives = self.busk.press(press);
         self.drive(drives);
     }

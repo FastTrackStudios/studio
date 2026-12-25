@@ -628,13 +628,13 @@ fn turn_heads(values: &mut Map<'_, (ChanId, Attribute), f32>, state: &mut Safety
         let (pan, tilt) = ((mover.chan, Attribute::Pan), (mover.chan, Attribute::Tilt));
         let asked = (values.get(&pan).copied().unwrap_or(0.0), values.get(&tilt).copied().unwrap_or(0.0));
         let turned = mover.turn(asked, seconds, *held);
-        if !mover.limited {
-            continue;
-        }
         for (key, deg) in [(pan, turned.aim.0), (tilt, turned.aim.1)] {
             if let Some(value) = values.get_mut(&key) {
                 *value = deg;
             }
+        }
+        if !mover.limited {
+            continue;
         }
         reading.stopped += u32::from(turned.stopped);
         reading.darkened += u32::from(turned.dark);

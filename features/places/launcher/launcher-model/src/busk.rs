@@ -853,6 +853,11 @@ impl Busk {
             }
             BuskPress::Hold(hold) => {
                 out.extend(self.call_off_ending());
+                // A frozen stage is laid over everything: a black out under
+                // STOP would show nothing.
+                if self.freezing() {
+                    out.extend(self.transport_started());
+                }
                 if let Some(was) = self.hold.replace(hold) {
                     out.push(Drive::HoldOff { hold: was });
                 }
@@ -1418,6 +1423,11 @@ impl Busk {
     /// What's pending landed, else the look played again (as a fill or a
     /// build covered it).
     fn go_to_queued(&mut self) -> Vec<Drive> {
+        // Under a hold it goes on waiting: landing it would take a black out
+        // off with nobody's hand on it.
+        if self.hold.is_some() {
+            return Vec::new();
+        }
         let pending = std::mem::take(&mut self.pending);
         self.pending_at = None;
         let mut out = self.land(pending, false);
