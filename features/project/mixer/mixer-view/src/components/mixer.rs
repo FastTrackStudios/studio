@@ -74,8 +74,20 @@ pub fn MixerPanel(
         .as_ref()
         .map(|timeline| timeline.presence.tracks.clone())
         .unwrap_or_default();
+    // What the faders are: the tracks' own levels, or the sends to one.
+    let own_faders = use_signal(|| None);
+    let mut faders = try_use_context::<super::rack::FadersShown>().map_or(own_faders, |shown| shown.0);
+    let sends_to = faders().filter(|to| project.tracks.get(*to).is_some());
     let mut folders = mixer_store::use_folder_state();
     let mut measured_h = use_signal(|| Option::<f32>::None);
+    // An edit made on the sends' faders is the sends'.
+    let edited = project.clone();
+    let execute = use_callback(move |edit: Edit| {
+        execute.call(match sends_to {
+            Some(to) => mixer_view_model::faders::edit(&edited, to, edit),
+            None => edit,
+        })
+    });
     let execute = use_context_provider(|| Execute(execute));
 
     // The vector controls read their track from here, reseeded from the
@@ -88,11 +100,16 @@ pub fn MixerPanel(
     let folded = timeline
         .as_ref()
         .map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
-    let (track_list, depths) = if master {
+    let (mut track_list, depths) = if master {
         (vec![mixer_view_model::master(&project)], vec![0])
     } else {
         mixer_view_model::visible_in_mixer(&strips, &folded)
     };
+    if let Some(to) = sends_to {
+        for strip in &mut track_list {
+            mixer_view_model::faders::strip(&project, to, strip);
+        }
+    }
     // The inserts of the strips on the other side of the master's edge: the
     // two racks are as tall as each other, so every fader lines up.
     let beside: Vec<effect_chains::Owner> = if master {
@@ -292,7 +309,8 @@ pub fn MixerPanel(
     *aimed.borrow_mut() = (*geometry_now).clone();
     // What the tool says, done: a held control drawn at its value, then
     // written once; an edit run; a folder folded; the input list opened.
-    let song = std::rc::Rc::new(project.clone());
+    // Worked out from the project as the faders have it.
+    let song = std::rc::Rc::new(sends_to.map_or_else(|| project.clone(), |to| mixer_view_model::faders::song(&project, to)));
     let gripped = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Vec<mixer_view_model::rides::Ride>>)));
     let apply = {
         let (shown, song, gripped) = (shown.clone(), song.clone(), gripped.clone());
@@ -536,6 +554,12 @@ pub fn MixerPanel(
 
             super::touch::RideCopy { meters: meters.clone(), drafts, scene: super::touch::Shared(scene.clone()) }
 
+            // What the faders are, when not the tracks' own levels: the
+            // master's panel as tall, so its fader stays in line.
+            if let Some(to) = sends_to {
+                SendsBar { name: (!master).then(|| project.tracks.get(to).map(|track| track.name.clone())).flatten(), onshut: move |()| faders.set(None) }
+            }
+
             // The tracks' inserts, over their strips.
             super::rack::InsertRack {
                 project: project.clone(),
@@ -677,14 +701,17 @@ pub fn MixerPanel(
                 if let Some((which, strip, left, top)) = list_open() {
                     super::strip_list::AskList {
                         named: which.name(),
-                        rows: rows_of(which, &project, strip, &selected),
+                        rows: rows_of(which, &project, strip, &selected, sends_to),
                         left,
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
                         aside,
                         onpick: {
-                            let song = song.clone();
-                            move |ask: Ask| super::rack::done(&song, ask, owner_of(strip), execute, inserts_host, inserts_open, naming)
+                            let project = project.clone();
+                            move |ask: Ask| match ask {
+                                Ask::Faders(to) => faders.set(to),
+                                ask => super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
+                            }
                         },
                         onchosen: move |()| list_open.set(None),
                     }
@@ -759,6 +786,28 @@ pub fn MixerPanel(
     }
 }
 
+/// The line over the strips while the faders are the sends to `name` (none:
+/// kept empty, beside the panel that says it): a press puts them back.
+#[component]
+fn SendsBar(name: Option<String>, onshut: EventHandler<()>) -> Element {
+    let accent = ::theme::current::use_look().chrome.accent.css();
+    rsx! {
+        div { style: "flex:0 0 32px; height:32px; box-sizing:border-box; display:flex; align-items:center; border-bottom:2px solid {accent};",
+            if let Some(name) = name {
+                button {
+                    "data-sends-on-faders": "{name}",
+                    r#type: "button",
+                    style: "height:100%; padding:0 14px; border:0; background:transparent; color:{accent}; font-size:13px; font-weight:600; display:flex; align-items:center; gap:10px; cursor:pointer;",
+                    onmousedown: move |evt: MouseEvent| evt.stop_propagation(),
+                    onclick: move |_| onshut.call(()),
+                    "Sends to {name}"
+                    span { style: "font-size:15px;", "×" }
+                }
+            }
+        }
+    }
+}
+
 /// `strip` with the level its fader shows: its envelope's part of it too.
 fn riding_strip(strip: &Track, rides: Option<super::touch::RidesHost>) -> Track {
     let volume = rides.map_or(strip.volume, |host| {
@@ -776,11 +825,21 @@ fn owner_of(id: StripId) -> effect_chains::Owner {
 }
 
 /// The list button `which` of `strip` opens.
-fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[track::TrackId]) -> Vec<Row<Ask>> {
+fn rows_of(
+    which: hit::Menu,
+    project: &ProjectState,
+    strip: StripId,
+    picked: &[track::TrackId],
+    sends_to: Option<track::TrackId>,
+) -> Vec<Row<Ask>> {
     use mixer_view_model::{groups, inserts, modes, output, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
     match (which, strip) {
-        (hit::Menu::Sends, StripId::Track(track)) => edits(sends::menu(project, track)),
+        (hit::Menu::Sends, StripId::Track(track)) => {
+            let mut rows = edits(sends::menu(project, track));
+            rows.extend(mixer_view_model::faders::menu(project, track, sends_to));
+            rows
+        }
         (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
         (hit::Menu::Automation, _) => edits(modes::automation_menu(project, strip, picked)),
@@ -797,7 +856,7 @@ fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[t
             ];
             let lists = lists
                 .into_iter()
-                .map(|(label, which)| (label, rows_of(which, project, strip, picked)));
+                .map(|(label, which)| (label, rows_of(which, project, strip, picked, sends_to)));
             let staging = match strip {
                 StripId::Track(track) => mixer_view_model::staging::menu(track, picked),
                 StripId::Master(_) => Vec::new(),

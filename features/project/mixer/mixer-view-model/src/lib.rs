@@ -37,6 +37,7 @@ use track::TrackId;
 
 pub mod entry;
 pub mod fader;
+pub mod faders;
 pub mod gang;
 pub mod gesture;
 pub mod groups;

@@ -5914,10 +5914,14 @@ pub fn MixerPanelHere() -> Element {
         screen.clone(),
         use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))),
     );
-    let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
+    // What the faders are: the tracks' own levels, or the sends to one.
+    let faders = use_signal(|| None::<track::TrackId>);
+    use_context_provider(|| mixer_view::FadersShown(faders));
+    let sends_to = use_memo(move || faders().filter(|to| project_now.read().tracks.get(*to).is_some()));
+    let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, *sends_to.peek(), what));
     use_context_provider(|| mixer_view::TouchHost(touch));
     // Every fader an envelope moves, where it is now.
-    let moves = use_memo(move || mixer_view_model::rides::Rides::of(&project_now.read()));
+    let moves = use_memo(move || mixer_view_model::rides::Rides::on(&project_now.read(), sends_to()));
     let playhead = screen.playhead;
     let rides = use_memo(move || moves.read().at(f64::from(playhead())));
     use_context_provider(|| mixer_view::RidesHost(rides.into()));
@@ -6081,7 +6085,9 @@ impl FaderTouches {
     /// What the hand did, told to the engine; the strips it holds on whose
     /// envelopes it's being written (they are in a writing mode). Only
     /// while it plays: stopped, a level is set once, when it's let go.
-    fn run(&mut self, screen: &Screen, what: mixer_view::Touching) -> Vec<mixer::StripId> {
+    ///
+    /// `sends_to`: the faders are the sends to that track.
+    fn run(&mut self, screen: &Screen, sends_to: Option<track::TrackId>, what: mixer_view::Touching) -> Vec<mixer::StripId> {
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
@@ -6095,7 +6101,8 @@ impl FaderTouches {
             }
         };
         for (id, drag, value) in held {
-            let Some(address) = touched(id, drag) else { continue };
+            let held = mixer_view_model::faders::address(&screen.project.peek(), sends_to, id, drag);
+            let Some(address) = held else { continue };
             let known = self.open.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
             let touch = known.or_else(|| {
                 let answer = tell(
@@ -6123,22 +6130,6 @@ impl FaderTouches {
 /// here, or someone else's hand is on the control).
 fn tell(screen: &Screen, action: WritingAction) -> Option<serde_json::Value> {
     screen.run_on_engine(Action::AutomationWriting(action)).ok().flatten()
-}
-
-/// The parameter a strip's held control is, if the writer holds it: its
-/// volume or its pan.
-fn touched(id: mixer::StripId, drag: mixer_view_model::hit::Drag) -> Option<parameters::Address> {
-    use mixer_view_model::hit::Drag;
-    let holder = match id {
-        mixer::StripId::Track(track) => parameters::Holder::Track(track.0),
-        mixer::StripId::Master(_) => parameters::Holder::Master,
-    };
-    let parameter = match drag {
-        Drag::Volume => parameters::strip::VOLUME,
-        Drag::Pan => parameters::strip::PAN,
-        Drag::Width | Drag::Trim => return None,
-    };
-    Some(parameters::Address::new(holder, parameters::ParameterId::from(parameter)))
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its

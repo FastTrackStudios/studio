@@ -79,6 +79,29 @@ pub fn shown(rides: &[Ride], id: StripId, drag: Drag, own: f64) -> f64 {
     }
 }
 
+/// The control `address` is on the faders `to` says ([`crate::faders`]).
+fn shown_on(project: &ProjectState, to: Option<track::TrackId>, address: &Address) -> Option<((StripId, Drag), f64)> {
+    let own = |(id, drag): (StripId, Drag)| {
+        let level = match id {
+            StripId::Track(track) => project.mixer.strip(track).gain,
+            StripId::Master(_) => project.mixer.master.gain,
+        };
+        ((id, drag), level)
+    };
+    let Some(to) = to else { return control(address).map(own) };
+    if let Holder::Send(send) = address.holder {
+        let send = project.routing.send(routing::SendId(send))?;
+        if crate::faders::send(project, to, send.from)?.id != send.id || send.from == to {
+            return None;
+        }
+        let drag = [(strip::VOLUME, Drag::Volume), (strip::PAN, Drag::Pan)];
+        let (_, drag) = drag.into_iter().find(|(name, _)| address.parameter == (*name).into())?;
+        return Some(((send.from.into(), drag), send.gain));
+    }
+    let on = control(address)?;
+    (matches!(on.0, StripId::Master(_)) || on.0 == to.into()).then(|| own(on))
+}
+
 fn control(address: &Address) -> Option<(StripId, Drag)> {
     let id = match address.holder {
         Holder::Track(track) => StripId::Track(track::TrackId(track)),
@@ -99,13 +122,19 @@ impl Rides {
     /// The controls `project`'s envelopes move.
     #[must_use]
     pub fn of(project: &ProjectState) -> Rides {
+        Rides::on(project, None)
+    }
+
+    /// Those of the faders `to` says: the sends to it, or the tracks' own.
+    #[must_use]
+    pub fn on(project: &ProjectState, to: Option<track::TrackId>) -> Rides {
         let moves = project
             .automation
             .envelopes()
             .iter()
             .filter(|envelope| project.plays(envelope) && project.mode_for(&envelope.target) != Mode::TrimRead);
         let lanes = moves.filter_map(|envelope| {
-            let on = control(&envelope.target)?;
+            let (on, level) = shown_on(project, to, &envelope.target)?;
             let mut points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
             for point in &mut points {
                 point.value = envelope.scaling.to_curve(point.value);
@@ -114,10 +143,7 @@ impl Rides {
                 on,
                 points,
                 scaling: envelope.scaling,
-                level: match on.0 {
-                    StripId::Track(track) => project.mixer.strip(track).gain,
-                    StripId::Master(_) => project.mixer.master.gain,
-                },
+                level,
             })
         });
         Rides(lanes.collect())
@@ -200,6 +226,40 @@ mod tests {
             .into(),
         ])
         .expect("allowed")
+    }
+
+    /// With the sends to the reverb on the faders, a send's envelope moves
+    /// them and the track's own doesn't.
+    #[test]
+    fn a_send_on_a_fader_is_where_its_envelope_plays_it() {
+        let verb = TrackId(2);
+        let send = routing::Send {
+            gain: 0.5,
+            ..routing::Send::to_track(routing::SendId(9), KICK, verb)
+        };
+        let rides = Envelope {
+            points: vec![Point::new(0.0, 1.0), Point::new(2.0, 0.5)],
+            scaling: Scaling::Amplitude,
+            ..Envelope::new(EnvelopeId(2), Address::new(Holder::Send(9), strip::VOLUME))
+        };
+        let song = song(Mode::Read)
+            .apply_all(&[
+                track::TrackAction::AddTrack {
+                    track: Track::new(verb, "Verb"),
+                }
+                .into(),
+                routing::RoutingAction::AddSend { send }.into(),
+                AutomationAction::AddEnvelope { envelope: rides }.into(),
+            ])
+            .expect("allowed");
+        let at = Rides::on(&song, Some(verb)).at(2.0);
+        let half = Ride {
+            on: (KICK.into(), Drag::Volume),
+            value: 0.25,
+            envelope: 0.5,
+        };
+        assert_eq!(at, [half]);
+        assert_eq!(Rides::of(&song).at(2.0).len(), 1, "the track's own");
     }
 
     #[test]

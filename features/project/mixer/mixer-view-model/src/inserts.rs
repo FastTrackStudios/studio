@@ -38,6 +38,9 @@ pub enum Ask {
     Open(BlockId),
     /// Its controls shown in the strip, under its row, or put away.
     Controls(BlockId),
+    /// What the mixer's faders are: the sends to a track, or the tracks'
+    /// own levels ([`crate::faders`]).
+    Faders(Option<TrackId>),
     /// A name for a preset of the block, or of the whole chain, typed.
     NamePreset(Option<BlockId>),
 }
