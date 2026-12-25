@@ -51,7 +51,13 @@ pub struct ClockOut {
     leading: Leading,
     clock: ClockLeader,
     mtc: MtcLeader,
+    /// A stretch's quarter frames, to leave between the clock's ticks: as
+    /// many as it was made to hold.
+    quarters: Vec<(u32, [u8; 3])>,
 }
+
+/// Quarter frames in a stretch: over half a second of them.
+const QUARTERS: usize = 64;
 
 /// A node sending into `to`, and where to tell it where to lead.
 pub fn clock_out(to: Producer<ToPort>, leading: Leading) -> (ClockOut, Producer<Leading>) {
@@ -63,6 +69,7 @@ pub fn clock_out(to: Producer<ToPort>, leading: Leading) -> (ClockOut, Producer<
             leading,
             clock: ClockLeader::new(),
             mtc: MtcLeader::new(),
+            quarters: Vec::with_capacity(QUARTERS),
         },
         tell,
     )
@@ -120,13 +127,27 @@ impl Processor for ClockOut {
                 frames: until - from,
                 rate,
             };
-            if let Some(slot) = leading.clock {
-                self.clock.block(&run, |offset, bytes| send(slot, from + offset, bytes));
-            }
-            if let Some(slot) = leading.mtc {
+            let quarters = &mut self.quarters;
+            quarters.clear();
+            if leading.mtc.is_some() {
                 self.mtc.block(&run, leading.frame_rate, leading.offset, |offset, bytes| {
-                    send(slot, from + offset, bytes)
+                    if quarters.len() < QUARTERS {
+                        quarters.push((offset, bytes));
+                    }
                 });
+            }
+            // Together in the order they leave: they're sent in turn.
+            let mut quarters = quarters.iter().copied().peekable();
+            if let Some(slot) = leading.clock {
+                self.clock.block(&run, |offset, bytes| {
+                    while let (Some(mtc), Some((at, quarter))) = (leading.mtc, quarters.next_if(|(at, _)| *at < offset)) {
+                        send(mtc, from + at, quarter);
+                    }
+                    send(slot, from + offset, bytes);
+                });
+            }
+            if let Some(mtc) = leading.mtc {
+                quarters.for_each(|(at, quarter)| send(mtc, from + at, quarter));
             }
         }
     }

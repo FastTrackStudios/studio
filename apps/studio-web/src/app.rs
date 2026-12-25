@@ -376,20 +376,42 @@ pub fn Studio(ready: Ready) -> Element {
             chart.set(read.map(Rc::new));
         }
     };
-    // The set shown read again: the song shown and the one playing are the
-    // ones they were, whatever number each is now.
-    let reread = {
+    // The set playing, shown or not: the song playing is the one it was,
+    // whatever number it has now.
+    let mut kept = use_hook(|| CopyValue::new(None::<(String, Vec<setlist::EntryId>)>));
+    let keep_place = {
         let (store, player) = (store.clone(), player.clone());
+        move || {
+            let Some(song) = player.position().song else { return };
+            let Some(now) = library::running_order(&store, &setlist::SetlistId(song.setlist.clone())) else {
+                return;
+            };
+            let now: Vec<_> = now.songs().iter().map(|row| row.entry).collect();
+            let was = kept.replace(Some((song.setlist.clone(), now.clone())));
+            let was = was.filter(|(set, _)| *set == song.setlist);
+            if let Some(to) = was.and_then(|(_, was)| library::renumbered(&was, &now, song.song)) {
+                player.renumbered(to);
+                position.set(player.position());
+            }
+        }
+    };
+    use_effect({
+        let keep_place = keep_place.clone();
+        move || {
+            let playing = position.read().song.as_ref().map(|song| song.setlist.clone());
+            if playing.is_some() && playing != kept.peek().as_ref().map(|(set, _)| set.clone()) {
+                keep_place.clone()();
+            }
+        }
+    });
+    // The set shown read again: the song shown is the one it was.
+    let reread = {
+        let store = store.clone();
         move |id: &setlist::SetlistId| {
             let (was, now) = (order.peek().clone(), library::running_order(&store, id));
             if let (Some(was), Some(now)) = (was.filter(|was| was.id == *id), &now) {
                 let entries = |order: &RunningOrder| order.songs().iter().map(|row| row.entry).collect::<Vec<_>>();
                 let (was, now) = (entries(&was), entries(now));
-                let playing = player.position().song.filter(|song| song.setlist == id.0);
-                if let Some(to) = playing.and_then(|song| library::renumbered(&was, &now, song.song)) {
-                    player.renumbered(to);
-                    position.set(player.position());
-                }
                 let shown = at.peek().song;
                 if library::setlist_of(&at.peek().stack).as_ref() == Some(id)
                     && let Some(to) = library::renumbered(&was, &now, shown)
@@ -542,9 +564,10 @@ pub fn Studio(ready: Ready) -> Element {
     });
     let refresh = {
         let (store, read_shown, runtime) = (store.clone(), read_shown.clone(), runtime.clone());
-        let reread = reread.clone();
+        let (reread, keep_place) = (reread.clone(), keep_place.clone());
         move || {
             let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+            keep_place.clone()();
             let mut listed = listed;
             listed.set(library::home(&store, today));
             let id = order.peek().as_ref().map(|order| order.id.clone());
