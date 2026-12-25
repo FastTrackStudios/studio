@@ -118,6 +118,35 @@ fn a_link_joins_again_after_its_connection_is_cut_and_the_host_hears_it() {
     assert!(after.contains(&Event::Joined { peer: PeerId(2) }), "joined again: {after:?}");
 }
 
+/// A host whose own seat was dropped sits down again: its followers hear it
+/// without anything started again.
+#[test]
+fn a_host_s_own_seat_is_taken_at_once_and_again_after_it_is_lost() {
+    let pass = Pass::mint().expect("a pass");
+    let relay = relay(&pass);
+    let address = relay.addr().to_string();
+    let within = Duration::from_secs(5);
+    let host = Link::open_joined(&address, PeerId(1), pass.clone(), within).expect("the host");
+    assert_eq!(host.state(), LinkState::Up);
+    let phone = join(relay.addr(), PeerId(2), &pass).expect("a follower");
+    host.cut();
+    until("the host is back", || host.state() == LinkState::Up && host.peers() == [PeerId(2)]);
+    host.send(To::Everyone, b"here".to_vec()).expect("sent");
+    let mut heard = Vec::new();
+    until("the follower hears it", || {
+        heard.extend(phone.receive());
+        heard.contains(&Event::Received {
+            from: PeerId(1),
+            bytes: b"here".to_vec(),
+        })
+    });
+    let other = Pass::mint().expect("a pass");
+    assert!(matches!(
+        Link::open_joined(&address, PeerId(3), other, within),
+        Err(JoinError::Refused(_))
+    ));
+}
+
 #[test]
 fn a_link_waits_out_a_relay_that_went_and_joins_the_one_that_came_back() {
     let pass = Pass::mint().expect("a pass");

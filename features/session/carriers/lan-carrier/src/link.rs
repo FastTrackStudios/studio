@@ -93,6 +93,27 @@ impl Link {
         })
     }
 
+    /// The same, joined by the time it returns: a host's own seat at the
+    /// relay it has just started, taken again whenever it's lost (the
+    /// computer slept, a stall past [`crate::SILENCE`]).
+    ///
+    /// # Errors
+    /// Not let in, or not `within` that long.
+    pub fn open_joined(address: &str, me: PeerId, pass: Pass, within: Duration) -> Result<Link, JoinError> {
+        let link = Link::open(address, me, pass).map_err(|why| JoinError::Io(why.to_string()))?;
+        let by = std::time::Instant::now() + within;
+        loop {
+            match link.state() {
+                LinkState::Up => return Ok(link),
+                LinkState::Refused(why) => return Err(JoinError::Refused(why)),
+                LinkState::Connecting { why, .. } if std::time::Instant::now() >= by => {
+                    return Err(JoinError::Io(why.unwrap_or_else(|| "no answer".into())));
+                }
+                LinkState::Connecting { .. } => thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
     /// Where it stands now.
     #[must_use]
     pub fn state(&self) -> LinkState {

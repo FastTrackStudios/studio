@@ -1,6 +1,7 @@
 ---
 "studio" = "patch"
 "studio-engine" = "patch"
+"studio-assembly" = "patch"
 "transport" = "patch"
 "transport-engine" = "patch"
 "set-performance" = "patch"
