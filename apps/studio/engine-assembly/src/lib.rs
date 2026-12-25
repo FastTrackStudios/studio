@@ -51,6 +51,7 @@ mod taps;
 
 pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
+pub use parts::devices::on_saved_output;
 pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub use parts::hosting::EffectReport;
@@ -462,13 +463,20 @@ pub struct Engine {
     /// the output): in memory until the app says where its config is.
     settings: Mutex<device_settings::DeviceSettingsStoreRef>,
     /// Where play started, for a stop that returns there.
-    play_started: Mutex<Option<f64>>,
+    play_started: Arc<Mutex<Option<f64>>>,
     /// A seek's pre-roll under way: the play it ends in, until it plays or
     /// another transport action takes it back.
     pub(crate) preroll: Arc<Mutex<parts::transport::Preroll>>,
     /// Where to land a setlist's song an outside player went to.
     pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
+    /// Nothing to roll on into at the end the playhead is near: not asked
+    /// again until it's away from it ([`Engine::roll_on`]).
+    pub(crate) roll_refused: std::sync::atomic::AtomicBool,
+    /// The output chosen last time, while it isn't there ([`Engine::keep_device`]).
+    pub(crate) absent_output: Mutex<Option<audio_device::OutputChoice>>,
+    /// When the sound card open went, while it's gone.
+    pub(crate) device_lost_at: Mutex<Option<std::time::Instant>>,
     /// Who started the recording under way: its stop by the post-roll is theirs.
     pub(crate) recording_by: Mutex<Option<session::Author>>,
     /// The computer's MIDI ports once opened, and the settings asked for
@@ -541,6 +549,11 @@ pub fn start_with(config: Config, hosting: Option<Hosting>, built_ins: effects::
 /// How many events (MIDI, timeline) one port carries a block: the graph's,
 /// and the buffers a processor runs another on.
 pub(crate) const EVENTS_PER_BLOCK: u32 = 64;
+
+thread_local! {
+    // layout:allow(static) whether this thread, a sound card's, asked to be real-time: a card opened again calls from another
+    static PROMOTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// [`start_hosting`] with a host another engine shares (the mixdown's
 /// copies of the song use the live engine's), and what it has heard of the
@@ -620,7 +633,6 @@ fn start_shared(
         Output::Offline => "offline (no real-time thread)",
     })));
     let said = audio_priority.clone();
-    let mut asked = !promotes_itself;
     // Buffer Guard: the player of what's rendered ahead, and the thread
     // rendering it, over the graph's ahead pass.
     let guard = config.buffer_guard.map(|settings| {
@@ -642,7 +654,7 @@ fn start_shared(
         let ahead = guard::EngineAhead {
             pass: player.ahead_pass(workers),
             shared: shared.clone(),
-            transport: Arc::new(Traced(transport.clone())),
+            transport: transport.clone(),
             transport_slot: nodes[&Role::Transport].slot(),
             guard: settings.block as usize,
             rate: config.rate,
@@ -691,9 +703,9 @@ fn start_shared(
         None => (None, None),
     };
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
-        if !asked {
-            // Once, on the first block: the thread's own call.
-            asked = true;
+        if promotes_itself && !PROMOTED.replace(true) {
+            // Once a thread, on its first block: its own call. A card opened
+            // again runs this on another one.
             let promoted = realtime_thread::promote_current(realtime_thread::Role::Audio, period, None);
             *said.lock().unwrap_or_else(PoisonError::into_inner) = promoted.granted.to_string();
         }
@@ -1054,7 +1066,10 @@ fn start_shared(
         timelines: Mutex::default(),
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
-        play_started: Mutex::new(None),
+        play_started: Arc::new(Mutex::new(None)),
+        roll_refused: Default::default(),
+        absent_output: Mutex::new(None),
+        device_lost_at: Mutex::new(None),
         preroll: Arc::default(),
         switch_to: Arc::new(Mutex::new(None)),
         land_on: Arc::new(Mutex::new(None)),
@@ -1063,6 +1078,7 @@ fn start_shared(
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),
             heard: BTreeMap::new(),
+            plugged: BTreeMap::new(),
         }),
         link,
         changes: Mutex::new(changes::ChangeLog::default()),

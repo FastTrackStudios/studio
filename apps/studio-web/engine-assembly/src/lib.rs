@@ -400,6 +400,7 @@ impl WebEngine {
         }
         let project = &self.project;
         self.metronome.follow(&project.tempo);
+        self.transport.follow(&project.tempo);
         self.master
             .follow(automate::master_settings(project), automate::master_lanes(project));
         for (id, fader) in &mut self.faders {

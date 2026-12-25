@@ -33,7 +33,7 @@
 use std::{
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
     thread,
@@ -76,27 +76,33 @@ impl Choice {
 /// is a capturing device first: PipeWire also offers each output as an
 /// input (what it plays), under the same name as the interface's inputs.
 fn named(part: &str, input: bool) -> Option<cpal::Device> {
-    let part = loose(part);
     let host = cpal::default_host();
     let devices = if input {
         host.input_devices().ok()?.collect::<Vec<_>>()
     } else {
         host.output_devices().ok()?.collect()
     };
-    let matching: Vec<(cpal::DeviceDirection, cpal::Device)> = devices
+    let mut matching: Vec<(cpal::DeviceDirection, bool, cpal::Device)> = devices
         .into_iter()
         .filter_map(|device| {
-            device
-                .description()
-                .ok()
-                .filter(|about| loose(about.name()).contains(&part))
-                .map(|about| (about.direction(), device))
+            let about = device.description().ok()?;
+            let whole = is_whole(&about.to_string(), part);
+            (whole || matches_name(about.name(), part)).then(|| (about.direction(), whole, device))
         })
         .collect();
+    // The one called just that (as `device_names` lists it, with how it's
+    // connected) before one whose name only holds it.
+    matching.sort_by_key(|(_, whole, _)| !whole);
     let capturing = matching
         .iter()
-        .position(|(direction, _)| input && *direction == cpal::DeviceDirection::Input);
-    matching.into_iter().nth(capturing.unwrap_or(0)).map(|(_, device)| device)
+        .position(|(direction, ..)| input && *direction == cpal::DeviceDirection::Input);
+    matching.into_iter().nth(capturing.unwrap_or(0)).map(|(.., device)| device)
+}
+
+/// Whether `listed`, a device as [`device_names`] lists it, is what `part`
+/// says in full.
+fn is_whole(listed: &str, part: &str) -> bool {
+    loose(listed) == loose(part)
 }
 
 /// Whether device `name` is the one `part` names, as a [`Choice`] matches:
@@ -151,6 +157,47 @@ pub struct SoundCard {
     holder: Option<thread::JoinHandle<()>>,
     /// The engine's callback, kept while the card rests.
     resting: Option<Interleaver>,
+    /// The streams open now, each lost by its device or not: new ones for
+    /// every opening, so a stream closed says nothing of the next.
+    lost: Lost,
+}
+
+/// Whether each stream's device has gone from under it.
+#[derive(Debug, Clone, Default)]
+struct Lost {
+    output: Arc<AtomicBool>,
+    input: Arc<AtomicBool>,
+}
+
+/// What a driver's error while running means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trouble {
+    /// The stream plays no more: it must be opened again.
+    Lost,
+    /// A buffer missed.
+    Glitch,
+    /// The stream goes on as it was (moved to the new default device).
+    Nothing,
+}
+
+fn trouble(kind: cpal::ErrorKind) -> Trouble {
+    use cpal::ErrorKind as K;
+    match kind {
+        K::DeviceNotAvailable | K::StreamInvalidated | K::HostUnavailable | K::UnsupportedConfig => Trouble::Lost,
+        K::DeviceChanged | K::RealtimeDenied => Trouble::Nothing,
+        _ => Trouble::Glitch,
+    }
+}
+
+/// What a stream's errors do: a lost stream said in `lost`, a glitch counted.
+fn on_error(lost: Arc<AtomicBool>, xruns: Arc<AtomicU64>) -> impl FnMut(cpal::Error) + Send + 'static {
+    move |why| match trouble(why.kind()) {
+        Trouble::Lost => lost.store(true, Relaxed),
+        Trouble::Glitch => {
+            xruns.fetch_add(1, Relaxed);
+        }
+        Trouble::Nothing => {}
+    }
 }
 
 impl SoundCard {
@@ -166,6 +213,25 @@ impl SoundCard {
     /// The devices and buffer it opens.
     pub fn choice(&self) -> &Choice {
         &self.choice
+    }
+
+    /// Whether the output's device went from under it, or it rests since it
+    /// didn't open again: [`wake`](Self::wake) opens it when it's back.
+    #[must_use]
+    pub fn lost(&self) -> bool {
+        self.config.is_some() && self.lost.output.load(Relaxed)
+    }
+
+    /// Whether the input's device alone went.
+    #[must_use]
+    pub fn input_lost(&self) -> bool {
+        self.config.is_some() && self.lost.input.load(Relaxed)
+    }
+
+    /// Whether the output `choice` names is there to open.
+    #[must_use]
+    pub fn is_there(choice: &Choice) -> bool {
+        output_device(choice).is_some()
     }
 
     /// Close the streams and open them on `choice`, the engine's callback
@@ -184,7 +250,11 @@ impl SoundCard {
         };
         self.choice = before;
         let interleaver = self.take_back()?;
-        self.start(config, interleaver)?;
+        // The one before gone too (that's often why another is chosen): the
+        // engine is kept for whichever comes back.
+        if self.start(config, interleaver).is_err() {
+            self.rest_lost()?;
+        }
         Err(why)
     }
 
@@ -204,9 +274,17 @@ impl SoundCard {
         let Some(config) = self.config else { return Ok(()) };
         let interleaver = self.stopped()?;
         if let Err(why) = self.start(config, interleaver) {
-            self.resting = Some(self.take_back()?);
+            self.rest_lost()?;
             return Err(why);
         }
+        Ok(())
+    }
+
+    /// Refused by its device: the engine's callback kept, and the card lost
+    /// until it opens.
+    fn rest_lost(&mut self) -> Result<(), DeviceError> {
+        self.resting = Some(self.take_back()?);
+        self.lost.output.store(true, Relaxed);
         Ok(())
     }
 
@@ -253,8 +331,9 @@ impl SoundCard {
             interleaver: Some(interleaver.with_inlet(inlet)),
             back,
         };
-        let xruns = self.xruns.clone();
-        let input_xruns = self.xruns.clone();
+        self.lost = Lost::default();
+        let error = on_error(self.lost.output.clone(), self.xruns.clone());
+        let input_error = on_error(self.lost.input.clone(), self.xruns.clone());
         let choice = self.choice.clone();
         let output_at = usize::from(choice.output_at);
         let input_opened = self.input.clone();
@@ -288,9 +367,6 @@ impl SoundCard {
                         let (started, from) = *started.get_or_insert_with(|| (Instant::now(), interleaver.due_nanos()));
                         interleaver.fill(out, output_at, from + started.elapsed().as_nanos() as u64);
                     };
-                    let error = move |_: cpal::Error| {
-                        xruns.fetch_add(1, Relaxed);
-                    };
                     let stream = device
                         .build_output_stream(wanted, data, error, None)
                         .map_err(|why| match why.kind() {
@@ -316,7 +392,7 @@ impl SoundCard {
                         // the output's rate, leaves them silent (no names).
                         let input = match config.inputs {
                             0 => None,
-                            _ => open_input(config, buffer, &choice, into_ring, measured, input_xruns).ok(),
+                            _ => open_input(config, buffer, &choice, into_ring, measured, input_error).ok(),
                         };
                         if let Some((_, name, channels)) = &input {
                             *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
@@ -419,6 +495,7 @@ impl AudioDevice for SoundCard {
                 output_frames: self.measured.output.load(Relaxed),
             },
             input_dropped: self.measured.dropped.load(Relaxed),
+            lost: self.lost(),
         }
     }
 
@@ -455,7 +532,7 @@ fn open_input(
     choice: &Choice,
     mut ring: rtrb::Producer<f32>,
     measured: Arc<Measured>,
-    xruns: Arc<AtomicU64>,
+    error: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
     let device = input_device(choice).ok_or(DeviceError::NoInput)?;
     let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
@@ -486,9 +563,6 @@ fn open_input(
                 from,
             },
         );
-    };
-    let error = move |_: cpal::Error| {
-        xruns.fetch_add(1, Relaxed);
     };
     // The output's buffer when the device's range holds it, so the input
     // waits no longer than the output's own buffer; else the driver's.
@@ -708,6 +782,37 @@ mod tests {
         assert!(matches_name("Galaxy32", "galaxy 32"));
         assert!(matches_name("Arturia MiniFuse 4", "MiniFuse 4"));
         assert!(!matches_name("Galaxy 32", "Galaxy 64"));
+        // As the settings list it, with how it's connected.
+        assert!(is_whole("Galaxy 32 via PCI", "Galaxy 32 via PCI"));
+        assert!(!is_whole("Galaxy 32 via PCI", "Galaxy 32"));
+    }
+
+    #[test]
+    fn a_stream_whose_device_goes_is_lost_and_a_missed_buffer_is_a_glitch() {
+        use cpal::ErrorKind as K;
+        let (lost, xruns) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let mut say = on_error(lost.clone(), xruns.clone());
+        say(cpal::Error::new(K::Xrun));
+        say(cpal::Error::new(K::DeviceChanged));
+        assert_eq!((lost.load(Relaxed), xruns.load(Relaxed)), (false, 1), "it plays on");
+        say(cpal::Error::new(K::DeviceNotAvailable));
+        assert_eq!((lost.load(Relaxed), xruns.load(Relaxed)), (true, 1));
+        assert_eq!(trouble(K::StreamInvalidated), Trouble::Lost, "the system changed its rate");
+    }
+
+    #[test]
+    fn a_card_refused_is_lost_with_the_engine_kept() {
+        let mut card = SoundCard::choosing(Choice {
+            output: "no device is called this".into(),
+            ..Choice::default()
+        });
+        assert!(!card.lost(), "not open is not lost");
+        card.config = Some(CONFIG);
+        card.resting = Some(Interleaver::new(CONFIG, ramp(Arc::default()), card.frames.clone()));
+        assert_eq!(card.wake(), Err(DeviceError::NoDevice));
+        assert!(card.lost() && card.status().lost);
+        assert_eq!(card.wake(), Err(DeviceError::NoDevice), "and tried again as often as asked");
+        assert!(card.resting.is_some());
     }
 
     /// Plays frame `n` of the clock as `n` on the left and `-n` on the

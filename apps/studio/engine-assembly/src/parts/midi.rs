@@ -62,6 +62,8 @@ impl Engine {
         };
         if moved {
             self.route_midi();
+            // A clock led to a port that has just come starts there.
+            self.relink();
         }
         state
     }
@@ -182,6 +184,7 @@ impl Engine {
             hosted.host.apply(change).map_err(actions::Refusal::ControlSurface)?;
             if let control_surface::SurfaceAction::RemoveSurface { id } = change {
                 hosted.heard.remove(id);
+                hosted.plugged.remove(id);
             }
             hosted.host.surfaces().clone()
         };
@@ -204,6 +207,19 @@ impl Engine {
                     port: midi_device::PortId(output.clone()),
                     enabled: true,
                 });
+            }
+            // Plugged in again, it shows nothing of what it was sent.
+            let plugged = surface
+                .output
+                .as_ref()
+                .and_then(|output| ports.plugged_as(&midi_device::PortId(output.clone())));
+            if let Some(plugged) = plugged
+                && hosted
+                    .plugged
+                    .insert(surface.id.clone(), plugged.clone())
+                    .is_some_and(|was| was != plugged)
+            {
+                hosted.host.refresh(&surface.id);
             }
             let Some(input) = &surface.input else { continue };
             if hosted.heard.contains_key(&surface.id) {

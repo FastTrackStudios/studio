@@ -25403,6 +25403,7 @@ dependencies = [
  "architect",
  "processor",
  "processor-conformance",
+ "tempo-map",
  "time 26.12.3",
  "tokio",
  "tokio-stream",

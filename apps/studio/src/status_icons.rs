@@ -58,6 +58,8 @@ pub struct Reading {
     pub output_ms: Option<f64>,
     /// Buffer Guard (the dual buffer): on, how far ahead, in what blocks.
     pub guard: render_ahead::RenderAhead,
+    /// Whether the device playing went (unplugged): silent until it's back.
+    pub lost: bool,
     /// The MIDI ports and each one's settings.
     pub ports: midi_device::MidiState,
     /// The devices it can play on.
@@ -83,6 +85,7 @@ pub fn reading(engine: &studio_engine::Engine, others: Vec<(String, String)>) ->
         input_ms: ms(status.latency.input_frames),
         output_ms: ms(status.latency.output_frames),
         guard: engine.device_settings().render_ahead,
+        lost: status.lost,
         ports: engine.midi_state(),
         device: engine.device_name(),
         rate,
@@ -104,6 +107,9 @@ pub fn reading(engine: &studio_engine::Engine, others: Vec<(String, String)>) ->
 /// and the glitches (`Apollo x8 · 48 kHz · 128 · 5.3 ms · no glitches`).
 #[must_use]
 pub fn stats(reading: &Reading) -> String {
+    if reading.lost {
+        return "Audio device gone · waiting for it".to_owned();
+    }
     let (Some(rate), Some(block)) = (reading.rate, reading.block) else {
         return match reading.device.as_str() {
             "" | "null" => "No audio device".to_owned(),
@@ -176,7 +182,9 @@ impl AudioChange {
 #[must_use]
 pub fn audio_tone(reading: &Reading) -> &'static str {
     match (reading.device.as_str(), reading.xruns) {
-        ("" | "null", _) => DOWN,
+        _ if reading.lost => DOWN,
+        // Offline: the engine keeps time and nothing is heard.
+        ("" | "null" | "offline", _) => DOWN,
         (_, 0) => OK,
         _ => WARN,
     }
@@ -447,6 +455,18 @@ mod tests {
             DOWN
         );
         assert_eq!(audio_tone(&clean), OK);
+        for silent in [
+            Reading {
+                lost: true,
+                ..clean.clone()
+            },
+            Reading {
+                device: "offline".into(),
+                ..Reading::default()
+            },
+        ] {
+            assert_eq!(audio_tone(&silent), DOWN);
+        }
         assert_eq!(audio_tone(&Reading { xruns: 2, ..clean }), WARN);
     }
 

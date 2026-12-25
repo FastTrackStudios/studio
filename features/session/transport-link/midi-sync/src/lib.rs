@@ -171,7 +171,12 @@ impl ClockFollower {
         self.notes.message(bytes, self.playing);
         if self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US) {
             // Heard again after going quiet: locked again by a start,
-            // continue or pointer, or once it's steady.
+            // continue or pointer, or once it's steady. The one sending went
+            // on counting meanwhile: the gap is counted at the tempo it had.
+            if let (true, [0xf8, ..], Some((_, last)), Some(tick)) = (self.playing, bytes, self.window.back(), self.tick_us()) {
+                let missed = (at_us.saturating_sub(*last) as f64 / tick).round() as u64;
+                self.ticks += missed.saturating_sub(1);
+            }
             self.locked = false;
             self.window.clear();
         }
@@ -548,6 +553,8 @@ pub struct Run {
     pub beats: f64,
     pub seconds: f64,
     pub bpm: f64,
+    /// Seconds of the song a second: 1, or the speed it's played at.
+    pub pace: f64,
     pub frames: u32,
     pub rate: u32,
 }
@@ -555,11 +562,11 @@ pub struct Run {
 impl Run {
     /// Beats in the block.
     fn beats_long(&self) -> f64 {
-        f64::from(self.frames) / f64::from(self.rate) * self.bpm / 60.0
+        f64::from(self.frames) / f64::from(self.rate) * self.pace * self.bpm / 60.0
     }
 
     fn offset_of_beats(&self, beats: f64) -> u32 {
-        (((beats - self.beats) * 60.0 / self.bpm * f64::from(self.rate)).round() as u32).min(self.frames.saturating_sub(1))
+        (((beats - self.beats) * 60.0 / (self.bpm * self.pace) * f64::from(self.rate)).round() as u32).min(self.frames.saturating_sub(1))
     }
 }
 
@@ -664,14 +671,14 @@ impl MtcLeader {
         }
         let quarter = 1.0 / (rate.fps() * 4.0);
         let start = run.seconds - offset;
-        let end = start + f64::from(run.frames) / f64::from(run.rate);
+        let end = start + f64::from(run.frames) / f64::from(run.rate) * run.pace;
         let mut q = (start / quarter - 1e-9).ceil();
         while q * quarter < end - 1e-9 {
             let index = q as u64;
             let piece = (index % 8) as u8;
             // The frame the eight pieces spell is the one piece 0 started.
             let frame = timecode_at((index - u64::from(piece)) as f64 * quarter, rate);
-            let at = q * quarter - start;
+            let at = (q * quarter - start) / run.pace;
             out(
                 (at * f64::from(run.rate)).round().min(f64::from(run.frames - 1)) as u32,
                 quarter_frame(frame, piece),

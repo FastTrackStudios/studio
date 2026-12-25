@@ -1640,6 +1640,11 @@ impl Performance {
         at.checked_sub(1).map(|before| self.playable[before])
     }
 
+    /// Whether `entry` was played before the current one.
+    pub fn comes_before(&self, entry: EntryId) -> bool {
+        self.playable.iter().take_while(|id| **id != self.current).any(|id| *id == entry)
+    }
+
     /// The same performance once `resolved` (its setlist, changed or
     /// looked for again) is what's played: the current entry kept if it's
     /// still playable, else the next playable one after where it was, else

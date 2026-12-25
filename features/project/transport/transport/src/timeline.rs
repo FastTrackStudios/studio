@@ -28,6 +28,10 @@ pub struct TimelineEvent {
     pub position: Samples,
     pub playing: bool,
     pub bpm: f64,
+    /// How many quarter notes further into the song the playhead is than
+    /// its time at [`bpm`](Self::bpm) makes it: 0 in a song at one tempo,
+    /// what the tempo changes before here add up to in another.
+    pub quarters_past: f64,
     pub metronome: bool,
     /// Samples of the timeline a frame while playing: 1, or a varispeed
     /// (following an outside player pulls it a little either way).
@@ -50,6 +54,7 @@ impl Default for TimelineEvent {
             position: Samples(0),
             playing: false,
             bpm: 120.0,
+            quarters_past: 0.0,
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
@@ -111,6 +116,8 @@ pub struct Run {
     pub position: Samples,
     pub playing: bool,
     pub bpm: f64,
+    /// What the song's tempo changes add ([`TimelineEvent::quarters_past`]).
+    pub quarters_past: f64,
     pub metronome: bool,
     /// Samples of the timeline a frame while playing ([`TimelineEvent::rate`]).
     pub rate: f64,
@@ -137,11 +144,28 @@ impl Run {
             position: event.position,
             playing: event.playing,
             bpm: event.bpm,
+            quarters_past: event.quarters_past,
             metronome: event.metronome,
             rate: event.rate,
             fraction: event.fraction,
             meter: event.meter,
             looping: event.looping,
+        }
+    }
+
+    /// Quarter notes from the song's start to the run's first frame, at
+    /// `rate` samples a second: through the song's tempo changes.
+    pub fn quarters(&self, rate: f64) -> f64 {
+        self.quarters_at(self.exact(0), rate)
+    }
+
+    /// Quarter notes from the song's start to `sample`, counted at the
+    /// run's tempo from where the run is.
+    pub fn quarters_at(&self, sample: f64, rate: f64) -> f64 {
+        if rate > 0.0 {
+            sample * self.bpm / (60.0 * rate) + self.quarters_past
+        } else {
+            0.0
         }
     }
 
@@ -250,6 +274,7 @@ mod tests {
             position: Samples(position),
             playing,
             bpm: 120.0,
+            quarters_past: 0.0,
             metronome: true,
             rate: 1.0,
             fraction: 0.0,

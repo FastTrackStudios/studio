@@ -1301,6 +1301,17 @@ fn runs_at_the_outputs_rate(product: Product, output: Output, on_interface: bool
     product == Product::Ignition && output == Output::SoundCard && !on_interface
 }
 
+/// The file this device's chosen output is kept in, for an engine on a sound card.
+fn saved_output(output: Output) -> Option<std::path::PathBuf> {
+    if output != Output::SoundCard {
+        return None;
+    }
+    let env = |name: &str| std::env::var(name).ok();
+    studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
+        .ok()?
+        .device_settings
+}
+
 /// The engine, on the sound card or offline (on the rig's `interface`,
 /// when Signal Live asked for one). Without a sound card it runs offline,
 /// and says so.
@@ -1351,7 +1362,14 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         }
         _ => config,
     };
-    let started = crate::start_engine(config);
+    let started = crate::start_engine(config).or_else(|why| match saved_output(output) {
+        // The system's default won't open; the interface chosen here may.
+        Some(path) if interface.is_none() => match studio_engine::on_saved_output(config, &path) {
+            Some(config) => crate::start_engine(config),
+            None => Err(why),
+        },
+        _ => Err(why),
+    });
     match (started, output) {
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {

@@ -201,11 +201,12 @@ pub fn ports_with_live(ports: &Ports) -> &'static [Port] {
 /// loop being played round, in quarter notes at the run's tempo.
 #[must_use]
 pub fn song_position(run: &Run, rate: f64) -> SongPosition {
-    let quarters = |at: i64| if rate > 0.0 { at as f64 / rate * run.bpm / 60.0 } else { 0.0 };
+    let quarters = |at: i64| run.quarters_at(at as f64, rate);
     SongPosition {
         frame: run.position.0,
         rate,
         tempo: run.bpm,
+        quarters_past: run.quarters_past,
         playing: run.playing,
         meter: Some(Meter {
             signature: TimeSignature {
@@ -317,6 +318,7 @@ mod tests {
             position: Samples(96_000),
             playing: true,
             bpm: 90.0,
+            quarters_past: 0.0,
             metronome: false,
             rate: 1.0,
             fraction: 0.0,

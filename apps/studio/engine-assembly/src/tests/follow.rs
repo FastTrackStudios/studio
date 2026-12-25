@@ -149,6 +149,86 @@ impl Rig {
     }
 }
 
+/// The cable of a followed clock pulled and put back, and a clock chosen
+/// while its cable was out: both heard at the next look, with nothing
+/// chosen again.
+#[test]
+fn a_followed_clock_is_heard_again_when_its_cable_is_back() {
+    for out_when_chosen in [false, true] {
+        let computer = Computer::new();
+        let ports = Arc::new(computer.ports("studio follow tests", Clock::manual(0)).unwrap());
+        let engine = offline();
+        engine.open_midi(ports.clone());
+        let sender = computer.source("sender", "Clock");
+        let id = ports
+            .state()
+            .devices(Direction::Input)
+            .find(|port| port.name == "Clock")
+            .unwrap()
+            .id
+            .0
+            .clone();
+        let choose = || {
+            run(
+                &engine,
+                "transport_link.follow_clock",
+                json!({"source": {"kind": "midi_clock", "port": id}}),
+            )
+            .unwrap();
+        };
+        if !out_when_chosen {
+            choose();
+        }
+        drop(sender);
+        engine.keep_links();
+        if out_when_chosen {
+            choose();
+        }
+        let mut sender = computer.source("sender", "Clock");
+        engine.keep_links();
+        sender.send(&[0xfa]);
+        assert_eq!(ports.listened(), 1, "out when it was chosen: {out_when_chosen}");
+    }
+}
+
+/// A control surface plugged in again is sent all it shows, and heard.
+#[test]
+fn a_surface_plugged_in_again_shows_the_project_and_is_heard() {
+    let computer = Computer::new();
+    let ports = Arc::new(computer.ports("studio follow tests", Clock::manual(0)).unwrap());
+    let engine = offline();
+    engine.open_midi(ports.clone());
+    let plug = || (computer.source("Desk", "Desk"), computer.destination("Desk", "Desk", |_| ()));
+    let out = plug();
+    let id = |direction| {
+        ports
+            .state()
+            .devices(direction)
+            .find(|port| port.name == "Desk")
+            .unwrap()
+            .id
+            .0
+            .clone()
+    };
+    let desk = surface_host::mackie_control_profile("desk", Some(id(Direction::Input)), Some(id(Direction::Output)));
+    run(
+        &engine,
+        "control_surface.add_surface",
+        json!({"surface": serde_json::to_value(desk).unwrap()}),
+    )
+    .unwrap();
+    let first = engine.surface_feedback("desk");
+    assert!(!first.is_empty());
+    assert!(engine.surface_feedback("desk").is_empty(), "shown already");
+    drop(out);
+    engine.keep_links();
+    let (mut input, _output) = plug();
+    engine.keep_links();
+    assert_eq!(engine.surface_feedback("desk"), first, "all of it again");
+    input.send(&[0x90, 94, 127]);
+    assert_eq!(ports.listened(), 1);
+}
+
 // ── MIDI clock, pointer and the song note ────────────────────────────────
 
 /// 120 bpm for 100 beats, then 60. Song 1 at beats 0 to 40 of the

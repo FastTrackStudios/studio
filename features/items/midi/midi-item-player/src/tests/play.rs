@@ -88,6 +88,7 @@ impl Player {
                 position: Samples(*position),
                 playing: self.playing,
                 bpm: 120.0,
+                quarters_past: 0.0,
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,

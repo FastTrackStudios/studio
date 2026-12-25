@@ -155,6 +155,7 @@ impl Engine {
             hearing_now: self.hearing_now.clone(),
             switch_to: self.switch_to.clone(),
             land_on: self.land_on.clone(),
+            play_started: self.play_started.clone(),
             lead: if matches!(self.config.output, Output::Offline) {
                 0
             } else {
@@ -199,9 +200,7 @@ impl Engine {
             // say on); its block and window are the engine's from its start.
             self.set_buffer_guard(self.device_settings().render_ahead.on);
             // The output this device chose last time, opened again.
-            if let Err(why) = self.take_up_output(&self.device_settings().output) {
-                tracing::warn!(%why, "the output chosen last time didn't open: the one opened plays on");
-            }
+            self.take_up_saved_output();
             // The reference monitor as this device left it.
             self.monitor_reference(self.device_settings().output.reference_monitor);
         }
@@ -253,6 +252,7 @@ impl Engine {
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
         use setlist::SetPerformer as _;
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
+        self.end_recording_for(&action);
         let done = performer.perform(action);
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click
@@ -702,6 +702,9 @@ pub(crate) struct SetStage {
     /// one after the last of the song before), in place of a couple of
     /// blocks on.
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
+    /// Where play started ([`Engine::play_started`]): in the song come to,
+    /// its landing place, so a stop never goes to a place of the one before.
+    pub(crate) play_started: Arc<Mutex<Option<f64>>>,
     /// How far ahead of the clock a song's landing is put, frames: two
     /// blocks on a real-time output (the audio thread may start a block
     /// while the landing is being sent), none offline (nothing renders
@@ -771,6 +774,7 @@ impl set_performance::Engine for SetStage {
         // Where an outside player says, when it's what went to the song.
         let outside = self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
         let land_on = self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
+        *self.play_started.lock().unwrap_or_else(PoisonError::into_inner) = Some(outside.unwrap_or(seconds));
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         // Rolled into while playing: the song starts on the frame after the
         // last of the one before (or as soon after as it can).
@@ -819,6 +823,26 @@ impl set_performance::Engine for SetStage {
     fn stop(&self) {
         // Not playing is stopped.
         let _ = self.transport.execute(TransportAction::Stop);
+    }
+
+    fn playing(&self) -> bool {
+        use transport::Transport as _;
+        self.transport.sent().playing
+    }
+
+    fn is_open(&self, folder: &Path) -> bool {
+        self.session
+            .folder()
+            .is_some_and(|open| Cooking::key(&open) == Cooking::key(folder))
+    }
+
+    fn leave_song(&self) {
+        use transport::Transport as _;
+        // Its loop is a stretch of its own timeline. The players hear of it
+        // with the follow every song come to gets.
+        if self.transport.sent().looping && self.transport.execute(TransportAction::SetLooping { on: false }).is_ok() {
+            self.mix.lock().unwrap_or_else(PoisonError::into_inner).set_looping(None);
+        }
     }
 
     fn rate(&self) -> u32 {

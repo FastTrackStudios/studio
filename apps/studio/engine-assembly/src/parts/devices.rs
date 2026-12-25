@@ -108,33 +108,83 @@ impl Engine {
         }
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::SoundCard(card) = &mut *device else { return Ok(()) };
-        let open = card.choice().clone();
-        let next = sound_card::Choice {
-            // None chosen: what's open stays (a rig's interface); the
-            // system's default chosen: the computer's own output.
-            output: if chosen.is_system_default() {
-                String::new()
-            } else if chosen.output_device.trim().is_empty() {
-                open.output.clone()
-            } else {
-                chosen.output_device.clone()
-            },
-            buffer: chosen.buffer_size,
-            // The same for the input: none chosen keeps what's open.
-            input: if chosen.input_is_system_default() {
-                String::new()
-            } else if chosen.input_device.trim().is_empty() {
-                open.input.clone()
-            } else {
-                chosen.input_device.clone()
-            },
-            ..open.clone()
-        };
-        if next == open {
+        let next = named_by(chosen, card.choice());
+        // The same choice, its device gone meanwhile, is that one again.
+        if next == *card.choice() && !card.lost() {
             return Ok(());
         }
         tracing::info!(device = %next.output, input = %next.input, buffer = next.buffer, "the sound card opened again");
-        card.reopen(next)
+        card.reopen(next)?;
+        self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).take();
+        Ok(())
+    }
+
+    /// The output this device chose last time, opened as the engine starts.
+    /// One that isn't there (an interface not plugged in yet) is waited for
+    /// ([`keep_device`](Self::keep_device)). A rate chosen in another app
+    /// (they share the file) doesn't keep the device from opening at this
+    /// engine's.
+    pub(crate) fn take_up_saved_output(&self) {
+        let saved = audio_device::OutputChoice {
+            sample_rate: 0,
+            ..self.device_settings().output
+        };
+        if let Err(why) = self.take_up_output(&saved) {
+            tracing::warn!(%why, "the output chosen last time didn't open: the one opened plays on until it's there");
+            *self.absent_output.lock().unwrap_or_else(PoisonError::into_inner) = Some(saved);
+        }
+    }
+
+    /// Bring the sound back when its device went and came back (unplugged,
+    /// its rate changed by another app), and take up the output chosen last
+    /// time once it's plugged in. Call it about once a second, on a thread
+    /// that may wait for a device to open.
+    ///
+    /// A device back within [`GOES_ON_WITHIN`] plays on from where it
+    /// stopped; after longer the transport is stopped there, so nothing
+    /// bursts out of a system plugged in again minutes later. Only the
+    /// output's loss is mended while playing: opening an input again would
+    /// cut what's heard.
+    pub fn keep_device(&self) {
+        use transport::Transport as _;
+        let playing = self.transport.sent().playing;
+        let idle = !playing && !self.recorder.state().recording();
+        {
+            let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+            let Device::SoundCard(card) = &mut *device else { return };
+            let mut lost_at = self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner);
+            if card.lost() {
+                if lost_at.is_none() {
+                    tracing::warn!(device = %card.choice().output, "the sound card is gone: opened again once it's back");
+                }
+                let since = *lost_at.get_or_insert_with(std::time::Instant::now);
+                if playing && since.elapsed() > GOES_ON_WITHIN {
+                    // Applied on the first block of the device that comes back.
+                    let _ = self.transport.execute(TransportAction::Stop);
+                }
+                if card.wake().is_ok() {
+                    tracing::info!(device = %card.choice().output, "the sound card is back");
+                    lost_at.take();
+                }
+                return;
+            }
+            lost_at.take();
+            if idle
+                && card.input_lost()
+                && let Err(why) = card.wake()
+            {
+                tracing::warn!(%why, "the sound card didn't open again with its input");
+            }
+        }
+        // Waited for only while nothing plays: taking it up moves the sound.
+        let absent = self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(chosen) = absent.filter(|_| idle)
+            && SoundCard::is_there(&named_by(&chosen, &sound_card::Choice::default()))
+            && let Err(why) = self.take_up_output(&chosen)
+        {
+            tracing::warn!(%why, "the output chosen last time is there and didn't open");
+            self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
     }
 
     /// This device's settings now.
@@ -210,6 +260,53 @@ impl Engine {
             Device::SoundCard(_) | Device::Offline(_) => None,
         }
     }
+}
+
+/// How long a device may be gone and playback still go on with it.
+const GOES_ON_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The devices `chosen` names, over the ones `open`.
+fn named_by(chosen: &audio_device::OutputChoice, open: &sound_card::Choice) -> sound_card::Choice {
+    sound_card::Choice {
+        // None chosen: what's open stays (a rig's interface); the
+        // system's default chosen: the computer's own output.
+        output: if chosen.is_system_default() {
+            String::new()
+        } else if chosen.output_device.trim().is_empty() {
+            open.output.clone()
+        } else {
+            chosen.output_device.clone()
+        },
+        buffer: chosen.buffer_size,
+        // The same for the input: none chosen keeps what's open.
+        input: if chosen.input_is_system_default() {
+            String::new()
+        } else if chosen.input_device.trim().is_empty() {
+            open.input.clone()
+        } else {
+            chosen.input_device.clone()
+        },
+        ..open.clone()
+    }
+}
+
+/// `config` on the output chosen in the device settings at `path`: what an
+/// app starts on when the system's default won't open. `None`: none chosen.
+pub fn on_saved_output(config: crate::Config, path: &std::path::Path) -> Option<crate::Config> {
+    use device_settings::DeviceSettingsStore as _;
+    let chosen = device_settings_file::SettingsFile::open(Some(path), actions::is_action)
+        .settings()
+        .output;
+    let choice = named_by(&chosen, &sound_card::Choice::default());
+    if choice.output.is_empty() {
+        return None;
+    }
+    // Once a launch: the engine borrows it for as long as it runs.
+    let choice: &'static sound_card::Choice = Box::leak(Box::new(choice));
+    Some(crate::Config {
+        sound_card: Some(choice),
+        ..config
+    })
 }
 
 pub(crate) enum Device {

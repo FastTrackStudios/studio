@@ -276,6 +276,42 @@ impl Engine {
         mix.follow(&self.project.state());
     }
 
+    /// Whether the clock followed isn't heard though it could be: its MIDI
+    /// port listed now and not listened to (it was unplugged when it was
+    /// chosen), or its OSC port not opened (another program had it).
+    fn clock_unheard(&self) -> bool {
+        use transport_link::{Mode, Source};
+        let host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        match &host.link.mode {
+            Mode::Follow {
+                source: Source::MidiClock { port } | Source::Mtc { port },
+            } => {
+                host.listening.is_none()
+                    && self
+                        .midi_ports()
+                        .is_some_and(|ports| ports.plugged_as(&midi_device::PortId(port.clone())).is_some())
+            }
+            Mode::Follow {
+                source: Source::Osc { .. },
+            } => host
+                .osc_listening
+                .as_ref()
+                .is_none_or(|(_, stop)| stop.load(std::sync::atomic::Ordering::Acquire)),
+            _ => false,
+        }
+    }
+
+    /// About once a second, off the loop [`link_tick`](Self::link_tick)
+    /// runs on: a MIDI device plugged in again (a clock followed or led, a
+    /// controller, a keyboard) heard and played as before it went.
+    pub fn keep_links(&self) {
+        self.midi_state();
+        if self.clock_unheard() {
+            self.relink();
+        }
+        self.listen_surfaces();
+    }
+
     /// Once every few milliseconds, from a control loop (the window's, or
     /// `engine serve`'s): what the followed clock said, where that is (the
     /// outside arrangement's song and place, through its tempo map), and
@@ -510,24 +546,49 @@ impl Engine {
     /// hands over through `Performer::render`). Following or a remote, the
     /// outside player says where to be, and nothing is done here.
     fn roll_on(&self) {
+        use setlist::{PerformAction, PerformError, SetPerformer as _};
+        use std::sync::atomic::Ordering;
         use transport::Transport as _;
         if self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows() || matches!(self.config.output, Output::Offline) {
             return;
         }
         let Some(set) = self.set() else { return };
         let state = self.transport.sent();
-        let Some((next, end)) = set.performer.rolls_into().filter(|_| state.playing) else {
+        // Going round a part of the song (vamping its last section), it
+        // never ends.
+        if state.active_loop().is_some() {
+            return;
+        }
+        let Some(end) = set.performer.rolls_on_at().filter(|_| state.playing) else {
             return;
         };
-        let left = end - self.heading();
+        let left = (end - self.heading()) / state.play_rate;
         if !(end > 0.0 && left <= ROLL_ON_AHEAD_SECONDS) {
+            self.roll_refused.store(false, Ordering::Relaxed);
+            return;
+        }
+        if self.roll_refused.load(Ordering::Relaxed) {
             return;
         }
         let frame = self.transport.now() + (left.max(0.0) * f64::from(self.config.rate.hz())).round() as u64;
-        *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);
-        if let Err(why) = self.perform(setlist::PerformAction::GoToSong { entry: next }) {
-            tracing::warn!(%why, "the setlist couldn't roll on into the next song");
+        // A song that won't open is said and gone past, as next goes past it:
+        // the set plays on. Every song of it tried, or the last played, the
+        // end is left alone.
+        let songs = set.performer.performance().map_or(1, |performance| performance.playable.len());
+        let mut rolled = false;
+        for _ in 0..songs.max(1) {
+            *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);
+            match self.perform(PerformAction::NextSong) {
+                Ok(()) => rolled = true,
+                Err(PerformError::AtTheEnd) => {}
+                Err(why) => {
+                    tracing::warn!(%why, "the setlist couldn't roll on into the next song");
+                    continue;
+                }
+            }
+            break;
         }
+        self.roll_refused.store(!rolled, Ordering::Relaxed);
         self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 
@@ -538,7 +599,9 @@ impl Engine {
     fn listen_osc(&self, port: Option<u16>) {
         use std::sync::atomic::{AtomicBool, Ordering};
         let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
-        if host.osc_listening.as_ref().map(|(heard, _)| *heard) == port {
+        // One whose port wouldn't open has stopped itself: tried again.
+        let listening = host.osc_listening.as_ref().filter(|(_, stop)| !stop.load(Ordering::Acquire));
+        if port.is_some() && listening.map(|(heard, _)| *heard) == port || port.is_none() && host.osc_listening.is_none() {
             return;
         }
         if let Some((_, stop)) = host.osc_listening.take() {
@@ -568,7 +631,8 @@ impl Engine {
                 bound.ok()
             });
             let Some(socket) = socket else {
-                tracing::warn!(port, "the OSC port won't open: nothing is followed");
+                tracing::warn!(port, "the OSC port won't open: nothing is followed until it does");
+                stopping.store(true, Ordering::Release);
                 return;
             };
             let _ = socket.set_read_timeout(Some(std::time::Duration::from_millis(100)));

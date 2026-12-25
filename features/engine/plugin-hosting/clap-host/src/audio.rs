@@ -683,6 +683,7 @@ mod transport_tests {
             position: time::Samples(position),
             playing,
             bpm,
+            quarters_past: 0.0,
             metronome: false,
             rate: 1.0,
             fraction: 0.0,

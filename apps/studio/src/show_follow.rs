@@ -97,6 +97,9 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
             seconds,
             stamp: now,
             playing,
+            // Practised at 80 %, what follows runs at 80 % between two
+            // cues, not ahead and put back at each.
+            rate: engine.transport.sent().play_rate,
             ..ShowPosition::default()
         },
         section: follower::section_at(spans, seconds).map(str::to_owned),
@@ -165,11 +168,12 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
         .map_err(|why| format!("following the session at {address}: {why}"))?;
     eprintln!("ignition: following the session at {address}");
     let (asks, asked) = mpsc::channel();
-    let joined = Arc::new(AtomicBool::new(false));
-    engine.set_leader(Some(Arc::new(SessionLeader {
+    let leader = Arc::new(SessionLeader {
         asks: Mutex::new(asks),
-        joined: joined.clone(),
-    })));
+        joined: AtomicBool::new(false),
+        by_hand: AtomicBool::new(false),
+    });
+    engine.set_leader(Some(leader.clone()));
     std::thread::Builder::new()
         .name("show follow".into())
         .spawn(move || {
@@ -198,7 +202,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     trouble = now_trouble;
                 }
                 let status = link.sync(now, None);
-                joined.store(matches!(status, SyncStatus::Up { .. }), Ordering::Relaxed);
+                leader.stands(matches!(status, SyncStatus::Up { .. }));
                 for ask in asked.try_iter() {
                     if !link.ask(ask) {
                         tracing::info!(?ask, "following the session: not joined, the press is nobody's");
@@ -209,7 +213,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     eprintln!("ignition: the session link: {status:?} (following {})", link.source().label());
                     was = status.kind();
                 }
-                if let Some(followed) = link.followed(now) {
+                if let Some(followed) = link.followed(now).filter(|_| !leader.by_hand()) {
                     STEERING.with(|on| on.set(true));
                     steer(&engine, &mut chaser, &followed, now);
                     STEERING.with(|on| on.set(false));
@@ -268,12 +272,32 @@ thread_local! {
 /// steering, and not while unjoined: those are done at home.
 struct SessionLeader {
     asks: Mutex<mpsc::Sender<Ask>>,
-    joined: Arc<AtomicBool>,
+    joined: AtomicBool,
+    /// Pressed here with Session gone: this device is run by hand until
+    /// Session is back. Else it carries on from what it last heard, which
+    /// would put back every press.
+    by_hand: AtomicBool,
 }
 
 impl SessionLeader {
+    /// Whether Session is `joined` now.
+    fn stands(&self, joined: bool) {
+        self.joined.store(joined, Ordering::Relaxed);
+        if joined {
+            self.by_hand.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn by_hand(&self) -> bool {
+        self.by_hand.load(Ordering::Relaxed)
+    }
+
     fn send(&self, ask: Option<Ask>) -> Option<()> {
-        let ask = ask.filter(|_| !STEERING.with(Cell::get) && self.joined.load(Ordering::Relaxed))?;
+        let ask = ask.filter(|_| !STEERING.with(Cell::get))?;
+        if !self.joined.load(Ordering::Relaxed) {
+            self.by_hand.store(true, Ordering::Relaxed);
+            return None;
+        }
         // The follow thread gone (the app closing): the press is nobody's.
         let _ = self.asks.lock().unwrap_or_else(PoisonError::into_inner).send(ask);
         Some(())
@@ -339,5 +363,37 @@ fn do_asked(engine: &Engine, ask: Ask) {
     };
     if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
         tracing::warn!(?ask, ?why, "a follower's press: refused");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Session gone, a press here is done here and stays done: what was
+    /// last heard steers no more until Session is back.
+    #[test]
+    fn a_press_with_session_gone_runs_this_device_by_hand_until_it_is_back() {
+        let (asks, asked) = mpsc::channel();
+        let leader = SessionLeader {
+            asks: Mutex::new(asks),
+            joined: AtomicBool::new(false),
+            by_hand: AtomicBool::new(false),
+        };
+        leader.stands(true);
+        assert!(leader.send(Some(Ask::Stop)).is_some(), "joined: asked of Session");
+        leader.stands(false);
+        assert!(!leader.by_hand(), "it carries on by itself while nothing is pressed");
+        STEERING.with(|on| on.set(true));
+        assert!(leader.send(Some(Ask::Play)).is_none());
+        STEERING.with(|on| on.set(false));
+        assert!(!leader.by_hand(), "its own steering is no press");
+        assert!(leader.send(Some(Ask::Stop)).is_none(), "done here");
+        assert!(leader.by_hand());
+        leader.stands(false);
+        assert!(leader.by_hand());
+        leader.stands(true);
+        assert!(!leader.by_hand());
+        assert_eq!(asked.try_iter().count(), 1);
     }
 }

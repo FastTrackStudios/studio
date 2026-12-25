@@ -75,22 +75,23 @@ impl Processor for ClockOut {
         PORTS
     }
 
-    /// One block. Real-time safe. Positions in beats are the seconds at
-    /// the block's tempo (a tempo map's changes aren't integrated here).
+    /// One block. Real-time safe. Positions in beats go through
+    /// the song's tempo changes, as the click does.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, _: &mut Outputs<'_>) {
         while let Ok(leading) = self.changes.pop() {
             self.leading = leading;
         }
-        let Some(now) = inputs.get::<Timeline>(0).and_then(|timeline| timeline.iter().next().copied()) else {
+        let Some(now) = inputs.get::<Timeline>(0).and_then(|timeline| timeline.iter().next()) else {
             return;
         };
         let rate = block.rate.hz();
-        let seconds = now.position.0 as f64 / f64::from(rate);
+        let seconds = now.exact() / f64::from(rate);
         let run = Run {
             playing: now.playing,
-            beats: seconds * now.bpm / 60.0,
+            beats: seconds * now.bpm / 60.0 + now.quarters_past,
             seconds,
             bpm: now.bpm,
+            pace: now.rate,
             frames: block.frames,
             rate,
         };

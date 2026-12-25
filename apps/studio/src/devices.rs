@@ -57,13 +57,19 @@ impl Drive {
 /// [`Drive`] on a thread of its own, by `clock`, until dropped.
 pub struct Driving {
     stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    threads: Vec<JoinHandle<()>>,
 }
+
+/// How often the sound card is looked after, and how many looks to a report
+/// of the engine's ([`Engine::report`]).
+const KEEP_EVERY: Duration = Duration::from_secs(1);
+const REPORT_EVERY: u32 = 5;
 
 impl Driving {
     pub fn start(engine: Arc<Engine>) -> Driving {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
+        let keeping = engine.clone();
         let thread = std::thread::Builder::new()
             .name("studio devices".into())
             .spawn(move || {
@@ -76,9 +82,28 @@ impl Driving {
                 }
             })
             .expect("a thread for the devices");
+        // A device opened again takes a while, and so may a report: not on
+        // the thread a followed clock is heard on.
+        let stopping = stop.clone();
+        let keeper = std::thread::Builder::new()
+            .name("studio keeper".into())
+            .spawn(move || {
+                let mut looks = 0_u32;
+                while !stopping.load(Ordering::Acquire) {
+                    keeping.keep_device();
+                    keeping.keep_links();
+                    looks = looks.wrapping_add(1);
+                    if looks.is_multiple_of(REPORT_EVERY) {
+                        keeping.report();
+                    }
+                    // Unparked to stop.
+                    std::thread::park_timeout(KEEP_EVERY);
+                }
+            })
+            .expect("a thread to look after the sound card");
         Driving {
             stop,
-            thread: Some(thread),
+            threads: vec![thread, keeper],
         }
     }
 }
@@ -86,7 +111,8 @@ impl Driving {
 impl Drop for Driving {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        if let Some(thread) = self.thread.take() {
+        for thread in self.threads.drain(..) {
+            thread.thread().unpark();
             let _ = thread.join();
         }
     }

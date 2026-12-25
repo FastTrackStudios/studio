@@ -38,6 +38,46 @@ impl Engine {
         action: recording::RecorderAction,
         by: session::Author,
     ) -> Result<Option<serde_json::Value>, recording::RecordingError> {
+        self.recorder_step(action, by, true)
+    }
+
+    /// The set goes to another song (`action`): a recording under way ends
+    /// here, its takes put in the song they were played to. Playback goes
+    /// on: a band recording itself isn't stopped for it.
+    pub(crate) fn end_recording_for(&self, action: &setlist::PerformAction) {
+        use setlist::{PerformAction as P, SetPerformer as _};
+        if !self.recorder.state().recording() {
+            return;
+        }
+        let performance = self.set().and_then(|set| set.performer.performance());
+        let goes = match action {
+            P::NextSong => performance.is_some_and(|at| at.next().is_some()),
+            P::PreviousSong => performance.is_some_and(|at| at.previous().is_some()),
+            P::GoToSong { entry } => performance.is_some_and(|at| at.playable.contains(entry)),
+            P::OpenSetlist { .. } => true,
+            _ => false,
+        };
+        if !goes {
+            return;
+        }
+        let by = self
+            .recording_by
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or(session::Author::LOCAL);
+        if let Err(why) = self.recorder_step(recording::RecorderAction::StopRecording, by, false) {
+            tracing::warn!(%why, "the set went to another song, and the recording's takes weren't put in the one before");
+        }
+    }
+
+    /// [`run_recorder`](Self::run_recorder), the transport stopped with the
+    /// recording only when `stops`.
+    fn recorder_step(
+        &self,
+        action: recording::RecorderAction,
+        by: session::Author,
+        stops: bool,
+    ) -> Result<Option<serde_json::Value>, recording::RecordingError> {
         use recording::RecorderAction as A;
         let action = match (action, self.recorder.state().recording()) {
             (A::ToggleRecording, false) => A::StartRecording,
@@ -151,7 +191,9 @@ impl Engine {
                     ticks: &ticks,
                     midi_slot: &midi_slot,
                 });
-                let _ = self.move_transport(TransportAction::Stop);
+                if stops {
+                    let _ = self.move_transport(TransportAction::Stop);
+                }
                 self.hear_while_recording(false, &state);
                 self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
                 let done = stopped.map_err(recording::RecordingError::from)?;

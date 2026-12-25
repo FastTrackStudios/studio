@@ -93,9 +93,17 @@ pub struct MidiPorts {
     arrived: Arc<AtomicU64>,
     sending: Sending,
     /// Inputs listened to on the control side (a surface, a clock
-    /// followed), by port.
-    listening: Mutex<BTreeMap<PortId, OpenInput>>,
+    /// followed), by port: kept while it's unplugged, heard again after.
+    listening: Mutex<BTreeMap<PortId, Listener>>,
     listened: Arc<AtomicU64>,
+}
+
+/// Who hears an input on the control side.
+struct Listener {
+    to: std::sync::mpsc::Sender<(u64, Vec<u8>)>,
+    /// Its connection, and the handle it was made by; none while the port
+    /// is unplugged.
+    open: Option<(String, OpenInput)>,
 }
 
 /// Who sends the audio thread's messages when they're due.
@@ -144,6 +152,10 @@ struct Inner {
     output_slots: BTreeMap<PortId, usize>,
     settings: [Arc<AtomicU64>; INPUT_SLOTS],
     connections: BTreeMap<usize, OpenInput>,
+    /// The handle each open port was opened by. A port plugged out and in
+    /// again between two listings has its id again and another handle: what
+    /// was opened by the old one is dead.
+    opened_by: BTreeMap<PortId, String>,
     handing: queues::Handing,
     /// The virtual keyboard's end of its queue: what a note played into it
     /// arrives through.
@@ -233,6 +245,7 @@ impl MidiPorts {
                 output_slots: BTreeMap::new(),
                 settings,
                 connections: BTreeMap::new(),
+                opened_by: BTreeMap::new(),
                 handing,
                 keyboard,
             }),
@@ -299,6 +312,20 @@ impl MidiPorts {
             .iter()
             .find(|(info, _)| info.id == *port)
             .ok_or_else(|| MidiDeviceError::NoSuchPort { port: port.clone() })?;
+        let handle = handle_of(&lock(&self.inner).present.0, port).unwrap_or_default();
+        let connection = self.open_listener(found.as_ref(), to.clone())?;
+        lock(&self.listening).insert(
+            port.clone(),
+            Listener {
+                to,
+                open: Some((handle, connection)),
+            },
+        );
+        Ok(())
+    }
+
+    /// `port` opened, each message stamped and sent to `to`.
+    fn open_listener(&self, port: &dyn InputPort, to: std::sync::mpsc::Sender<(u64, Vec<u8>)>) -> Result<OpenInput, MidiDeviceError> {
         let (clock, count) = (self.clock.clone(), self.listened.clone());
         let hear = move |bytes: &[u8]| {
             let at = clock.now_us();
@@ -306,9 +333,33 @@ impl MidiPorts {
                 count.fetch_add(1, Ordering::Release);
             }
         };
-        let connection = found.open(&self.client, "studio listens", Box::new(hear))?;
-        lock(&self.listening).insert(port.clone(), connection);
-        Ok(())
+        port.open(&self.client, "studio listens", Box::new(hear))
+    }
+
+    /// Every listener whose port went closed, and each whose port is back
+    /// heard again. One that won't open is tried at the next listing.
+    fn listen_again(&self, present: &BTreeMap<String, PortId>, listed: &Listed) {
+        for (id, listener) in lock(&self.listening).iter_mut() {
+            let now = handle_of(present, id);
+            if listener.open.as_ref().map(|(handle, _)| handle) == now.as_ref() {
+                continue;
+            }
+            listener.open = None;
+            let port = listed.inputs.iter().find(|(info, _)| info.id == *id);
+            if let (Some(handle), Some((_, port))) = (now, port) {
+                listener.open = self
+                    .open_listener(port.as_ref(), listener.to.clone())
+                    .ok()
+                    .map(|connection| (handle, connection));
+            }
+        }
+    }
+
+    /// Which plugging-in of `port` is listed now: another after it was
+    /// plugged out and in again; none while it's out.
+    pub fn plugged_as(&self, port: &PortId) -> Option<String> {
+        let inner = lock(&self.inner);
+        handle_of(&inner.present.0, port).or_else(|| handle_of(&inner.present.1, port))
     }
 
     /// Stop hearing `port` on the control side.
@@ -394,6 +445,7 @@ impl MidiPorts {
                 inner.state = inner.state.plugged(info.clone());
             }
         }
+        self.listen_again(&inner.present.0, &listed);
         self.reconcile(&mut inner, &listed)
     }
 
@@ -422,10 +474,15 @@ impl MidiPorts {
             };
             let Some(slot) = slot else { continue };
             inner.settings[slot].store(settings::pack(settings), Ordering::Release);
+            let handle = handle_of(&inner.present.0, &info.id);
+            if inner.opened_by.get(&info.id) != handle.as_ref() {
+                inner.connections.remove(&slot);
+            }
             match (settings.enabled, inner.connections.contains_key(&slot)) {
                 (true, false) => match self.open_input(inner, slot, port.as_ref()) {
                     Ok(connection) => {
                         inner.connections.insert(slot, connection);
+                        inner.opened_by.extend(handle.map(|handle| (info.id.clone(), handle)));
                     }
                     Err(why) => problems.push(format!("{}: {why}", info.name)),
                 },
@@ -451,9 +508,16 @@ impl MidiPorts {
                 None => continue,
             };
             let mut outputs = lock(&self.outputs);
+            let handle = handle_of(&inner.present.1, &info.id);
+            if inner.opened_by.get(&info.id) != handle.as_ref() {
+                outputs[slot] = None;
+            }
             match (enabled, outputs[slot].is_some()) {
                 (true, false) => match port.open(&self.client, "studio out") {
-                    Ok(connection) => outputs[slot] = Some(connection),
+                    Ok(connection) => {
+                        outputs[slot] = Some(connection);
+                        inner.opened_by.extend(handle.map(|handle| (info.id.clone(), handle)));
+                    }
                     Err(why) => problems.push(format!("{}: {why}", info.name)),
                 },
                 (false, true) => outputs[slot] = None,
@@ -530,6 +594,11 @@ impl MidiDevice for MidiPorts {
             .ok_or_else(|| driver_error(format!("{} isn't open", port.0)))?;
         connection.send(&message)
     }
+}
+
+/// The driver's handle on port `id`, while it's plugged in.
+fn handle_of(present: &BTreeMap<String, PortId>, id: &PortId) -> Option<String> {
+    present.iter().find(|(_, held)| *held == id).map(|(handle, _)| handle.clone())
 }
 
 /// The lowest input slot no port holds, the keyboard's aside.

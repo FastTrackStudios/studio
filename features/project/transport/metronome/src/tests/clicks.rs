@@ -47,6 +47,7 @@ fn playing(offset: u32, position: i64, bpm: f64) -> TimelineEvent {
         position: Samples(position),
         playing: true,
         bpm,
+        quarters_past: 0.0,
         metronome: true,
         rate: 1.0,
         fraction: 0.0,

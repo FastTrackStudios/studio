@@ -5,7 +5,9 @@
 //! transport's own `bpm` is what tempo-synced delays, modulation, MIDI clock
 //! and plug-ins read. A song opened (by hand, from a setlist, switched to)
 //! or its tempo edited sets the transport's tempo to the song's opening one,
-//! and its meter to the song's opening time signature (what plug-ins read).
+//! and its meter to the song's opening time signature (what plug-ins read);
+//! its tempo changes are followed on from there
+//! (`TransportController::follow`), so all of them go through them.
 //! A song with a click of its own (a Click track, or the click as MIDI)
 //! turns the metronome off, so two clicks never play at once; one without
 //! turns it back on only if it was the song's click that turned it off.
@@ -45,6 +47,7 @@ impl SongTransport {
     /// only when they changed.
     #[tracing::instrument(skip_all, name = "song_transport.follow")]
     pub(crate) fn follow(&self, project: &ProjectState) {
+        self.transport.follow(&project.tempo);
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let bpm = opening_bpm(project);
         if asked.bpm != Some(bpm) {

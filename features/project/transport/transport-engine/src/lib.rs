@@ -17,7 +17,11 @@
 //!   lost to a full queue;
 //! - **the clock is a measurement**: one number, read by anyone.
 
+mod song;
+
 use processor::{Inputs, Outputs, Port, Processor};
+pub use song::Song;
+use tempo_map::TempoMap;
 use time::{Block, Samples};
 use tokio_stream::wrappers::WatchStream;
 use transport::{Timeline, TimelineEvent, TransportAction, TransportError, TransportState};
@@ -32,6 +36,9 @@ pub struct Transport {
     /// Where playback is, as a model anyone can evaluate on any frame.
     #[state]
     pub state: TransportState,
+    /// The open song's tempo changes; `None` while its tempo never does.
+    #[value]
+    song: Option<Song>,
     /// The engine's clock, in frames: where the next block starts.
     #[measure]
     pub now: u64,
@@ -41,12 +48,15 @@ pub struct Transport {
     #[control]
     #[init(state)]
     expected: TransportState,
+    /// The map [`song`](Self::song) was worked out from, and what it is.
+    #[control]
+    followed: (Option<TempoMap>, Option<Song>),
 }
 
 /// Make the pair, at frame 0 of the engine's clock. The processor goes into
 /// the graph; clone the controller wherever it's needed.
 pub fn transport(initial: TransportState) -> (TransportController, TransportProcessor) {
-    Transport::pair(initial)
+    Transport::pair(initial, None, (None, None))
 }
 
 /// `timeline`, and `declick`: an event on the frame a locate while
@@ -85,15 +95,20 @@ impl Processor for TransportProcessor {
             .locating
             .filter(|locate| Some(*locate) != before && !locate.on_block && locate.at == block.start + transport::DECLICK_FRAMES);
 
+        // The song's tempo from a frame of the block to the block's end.
+        let song = self.song.read();
+        let tempo = |at: u64| tempo_from(song.as_ref(), &state, state.exact_at(at), block.end() - at);
         if let Some(timeline) = outputs.get_mut::<Timeline>(0) {
             let event = |at: u64| {
                 let position = state.position_at(at);
+                let (bpm, quarters_past) = tempo(at);
                 TimelineEvent {
                     // `at` is inside the block, so the offset fits.
                     offset: u32::try_from(at - block.start).unwrap_or(u32::MAX),
                     position,
                     playing: state.playing,
-                    bpm: state.bpm,
+                    bpm,
+                    quarters_past,
                     metronome: state.metronome,
                     // Varispeed: how fast it moves, and where between two
                     // samples it is (a player that resamples reads both).
@@ -119,12 +134,14 @@ impl Processor for TransportProcessor {
                 from = next;
             }
         }
+        let (bpm, quarters_past) = tempo(block.start);
         if let (Some(locate), Some(declick)) = (started, outputs.get_mut::<Timeline>(1)) {
             declick.push(TimelineEvent {
                 offset: 0,
                 position: Samples(locate.to.0 - transport::DECLICK_FRAMES as i64),
                 playing: true,
-                bpm: state.bpm,
+                bpm,
+                quarters_past,
                 metronome: state.metronome,
                 rate: 1.0,
                 fraction: 0.0,
@@ -138,7 +155,8 @@ impl Processor for TransportProcessor {
                 offset: 0,
                 position: state.position_at(block.start),
                 playing: false,
-                bpm: state.bpm,
+                bpm,
+                quarters_past,
                 metronome: state.metronome,
                 rate: state.play_rate,
                 fraction: 0.0,
@@ -150,7 +168,45 @@ impl Processor for TransportProcessor {
     }
 }
 
+/// The tempo of the `frames` from `sample` on, and the quarter notes passed
+/// there beyond it ([`TimelineEvent::quarters_past`]). Real-time safe.
+fn tempo_from(song: Option<&Song>, state: &TransportState, sample: f64, frames: u64) -> (f64, f64) {
+    let Some(song) = song else { return (state.bpm, 0.0) };
+    let rate = f64::from(state.rate.hz());
+    let long = if state.playing {
+        frames as f64 * state.play_rate / rate
+    } else {
+        0.0
+    };
+    song.at(sample / rate, long, state.bpm)
+}
+
 impl TransportController {
+    /// Go through `map`'s tempo changes from the next block on: the tempo
+    /// and beat the timeline says are the song's where the playhead is.
+    /// Worked out here, and only when the map changed.
+    pub fn follow(&self, map: &TempoMap) {
+        let mut followed = self.followed.lock();
+        if followed.0.as_ref() == Some(map) {
+            return;
+        }
+        let song = Song::of(map);
+        self.set_song(song.clone());
+        *followed = (Some(map.clone()), song);
+    }
+
+    /// What the timeline says of the `frames` played from `sample` on: their
+    /// tempo, and the quarter notes passed there beyond it. For a renderer
+    /// that makes its own timeline. Not real-time safe.
+    pub fn tempo_from(&self, sample: f64, frames: u32) -> (f64, f64) {
+        let state = TransportState {
+            playing: true,
+            play_rate: 1.0,
+            ..self.state()
+        };
+        tempo_from(self.followed.lock().1.as_ref(), &state, sample, u64::from(frames))
+    }
+
     /// Run an action. Checked with the same rule the processor applies,
     /// against the state everything already sent will leave, then queued
     /// for the next block. `Ok` means the processor will apply it.
