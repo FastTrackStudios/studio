@@ -26,16 +26,27 @@ const BETWEEN: f64 = 3.2;
 /// Each chord of `chart` once, and the shape it is held in.
 fn held(chart: &Chart, on: Fretted) -> Vec<(&ChordInstance, Shape)> {
     let own = chart.settings.frets();
-    let key = chart.initial_key.as_ref();
     let mut named: Vec<(&ChordInstance, Shape)> = Vec::new();
+    // What each sounds on: a `4` is another chord in another key.
+    let mut roots = Vec::new();
     let chords = chart
         .sections
         .iter()
-        .flat_map(|section| section.measures())
-        .flat_map(|bar| &bar.chords);
-    for chord in chords {
+        .enumerate()
+        .flat_map(|(at, section)| section.measures().iter().enumerate().map(move |(bar, measure)| (at, bar, measure)))
+        .flat_map(|(at, bar, measure)| measure.chords.iter().map(move |chord| (at, bar, chord)));
+    for (section, bar, chord) in chords {
         let symbol = &chord.full_symbol;
-        if is_placeholder_chord(symbol) || named.iter().any(|(there, _)| there.full_symbol == *symbol) {
+        if is_placeholder_chord(symbol) {
+            continue;
+        }
+        let key = super::section_plan::prevailing_key_at(chart, section, bar);
+        let root = chord.parsed.root.resolve(key).map(|note| note.semitone % 12);
+        let known = named
+            .iter()
+            .zip(&roots)
+            .any(|((there, _), on)| there.full_symbol == *symbol && *on == root);
+        if known {
             continue;
         }
         let written = own
@@ -44,6 +55,7 @@ fn held(chart: &Chart, on: Fretted) -> Vec<(&ChordInstance, Shape)> {
             .map(|(_, shape)| shape.clone());
         if let Some(shape) = written.or_else(|| shape_of(&chord.parsed, key, on)) {
             named.push((chord, shape));
+            roots.push(root);
         }
     }
     named

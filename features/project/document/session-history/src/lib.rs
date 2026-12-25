@@ -292,6 +292,15 @@ struct Upto {
 /// Something to do once a change is written.
 type Then = Box<dyn FnOnce() + Send>;
 
+/// This app's.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Whether version `one` (`26.12.3`) is a later one than `other`.
+fn newer(one: &str, other: &str) -> bool {
+    let numbers = |version: &str| -> Vec<u64> { version.split(['.', '-', '+']).map_while(|part| part.parse().ok()).collect() };
+    numbers(one) > numbers(other)
+}
+
 /// How a folder was opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opened {
@@ -422,6 +431,17 @@ pub(crate) fn fresh_document() -> u64 {
     hasher.write_u64(std::process::id().into());
     hasher.write_u64(MADE.fetch_add(1, Ordering::Relaxed));
     hasher.finish()
+}
+
+/// The song's text in a folder that has none by its own name: the only one
+/// there is. A folder renamed or sent without its hidden history is still
+/// its song.
+fn lone_text(folder: &Path) -> Option<PathBuf> {
+    let mut texts = fs::read_dir(folder)
+        .ok()?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == EXTENSION) && path.is_file());
+    texts.next().filter(|_| texts.next().is_none())
 }
 
 /// A folder's name: what its text file is called.
@@ -676,7 +696,17 @@ impl SessionHistory {
             .and_then(|last| Ok(last - store.last_snapshot()?))
             .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
-        let (stamps, disk) = OnDisk::read(&folder.path, &folder.text_file())?;
+        let own = folder.text_file();
+        let elsewhere = if had_history || own.exists() {
+            None
+        } else {
+            lone_text(&folder.path)
+        };
+        let (mut stamps, disk) = OnDisk::read(&folder.path, elsewhere.as_ref().unwrap_or(&own))?;
+        if elsewhere.is_some() {
+            // Left as it is: the song's own is written when it's saved.
+            stamps.song = None;
+        }
         folder.seen = stamps;
         let opened = match disk {
             Some(disk) => {
@@ -960,6 +990,16 @@ impl SessionHistory {
         if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
             return Err(SessionError::ShowName { name: name.to_owned() });
         }
+        // The show it played keeps what was changed in it. One whose file
+        // isn't here (not synced yet) isn't made anew without its lighting.
+        let is_here = self
+            .inner()
+            .folder
+            .as_ref()
+            .is_none_or(|folder| folder.show_file().is_none_or(|show| show.exists()));
+        if is_here {
+            self.save()?;
+        }
         let count = {
             let mut inner = self.inner();
             {
@@ -1052,7 +1092,7 @@ impl SessionHistory {
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
     pub fn create(&self, folder: &Path) -> Result<Opened, SessionError> {
         let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
-        for path in [folder.join(HISTORY), text] {
+        for path in [folder.join(HISTORY), text].into_iter().chain(lone_text(folder)) {
             if path.exists() {
                 return Err(SessionError::AlreadyASession { path: shown(folder) });
             }
@@ -1257,6 +1297,15 @@ impl SessionHistory {
             })
             .collect();
         Poll::Ready(open.or_else(|| beside.into_iter().next()))
+    }
+
+    /// Whether the open song has all of what a copy of it at `version` had.
+    /// `Pending` while the session is being changed (ask again): this never
+    /// waits.
+    pub fn has(&self, version: &Version) -> std::task::Poll<bool> {
+        self.shared.inner.try_lock().map_or(std::task::Poll::Pending, |inner| {
+            std::task::Poll::Ready(inner.doc.includes(&version.0))
+        })
     }
 
     /// [`trouble`](Self::trouble) of this one song.
@@ -1570,6 +1619,7 @@ impl Folder {
     fn note_finished(&self, text: &str) -> Result<(), SessionError> {
         self.note_save(text)?;
         let history = self.path.join(HISTORY);
+        self.store.store().set_saved_by(VERSION).map_err(history_error(&history))?;
         self.store.store().write_finished().map_err(history_error(&history))
     }
 

@@ -183,10 +183,7 @@ fn root_of(symbol: &str) -> String {
 /// pressed does.
 #[must_use]
 pub fn told(page: &ChartPage, caret: Option<(u32, u32)>, wrote: Option<Wrote>, bass: bool) -> (String, String) {
-    let place = |(bar, beat): (u32, u32)| {
-        let named = page.called(bar);
-        if beat == 1 { named } else { format!("{named}, beat {beat}") }
-    };
+    let place = |(bar, beat): (u32, u32)| notation_view::gesture::on_beat(page, bar, beat);
     let on = |(bar, beat): (u32, u32)| notation_view::touch::chord_on(page.bar(bar)?, beat).map(|symbol| theory::shown(&symbol));
     match (wrote, caret) {
         (Some(wrote), _) => {
@@ -200,7 +197,7 @@ pub fn told(page: &ChartPage, caret: Option<(u32, u32)>, wrote: Option<Wrote>, b
             let next = if wrote.caret == wrote.at {
                 "Next: a new bar".to_owned()
             } else {
-                format!("Next: {}", place(wrote.caret).to_lowercase())
+                format!("Next: {}", place(wrote.caret))
             };
             (symbol, next)
         }
@@ -523,14 +520,11 @@ mod tests {
         let page = page(SONG);
         let wrote = |at, caret| Some(Wrote { at, caret });
         let say = |main: &str, sub: &str| (main.to_owned(), sub.to_owned());
-        assert_eq!(told(&page, Some((2, 1)), wrote((1, 1), (2, 1)), false), say("D", "Next: bar 2"));
-        assert_eq!(
-            told(&page, Some((3, 3)), wrote((3, 1), (3, 3)), false),
-            say("G", "Next: bar 3, beat 3")
-        );
+        assert_eq!(told(&page, Some((2, 1)), wrote((1, 1), (2, 1)), false), say("D", "Next: 2.1.00"));
+        assert_eq!(told(&page, Some((3, 3)), wrote((3, 1), (3, 3)), false), say("G", "Next: 3.3.00"));
         assert_eq!(told(&page, Some((2, 1)), wrote((2, 1), (2, 1)), false), say("C", "Next: a new bar"));
-        assert_eq!(told(&page, Some((2, 1)), None, false), say("C", "Bar 2"));
+        assert_eq!(told(&page, Some((2, 1)), None, false), say("C", "2.1.00"));
         assert_eq!(told(&page, Some((2, 1)), None, true), say("C/", "Choose the bass"));
-        assert_eq!(told(&page, Some((4, 1)), None, false), say("Bar 4", "Choose a chord"));
+        assert_eq!(told(&page, Some((4, 1)), None, false), say("4.1.00", "Choose a chord"));
     }
 }

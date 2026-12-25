@@ -131,6 +131,12 @@ impl AgentPointer {
         }
     }
 
+    /// Whether an arrangement is on screen to point at.
+    #[must_use]
+    pub fn is_drawn(&self) -> bool {
+        self.0.borrow().feed.is_some()
+    }
+
     /// The arrangement's armed tool, by id (none: nothing drawn, or none armed).
     #[must_use]
     pub fn armed(&self) -> Option<String> {
@@ -143,5 +149,14 @@ impl AgentPointer {
             feed: Some(feed),
             arm: Some(arm),
         };
+    }
+
+    /// The arrangement that served `feed` gone: nothing to point at (unless
+    /// another has served since). Its own signals went with it.
+    pub(crate) fn leave(&self, feed: &Feed) {
+        let mut served = self.0.borrow_mut();
+        if served.feed.as_ref().is_some_and(|serving| Rc::ptr_eq(serving, feed)) {
+            *served = Served::default();
+        }
     }
 }

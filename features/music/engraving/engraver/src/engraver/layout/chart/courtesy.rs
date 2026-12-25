@@ -7,6 +7,7 @@ use super::section_plan::prevailing_fifths_at;
 use crate::Chart;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::tlayout::ClefType;
+use crate::engraver::layout::tlayout::timesig::wider_than_one_digit;
 use crate::engraver::scene::node::SceneNode;
 use crate::sections::SectionType;
 
@@ -60,6 +61,7 @@ impl Courtesy {
         );
         let key = (from != to).then_some((from, to));
         let (_, _, meter_width, _) = calculate_prefix_width(spatium, false, false, 0, meter.is_some());
+        let meter_width = meter_width + meter.map_or(0.0, |(num, den)| wider_than_one_digit(num, den) * spatium);
         let key_width = key.map_or(0.0, |(from, to)| {
             calculate_prefix_width(spatium, false, true, to, false).1 + naturals_width(from, to, spatium)
         });

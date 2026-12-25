@@ -881,8 +881,9 @@ accesskit_unix = { git = "https://www.github.com/FastTrackStudios/blitz", rev = 
 # presented frame) plus a rasterizer per window device, on fts/shared-encodings.
 anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "2365ad99a4ef4e7520c57f485f7c74ad7f135eb4" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
-# Branch `fix/uikit-return-key`: the on-screen keyboard's Return is Enter.
-winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", rev = "bd0c41059c579213627327c99b3a28f2d78b166b" }
+# Branch `fix/uikit-return-key`: the on-screen keyboard's Return is Enter, and a
+# hardware keyboard's keys are key events.
+winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", rev = "b1e469c6bba9a50f5522931f42a303d7aa4a3ac1" }
 wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 

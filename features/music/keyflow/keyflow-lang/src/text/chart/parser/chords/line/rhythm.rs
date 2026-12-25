@@ -162,7 +162,7 @@ impl<'a> ChartParser<'a> {
         }
 
         if token_str.chars().all(|c| c == '/') {
-            let slash_count = token_str.len() as u8;
+            let slash_count = u8::try_from(token_str.len()).unwrap_or(u8::MAX);
             if slash_count > 0 {
                 // Check if last chord is tied - if so, skip this block
                 // and let the tie handling code (below) process this slash
@@ -185,7 +185,7 @@ impl<'a> ChartParser<'a> {
                         // When we see second "/" after first, it should accumulate to 2.
                         let new_count = if st.last_token_was_slash {
                             if let ChordRhythm::Slashes { count: existing, .. } = &last_chord.rhythm {
-                                existing + slash_count
+                                existing.saturating_add(slash_count)
                             } else {
                                 slash_count
                             }
@@ -264,7 +264,7 @@ impl<'a> ChartParser<'a> {
                                     // Auto-completed measure: only accumulate if previous was slash
                                     let new_count = if st.last_token_was_slash {
                                         if let ChordRhythm::Slashes { count: existing, .. } = &last_chord.rhythm {
-                                            existing + slash_count
+                                            existing.saturating_add(slash_count)
                                         } else {
                                             slash_count
                                         }
@@ -424,7 +424,7 @@ impl<'a> ChartParser<'a> {
     /// A slash run after a tie adds its beats to the tied chord. Returns
     /// whether there was a tied chord to extend.
     pub(super) fn extend_tied_chord(st: &mut LineState, token_str: &str) -> bool {
-        let slash_count = token_str.len() as u8;
+        let slash_count = u8::try_from(token_str.len()).unwrap_or(u8::MAX);
 
         // Check if the last chord is tied - if so, add to its duration
         let _last_chord_is_tied = {

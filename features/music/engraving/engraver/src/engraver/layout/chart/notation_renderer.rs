@@ -1245,6 +1245,7 @@ pub fn autoplace_text_node(
     max_displacement_before_shrink: f64,
 ) -> Option<crate::engraver::scene::node::SceneNode> {
     let anchor = node_scale_anchor(&node)?;
+    let whole = node.clone();
     let mut selected: Option<(crate::engraver::scene::node::SceneNode, Shape, f64)> = None;
 
     for scale in [1.0, 0.9, 0.8, 0.7, 0.6] {
@@ -1260,7 +1261,13 @@ pub fn autoplace_text_node(
         }
     }
 
-    let (mut node, shape, dy) = selected?;
+    let (mut node, mut shape, mut dy) = selected?;
+    // Smaller is of no use over high notes: it stands clear of them at its own size.
+    if dy.abs() > max_displacement_before_shrink {
+        shape = estimate_node_shape(&whole)?;
+        dy = placement_dy(&shape, skyline, above, min_gap);
+        node = whole;
+    }
     if dy.abs() > f64::EPSILON {
         shift_node_xy(&mut node, 0.0, dy);
     }

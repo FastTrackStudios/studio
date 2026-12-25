@@ -119,8 +119,11 @@ pub fn SongArrangement(
             crate::keys::Pressed::Command(command) => {
                 event.prevent_default();
                 pending.set(Vec::new());
-                let shown = arrangement.peek();
-                match crate::keys::answer(command, &shown.song, shown.end(), *position.peek(), playing, looping) {
+                let answer = {
+                    let shown = arrangement.peek();
+                    crate::keys::answer(command, &shown.song, shown.end(), *position.peek(), playing, looping)
+                };
+                match answer {
                     Some(crate::keys::Answer::Ask(ask)) => on_ask.call(ask),
                     Some(crate::keys::Answer::Zoom(factor)) => zoom(factor),
                     Some(crate::keys::Answer::Fit) => view.set(None),

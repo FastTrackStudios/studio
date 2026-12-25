@@ -70,6 +70,30 @@ pub(crate) fn transpose_chart(text: &str, by: i8, bars: Option<BarRange>) -> Res
     }
 }
 
+/// The key a chart's header gives it.
+fn opening_key(chart: &Chart) -> Option<Key> {
+    let change = chart.key_changes.first();
+    change
+        .map_or(&chart.initial_key, |change| &change.from_key)
+        .clone()
+        .or(chart.initial_key.clone())
+}
+
+/// The whole of `text` in `key` (`A`, `Ebm`), the shortest way there; as it
+/// is when it's in that key.
+///
+/// # Errors
+///
+/// As [`transpose`]; also when the chart names no key.
+pub fn in_key(text: &str, key: &str) -> Result<String, ChartRefusal> {
+    let chart = read_document(text).map_err(ChartRefusal::does_not_read)?;
+    let asked = key.trim().trim_end_matches('m');
+    if opening_key(&chart).is_some_and(|now| now.root.name == asked) {
+        return Ok(text.to_owned());
+    }
+    transpose_to(text, key, Way::Closest, None)
+}
+
 /// `text`, or `bars` of it, in the key on `key` (`A`, `Gb`: major or minor
 /// as the chart is), the shortest way there or up or down. Bars of a chart
 /// get the key at their start and the old one after them.
@@ -84,12 +108,7 @@ pub(crate) fn transpose_to(text: &str, key: &str, way: Way, bars: Option<BarRang
     let to = MusicalNote::from_string(key.trim().trim_end_matches('m')).ok_or_else(|| ChartRefusal::NotAKey { key: key.to_owned() })?;
     let named = Keys::of(text, &chart, 0, None).opens(text, &chart);
     let from = match bars {
-        None => chart
-            .key_changes
-            .first()
-            .map_or(&chart.initial_key, |change| &change.from_key)
-            .clone()
-            .or(chart.initial_key.clone()),
+        None => opening_key(&chart),
         Some(_) => {
             let read = read(text)?;
             let force = Force::all(&read);

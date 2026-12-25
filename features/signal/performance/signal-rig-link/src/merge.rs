@@ -18,7 +18,19 @@ pub fn merged(mine: &Chain, was: &Chain, now: &Chain) -> Chain {
             block.clone_from(was);
         }
     }
+    // A macro turned is no more than that, too.
+    for each in &mut bare.macros {
+        if let Some(was) = was.macros.iter().find(|was| was.name == each.name) {
+            each.value = was.value;
+        }
+    }
     let mut chain = if bare == *was { mine.clone() } else { now.clone() };
+    for each in &mut chain.macros {
+        let value_in = |chain: &Chain| chain.macros.iter().find(|other| other.name == each.name).map(|other| other.value);
+        if let (Some(mine), Some(was), Some(now)) = (value_in(mine), value_in(was), value_in(now)) {
+            each.value = if now == was { mine } else { now };
+        }
+    }
     for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
         if let (Some(mine), Some(was), Some(now)) = (find(mine, &block.id), find(was, &block.id), find(now, &block.id)) {
             *block = merged_block(mine, was, now);
@@ -59,6 +71,26 @@ mod tests {
         delay.params.insert("mix".into(), mix);
         delay.params.insert("feedback".into(), feedback);
         Chain::serial("a", vec![Block::signal("eq", "eq"), delay])
+    }
+
+    /// A macro turned on the phone, a block added and another macro turned on
+    /// the device since: all three are kept.
+    #[test]
+    fn a_macro_turned_leaves_the_other_sides_blocks_and_macros() {
+        let knob = |name: &str, value: f64| signal::Macro {
+            name: name.into(),
+            targets: Vec::new(),
+            value: parameters::Normalized::new(value),
+        };
+        let with = |reverb: f64, delay: f64| Chain {
+            macros: vec![knob("Reverb", reverb), knob("Delay", delay)],
+            ..chain(0.3, 0.2)
+        };
+        let mut mine = with(0.1, 0.9);
+        mine.lanes[0].blocks.push(Block::signal("mod", "modulation"));
+        let kept = merged(&mine, &with(0.1, 0.2), &with(0.7, 0.2));
+        assert_eq!(kept.lanes[0].blocks.len(), 3, "the block added there");
+        assert_eq!(kept.macros, with(0.7, 0.9).macros);
     }
 
     /// The device turned the mix and the phone, which hasn't heard of it,
