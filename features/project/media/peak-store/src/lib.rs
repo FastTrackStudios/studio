@@ -45,13 +45,52 @@ use rpp::{
 /// Frames read from the file at a time while computing.
 const PIECE: usize = 65_536;
 
-/// The store: peaks by media id, held once built.
+/// The store: peaks by the file they're of, held once built. Two songs may
+/// each have a `Media/Vox.wav`: one id, two files.
 pub struct PeakFiles {
     media: MediaStoreRef,
     jobs: Option<JobsRef>,
     folder: Mutex<PathBuf>,
-    held: Mutex<HashMap<MediaId, Arc<MediaPeaks>>>,
+    held: Mutex<HashMap<PathBuf, Arc<MediaPeaks>>>,
     version: AtomicU64,
+}
+
+/// A media id's file, as found from one folder: worked out once a build, so
+/// one still running when another folder is set ends where it began.
+struct Found {
+    folder: PathBuf,
+    path: PathBuf,
+    /// Where the session keeps its peaks of its own, when it has a folder.
+    carried: Option<PathBuf>,
+}
+
+impl Found {
+    fn from(folder: PathBuf, id: &MediaId) -> Found {
+        Found {
+            path: folder.join(&id.0),
+            carried: (folder != Path::new(".")).then(|| carried_path(&folder, &id.0)),
+            folder,
+        }
+    }
+
+    /// Whether the file is inside the session folder (a cache may be written beside it).
+    fn inside(&self) -> bool {
+        self.folder != Path::new(".")
+            && !self.path.components().any(|part| matches!(part, std::path::Component::ParentDir))
+            && self.path.starts_with(&self.folder)
+    }
+
+    /// `peaks` cached: beside the file only inside the session; else in the
+    /// session's own `Peaks/`; with no session, nowhere.
+    fn cache(&self, peaks: &ReaPeaks) -> Option<PathBuf> {
+        if self.inside() {
+            return sessionpeaks::write(&self.path, peaks).ok();
+        }
+        let at = self.carried.clone()?;
+        std::fs::create_dir_all(at.parent()?).ok()?;
+        peaks.write(&at).ok()?;
+        Some(at)
+    }
 }
 
 impl PeakFiles {
@@ -72,42 +111,32 @@ impl PeakFiles {
         PeakFiles { jobs: Some(jobs), ..self }
     }
 
-    fn path(&self, id: &MediaId) -> PathBuf {
-        let path = Path::new(&id.0);
-        if path.is_absolute() {
-            return path.to_path_buf();
-        }
-        self.folder.lock().unwrap_or_else(PoisonError::into_inner).join(path)
+    /// `id`'s file, found from the folder there is now.
+    fn find(&self, id: &MediaId) -> Found {
+        let folder = self.folder.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        Found::from(folder, id)
     }
 
-    fn folder(&self) -> PathBuf {
-        self.folder.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    fn held(&self, path: &Path) -> Option<Arc<MediaPeaks>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).get(path).cloned()
     }
 
-    /// Where the session keeps `id`'s peaks of its own, when it has a folder.
-    fn carried(&self, id: &MediaId) -> Option<PathBuf> {
-        let folder = self.folder();
-        (folder != Path::new(".")).then(|| carried_path(&folder, &id.0))
-    }
-
-    /// Whether `path` is inside the session folder (a cache may be written beside it).
-    fn inside(&self, path: &Path) -> bool {
-        let folder = self.folder();
-        folder != Path::new(".")
-            && !Path::new(path)
-                .components()
-                .any(|part| matches!(part, std::path::Component::ParentDir))
-            && path.starts_with(&folder)
-    }
-
-    fn hold(&self, id: MediaId, peaks: MediaPeaks) {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner).insert(id, Arc::new(peaks));
+    fn hold(&self, path: PathBuf, peaks: MediaPeaks) {
+        self.held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path, Arc::new(peaks));
         self.version.fetch_add(1, Ordering::Relaxed);
     }
 
     /// The peaks of `id` (at `path`) read from its file.
     fn compute(&self, id: &MediaId, path: &Path) -> Result<ReaPeaks, MediaError> {
-        let mut frames = self.media.read(id.clone())?;
+        // By where it is: the media store may have another folder by now.
+        let mut frames = self.media.read(if path.is_absolute() {
+            MediaId(path.to_string_lossy().into_owned())
+        } else {
+            id.clone()
+        })?;
         let channels = frames.channels().max(1);
         let total = frames.frames();
         let name = path
@@ -145,58 +174,48 @@ impl PeakFiles {
         peaks.source_stamp = sessionpeaks::media_stamp(path).unwrap_or(0);
         Ok(peaks)
     }
-
-    /// `peaks` cached for `id` (at `path`): beside the file only inside the
-    /// session; else in the session's own `Peaks/`; with no session, nowhere.
-    fn cache(&self, id: &MediaId, path: &Path, peaks: &ReaPeaks) -> Option<PathBuf> {
-        if self.inside(path) {
-            return sessionpeaks::write(path, peaks).ok();
-        }
-        let at = self.carried(id)?;
-        std::fs::create_dir_all(at.parent()?).ok()?;
-        peaks.write(&at).ok()?;
-        Some(at)
-    }
 }
 
 impl media::PeakStore for PeakFiles {
     fn peaks(&self, id: MediaId) -> Option<Arc<MediaPeaks>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned()
+        let path = self.folder.lock().unwrap_or_else(PoisonError::into_inner).join(&id.0);
+        self.held(&path)
     }
 
     fn build(&self, id: MediaId) -> Result<Built, MediaError> {
-        if self.peaks(id.clone()).is_some() {
+        let found = self.find(&id);
+        if self.held(&found.path).is_some() {
             return Ok(Built::Held);
         }
-        let path = self.path(&id);
-        let carried = self.carried(&id);
-        if !path.is_file() {
+        if !found.path.is_file() {
             // The file isn't here: the session's own peaks of it, if it has them.
-            let read = carried.as_ref().and_then(|at| ReaPeaks::read(at).ok().map(|peaks| (at, peaks)));
+            let read = found
+                .carried
+                .as_ref()
+                .and_then(|at| ReaPeaks::read(at).ok().map(|peaks| (at, peaks)));
             let Some((at, peaks)) = read else {
                 return Err(MediaError::NotFound { id });
             };
-            self.hold(id, peaks_of(&peaks));
-            return Ok(Built::Cache {
-                path: at.display().to_string(),
-            });
+            let at = at.display().to_string();
+            self.hold(found.path, peaks_of(&peaks));
+            return Ok(Built::Cache { path: at });
         }
-        if let Some((cache, peaks)) = current_cache(&path, carried.as_deref()) {
-            self.hold(id, peaks_of(&peaks));
+        if let Some((cache, peaks)) = current_cache(&found.path, found.carried.as_deref()) {
+            self.hold(found.path, peaks_of(&peaks));
             return Ok(Built::Cache {
                 path: cache.display().to_string(),
             });
         }
-        let peaks = self.compute(&id, &path)?;
-        let written = self.cache(&id, &path, &peaks);
-        self.hold(id, peaks_of(&peaks));
+        let peaks = self.compute(&id, &found.path)?;
+        let written = found.cache(&peaks);
+        self.hold(found.path, peaks_of(&peaks));
         Ok(Built::File {
             path: written.map(|path| path.display().to_string()),
         })
     }
 
     fn build_beside(&self, id: MediaId) -> Result<Built, MediaError> {
-        let path = self.path(&id);
+        let Found { path, carried, .. } = self.find(&id);
         if !path.is_file() {
             return Err(MediaError::NotFound { id });
         }
@@ -204,7 +223,7 @@ impl media::PeakStore for PeakFiles {
         // shared song is served with; else REAPER's, or the session's own
         // copy, which save reading the audio and are written there as ours.
         let ours = sessionpeaks::cache_path(&path);
-        let (peaks, built) = match current_cache(&path, self.carried(&id).as_deref()) {
+        let (peaks, built) = match current_cache(&path, carried.as_deref()) {
             Some((cache, peaks)) if ours.as_ref() == Some(&cache) => (
                 peaks,
                 Built::Cache {
@@ -222,14 +241,19 @@ impl media::PeakStore for PeakFiles {
                 )
             }
         };
-        if self.peaks(id.clone()).is_none() {
-            self.hold(id, peaks_of(&peaks));
+        if self.held(&path).is_none() {
+            self.hold(path, peaks_of(&peaks));
         }
         Ok(built)
     }
 
     fn set_folder(&self, folder: String) {
-        *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = PathBuf::from(folder);
+        let folder = PathBuf::from(folder);
+        let was = std::mem::replace(&mut *self.folder.lock().unwrap_or_else(PoisonError::into_inner), folder.clone());
+        // What a view has under an id may be another song's now: it asks again.
+        if was != folder && !self.held.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
+            self.version.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     fn version(&self) -> u64 {

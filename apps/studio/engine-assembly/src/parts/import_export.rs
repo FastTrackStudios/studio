@@ -41,7 +41,9 @@ impl Engine {
     /// Write the song as `request` asks (a REAPER project) beside its
     /// session's text file, or beside the REAPER project it was opened from
     /// while it has none, so its media paths still find the audio; what the
-    /// file can't hold is said in the answer (`project-to-rpp`).
+    /// file can't hold is said in the answer (`project-to-rpp`). Given no
+    /// name, it goes over the last export while that is as we left it, and
+    /// otherwise (changed in REAPER, somebody else's) by the next free name.
     pub(crate) fn export_project(
         &self,
         importing: &dyn project_import::Importing,
@@ -70,31 +72,28 @@ impl Engine {
             .ok_or(project_export::ExportError::NoFile)?;
         let state = self.project.state();
         let written = importing.write_reaper(&state);
-        let path = folder.join(&file);
         let unwritable = |why: std::io::Error| project_export::ExportError::Unwritable { why: why.to_string() };
-        // An export is written again over itself; any other project there is somebody's.
-        let ours = request.name.is_none();
-        // One that REAPER saved since has somebody's work in it: kept beside. Its first line says who wrote it.
-        let written_by = written.text.lines().next().unwrap_or_default();
-        if ours && path.exists() && !std::fs::read(&path).map_err(unwritable)?.starts_with(written_by.as_bytes()) {
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-            let aside = (1..)
-                .map(|n| folder.join(format!("{stem} changed in REAPER {n}.RPP")))
-                .find(|aside| !aside.exists())
-                .expect("a free name");
-            std::fs::rename(&path, aside).map_err(unwritable)?;
+        let again = request.name.is_none();
+        let numbered = (2..).take_while(|_| again).filter_map(|n: u32| {
+            let request = project_export::ExportRequest {
+                name: Some(format!("{} {n}", project_export::default_name(&title))),
+                ..request.clone()
+            };
+            // The one the song was opened from is refused: passed over.
+            project_export::file_name(&request, &title, name.as_deref()).ok()
+        });
+        let partial = write_beside(&folder.join(&file), &written.text).map_err(unwritable)?;
+        let names = std::iter::once(file.clone()).chain(numbered);
+        let placed = place_export(&partial, &written.text, folder, names, again);
+        if !matches!(placed, Ok(Some(_))) {
+            let _ = std::fs::remove_file(&partial);
         }
-        let mut into = std::fs::OpenOptions::new()
-            .write(true)
-            .create(ours)
-            .truncate(ours)
-            .create_new(!ours)
-            .open(&path)
-            .map_err(|why| match why.kind() {
-                std::io::ErrorKind::AlreadyExists => project_export::ExportError::FileExists { file: file.clone() },
-                _ => unwritable(why),
-            })?;
-        std::io::Write::write_all(&mut into, written.text.as_bytes()).map_err(unwritable)?;
+        let path = placed
+            .map_err(unwritable)?
+            .ok_or(project_export::ExportError::FileExists { file })?;
+        if again && let Err(why) = std::fs::write(hidden_beside(&path, EXPORTED), session_history::hash_of(&written.text)) {
+            tracing::warn!(%why, file = %path.display(), "the export isn't known as ours: the next one goes beside it");
+        }
         Ok(project_export::Exported {
             file: path.display().to_string(),
             tracks: u32::try_from(state.tracks.len()).unwrap_or(u32::MAX),
@@ -175,6 +174,73 @@ impl Engine {
     pub fn import(&self, file: &Path) -> Result<usize, OpenError> {
         Ok(self.session.import(file)?)
     }
+}
+
+/// The hidden file beside an export that says what we last wrote in it, as
+/// its hash: `.Song (Studio).RPP.exported`.
+const EXPORTED: &str = "exported";
+
+/// The hidden file beside `path` for our own use, called after it.
+fn hidden_beside(path: &Path, what: &str) -> PathBuf {
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!(".{name}.{what}"))
+}
+
+/// `text` whole on the disk beside `path`, to be moved there: a full disk
+/// leaves what's at `path` as it is.
+fn write_beside(path: &Path, text: &str) -> std::io::Result<PathBuf> {
+    let partial = hidden_beside(path, "partial");
+    std::fs::File::create(&partial)
+        .and_then(|mut to| {
+            std::io::Write::write_all(&mut to, text.as_bytes())?;
+            to.sync_all()
+        })
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&partial);
+        })?;
+    Ok(partial)
+}
+
+/// Move the export written at `partial` to the first of `names` in `folder`
+/// that's free or, written `again`, that is still our last export. Gives
+/// where it went; `None` when none of them would do.
+fn place_export(
+    partial: &Path,
+    text: &str,
+    folder: &Path,
+    names: impl IntoIterator<Item = String>,
+    again: bool,
+) -> std::io::Result<Option<PathBuf>> {
+    for name in names {
+        let path = folder.join(name);
+        // Taken by making it, so a file that appears meanwhile is never lost.
+        let new = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => true,
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => false,
+            Err(why) => return Err(why),
+        };
+        let ours = new || (again && is_our_last_export(&path, text));
+        if !ours {
+            continue;
+        }
+        if let Err(why) = std::fs::rename(partial, &path) {
+            if new {
+                let _ = std::fs::remove_file(&path);
+            }
+            return Err(why);
+        }
+        return Ok(Some(path));
+    }
+    Ok(None)
+}
+
+/// Whether the export at `path` is as we last wrote it, or says already what
+/// `text` does. One we have no word on (an older Studio's) isn't.
+fn is_our_last_export(path: &Path, text: &str) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|there| {
+        there == text
+            || std::fs::read_to_string(hidden_beside(path, EXPORTED)).is_ok_and(|ours| ours.trim() == session_history::hash_of(&there))
+    })
 }
 
 /// Whether `a` and `b` are the same folder.

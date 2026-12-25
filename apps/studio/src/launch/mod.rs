@@ -647,6 +647,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let network_ref: Arc<dyn carrier::Network> = local
         .as_ref()
         .map_or_else(studio_assembly::network, studio_assembly::LocalNetwork::network);
+    // A copy kept in a song's folder isn't that song: refused here, before
+    // its folder is claimed or whoever has the song open is joined.
+    if let Some(path) = options.path.as_deref().filter(|_| options.import_to.is_none()) {
+        studio_engine::refuse_in_another_songs_folder(path).map_err(|why| why.to_string())?;
+    }
     // The launcher: a session folder hosted on this machine already is
     // joined, not opened twice.
     let folder = options.path.as_deref().and_then(session_folder);

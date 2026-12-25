@@ -6,8 +6,7 @@
 use std::collections::BTreeMap;
 
 use actions::Action;
-use audio_item::AudioItemAction;
-use item::{ItemAction, ItemId};
+use item::{ItemAction, ItemId, Items};
 use media::{Availability, MediaId, MediaInfo};
 use project::ProjectState;
 use timeline::{Pick, TimelineAction};
@@ -68,7 +67,7 @@ pub struct Usage {
     pub items: Vec<ItemId>,
     pub tracks: Vec<TrackId>,
     /// Audio items playing it as their own source: what a replacement
-    /// relinks.
+    /// changes.
     pub audio: bool,
 }
 
@@ -182,7 +181,7 @@ pub struct MediaRow {
     /// The items playing it, and their tracks; none for a file nothing uses.
     pub items: Vec<ItemId>,
     pub tracks: Vec<TrackId>,
-    /// Audio items play it: a replacement can relink them.
+    /// Audio items play it: it can be replaced.
     pub relinkable: bool,
 }
 
@@ -365,17 +364,16 @@ pub fn select_items(row: &MediaRow) -> Option<Action> {
     })
 }
 
-/// Every audio item playing `from` plays `to` instead: one step. Nothing
-/// when no audio item plays it, or `to` is `from`.
+/// Every audio item of `items` playing `from` plays `to` instead: one step,
+/// undone as one. It's another recording, so the old one's tuned notes go.
+/// Nothing when no audio item plays it, or `to` is `from`.
 #[must_use]
-pub fn replace(from: &MediaRow, to: &str) -> Option<Action> {
-    (from.relinkable && !to.is_empty() && to != from.id).then(|| {
-        AudioItemAction::Relink {
-            from: MediaId(from.id.clone()),
-            to: MediaId(to.to_owned()),
-        }
-        .into()
-    })
+pub fn replace(items: &Items, from: &MediaRow, to: &str) -> Vec<Action> {
+    if !from.relinkable || to.is_empty() || to == from.id {
+        return Vec::new();
+    }
+    let (from, to) = (MediaId(from.id.clone()), MediaId(to.to_owned()));
+    audio_item::replaced(items, &from, &to).into_iter().map(Into::into).collect()
 }
 
 /// The items playing `row`'s file taken out of the session: one step,

@@ -73,12 +73,6 @@ fn a_song_open_from_a_reaper_project_is_written_beside_it() {
         .expect("an answer");
     assert_eq!(exported["file"], dir.path().join("Song (Studio).RPP").display().to_string());
     run(&engine, serde_json::json!({"action": "project_export.export_project"})).expect("written over the last export");
-    // Saved by REAPER since: that one is kept beside the new one.
-    let saved = "<REAPER_PROJECT 0.1 \"7.22/linux-x86_64\" 1766600000\n>\n";
-    std::fs::write(dir.path().join("Song (Studio).RPP"), saved).expect("saved by REAPER");
-    run(&engine, serde_json::json!({"action": "project_export.export_project"})).expect("exported again");
-    let kept = dir.path().join("Song (Studio) changed in REAPER 1.RPP");
-    assert_eq!(std::fs::read_to_string(kept).expect("kept"), saved);
     let another = dir.path().join("Song v2.RPP");
     std::fs::write(&another, "somebody's").expect("another project beside it");
     let refused = run(
@@ -106,6 +100,79 @@ fn a_song_open_from_a_reaper_project_is_written_beside_it() {
         ),
         "{refused:?}"
     );
+}
+
+/// A track added to the song, so its next export is another text.
+fn add_track(engine: &crate::Engine, id: u64) {
+    let track = track::Track::new(track::TrackId(id), format!("Track {id}"));
+    engine
+        .project
+        .execute_all(vec![track::TrackAction::AddTrack { track }.into()])
+        .expect("a track");
+}
+
+fn a_song(folder: &Path) -> crate::Engine {
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .expect("an offline engine");
+    engine.new_session(folder).expect("a session");
+    add_track(&engine, 1);
+    engine
+}
+
+/// The export mixed in REAPER since is somebody's work: the next one goes
+/// beside it, and then over itself.
+#[test]
+fn an_export_changed_since_is_kept_and_the_next_goes_beside_it() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let song = dir.path().join("Song");
+    let engine = a_song(&song);
+    let export = || {
+        let exported = run(&engine, serde_json::json!({"action": "project_export.export_project"}))
+            .expect("exported")
+            .expect("an answer");
+        std::path::PathBuf::from(exported["file"].as_str().expect("a file"))
+    };
+    let first = song.join("Song (Studio).RPP");
+    assert_eq!(export(), first);
+    add_track(&engine, 2);
+    assert_eq!(export(), first, "as we left it: written over");
+    assert!(std::fs::read_to_string(&first).expect("reads").contains("Track 2"));
+
+    let mixed = std::fs::read_to_string(&first).expect("reads").replace("Track 2", "Mixed");
+    std::fs::write(&first, &mixed).expect("saved in REAPER");
+    add_track(&engine, 3);
+    let second = song.join("Song (Studio) 2.RPP");
+    assert_eq!(export(), second, "and the answer says which");
+    add_track(&engine, 4);
+    assert_eq!(export(), second);
+    assert!(std::fs::read_to_string(&second).expect("reads").contains("Track 4"));
+    assert_eq!(std::fs::read_to_string(&first).expect("still there"), mixed);
+}
+
+#[test]
+fn an_export_that_cant_be_written_leaves_the_last_one_whole() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let song = dir.path().join("Song");
+    let engine = a_song(&song);
+    let export = || run(&engine, serde_json::json!({"action": "project_export.export_project"}));
+    export().expect("exported");
+    let file = song.join("Song (Studio).RPP");
+    let last = std::fs::read_to_string(&file).expect("reads");
+    // Where it's written first can't be: as a full disk would refuse it.
+    std::fs::create_dir(song.join(".Song (Studio).RPP.partial")).expect("in its way");
+    add_track(&engine, 2);
+    let refused = export();
+    assert!(
+        matches!(
+            refused,
+            Err(actions::Refusal::ProjectExport(project_export::ExportError::Unwritable { .. }))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("still there"), last);
 }
 
 /// An app without the import part (Ignition) refuses the export and the

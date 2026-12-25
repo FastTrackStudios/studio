@@ -32,7 +32,6 @@ impl Engine {
             | Action::Takes(_)
             | Action::Recording(_)
             | Action::Group(_)
-            | Action::MixSnapshot(_)
             | Action::Timebase(_)
             | Action::Editing(_)
             | Action::Fixture(_)
@@ -60,6 +59,13 @@ impl Engine {
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
+            // A snapshot put back says what it has that the song no longer
+            // does: gone, or its number another's now. That was left alone.
+            Action::MixSnapshot(snapshot) => {
+                let missing = missing_from(&self.project.state(), snapshot);
+                self.execute(EngineAction::Project(ProjectAction::Snapshot(snapshot.clone())))?;
+                Ok((!missing.is_empty()).then(|| serde_json::json!({ "missing": missing })))
+            }
             Action::AudioItem(action) => self
                 .execute(EngineAction::AudioItem(action.clone()))
                 .map(|()| None)
@@ -70,11 +76,19 @@ impl Engine {
                 .map_err(Refusal::from),
             // A take heard: its notes, written down as one step; or it tuned, in a file.
             Action::Tuner(ask) => {
+                let song = self.session.which().0;
                 let before = self.project.state();
-                let mut actions = self.tuner.request(played(&before), ask.clone())?;
+                let heard = self.tuner.request(played(&before), ask.clone());
                 // Listening takes a while. A take tuned meanwhile, or playing
                 // another recording by now, keeps what it has.
                 let state = self.project.state();
+                // Another song is open by now: its items may have the same
+                // numbers, playing files of the same names. None of it is
+                // its, nor why it couldn't be heard.
+                if self.session.which().0 != song && matches!(ask, vocal_tuning::TuningRequest::AnalyseTakes { .. }) {
+                    return Ok(Some(serde_json::json!({ "analysed": [], "another_song": true })));
+                }
+                let mut actions = heard?;
                 let changed = drop_changed(&mut actions, &before, &state);
                 let analysed: Vec<_> = actions
                     .iter()
@@ -563,6 +577,22 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
     let items = outcome.items.iter().cloned().map(ProjectAction::Item);
     let editing = outcome.editing.iter().cloned().map(ProjectAction::Editing);
     comping.chain(items).chain(editing).collect()
+}
+
+/// What a snapshot `action` puts back that `state` doesn't have; nothing when
+/// it's refused, or puts nothing back.
+fn missing_from(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Vec<mix_snapshot::Missing> {
+    let mix = mix_snapshot::Mix {
+        tracks: &state.tracks,
+        mixer: &state.mixer,
+        routing: &state.routing,
+        effects: &state.effects,
+    };
+    state
+        .snapshots
+        .apply(action, mix)
+        .map(|(_, recall)| recall.missing)
+        .unwrap_or_default()
 }
 
 /// The comping of an item's own takes, by the item: which of them is heard.
