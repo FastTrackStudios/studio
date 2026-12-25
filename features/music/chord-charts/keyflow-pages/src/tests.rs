@@ -2435,6 +2435,14 @@ mod import {
             Some(progress),
             "the bars over the chart stay"
         );
+        // Played while it's edited: the keys stay under the finger.
+        let keys = window.middle(palette).expect("its keys");
+        let mut playhead = keyflow.playhead;
+        window.in_runtime(|| playhead.set(1.0));
+        let frames = std::cell::Cell::new(0);
+        let now = until(&mut window, "it plays", &|_| frames.replace(frames.get() + 1) == 10);
+        assert_eq!(window.middle(palette), Some(keys), "the keys stay as it plays");
+        window.in_runtime(|| playhead.set(-1.0));
         pencil(&mut window, now);
         until(&mut window, "the chart view again", &reading);
         assert!(drawn(&window, "[data-phone=edit][data-lit=false]"));

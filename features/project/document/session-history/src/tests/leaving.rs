@@ -1,0 +1,197 @@
+//! A song left, or the app ending: every edit in its file, in the song open
+//! and in those beside it; and when they can't be written, why.
+
+use std::{path::Path, sync::atomic::Ordering, task::Poll};
+
+use project::{Project as _, ProjectAction, ProjectState};
+use track::{Track, TrackAction, TrackId};
+
+use crate::{SessionHistory, store::StoreError};
+
+fn add(session: &SessionHistory, id: u64, name: &str) {
+    session
+        .execute(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(id), name),
+        }))
+        .unwrap();
+}
+
+fn names(state: &ProjectState) -> Vec<String> {
+    state.tracks.all().iter().map(|track| track.name.clone()).collect()
+}
+
+/// The song in `folder`, as another start of the app reads it.
+fn read(folder: &Path) -> Vec<String> {
+    let session = SessionHistory::new(9);
+    session.open(folder).unwrap();
+    names(&session.state())
+}
+
+/// An append the disk refuses, as `Folder::keep` queues it: the document has
+/// everything done in it, the file nothing.
+fn refuse(session: &SessionHistory) {
+    session.flush();
+    let inner = session.inner();
+    let folder = inner.folder.as_ref().unwrap();
+    *folder.confirmed.lock().unwrap() = crate::Upto {
+        append: 0,
+        version: SessionHistory::new(2).inner().doc.version(),
+    };
+    let refused = folder.append_failed.clone();
+    folder.store.write("a change", move |_| {
+        refused.store(true, Ordering::Release);
+        Err(StoreError::Unwritten("the disk is full".into()))
+    });
+    folder.store.flush();
+}
+
+#[test]
+fn finishing_writes_the_open_song_and_those_kept_ready_beside_it() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = (root.path().join("A"), root.path().join("B"));
+    let session = SessionHistory::new(1);
+    for folder in [&a, &b] {
+        session.create(folder).unwrap();
+        session.save().unwrap();
+    }
+    session.open(&a).unwrap();
+    session.prepare(&b).unwrap();
+    add(&session, 1, "A1");
+    // A is kept ready as B comes in, its writes its own.
+    session.open(&b).unwrap();
+    add(&session, 1, "B1");
+    // The last write of each: done as `finish` returns, so all before it are.
+    let last = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let beside = session.prepared().values().next().expect("A is kept ready").doc.clone();
+    for song in [&session, &beside] {
+        let last = last.clone();
+        let inner = song.inner();
+        inner.folder.as_ref().unwrap().store.write("the last", move |_| {
+            last.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        });
+    }
+    session.finish();
+    assert_eq!(last.load(Ordering::SeqCst), 2);
+    assert_eq!((read(&a), read(&b)), (vec!["A1".to_owned()], vec!["B1".to_owned()]));
+}
+
+#[test]
+fn a_change_that_isnt_written_is_said_and_written_once_it_can_be() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = SessionHistory::new(1);
+    assert_eq!(session.trouble(), Poll::Ready(None), "no folder: nothing to write");
+    session.create(&dir.path().join("Song")).unwrap();
+    session.flush();
+    assert_eq!(session.trouble(), Poll::Ready(None));
+    add(&session, 1, "Drums");
+    refuse(&session);
+    let Poll::Ready(Some(why)) = session.trouble() else {
+        panic!("nothing said");
+    };
+    assert!(why.contains("the disk is full"), "{why}");
+    // Asked for, it was tried again: written, with no edit to bring it on.
+    session.flush();
+    assert_eq!(session.trouble(), Poll::Ready(None));
+}
+
+/// A mark the disk refused is only in memory, and no edit brings it on:
+/// tried again until it's written, in the order it was asked for.
+#[test]
+fn a_mark_the_disk_refused_is_written_once_it_can_be() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = SessionHistory::new(1);
+    session.create(&dir.path().join("Song")).unwrap();
+    session.flush();
+    let full = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let done = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    for n in 0..2 {
+        let (full, done) = (full.clone(), done.clone());
+        let inner = session.inner();
+        inner.folder.as_ref().unwrap().store.write_until_done("a mark", move |_| {
+            if full.load(Ordering::SeqCst) {
+                return Err(StoreError::Unwritten("the disk is full".into()));
+            }
+            done.lock().unwrap().push(n);
+            Ok(())
+        });
+    }
+    session.flush();
+    assert!(matches!(session.trouble(), Poll::Ready(Some(_))));
+    session.flush();
+    assert!(matches!(session.trouble(), Poll::Ready(Some(_))), "still full");
+    full.store(false, Ordering::SeqCst);
+    let _ = session.trouble();
+    session.flush();
+    assert_eq!(session.trouble(), Poll::Ready(None));
+    assert_eq!(*done.lock().unwrap(), [0, 1], "each once");
+}
+
+#[test]
+fn asking_what_is_wrong_never_waits_for_the_session() {
+    let session = SessionHistory::new(1);
+    let changing = session.inner();
+    assert_eq!(session.trouble(), Poll::Pending);
+    drop(changing);
+    assert_eq!(session.trouble(), Poll::Ready(None));
+}
+
+#[test]
+fn a_blank_document_leaves_the_song_before_it_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("Song");
+    let session = SessionHistory::new(1);
+    session.create(&song).unwrap();
+    add(&session, 1, "Drums");
+    let (document, opens) = (session.document(), session.opens());
+    session.blank();
+    assert_eq!(session.folder(), None);
+    assert!(names(&session.state()).is_empty());
+    assert_ne!(session.document(), document, "another song, not that one emptied");
+    assert_eq!(session.opens(), opens + 1);
+    add(&session, 1, "Other");
+    assert_eq!(read(&song), ["Drums"]);
+}
+
+/// Refused once: the end of the app tries again, whatever song is open.
+#[test]
+fn finishing_writes_what_the_disk_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = (root.path().join("A"), root.path().join("B"));
+    let session = SessionHistory::new(1);
+    session.create(&a).unwrap();
+    session.save().unwrap();
+    session.create(&b).unwrap();
+    session.prepare(&a).unwrap();
+    add(&session, 1, "B1");
+    refuse(&session);
+    session.open(&a).unwrap();
+    add(&session, 1, "A1");
+    refuse(&session);
+    let Poll::Ready(Some(_)) = session.trouble() else {
+        panic!("nothing said");
+    };
+    session.finish();
+    assert_eq!(session.trouble(), Poll::Ready(None));
+    assert_eq!((read(&a), read(&b)), (vec!["A1".to_owned()], vec!["B1".to_owned()]));
+}
+
+/// The song beside the one open is said too, by its name.
+#[test]
+fn a_song_left_unwritten_is_said_by_its_name() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = (root.path().join("A"), root.path().join("B"));
+    let session = SessionHistory::new(1);
+    session.create(&a).unwrap();
+    session.save().unwrap();
+    session.create(&b).unwrap();
+    session.prepare(&a).unwrap();
+    add(&session, 1, "B1");
+    session.open(&a).unwrap();
+    let beside = session.prepared().values().next().expect("B is kept ready").doc.clone();
+    refuse(&beside);
+    let Poll::Ready(Some(why)) = session.trouble() else {
+        panic!("nothing said");
+    };
+    assert!(why.starts_with("B: ") && why.contains("the disk is full"), "{why}");
+}

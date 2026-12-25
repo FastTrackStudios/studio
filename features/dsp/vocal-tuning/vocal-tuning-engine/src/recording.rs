@@ -2,7 +2,7 @@
 
 use std::{fs::File, io::BufWriter, path::Path};
 
-use media::{MediaId, MediaStore as _, MediaStoreRef};
+use media::{Availability, MediaId, MediaStore as _, MediaStoreRef};
 
 /// Frames read at a time.
 const PIECE: usize = 1 << 16;
@@ -34,6 +34,18 @@ impl Recording {
             rate: frames.rate(),
             channels,
         })
+    }
+
+    /// [`read`](Self::read), or its proxy where only that is here: it's what
+    /// plays, and sings the same notes.
+    pub fn to_hear(media: &MediaStoreRef, source: &MediaId) -> Result<Recording, String> {
+        let read = Recording::read(media, source);
+        if read.is_err()
+            && let Availability::Proxy { path } = media.availability(source.clone())
+        {
+            return Recording::read(media, &MediaId(path));
+        }
+        read
     }
 
     /// The voice in it: its channels' mean.

@@ -84,6 +84,22 @@ impl Keyflow {
         self.remember_unread(&self.chart.peek().clone(), true);
     }
 
+    /// What was typed in the chart kept at `from` that its song hasn't taken,
+    /// as its whole text.
+    #[must_use]
+    pub fn typed_unread(self, from: &str) -> Option<String> {
+        let memory = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone())?;
+        Some(Unread::read(from, &memory.0.get(&place(from))?)?.typed)
+    }
+
+    /// Nothing is remembered of the chart kept at `from` any more.
+    pub fn forget_typed(self, from: &str) {
+        let memory = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone());
+        if let Some(memory) = memory.filter(|memory| memory.0.get(&place(from)).is_some_and(|kept| !kept.is_empty())) {
+            memory.0.set(&place(from), "");
+        }
+    }
+
     /// What's remembered of the chart at `from` is of the one at `to` from now on.
     pub(crate) fn carry_unread(self, from: &str, to: &str) {
         let Some(memory) = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone()) else {

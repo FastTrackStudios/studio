@@ -36,6 +36,10 @@ const KEPT: usize = 16_384;
 /// edge never shows.
 const MARGIN: f64 = 64.0;
 
+/// Pages over the lanes narrower than this many pixels, side by side on a
+/// row, are drawn as one.
+const NARROW: f64 = 4.0;
+
 /// How long a frame may spend recording, seconds; past it, what was
 /// recorded at another size stands in stretched (2 ms, old Studio's
 /// `FINE_BUDGET`).
@@ -1622,18 +1626,36 @@ impl Painter {
         // than the view is cut a margin outside it.
         if let Some(overlay) = self.overlay.clone() {
             let now = web_time::Instant::now();
-            for over in overlay.pages() {
+            let pages = overlay.pages();
+            let mut pages = pages.iter().peekable();
+            while let Some(over) = pages.next() {
                 // Someone's pointer on its way from where it was drawn.
-                let (start, over_top) = overlay.placed(&over, now);
+                let (start, over_top) = overlay.placed(over, now);
                 let (x0, x1) = if over.full_width {
                     (0.0, camera.width)
                 } else {
                     let x0 = camera.x_of(start);
-                    (x0, over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width)))
+                    let across =
+                        |over: &crate::Over, x0: f64| over.end.map_or(x0 + over.width, |end| camera.x_of(end).max(x0 + over.width));
+                    let mut x1 = across(over, x0);
+                    // Too narrow to tell apart (a kit's slices, the whole
+                    // song in view): ones that touch are one box.
+                    if x1 - x0 < NARROW {
+                        while let Some(next) = pages.next_if(|next| {
+                            let from = camera.x_of(next.start);
+                            next.like(over) && from >= x0 && from - x1 <= 1.0 && across(next, from) - from < NARROW
+                        }) {
+                            x1 = across(next, camera.x_of(next.start)).max(x1);
+                        }
+                    }
+                    (x0, x1)
                 };
                 let (left, right) = (x0.max(-MARGIN), x1.min(camera.width + MARGIN));
+                if right <= left || left > camera.width {
+                    continue;
+                }
                 let (top, bottom) = (y0 + plan.y(over_top), y0 + plan.y(over_top + over.height));
-                if right <= left || left > camera.width || top > camera.height || bottom < lanes.top {
+                if top > camera.height || bottom < lanes.top {
                     continue;
                 }
                 let size = ((right - left).round().max(1.0), (bottom - top).max(1.0));

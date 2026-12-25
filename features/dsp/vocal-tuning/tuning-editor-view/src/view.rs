@@ -10,10 +10,11 @@ use audio_editor_canvas::{Aim, Held, Layered, Live, Marquee, Meter, Over, Painte
 use audio_editor_view::model::playing;
 use audio_editor_view::model::touch::{Fingers, Touched};
 use audio_editor_view::{Gap, Press, Stores, Strip, button_of, held_of, icon, turned};
+use audio_item::comp;
 use dioxus::prelude::*;
 use item::{Item, ItemAction, ItemId};
 use media::MediaId;
-use project::ProjectState;
+use project::{ProjectState, lanes::Owner};
 use theme::Look;
 use theme::pages::paint_of;
 use tool::{Anchor, Geometry, Point, Rect, Value as Said};
@@ -36,8 +37,43 @@ const ECHO: std::time::Duration = std::time::Duration::from_millis(700);
 /// Pixels a semitone, turning the picked note's pitch in the bar: a cent each.
 const TURN: f64 = 100.0;
 
-/// What's sung in each recording, as it comes from the engine.
-pub type Heard = HashMap<MediaId, Rc<Sung>>;
+/// What's sung in each recording of one song, as it comes from the engine.
+/// Another song may have a recording by the same name (`Media/Lead.wav`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Heard {
+    song: u64,
+    sung: HashMap<MediaId, Rc<Sung>>,
+}
+
+impl Heard {
+    /// Nothing yet, of the song that's the window's `song`th.
+    #[must_use]
+    pub fn of(song: u64) -> Heard {
+        Heard {
+            song,
+            sung: HashMap::new(),
+        }
+    }
+
+    /// Which song it's of.
+    #[must_use]
+    pub fn song(&self) -> u64 {
+        self.song
+    }
+
+    /// What's sung in `source`, asked for in `song`; an answer that comes
+    /// after another song was opened is let go.
+    pub fn take_in(&mut self, song: u64, source: MediaId, sung: Rc<Sung>) {
+        if song == self.song {
+            self.sung.insert(source, sung);
+        }
+    }
+
+    #[must_use]
+    pub fn get(&self, source: &MediaId) -> Option<&Rc<Sung>> {
+        self.sung.get(source)
+    }
+}
 
 /// The voice opened: what plays on the selected item's track.
 #[derive(Clone, PartialEq)]
@@ -45,6 +81,14 @@ struct Opened {
     name: String,
     ink: peniko::Color,
     items: Rc<Vec<Item>>,
+    /// Those of them whose notes are the item's: an item with several takes
+    /// comped within it has the notes of the one heard longest.
+    tuned: Rc<Vec<Item>>,
+}
+
+/// The fields of the take heard in an item.
+fn heard_in<'p>(project: &'p ProjectState, item: &'p Item) -> &'p item::KindData {
+    comp::played_data(item, project.compings.get(Owner::Item(item.id)))
 }
 
 fn opened(project: &ProjectState, selected: &[ItemId], look: &Look) -> Option<Opened> {
@@ -57,10 +101,20 @@ fn opened(project: &ProjectState, selected: &[ItemId], look: &Look) -> Option<Op
         b: rgb as u8,
         a: 255,
     });
+    let items = Rc::new(playing(project, item.track, Side::Playing));
+    let own = |piece: &Item| {
+        let item = project.items.get(piece.id);
+        item.is_none_or(|item| item.takes.is_empty() || *heard_in(project, item) == piece.data)
+    };
+    let tuned = match items.iter().all(own) {
+        true => items.clone(),
+        false => Rc::new(items.iter().filter(|piece| own(piece)).cloned().collect()),
+    };
     Some(Opened {
         name: project.tracks.get(item.track).map(|track| track.name.clone()).unwrap_or_default(),
         ink: paint_of(look.track(color)),
-        items: Rc::new(playing(project, item.track, Side::Playing)),
+        items,
+        tuned,
     })
 }
 
@@ -140,10 +194,10 @@ pub fn TuningEditor(
     let tempo = use_memo(move || Rc::new(project.read().tempo.clone()));
     let takes = use_memo(move || {
         let heard = heard.read();
+        let voice = voice.read();
+        let tuned = voice.iter().flat_map(|voice| voice.tuned.iter());
         Rc::new(
-            items
-                .read()
-                .iter()
+            tuned
                 .filter_map(|item| Take::of(item, |source| heard.get(source).cloned()))
                 .collect::<Vec<Take>>(),
         )
@@ -278,11 +332,28 @@ pub fn TuningEditor(
         }
     }
 
-    // The curves not here yet, asked for once each.
-    let wanted = use_hook(|| Rc::new(RefCell::new(HashSet::<MediaId>::new())));
+    // Another take of an item playing: its notes have the same numbers, and
+    // aren't the ones picked.
+    let playing = use_hook(|| Rc::new(RefCell::new(HashMap::<ItemId, MediaId>::new())));
     use_effect(move || {
+        let now: HashMap<ItemId, MediaId> = takes.read().iter().map(|take| (take.item, take.source.clone())).collect();
+        let was = playing.replace(now.clone());
+        let same = |item: &ItemId| was.get(item).zip(now.get(item)).is_none_or(|(was, now)| was == now);
+        let kept: Picked = picked.peek().iter().filter(|key| same(&key.item)).copied().collect();
+        if kept != *picked.peek() {
+            picked.set(kept);
+        }
+    });
+
+    // The curves not here yet, asked for once each.
+    let wanted = use_hook(|| Rc::new(RefCell::new((0, HashSet::<MediaId>::new()))));
+    use_effect(move || {
+        let song = heard.read().song();
+        if wanted.borrow().0 != song {
+            wanted.replace((song, HashSet::new()));
+        }
         for take in takes.read().iter().filter(|take| take.tuning.is_some() && take.sung.is_none()) {
-            if wanted.borrow_mut().insert(take.source.clone()) {
+            if wanted.borrow_mut().1.insert(take.source.clone()) {
                 execute.call(Edit::Sung(take.item));
             }
         }
@@ -328,20 +399,21 @@ pub fn TuningEditor(
         if actions.is_empty() {
             return;
         }
-        let (takes, items) = (takes.peek().clone(), items.peek().clone());
+        let takes = takes.peek().clone();
         match applied(&takes, &actions) {
             Ok(changed) => {
+                // Let go before the edit is made: that writes the project.
+                let project = project.peek();
                 let edits: Vec<ItemAction> = changed
                     .into_iter()
                     .filter(|(id, tuning)| takes.iter().any(|take| take.item == *id && take.tuning.as_ref() != Some(tuning)))
                     .filter_map(|(id, tuning)| {
-                        let item = items.iter().find(|item| item.id == id)?;
-                        Some(ItemAction::SetItemData {
-                            id,
-                            data: tuning.write_into(&item.data),
-                        })
+                        let item = project.items.get(id)?;
+                        let data = tuning.write_into(heard_in(&project, item));
+                        Some(comp::with_data(item, project.compings.get(Owner::Item(id)), data))
                     })
                     .collect();
+                drop(project);
                 if !edits.is_empty() {
                     execute.call(Edit::Items(edits));
                 }

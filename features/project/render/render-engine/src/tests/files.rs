@@ -424,3 +424,60 @@ fn rendering_samples_reports_its_progress_out_of_its_size() {
     );
     assert_eq!(seen.last().map(|(done, _)| *done), Some(frames), "and it ends done");
 }
+
+/// A stem named as its track, rendered into the folder its takes are in:
+/// the take was replaced by its own render.
+#[test]
+fn a_file_the_song_plays_is_never_rendered_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = song(dir.path());
+    let media = dir.path().join("Media");
+    std::fs::create_dir_all(&media).unwrap();
+    std::fs::write(media.join("Bass.wav"), "the take").unwrap();
+    let engine = RenderEngine::new(song.clone());
+    let stems = RenderRequest {
+        naming: Naming {
+            folder: "Media".into(),
+            pattern: "$track".into(),
+        },
+        ..request(
+            Source::Stems {
+                tracks: [TrackId(1), TrackId(2)].into(),
+            },
+            Range::WholeSong,
+        )
+    };
+    for named in ["Media/Bass.wav".to_owned(), media.join("Bass.wav").display().to_string()] {
+        song.plays(&[&named, "Media/Not here.wav"]);
+        assert_eq!(
+            engine.render(&stems),
+            Err(ListenError::Render(render::RenderError::OverMedia {
+                path: media.join("Bass.wav").display().to_string()
+            })),
+            "named {named}"
+        );
+    }
+    // Nor by a listen's files, or its master's.
+    std::fs::write(media.join("01 Bass.wav"), "another take").unwrap();
+    song.plays(&["Media/Bass.wav", "Media/01 Bass.wav"]);
+    let points = |master: Option<&str>, track: u64| render::RenderPoints {
+        points: vec![Point::post_fader(TrackId(track))],
+        span: Span { from: 0.0, to: 0.5 },
+        folder: Some(media.display().to_string()),
+        exact: false,
+        master: master.map(str::to_owned),
+    };
+    for request in [points(None, 1), points(Some("Bass"), 2)] {
+        let refused = engine.render_points(request);
+        assert!(
+            matches!(refused, Err(ListenError::Render(render::RenderError::OverMedia { .. }))),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(std::fs::read(media.join("01 Bass.wav")).unwrap(), b"another take");
+    assert_eq!(std::fs::read(media.join("Bass.wav")).unwrap(), b"the take");
+    assert!(!media.join("Keys.wav").exists(), "nothing is rendered when one can't be");
+    // A render made before, which the song doesn't play, is made again.
+    song.plays(&[]);
+    assert_eq!(engine.render(&stems).unwrap().len(), 2);
+}

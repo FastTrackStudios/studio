@@ -260,7 +260,7 @@ async function walk(origin, size) {
     await tapOn("[data-phone=next]");
     await wait(700);
     const stepped = await words();
-    check(at("Next section moves on, and says where"), stepped !== start && /Bar \d+/.test(stepped), `${start} → ${stepped}`);
+    check(at("Next section moves on, and says where"), stepped !== start && /\d+\.\d+\.\d\d/.test(stepped), `${start} → ${stepped}`);
     await tapOn(`[data-progress-section="${sections - 1}"]`);
     await wait(700);
     const last = await pagesOnce((now) => now[0].bottom < view.y);

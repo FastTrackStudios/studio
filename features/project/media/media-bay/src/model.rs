@@ -73,14 +73,15 @@ pub struct Usage {
 }
 
 /// Every file the session's items play, by its id (`Media/Kick.wav`): an
-/// item's own `source`, and each of its takes'.
+/// item's own `source`, and each of its takes', and the guides stretched
+/// ones keep their phase with.
 #[must_use]
 pub fn uses(project: &ProjectState) -> BTreeMap<String, Usage> {
     let mut uses: BTreeMap<String, Usage> = BTreeMap::new();
     for item in project.items.all() {
         let own = source_of(&item.data);
-        let takes = item.takes.iter().filter_map(|take| source_of(&take.data));
-        for path in own.iter().cloned().chain(takes) {
+        let files = audio_item::sources([item]).filter(|path| !path.is_empty()).map(str::to_owned);
+        for path in files {
             let usage = uses.entry(path.clone()).or_default();
             usage.kind.get_or_insert(Kind::of_item(&item.kind, &path));
             if !usage.items.contains(&item.id) {
@@ -95,7 +96,7 @@ pub fn uses(project: &ProjectState) -> BTreeMap<String, Usage> {
     uses
 }
 
-/// The `source` field of an item's (or a take's) data, if it names one.
+/// The `source` field of an item's data, if it names one.
 fn source_of(data: &item::KindData) -> Option<String> {
     match data.get(audio_item::SOURCE)? {
         item::KindValue::Text(path) if !path.is_empty() => Some(path.clone()),

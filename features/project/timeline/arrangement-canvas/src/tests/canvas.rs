@@ -318,6 +318,40 @@ fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     assert_eq!(commands(&mut painter), silent, "nothing at silence");
 }
 
+/// A cut take all selected: with the whole song in view its slices are too
+/// narrow to tell apart, and one box stands for them; near, each has its own.
+#[test]
+fn selected_slices_too_narrow_to_tell_apart_are_drawn_as_one_box() {
+    let lanes = lanes_with_takes_and_an_envelope(std::sync::Arc::default());
+    let mut painter = Painter::new();
+    let overlay = crate::Overlay::new();
+    painter.show_overlay(overlay.clone());
+    let slices = |each: f64, top: f64| {
+        (0..100_u32).map(move |n| crate::Over {
+            page: "selection.item",
+            values: Values::new(),
+            key: 1,
+            start: f64::from(n) * each,
+            end: Some(f64::from(n + 1) * each),
+            width: 1.0,
+            top,
+            height: 30.0,
+            full_width: false,
+            layer: 8,
+            glide: None,
+        })
+    };
+    let mut placed = |each: f64| {
+        overlay.set(0, slices(each, 0.0).chain(slices(each, 35.0)).collect());
+        painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
+        painter
+            .paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new())
+            .placed
+    };
+    assert_eq!(placed(0.02), 2, "2 pixels each: a box a row");
+    assert_eq!(placed(0.05), 200, "5 pixels each: a box each");
+}
+
 #[test]
 fn the_overlays_pages_on_screen_are_placed_and_the_rest_are_not() {
     let lanes = lanes_with_takes_and_an_envelope(std::sync::Arc::default());
