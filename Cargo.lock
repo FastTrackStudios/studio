@@ -12218,6 +12218,9 @@ dependencies = [
  "architect",
  "carrier",
  "chart",
+ "drive-carrier",
+ "drive-client",
+ "futures-util",
  "keyflow-drive",
  "keyflow-pages",
  "project",
@@ -12228,6 +12231,7 @@ dependencies = [
  "session-text",
  "song-room",
  "sync",
+ "tokio",
 ]
 
 [[package]]
