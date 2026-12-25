@@ -267,11 +267,12 @@ mod tests {
         );
         let spans = place(&group(), &picked(&["c", "a"])).spans;
         assert!((spans[0].from - 0.999).abs() < 1e-9 && (spans[0].to - 2.251).abs() < 1e-9);
-        assert_eq!(
-            preview(&group(), &picked(&[]), &Quantise::default()),
-            None,
-            "no lanes to cut on yet"
+        assert!(
+            preview(&group(), &picked(&[]), &Quantise::default()).is_some(),
+            "drawn before the mics have their lanes"
         );
+        let empty = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+        assert_eq!(preview(&empty, &picked(&[]), &Quantise::default()), None, "nothing to move");
     }
 
     #[test]

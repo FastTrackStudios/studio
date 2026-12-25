@@ -115,7 +115,10 @@ fn a_mic_cut_finer_goes_with_the_slice_whole_and_one_that_plays_past_it_stops_it
     for (id, at) in [(11, 2.5), (21, 2.5), (99, 3.5)] {
         assert!((hears(&slid, id, at) - (at + 1.0 - 0.25)).abs() < 1e-9, "item {id}");
     }
-    let gone = |mics: &[&[Item]], at: f64| taken_out(mics, &items, at).len();
+    let gone = |mics: &[&[Item]], at: f64| {
+        let items = Items::from_items(mics.iter().flat_map(|on| on.iter().cloned()));
+        taken_out(mics, &items, at).len()
+    };
     assert_eq!(gone(&mics, 3.0), 3, "every piece of it");
     // One nobody has cut plays on past the slice: nothing is done to it.
     let whole = [Item {

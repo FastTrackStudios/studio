@@ -345,7 +345,7 @@ fn an_edit_of_a_song_that_keeps_changing_is_refused_and_undoes_no_hand() {
     }
     let ran = edit.join().expect("it ends");
     let why = ran.answer.expect_err("three times is enough").to_string();
-    assert!(why.starts_with("The song kept changing"), "{why}");
+    assert!(why.starts_with("the song kept changing"), "{why}");
     assert!(ran.stepped_from.is_none());
     assert_eq!(position(&studio), 4.0, "where the hand left it");
 }

@@ -990,6 +990,14 @@ fn a_cut_needs_every_track_set_up_and_a_group() {
     };
     assert_eq!(quantize.check(&bare), Err(RequestError::NoLanes { track: TrackId(10) }));
     assert_eq!(quantize.check(&laned()), Ok(()));
+    // Tried only, it is given its lanes.
+    let tried = EditQuery::Preview {
+        request: alloc::boxed::Box::new(quantize),
+        items: false,
+        limit: None,
+        moves: None,
+    };
+    assert_eq!(tried.check(&bare), Ok(()));
     let other = EditRequest::SetUpLanes {
         group: EditGroupId(9),
         reset: false,
