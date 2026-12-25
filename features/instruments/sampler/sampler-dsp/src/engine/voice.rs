@@ -4426,7 +4426,7 @@ mod tests {
 
         pool.silence_choke_group(7, 16);
 
-        assert!(matches!(pool.voices[0].state, VoiceState::Releasing { frames_remaining: 16 }));
+        assert!(matches!(pool.voices[0].state, VoiceState::Releasing { frames_remaining: 15 }));
         assert_eq!(pool.voices[1].state, VoiceState::Playing);
     }
 

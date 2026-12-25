@@ -102,11 +102,6 @@ impl Open {
         self.copy.name()
     }
 
-    /// Whether its delays play at a tempo tapped on its pages.
-    pub fn is_tapped(&self) -> bool {
-        self.live.as_ref().is_some_and(|(_, live)| live.is_tapped())
-    }
-
     /// It's being made, or waits to be.
     pub fn is_coming(&self) -> bool {
         self.wanted && self.playing.is_none() && self.failed.is_none()
@@ -387,11 +382,8 @@ impl Tabs {
             let Some(playing) = &open.playing else { continue };
             if open.copy.take_changed() {
                 open.edited = true;
-                // A patch built again has its delays as the profile does. A
-                // tapped tempo is the pages' to keep.
-                if !open.is_tapped() {
-                    open.tempo_applied = None;
-                }
+                // A patch built again has its delays as the profile does.
+                open.tempo_applied = None;
                 open.again |= playing.rig.patches() != open.copy.with(patch_ids);
             }
         }

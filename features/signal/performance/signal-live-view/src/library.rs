@@ -128,31 +128,34 @@ pub fn apply_block(chain: &mut Chain, kind: &str, preset: &BlockPreset, target: 
         .flat_map(|lane| &mut lane.blocks)
         .find(|b| b.id == id)
         .expect("the block just found or added");
-    block.params = stated(kind, preset);
+    block.params = stated(kind, preset, &block.params);
     block.bypass = preset.bypass;
     Ok(id)
 }
 
 /// Every value a block of `kind` has as `preset`: a value it doesn't say is
 /// where the block rests, not what the block had before. A delay's times are
-/// said either way: left out, they are the old ones.
+/// said either way: left out, they are the old ones. A preset that says no
+/// value at all ("Delay Off") leaves the block those it had.
 #[must_use]
-pub fn stated(kind: &str, preset: &BlockPreset) -> std::collections::BTreeMap<String, f64> {
+pub fn stated(kind: &str, preset: &BlockPreset, had: &std::collections::BTreeMap<String, f64>) -> std::collections::BTreeMap<String, f64> {
+    if preset.params.is_empty() {
+        return had.clone();
+    }
     let mut block = Block::signal(kind, kind);
     block.params.extend(preset.params.iter().map(|(key, value)| (key.clone(), *value)));
-    if !preset.params.is_empty() {
-        block.state_delay_times(Since::Before);
-    }
+    block.state_delay_times(Since::Before);
     block.params
 }
 
 /// A block of `kind` set as `preset`, called `name`.
 pub fn from_preset(kind: &str, name: &str, preset: &BlockPreset) -> Block {
+    let new = Block::signal(kind, kind);
     Block {
         name: name.to_owned(),
-        params: stated(kind, preset),
+        params: stated(kind, preset, &new.params),
         bypass: preset.bypass,
-        ..Block::signal(kind, kind)
+        ..new
     }
 }
 

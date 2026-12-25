@@ -153,6 +153,8 @@ struct Stage {
     unled: Option<f64>,
     /// The engine's frame it has heard MIDI up to.
     heard_to: u64,
+    /// A key went down that it wasn't told of: it was the left patch's.
+    missed: bool,
     bypass: Arc<AtomicBool>,
     /// The sound going through it or past it, and what it rings on with.
     ring: Ringing,
@@ -257,7 +259,8 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
         if let Some(heard) = stage.midi.and_then(|port| stage.buffers.input::<Midi>(port)) {
             heard.clear();
             // Bypassed or in another patch, it missed notes ending.
-            if block.start != stage.heard_to {
+            if block.start != stage.heard_to || (stage.missed && !run.left) {
+                stage.missed = false;
                 heard.push(ALL_NOTES_OFF);
                 // And keys going down: a chord held over the switch steers
                 // this one's pitch too.
@@ -274,8 +277,12 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
             stage.heard_to = block.start + u64::from(block.frames);
             let part = told.at..told.at + block.frames;
             let not_its = |event: &MidiEvent| run.left && event.bytes[0] & 0xf0 == 0x90 && event.bytes[2] > 0;
-            for event in told.midi.iter().filter(|event| part.contains(&event.offset) && !not_its(event)) {
-                heard.push(event.at(event.offset - told.at));
+            for event in told.midi.iter().filter(|event| part.contains(&event.offset)) {
+                if not_its(event) {
+                    stage.missed = true;
+                } else {
+                    heard.push(event.at(event.offset - told.at));
+                }
             }
         }
         if let Some(timeline) = stage.timeline.and_then(|port| stage.buffers.input::<Timeline>(port)) {
@@ -979,6 +986,7 @@ fn build_stages(
             timeline: first(Direction::Input, Kind::of::<Timeline>()),
             unled: (block.kind == signal::BlockKind::Signal("modulation".into())).then_some(120.0),
             heard_to: 0,
+            missed: false,
             buffers: processor::Rig::new(processor.as_ref(), format),
             processor,
             input,

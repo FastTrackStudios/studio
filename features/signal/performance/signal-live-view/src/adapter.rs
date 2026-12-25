@@ -135,6 +135,12 @@ impl Live {
         self.tapped.get().is_some()
     }
 
+    /// The tempo tapped, bpm.
+    #[must_use]
+    pub fn tapped_bpm(&self) -> Option<f64> {
+        self.tapped.get()
+    }
+
     /// The tapped tempo was another song's.
     pub fn forget_tap(&self) {
         self.tapped.set(None);
@@ -471,6 +477,26 @@ impl Rig {
         }
     }
 
+    /// `edit` of `song`'s overrides kept, and heard: a rig on another machine
+    /// has nobody else to lay them.
+    fn put_song(&self, song: &SongOverridesNow, edit: signal_cues::OverrideEdit) -> Result<(), String> {
+        let mut next = song.overrides.clone();
+        next.edit(&edit)?;
+        song.on_edit.call(edit)?;
+        let profile = self.profile.peek();
+        let id = profile.playing_id();
+        let laid = |overrides: &signal_cues::SongOverrides| {
+            let mut chain = profile.playing_patch().chain.clone();
+            overrides.apply(&id, &mut chain);
+            chain
+        };
+        let rig = &*self.live.rig;
+        let tells = follow::chain_changes(&id, &laid(&song.overrides), &laid(&next), &|block, key| {
+            follow::rest_of(rig, block, key)
+        });
+        follow::tell(rig, tells).map_err(|why| why.to_string())
+    }
+
     /// `edit` of `song`'s overrides kept, and undoable: knob `knob` on the
     /// move is one step.
     fn edit_song(&self, song: &SongOverridesNow, edit: signal_cues::OverrideEdit, knob: Option<&str>) -> Result<(), String> {
@@ -484,7 +510,7 @@ impl Rig {
             | Edit::Put { scope, .. } => Some(scope.clone()),
             Edit::SetProfile { .. } => None,
         };
-        song.on_edit.call(edit)?;
+        self.put_song(song, edit)?;
         let Some(scope) = scope else { return Ok(()) };
         let title = song.title.clone();
         let was = || Step::Song {
@@ -823,10 +849,13 @@ impl Rig {
                 return;
             }
         };
-        preset.params = crate::library::stated(kind, &preset);
+        let found = self.profile.peek().blocks().into_iter().find(|each| each.id == block);
+        let Some(found) = found.map(|each| self.shown(&each)) else { return };
+        preset.params = crate::library::stated(kind, &preset, &found.params);
         if let Some((scope, song)) = self.override_scope() {
-            let found = self.profile.peek().blocks().into_iter().find(|each| each.id == block);
-            let Some(found) = found.map(|each| self.shown(&each)) else { return };
+            if self.scene_keeps(|_| true, block) {
+                return self.say("This scene has its own: change it in SCENE");
+            }
             let mut wanted = preset.params.clone();
             // What the preset doesn't say rests, whatever the block had.
             for key in found.params.keys().filter(|key| !preset.params.contains_key(*key)) {
@@ -897,6 +926,9 @@ impl Rig {
             return self.say(name);
         }
         if let Ok(id) = self.change_playing(|chain| crate::library::apply_block(chain, kind, &preset, target.as_deref())) {
+            let mut preset = preset;
+            let had = self.profile.peek().blocks().into_iter().find(|each| each.id == id);
+            preset.params = crate::library::stated(kind, &preset, &had.map(|had| had.params).unwrap_or_default());
             let mut applied = self.applied;
             applied.write().insert(id.clone(), (name.to_owned(), preset));
             self.say(format!("{name} on {id}"));
@@ -1410,7 +1442,7 @@ impl Rig {
                     scope: scope.clone(),
                     blocks,
                 };
-                if let Err(why) = song.on_edit.call(edit) {
+                if let Err(why) = self.put_song(&song, edit) {
                     self.say(format!("Not undone: {why}"));
                     return None;
                 }
@@ -2467,7 +2499,7 @@ mod tests {
     /// a drag is one step.
     #[test]
     fn an_edit_in_a_song_is_what_undo_undoes() {
-        let (_, _, shown) = after_on(guitar, |rig, _| {
+        let (_, told, shown) = after_on(guitar, |rig, _| {
             rig.set_parameter("delay", "mix", 0.3);
             song_on(rig, &[]);
             let own = |rig: &Rig| {
@@ -2485,7 +2517,10 @@ mod tests {
             assert_eq!(own(rig), None, "the drag, whole");
             assert!(rig.redo());
             assert_eq!(own(rig).map(|own| own.params["mix"]), Some(0.8));
+            assert!(rig.undo());
         });
+        let heard = told.told().set.into_iter().rev().find(|set| set.1 == "delay" && set.2 == "mix");
+        assert_eq!(heard.map(|set| set.3), Some(0.3), "and is heard");
         let mix = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]);
         assert_eq!(mix, Some(0.3), "the profile's own stays");
     }

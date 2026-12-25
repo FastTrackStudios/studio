@@ -313,6 +313,7 @@ mod tests {
             let mut c = TremChain::new();
             c.set_depth(1.0);
             c.modulator.trigger.mode = TriggerMode::Free;
+            c.modulator.trigger.division = dsp_core::modulation::tempo::SyncDivision::FreeHz;
             c.modulator.trigger.rate_hz = 6.0;
             c.groove = groove;
             c.update(config());

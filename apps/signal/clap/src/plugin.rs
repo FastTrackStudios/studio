@@ -568,7 +568,7 @@ pub struct SignalClap {
     live_program: Option<u8>,
     /// Where the host's controllers and wheel were last put, for the next
     /// patch's player (`DocumentPlayer::meet`).
-    controllers: [u8; 128],
+    controllers: [u8; 120],
     wheel: u16,
     /// The engine renders offline (CLAP's `render`): a seek waits for its
     /// replay.
@@ -619,7 +619,7 @@ impl Default for SignalClap {
             switches: Arc::new(Switches::new()),
             next_pos: None,
             live_program: None,
-            controllers: [sampler_bank::UNMOVED; 128],
+            controllers: [sampler_bank::UNMOVED; 120],
             wheel: 8192,
         }
     }
@@ -925,6 +925,10 @@ impl SignalClap {
         {
             left.rigs.extend(std::mem::replace(&mut self.rig, fresh.rig));
             left.rigs.extend(self.leaving.take().map(|(rig, _)| rig));
+            if self.rig.is_none() {
+                // A patch of the sampler alone has none to switch.
+                self.live_program = None;
+            }
             left.workers.extend(std::mem::replace(&mut self.replay, fresh.replay));
             self.awaited = None;
         }
@@ -947,7 +951,8 @@ impl SignalClap {
             rig.switch(asked);
         }
         status.playing.store(rig.playing(), Ordering::Relaxed);
-        if let Some(program) = self.live_program.take() {
+        let program = self.live_program.take();
+        if let Some(program) = program.filter(|_| !t.playing) {
             rig.switch(rig.patch_of_program(program));
         }
         if !t.playing {
@@ -968,6 +973,11 @@ impl SignalClap {
         }
         if jumped && !replayed {
             rig.place_at(t.pos_frame, &self.switches);
+        }
+        // After the timeline's place: one held till the rig came is the
+        // player's word still.
+        if let Some(program) = program {
+            rig.switch(rig.patch_of_program(program));
         }
         // A replayed rig due in this block: the stretch before it on the
         // rig playing, the rest on the new one, the old fading out under it.

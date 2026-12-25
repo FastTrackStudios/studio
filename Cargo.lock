@@ -16055,7 +16055,9 @@ dependencies = [
 name = "old-signal-import"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "delay",
+ "eq",
  "facet",
  "facet-styx",
  "modulation",
@@ -17169,6 +17171,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "midi",
  "parameters",
  "pitch-correction",
@@ -25358,6 +25361,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",

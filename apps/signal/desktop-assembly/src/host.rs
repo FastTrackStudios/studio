@@ -453,7 +453,7 @@ impl Desktop {
         state.tempo = tempo;
         let song = Self::song_on(state);
         let overrides = song.as_ref().and_then(|title| state.sheet.overrides.get(title)).cloned();
-        let Some(tempo) = &state.tempo else { return };
+        let tempo = &state.tempo;
         for open in state.tabs.heard_mut() {
             // A tapped tempo is this song's: it stands until another is on.
             if open.tempo_song != song {
@@ -463,12 +463,16 @@ impl Desktop {
                     open.tempo_applied = None;
                 }
             }
-            if open.is_tapped() {
+            let tapped = open.live.as_ref().and_then(|(_, live)| live.tapped_bpm());
+            let Some((bpm, source)) = tapped
+                .map(|bpm| (bpm, "tapped"))
+                .or_else(|| tempo.as_ref().map(|tempo| (tempo.bpm, tempo.source.as_str())))
+            else {
                 continue;
-            }
+            };
             let Some(playing) = &open.playing else { continue };
             let id = playing.rig.playing();
-            let key = (id.clone(), (tempo.bpm * 10.0).round() as i64);
+            let key = (id.clone(), (bpm * 10.0).round() as i64);
             if open.tempo_applied.as_ref() == Some(&key) {
                 continue;
             }
@@ -483,16 +487,16 @@ impl Desktop {
                 if let Some(overrides) = overrides.as_ref().filter(|_| open.laid.is_for(song.as_deref())) {
                     overrides.apply(&id, &mut chain);
                 }
-                Some(signal_cues::synced_times(&chain, tempo.bpm))
+                Some(signal_cues::synced_times(&chain, bpm))
             }) else {
                 continue;
             };
-            playing.rig.follow_tempo(tempo.bpm);
+            playing.rig.follow_tempo(bpm);
             for each in &times {
                 playing.rig.set(&id, &each.block, each.parameter, each.ms);
             }
             if !times.is_empty() {
-                tracing::debug!(patch = %id, bpm = tempo.bpm, source = %tempo.source, delays = times.len(), "signal: synced delays at the song's tempo");
+                tracing::debug!(patch = %id, bpm, source, delays = times.len(), "signal: synced delays at the song's tempo");
             }
             open.tempo_applied = Some(key);
         }
@@ -1003,9 +1007,21 @@ const SHEET_BACKUP_EVERY: u64 = 300;
 
 /// `sheet` saved as the cue sheet in Signal's home `home`: the one it
 /// replaces kept as `cues.json.bak-<unix-secs>` (the last
-/// [`SHEET_BACKUPS`] of them, [`SHEET_BACKUP_EVERY`] apart), written through a temporary file so a crash
-/// never leaves half a sheet. The one way the sheet is written.
+/// [`SHEET_BACKUPS`] of them), written through a temporary file so a crash
+/// never leaves half a sheet.
 fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
+    save_sheet_backed_up(home, sheet, 0)
+}
+
+/// [`save_sheet`] of a knob on the move: a backup only when the last is
+/// [`SHEET_BACKUP_EVERY`] old.
+fn save_sheet_turning(home: &Path, sheet: &CueSheet) -> Result<(), String> {
+    save_sheet_backed_up(home, sheet, SHEET_BACKUP_EVERY)
+}
+
+/// The one way the sheet is written; the one it replaces is backed up when
+/// the last backup is `apart` seconds old.
+fn save_sheet_backed_up(home: &Path, sheet: &CueSheet, apart: u64) -> Result<(), String> {
     let path = home.join(CUE_SHEET);
     std::fs::create_dir_all(home).map_err(|why| format!("Signal's home: {why}"))?;
     if path.exists() {
@@ -1014,7 +1030,7 @@ fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
             .map_or(0, |since| since.as_secs());
         let last = backups(home).last().map_or(0, |(at, _)| *at);
         // A clock put back makes one too.
-        if secs.abs_diff(last) >= SHEET_BACKUP_EVERY {
+        if secs.abs_diff(last) >= apart {
             std::fs::copy(&path, home.join(format!("{CUE_SHEET}.bak-{secs}"))).map_err(|why| format!("the cue sheet's backup: {why}"))?;
             prune_backups(home);
         }

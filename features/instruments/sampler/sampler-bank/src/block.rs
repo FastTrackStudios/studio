@@ -480,6 +480,12 @@ impl SamplerBlock {
         self.engine.restart();
     }
 
+    /// Where a controller is already: as [`cc`](Self::cc), with no sound of
+    /// its own.
+    pub fn told_cc(&mut self, controller: u8, value: u8) {
+        self.engine.told_cc(controller, value);
+    }
+
     pub fn cc(&mut self, controller: u8, value: u8) {
         self.engine.cc(controller, value);
     }

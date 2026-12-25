@@ -951,6 +951,7 @@ impl SampleEngine {
         }
         self.script_leg = Default::default();
         self.live_last_onset = None;
+        self.stolen = [false; 128];
     }
 
     pub fn panic(&mut self) {
@@ -1057,6 +1058,9 @@ impl SampleEngine {
     }
 
     pub(crate) fn trigger_cc_zones(&mut self, controller: u8, old_value: u8, value: u8) {
+        if self.told {
+            return;
+        }
         let mut pairs = std::mem::take(&mut self.zoned_pairs);
         pairs.clear();
         for (i, z) in self.patch.spec.zones.iter().enumerate() {
@@ -1079,6 +1083,9 @@ impl SampleEngine {
     }
 
     pub(crate) fn trigger_event_zones(&mut self, trigger: ZoneTrigger, velocity: u8) {
+        if self.told {
+            return;
+        }
         let mut pairs = std::mem::take(&mut self.zoned_pairs);
         pairs.clear();
         for (i, z) in self.patch.spec.zones.iter().enumerate() {
@@ -3782,6 +3789,15 @@ impl SampleEngine {
                 }
             }
         }
+    }
+
+    /// Controller `controller` is at `value` already, put there before this
+    /// engine heard it: as [`cc`](Self::cc), and nothing sounds of its move
+    /// (a pedal's noise).
+    pub fn told_cc(&mut self, controller: u8, value: u8) {
+        self.told = true;
+        self.cc(controller, value);
+        self.told = false;
     }
 
     /// Process a MIDI CC event.

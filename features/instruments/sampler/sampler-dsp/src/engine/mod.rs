@@ -845,6 +845,8 @@ pub struct SampleEngine {
     /// Keys whose line a later note took while they sounded: their voices
     /// are on a line that isn't theirs.
     pub(crate) stolen: [bool; 128],
+    /// Being told where a controller is ([`told_cc`](Self::told_cc)).
+    pub(crate) told: bool,
     /// The marcato overlay switch (CC58 "with overlay" / "no overlay"; the
     /// shipped default is on), and whether the last marcato transition was
     /// hard (`$kbqnb`, which picks the overlay type).
@@ -1343,6 +1345,7 @@ impl SampleEngine {
             phrase_rr: None,
             trill_silent: [false; 128],
             stolen: [false; 128],
+            told: false,
             marcato_overlay: true,
             marcato_kbqnb: false,
             suppress_random_tune: false,

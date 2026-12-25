@@ -120,9 +120,7 @@ impl Desktop {
                         scenes.into_iter().collect()
                     };
                 });
-                if !open.is_tapped() {
-                    open.tempo_applied = None;
-                }
+                open.tempo_applied = None;
             }
             return;
         }
@@ -160,7 +158,7 @@ impl Desktop {
         if overrides.is_empty() {
             sheet.overrides.remove(title);
         }
-        super::save_sheet(&self.home, &sheet)?;
+        super::save_sheet_turning(&self.home, &sheet)?;
         state.sheet = sheet;
         self.lay_overrides(&mut state, true);
         Ok(())

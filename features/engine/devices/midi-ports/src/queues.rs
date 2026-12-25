@@ -41,6 +41,8 @@ pub struct Arrivals {
     /// The channel each key that is down was sent on, by the channel and key
     /// it came in on ([`UP`]: none).
     pub(crate) sent_on: Box<[[u8; 128]; 16]>,
+    /// The same, of each channel's sustain pedal.
+    pub(crate) pedal_on: [u8; 16],
 }
 
 /// No key is down there.
@@ -72,20 +74,26 @@ impl Arrivals {
         }
     }
 
-    /// `passed` as `event` goes on: a key-up goes where its key-down went,
-    /// whatever the settings are by then, so a channel changed or shut under
-    /// a held key leaves no note on.
+    /// `passed` as `event` goes on: a key-up goes where its key-down went, and
+    /// a sustain pedal's where it went down, whatever the settings are by
+    /// then, so a channel changed or shut under a hand leaves no note on.
     fn with_its_key(&mut self, event: MidiEvent, passed: Option<MidiEvent>) -> Option<MidiEvent> {
         let [status, key, value] = event.bytes;
-        let sent_on = &mut self.sent_on[usize::from(status & 0x0f)][usize::from(key & 0x7f)];
-        match status & 0xf0 {
-            0x90 if value > 0 => {
+        let channel = usize::from(status & 0x0f);
+        let (sent_on, down, up) = match (status & 0xf0, key) {
+            (0x90, _) => (&mut self.sent_on[channel][usize::from(key & 0x7f)], value > 0, value == 0),
+            (0x80, _) => (&mut self.sent_on[channel][usize::from(key & 0x7f)], false, true),
+            (0xb0, 64) => (&mut self.pedal_on[channel], value >= 64, value < 64),
+            _ => return passed,
+        };
+        match (down, up) {
+            (true, _) => {
                 if let Some(passed) = passed {
                     *sent_on = passed.bytes[0] & 0x0f;
                 }
                 passed
             }
-            0x80 | 0x90 => match std::mem::replace(sent_on, UP) {
+            (_, true) => match std::mem::replace(sent_on, UP) {
                 UP => passed,
                 channel => Some(MidiEvent {
                     bytes: [(status & 0xf0) | channel, key, value],
@@ -113,6 +121,7 @@ pub(crate) fn input_queue(
             dropped,
             arrived,
             sent_on: Box::new([[UP; 128]; 16]),
+            pedal_on: [UP; 16],
         },
         read,
     )
@@ -355,10 +364,22 @@ mod tests {
         set(ON);
         arrivals.arrive(&[0x80, 60, 0]);
         arrivals.arrive(&[0x90, 60, 100]);
+        arrivals.arrive(&[0xb0, 64, 127]);
         set(InputSettings { enabled: false, ..ON });
+        arrivals.arrive(&[0xb0, 64, 0]);
         arrivals.arrive(&[0x90, 60, 0]);
         arrivals.arrive(&[0x90, 62, 100]);
         let heard: Vec<[u8; 3]> = std::iter::from_fn(|| read.pop().ok()).map(|each| each.bytes).collect();
-        assert_eq!(heard, [[0x99, 60, 100], [0x89, 60, 0], [0x90, 60, 100], [0x90, 60, 0]]);
+        assert_eq!(
+            heard,
+            [
+                [0x99, 60, 100],
+                [0x89, 60, 0],
+                [0x90, 60, 100],
+                [0xb0, 64, 127],
+                [0xb0, 64, 0],
+                [0x90, 60, 0]
+            ]
+        );
     }
 }

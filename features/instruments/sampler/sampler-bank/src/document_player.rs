@@ -234,9 +234,11 @@ pub struct DocumentPlayer {
     live_held: [bool; 128],
     /// Where the pitch wheel was last put, 8192 at rest.
     wheel: u16,
-    /// Controllers moved live while the timeline played, for the document's
-    /// bank once it is played live ([`UNMOVED`]: none).
-    owed: [u8; 128],
+    /// Where the controllers were last put live ([`UNMOVED`]: never).
+    controllers: [u8; 120],
+    /// The document's bank plays live and knows them: not once the timeline
+    /// has played on it.
+    knows: bool,
     /// The host's controllers have been told ([`meet`](Self::meet)).
     met: bool,
     /// The block's live events, worked out in place (never grows past its
@@ -270,6 +272,15 @@ const WHEEL_AT_REST: u16 = 8192;
 /// In a list of controllers' values, one nobody moved.
 pub const UNMOVED: u8 = 0xff;
 
+/// The controllers' values to tell a bank that comes later, in the order it
+/// takes them: the dynamics (1) last, as what it picks is of the articulation
+/// the others picked; never 59, which starts the round robins over.
+pub fn told(controllers: &[u8; 120]) -> impl Iterator<Item = (u8, u8)> + '_ {
+    let at = |cc: u8| (cc, controllers[usize::from(cc)]);
+    let rest = (0..120).filter(|cc| ![1, 59].contains(cc));
+    rest.chain([1]).map(at).filter(|(_, value)| *value != UNMOVED)
+}
+
 impl DocumentPlayer {
     /// A player for instrument `id` of `doc` (and `live`, the same patch
     /// on a bank of its own; `None`: live input is dropped while the
@@ -286,7 +297,8 @@ impl DocumentPlayer {
             live_keys: [false; 128],
             live_held: [false; 128],
             wheel: WHEEL_AT_REST,
-            owed: [UNMOVED; 128],
+            controllers: [UNMOVED; 120],
+            knows: false,
             met: false,
             live_events: Vec::with_capacity(LIVE_EVENTS),
             worker: None,
@@ -421,18 +433,33 @@ impl DocumentPlayer {
     /// Where the controllers (by number, [`UNMOVED`] for one nobody moved) and
     /// the wheel were before this player came: a patch loaded under a held
     /// pedal knows it's down. The first call counts, the rest do nothing.
-    pub fn meet(&mut self, controllers: &[u8; 128], wheel: u16) {
+    pub fn meet(&mut self, controllers: &[u8; 120], wheel: u16) {
         if std::mem::replace(&mut self.met, true) {
             return;
         }
-        self.owed = *controllers;
+        self.controllers = *controllers;
         self.wheel = wheel;
         if let Some(live) = self.live.as_deref_mut() {
-            for (cc, value) in (0u8..).zip(controllers).filter(|(_, value)| **value != UNMOVED) {
-                live.cc(&self.id, cc, *value);
+            for (cc, value) in told(controllers) {
+                live.told_cc(&self.id, cc, value);
             }
             live.pitch_bend(&self.id, wheel);
         }
+    }
+
+    /// A controller moved live. A mode message (all notes off…) is no
+    /// controller.
+    fn moved(&mut self, cc: u8, value: u8) {
+        if let Some(at) = self.controllers.get_mut(usize::from(cc)) {
+            *at = value;
+        }
+    }
+
+    /// The voices the document's bank and the live one sound.
+    #[cfg(test)]
+    pub(crate) fn sounding(&self) -> (usize, usize) {
+        let live = self.live.as_deref().map_or(0, |bank| bank.active_voices(&self.id));
+        (self.doc.active_voices(&self.id), live)
     }
 
     /// One block. `published` is the schedule to play (adopted here, at
@@ -550,10 +577,11 @@ impl DocumentPlayer {
         for (_, event) in if want { live } else { events } {
             match *event {
                 LiveEvent::Bend { raw } => self.wheel = raw,
-                LiveEvent::Cc { cc, value } if want => self.owed[usize::from(cc & 127)] = value,
+                LiveEvent::Cc { cc, value } if want => self.moved(cc, value),
                 _ => {}
             }
         }
+        self.knows &= !want;
         let played = if want && self.deferring(t, frames) {
             out.fill(0.0);
             Played::Reconstructing
@@ -568,9 +596,14 @@ impl DocumentPlayer {
                 self.doc.set_live_profile(&self.id, on);
                 self.doc.set_live_override(&self.id, over);
             }
-            for (cc, value) in (0u8..).zip(&mut self.owed) {
-                if *value != UNMOVED {
-                    self.doc.cc(&self.id, cc, std::mem::replace(value, UNMOVED));
+            if !std::mem::replace(&mut self.knows, true) {
+                for (cc, value) in told(&self.controllers) {
+                    self.doc.told_cc(&self.id, cc, value);
+                }
+            }
+            for (_, event) in events {
+                if let LiveEvent::Cc { cc, value } = *event {
+                    self.moved(cc, value);
                 }
             }
             play_live(&mut self.doc, &self.id, events.iter().copied(), out);

@@ -404,6 +404,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
         (**self).replace_patch(id, chain)
     }
+    fn keep(&self, id: &str, was: &Chain, now: &Chain) {
+        (**self).keep(id, was, now);
+    }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         (**self).parameters_of(block)
     }

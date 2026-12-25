@@ -34,7 +34,7 @@ pub use crate::document::{
     DocCc, DocEvent, DocNote, DocumentBusRenderResult, DocumentRenderOptions, DocumentRenderResult, Schedule, ScheduledEvent, TempoPoint,
     TrackDocument, annotate, line_for_chan,
 };
-pub use crate::document_player::{DocumentPlayer, Input, LiveEvent, Played, SeekPolicy, UNMOVED};
+pub use crate::document_player::{DocumentPlayer, Input, LiveEvent, Played, SeekPolicy, UNMOVED, told};
 pub use crate::document_rt::{BlockTransport, RealtimeScheduler, Reconstructed, reconstruct_at};
 pub use crate::engine_spec::{BlockRef, EngineLayerSpec, EngineSpec, FxChainSlot, PortSpec};
 pub use crate::mixer::{FxBackend, FxSlotStrip};

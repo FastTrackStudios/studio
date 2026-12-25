@@ -149,9 +149,6 @@ impl Loaded {
     }
 }
 
-/// Where a controller nobody moved is said to be.
-const UNMOVED: u8 = 0xff;
-
 /// The controllers and the pitch wheel, by channel, where they were last put:
 /// what a bank handed in later is told.
 struct Moved {
@@ -163,7 +160,7 @@ struct Moved {
 impl Default for Moved {
     fn default() -> Self {
         Self {
-            controllers: [[UNMOVED; 120]; 16],
+            controllers: [[sampler_bank::UNMOVED; 120]; 16],
             wheels: [None; 16],
         }
     }
@@ -177,9 +174,9 @@ impl Moved {
             0xb0 if data1 == 121 => {
                 self.wheels[channel] = None;
                 for at in [1, 2, 64, 65, 66, 67] {
-                    self.controllers[channel][at] = UNMOVED;
+                    self.controllers[channel][at] = sampler_bank::UNMOVED;
                 }
-                self.controllers[channel][11] = UNMOVED;
+                self.controllers[channel][11] = sampler_bank::UNMOVED;
             }
             0xb0 => {
                 if let Some(at) = self.controllers[channel].get_mut(usize::from(data1)) {
@@ -194,8 +191,10 @@ impl Moved {
     /// Told to `loaded`, in order.
     fn tell(&self, loaded: &mut Loaded) {
         for (channel, controllers) in (0u8..).zip(&self.controllers) {
-            for (controller, value) in (0u8..).zip(controllers).filter(|(_, value)| **value != UNMOVED) {
-                loaded.message([0xb0 | channel, controller, *value]);
+            if let Some(id) = loaded.routes[usize::from(channel)].as_deref() {
+                for (controller, value) in sampler_bank::told(controllers) {
+                    loaded.bank.told_cc(id, controller, value);
+                }
             }
             if let Some((lsb, msb)) = self.wheels[usize::from(channel)] {
                 loaded.message([0xe0 | channel, lsb, msb]);

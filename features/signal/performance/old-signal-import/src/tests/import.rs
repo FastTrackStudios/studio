@@ -274,7 +274,8 @@ fn block_presets_are_on_the_new_blocks_in_their_units() {
     assert!(off.preset.bypass);
     let glue = imported.presets.iter().find(|p| p.name == "Live Glue").expect("Live Glue");
     assert_eq!((glue.preset.params["threshold"], glue.preset.params["ratio"]), (-22.0, 2.0));
-    let delay = imported.presets.iter().find(|p| p.kind == "delay").expect("a delay");
+    let mut delays = imported.presets.iter().filter(|p| p.kind == "delay");
+    let delay = delays.find(|p| !p.preset.params.is_empty()).expect("a delay");
     for key in ["profile", "time_sync", "link"] {
         assert!(delay.preset.params.contains_key(key), "{key} in {:?}", delay.preset.params);
     }

@@ -1474,6 +1474,21 @@ impl SamplerBank {
         }
     }
 
+    /// Where instrument `id`'s controller is already, put there before this
+    /// bank heard it: as [`cc`](Self::cc), with no sound of its own.
+    pub fn told_cc(&mut self, id: &str, controller: u8, value: u8) {
+        if let Some(slot) = self.instruments.get_mut(id) {
+            slot.engine.block.told_cc(controller, value);
+            return;
+        }
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+            && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id)
+        {
+            preset.engines[idx].block.told_cc(controller, value);
+        }
+    }
+
     /// The pitch wheel of instrument `id`: 0 to 16 383, 8 192 at rest.
     pub fn pitch_bend(&mut self, id: &str, raw: u16) {
         self.with_block(id, |block| block.pitch_bend(raw));
