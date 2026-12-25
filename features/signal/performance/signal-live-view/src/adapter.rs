@@ -817,7 +817,9 @@ impl Rig {
                 .iter()
                 .any(|block| block.id == *id && block.kind == signal::BlockKind::Signal(kind.to_owned()))
         };
-        if let Some(block) = self.replacing.peek().clone().filter(|id| !of_kind(id)) {
+        // Looked up first: a block in its place is picked, which writes it.
+        let replacing = self.replacing.peek().clone();
+        if let Some(block) = replacing.filter(|id| !of_kind(id)) {
             self.edit_blocks(BlockEdit::Replace {
                 block,
                 with: crate::library::from_preset(kind, name, &preset),
