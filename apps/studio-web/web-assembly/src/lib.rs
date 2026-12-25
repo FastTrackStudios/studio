@@ -77,7 +77,7 @@ pub use web_drive_access::{Crowd, Heard, WebDrive, sign_in};
 pub fn unwritten_here() -> kept_drive_access::browser::Browser {
     kept_drive_access::browser::Browser {
         name: "studio-unwritten",
-        left: || false,
+        signed_in: || None,
     }
 }
 

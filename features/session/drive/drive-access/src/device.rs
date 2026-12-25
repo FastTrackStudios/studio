@@ -17,9 +17,9 @@ pub trait Device {
     /// Returns when Drive has been waited for long enough, given that what it
     /// was asked is kept here.
     async fn patience(&self);
-    /// Whether whoever was signed in here has signed out (and is not only
-    /// taken for a stranger while their sign-in can't be renewed).
-    fn left(&self) -> bool;
+    /// Which sign-in is here, also while it can't be renewed; none once
+    /// whoever it was has signed out.
+    fn signed_in(&self) -> Option<String>;
     /// `key` this page's own, until the claim is dropped or the page closed;
     /// none while another page has it.
     async fn claim(&self, key: &str) -> Option<Claim>;

@@ -121,6 +121,8 @@ pub enum Network {
     Down,
     /// It is there and carries nothing: no call is ever answered.
     Silent,
+    /// It is there, and the page's sign-in has run out.
+    SignedOut,
 }
 
 /// Drive in memory; clones share it.
@@ -196,6 +198,7 @@ impl FakeDrive {
                 why: "no network".to_owned(),
             }),
             Network::Silent => std::future::pending().await,
+            Network::SignedOut => Err(DriveError::SignedOut),
         }
     }
 

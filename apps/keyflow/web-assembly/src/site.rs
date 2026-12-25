@@ -99,7 +99,7 @@ pub async fn start(base: &str, home: &str) -> Start {
         WebDrive::new(&config.drive, None),
         Browser {
             name: "kept-drive",
-            left: || !sign_in::has_signed_in(),
+            signed_in: sign_in::signed_in,
         },
     );
     let reload = || Offer {
@@ -146,7 +146,7 @@ pub async fn start(base: &str, home: &str) -> Start {
     // A store of its own: what isn't written outlasts a sign-in.
     let device = Browser {
         name: "keyflow-unwritten",
-        left: || false,
+        signed_in: || None,
     };
     let unwritten = Unwritten::new(device, &org, session.who.as_deref());
     let mut ready = account(drive, unwritten, org, session.who).await;
@@ -165,7 +165,7 @@ pub async fn start(base: &str, home: &str) -> Start {
 fn here_device() -> Browser {
     Browser {
         name: "keyflow-here",
-        left: || false,
+        signed_in: || None,
     }
 }
 
@@ -189,7 +189,7 @@ fn apart(made: BTreeSet<String>, account: Keeps, here: Here<Browser>) -> Keeps {
 fn marks_device() -> Browser {
     Browser {
         name: "keyflow-marks",
-        left: || false,
+        signed_in: || None,
     }
 }
 

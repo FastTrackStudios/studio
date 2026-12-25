@@ -137,6 +137,14 @@ fn wrong(saved: Result<Saved, DriveError>, kept: bool) -> Option<Wrong> {
             "No connection: leave this page open until it is back, or what you changed is lost".to_owned(),
             true,
         ),
+        Err(DriveError::SignedOut) if !kept => (
+            "You're signed out: sign in again in another tab, and leave this page open, or what you changed is lost".to_owned(),
+            true,
+        ),
+        Err(DriveError::SignedOut) => (
+            "You're signed out: the setlist is kept on this device, and saved once you sign in again".to_owned(),
+            true,
+        ),
         Err(DriveError::Unreachable { .. }) => ("No connection: the setlist is saved once it is back".to_owned(), true),
         Err(why) => (format!("The setlist isn't saved: {why}"), false),
     };

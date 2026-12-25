@@ -200,12 +200,15 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
     }
 
     /// The device keeps the song at `at` as it is here while that isn't
-    /// written, and nothing of it once it is.
-    pub async fn put_away(&self, at: &str) {
+    /// written, and nothing of it once it is. Whether it could.
+    pub async fn put_away(&self, at: &str) -> bool {
         let _telling = self.telling.lock().await;
         match self.unsaved.latest(at) {
             Some(chart) => self.unwritten.put(&self.account, at, &chart).await,
-            None => self.unwritten.done(at).await,
+            None => {
+                self.unwritten.done(at).await;
+                true
+            }
         }
     }
 
@@ -227,8 +230,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         let mut saving = self.keyflow.saving;
         let mut next = self.unsaved.begin();
         while let Some((song, chart)) = next {
-            self.put_away(&song).await;
-            let said = match self.write(&song, &chart).await {
+            let kept = self.put_away(&song).await;
+            let said = match self.write(&song, &chart, kept).await {
                 // Nothing to write (what a merge made the window read again): what was said stands.
                 Ok(None) => self.said.borrow().clone().unwrap_or(Saving::Saved),
                 Ok(Some(said)) => {
@@ -266,7 +269,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
     }
 
     /// `chart` written as the song at `at`; what the status line says of it.
-    async fn write(&self, at: &str, chart: &OpenChart) -> Result<Option<Saving>, NotKept> {
+    /// `kept`: the device has it until then.
+    async fn write(&self, at: &str, chart: &OpenChart, kept: bool) -> Result<Option<Saving>, NotKept> {
         let never = |why: String| NotKept::Ever(Saving::Failed(why));
         let song = chart.song.clone().ok_or_else(|| never("this chart is not a song".to_owned()))?;
         let path = DocPath::new(at).ok_or_else(|| never(format!("{at} is no place on Drive")))?;
@@ -319,7 +323,20 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
             }
             // Put away on the device meanwhile (`unwritten`).
             Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(Saving::Failed(
-                "no connection. Kept on this device until there is one".to_owned(),
+                match kept {
+                    true => "no connection. Kept on this device until there is one",
+                    false => "no connection, and no room on this device: leave this page open until it is saved",
+                }
+                .to_owned(),
+            ))),
+            Err(DriveError::SignedOut) => Err(NotKept::Yet(Saving::Failed(
+                match kept {
+                    true => "you're signed out. Kept on this device: reload the page and sign in to save it",
+                    false => {
+                        "you're signed out, and there is no room on this device: sign in again in another tab, and leave this one open"
+                    }
+                }
+                .to_owned(),
             ))),
             Err(why) => Err(NotKept::Yet(Saving::Failed(format!(
                 "{}: {why}. Trying again shortly",

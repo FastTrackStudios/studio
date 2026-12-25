@@ -183,3 +183,47 @@ fn what_is_written_new_is_listed_with_no_network_and_so_are_the_folders_made_for
         assert_eq!(block_on(page.read(&band(), file)), Ok(b"made here".to_vec()));
     }
 }
+
+#[test]
+fn while_the_sign_in_cant_be_renewed_what_was_read_is_still_there() {
+    let (drive, _, page) = kept();
+    block_on(page.session()).expect("signed in");
+    let first = open(&page);
+    drive.network(Network::SignedOut);
+    assert_eq!(open(&page), first);
+}
+
+#[test]
+fn once_signed_out_nothing_opens_here_with_no_network_either() {
+    let (drive, device, page) = kept();
+    block_on(page.session()).expect("signed in");
+    open(&page).1.expect("read, so kept");
+    drive.network(Network::Down);
+    device.left.set(true);
+    let next = Kept::new(drive, device.clone());
+    assert!(block_on(next.session()).is_err(), "nobody's songs to list");
+    assert!(device.things.borrow().is_empty(), "and none of them are left on the device");
+}
+
+/// Ann signed out in another app, Bob signed in, and there's no network: what
+/// was kept for Ann isn't shown to Bob, and what's Bob's isn't shown on the
+/// page Ann has open.
+#[test]
+fn what_is_kept_is_shown_to_whom_it_was_kept_for_alone() {
+    let (drive, device, anns) = kept();
+    *device.sign_in.borrow_mut() = "ann".into();
+    block_on(anns.session()).expect("signed in");
+    open(&anns).1.expect("read, so kept");
+    drive.network(Network::Down);
+    open(&anns).1.expect("hers, with no network");
+    *device.sign_in.borrow_mut() = "bob".into();
+    for page in [anns, Kept::new(drive.clone(), device.clone())] {
+        assert!(block_on(page.session()).is_err());
+        assert!(open(&page).1.is_err());
+    }
+    // And hers are hers again when it's she who is signed in.
+    *device.sign_in.borrow_mut() = "ann".into();
+    let hers = Kept::new(drive, device);
+    assert!(block_on(hers.session()).expect("kept").signed_in);
+    open(&hers).1.expect("kept");
+}
