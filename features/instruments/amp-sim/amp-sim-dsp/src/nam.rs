@@ -12,6 +12,8 @@
 //! Scratch buffers (`in_mono`, `out_mono`) are pre-sized at
 //! `reset(sample_rate, max_block)` time so the hot path doesn't allocate.
 
+use dsp_core::Glide;
+use dsp_core::rate_match::RateMatch;
 use neural_amp_modeler::NamModel;
 
 /// Decibels → linear gain factor.
@@ -31,6 +33,11 @@ pub struct NamProcessor {
     /// The block the model was last reset for: its buffers hold no more,
     /// so a longer block runs through it in pieces of this.
     model_block: usize,
+    /// The trims on their way to where they're set.
+    glides: [Glide; 2],
+    /// The way to the rate the capture was made at and back, when it isn't
+    /// the rig's: at another rate it's another amp.
+    matched: Option<RateMatch>,
     /// Path the model was loaded from — for the UI label.
     pub model_path: String,
     /// Display name (filename stem) — cached so the UI doesn't touch the
@@ -56,6 +63,18 @@ pub struct NamProcessor {
     prepared: bool,
 }
 
+/// `model` ready for blocks of up to `max_block` frames at `sample_rate`: run
+/// at its own rate when it says one, by the way there and back returned.
+fn prepare(model: &mut NamModel, sample_rate: f64, max_block: usize) -> Option<RateMatch> {
+    let own = model.expected_sample_rate().unwrap_or(sample_rate);
+    let matched = RateMatch::new(sample_rate, own, max_block);
+    match &matched {
+        Some(matched) => model.reset(own, matched.inner_block()),
+        None => model.reset(sample_rate, max_block),
+    }
+    matched
+}
+
 impl NamProcessor {
     /// Load a `.nam` model from disk and prepare it for `sample_rate` /
     /// `max_block` frames. The display name is derived from the
@@ -69,13 +88,15 @@ impl NamProcessor {
         let path = crate::assets::on_disk(path.as_ref()).map_err(|e| e.to_string())?;
         let path = path.as_path();
         let mut model = NamModel::load(path)?;
-        model.reset(sample_rate, max_block);
+        let matched = prepare(&mut model, sample_rate, max_block);
         let display_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("NAM").to_string();
         Ok(Self {
             model,
             in_mono: vec![0.0; max_block],
             out_mono: vec![0.0; max_block],
             model_block: max_block,
+            glides: [Glide::new(sample_rate); 2],
+            matched,
             model_path: path.to_string_lossy().to_string(),
             display_name,
             input_gain_db: 0.0,
@@ -96,13 +117,15 @@ impl NamProcessor {
     /// Returns an error if the bytes are not a model this engine can run.
     pub fn from_bytes(bytes: &[u8], name: impl Into<String>, sample_rate: f64, max_block: usize) -> Result<Self, String> {
         let mut model = NamModel::from_bytes(bytes)?;
-        model.reset(sample_rate, max_block);
+        let matched = prepare(&mut model, sample_rate, max_block);
         let name = name.into();
         Ok(Self {
             model,
             in_mono: vec![0.0; max_block],
             out_mono: vec![0.0; max_block],
             model_block: max_block,
+            glides: [Glide::new(sample_rate); 2],
+            matched,
             display_name: crate::assets::stem(&name),
             model_path: name,
             input_gain_db: 0.0,
@@ -124,8 +147,8 @@ impl NamProcessor {
 
     /// Sample rate the model was trained at, if the `.nam` file declares it
     /// (modern format, v0.5+). Guitar models are usually 48 kHz; running the
-    /// model at a different host rate shifts its voicing/pitch, so the rig
-    /// uses this to warn (and, later, to resample).
+    /// model at a different host rate shifts its voicing/pitch, so it's
+    /// always run at this one, the sound brought to it and back.
     // r[impl sampler.nam.expected-rate]
     #[must_use]
     pub fn expected_sample_rate(&self) -> Option<f64> {
@@ -167,7 +190,9 @@ impl NamProcessor {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let path = std::path::PathBuf::from(&self.model_path);
-            let loudness = crate::nam_calibrate::measured_loudness(&mut self.model, &path, self.sample_rate, max_block);
+            let rate = self.model.expected_sample_rate().unwrap_or(self.sample_rate);
+            let loudness = crate::nam_calibrate::measured_loudness(&mut self.model, &path, rate, max_block);
+            self.matched = prepare(&mut self.model, self.sample_rate, max_block);
             self.model_block = max_block;
             loudness
         }
@@ -187,8 +212,18 @@ impl NamProcessor {
         self.sample_rate = sample_rate;
         self.in_mono.resize(max_block, 0.0);
         self.out_mono.resize(max_block, 0.0);
-        self.model.reset(sample_rate, max_block);
+        self.matched = prepare(&mut self.model, sample_rate, max_block);
+        self.glides = [Glide::new(sample_rate); 2];
         self.model_block = max_block;
+    }
+
+    /// How many frames late it plays: none, but for the way to the
+    /// capture's own rate and back.
+    #[must_use]
+    pub fn latency_frames(&self) -> u32 {
+        self.matched
+            .as_ref()
+            .map_or(0, |matched| u32::try_from(matched.latency()).unwrap_or(0))
     }
 
     /// Run the model over the first `frames` of the mono scratch, in pieces
@@ -199,7 +234,11 @@ impl NamProcessor {
         let mut at = 0;
         while at < frames {
             let n = (frames - at).min(step);
-            self.model.process(&self.in_mono[at..at + n], &mut self.out_mono[at..at + n]);
+            let (from, to) = (&self.in_mono[at..at + n], &mut self.out_mono[at..at + n]);
+            match &mut self.matched {
+                Some(matched) => matched.process(from, to, |from, to| self.model.process(from, to)),
+                None => self.model.process(from, to),
+            }
             at += n;
         }
     }
@@ -227,12 +266,12 @@ impl NamProcessor {
         for i in 0..frames {
             let l = inout[2 * i] as f64;
             let r = inout[2 * i + 1] as f64;
-            self.in_mono[i] = ((l + r) * 0.5) * gin;
+            self.in_mono[i] = ((l + r) * 0.5) * self.glides[0].next(gin);
         }
         self.run_model(frames);
         // Broadcast mono back to both channels with output gain.
         for i in 0..frames {
-            let y = (self.out_mono[i] * gout) as f32;
+            let y = (self.out_mono[i] * self.glides[1].next(gout)) as f32;
             inout[2 * i] = y;
             inout[2 * i + 1] = y;
         }
@@ -292,7 +331,7 @@ impl PluginInstance for NamProcessor {
     }
 
     fn latency(&mut self) -> u32 {
-        0
+        self.latency_frames()
     }
 
     // r[impl sampler.nam.prepared-flag]
@@ -330,11 +369,11 @@ impl PluginInstance for NamProcessor {
         for i in 0..frames {
             let l = in_l[i] as f64;
             let r = in_r[i] as f64;
-            self.in_mono[i] = ((l + r) * 0.5) * gin;
+            self.in_mono[i] = ((l + r) * 0.5) * self.glides[0].next(gin);
         }
         self.run_model(frames);
         for i in 0..frames {
-            let y = (self.out_mono[i] * gout) as f32;
+            let y = (self.out_mono[i] * self.glides[1].next(gout)) as f32;
             out_l[i] = y;
             out_r[i] = y;
         }

@@ -30,7 +30,7 @@ pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};
 // The foot bar and its buttons: Session's window has one too.
 pub use tablet::{
-    Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, SignalBrowser, SignalLive, SignalMacros, SignalProfile,
+    Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, SignalBrowser, SignalKept, SignalLive, SignalMacros, SignalProfile,
     SignalSwitches, SongSwitch, ViewPrefs,
 };
 pub use tablet::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};

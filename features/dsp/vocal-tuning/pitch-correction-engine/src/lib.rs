@@ -193,6 +193,8 @@ pub struct PitchCorrection {
     keys: [u8; 128],
     /// The notes it goes to now.
     aimed: Notes,
+    /// The mix and the gain, on their way to where they're set.
+    glides: [dsp_core::Glide; 2],
 }
 
 fn defaults() -> [f64; COUNT] {
@@ -227,6 +229,7 @@ impl PitchCorrection {
             0,
             [0; 128],
             first.notes,
+            [dsp_core::Glide::new(f64::from(hz)); 2],
         )
     }
 }
@@ -404,6 +407,8 @@ impl Processor for PitchCorrectionProcessor {
         let (Wanted { mix, gain, .. }, late) = (self.wanted, self.dsp.latency() as usize);
         let frames = (block.frames as usize).min(input.frames()).min(out.frames());
         for n in 0..frames {
+            let [mix_now, gain_now] = &mut self.glides;
+            let (mix, gain) = (mix_now.next(f64::from(mix)) as f32, gain_now.next(f64::from(gain)) as f32);
             let mut moved = n % LOOK == 0 && self.wanted.target == Target::Chords;
             while let Some(event) = keys.next_if(|event| event.offset as usize <= n) {
                 self.key(event);

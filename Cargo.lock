@@ -7673,6 +7673,7 @@ dependencies = [
  "atomic_float",
  "dsp-core",
  "ebur128",
+ "libm",
  "parking_lot",
  "realfft",
 ]
@@ -16090,7 +16091,9 @@ dependencies = [
 name = "old-signal-import"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "delay",
+ "eq",
  "facet",
  "facet-styx",
  "modulation",
@@ -17204,6 +17207,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "midi",
  "parameters",
  "pitch-correction",
@@ -21247,6 +21251,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -25463,6 +25468,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",

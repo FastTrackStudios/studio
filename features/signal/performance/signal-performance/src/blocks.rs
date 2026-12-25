@@ -118,8 +118,8 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
     match edit {
         BlockEdit::Add { mut block, after } => {
             let (lane, at) = place(chain, after.as_deref())?;
+            block.id = free_id(chain, &block.id);
             let layer = &mut chain.lanes[lane];
-            block.id = free_id(layer, &block.id);
             let id = block.id.clone();
             join(layer, at, block);
             Ok(Some(id))
@@ -157,9 +157,9 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
         }
         BlockEdit::Stack { block } => {
             let (lane, at) = find(chain, &block)?;
+            let mut copy = chain.lanes[lane].blocks[at].clone();
+            copy.id = free_id(chain, &copy.id);
             let layer = &mut chain.lanes[lane];
-            let mut copy = layer.blocks[at].clone();
-            copy.id = free_id(layer, &copy.id);
             let id = copy.id.clone();
             layer.blocks.insert(at + 1, copy);
             Ok(Some(id))
@@ -351,7 +351,7 @@ fn settle(chain: &mut Chain, from: usize, to: usize, mut moved: Block) -> Block 
     if from == to {
         return moved;
     }
-    let id = free_id(&chain.lanes[to], &moved.id);
+    let id = free_id(chain, &moved.id);
     let (was, now) = (chain.lanes[from].name.clone(), chain.lanes[to].name.clone());
     for target in chain.macros.iter_mut().flat_map(|knob| &mut knob.targets) {
         if target.lane == was && target.block == moved.id {
@@ -370,10 +370,11 @@ fn let_go(chain: &mut Chain, lane: &str, block: &str) {
     }
 }
 
-/// `base` when no block of `layer` has it, else `base-2`, `base-3`…
-/// (counting on from a base that ends so).
-fn free_id(layer: &Layer, base: &str) -> String {
-    let taken = |id: &str| layer.blocks.iter().any(|block| block.id == id);
+/// `base` when no block of `chain` has it, else `base-2`, `base-3`…
+/// (counting on from a base that ends so). In any layer: a knob's edit names
+/// the block alone, and would go to the first of two.
+fn free_id(chain: &Chain, base: &str) -> String {
+    let taken = |id: &str| chain.lanes.iter().flat_map(|layer| &layer.blocks).any(|block| block.id == id);
     if !taken(base) {
         return base.to_string();
     }
@@ -633,5 +634,23 @@ mod tests {
             assert_eq!(edit_blocks(&mut chain, edit), Err(BlockError::NoBlock("gone".into())));
         }
         assert_eq!(chain, before);
+    }
+
+    /// A knob's edit names a block alone: no two of a patch share an id,
+    /// whichever layers they're in.
+    #[test]
+    fn a_new_block_has_an_id_no_layer_has() {
+        let mut chain = chain();
+        let mut other = chain.lanes[0].clone();
+        other.name = "Time".into();
+        other.blocks = alloc::vec![Block::signal("delay", "delay")];
+        chain.lanes.push(other);
+        let add = BlockEdit::Add {
+            block: Block::signal("delay", "delay"),
+            after: Some("amp".into()),
+        };
+        assert_eq!(edit_blocks(&mut chain, add), Ok(Some("delay-2".into())));
+        let stack = BlockEdit::Stack { block: "delay".into() };
+        assert_eq!(edit_blocks(&mut chain, stack), Ok(Some("delay-3".into())));
     }
 }

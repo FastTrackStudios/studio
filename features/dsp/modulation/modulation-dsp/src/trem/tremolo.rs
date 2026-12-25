@@ -35,6 +35,8 @@ pub struct Tremolo {
     // Harmonic tremolo filters
     lp: Biquad,
     hp: Biquad,
+    /// The crossover the filters are made for.
+    split_at: f64,
 
     sample_rate: f64,
 }
@@ -48,14 +50,21 @@ impl Tremolo {
             crossover_freq: 800.0,
             lp: Biquad::new(),
             hp: Biquad::new(),
+            split_at: 0.0,
             sample_rate: 48000.0,
         }
     }
 
     pub fn update(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
-        self.lp.set(FilterType::Lowpass, self.crossover_freq, 0.707, sample_rate);
-        self.hp.set(FilterType::Highpass, self.crossover_freq, 0.707, sample_rate);
+        self.split();
+    }
+
+    /// The filters made for the crossover as it is, ringing on.
+    fn split(&mut self) {
+        self.split_at = self.crossover_freq;
+        self.lp.set(FilterType::Lowpass, self.crossover_freq, 0.707, self.sample_rate);
+        self.hp.set(FilterType::Highpass, self.crossover_freq, 0.707, self.sample_rate);
     }
 
     /// Apply tremolo to a sample given the modulation value (0..1).
@@ -72,6 +81,9 @@ impl Tremolo {
         match self.mode {
             TremMode::Mono | TremMode::Stereo => sample * gain,
             TremMode::Harmonic => {
+                if self.split_at != self.crossover_freq {
+                    self.split();
+                }
                 let low = self.lp.tick(sample, ch);
                 let high = self.hp.tick(sample, ch);
                 low.mul_add(gain, high * gain_inv)

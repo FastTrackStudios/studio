@@ -89,6 +89,7 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
         }
     };
     let mut out = [Vec::new(), Vec::new()];
+    let [mut mixes, mut gains] = [dsp_core::Glide::new(f64::from(RATE.hz())); 2];
     for n in 0..blocks {
         let before = values;
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
@@ -108,6 +109,7 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
         let (declared, wet_back) = (chain.latency(), 0);
         let (mix, gain) = (values.get(id::MIX), values.output_gain());
         for (k, at) in range.enumerate() {
+            let (mix, gain) = (mixes.next(mix), gains.next(gain));
             wet.push([left[k], right[k]]);
             dry.push([f64::from(input(at, 0)), f64::from(input(at, 1))]);
             let ([wl, wr], [dl, dr]) = (back(&wet, wet_back), back(&dry, declared));

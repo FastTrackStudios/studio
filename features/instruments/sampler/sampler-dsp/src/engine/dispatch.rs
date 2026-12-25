@@ -847,6 +847,9 @@ impl SampleEngine {
     /// at full volume even under a pianissimo passage. Scale by the smoothed
     /// recent velocity (with a small floor so it never vanishes entirely).
     pub(crate) fn trigger_pedal_noise(&mut self, down: bool) {
+        if self.told {
+            return;
+        }
         let state_note = u8::from(down); // 1 = pedal down/press, 0 = up/release
         let ids: arrayvec::ArrayVec<Name, 16> = self
             .patch
