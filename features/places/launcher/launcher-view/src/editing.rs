@@ -87,7 +87,7 @@ pub fn AskSignIn(
         Some(only_here) if (only_here.for_now)() => {
             "These are only in this browser, which may clear them. Save a copy, or sign in to keep them."
         }
-        _ if editing => "Setlists made here stay on this device. Sign in to have them everywhere.",
+        _ if editing => "Setlists made here are kept in this browser only. Sign in to have them everywhere.",
         _ => "Sign in to keep your setlists.",
     };
     rsx! {

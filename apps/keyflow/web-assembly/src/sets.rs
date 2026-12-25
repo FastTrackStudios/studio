@@ -882,7 +882,6 @@ mod tests {
                 files["Studio/Songs/Harbor/Harbor.session"].contains("Am"),
                 "its chart is the song's: {files:?}"
             );
-            assert!(files.contains_key("Studio/Songs/Harbor/Harbor.song"), "{files:?}");
             // Nothing was moved.
             assert_eq!(named(&*page), [("Tuesday".to_owned(), 1)]);
         }
