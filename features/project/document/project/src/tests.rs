@@ -2990,3 +2990,26 @@ fn notes_cut_where_the_tempo_stays_are_cut_by_the_second() {
         .unwrap();
     assert_eq!(cut.items.get(ItemId(20)).unwrap().offset, 2.5);
 }
+
+/// Lighting's clips are in beats: in a project on beats, a tempo edit changes
+/// neither its rate nor the beat a trimmed one starts from.
+#[test]
+fn a_tempo_edit_leaves_lighting_on_its_beats() {
+    let mut lights = item(10, 1);
+    (lights.kind, lights.position, lights.length, lights.offset) = ("lighting".into(), 4.0, 8.0, 2.0);
+    let before = ProjectState::from_parts([track(1)], [])
+        .apply_all(&[
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(0.0, 120.0),
+            }
+            .into(),
+            TimebaseAction::SetProjectTimebase { timebase: Timebase::Beats }.into(),
+            ItemAction::AddItem { item: lights }.into(),
+        ])
+        .unwrap();
+    let after = before.apply(&TempoAction::SetPointTempo { index: 0, bpm: 60.0 }.into()).unwrap();
+    let now = after.items.get(ItemId(10)).unwrap();
+    assert!(same(now.position, 8.0) && same(now.length, 16.0), "{now:?}");
+    assert!(same(now.rate, 1.0), "as fast as the song: {}", now.rate);
+    assert!(same(now.offset, 4.0), "four beats in, as before: {}", now.offset);
+}

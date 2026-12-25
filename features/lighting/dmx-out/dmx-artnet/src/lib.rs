@@ -250,6 +250,7 @@ impl Sender {
             })
             .collect();
         self.terminate(&let_go);
+        self.ends(let_go.iter().filter(|(number, gone)| sacn_of(&self.config, **number).as_ref() == Some(*gone)).map(|(number, _)| *number));
         let was = std::mem::replace(&mut self.config, config);
         let Inner {
             universes,
@@ -359,20 +360,18 @@ impl Sender {
             let Some(state) = inner.universes.get_mut(number) else {
                 continue;
             };
-            if cfg.sacn.is_some()
-                && let Some((ended, began)) = inner.ended.get_mut(number)
-                && *ended
-            {
-                if began.is_some_and(|began| now.saturating_duration_since(began) < BEGINS_AGAIN) {
-                    continue;
-                }
-                (*ended, *began) = (false, Some(now));
-            }
-            if !state.limiter.should_send(data, now) {
+            let soon = |began: &Option<Instant>| began.is_some_and(|began| now.saturating_duration_since(began) < BEGINS_AGAIN);
+            let waits = cfg.sacn.is_some() && inner.ended.get(number).is_some_and(|(ended, began)| *ended && soon(began));
+            if (waits && cfg.artnet.is_none()) || !state.limiter.should_send(data, now) {
                 continue;
             }
-            let mut arrived = true;
-            if let (Some(sacn), Some(sock)) = (&cfg.sacn, &self.sacn_socket) {
+            // Its sACN, still waiting, is owed.
+            let mut arrived = !waits;
+            if let Some((ended, began)) = inner.ended.get_mut(number).filter(|(ended, _)| *ended && !waits) {
+                (*ended, *began) = (false, Some(now));
+            }
+            if !waits
+                && let (Some(sacn), Some(sock)) = (&cfg.sacn, &self.sacn_socket) {
                 let pkt = sacn::data_packet(&self.cid, &self.source_name, sacn.priority, state.sacn_seq, *number, data);
                 state.sacn_seq = state.sacn_seq.wrapping_add(1);
                 arrived &= send_sacn(sock, sacn, *number, &pkt, &mut inner.errors, &mut inner.reported);
@@ -421,6 +420,15 @@ impl Sender {
             .filter_map(|(number, output)| Some((*number, output.sacn.clone()?)))
             .collect();
         self.terminate(&every);
+        self.ends(every.keys().copied());
+    }
+
+    /// `universes`' sACN streams end everywhere they went.
+    fn ends(&self, universes: impl Iterator<Item = u16>) {
+        let mut inner = self.lock();
+        for number in universes {
+            inner.ended.entry(number).or_default().0 = true;
+        }
     }
 
     /// The stream-terminated frame, three times, to where each universe of
@@ -446,7 +454,6 @@ impl Sender {
                 send_sacn(sock, sacn, *number, &pkt, &mut inner.errors, &mut inner.reported);
             }
             state.limiter.reset();
-            inner.ended.entry(*number).or_default().0 = true;
         }
     }
 

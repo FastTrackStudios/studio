@@ -13,6 +13,7 @@
 //! every pulse of a tenth or more counts ([`SWING`]), and each dimmer's and
 //! emitter's own: a dim flicker is a strobe too, and so is red swapped with
 //! blue, or white over a steady blue, where the brightest channel is still.
+//! Channels that come up together, none going down between, are one flash.
 //!
 //! Its memory belongs to whoever sends, so it outlives the show, the song and
 //! the rig.
@@ -122,44 +123,72 @@ impl Pulse {
         !self.up && self.turned < NEVER_DARK && light - self.turned >= SWING
     }
 
-    fn goes_to(&mut self, light: f32) {
-        if self.flashes(light) || (self.up && self.turned - light >= SWING) {
+    fn falls(self, light: f32) -> bool {
+        self.up && self.turned - light >= SWING
+    }
+
+    /// `slack`: how far under where it was isn't darker.
+    fn goes_to(&mut self, light: f32, slack: f32) {
+        if self.flashes(light) || self.falls(light) {
             *self = Pulse {
                 turned: light,
                 up: !self.up,
             };
         } else if self.up {
             self.turned = self.turned.max(light);
-        } else if light < self.turned - CREEP / 10.0 {
-            // A byte's rounding under where it crept to isn't darker.
+        } else if light < self.turned - slack {
             self.turned = light;
         }
     }
 }
 
 /// What a lamp's light last did.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Shown {
     /// Each emitter's and each dimmer's.
     pulses: Vec<Pulse>,
-    /// The bytes its dimmers and emitters were sent.
+    /// The bytes its emitters and dimmers were sent, and whether its shutter
+    /// was closed.
     bytes: Vec<u8>,
+    shut: bool,
+    /// One of its lights went down since its last flash: up again is another.
+    fallen: bool,
     /// Another lamp has one of its channels (it's one of a bar's, or the bar).
     shared: bool,
 }
 
+impl Shown {
+    /// It would flash, its lights at `lights`.
+    fn flashes(&self, lights: impl Iterator<Item = f32> + Clone) -> bool {
+        let mut each = self.pulses.iter().zip(lights);
+        let fallen = self.fallen || each.clone().any(|(pulse, light)| pulse.falls(light));
+        fallen && each.any(|(pulse, light)| pulse.flashes(light))
+    }
+}
+
 impl Lamp {
     /// Its light by each emitter, under its dimmers, then by each dimmer, in
-    /// its colour.
-    fn lights<'a>(&'a self, sent: &'a Universe) -> impl Iterator<Item = f32> + 'a {
-        let dimmer = brightest(&self.dimmers, sent).unwrap_or(1.0);
-        let colour = brightest(&self.emitters, sent).unwrap_or(1.0);
+    /// its colour; with neither, whether it's open. Dark behind a closed
+    /// shutter.
+    fn lights<'a>(&'a self, sent: &'a Universe) -> impl Iterator<Item = f32> + Clone + 'a {
+        let open = if self.is_shut(sent) { 0.0 } else { 1.0 };
+        let dimmer = brightest(&self.dimmers, sent).unwrap_or(1.0) * open;
+        let colour = brightest(&self.emitters, sent).unwrap_or(1.0) * open;
         let emitters = self.emitters.iter().map(move |level| level.share(sent) * dimmer);
-        emitters.chain(self.dimmers.iter().map(move |level| level.share(sent) * colour))
+        let dimmers = self.dimmers.iter().map(move |level| level.share(sent) * colour);
+        let bare = self.emitters.is_empty() && self.dimmers.is_empty();
+        emitters.chain(dimmers).chain(bare.then_some(open))
+    }
+
+    fn is_shut(&self, sent: &Universe) -> bool {
+        self.strobe.as_ref().is_some_and(|strobe| {
+            let byte = strobe.channels.first().and_then(|at| sent.get(usize::from(*at)));
+            strobe.closed != byte_of(strobe.shutter.open) && byte == Some(&strobe.closed)
+        })
     }
 
     fn light_channels(&self) -> impl Iterator<Item = u16> {
-        self.dimmers.iter().chain(&self.emitters).map(|level| level.channel)
+        self.emitters.iter().chain(&self.dimmers).map(|level| level.channel)
     }
 
     fn channels(&self) -> impl Iterator<Item = u16> {
@@ -220,6 +249,7 @@ impl Wire {
             .enumerate()
             .filter_map(|(i, lamp)| Some((index(i), lamp.strobe.as_ref()?.shutter.clone())));
         let mut state = SafetyState::for_channels(lamps.len()).with_shutters(shutters);
+        state.on_wire = true;
         // The same fixture; else (its mode or its address changed) one that
         // had one of its channels: it has flashed as often.
         let was = |lamp: &Lamp| {
@@ -232,13 +262,27 @@ impl Wire {
         let before: Vec<Option<usize>> = lamps.iter().map(was).collect();
         state.carry_from(&self.state, |chan| before.get(usize::try_from(chan).ok()?).copied().flatten().map(index));
         let shown = |(i, lamp): (usize, &Lamp)| {
-            let same = before[i].filter(|was| self.lamps[*was].is(lamp));
-            let mut shown = same.and_then(|was| self.shown.get(was).cloned()).unwrap_or_default();
+            // What each of its channels last did, wherever in it that is now.
+            let old = before[i].map(|was| (&self.lamps[was], &self.shown[was]));
+            let at = |channel: u16| old.and_then(|(was, _)| was.light_channels().position(|its| its == channel));
+            let bytes = lamp.light_channels().map(|channel| old?.1.bytes.get(at(channel)?).copied());
+            let pulse = |channel: u16| old.and_then(|(_, shown)| shown.pulses.get(at(channel)?).copied());
+            let mut pulses: Vec<Pulse> = lamp.light_channels().map(|channel| pulse(channel).unwrap_or_default()).collect();
+            if pulses.is_empty() {
+                let bare = old.filter(|(was, _)| was.light_channels().next().is_none());
+                pulses.push(bare.and_then(|(_, shown)| shown.pulses.first().copied()).unwrap_or_default());
+            }
+            let mut shown = Shown {
+                pulses,
+                bytes: bytes.collect::<Option<Vec<u8>>>().unwrap_or_default(),
+                shut: old.is_some_and(|(_, shown)| shown.shut),
+                fallen: old.is_none_or(|(_, shown)| shown.fallen),
+                shared: false,
+            };
             let others = lamps.iter().enumerate().filter(|(other, _)| *other != i).map(|(_, other)| other);
             shown.shared = others
                 .filter(|other| other.universe == lamp.universe)
                 .any(|other| other.light_channels().any(|at| lamp.light_channels().any(|its| its == at)));
-            shown.pulses.resize(lamp.light_channels().count(), Pulse::default());
             shown
         };
         self.shown = lamps.iter().enumerate().map(shown).collect();
@@ -316,20 +360,25 @@ impl Wire {
                 self.hold_pulse(i, &mut levels[slot], seconds);
             }
         }
+        let none = self.rules.venue_ceiling_hz < 1.0;
         // As they go out: one's channels may be another's.
         for (((lamp, slot), shown), memory) in self.lamps.iter().zip(&slots).zip(&mut self.shown).zip(&mut self.state.fixtures) {
             let sent = slot.map_or(&[0; 512], |slot| &levels[slot]);
-            let mut flashed = false;
             // A universe not sent is dark, whichever way its dimmers run.
             let lights = lamp.lights(sent).map(|light| if slot.is_some() { light } else { 0.0 });
+            let flashed = shown.flashes(lights.clone());
+            // Where it crept to, less a byte's rounding, isn't darker.
+            let slack = if none { CREEP / 10.0 } else { 0.0 };
             for (pulse, light) in shown.pulses.iter_mut().zip(lights) {
-                flashed |= pulse.flashes(light);
-                pulse.goes_to(light);
+                shown.fallen |= pulse.falls(light);
+                pulse.goes_to(light, slack);
             }
-            if flashed && !memory.flashes.has(self.state.now) {
+            if flashed {
+                shown.fallen = false;
                 memory.flashes.add(self.state.now);
             }
             shown.bytes.clear();
+            shown.shut = lamp.is_shut(sent);
             if slot.is_some() {
                 let byte = |channel: u16| sent.get(usize::from(channel)).copied().unwrap_or(0);
                 shown.bytes.extend(lamp.light_channels().map(byte));
@@ -341,18 +390,19 @@ impl Wire {
     fn hold_pulse(&mut self, i: usize, levels: &mut Universe, seconds: f32) {
         let (lamp, shown, memory) = (&self.lamps[i], &mut self.shown[i], &self.state.fixtures[i]);
         let frame = Frame::at(&self.rules, self.state.now, f64::from(seconds.max(0.0)));
-        let flashes = lamp.lights(levels).zip(&shown.pulses).any(|(light, pulse)| pulse.flashes(light));
-        // One counted in this frame already is this one.
-        if !flashes || memory.flashes.has(frame.now) || memory.flashed(frame) < frame.allowed {
+        if self.rules.venue_ceiling_hz >= DMX_MAX_FLASH_HZ || !shown.flashes(lamp.lights(levels)) || memory.flashed(frame) < frame.allowed {
             return;
         }
         let asked = lamp.lights(levels).fold(0.0, f32::max);
-        if frame.allowed > 0 && !shown.shared && shown.bytes.len() == shown.pulses.len() {
+        if frame.allowed > 0 && !shown.shared && shown.bytes.len() == shown.pulses.len() && lamp.light_channels().next().is_some() {
             // As it was, colour and all, and no brighter than it's asked for.
             for (channel, byte) in lamp.light_channels().zip(&shown.bytes) {
                 if let Some(at) = levels.get_mut(usize::from(channel)) {
                     *at = *byte;
                 }
+            }
+            if let Some(strobe) = lamp.strobe.as_ref().filter(|_| shown.shut) {
+                strobe.put(levels, strobe.closed);
             }
             let held = lamp.lights(levels).fold(0.0, f32::max);
             if held > asked {
@@ -360,7 +410,7 @@ impl Wire {
             }
             return;
         }
-        // Down to what isn't a flash: its dimmers if they do, else each emitter
+        // Down to what isn't a flash: its dimmers if they flash, else each emitter
         // that does (one lit steadily beside it is left alone). With none
         // allowed, ever, that comes up slowly, or a stage once dark would stay
         // so.
@@ -378,7 +428,8 @@ impl Wire {
             }
         }
         let (emitters, dimmers) = shares.split_at(lamp.emitters.len());
-        if dimmers.iter().any(|share| *share < 1.0) {
+        // A dimmer that's another lamp's too is left to it.
+        if dimmers.iter().any(|share| *share < 1.0) && !(shown.shared && !emitters.is_empty()) {
             lamp.scale(levels, shares.iter().copied().fold(1.0, f32::min));
             return;
         }

@@ -687,7 +687,7 @@ pub(crate) fn runs_into(starts: &[f64], fades: &[f32], take: usize) -> Option<f3
 pub fn show_start<'a>(items: impl IntoIterator<Item = &'a Item>) -> f64 {
     items
         .into_iter()
-        .map(|item| lighting_item::content_start(item))
+        .map(lighting_item::content_start)
         .reduce(f64::min)
         .unwrap_or(0.0)
 }

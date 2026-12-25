@@ -141,7 +141,7 @@ impl Memory {
         // Its next flash is seen, and has to fit too.
         let sent = self.shutter.under(self.asked, room).and_then(|(value, hz)| {
             let turned = self.turn.map_or(1.0, |was| f64::from(hz).mul_add(frame.seconds, was));
-            let seen = turned >= 1.0 && self.level >= FALL;
+            let seen = turned >= 1.0 && self.level >= if frame.on_wire { wire::SWING } else { FALL };
             (!seen || self.flashed(frame) < frame.allowed).then_some((value, turned, seen))
         });
         let Some((value, turned, seen)) = sent else {
@@ -209,6 +209,8 @@ pub struct SafetyState {
     movers: Vec<Mover>,
     /// The wire holds the frame of a stop: no head turns.
     held: bool,
+    /// It's [`wire`]'s, which counts the light's flashes itself.
+    on_wire: bool,
     /// What the last frames left, a ring: the next goes at `next`. Empty
     /// without [`taking_back`](Self::taking_back).
     past: Vec<After>,
@@ -237,6 +239,7 @@ impl SafetyState {
             beat: Beat::default(),
             movers: Vec::new(),
             held: false,
+            on_wire: false,
             past: Vec::new(),
             next: 0,
         }
@@ -527,6 +530,7 @@ struct Frame {
     seconds: f64,
     allowed: usize,
     panic: bool,
+    on_wire: bool,
 }
 
 /// Half a frame at the slowest DMX is sent, seconds.
@@ -536,7 +540,10 @@ impl Frame {
     fn advance(rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> Frame {
         let step = f64::from(frame_seconds.max(0.0));
         state.now += step;
-        Frame::at(rules, state.now, step)
+        Frame {
+            on_wire: state.on_wire,
+            ..Frame::at(rules, state.now, step)
+        }
     }
 
     /// The frame at `now`, `step` after the last.
@@ -557,6 +564,7 @@ impl Frame {
             seconds: step,
             allowed,
             panic: rules.panic,
+            on_wire: false,
         }
     }
 }
@@ -592,7 +600,7 @@ fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
             }
         }
         let light = out * colour;
-        if light >= RISE && (memory.low < FALL || light - memory.low >= RISE) {
+        if !frame.on_wire && light >= RISE && (memory.low < FALL || light - memory.low >= RISE) {
             if memory.flashed(frame) >= frame.allowed {
                 // The light it had, in this colour. A protected range still
                 // holds over a held level.

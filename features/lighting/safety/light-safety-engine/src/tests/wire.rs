@@ -169,10 +169,10 @@ fn a_lamp_with_only_a_shutter_is_held_shut() {
 }
 
 /// No flash allowed at all: the house lights, which may never go under 0.6,
-/// come on; nothing else does.
+/// come on; anything else creeps up.
 #[test]
 fn with_no_flash_allowed_the_house_lights_still_come_on() {
-    for (least, level) in [(0.6, 153), (0.0, 0)] {
+    for (least, levels_to) in [(0.6, 153..=153), (0.0, 10..=90)] {
         let mut wire = Wire::default();
         wire.set(&[Lamp { least, ..head() }], 0.0);
         let mut levels = [[0; 512]];
@@ -180,7 +180,7 @@ fn with_no_flash_allowed_the_house_lights_still_come_on() {
             levels[0][..3].copy_from_slice(&[153, 255, 255]);
             wire.clamp(&[1], &mut levels, &[], FRAME);
         }
-        assert_eq!(levels[0][0], level);
+        assert!(levels_to.contains(&levels[0][0]), "{}", levels[0][0]);
     }
 }
 
@@ -321,5 +321,77 @@ fn a_macro_rests_under_a_ceiling() {
         levels[0][5] = 200;
         wire.clamp(&[1], &mut levels, &[], FRAME);
         assert_eq!(levels[0][5], goes);
+    }
+}
+
+/// Red, green and blue faded up to a colour together are one flash, and a
+/// dimmer swelling twice a second two: neither's stopped half way.
+#[test]
+fn a_fade_to_a_colour_is_one_flash() {
+    let share = |k: usize, full: usize| u8::try_from(k.min(40) * full / 40).unwrap();
+    let fade = |k: usize| [share(k, 255), share(k, 128), share(k, 64)];
+    assert_eq!(sent(par(), (0..HZ * 2).map(fade)), (0..HZ * 2).map(fade).collect::<Vec<_>>());
+    let swell = |k: usize| [u8::try_from((k % 20).abs_diff(10) * 25).unwrap(), 255, 255];
+    assert_eq!(sent(head(), (0..HZ * 4).map(swell)), (0..HZ * 4).map(swell).collect::<Vec<_>>());
+}
+
+/// At the ceiling DMX itself has, nothing is held.
+#[test]
+fn with_no_ceiling_colours_swap_every_frame() {
+    let mut wire = Wire::default();
+    wire.set(&[par()], light_safety::DMX_MAX_FLASH_HZ);
+    for k in 0..HZ * 3 {
+        let mut levels = [[0; 512]];
+        levels[0][k % 2] = 255;
+        let asked = levels;
+        wire.clamp(&[1], &mut levels, &[], FRAME);
+        assert_eq!(levels, asked, "frame {k}");
+    }
+}
+
+/// A light under half, flashed by its shutter.
+#[test]
+fn a_shutter_flashing_a_dim_light_is_held_to_the_ceiling() {
+    let out = sent(head(), (0..HZ * 4).map(|k| [102, 255, if k % 2 == 0 { 255 } else { 0 }]));
+    assert!(pulses(&out, |frame| if frame[2] == 0 { 0.0 } else { f32::from(frame[0]) / 255.0 }) <= 3);
+}
+
+/// Two lamps under one dimmer, one flashed by its colour: it's held, and the
+/// other goes on.
+#[test]
+fn a_lamp_held_leaves_the_one_under_the_same_dimmer() {
+    let one = |channels: &[u16]| Lamp {
+        emitters: channels.iter().copied().map(level).collect(),
+        strobe: None,
+        ..head()
+    };
+    let mut wire = Wire::default();
+    wire.set(&[one(&[1]), one(&[2]), one(&[1, 2])], 3.0);
+    let out: Vec<[u8; 3]> = (0..HZ * 3)
+        .map(|k| {
+            let mut levels = [[0; 512]];
+            levels[0][..3].copy_from_slice(&[255, 255, if k % 4 < 2 { 0 } else { 255 }]);
+            wire.clamp(&[1], &mut levels, &[], FRAME);
+            levels[0][..3].try_into().unwrap()
+        })
+        .collect();
+    assert!(out.iter().all(|frame| frame[..2] == [255, 255]), "{out:?}");
+    assert!((1..=3).contains(&pulses(&out, |frame| f32::from(frame[2]) / 255.0)));
+}
+
+/// A lit fixture given another mode, its second's flashes spent, stays lit.
+#[test]
+fn a_mode_changed_leaves_a_steady_light_lit() {
+    let mut wire = Wire::default();
+    for k in 0..HZ {
+        let mut lamp = head();
+        if k > 24 {
+            lamp.strobe = None;
+        }
+        wire.set(&[lamp], 3.0);
+        let mut levels = [[0; 512]];
+        levels[0][..3].copy_from_slice(&[if k > 16 || k % 8 < 4 { 255 } else { 0 }, 255, 255]);
+        wire.clamp(&[1], &mut levels, &[], FRAME);
+        assert!(k < 25 || levels[0][0] == 255, "frame {k}");
     }
 }

@@ -147,7 +147,7 @@ impl Ignition {
             .items
             .all()
             .iter()
-            .filter(|item| item.kind == lighting_item::KIND && !item.muted)
+            .filter(|item| item.kind == lighting_item::KIND)
             .cloned()
             .collect();
         let count = items.len();

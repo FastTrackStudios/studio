@@ -690,7 +690,7 @@ fn pinned(item: &Item, was: Option<(&TempoMap, bool)>, timebases: &Timebases, te
         };
         let retimed = pinned.retime(tempo);
         let into = item.offset != 0.0 || item.takes.iter().any(|take| take.offset != 0.0);
-        let (before, now) = if changed && into && item.ruler == timebase::Ruler::Project {
+        let (before, now) = if changed && into && item.follows_the_beat() {
             (InBeats(was).bpm_at(item.position), InBeats(tempo).bpm_at(retimed.position))
         } else {
             (1.0, 1.0)

@@ -1493,12 +1493,15 @@ pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safe
                 let light = match attr {
                     Attribute::Dimmer => &mut lamp.dimmers,
                     Attribute::ColorAdd { .. } if patched.cell.as_ref().is_none_or(|(_, mine)| mine.contains(attr)) => &mut lamp.emitters,
+                    Attribute::Custom(_) if colours(attr).is_some() => &mut lamp.emitters,
                     _ => continue,
                 };
+                // A cyan flag takes light away: full is out of the beam.
+                let (dark, full) = if colours(attr) == Some(Colours::Flag) { (1.0, 0.0) } else { (0.0, 1.0) };
                 light.push(Level {
                     channel: at(*offset),
-                    dark: byte(attr, 0.0),
-                    full: byte(attr, 1.0),
+                    dark: byte(attr, dark),
+                    full: byte(attr, full),
                 });
             }
             let strobes = map.channels.iter().filter(|(_, attr)| *attr == Attribute::Strobe);
@@ -1557,6 +1560,26 @@ pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safe
     // One with no light and no shutter has nothing to hold.
     lamps.retain(|lamp| !(lamp.dimmers.is_empty() && lamp.emitters.is_empty() && lamp.strobe.is_none()));
     lamps
+}
+
+/// How a channel the engine has no attribute of its own for colours light.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Colours {
+    /// A second white, lit beside the others.
+    Lamp,
+    /// Cyan, magenta or yellow slid into the beam.
+    Flag,
+}
+
+/// `attr`, if it's one: an effect can name it, so it can flash.
+fn colours(attr: &Attribute) -> Option<Colours> {
+    use light_fixture::{Function, Known};
+    let Attribute::Custom(name) = attr else { return None };
+    match light_fixture::resolve(name) {
+        Function::Known(Known::CoolWhite) => Some(Colours::Lamp),
+        Function::Known(Known::Cyan | Known::Magenta | Known::Yellow) => Some(Colours::Flag),
+        _ => None,
+    }
 }
 
 /// Whether a channel may start a program of the fixture's own (a macro, sound
