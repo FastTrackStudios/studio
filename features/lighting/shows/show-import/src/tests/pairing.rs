@@ -958,3 +958,34 @@ fn a_venue_rule_that_names_a_group_the_rig_lacks_is_an_error() {
         rig.error
     );
 }
+
+/// A write that fails (here, as a full disk's does, before the file is
+/// whole) leaves the venue as it was, and a file that doesn't read isn't
+/// taken for one that isn't there: nothing is written over it.
+#[test]
+fn a_venue_file_is_never_emptied_or_taken_for_missing() {
+    let dir = std::env::temp_dir().join(format!("venue-full-disk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+    {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let venue = dir.to_str().unwrap();
+    let file = dir.join("palettes.json");
+    let set = || pairing::set_focus_point(venue, "Riser", patch::Vec3 { x: 1.0, y: 2.0, z: 3.0 });
+    let before = std::fs::read(&file).unwrap();
+    std::fs::create_dir(dir.join("palettes.part")).unwrap();
+    assert!(set().is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    std::fs::remove_dir(dir.join("palettes.part")).unwrap();
+    set().unwrap();
+    assert!(std::fs::read_to_string(&file).unwrap().contains("Riser"));
+    std::fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
+    assert!(set().is_err() && pairing::snapshot(venue).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), [0xff, 0xfe, 0x00]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

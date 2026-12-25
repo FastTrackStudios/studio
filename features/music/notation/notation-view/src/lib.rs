@@ -1154,12 +1154,27 @@ pub fn EngravedPage(
                     loupe.set(drawn);
                 }
             };
+            // A tap a little slow is a tap.
+            let said = match said {
+                Said::Lifted
+                    if hand
+                        .held
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|held| held.only_tapped(&tools.context.borrow(), hand.by.get())) =>
+                {
+                    let (x, y) = hand.finger.get();
+                    Said::Tapped(Point { x, y })
+                }
+                said => said,
+            };
             match said {
                 Said::Nothing | Said::Wait(_) => {}
                 Said::Rested(finger) | Said::Grabbed(_, finger) => {
                     let at = on_page(finger);
                     let held = {
                         let mut context = tools.context.borrow_mut();
+                        *hand.before.borrow_mut() = Some((context.editing.clone(), context.input.state.picks.clone()));
                         context.pointer = None;
                         match said {
                             Said::Grabbed(end, _) => touch::Held::grab(&context, end, at),
@@ -1170,6 +1185,7 @@ pub fn EngravedPage(
                     held_down.set(held.is_some());
                     *hand.held.borrow_mut() = held;
                     hand.finger.set((finger.x, finger.y));
+                    hand.by.set((0.0, 0.0));
                     draw(finger, Point { x: 0.0, y: 0.0 });
                     *moved.write() += 1;
                 }
@@ -1226,6 +1242,19 @@ pub fn EngravedPage(
                 // A chart being read has its taps from the browser (`ontap`).
                 Said::Tapped(_) if ontap.is_some() => {}
                 Said::Tapped(finger) => {
+                    // Taken for a rest meanwhile: what that did is undone.
+                    let before = hand.before.borrow_mut().take();
+                    if hand.held.borrow_mut().take().is_some()
+                        && let Some((editing, picks)) = before
+                    {
+                        let mut context = tools.context.borrow_mut();
+                        context.editing = editing;
+                        context.input.state.picks = picks;
+                        context.dragging = None;
+                        held_down.set(false);
+                        shadow.set(None);
+                        loupe.set(None);
+                    }
                     let at = on_page(finger);
                     let at = if input.is_input() {
                         at
@@ -1483,7 +1512,7 @@ pub fn EngravedPage(
                             if let (touch::Said::Wait(turn), None) = (said, ontap) {
                                 let hand = finger_down.clone();
                                 spawn(async move {
-                                    futures_timer::Delay::new(std::time::Duration::from_millis(touch::HOLD)).await;
+                                    touch::rest().await;
                                     let said = hand.fingers.borrow_mut().rested(turn);
                                     hand.act(said);
                                 });
@@ -1494,7 +1523,7 @@ pub fn EngravedPage(
                             if !by_finger {
                                 return;
                             }
-                            let said = finger_moved.fingers.borrow_mut().moved(&touch::points(&event));
+                            let said = finger_moved.fingers.borrow_mut().moved(&touch::points(&event), finger_moved.now());
                             if finger_moved.fingers.borrow().are_ours() {
                                 event.prevent_default();
                             }
@@ -1735,6 +1764,8 @@ impl PartialEq for Same<Option<Shown>> {
 struct Hand {
     fingers: RefCell<touch::Fingers>,
     held: RefCell<Option<touch::Held>>,
+    /// What was selected before the finger held anything.
+    before: RefCell<Option<(gesture::Editing, Vec<keyflow_lang::edit::Pick>)>>,
     /// The page's corner in the window, as the last finger came down.
     corner: std::cell::Cell<(f64, f64)>,
     /// How far the view was scrolled then.
@@ -1757,8 +1788,12 @@ impl Hand {
         }
     }
 
-    /// Milliseconds, to tell a tap from a rest.
+    /// When the event being handled was made, milliseconds, to tell a tap from
+    /// a rest: else now.
     fn now(&self) -> f64 {
+        if let Some(made) = touch::made_at() {
+            return made;
+        }
         self.since.get_or_init(web_time::Instant::now).elapsed().as_secs_f64() * 1000.0
     }
 }
