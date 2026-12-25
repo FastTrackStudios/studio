@@ -368,6 +368,7 @@ impl Keyflow {
         self.remember_lengths(pane == Pane::Write);
         // Where the chart is gone on with, unless something is chosen.
         if pane == Pane::Write
+            && self.touch.peek().lengths.kind == keyflow_lang::edit::Kind::Chords
             && !mode.is_input()
             && self.page.peek().notes.is_none()
             && self.chord_at().is_none()
