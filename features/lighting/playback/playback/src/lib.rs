@@ -826,11 +826,19 @@ impl Live {
         let mut columns: BTreeMap<ColumnId, ColumnState> = BTreeMap::new();
         for (id, state) in &self.columns {
             let Some(from) = was.column(*id) else { continue };
-            let same = |column: &&Column| column.name == from.name || (column.family == from.family && column.entries == from.entries);
+            let same = |column: &&Column| column.name == from.name;
+            // Renamed: the same but for its name, which is a new one. (Every
+            // group's level column has the same entries.)
+            let renamed = |column: &&Column| {
+                let as_it_was = column.family == from.family && column.target == from.target && column.entries == from.entries;
+                as_it_was && !was.columns.iter().any(|other| other.name == column.name)
+            };
+            let named = || now.columns.iter().find(same);
             let there = now
                 .column(*id)
                 .filter(same)
-                .or_else(|| now.columns.iter().find(|column| column.name == from.name));
+                .or_else(named)
+                .or_else(|| now.column(*id).filter(renamed));
             let Some(to) = there else { continue };
             // One entry renamed: the same by what it plays. (On another song's
             // desk the same palette number is another palette.)

@@ -175,7 +175,7 @@ impl Engine {
                         self.lights.set_master(next.masters.intensity, channels);
                     }
                 }
-                lighting.set_live(next.clone());
+                lighting.set_live_on(&reads.desk, next.clone());
                 // A hold (a black out) pressed over a frozen stage is seen.
                 if matches!(press, playback::PlaybackAction::HoldOverShow { on: true }) {
                     self.let_freeze_go();
@@ -1109,10 +1109,11 @@ pub(crate) fn wire_heads(
 
 /// What hands have pressed on the desk, as one number (0: nothing): what a
 /// stopped transport's lights give way to (`dmx_outlet::Hands`).
-fn pressed(live: &playback::Live, cue: Option<(show::CueListId, show::CueId)>) -> u64 {
+/// By name: the next song's desk has other numbers, and nobody pressed.
+fn pressed(live: &playback::Live, desk: &playback::Desk, cue: Option<(show::CueListId, show::CueId)>) -> u64 {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let mut any = cue.is_some();
+    let mut columns: Vec<u64> = Vec::new();
     cue.map(|(list, cue)| (list.0, cue.0)).hash(&mut hasher);
     for (column, state) in &live.columns {
         let selected: &[playback::EntryId] = match &state.owner {
@@ -1122,11 +1123,26 @@ fn pressed(live: &playback::Live, cue: Option<(show::CueListId, show::CueId)>) -
         if selected.is_empty() && state.held.is_empty() && state.effects.is_empty() {
             continue;
         }
-        any = true;
         let params = serde_json::to_string(&state.params).unwrap_or_default();
-        (column, selected, &state.held, &state.effects, params).hash(&mut hasher);
+        let named = desk.column(*column);
+        let entries = |ids: &[playback::EntryId]| -> Vec<(Option<String>, Option<playback::EntryId>)> {
+            let name = |id: &playback::EntryId| named.and_then(|column| column.entry(*id)).map(|entry| entry.name.clone());
+            // One the desk hasn't got yet, by its number.
+            ids.iter().map(|id| (name(id), Some(*id).filter(|_| name(id).is_none()))).collect()
+        };
+        let which = (named.map(|column| &column.name), Some(column).filter(|_| named.is_none()));
+        let mut one = std::collections::hash_map::DefaultHasher::new();
+        (which, entries(selected), entries(&state.held), &state.effects, params).hash(&mut one);
+        columns.push(one.finish());
     }
-    if any { hasher.finish().max(1) } else { 0 }
+    // In no order: the other desk has them in another.
+    columns.sort_unstable();
+    columns.hash(&mut hasher);
+    if cue.is_some() || !columns.is_empty() {
+        hasher.finish().max(1)
+    } else {
+        0
+    }
 }
 
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes
@@ -1202,7 +1218,8 @@ impl Engine {
     fn tell_hands(&self, lighting: &lighting_item_player::LightingSource) {
         let _one = self.telling.lock().unwrap_or_else(PoisonError::into_inner);
         let live = lighting.live();
-        self.lights.set_hands(live.over_show, pressed(&live, lighting.hand()));
+        let desk = lighting.playback_context().map(|(desk, ..)| desk).unwrap_or_default();
+        self.lights.set_hands(live.over_show, pressed(&live, &desk, lighting.hand()));
     }
 
     /// The engine is ending: under an on-stop rule that has the rig dark, the

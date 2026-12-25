@@ -436,8 +436,20 @@ fn front_layer(screen: &Screen, desk: &PhoneDesk, look: &str, focus: f32, leads:
         let rig = show_import::pairing::rig(&project);
         ignition_desk::aimed(&rig.patch, &rig.show.palettes, desk, look, focus, leads)
     };
-    LAYER.with_borrow_mut(|kept| *kept = Some(((look.to_owned(), focus.to_bits(), leads.to_vec()), presses.clone())));
+    let key = (look.to_owned(), focus.to_bits(), leads.to_vec(), columns_key(screen));
+    LAYER.with_borrow_mut(|kept| *kept = Some((key, presses.clone())));
     presses.into_iter().for_each(|one| press(screen, one));
+}
+
+/// The desk's columns, by number and name: another song's may have them
+/// otherwise.
+fn columns_key(screen: &Screen) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for column in &screen.project.peek().show.desk.columns {
+        (column.id, &column.name).hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// The desk as it is now, with its live parts.
@@ -465,9 +477,9 @@ fn in_time(screen: &Screen, time: launcher_model::busk::TimeScale) {
 }
 
 thread_local! {
-    /// The front layer last laid, and the look, focus and leads it was
+    /// The front layer last laid, and the look, focus, leads and desk it was
     /// worked out for: an energy move alone lays it again as it was.
-    static LAYER: std::cell::RefCell<Option<((String, u32, Vec<String>), Vec<DeskPress>)>> = const { std::cell::RefCell::new(None) };
+    static LAYER: std::cell::RefCell<Option<((String, u32, Vec<String>, u64), Vec<DeskPress>)>> = const { std::cell::RefCell::new(None) };
 }
 
 /// How long a hit or fill plays at least: a tap's release waits this long
@@ -588,7 +600,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 // focus and leads. An energy move alone keeps it live
                 // through the recall (no frame without it, and no desk read
                 // for it); anything else lays it again after.
-                let key = (look.clone(), focus.to_bits(), busk.leads.clone());
+                let key = (look.clone(), focus.to_bits(), busk.leads.clone(), columns_key(screen));
                 let kept = LAYER.with_borrow(|kept| kept.as_ref().filter(|(was, _)| *was == key).map(|(_, presses)| presses.clone()));
                 let keep: Vec<ColumnId> = kept.iter().flatten().filter_map(pressed_column).map(ColumnId).collect();
                 let recall = PlaybackAction::RecallLook {

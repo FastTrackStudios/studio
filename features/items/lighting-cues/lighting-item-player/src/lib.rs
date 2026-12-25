@@ -512,6 +512,18 @@ impl LightingSource {
         self.set_live_from(None, live);
     }
 
+    /// [`set_live`](Self::set_live), of a press made on `desk`: another song's
+    /// is in since, what's pressed is on that one by name.
+    pub fn set_live_on(&self, desk: &playback::Desk, live: playback::Live) {
+        let now = self.lock().desk.clone();
+        let live = if now.columns.is_empty() || now.columns == desk.columns {
+            live
+        } else {
+            live.onto(desk, &now)
+        };
+        self.set_live_from(None, live);
+    }
+
     /// [`set_live`](Self::set_live), unless something was pressed since `was`
     /// was read: that press isn't undone.
     pub fn keep_live(&self, was: &playback::Live, live: playback::Live) {

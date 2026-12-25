@@ -1587,6 +1587,26 @@ fn presses_go_onto_another_desk_by_name() {
     assert!(left.live.is_empty() && !left.locked && left.owner == Owner::default(), "{left:?}");
     assert_eq!(live.onto(&desk(&black), &desk(&black)), live, "the same desk changes nothing");
 
+    // Two groups' columns, alike but for their names, the other way round.
+    let level = |id: u32, name: &str| Column {
+        id: ColumnId(id),
+        name: name.into(),
+        ..black.clone()
+    };
+    let two = |columns: Vec<Column>| Desk {
+        columns,
+        ..Desk::default()
+    };
+    let swapped = live.onto(
+        &two(vec![level(1, "Front"), level(7, "Back")]),
+        &two(vec![level(1, "Back"), level(7, "Front")]),
+    );
+    assert_eq!(
+        swapped.columns.keys().copied().collect::<Vec<_>>(),
+        [ColumnId(7)],
+        "still the front"
+    );
+
     let mut renamed = black.clone();
     renamed.entries[1].name = "Dark".into();
     assert_eq!(live.onto(&desk(&black), &desk(&renamed)), live, "renamed while it's held");
