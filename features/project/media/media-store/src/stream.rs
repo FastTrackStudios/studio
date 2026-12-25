@@ -171,12 +171,18 @@ pub struct WavFrames {
     reader: Option<hound::WavReader<BufReader<File>>>,
     /// …and looked for again from then.
     look_at: Instant,
+    /// Where it's there and doesn't read, and since when.
+    failing: Option<(u64, Instant)>,
     spec: hound::WavSpec,
     frames: u64,
 }
 
 /// How long a file that's away is left before it's looked for again.
 const AWAY: Duration = Duration::from_millis(250);
+
+/// How long a place that doesn't read is tried before it's silence: a drive
+/// just pulled still has its files listed, a bad spot on the disk stays bad.
+const BAD_SPOT: Duration = Duration::from_secs(5);
 
 impl WavFrames {
     pub fn open(path: &Path) -> Result<WavFrames, hound::Error> {
@@ -187,9 +193,16 @@ impl WavFrames {
             path: path.to_path_buf(),
             reader: Some(reader),
             look_at: Instant::now(),
+            failing: None,
             spec,
             frames,
         })
+    }
+
+    /// The file ends before what it says it holds.
+    fn is_short(&self) -> bool {
+        let bytes = self.frames * u64::from(self.spec.channels) * u64::from(self.spec.bits_per_sample / 8);
+        std::fs::metadata(&self.path).is_ok_and(|file| file.len() < bytes)
     }
 
     /// The file opened again; none while it's away, or another is there.
@@ -225,6 +238,7 @@ impl Frames for WavFrames {
         if let Some(reader) = &mut self.reader
             && read_at(reader, self.spec, at, into) == into.len()
         {
+            self.failing = None;
             return count;
         }
         // A reader that failed is out of step with its file from then on.
@@ -237,11 +251,21 @@ impl Frames for WavFrames {
         };
         let read = read_at(&mut reader, self.spec, at, into);
         if read == into.len() {
+            self.failing = None;
             self.reader = Some(reader);
-        } else {
-            into[read..].fill(0.0);
-            self.reader = self.again();
+            return count;
         }
+        let since = match self.failing {
+            Some((place, since)) if place == from => since,
+            _ => Instant::now(),
+        };
+        self.failing = Some((from, since));
+        if !self.is_short() && since.elapsed() < BAD_SPOT {
+            self.look_at = Instant::now() + AWAY;
+            return 0;
+        }
+        into[read..].fill(0.0);
+        self.reader = self.again();
         count
     }
 }

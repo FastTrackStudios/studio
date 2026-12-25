@@ -223,18 +223,28 @@ impl Engine {
             .collect()
     }
 
-    /// Each hosted plug-in's latency as its host reports it now.
-    pub(crate) fn ask_latencies(&self) -> std::collections::BTreeMap<plugin_host::InstanceId, u32> {
-        let (host, instances) = {
+    /// What each hosted plug-in says of itself now.
+    pub(crate) fn ask_plugins(&self) -> std::collections::BTreeMap<plugin_host::InstanceId, super::mix::PluginSays> {
+        let (host, feed, instances) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
+            let Some(hosting) = &mix.hosting else {
                 return Default::default();
             };
-            (host, mix.effects.values().filter_map(|node| node.instance).collect::<Vec<_>>())
+            (
+                Arc::clone(&hosting.host),
+                hosting.feed.clone(),
+                mix.effects.values().filter_map(|node| node.instance).collect::<Vec<_>>(),
+            )
         };
         instances
             .into_iter()
-            .filter_map(|instance| Some((instance, host.instance(instance).ok()?.latency.0)))
+            .filter_map(|instance| {
+                let said = super::mix::PluginSays {
+                    latency: host.instance(instance).ok()?.latency.0,
+                    claims: feed.as_ref().is_some_and(|feed| feed.playback_claimed(instance).unwrap_or(false)),
+                };
+                Some((instance, said))
+            })
             .collect()
     }
 
@@ -245,9 +255,10 @@ impl Engine {
         self.follow_effect_library();
         // Asked with the mix let go: a plug-in busy with itself takes seconds
         // to answer, and the set goes on meanwhile.
-        let latencies = self.ask_latencies();
+        let said = self.ask_plugins();
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.follow_hosted_latencies(&latencies);
+        mix.follow_hosted_latencies(&said);
+        mix.claims.extend(said.iter().map(|(instance, said)| (*instance, said.claims)));
         // A plug-in that claimed (or gave back) its timeline's playback: its
         // track's notes stop (or start) going to it as events.
         let state = self.project.state();
@@ -257,6 +268,7 @@ impl Engine {
             mix.follow(&state);
         }
         mix.graph.collect();
+        mix.release_gone();
         for effect in mix.effects.values() {
             (effect.collect)();
         }

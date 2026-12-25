@@ -1877,5 +1877,12 @@ fn undoing_a_window_edit_puts_the_running_plug_in_back() {
         .execute(ProjectAction::History(project::HistoryAction::Undo))
         .unwrap();
     assert_eq!(state_of(&engine), was);
+    // The one before is let go of a moment later.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while host.instance(instance).is_ok() {
+        assert!(std::time::Instant::now() < end, "never let go of");
+        engine.report();
+        std::thread::yield_now();
+    }
     assert_eq!(host.value(the_one_instance(&host), gain).unwrap(), before);
 }

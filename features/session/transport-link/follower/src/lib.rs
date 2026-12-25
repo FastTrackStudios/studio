@@ -482,6 +482,8 @@ impl Chaser {
     }
 
     fn rate_to(&mut self, rate: f64, now: f64, now_anyway: bool, moves: &mut Vec<Move>) {
+        // The transport's own limits: past them it plays on at the old rate.
+        let rate = rate.clamp(0.25, 4.0);
         let (sent, at) = self.rate;
         if (rate - sent).abs() > RATE_STEP && (now_anyway || now - at >= RATE_EVERY_MS) {
             self.rate = (rate, now);

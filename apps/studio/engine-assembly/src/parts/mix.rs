@@ -15,6 +15,14 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// What a hosted plug-in says of itself, asked with the mix let go.
+pub(crate) struct PluginSays {
+    /// In frames.
+    pub(crate) latency: u32,
+    /// It plays its timeline's notes itself.
+    pub(crate) claims: bool,
+}
+
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
     pub(crate) graph: GraphController,
@@ -158,6 +166,8 @@ pub(crate) struct Mix {
     /// Tracks whose hosted plug-in claimed its timeline's playback
     /// (`host-timeline/1`): their MIDI items aren't sent to it as events.
     pub(crate) claimed: std::collections::BTreeSet<TrackId>,
+    /// What each hosted plug-in said of that when last asked.
+    pub(crate) claims: BTreeMap<InstanceId, bool>,
     /// The hosted effects that claimed it.
     pub(crate) claimed_by: std::collections::BTreeSet<Effect>,
     /// The loop the transport plays round, while it does (seconds): what a
@@ -635,13 +645,14 @@ impl Mix {
     /// changed) is compensated from the commit here, its new instance
     /// playing from that block (`clap-host`'s swap waits for the grant).
     ///
-    /// `now` is what [`ask_latencies`] was told, asked without the mix held.
-    pub(crate) fn follow_hosted_latencies(&mut self, now: &BTreeMap<InstanceId, u32>) {
+    /// `now` is what [`ask_plugins`](crate::Engine::ask_plugins) was told,
+    /// asked without the mix held.
+    pub(crate) fn follow_hosted_latencies(&mut self, now: &BTreeMap<InstanceId, PluginSays>) {
         for (id, node) in &mut self.effects {
-            let Some(latency) = node.instance.and_then(|instance| now.get(&instance)) else {
+            let Some(said) = node.instance.and_then(|instance| now.get(&instance)) else {
                 continue;
             };
-            node.latency = *latency;
+            node.latency = said.latency;
             let compensated = node.latency;
             if let Some(at) = self.nodes.get(&Role::Effect(*id))
                 && self.graph.latency_of(*at) != Some(compensated)
@@ -939,7 +950,9 @@ impl Mix {
                     node.lanes = lanes;
                 }
             }
+            let mut told = false;
             if run.block.params != node.made.params {
+                told = true;
                 if let Some(latency) = (node.parameters)(&run.block.params) {
                     node.latency = latency;
                 }
@@ -959,6 +972,7 @@ impl Mix {
                 if node.kept != run.block.state {
                     // A state it refuses leaves it as it was.
                     let _ = hosting.host.load_state(instance, plugin_host::State(bytes));
+                    told = true;
                 }
                 node.kept = None;
                 node.made.state.clone_from(&run.block.state);
@@ -971,9 +985,10 @@ impl Mix {
             {
                 node.made.state.clone_from(&run.block.state);
             }
-            // A hosted plug-in's latency is its own: one that restarted
-            // for a new latency reports it here (and on the report timer).
-            if let (Some(instance), Some(hosting)) = (node.instance, &self.hosting)
+            // A hosted plug-in's latency is its own, and may be another now
+            // (one that changes it by itself is asked on the report timer).
+            if told
+                && let (Some(instance), Some(hosting)) = (node.instance, &self.hosting)
                 && let Ok(now) = hosting.host.instance(instance)
             {
                 node.latency = now.latency.0;
@@ -1215,19 +1230,27 @@ impl Mix {
 
     /// Which tracks' hosted plug-ins have claimed their timeline's playback
     /// now: whether that changed (the tracks' players then follow again).
+    ///
+    /// As each said when last asked (`said`, on the report timer); one just
+    /// made is asked here.
     pub(crate) fn read_claims(&mut self, project: &ProjectState) -> bool {
         let Some(feed) = self.hosting.as_ref().and_then(|hosting| hosting.feed.clone()) else {
             return false;
         };
-        let claimed_by: std::collections::BTreeSet<Effect> = self
-            .effects
-            .iter()
-            .filter(|(_, node)| {
-                node.instance
-                    .is_some_and(|instance| feed.playback_claimed(instance).unwrap_or(false))
-            })
-            .map(|(id, _)| *id)
-            .collect();
+        let mut claimed_by = std::collections::BTreeSet::new();
+        let mut said = BTreeMap::new();
+        for (id, node) in &self.effects {
+            let Some(instance) = node.instance else { continue };
+            let claims = match self.claims.get(&instance) {
+                Some(claims) => *claims,
+                None => feed.playback_claimed(instance).unwrap_or(false),
+            };
+            said.insert(instance, claims);
+            if claims {
+                claimed_by.insert(*id);
+            }
+        }
+        self.claims = said;
         let claimed: std::collections::BTreeSet<TrackId> = claimed_by.iter().filter_map(|id| track_of(project, *id)).collect();
         let changed = claimed != self.claimed;
         self.claimed = claimed;
@@ -1326,8 +1349,12 @@ impl Mix {
     }
 
     /// The plug-ins of nodes gone from the graph let go of, on a thread of
-    /// its own: each waits for its plug-in to close.
-    fn release_gone(&mut self) {
+    /// its own: each waits for its plug-in to close. Kept while the graph
+    /// without them isn't the one playing yet.
+    pub(crate) fn release_gone(&mut self) {
+        if self.uncommitted || self.graph.is_holding() {
+            return;
+        }
         let gone = std::mem::take(&mut self.released);
         let Some(host) = self.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
             return;
@@ -1336,6 +1363,8 @@ impl Mix {
             return;
         }
         let release = move || {
+            // The block playing now may be the last with them.
+            std::thread::sleep(std::time::Duration::from_millis(200));
             for instance in gone {
                 // A host that lost it has nothing to free.
                 let _ = host.release(instance);

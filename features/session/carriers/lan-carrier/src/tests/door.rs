@@ -180,6 +180,11 @@ fn a_link_refused_joins_once_the_right_relay_is_there() {
     let phone = Link::open(&addr.to_string(), PeerId(2), pass.clone()).expect("a link");
     until("refused", || phone.state() == LinkState::Refused(Refusal::WrongToken));
     drop(other);
-    let _right = Relay::start(addr, pass).expect("the right relay on its port");
+    // The other's port is let go of a moment later.
+    let mut right = None;
+    until("the right relay on its port", || {
+        right = Relay::start(addr, pass.clone()).ok();
+        right.is_some()
+    });
     until("up by itself", || phone.state() == LinkState::Up);
 }

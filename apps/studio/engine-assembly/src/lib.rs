@@ -856,6 +856,7 @@ fn start_shared(
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         claimed: Default::default(),
+        claims: Default::default(),
         claimed_by: Default::default(),
         looping: None,
         live: Live {
