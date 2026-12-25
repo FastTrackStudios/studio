@@ -282,7 +282,18 @@ async function run() {
   // Ignition's sound: the song's reference alone, from the first Play; and its
   // lights, which run by the page's clock, sound or none.
   const heardWalk = async (app, tag, origin) => {
-    const song = `Number(document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")?.dataset.song)`;
+    // The page tells the stage where the song is: `song` its seconds while
+    // it plays, else null. What it was told and when, as the stage hears it
+    // (its own drawing is slow where a browser has no graphics card).
+    const listen = `(() => {
+      const stage = document.getElementById("ignition-stage-frame")?.contentWindow;
+      if (stage?.document.getElementById("ignition-stage-host")?.dataset.stage !== "drawn") return false;
+      globalThis.told = [];
+      stage.addEventListener("message", ({ data }) => {
+        try { const { song, at } = JSON.parse(data); if (at !== undefined) told.push([performance.now() / 1000, song, at]); } catch {}
+      });
+      return true;
+    })()`;
     const { identifier } = await page("Page.addScriptToEvaluateOnNewDocument", { source: `if (window === top) {
       const connect = AudioNode.prototype.connect;
       AudioNode.prototype.connect = function (to, ...rest) {
@@ -294,22 +305,23 @@ async function run() {
         return connect.call(this, to, ...rest);
       };
     }` });
-    const rates = {};
     for (const mode of ["", "&mode=control"]) {
       await page("Page.navigate", { url: `${origin}/?fixture${mode}` });
       await until(app.shows(app.view[0]), 60000);
-      await until(`(${song}) >= 0`, 120000);
+      check(`${tag}${mode}: the stage draws before Play`, (await until(listen, 60000)) === true);
       const fetched = () => js(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((path) => path.includes("/engine/"))`);
       check(`${tag}${mode}: nothing of the sound is fetched before Play`, (await fetched()).length === 0);
       await page("Runtime.evaluate", { expression: `document.querySelector("[data-home-press=play-song]").click()`, userGesture: true });
-      const moves = await until(`(${song}) > 0.3`, 10000);
+      const moves = await until(`told.some(([, song]) => song > 0.3)`, 10000);
       check(`${tag}${mode}: the lights go on Play`, moves === true);
       // The seconds the lights are at, against the world's, while the sound opens and after.
-      const seen = await js(`(async () => { const seen = []; for (let n = 0; n < 60; n++) { seen.push([performance.now() / 1000, ${song}]); await new Promise((next) => setTimeout(next, 100)); } return seen; })()`);
-      const off = seen.map(([now, at]) => at - now - (seen[0][1] - seen[0][0]));
-      rates[mode] = Math.max(...off.map(Math.abs));
+      await wait(6000);
+      const seen = (await js(`told`)).filter(([, song]) => song !== null);
+      const off = seen.map(([now, at]) => at - now);
+      const apart = Math.max(...off) - Math.min(...off);
       const back = Math.min(0, ...seen.slice(1).map(([, at], n) => at - seen[n][1]));
-      check(`${tag}${mode}: the lights keep the clock's time`, rates[mode] < 0.25 && back > -0.001, `at most ${rates[mode].toFixed(3)} s off over 6 s, ${(-back).toFixed(3)} s back at most`);
+      const longest = Math.max(...seen.slice(1).map(([now], n) => now - seen[n][0]));
+      check(`${tag}${mode}: the lights keep the clock's time`, apart < 0.25 && back > -0.001, `told ${seen.length} times, ${apart.toFixed(3)} s apart at most, ${(-back).toFixed(3)} s back at most, ${longest.toFixed(3)} s between two at most`);
       if (mode) {
         check(`${tag}${mode}: silent, and no engine fetched`, (await fetched()).length === 0 && !(await js(`!!globalThis.ear`)));
         continue;
@@ -318,9 +330,10 @@ async function run() {
       check(`${tag}: the reference is heard`, heard > 0.001, `peak ${heard}, engine ${await js(`document.documentElement.dataset.engine`)}`);
       await press("[data-home-press=play-song]");
       check(`${tag}: Pause silences it`, (await until(`globalThis.ear() === 0`, 5000)) === true);
-      const held = await js(song);
+      const held = await js(`told.at(-1)`);
       await wait(800);
-      check(`${tag}: and holds the lights`, (await js(song)) === held, `${held}`);
+      const after = await js(`told.at(-1)`);
+      check(`${tag}: and holds the lights`, held[1] === null && after[1] === null && after[2] === held[2], `at ${held[2]}`);
       await press("[data-home-press=play-song]");
       check(`${tag}: Play again is heard again`, (await until(`globalThis.ear() > 0.001`, 8000)) === true);
     }
