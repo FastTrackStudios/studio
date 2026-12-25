@@ -794,6 +794,52 @@ fn signal_live_opens_on_the_selected_track_whose_fx_holds_a_profile() {
     assert!(!empty.path().join("profiles").exists(), "the library wasn't touched");
 }
 
+/// An agent's pointer finds nothing where an arrangement was: a screenset
+/// without one is shown, and it's told so (its signals went with it).
+#[test]
+fn an_agents_pointer_is_told_the_arrangement_has_gone() {
+    let (_room, cody) = person();
+    let mut window = Window::open_on(cody, None, "Session");
+    let place = |window: &mut Window| {
+        window
+            .does(|screen| {
+                screen.agent_pointer.feed(timeline_view::PointerInput::Place {
+                    at: timeline_view_model::pointing::Target::Window { x: 500.0, y: 300.0 },
+                })
+            })
+            .err()
+            .map(|why| why.to_string())
+    };
+    let gone = Some("no arrangement is drawn in this window".to_owned());
+    assert_ne!(place(&mut window), gone);
+    window.does(|screen| screen.run_action(recall(ScreensetRef::Slot(1))));
+    window.settle();
+    assert_eq!(shown(&mut window).as_deref(), Some("Performance"));
+    assert_eq!(place(&mut window), gone);
+}
+
+/// A preset loaded into the rig from the browser: the window draws the
+/// edit while it runs, so nothing may still be reading the session.
+#[test]
+fn a_preset_from_the_browser_changes_the_playing_rig() {
+    let (mut room, cody) = person();
+    let profile = made_up_profile("Made Up Bass");
+    let (track, _) = room.engine.load_profile(&profile, None, 0).expect("loaded on a track");
+    room.heartbeat();
+    let mut window = Window::open_on(cody, Some(room.hub.clone()), "Mix");
+    window.does(|screen| {
+        let library = crate::browse::StudioLibrary { screen: screen.clone() };
+        library.edit_playing(track, profile.clone(), |chain| {
+            chain.name = "From The Browser".into();
+            Ok(())
+        });
+    });
+    room.pump();
+    let edited = room.engine.profile_on(track).expect("still a rig");
+    let mut patches = edited.stacks.iter().flat_map(|stack| &stack.patches);
+    assert!(patches.any(|patch| patch.chain.name == "From The Browser"));
+}
+
 /// An edit on the screen is an action of the person who made it: the
 /// session (and the engine) hold it, and their undo takes it back.
 #[test]
