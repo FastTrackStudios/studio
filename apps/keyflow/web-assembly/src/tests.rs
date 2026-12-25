@@ -704,6 +704,42 @@ mod account {
         resumed.into_iter().map(|chart| (chart.from, chart.text)).collect()
     }
 
+    /// An older page finds a change it can't read, and changes the same song:
+    /// the first is still there for a page that can.
+    #[test]
+    fn a_change_a_page_cant_read_waits_for_one_that_can() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        let song = read(&account, &Unsaved::default(), &entries[1]);
+        let (am, bm) = (edited(&song, "Am"), edited(&song, "Bm"));
+        assert!(pollster::block_on(unwritten(&device).put(&account, HARBOR, &am)));
+        device.close_pages();
+        let key = device
+            .things
+            .borrow()
+            .keys()
+            .find(|key| key.ends_with(HARBOR))
+            .cloned()
+            .expect("put away");
+        let (theirs, newer) = (device.things.borrow()[&key].clone(), b"from a newer page".to_vec());
+        device.things.borrow_mut().insert(key.clone(), newer.clone());
+        let older = unwritten(&device);
+        assert!(pollster::block_on(older.resume(&account)).is_empty());
+        // Written without its being put away here: not the one that goes.
+        pollster::block_on(older.done(HARBOR));
+        assert_eq!(device.things.borrow().get(&key), Some(&newer));
+        assert!(pollster::block_on(older.put(&account, HARBOR, &bm)));
+        assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), bm.text.clone())]);
+        pollster::block_on(older.done(HARBOR));
+        assert_eq!(device.things.borrow().get(&format!("{key}/unread")), Some(&newer));
+        // A page that reads it.
+        device.things.borrow_mut().insert(format!("{key}/unread"), theirs);
+        assert_eq!(put_away(&drive, &device), [(HARBOR.to_owned(), am.text)]);
+        device.close_pages();
+        pollster::block_on(unwritten(&device).done(HARBOR));
+        assert!(put_away(&drive, &device).is_empty());
+    }
+
     #[test]
     fn a_change_made_while_a_write_hangs_is_on_the_device_when_the_page_is_killed() {
         let (drive, account, entries) = account();
@@ -1117,6 +1153,17 @@ mod marks {
     }
 
     #[test]
+    fn marks_set_aside_by_a_page_that_couldnt_read_them_come_back() {
+        let device = Memory::default();
+        let here = || kept::<FakeDrive, Memory>(device.clone(), None);
+        keep(&here(), &drawn(&Annotations::default(), 1));
+        let (key, marks) = device.things.borrow_mut().pop_first().expect("kept");
+        device.things.borrow_mut().insert(format!("{key}/unread"), marks);
+        assert_eq!(keep(&here(), &drawn(&Annotations::default(), 2)).marks().len(), 2);
+        assert_eq!(device.things.borrow().keys().collect::<Vec<_>>(), [&key], "in their place again");
+    }
+
+    #[test]
     fn with_nobody_signed_in_they_stay_in_this_browser() {
         let device = Memory::default();
         let here = kept::<FakeDrive, Memory>(device.clone(), None);
@@ -1163,6 +1210,61 @@ mod here {
                 [("tide.kf", "Tide", "VS 4\nG | C"), ("ebb.kf", "Ebb", "CH 4\nD")],
                 "each once, as last changed"
             );
+        });
+    }
+
+    #[test]
+    fn two_tabs_with_one_chart_each_keep_what_was_written_in_them() {
+        let device = Memory::default();
+        pollster::block_on(async {
+            let first = Here::new(device.clone());
+            assert!(first.put(&chart("tide.kf", "Tide", "VS 4\nG")).await);
+            assert!(first.put(&chart("tide 2.kf", "Tide 2", "VS 4\nE")).await);
+            let second = Here::new(device.clone());
+            assert_eq!(second.charts().await.len(), 2);
+            for text in ["VS 4\nA", "VS 4\nB"] {
+                assert!(first.put(&chart("tide.kf", "Tide", text)).await);
+            }
+            for text in ["VS 4\nC", "VS 4\nD"] {
+                assert!(second.put(&chart("tide.kf", "Tide", text)).await);
+            }
+            // A copy taken in a tab has both, and the other's place isn't its own by that.
+            let stale = Here::new(device.clone());
+            stale.charts().await;
+            stale.had(&chart("tide.kf", "Tide", "VS 4\nH"));
+            assert!(first.put(&chart("tide.kf", "Tide", "VS 4\nB7")).await);
+            let copied = stale.all().await;
+            assert!(["B7", "H"].iter().all(|text| copied.iter().any(|chart| chart.text[5..] == **text)));
+            assert!(stale.put(&chart("tide.kf", "Harbor", "VS 4\nH")).await);
+            assert!(first.put(&chart("tide.kf", "Tide", "VS 4\nB")).await, "its own still");
+            // Both press New chart.
+            assert!(first.put(&chart("untitled.kf", "Untitled", "VS 4\nF")).await);
+            assert!(second.put(&chart("untitled.kf", "Untitled", "VS 4\nG")).await);
+            let charts = Here::new(device).charts().await;
+            let kept: Vec<_> = charts.iter().map(|chart| (chart.title.as_str(), &chart.text[5..])).collect();
+            let expected = [
+                ("Tide", "B"),
+                ("Tide 2", "E"),
+                ("Tide 3", "D"),
+                ("Harbor 4", "H"),
+                ("Untitled", "F"),
+                ("Untitled 2", "G"),
+            ];
+            assert_eq!(kept, expected);
+        });
+    }
+
+    #[test]
+    fn a_chart_here_that_does_not_read_is_never_written_over() {
+        let device = Memory::default();
+        pollster::block_on(async {
+            assert!(Here::new(device.clone()).put(&chart("tide.kf", "Tide", "VS 4\nG")).await);
+            device.put("here/tide.kf", b"a newer page's".to_vec()).await;
+            let here = Here::new(device);
+            assert!(here.charts().await.is_empty());
+            assert!(here.put(&chart("tide.kf", "Tide", "VS 4\nC")).await);
+            assert_eq!(here.unread().await, [("tide.kf".to_owned(), b"a newer page's".to_vec())]);
+            assert_eq!(here.charts().await.len(), 1);
         });
     }
 

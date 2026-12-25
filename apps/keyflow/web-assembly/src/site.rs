@@ -21,6 +21,7 @@ use web_drive_access::{WebDrive, sign_in};
 
 use crate::here::{self, Here};
 use crate::library::{self, Keeper};
+use crate::made_here::FromHere;
 use crate::own::{OpenSets, Own};
 use crate::playback::Resolver;
 use crate::rooms::Rooms;
@@ -157,9 +158,9 @@ pub async fn start(base: &str, home: &str) -> Start {
         );
     };
     let unwritten = Unwritten::new(unwritten_device(), &org, session.who.as_deref());
-    let mut ready = account(drive, web, unwritten, Here::new(here_device()), org, session.who).await;
-    // What was made here before signing in is listed too, and stays here.
+    // What was made here before signing in is listed too, and stays here unless the person moves it.
     let here = Here::new(here_device());
+    let mut ready = account(drive, web, unwritten, here.clone(), org, session.who).await;
     let charts = here.charts().await;
     if !charts.is_empty() {
         let made: BTreeSet<String> = charts.iter().map(|chart| chart.from.clone()).collect();
@@ -301,7 +302,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     who: Option<String>,
 ) -> Ready {
     let account = Account::new(drive.clone(), org.clone());
-    let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref(), here);
+    let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref());
     let person = who.clone().unwrap_or_default();
     let rooms = Rooms::new(web, org.clone(), &person, account.clone());
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
@@ -317,7 +318,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         Err(why) => (Vec::new(), format!("Your songs couldn't be listed: {why}")),
     };
     if let (Ok(songs), false) = (&listed, away) {
-        dioxus::core::spawn_forever(keep_ahead(drive, org, songs.clone()));
+        dioxus::core::spawn_forever(keep_ahead(drive, org.clone(), songs.clone()));
     }
     let offer = (listed.is_err() || away).then(|| Offer {
         label: "Try again".to_owned(),
@@ -339,7 +340,19 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         unsaved.changed(&chart.from.clone(), chart);
     }
     let mut supply = library::supply(&account, &unsaved, Banner { text: said, offer });
-    supply.marks = Some(crate::marks::kept(marks_device(), Some((account.clone(), person))));
+    supply.whose = Some(format!("{}/{person}", org.0));
+    let marks = crate::marks::kept(marks_device(), Some((account.clone(), person.clone())));
+    supply.marks = Some(marks.clone());
+    let from_here = Rc::new(FromHere {
+        account: account.clone(),
+        org: org.clone(),
+        who: person,
+        sets: sets.clone(),
+        here,
+        device: unwritten.device().clone(),
+        marks_here: marks_device(),
+        marks,
+    });
     if listed.is_err() {
         // Nothing listed, nothing to make a new song's name from: no new chart until it is.
         supply.place = None;
@@ -361,6 +374,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     let keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
         let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten.clone(), Some(sharing.clone()));
         keeper.resume();
+        dioxus::core::spawn_forever(from_here.clone().offer(keyflow));
         dioxus::core::spawn_forever(library::name_the_unnamed(account.clone(), keyflow));
         Rc::new(move |chart: OpenChart| keeper.changed(chart))
     }));

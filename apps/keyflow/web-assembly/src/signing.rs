@@ -39,7 +39,7 @@ pub struct App {
     /// A chart of this device read; none: it doesn't read.
     pub entry: fn(&Path) -> Option<Entry>,
     /// Resolves once every write to this device's charts has ended.
-    pub settled: fn() -> Later<()>,
+    pub settled: fn(&Path) -> Later<Result<(), String>>,
     pub page: Page,
     /// The pages its setlists have ([`crate::account::use_account_sets`]).
     pub sets: AccountSets,
@@ -86,6 +86,10 @@ impl Signs for Here {
 
     fn sign_out(&self) {
         sign_in::sign_out();
+        forget_copies(&self.folder);
+    }
+
+    fn ran_out(&self) {
         forget_copies(&self.folder);
     }
 }

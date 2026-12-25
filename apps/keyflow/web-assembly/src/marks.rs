@@ -64,15 +64,36 @@ pub async fn here<S: Device>(device: &S, whose: &str, from: &str) -> Option<Anno
     serde_json::from_slice(&device.get(&key(whose, from)).await?).ok()
 }
 
+/// Whether marks of `whose` on the song at `from` are kept here that don't
+/// read: a newer version's.
+pub(crate) async fn has_unread<S: Device>(device: &S, whose: &str, from: &str) -> bool {
+    let key = key(whose, from);
+    let is_unread = |json: Vec<u8>| serde_json::from_slice::<Annotations>(&json).is_err();
+    device.get(&key).await.is_some_and(is_unread) || device.get(&format!("{key}/unread")).await.is_some()
+}
+
+/// `whose` marks on the song at `from`, which are on Drive, gone from this
+/// device. Those that don't read aren't known to be there, and stay.
+pub(crate) async fn forget<S: Device>(device: &S, whose: &str, from: &str) {
+    if !has_unread(device, whose, from).await {
+        device.remove(&key(whose, from)).await;
+    }
+}
+
 /// `marks` brought together with those the device has now (another tab's may
 /// be among them) and kept there: them all, and whether they are kept.
 async fn put<S: Device>(device: &S, key: &str, marks: &Annotations) -> (Annotations, bool) {
+    let unread = format!("{key}/unread");
+    // Set aside by a page that couldn't read them: this one may.
+    let aside = device.get(&unread).await;
+    let taken = aside.is_some();
+    let aside: Option<Annotations> = aside.and_then(|json| serde_json::from_slice(&json).ok());
     let here = match device.get(key).await {
         Some(json) => match serde_json::from_slice::<Annotations>(&json) {
             Ok(here) => here,
             // A newer page's: kept as they are, beside what is drawn here.
             Err(_) => {
-                if !device.put(&format!("{key}/unread"), json).await {
+                if taken || !device.put(&unread, json).await {
                     return (marks.clone(), false);
                 }
                 Annotations::default()
@@ -80,11 +101,17 @@ async fn put<S: Device>(device: &S, key: &str, marks: &Annotations) -> (Annotati
         },
         None => Annotations::default(),
     };
-    let all = here.merge(marks);
+    let all = match &aside {
+        Some(aside) => here.merge(aside).merge(marks),
+        None => here.merge(marks),
+    };
     let kept = all == here
         || match serde_json::to_vec(&all) {
             Ok(json) => device.put(key, json).await,
             Err(_) => false,
         };
+    if kept && aside.is_some() {
+        device.remove(&unread).await;
+    }
     (all, kept)
 }
