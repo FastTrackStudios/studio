@@ -221,6 +221,10 @@ fn a_flash_on_a_button_is_let_go_with_it() {
     .unwrap();
     assert_eq!(host.input("desk", &[0x90, 0x5b, 0x00], &project), [flash(false)]);
     assert!(host.input("desk", &[0x90, 0x5b, 0x00], &project).is_empty(), "once");
+    // Its cable pulled while it's held: let go, once.
+    assert_eq!(host.input("desk", &[0x90, 0x5b, 0x7f], &project), [flash(true)]);
+    assert_eq!(host.gone("desk"), [flash(false)]);
+    assert!(host.gone("desk").is_empty() && host.input("desk", &[0x90, 0x5b, 0x00], &project).is_empty());
 }
 
 #[test]

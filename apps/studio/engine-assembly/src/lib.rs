@@ -1112,6 +1112,7 @@ fn start_shared(
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),
             heard: BTreeMap::new(),
+            looked_us: 0,
         }),
         link,
         changes: Mutex::new(changes::ChangeLog::default()),

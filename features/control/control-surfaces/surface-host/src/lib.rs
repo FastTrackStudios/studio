@@ -127,6 +127,13 @@ impl SurfaceHost {
         Ok(())
     }
 
+    /// Surface `id` is gone (its cable pulled): what lets go of what its
+    /// buttons hold. Back, it's sent everything again.
+    pub fn gone(&mut self, id: &str) -> Vec<Call> {
+        let was = self.live.get_mut(id).map(std::mem::take);
+        was.into_iter().flat_map(|was| was.flashing.into_values()).collect()
+    }
+
     /// The calls a message from surface `id` makes, against `project` as it
     /// is now. Run each through the dispatch.
     pub fn input(&mut self, id: &str, bytes: &[u8], project: &ProjectState) -> Vec<Call> {

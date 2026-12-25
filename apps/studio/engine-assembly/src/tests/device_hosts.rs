@@ -229,6 +229,33 @@ mod on_ports {
         assert!(!engine.transport.sent().playing);
     }
 
+    /// A desk whose cable is pulled and put back is heard again.
+    #[test]
+    fn a_surface_plugged_in_again_is_heard() {
+        let clock = Clock::manual(0);
+        let engine = three_tracks();
+        let computer = Computer::new();
+        let ports = Arc::new(computer.ports("studio hosts tests", clock.clone()).unwrap());
+        let mut sender = computer.source("studio test desk", "Desk");
+        engine.open_midi(ports.clone());
+        let id = port(&ports, "Desk", Direction::Input);
+        let desk = surface_host::mackie_control_profile("other", Some(id), None);
+        run(&engine, "control_surface.add_surface", json!({"surface": desk})).unwrap();
+        let gain = |engine: &Engine| engine.project.state().mixer.strip(TrackId(1)).gain;
+        sender.send(&mcu::encode_fader(0, 12_000));
+        engine.surface_tick();
+        assert!((gain(&engine) - taper::fader_to_volume(12_000)).abs() < 1e-12);
+        drop(sender);
+        clock.set(3_000_000);
+        engine.surface_tick();
+        let mut sender = computer.source("studio test desk", "Desk");
+        clock.set(6_000_000);
+        engine.surface_tick();
+        sender.send(&mcu::encode_fader(0, 9_000));
+        engine.surface_tick();
+        assert!((gain(&engine) - taper::fader_to_volume(9_000)).abs() < 1e-12, "heard again");
+    }
+
     #[test]
     fn the_engine_leads_a_midi_clock_from_its_transport() {
         let clock = Clock::manual(0);
