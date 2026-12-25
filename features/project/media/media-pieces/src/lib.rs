@@ -217,14 +217,14 @@ impl Pieces {
             if count != usize::from(self.channels) || decoded.frames() == 0 {
                 continue;
             }
-            let capacity = decoded.capacity();
+            let (capacity, held_until) = (decoded.capacity(), self.held_from + (self.held.len() / count) as u64);
             let samples = match &mut self.buffer {
                 Some(samples) if samples.capacity() >= capacity * count => samples,
                 buffer => buffer.insert(SampleBuffer::new(capacity as u64, spec)),
             };
             samples.copy_interleaved_ref(decoded);
             // The end of what came before it, where it goes on from there.
-            let before = if self.held_until() == from { self.held.len().min(KEPT * count) } else { 0 };
+            let before = if held_until == from { self.held.len().min(KEPT * count) } else { 0 };
             self.held.drain(..self.held.len() - before);
             self.held.extend_from_slice(samples.samples());
             self.held_from = from - (before / count) as u64;

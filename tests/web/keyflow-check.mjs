@@ -677,6 +677,29 @@ async function stops(origin) {
   }
 }
 
+// Run in the page: how loud it is before the song is played from its start, and then until the piano's first chord.
+async function counted() {
+  const engine = globalThis.keyflowEngine;
+  const analyser = new AnalyserNode(engine.context, { fftSize: 2048 });
+  engine.studio.node.connect(analyser);
+  const sound = new Float32Array(analyser.fftSize);
+  const loudest = async (ms, on) => {
+    let most = 0;
+    for (const end = performance.now() + ms; performance.now() < end && on(); await new Promise((next) => setTimeout(next, 15))) {
+      analyser.getFloatTimeDomainData(sound);
+      most = Math.max(most, ...sound.map(Math.abs));
+    }
+    return most;
+  };
+  const before = await loudest(200, () => true);
+  engine.levels(true);
+  engine.play(0);
+  const click = await loudest(4000, () => engine.levels().piano < 0.001);
+  engine.stop();
+  engine.studio.node.disconnect(analyser);
+  return { before, click };
+}
+
 async function plays(origin, size) {
   const { page, errors, close } = await browser();
   const at = (what) => `${size.name}: playback: ${what}`;
@@ -749,8 +772,6 @@ async function plays(origin, size) {
     check(at("the page says the piano is loading while it does"), loading);
     check(at("the engine is up, in a running context"), (await engineState(evaluate))?.levels.state === "running");
     check(at("the piano is heard (the engine's meter, real samples)"), sounded !== null, sounded === null ? JSON.stringify(await engineState(evaluate)) : `${sounded} ms from the press (ready at ${ready} ms)`);
-    // Every made-up chart counts in: its click is heard before the chart's first chord.
-    check(at("the count-in clicked before the piano's first chord"), (await engineState(evaluate))?.levels.click > 0.1, JSON.stringify((await engineState(evaluate))?.levels));
     console.log(`  ${size.name}: press to the piano ready ${ready} ms, to its first sound ${sounded} ms (the chart's first note is later than the press)`);
     check(at("what was fetched is the engine, its module and the piano, each once (the worklet file loads by addModule, out of the timeline)"), await evaluate(`(() => { const names = performance.getEntriesByType("resource").map((r) => new URL(r.name).pathname); return [/^\\/engine\\/keyflow-engine\\.js$/, /^\\/engine\\/sound\\.json$/, /^\\/assets\\/studio-web-engine\\.[0-9a-f]+\\.wasm$/, /^\\/assets\\/salamander-grand\\.[0-9a-f]+\\.signalpack$/].every((n) => names.filter((m) => n.test(m)).length === 1); })()`), await soundFetched(evaluate));
     // Decoding the piano holds the audio thread, which then catches up in a burst: a chart let go into it loses a second.
@@ -773,6 +794,10 @@ async function plays(origin, size) {
     // A meter that is still being read: it reports every few blocks, whether or not it plays.
     check(at("the engine's meter reports on, stopped"), ((await engineState(evaluate))?.levels.reports ?? 0) > heard);
     await shot("stopped");
+    // Every made-up chart counts in: its click is heard before the chart's first chord. The
+    // click is on no track, so no meter has it: what comes out of the engine is listened to.
+    const clicked = await evaluate(`(${counted})()`);
+    check(at("the count-in clicks before the piano's first chord"), clicked.before < 0.01 && clicked.click > 0.1, JSON.stringify(clicked));
     if (!phone) {
       await wait(2000);
       await evaluate(`globalThis.keyflowEngine.levels(true)`);

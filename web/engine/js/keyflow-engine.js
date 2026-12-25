@@ -73,10 +73,12 @@ export class KeyflowEngine {
     this.recordings = new Map();
     this.report = null;
     this.reports = 0;
-    this.maxima = { piano: 0, recording: 0, click: 0 };
+    this.maxima = { piano: 0, recording: 0 };
     // The last press: where from, and whether the engine has taken it.
     this.intent = { playing: false, from: 0, taken: false, started: false };
     this.told = null;
+    // The song it was told whole last.
+    this.song = null;
     // What the engine is told, one after the other.
     this.telling = Promise.resolve();
     this.closed = false;
@@ -162,7 +164,10 @@ export class KeyflowEngine {
     this.told = told;
     const command = (each) => this.studio.command(each);
     const transport = (action) => command({ transport: action });
-    if (song) this.tell(() => command({ load: song }));
+    if (song) {
+      this.song = song;
+      this.tell(() => command({ load: song }));
+    }
     for (const edit of edits) this.tell(() => command({ project: edit }));
     this.tell(() => transport({ action: 'set_play_rate', rate: told.speed }));
     this.tell(() => command({ count_in: told.click ? null : told.count_in }));
@@ -302,8 +307,6 @@ export class KeyflowEngine {
     }
     maxima.piano = Math.max(maxima.piano, piano);
     maxima.recording = Math.max(maxima.recording, recording);
-    // The click is on no track: what is heard while none sounds.
-    if (piano < 1e-4 && recording < 1e-4) maxima.click = Math.max(maxima.click, loudest(report.master));
     if (!intent.taken || !intent.playing) return;
     if (report.transport.playing) intent.started = true;
     // Stopped by itself: where it stopped is the page's to keep.
@@ -337,7 +340,7 @@ export class KeyflowEngine {
   /** What was heard since the engine opened (or since `reset` last), loudest sample of each: for a check. */
   levels(reset = false) {
     const heard = { ...this.maxima };
-    if (reset) this.maxima = { piano: 0, recording: 0, click: 0 };
+    if (reset) this.maxima = { piano: 0, recording: 0 };
     const { report } = this;
     return { ...heard, reports: this.reports, state: this.context.state, pianoIs: this.piano, playing: report?.transport.playing ?? false, seconds: report?.seconds ?? 0 };
   }

@@ -7,7 +7,6 @@ use std::path::Path;
 #[allow(unused_imports)]
 use crate::*;
 
-use mixer::{Input, MixerAction, Monitoring};
 use project::Project as _;
 
 /// Why a project handed over isn't played.

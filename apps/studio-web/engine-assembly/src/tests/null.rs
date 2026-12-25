@@ -164,7 +164,8 @@ fn a_recording_described_once_its_song_plays_is_heard_and_forgotten_is_let_go() 
             engine.media.land(id, n, chunk(samples, *channels, n));
         }
     }
-    assert!(loud(&engine.render_interleaved(4800, 128)) > 0.1, "heard, still playing");
+    // Past the next hit of the drums.
+    assert!(loud(&engine.render_interleaved(24_000, 128)) > 0.1, "heard, still playing");
     engine.load(ProjectState::default()).unwrap();
     for (id, ..) in &media {
         engine.media.forget(id);
