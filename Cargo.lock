@@ -23250,7 +23250,6 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
- "chord-chart",
  "device-link",
  "dioxus",
  "drive-access",

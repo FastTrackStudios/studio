@@ -415,7 +415,16 @@ impl Writer<'_, '_> {
             }
             xml.close();
         }
-        if let (None, Some(Transposed { steps, semitones })) = (before, self.written) {
+        if let Some(Transposed { steps, semitones }) = self.written.filter(|_| new_key) {
+            // In letters it's by the key: up from G to A is one, where up
+            // from B to D♭ was two.
+            let steps = if let Some((fifths, _)) = key {
+                let sounds = |steps: i32| i32::from(fifths) - (7 * semitones - 12 * steps);
+                let ways = [steps, steps - 1, steps + 1];
+                ways.into_iter().min_by_key(|steps| sounds(*steps).abs()).unwrap_or(steps)
+            } else {
+                steps
+            };
             xml.open("transpose", &[]);
             xml.number("diatonic", -steps);
             xml.number("chromatic", -semitones);
