@@ -53,6 +53,24 @@ fn removing_a_track_removes_its_items() {
     assert_eq!(removed.items.all(), [item(11, 2)]);
 }
 
+/// One person took a track out while another cut an item on it anew, both
+/// kept: the copy a render or a sync builds is the song without it.
+#[test]
+fn an_item_whose_track_is_gone_is_left_out_of_what_is_built() {
+    let song = song();
+    let mut parts = Parts::from(song.clone());
+    parts.items.push(item(77, 99));
+    parts.compings.push(crate::lanes::OwnedComping {
+        owner: crate::lanes::Owner::Item(ItemId(77)),
+        comping: comping::Comping::default(),
+    });
+    let merged = ProjectState::from(parts);
+    assert!(merged.items.get(ItemId(77)).is_some(), "it is kept");
+    let built = ProjectState::default().apply_all(&merged.building_actions());
+    assert_eq!(built.expect("the rest builds").items, song.items);
+    assert!(matches!(song.in_place(), Cow::Borrowed(_)));
+}
+
 #[test]
 fn an_item_action_changes_the_items_by_their_rule() {
     let moved = song()
@@ -1548,6 +1566,52 @@ fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
     assert_eq!(areas(&still), [(1.98, 2.5), (2.5, 3.0)]);
 }
 
+/// Before a kit's first cut it has no lanes: its hits go with what plays.
+#[test]
+fn an_uncut_kits_hits_stay_on_their_recording_through_a_tempo_change() {
+    use comping::CompingAction;
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, Event, EventId, GroupTrack, Preset};
+    let mut group = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack::new(TrackId(1), [ClassLabel::new("A")])];
+    group.events = vec![Event::new(EventId::new("e1"), ClassLabel::new("A"), 2.02)];
+    let project = timed().apply(&EditingAction::AddEditGroup { group }.into()).unwrap();
+    // On a lane that was recorded into, or a comp of it, as well as on none.
+    let lane = comping::LaneId(1);
+    let lanes = [
+        CompingAction::AddLane {
+            lane: comping::Lane::new(lane, "Take 1"),
+            at: None,
+        },
+        CompingAction::PlayLane { lane },
+    ];
+    let owner = lanes::Owner::Track(TrackId(1));
+    let on_a_lane = lanes.map(|action| ProjectAction::Lanes(lanes::LaneAction { owner, action }));
+    let on_a_lane = project.apply_all(&on_a_lane).unwrap();
+    let put = ItemAction::SetItemLane {
+        id: ItemId(10),
+        lane: Some(lane),
+    };
+    let on_a_lane = on_a_lane.apply(&put.into()).unwrap();
+    let comp = comping::CompId(1);
+    let comped = [
+        CompingAction::CreateComp {
+            id: comp,
+            name: "Comp 1".to_string(),
+        },
+        CompingAction::AddCompArea {
+            comp,
+            area: comping::Area::new(1.5, 3.0, lane),
+        },
+    ];
+    let comped = comped.map(|action| ProjectAction::Lanes(lanes::LaneAction { owner, action }));
+    let comped = on_a_lane.apply_all(&comped).unwrap();
+    for project in [project, on_a_lane, comped] {
+        let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+        let at = slower.editing.groups()[0].events[0].at;
+        assert!((at - 4.04).abs() < 1e-9, "{at}");
+    }
+}
+
 #[test]
 fn an_item_moved_on_a_beats_track_is_pinned_where_it_lands() {
     let moved = timed()
@@ -2087,9 +2151,12 @@ mod edit_groups {
         }
     }
 
+    /// The snare has no Take 2 (it is named something else): the gesture
+    /// leaves it as it plays, and where a later one takes from a take it has,
+    /// it follows, playing what it played wherever it can't.
     #[test]
-    fn a_track_of_the_group_without_the_take_is_refused_and_one_outside_a_group_comps_alone() {
-        use comping::{Area, CompId};
+    fn a_track_of_the_group_without_the_take_keeps_what_it_plays_there_and_one_outside_a_group_comps_alone() {
+        use comping::{Area, Choice, CompId};
         let mut kit = kit();
         let rename = LaneAction {
             owner: Owner::Track(TrackId(2)),
@@ -2109,13 +2176,23 @@ mod edit_groups {
                 area: Area::new(0.0, 1.0, LaneId(2)),
             },
         ];
-        assert_eq!(
-            kit.comped_across_group(TrackId(1), &swipe),
-            Err(ProjectError::Project(ProjectRefusal::LanesDiffer {
-                lane: "Take 2".into(),
-                tracks: vec![TrackId(2)]
-            }))
-        );
+        let swiped = done(&kit, &kit.comped_across_group(TrackId(1), &swipe).unwrap());
+        let snare = |project: &ProjectState| project.comping(Owner::Track(TrackId(2)));
+        assert_eq!(snare(&swiped), snare(&kit), "left alone");
+        let plays = LaneAction {
+            owner: Owner::Track(TrackId(2)),
+            action: C::PlayLane { lane: LaneId(12) },
+        };
+        let swiped = done(&swiped, &[plays]);
+        let more = [C::AddCompArea {
+            comp: CompId(1),
+            area: Area::new(1.0, 3.0, LaneId(1)),
+        }];
+        let more = done(&swiped, &swiped.comped_across_group(TrackId(1), &more).unwrap());
+        let snare = snare(&more);
+        let comp = snare.comps().iter().find(|comp| comp.name == "Comp").expect("the snare's");
+        assert_eq!(comp.areas, [Area::new(0.0, 1.0, LaneId(12)), Area::new(1.0, 3.0, LaneId(11))]);
+        assert_eq!(snare.active(), Some(Choice::Comp(comp.id)));
         let alone = [
             C::CreateComp {
                 id: CompId(1),

@@ -845,8 +845,13 @@ impl Studio {
         let before = self.shared.version();
         let action = self.name_ports(action);
         if let Some(project) = action.project() {
-            studio_engine::unless_compared(&self.project.state(), std::slice::from_ref(&project))?;
-            self.project.execute(project)?;
+            let state = self.project.state();
+            studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
+            let mut actions = studio_engine::with_written_notes(&state, vec![project]);
+            match actions.len() {
+                1 => self.project.execute(actions.remove(0))?,
+                _ => self.project.execute_all(actions)?,
+            }
             self.named = self.named.joined(now);
             self.stepped(before);
             return Ok(None);
@@ -1049,7 +1054,9 @@ impl Studio {
         if project.is_empty() {
             return Ok(());
         }
-        studio_engine::unless_compared(&self.project.state(), &project)?;
+        let state = self.project.state();
+        studio_engine::unless_compared(&state, &project)?;
+        let project = studio_engine::with_written_notes(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;
         self.stepped(before);

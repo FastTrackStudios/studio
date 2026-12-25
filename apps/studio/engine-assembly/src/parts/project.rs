@@ -250,6 +250,7 @@ impl Engine {
         let state = self.project.state();
         let mut actions = document_actions(&self.parts(), &state, &action)?;
         unless_compared(&state, &actions).map_err(|why| EngineError::Refused(Box::new(why)))?;
+        actions = with_written_notes(&state, actions);
         match actions.len() {
             1 => Ok(self.project.execute(actions.remove(0))?),
             _ => Ok(self.project.execute_all(actions)?),
@@ -270,7 +271,8 @@ impl Engine {
         {
             return Err(BatchError::Stale { expected, now });
         }
-        let mut state = self.project.state();
+        let before = self.project.state();
+        let mut state = before.clone();
         let mut all: Vec<ProjectAction> = Vec::new();
         let refused = |step: usize, why: Refusal| BatchError::Refused { step, why: Box::new(why) };
         for (step, action) in batch.actions.iter().enumerate() {
@@ -287,6 +289,8 @@ impl Engine {
             all.extend(mine);
         }
         let last = batch.actions.len() - 1;
+        // Once, over the whole: a step that moves the notes themselves is one of them.
+        let all = with_written_notes(&before, all);
         self.project.execute_all(all).map_err(|why| refused(last, why.into()))?;
         let names = batch.actions.iter().map(|action| action.name().to_string());
         Ok(self.record(batch.by, names.collect(), batch.label))
@@ -348,9 +352,10 @@ impl Engine {
         let edit = match action {
             actions::Action::Arrange(request) => {
                 let outcome = self.arranger().arrange(&project, request).map_err(actions::Refusal::Arrange)?;
+                let actions = outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried);
                 return Ok(WorkedOut {
                     answer: serde_json::to_value(outcome.report).expect("our own values serialize"),
-                    actions: outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried).collect(),
+                    actions: with_written_notes(&project, actions.collect()),
                 });
             }
             actions::Action::Presets(preset) if preset.loads() => return self.preset_loaded(&project, preset),
@@ -515,6 +520,7 @@ fn song_of(state: ProjectState) -> editing::Song {
                 Owner::Track(_) => None,
             })
             .collect(),
+        ridden: super::rides::ridden(&state),
         sections: state
             .marks
             .regions()
@@ -610,6 +616,57 @@ pub fn unless_compared(state: &ProjectState, actions: &[ProjectAction]) -> Resul
         return Err(editing::RequestError::Refused { why }.into());
     }
     Ok(())
+}
+
+/// Whether `action` may change where a kit's hits are heard: it adds,
+/// removes, moves or trims what one of its mics plays, or changes its hits.
+fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
+    use item::ItemAction;
+    let on_a_kit = |track| state.editing.group_of(track).is_some();
+    let is_kits = |id: &item::ItemId| state.items.get(*id).is_some_and(|item| on_a_kit(item.track));
+    match action {
+        ProjectAction::Editing(
+            editing::EditingAction::RemoveEditEvents { .. }
+            | editing::EditingAction::AddEvent { .. }
+            | editing::EditingAction::MoveEvent { .. }
+            | editing::EditingAction::MarkEvents { .. }
+            | editing::EditingAction::ReplaceFound { .. }
+            | editing::EditingAction::RenameEvents { .. }
+            | editing::EditingAction::ForgetEvents { .. },
+        ) => true,
+        ProjectAction::Lanes(action) => matches!(action.owner, Owner::Track(track) if on_a_kit(track)),
+        ProjectAction::Item(action) => match action {
+            ItemAction::AddItem { item } => on_a_kit(item.track),
+            ItemAction::MoveItem { id, track, .. } | ItemAction::PlaceItem { id, track, .. } => on_a_kit(*track) || is_kits(id),
+            ItemAction::RemoveItem { id }
+            | ItemAction::TrimItem { id, .. }
+            | ItemAction::SplitItem { id, .. }
+            | ItemAction::SlipItem { id, .. }
+            | ItemAction::SetItemOffset { id, .. }
+            | ItemAction::SetRate { id, .. }
+            | ItemAction::SetReverse { id, .. }
+            | ItemAction::SetItemLane { id, .. } => is_kits(id),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// `actions`, by hand or by name, with what they come to for the notes
+/// written from a kit's hits: a hit deleted takes its sample's note away,
+/// one dragged takes it along.
+#[must_use]
+pub fn with_written_notes(state: &ProjectState, mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
+    let moves_hits = |action: &ProjectAction| changes_places(state, action);
+    if !actions.iter().any(moves_hits) || !editing_engine::follow::any_written(&state.items) {
+        return actions;
+    }
+    // One that's refused is refused where it is made.
+    if let Ok(next) = state.apply_all(&actions) {
+        let along = editing_engine::follow::all_follow(&song_of(state.clone()), &song_of(next));
+        actions.extend(along.into_iter().map(ProjectAction::Item));
+    }
+    actions
 }
 
 /// The document actions an engine action is, against `state`: an item

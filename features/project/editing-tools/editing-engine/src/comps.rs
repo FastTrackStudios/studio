@@ -84,7 +84,8 @@ fn lane_name(comping: &Comping, lane: LaneId) -> String {
         .unwrap_or_default()
 }
 
-/// The group comped as one: the tracks in `folder` (and it) with lanes;
+/// The group comped as one: the tracks in `folder`, in folders in it too
+/// (and it), with lanes;
 /// with none named, the song's first edit group, else every track with two
 /// lanes or more.
 fn members(song: &Song, folder: Option<TrackId>) -> Vec<Member> {
@@ -93,7 +94,7 @@ fn members(song: &Song, folder: Option<TrackId>) -> Vec<Member> {
             .tracks
             .all()
             .iter()
-            .filter(|t| t.id == folder || t.parent == Some(folder))
+            .filter(|t| song.tracks.is_within(t.id, folder))
             .filter_map(|t| {
                 let comping = song.lanes.get(&t.id).filter(|c| !c.lanes().is_empty())?;
                 Some(Member {

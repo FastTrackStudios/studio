@@ -120,7 +120,7 @@ pub fn percussion() -> Preset {
         name: "percussion".to_owned(),
         classes: vec![
             shaken("Shaker", &["shk"], &["shaker", "maraca", "cabasa", "egg", "ganza"]),
-            shaken("Tambourine", &["tamb"], &["tambo", "pandeiro"]),
+            shaken("Tambourine", &[], &["tamb", "pandeiro"]),
             shaken("Claps", &[], &["clap", "snap"]),
             skin("Congas", &["conga", "tumba", "quinto"], (90.0, 350.0)),
             skin("Bongos", &["bongo"], (200.0, 600.0)),

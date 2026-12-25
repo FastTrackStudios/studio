@@ -36,11 +36,12 @@ pub mod audio;
 pub mod comps;
 pub mod cut;
 pub mod detect;
-mod follow;
+pub mod follow;
 pub mod judge;
 pub mod lines;
 pub mod pattern;
 pub mod quantize;
+mod taken_in;
 pub mod written;
 
 use std::{
@@ -145,18 +146,13 @@ fn set_up_kit(song: &Song, id: editing::EditGroupId, folder: Option<track::Track
         .ok_or(RequestError::NoKit)?;
     let preset = edit_classes_dsp::kit::preset_of(&song.tracks, folder);
     let holds = |track| song.items.on(track).any(|item| editing::service::source_of(item).is_some());
-    let mut made = edit_classes_dsp::kit::group_of_folder(id, preset, &song.tracks, folder, &holds);
-    // A kit is quantized as an editor would, on sixteenths where told a grid.
-    made.settings = made.settings.with(&editing::Patch {
-        target: Some(Target::Planned),
-        grid: Some(16),
-        ..editing::Patch::default()
-    });
+    let made = edit_classes_dsp::kit::group_of_folder(id, preset, &song.tracks, folder, &holds);
     if made.tracks.is_empty() {
         return Err(RequestError::EmptyFolder { folder });
     }
     let mut outcome = comps::set_up_lanes(song, &song.takes, &made, false, &mut Ids::of(song))?;
     outcome.report.notes.extend(who_is_in(song, &made, folder, &holds));
+    outcome.report.notes.extend(recorded_apart(song, &made));
     outcome.editing.insert(0, EditingAction::AddEditGroup { group: made });
     Ok(outcome)
 }
@@ -167,14 +163,50 @@ fn unheard_edits(song: &Song, group: &EditGroup) -> Vec<String> {
     let other = |t: &editing::GroupTrack| {
         let lanes = t.lanes?;
         let comping = song.lanes.get(&t.track)?;
-        let comping::Choice::Lane(playing) = comping.active()? else {
-            return None;
-        };
-        let lane = comping.lane(playing).filter(|_| playing != lanes.edit && playing != lanes.source)?;
         let name = song.tracks.get(t.track).map_or("a mic", |t| t.name.as_str());
-        Some(format!("{name} plays lane {}, not its edit: this isn't heard there", lane.name))
+        let playing = match comping.active()? {
+            comping::Choice::Lane(playing) if playing == lanes.edit || playing == lanes.source => return None,
+            comping::Choice::Lane(playing) => format!("lane {}", comping.lane(playing)?.name),
+            comping::Choice::Comp(id) => {
+                let comp = comping.comp(id)?;
+                if comp.areas.iter().all(|area| area.lane == lanes.edit) {
+                    return None;
+                }
+                if comp.areas.iter().any(|area| area.lane == lanes.edit) {
+                    return Some(format!(
+                        "{name} plays comp {}: what that takes from other lanes isn't moved",
+                        comp.name
+                    ));
+                }
+                format!("comp {}", comp.name)
+            }
+        };
+        Some(format!("{name} plays {playing}, not its edit: this isn't heard there"))
     };
     group.tracks.iter().filter_map(other).collect()
+}
+
+/// Percussion overdubbed a part at a time, made one group: said, as one that
+/// is late against another stays so when they're moved as one.
+fn recorded_apart(song: &Song, made: &EditGroup) -> Option<String> {
+    let spans = |track| song.items.on(track).map(|item| (item.position, item.end())).collect();
+    let parts = edit_classes_dsp::kit::performances(&made.tracks, &spans);
+    if made.preset.name != "percussion" || parts.len() < 2 {
+        return None;
+    }
+    let name = |t: &editing::GroupTrack| {
+        song.tracks
+            .get(t.track)
+            .map_or_else(String::new, |track| format!("{} (track {})", track.name, t.track.0))
+    };
+    let parts: Vec<String> = parts
+        .iter()
+        .map(|part| part.iter().map(name).collect::<Vec<_>>().join(" with "))
+        .collect();
+    Some(format!(
+        "recorded apart, and moved as one while they're one group: {} (set each up as a group of its own instead, folder: its track)",
+        parts.join(", ")
+    ))
 }
 
 /// Which tracks `made` has, each with its drum, and which of `folder` it
@@ -202,7 +234,7 @@ fn who_is_in(song: &Song, made: &EditGroup, folder: track::TrackId, holds: &dyn 
     let mut notes = vec![format!("cut together: {}", members.join(", "))];
     if !left.is_empty() {
         notes.push(format!(
-            "left out, not this kit's: {} (set their folder up as a group of its own)",
+            "left out, not this kit's: {} (set each part up as a group of its own)",
             left.join(", ")
         ));
     }
@@ -221,6 +253,37 @@ fn timed(report: &mut editing::Report, stage: &str, since: Instant) {
 }
 
 impl EditingEngine {
+    /// The takes comped into the edit since it was cut made part of it, and
+    /// their hits found, for `request` to hear and move with the rest: what
+    /// that takes, and the song after. None when there are none, or
+    /// `request` is of hits it names.
+    fn with_takes_in(&self, song: &Song, request: &EditRequest) -> Result<Option<(EditOutcome, Song)>, RequestError> {
+        let hears = matches!(
+            request,
+            EditRequest::Detect { .. } | EditRequest::QuantizeEvents { .. } | EditRequest::Requantize { .. }
+        );
+        // The request says so itself when its group isn't there.
+        let Some(group) = song.group(request.group()).ok().filter(|_| hears) else {
+            return Ok(None);
+        };
+        let Some(taken_in::TakenIn { mut outcome, heard }) = taken_in::taken_in(song, group)? else {
+            return Ok(None);
+        };
+        let mut song = song.after(&outcome)?;
+        for (span, classes) in heard {
+            let group = song.group(request.group())?;
+            // One that can't be heard is moved by what is marked, as before.
+            match self.detect(&song, group, Some(span), &classes, &editing::DetectPatch::default()) {
+                Ok(found) => {
+                    song = song.after(&found)?;
+                    outcome.editing.extend(found.editing);
+                }
+                Err(why) => outcome.report.notes.push(format!("no hits found in it: {why}")),
+            }
+        }
+        Ok(Some((outcome, song)))
+    }
+
     /// Detect, as [`EditRequest::Detect`] asks.
     fn detect(
         &self,
@@ -232,11 +295,20 @@ impl EditingEngine {
     ) -> Result<EditOutcome, RequestError> {
         let song = comps::as_cut(song, group);
         let (found, unheard) = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch)?;
-        let mut outcome = editing_only(vec![found]);
+        let count = if let EditingAction::ReplaceFound { events, .. } = &found {
+            events.len()
+        } else {
+            0
+        };
+        let others = detect::of_other_takes(&song, song.group(group.id)?, span);
+        let forgotten = (!others.is_empty()).then(|| EditingAction::ForgetEvents {
+            id: group.id,
+            spans: others,
+            classes: Vec::new(),
+        });
+        let mut outcome = editing_only(forgotten.into_iter().chain([found]).collect());
         outcome.report.notes = unheard;
-        if let Some(EditingAction::ReplaceFound { events, .. }) = outcome.editing.first() {
-            outcome.report.events = events.len() as u32;
-        }
+        outcome.report.events = count as u32;
         Ok(outcome)
     }
 
@@ -261,7 +333,7 @@ impl EditingEngine {
                 .events
                 .iter()
                 .filter(|e| reach.as_ref().is_none_or(|spans| spans.iter().any(|s| s.contains(e.at))))
-                .filter(|e| !(asked.leaves(e) || (hand_kept && e.placed.is_some())))
+                .filter(|e| !(asked.leaves(song, e) || (hand_kept && e.placed.is_some())))
                 .map(|e| e.id.0.as_str())
                 .collect();
             let ours = |id: &String| asked_for.contains(id.as_str());
@@ -275,6 +347,7 @@ impl EditingEngine {
                 .collect();
         }
         let mut said = unheard_edits(song, group);
+        said.extend(left_beside(song, group));
         if settings.target == Target::Planned && asked.patch.swing.is_some_and(|swing| swing != editing::STRAIGHT) {
             said.push("swing isn't used: the lines are the planner's (target Grid with a grid takes it)".into());
         }
@@ -371,9 +444,16 @@ impl EditingEngine {
                 let heard = comps::as_cut(song, &group);
                 let cut = heard.group(group.id)?;
                 let at = detect::snapped(&self.media, &heard, cut, class, recorded, *snap)?;
+                let there = |event: &&editing::Event| event.class == *class && (event.at - at).abs() < editing::events::SAME_STROKE;
+                if let Some(event) = group.events.iter().find(there).filter(|_| *snap) {
+                    return Err(editing::EditingError::EventExists { id: event.id.clone() }.into());
+                }
+                let made = detect::by_hand(class, at, note);
                 let event = editing::Event {
                     peak_db: detect::peak_at(&self.media, &heard, cut, class, at),
-                    ..detect::by_hand(class, at, note)
+                    // A stroke that was here may have been moved away.
+                    id: made.id.beside(|id| group.event(id).is_some()),
+                    ..made
                 };
                 editing_only(vec![EditingAction::AddEvent { id: group.id, event }])
             }
@@ -741,8 +821,10 @@ impl EditingEngine {
                 .notes
                 .push(format!("{} notes written as a MIDI item on each track named", outcome.notes.len()));
         } else {
-            let along = follow::follow(song, &group, &outcome)?;
-            outcome.items.extend(along);
+            if follow::any_written(&song.items) && !outcome.is_empty() {
+                let along = follow::follow(song, &song.after(&outcome)?, &group);
+                outcome.items.extend(along);
+            }
         }
         work.step()?;
         timed(&mut outcome.report, "total", started);
@@ -883,6 +965,25 @@ fn written(
     out
 }
 
+/// The mics recorded in the kit's folder that aren't of the kit: they stay
+/// as they are while it moves, and flam against it.
+fn left_beside(song: &Song, group: &EditGroup) -> Option<String> {
+    let folder = edit_classes_dsp::kit::folder_of(group, &song.tracks).filter(|_| group.preset.name == "drums")?;
+    let recorded = |track| {
+        song.items.on(track).any(|item| editing::service::source_of(item).is_some())
+            && song.editing.groups().iter().all(|other| !other.has(track))
+    };
+    let mics = edit_classes_dsp::kit::joining(group, &song.tracks, folder, &recorded);
+    let names: Vec<&str> = mics
+        .iter()
+        .filter_map(|mic| Some(song.tracks.get(mic.track)?.name.as_str()))
+        .collect();
+    (!names.is_empty()).then(|| {
+        let names = names.join(", ");
+        format!("not moved, as the kit doesn't have them: {names} (set_group_tracks adds a track, set_up_lanes gives it its lanes)")
+    })
+}
+
 /// The group's hits as they're heard, not as they were recorded: each at
 /// every place it plays, and none that was taken away.
 fn as_heard(song: &Song, group: &EditGroup) -> Vec<editing::Event> {
@@ -954,7 +1055,17 @@ impl Editor for EditingEngine {
         let label = format!("Editing: {}", serde_name(&request));
         let mut work = Work::start(self.jobs.as_ref(), label, 2);
         work.step()?;
-        self.work(&song, &request, &mut work)
+        let Some((mut outcome, song)) = self.with_takes_in(&song, &request)? else {
+            return self.work(&song, &request, &mut work);
+        };
+        let done = self.work(&song, &request, &mut work)?;
+        outcome.comping.extend(done.comping);
+        outcome.items.extend(done.items);
+        outcome.editing.extend(done.editing);
+        let notes = std::mem::take(&mut outcome.report.notes);
+        outcome.report = done.report;
+        outcome.report.notes.splice(0..0, notes);
+        Ok(outcome)
     }
 
     fn read(&self, song: Song, query: EditQuery) -> Result<EditAnswer, RequestError> {
@@ -1039,6 +1150,7 @@ impl Editor for EditingEngine {
                 } else {
                     song
                 };
+                let song = self.with_takes_in(&song, &request)?.map_or(song, |(_, song)| song);
                 let outcome = self.edit(song.clone(), (*request).clone())?;
                 let group = song.group(request.group()).cloned()?;
                 let (place, patch) = judge::terms(&request);

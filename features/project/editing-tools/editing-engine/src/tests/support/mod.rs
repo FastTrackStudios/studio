@@ -20,11 +20,27 @@ pub struct Memory {
 
 impl Memory {
     pub fn with(media: impl IntoIterator<Item = (&'static str, Vec<f32>)>) -> MediaStoreRef {
+        Memory::with_channels(media.into_iter().map(|(id, samples)| (id, vec![samples])))
+    }
+
+    /// What `there` holds of `ids`, and `more`.
+    pub fn beside(there: &MediaStoreRef, ids: &[&str], more: impl IntoIterator<Item = (&'static str, Vec<f32>)>) -> MediaStoreRef {
+        let mut held: BTreeMap<MediaId, Arc<Decoded>> = BTreeMap::new();
+        for id in ids {
+            held.insert(MediaId::from(*id), there.audio(MediaId::from(*id)).expect("held"));
+        }
+        for (id, samples) in more {
+            held.insert(MediaId::from(id), Arc::new(Decoded::new(RATE, RATE, vec![samples])));
+        }
+        Arc::new(Memory { held: Mutex::new(held) })
+    }
+
+    pub fn with_channels(media: impl IntoIterator<Item = (&'static str, Vec<Vec<f32>>)>) -> MediaStoreRef {
         let memory = Memory::default();
         {
             let mut held = memory.held.lock().unwrap();
-            for (id, samples) in media {
-                held.insert(MediaId::from(id), Arc::new(Decoded::new(RATE, RATE, vec![samples])));
+            for (id, channels) in media {
+                held.insert(MediaId::from(id), Arc::new(Decoded::new(RATE, RATE, channels)));
             }
         }
         Arc::new(memory)

@@ -220,6 +220,12 @@ impl ProjectState {
             | ItemAction::SplitItem { .. }
             | ItemAction::TrimItem { .. }
             | ItemAction::SetFades { .. }
+            | ItemAction::SetFadeShape { .. }
+            | ItemAction::SlipItem { .. }
+            | ItemAction::SetItemMute { .. }
+            | ItemAction::SetItemLock { .. }
+            | ItemAction::SetItemGroup { .. }
+            | ItemAction::SetItemTimebase { .. }
             | ItemAction::SetItemData { .. }
             | ItemAction::SetItemLane { .. } => true,
             _ => false,
@@ -312,6 +318,8 @@ impl ProjectState {
             ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) if self.has_target(&envelope.target) => {
                 Ok(self.automation.add(envelope.clone())?)
             }
+            // One for every hit picked and dragged: only the group changes.
+            ProjectAction::Editing(EditingAction::MoveEvent { id, event, to }) => Ok(self.editing.move_event(*id, event, to)?),
             _ => {
                 *self = self.apply(action)?;
                 Ok(())

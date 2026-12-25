@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use item::{Item, ItemAction, ItemId, Items};
 
-use crate::items::{TAIL_LEAST_RATE, cut_down, fitted, keep_in_phase};
+use crate::items::{TAIL_LEAST_RATE, cut_down, fitted, keep_in_phase, keep_pitch};
 use crate::takes::source_of;
 
 /// The crossfade a seam gets when it has none, s: the engine's own.
@@ -530,7 +530,7 @@ fn fill(
         let mut drawn = cut_down(left, left.content_time(cut), start + SEAM - cut, left.rate * rate);
         drawn.id = new_id();
         drawn.position = cut;
-        drawn.preserve_pitch = true;
+        keep_pitch(&mut drawn, left);
         (drawn.fade_in, drawn.fade_out) = fitted(SEAM, SEAM, drawn.length);
         keep_in_phase(&mut drawn, left, guide);
         let was = Bounds::of(left);

@@ -1466,6 +1466,7 @@ actions! {
         AcceptPlaces "accept_places" Changes,
         AddEvent "add_event" Changes,
         RemoveEditEvents "remove_edit_events" Destroys,
+        ForgetEvents "forget_events" Destroys,
         MoveEvent "move_event" Changes,
         MarkEvents "mark_events" Changes,
         RenameEvents "rename_events" Changes,

@@ -2111,14 +2111,14 @@ impl Screen {
                 self.run(Edit::Together(actions));
             }
             Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
-            Asked::Engine(asks) => self.run(Edit::Engine(
-                asks.into_iter()
-                    .map(|ask| match ask {
-                        Ask::Editing(action) => EngineAsk::Editing(action),
-                        Ask::Edit(request) => EngineAsk::Edit(request),
-                    })
-                    .collect(),
-            )),
+            Asked::Engine(asks) => {
+                let asks = asks.into_iter().map(|ask| match ask {
+                    Ask::Editing(action) => EngineAsk::Editing(action),
+                    Ask::Edit(request) => EngineAsk::Edit(request),
+                });
+                let asks = timeline_view_model::editing_ui::with_joining(&self.project.peek(), asks.collect());
+                self.run(Edit::Engine(asks));
+            }
             Asked::Read { number, query } => self.read_engine(number, *query),
             Asked::Lanes(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Lanes).collect())),
             Asked::Audition { from, to, looped } => {

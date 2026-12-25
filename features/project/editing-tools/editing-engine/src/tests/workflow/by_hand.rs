@@ -3,6 +3,7 @@
 //! taken out, a place set outside what a quantize was asked for, a stroke
 //! placed and then detected again.
 
+use comping::CompingAction;
 use item::ItemAction;
 
 use super::*;
@@ -124,6 +125,57 @@ fn a_muted_stroke_stays_muted_when_it_or_the_one_beside_it_moves() {
 }
 
 #[test]
+fn a_strokes_ring_muted_by_hand_is_all_that_is_muted_when_it_moves() {
+    let (mut song, engine) = on_the_grid();
+    let g = group(&song);
+    // The ring of the stroke at 3 s cut off 200 ms in: muted on one mic,
+    // turned down on the others.
+    for (n, track) in g.tracks.iter().enumerate() {
+        let id = slice_at(&song, track, 3.0).id;
+        let new = ItemId(900_000 + n as u64);
+        change(&mut song, ItemAction::SplitItem { id, at: 3.2, new_id: new });
+        if n == 0 {
+            change(&mut song, ItemAction::SetItemMute { id: new, muted: true });
+        } else {
+            let mut data = slice_at(&song, track, 3.3).data;
+            data.insert("gain".into(), KindValue::Number(0.5));
+            change(&mut song, ItemAction::SetItemData { id: new, data });
+        }
+    }
+    let gain = |item: &Item| item.data.get("gain").cloned();
+    let (cut, beside) = (stroke(&song, 3.0), stroke(&song, 3.5));
+    for (id, ms) in [(&cut, 8.0), (&beside, 8.0), (&cut, -14.0), (&beside, -12.0)] {
+        song = moved(&engine, &song, id, ms);
+        let at = plays(&song, &cut);
+        for (n, track) in g.tracks.iter().enumerate() {
+            let (stroke, ring, next) = (
+                slice_at(&song, track, at),
+                slice_at(&song, track, at + 0.3),
+                slice_at(&song, track, plays(&song, &beside)),
+            );
+            assert!(!stroke.muted && !next.muted, "track {}: {:?}", track.track.0, cuts(&song, track));
+            assert!(
+                (ring.position - at - 0.2).abs() < 0.02,
+                "track {}: {:?}",
+                track.track.0,
+                cuts(&song, track)
+            );
+            assert_eq!(ring.muted, n == 0);
+            if n > 0 {
+                assert_eq!(gain(&ring), Some(KindValue::Number(0.5)));
+                assert_ne!(gain(&stroke), gain(&ring));
+                assert_ne!(gain(&next), gain(&ring));
+            }
+        }
+    }
+    // A quantize of it all keeps it too.
+    let (again, ..) = run(&engine, &song, quantize(16));
+    let at = plays(&again, &cut);
+    assert!(!slice_at(&again, &g.tracks[0], at).muted);
+    assert!(slice_at(&again, &g.tracks[0], at + 0.3).muted);
+}
+
+#[test]
 fn a_stroke_put_back_leaves_the_recording_whole_again() {
     let (song, _, _, engine) = prepared();
     // The first, which the opening goes with, and one between others.
@@ -139,6 +191,56 @@ fn a_stroke_put_back_leaves_the_recording_whole_again() {
                 assert!((a - b).abs() < 1e-6, "track {}: {is:?} for {was:?}", track.track.0);
             }
         }
+    }
+}
+
+#[test]
+fn a_muted_stroke_and_the_one_beside_it_put_back_together_are_two_still() {
+    let (song, _, _, engine) = prepared();
+    let g = group(&song);
+    let (muted, beside) = (stroke(&song, 3.0), stroke(&song, 3.5));
+    let apart = moved(&engine, &song, &muted, 6.0);
+    let mut apart = moved(&engine, &apart, &beside, -6.0);
+    for track in &g.tracks {
+        let id = slice_at(&apart, track, plays(&apart, &muted)).id;
+        change(&mut apart, ItemAction::SetItemMute { id, muted: true });
+    }
+    // Both where they were recorded, at once.
+    let targets = [&muted, &beside].map(|id| (id.0.clone(), group(&song).event(id).unwrap().at));
+    let back = EditRequest::Apply {
+        group: GROUP,
+        decisions: editing::request::Decisions {
+            targets: targets.map(|(id, at)| (editing::EventId(id), at)).into(),
+            ..Default::default()
+        },
+        list: None,
+    };
+    let (back, ..) = run(&engine, &apart, back);
+    for track in &g.tracks {
+        let is_muted = |id| slice_at(&back, track, plays(&back, id)).muted;
+        assert!(
+            is_muted(&muted) && !is_muted(&beside),
+            "track {}: {:?}",
+            track.track.0,
+            cuts(&back, track)
+        );
+    }
+}
+
+#[test]
+fn a_stroke_with_a_ride_of_its_own_put_back_is_a_slice_still() {
+    let (song, _, _, engine) = prepared();
+    let id = stroke(&song, 3.0);
+    let mut there = moved(&engine, &song, &id, 6.0);
+    let g = group(&song);
+    let at = plays(&there, &id);
+    there.ridden = g.tracks.iter().map(|track| slice_at(&there, track, at).id).collect();
+    let back = moved(&engine, &there, &id, -6.0);
+    for track in &g.tracks {
+        let slices = cuts(&back, track);
+        assert!(slices.len() > cuts(&song, track).len(), "track {}: {slices:?}", track.track.0);
+        let slice = slice_at(&back, track, plays(&back, &id));
+        assert!(slice.position > 2.9, "track {}: {slices:?}", track.track.0);
     }
 }
 
@@ -847,6 +949,40 @@ fn levels_and_key_notes_are_where_the_hits_play() {
     assert!((last.at + last.length - to).abs() < 1e-9, "{last:?} ends at {to}");
 }
 
+/// Bars picked by hand start and end as a section does, a hit played ahead
+/// of the line among the bar's own; what is picked between the beats is
+/// taken as it is.
+#[test]
+fn bars_picked_by_hand_are_the_bars_as_played() {
+    let (song, ..) = prepared();
+    let bar = |bar| {
+        let line = tempo_map::BarPosition {
+            bar,
+            beat: 1,
+            fraction: 0.0,
+        };
+        song.tempo.seconds_at_bar(line).0
+    };
+    let reached = |from: f64, to: f64| {
+        let place = Where {
+            spans: vec![editing::Span { from, to }],
+            ..Where::everywhere()
+        };
+        crate::quantize::reached_by(&song, &place).unwrap()[0]
+    };
+    let sixteenth = (bar(3) - bar(2)) / 16.0;
+    let bars = reached(bar(2), bar(3));
+    assert!((bar(2) - bars.from - sixteenth * 0.375).abs() < 1e-6, "{bars:?}");
+    assert!((bar(3) - bars.to - sixteenth * 0.375).abs() < 1e-6, "{bars:?}");
+    let (from, to) = (bar(2) + 0.1, bar(3) - 0.05);
+    // From the first picked hit to the last: one of them on a line, or
+    // both a hair off one, it is that stretch and no other.
+    for (from, to) in [(from, to), (bar(2) + 0.1, bar(3)), (bar(2) + 0.001, bar(3) - 0.001)] {
+        let picked = reached(from, to);
+        assert_eq!((picked.from, picked.to), (from, to));
+    }
+}
+
 #[test]
 fn written_notes_cut_in_two_are_each_played_once_after_the_next_edit() {
     let (song, _, _, engine) = prepared();
@@ -880,4 +1016,523 @@ fn written_notes_cut_in_two_are_each_played_once_after_the_next_edit() {
     assert_eq!(still, end, "it isn't drawn out over the other half");
     assert_eq!(moved.len(), notes.len());
     assert_ne!(moved, notes, "its own notes go with the hits");
+}
+
+/// The notes heard on track 4: where, whichever item they are on.
+fn heard_notes(song: &Song) -> Vec<f64> {
+    let mut out = Vec::new();
+    for item in song.items.on(TrackId(4)) {
+        let placed = item.placed(timebase::Timebase::Time);
+        for note in midi_item::MidiItem::of(item).unwrap().notes.into_values() {
+            let beats = time::Beats(note.start as f64 / midi_item::TICKS_PER_QUARTER as f64);
+            let at = placed.time_of_content_beats(&song.tempo, beats).unwrap().0;
+            if item.position - 1e-4 <= at && at < item.end() {
+                out.push(at);
+            }
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out
+}
+
+fn is_heard_in_step(song: &Song) -> bool {
+    let g = group(song);
+    let playing = song.playing(&g);
+    let mut hits: Vec<f64> = g.events.iter().flat_map(|event| playing.heard(event)).collect();
+    hits.sort_by(f64::total_cmp);
+    let notes = heard_notes(song);
+    notes.len() == hits.len() && notes.iter().zip(&hits).all(|(note, hit)| (note - hit).abs() < 0.002)
+}
+
+fn with_notes() -> (Song, EditingEngine) {
+    let (song, engine) = on_the_grid();
+    let write = EditRequest::EventsToNotes {
+        group: GROUP,
+        track: TrackId(4),
+        classes: Vec::new(),
+    };
+    let (song, ..) = run(&engine, &song, write);
+    assert!(is_heard_in_step(&song), "{:?}", heard_notes(&song));
+    (song, engine)
+}
+
+/// `next`, `song` edited by hand, with what its written notes come to.
+fn with_notes_along(song: &Song, mut next: Song) -> Song {
+    for action in crate::follow::all_follow(song, &next) {
+        change(&mut next, action);
+    }
+    next
+}
+
+#[test]
+fn a_hit_deleted_or_dragged_by_hand_takes_its_note_with_it() {
+    let (song, _) = with_notes();
+    let all = heard_notes(&song).len();
+    // Its marker taken away in the drum editor.
+    let ids = vec![stroke(&song, 3.0)];
+    let gone = edited(&song, EditingAction::RemoveEditEvents { id: GROUP, ids });
+    let gone = with_notes_along(&song, gone);
+    assert_eq!(heard_notes(&gone).len(), all - 1);
+    assert!(is_heard_in_step(&gone), "{:?}", heard_notes(&gone));
+    // Its slices dragged 30 ms later on every mic.
+    let mut dragged = gone.clone();
+    for track in &group(&gone).tracks {
+        let slice = slice_at(&gone, track, 4.0);
+        let position = slice.position + 0.03;
+        change(
+            &mut dragged,
+            ItemAction::MoveItem {
+                id: slice.id,
+                track: track.track,
+                position,
+            },
+        );
+    }
+    let dragged = with_notes_along(&gone, dragged);
+    assert!(is_heard_in_step(&dragged), "{:?}", heard_notes(&dragged));
+    assert!(heard_notes(&dragged).iter().any(|at| (at - 4.03).abs() < 0.002));
+}
+
+#[test]
+fn bars_copied_with_their_notes_have_each_note_once() {
+    let (song, _) = with_notes();
+    // 2.9 to 3.9 s, the notes too, copied to where nothing is.
+    let copied = |song: &Song, with_the_notes: bool| {
+        let mut next = song.clone();
+        let mut id = 30_000;
+        let kit = group(song).tracks.into_iter().flat_map(|track| song.edit_items(&track));
+        let notes = song.items.on(TrackId(4)).filter(|_| with_the_notes).cloned();
+        for mut item in kit.chain(notes).filter(|item| item.position < 3.9 && item.end() > 2.9) {
+            let by = if item.track == TrackId(4) {
+                (2.9, 3.9)
+            } else {
+                (item.position.max(2.9), item.end().min(3.9))
+            };
+            item.cut_to(by.0, by.1);
+            item.position += 9.0;
+            item.id = ItemId(id);
+            id += 1;
+            change(&mut next, ItemAction::AddItem { item });
+        }
+        with_notes_along(song, next)
+    };
+    for with_the_notes in [true, false] {
+        let next = copied(&song, with_the_notes);
+        assert!(heard_notes(&next).len() > heard_notes(&song).len());
+        assert!(is_heard_in_step(&next), "{with_the_notes}: {:?}", heard_notes(&next));
+    }
+}
+
+#[test]
+fn a_muted_hit_keeps_its_note() {
+    let (song, engine) = with_notes();
+    let mut muted = song.clone();
+    for track in &group(&song).tracks {
+        let id = slice_at(&song, track, 3.0).id;
+        change(&mut muted, ItemAction::SetItemMute { id, muted: true });
+    }
+    let muted = with_notes_along(&song, muted);
+    assert_eq!(heard_notes(&muted), heard_notes(&song), "the sample alone is heard");
+    // And it goes where the hit goes.
+    let there = moved(&engine, &muted, &stroke(&muted, 3.0), 20.0);
+    assert_eq!(heard_notes(&there).len(), heard_notes(&song).len());
+    assert!(
+        heard_notes(&there).iter().any(|at| (at - 3.02).abs() < 0.003),
+        "{:?}",
+        heard_notes(&there)
+    );
+}
+
+#[test]
+fn notes_cut_where_bars_were_put_in_go_on_following_their_hits() {
+    let (mut song, engine) = with_notes();
+    // Two seconds put in at 4.25 s: everything split there and moved.
+    let across: Vec<Item> = song.items.all().iter().filter(|item| item.end() > 4.25).cloned().collect();
+    for (item, new) in across.iter().zip(20_000..) {
+        let mut id = item.id;
+        if item.position < 4.25 {
+            id = ItemId(new);
+            change(
+                &mut song,
+                ItemAction::SplitItem {
+                    id: item.id,
+                    at: 4.25,
+                    new_id: id,
+                },
+            );
+        }
+        let position = song.items.get(id).unwrap().position + 2.0;
+        change(
+            &mut song,
+            ItemAction::MoveItem {
+                id,
+                track: item.track,
+                position,
+            },
+        );
+    }
+    assert_eq!(song.items.on(TrackId(4)).count(), 2);
+    assert!(is_heard_in_step(&song), "{:?}", heard_notes(&song));
+    // One either side of it moved, one after it deleted, then all of it.
+    let song = moved(&engine, &song, &stroke(&song, 2.0), 12.0);
+    let song = moved(&engine, &song, &stroke(&song, 7.0), -9.0);
+    assert!(is_heard_in_step(&song), "moved: {:?}", heard_notes(&song));
+    let delete = EditRequest::Delete {
+        group: GROUP,
+        ids: vec![stroke(&song, 7.5)],
+    };
+    let (song, ..) = run(&engine, &song, delete);
+    assert!(is_heard_in_step(&song), "deleted: {:?}", heard_notes(&song));
+    // One dragged from the first stretch of them into the second.
+    let mut dragged = song.clone();
+    for track in &group(&song).tracks {
+        let slice = slice_at(&song, track, 3.0);
+        let position = slice.position + 5.25;
+        change(
+            &mut dragged,
+            ItemAction::MoveItem {
+                id: slice.id,
+                track: track.track,
+                position,
+            },
+        );
+    }
+    let dragged = with_notes_along(&song, dragged);
+    assert_eq!(heard_notes(&dragged).len(), heard_notes(&song).len());
+    assert!(is_heard_in_step(&dragged), "dragged: {:?}", heard_notes(&dragged));
+}
+
+/// `from..to` of every mic with the `by` seconds later part of its
+/// recording pasted in its place, as a good fill is over a bad one.
+fn pasted_over(engine: &EditingEngine, song: &Song, (from, to): (f64, f64), by: f64) -> Song {
+    let mut song = taken_out(engine, song, (from, to), Vec::new());
+    let g = group(&song);
+    let mut next = song.items.all().iter().map(|item| item.id.0).max().unwrap() + 1;
+    for track in &g.tracks {
+        let mut item = Item {
+            lane: track.lanes.map(|lanes| lanes.edit),
+            ..song.source_items(track)[0].clone()
+        };
+        item.id = ItemId(next);
+        item.cut_to(from + by, to + by);
+        item.position = from;
+        next += 1;
+        change(&mut song, ItemAction::AddItem { item });
+    }
+    song
+}
+
+/// Bars replaced by a hand stay what they are when the strokes round them,
+/// or the whole song, are moved: not the stroke before drawn on over them,
+/// nor a refusal because there is too far to draw it.
+#[test]
+fn bars_pasted_over_others_stay_when_the_kit_is_moved_again() {
+    // The second is one stroke's beat over the one after it.
+    for (from, to, by) in [(2.95, 3.95, 2.5), (3.45, 3.95, -0.5), (2.95, 5.45, 2.5)] {
+        let (song, _, _, engine) = prepared();
+        let song = pasted_over(&engine, &song, (from, to), by);
+        let (quantized, outcome, _) = run(&engine, &song, quantize(16));
+        assert!(outcome.report.moved > 4, "{:?}", outcome.report);
+        assert!(
+            outcome.report.notes.iter().any(|note| note.starts_with("laid there by hand")),
+            "{:?}",
+            outcome.report.notes
+        );
+        let before = moved(&engine, &quantized, &stroke(&quantized, 2.5), 8.0);
+        for track in &group(&song).tracks {
+            for at in [from + 0.1, (from + to) / 2.0, to - 0.1] {
+                let (was, now) = (slice_at(&song, track, at), slice_at(&before, track, at));
+                assert_eq!(
+                    (was.id, was.content_time(at)),
+                    (now.id, now.content_time(at)),
+                    "track {}",
+                    track.track.0
+                );
+            }
+        }
+    }
+}
+
+/// A take swiped into a quantized kit: a second recording of it, its strokes
+/// between the first's lines, on a lane of its own.
+fn with_a_take_swiped_in((from, to): (f64, f64)) -> (Song, EditingEngine) {
+    use comping::{Area, CompId, Lane, LaneId};
+    let Kit { song, media, .. } = kit();
+    let mut second: Vec<(&'static str, Vec<f32>)> = Vec::new();
+    for (name, hz, level) in [("kick 2.wav", 60.0, 0.8), ("snare 2.wav", 200.0, 0.05), ("over 2.wav", 60.0, 0.3)] {
+        let mut samples = silence(9.0, 40);
+        for (n, at) in [3.26, 3.76, 4.27, 4.73].into_iter().enumerate() {
+            strike(&mut samples, at, hz, level, 0.2, 70 + n as u64);
+        }
+        second.push((name, samples));
+    }
+    let names: Vec<&str> = second.iter().map(|(name, _)| *name).collect();
+    let engine = EditingEngine::new(Memory::beside(&media, &["kick.wav", "snare.wav", "overheads.wav"], second));
+    let find = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    };
+    let set_up = EditRequest::SetUpLanes {
+        group: GROUP,
+        reset: false,
+    };
+    let (song, ..) = run(&engine, &song, find);
+    let (song, ..) = run(&engine, &song, set_up);
+    let (mut song, ..) = run(&engine, &song, quantize(16));
+    // A stroke of the old take approved: it is no stroke of the new one's.
+    let old = stroke(&song, 3.5);
+    let lock = EditingAction::MarkEvents {
+        id: GROUP,
+        ids: vec![old],
+        mark: editing::EventMark {
+            approve: Some(true),
+            ..editing::EventMark::default()
+        },
+    };
+    song.editing = song.editing.apply(&lock).unwrap();
+    for (n, (track, name)) in (0_u64..).zip(group(&song).tracks.iter().zip(names)) {
+        let edit = track.lanes.unwrap().edit;
+        let (lane, comp) = (LaneId(50), CompId(1));
+        let mut item = audio_item(900 + n, track.track.0, name, 9.0);
+        item.lane = Some(lane);
+        change(&mut song, ItemAction::AddItem { item });
+        let comping = song.lanes.entry(track.track).or_default();
+        for action in [
+            CompingAction::AddLane {
+                lane: Lane::new(lane, "Take 2"),
+                at: None,
+            },
+            CompingAction::CreateComp {
+                id: comp,
+                name: "Comp".into(),
+            },
+            CompingAction::CompWholeLane {
+                comp,
+                lane: edit,
+                start: 0.0,
+                end: 9.0,
+            },
+            CompingAction::AddCompArea {
+                comp,
+                area: Area::new(from, to, lane),
+            },
+        ] {
+            *comping = comping.apply(&action).unwrap();
+        }
+    }
+    (song, engine)
+}
+
+/// Quantized again, the take is on the grid with the rest: its strokes are
+/// found and moved, the old take's are gone from there, and every mic plays
+/// its Edit lane.
+#[test]
+fn a_take_swiped_into_a_quantized_kit_is_quantized_with_it() {
+    let (song, engine) = with_a_take_swiped_in((3.1, 4.9));
+    let (quantized, outcome, _) = run(&engine, &song, quantize(16));
+    let g = group(&quantized);
+    let mut kicks: Vec<f64> = g
+        .events
+        .iter()
+        .filter(|event| event.class.0 == "Kick" && (3.1..4.9).contains(&event.at))
+        .map(|event| quantized.plays(&g, event).expect("plays"))
+        .collect();
+    kicks.sort_by(f64::total_cmp);
+    let lines = [3.25, 3.75, 4.25, 4.75];
+    assert_eq!(kicks.len(), lines.len(), "{kicks:?}");
+    for (kick, line) in kicks.iter().zip(lines) {
+        assert!((kick - line).abs() < 0.004, "{kicks:?}");
+    }
+    assert!(
+        g.events
+            .iter()
+            .all(|event| event.origin != editing::Origin::Approved || !(3.1..4.9).contains(&event.at)),
+        "the old take's approved stroke went with it"
+    );
+    for track in &g.tracks {
+        let lanes = track.lanes.unwrap();
+        assert_eq!(quantized.lanes[&track.track].active(), Some(comping::Choice::Lane(lanes.edit)));
+        assert_eq!(
+            editing::service::source_of(&slice_at(&quantized, track, 4.0)).map(|file| file.contains('2')),
+            Some(true)
+        );
+        assert_eq!(
+            editing::service::source_of(&slice_at(&quantized, track, 6.0)).map(|file| file.contains('2')),
+            Some(false)
+        );
+        // Its own recordings are as they were.
+        let take = |song: &Song| song.on_lane(track.track, Some(comping::LaneId(50)));
+        assert_eq!(take(&quantized), take(&song));
+    }
+    assert!(outcome.report.notes.iter().any(|note| note.starts_with("comped since it was cut")));
+    // The first recording was only on the lane it was cut from: whole still.
+    for track in &group(&song).tracks {
+        let was = track.lanes.unwrap().source;
+        assert_eq!(quantized.on_lane(track.track, Some(was)), song.on_lane(track.track, Some(was)));
+        assert_ne!(
+            group(&quantized)
+                .tracks
+                .iter()
+                .find(|now| now.track == track.track)
+                .unwrap()
+                .lanes
+                .unwrap()
+                .source,
+            was
+        );
+    }
+    // Deleted, the take's first stroke stays out when the kit moves again,
+    // though the slice drawn on over it starts in the take before.
+    let first = stroke(&quantized, 3.25);
+    let gone = EditRequest::Apply {
+        group: GROUP,
+        decisions: editing::request::Decisions {
+            delete: vec![first.clone()],
+            ..Default::default()
+        },
+        list: None,
+    };
+    let (gone, ..) = run(&engine, &quantized, gone);
+    assert!(gone.plays(&group(&gone), group(&gone).event(&first).unwrap()).is_none());
+    let (again, outcome, _) = run(&engine, &gone, quantize(16));
+    assert!(
+        !outcome.report.notes.iter().any(|note| note.starts_with("laid there")),
+        "{:?}",
+        outcome.report.notes
+    );
+    let again = moved(&engine, &again, &stroke(&again, 3.75), 15.0);
+    assert!(again.plays(&group(&again), group(&again).event(&first).unwrap()).is_none());
+}
+
+/// The strokes of the edit either side of a swiped take were recorded a
+/// little apart from where they play: they are kept whole, and those the
+/// take covers are gone, whichever side of the swipe they were recorded on.
+#[test]
+fn the_strokes_beside_a_swiped_take_keep_their_attacks() {
+    // From just before one stroke's line to just before another's.
+    let (song, engine) = with_a_take_swiped_in((2.99, 4.99));
+    let outside = |song: &Song| -> Vec<f64> {
+        let g = group(song);
+        let mut played: Vec<f64> = g.events.iter().filter_map(|event| song.plays(&g, event)).collect();
+        played.retain(|at| !(2.9..4.95).contains(at));
+        played.sort_by(f64::total_cmp);
+        played
+    };
+    let (quantized, ..) = run(&engine, &song, quantize(16));
+    let (was, now) = (outside(&song), outside(&quantized));
+    assert_eq!(was.len(), now.len(), "{was:?} {now:?}");
+    let next = stroke(&quantized, 5.0);
+    let recorded = group(&quantized).event(&next).unwrap().at;
+    for track in &group(&quantized).tracks {
+        let source = quantized.source_items(track);
+        let there = source
+            .iter()
+            .filter(|item| item.position <= recorded && recorded < item.end())
+            .last()
+            .unwrap();
+        assert_eq!(
+            editing::service::source_of(there).map(|file| file.contains('2')),
+            Some(false),
+            "its attack is in the recording"
+        );
+    }
+}
+
+/// An older comp chosen again has nothing of the edit: the edit stays as it
+/// is, and what is quantized is said not to be heard.
+#[test]
+fn an_older_comp_chosen_again_leaves_the_edit_alone_and_says_so() {
+    let (mut song, engine) = with_a_take_swiped_in((3.1, 4.9));
+    for track in &group(&song).tracks {
+        let whole = CompingAction::CompWholeLane {
+            comp: comping::CompId(1),
+            lane: comping::LaneId(50),
+            start: 0.0,
+            end: 9.0,
+        };
+        let comping = song.lanes.get_mut(&track.track).unwrap();
+        *comping = comping.apply(&whole).unwrap();
+    }
+    let (after, outcome, _) = run(&engine, &song, quantize(8));
+    assert_eq!(after.lanes, song.lanes);
+    assert!(
+        outcome
+            .report
+            .notes
+            .iter()
+            .any(|note| note.contains("plays comp Comp, not its edit")),
+        "{:?}",
+        outcome.report.notes
+    );
+}
+
+/// Hits checked on one take, then another take comped there before the kit
+/// is cut: they are no strokes of what plays now, and the next find drops
+/// them. Those where the first take still plays are kept.
+#[test]
+fn hits_checked_on_a_take_go_when_another_is_comped_there() {
+    use comping::{Area, CompId, Lane, LaneId};
+    let Kit { song, media, .. } = kit();
+    let silent = ["kick 2.wav", "snare 2.wav", "over 2.wav"];
+    let more = silent.into_iter().map(|name| (name, silence(9.0, 40)));
+    let engine = EditingEngine::new(Memory::beside(&media, &["kick.wav", "snare.wav", "overheads.wav"], more));
+    let find = || EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: false,
+        settings: editing::DetectPatch::default(),
+    };
+    let (mut song, ..) = run(&engine, &song, find());
+    let all: Vec<editing::EventId> = group(&song).events.iter().map(|event| event.id.clone()).collect();
+    let check = EditingAction::MarkEvents {
+        id: GROUP,
+        ids: all.clone(),
+        mark: editing::EventMark {
+            approve: Some(true),
+            ..editing::EventMark::default()
+        },
+    };
+    song.editing = song.editing.apply(&check).unwrap();
+    for (n, (track, name)) in (0_u64..).zip(group(&song).tracks.iter().zip(silent)) {
+        let (first, second, comp) = (LaneId(1), LaneId(2), CompId(1));
+        let id = song.items.on(track.track).next().unwrap().id;
+        change(&mut song, ItemAction::SetItemLane { id, lane: Some(first) });
+        let mut item = audio_item(900 + n, track.track.0, name, 9.0);
+        item.lane = Some(second);
+        change(&mut song, ItemAction::AddItem { item });
+        let lane = |id, name| CompingAction::AddLane {
+            lane: Lane::new(id, name),
+            at: None,
+        };
+        let comping = song.lanes.entry(track.track).or_default();
+        for action in [
+            lane(first, "Take 1"),
+            lane(second, "Take 2"),
+            CompingAction::CreateComp {
+                id: comp,
+                name: "Comp".into(),
+            },
+            CompingAction::CompWholeLane {
+                comp,
+                lane: first,
+                start: 0.0,
+                end: 9.0,
+            },
+            CompingAction::AddCompArea {
+                comp,
+                area: Area::new(3.2, 4.8, second),
+            },
+        ] {
+            *comping = comping.apply(&action).unwrap();
+        }
+    }
+    let (found, ..) = run(&engine, &song, find());
+    let there = |song: &Song, from: f64, to: f64| group(song).events.iter().filter(|event| (from..to).contains(&event.at)).count();
+    assert_eq!(there(&found, 3.2, 4.8), 0, "the second take is silent");
+    assert_eq!(there(&found, 0.0, 3.2), there(&song, 0.0, 3.2));
+    assert_eq!(there(&found, 4.8, 9.0), there(&song, 4.8, 9.0));
 }

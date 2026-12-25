@@ -312,7 +312,9 @@ fn run_document(
                 return Err(needs_the_song_open(other, folder));
             };
             doc.close_abandoned(history::When(now_seconds()));
-            let edits = document_actions(parts, &doc.state(), &engine_action).map_err(Refusal::from)?;
+            let state = doc.state();
+            let edits = document_actions(parts, &state, &engine_action).map_err(Refusal::from)?;
+            let edits = super::project::with_written_notes(&state, edits);
             project::Project::execute_all(doc, edits).map_err(Refusal::from)?;
             let name = other.name().to_string();
             doc.record(history::NewStep {

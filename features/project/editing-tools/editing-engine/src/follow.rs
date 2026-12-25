@@ -4,10 +4,13 @@
 //!
 //! A note is moved, not written again: a velocity turned by hand stays, a
 //! note deleted by hand stays away, and one added by hand is left alone.
+//!
+//! An item of them that was moved or cut since (bars put in before it, the
+//! song split) is counted from where it is: what is heard of it follows.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use editing::{EditGroup, EditOutcome, Event, RequestError, Song};
+use editing::{EditGroup, Event, Song};
 use event_dsp::key_from_events as key;
 use event_dsp::notes::{events_to_notes, has_note};
 use item::{Item, ItemAction, KindData, KindValue};
@@ -24,7 +27,8 @@ const WRITTEN_PITCHES: &str = "written_pitches";
 const NUDGED: f64 = 0.010;
 
 /// Whether `item`'s beats are the song's, as it was written: one that was
-/// moved or cut since isn't written into.
+/// moved or cut since isn't written into, though its notes go with their
+/// hits.
 pub(crate) fn is_in_place(item: &Item) -> bool {
     (item.position, item.offset, item.rate) == (0.0, 0.0, 1.0) && item.ruler == timebase::Ruler::Project
 }
@@ -49,11 +53,47 @@ pub(crate) fn with_pitches(mut data: KindData, pitches: &BTreeSet<u8>) -> KindDa
     data
 }
 
+/// An item's content on the song's timeline, in ticks, wherever the item is
+/// and whatever was cut off it.
+#[derive(Clone, Copy)]
+struct Counted<'a> {
+    placed: timebase::Placed,
+    tempo: &'a tempo_map::TempoMap,
+}
+
+impl<'a> Counted<'a> {
+    /// None for one that doesn't play in the song's beats.
+    fn of(song: &'a Song, item: &Item) -> Option<Counted<'a>> {
+        let in_beats = item.ruler == timebase::Ruler::Project && !item.backwards();
+        in_beats.then(|| Counted {
+            placed: item.placed(timebase::Timebase::Time),
+            tempo: &song.tempo,
+        })
+    }
+
+    /// The tick of it that plays at `at`.
+    fn ticks(&self, at: f64) -> i64 {
+        let beats = self
+            .placed
+            .content_beats_at(self.tempo, time::Seconds(at))
+            .map_or(0.0, |beats| beats.0);
+        (beats * midi_item::TICKS_PER_QUARTER as f64).round() as i64
+    }
+
+    fn seconds(&self, ticks: i64) -> f64 {
+        let beats = time::Beats(ticks as f64 / midi_item::TICKS_PER_QUARTER as f64);
+        self.placed.time_of_content_beats(self.tempo, beats).map_or(0.0, |at| at.0)
+    }
+}
+
 /// `item`, which held `was`, made longer when a note of `content` that is
 /// new or moved ends after it; what was cut off it before stays unheard.
 pub(crate) fn lengthened(song: &Song, item: &Item, was: &MidiItem, content: &mut MidiItem) -> Vec<ItemAction> {
+    let Some(counted) = Counted::of(song, item) else {
+        return Vec::new();
+    };
     let id = item.id;
-    let cut = ticks(song, item.end());
+    let cut = counted.ticks(item.end());
     let as_it_was = |id: &NoteId, note: &Note| was.notes.get(id) == Some(note);
     let changed = content.notes.iter().filter(|(id, note)| !as_it_was(id, note));
     let last = changed.map(|(_, note)| note.end()).max().unwrap_or(0);
@@ -68,13 +108,13 @@ pub(crate) fn lengthened(song: &Song, item: &Item, was: &MidiItem, content: &mut
     content
         .events
         .retain(|id, event| event.at < cut || was.events.get(id) != Some(&*event));
-    let end = song
-        .tempo
-        .seconds_at(time::Beats(last as f64 / midi_item::TICKS_PER_QUARTER as f64))
-        .0
-        + 1.0;
+    let end = counted.seconds(last) + 1.0;
     let lock = |locked| ItemAction::SetItemLock { id, locked };
-    let trim = ItemAction::TrimItem { id, start: 0.0, end };
+    let trim = ItemAction::TrimItem {
+        id,
+        start: item.position,
+        end,
+    };
     if item.locked {
         vec![lock(false), trim, lock(true)]
     } else {
@@ -129,6 +169,7 @@ fn heard<'a>(song: &Song, group: &'a EditGroup) -> Heard<'a> {
 /// Every hit of `before` and `after`. One found again a little beside where
 /// it was is the same one.
 fn went<'a>(group: &EditGroup, before: &Heard<'a>, after: &Heard<'a>) -> Vec<Went<'a>> {
+    let by_id: BTreeMap<&editing::EventId, &Stroke> = after.iter().map(|(stroke, (event, _))| (&event.id, stroke)).collect();
     let mut found: BTreeSet<&Stroke> = BTreeSet::new();
     let mut out = Vec::new();
     let mut add = |event: &'a Event, from: &[f64], to: &[f64]| {
@@ -140,10 +181,15 @@ fn went<'a>(group: &EditGroup, before: &Heard<'a>, after: &Heard<'a>) -> Vec<Wen
     for (stroke, (event, from)) in before {
         let (class, take, at) = stroke;
         let near = |by: i64| (class.clone(), take.clone(), at + by);
-        let again = after.get_key_value(stroke).or_else(|| {
-            let mut beside = after.range(near(-100)..=near(100));
-            beside.find(|(other, _)| !before.contains_key(*other) && !found.contains(*other))
-        });
+        let free = |other: &Stroke| !before.contains_key(other) && !found.contains(other);
+        let again = after
+            .get_key_value(stroke)
+            .or_else(|| after.range(near(-100)..=near(100)).find(|(other, _)| free(other)))
+            // Its recording moved, and it with that.
+            .or_else(|| {
+                let other = by_id.get(&event.id)?;
+                after.get_key_value(*other).filter(|(other, _)| other.0 == *class && free(other))
+            });
         found.extend(again.map(|(stroke, _)| stroke));
         let (event, to) = again.map_or((*event, &[][..]), |(_, (event, to))| (*event, &to[..]));
         add(event, from, to);
@@ -154,59 +200,164 @@ fn went<'a>(group: &EditGroup, before: &Heard<'a>, after: &Heard<'a>) -> Vec<Wen
     out
 }
 
-/// What `outcome` comes to for the notes written from `group`'s hits
-/// before it.
-///
-/// # Errors
-///
-/// An action of `outcome` the song refuses.
-pub(crate) fn follow(song: &Song, group: &EditGroup, outcome: &EditOutcome) -> Result<Vec<ItemAction>, RequestError> {
+/// One item of written notes, and what it comes to.
+struct Page<'a> {
+    item: &'a Item,
+    counted: Counted<'a>,
+    was: MidiItem,
+    content: MidiItem,
+    /// The pitches of the hits written there.
+    pitches: BTreeSet<u8>,
+    /// Where it starts in its content.
+    from: i64,
+    /// Where it was cut short: nothing after is its to play.
+    cut: Option<i64>,
+}
+
+impl Page<'_> {
+    /// Whether what plays at `at` s is this one's to hold.
+    fn holds(&self, at: f64) -> bool {
+        self.plays(self.counted.ticks(at))
+    }
+
+    fn plays(&self, at: i64) -> bool {
+        at >= self.from && self.cut.is_none_or(|cut| at < cut)
+    }
+
+    /// Note `id` put at `start`, where it is still heard, its expression
+    /// with it.
+    fn put(&mut self, id: NoteId, start: i64) {
+        let last = self.cut.map_or(i64::MAX, |cut| cut - 1);
+        let Some(note) = self.content.notes.get_mut(&id) else { return };
+        let start = start.min(last).max(self.from);
+        let by = start - note.start;
+        note.start = start;
+        for event in self.content.events.values_mut().filter(|event| is_of(event, id)) {
+            event.at = (event.at + by).max(0);
+        }
+    }
+
+    fn remove(&mut self, id: NoteId) {
+        remove(&mut self.content, id);
+    }
+
+    fn add(&mut self, note: Note) -> NoteId {
+        let next = self.content.notes.keys().map(|id| id.0 + 1).max().unwrap_or(0);
+        self.content.notes.insert(NoteId(next), note);
+        self.pitches.insert(note.pitch);
+        NoteId(next)
+    }
+}
+
+/// What `next`, `song` edited, comes to for the notes written from
+/// `group`'s hits before it. Notes the edit itself changed are left as it
+/// has them, and none is written where it put one itself. A muted hit's
+/// note goes with it as any other's: what the sample is heard without.
+#[must_use]
+pub fn follow(song: &Song, next: &Song, group: &EditGroup) -> Vec<ItemAction> {
     // One on a kit's lanes is cut with the kit.
     let on_lanes = |item: &Item| item.lane.is_some() && group.tracks.iter().any(|mic| mic.track == item.track);
-    let written: Vec<(&Item, MidiItem)> = song
-        .items
-        .all()
-        .iter()
-        .filter(|item| is_written_from(group, item) && is_in_place(item) && !on_lanes(item))
-        .filter_map(|item| Some((item, MidiItem::of(item)?)))
-        .collect();
-    if written.is_empty() || outcome.is_empty() {
-        return Ok(Vec::new());
-    }
-    let next = song.after(outcome)?;
-    let later = next.group(group.id)?;
-    let went = went(group, &heard(song, group), &heard(&next, later));
+    let is_written = |item: &&Item| is_written_from(group, item) && !on_lanes(item);
+    let written: Vec<&Item> = song.items.all().iter().filter(is_written).collect();
+    let Some(later) = next.editing.group(group.id).filter(|_| !written.is_empty()) else {
+        return Vec::new();
+    };
+    let (before, after) = (unmuted(song), unmuted(next));
+    let went = went(group, &heard(&before, group), &heard(&after, later));
     if went.iter().all(|went| went.from == went.to) {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    let playing = next.playing(later);
+    let playing = after.playing(later);
+    let tracks: BTreeSet<track::TrackId> = written.iter().map(|item| item.track).collect();
     let mut out = Vec::new();
-    for (item, was) in written.into_iter().filter(|(item, _)| next.items.get(item.id) == Some(*item)) {
+    for track in tracks {
+        let there: Vec<&Item> = next.items.on(track).filter(is_written).collect();
+        let stays = |item: &&&Item| song.items.get(item.id) == Some(**item);
+        let mut pages: Vec<Page<'_>> = there.iter().filter(stays).filter_map(|item| page(song, item, &there)).collect();
+        pages.sort_by(|a, b| a.item.position.total_cmp(&b.item.position));
         let note_of = |class: &editing::ClassLabel| group.note_of(class);
-        let as_written = events_to_notes(&later.events, item.track, note_of, |event| playing.heard(event));
-        let cut = ticks(song, item.end());
+        let as_written = events_to_notes(&later.events, track, note_of, |event| playing.heard(event));
         let new = New {
-            pitches: pitches_in(item, &was),
             velocities: as_written.iter().map(|n| ((n.pitch.min(127), micros(n.at)), n.velocity)).collect(),
-            is_key: group.tracks.iter().any(|mic| mic.key && mic.track == item.track),
-            // One cut short, or split, ends where it was cut.
-            cut: was.notes.values().any(|note| note.start >= cut).then_some(cut),
+            is_key: group.tracks.iter().any(|mic| mic.key && mic.track == track),
+            put: there
+                .iter()
+                .filter(|item| !stays(item))
+                .flat_map(|item| notes_heard(next, item))
+                .collect(),
         };
-        let mut content = was.clone();
-        take_along(song, &mut content, &went, &new);
-        if content.notes == was.notes {
-            continue;
+        take_along(&mut pages, &went, &new);
+        for mut page in pages {
+            if page.content.notes == page.was.notes {
+                continue;
+            }
+            let longer = if page.cut.is_some() {
+                Vec::new()
+            } else {
+                lengthened(song, page.item, &page.was, &mut page.content)
+            };
+            let data = with_pitches(page.content.write_into(&page.item.data), &page.pitches);
+            out.push(ItemAction::SetItemData { id: page.item.id, data });
+            out.extend(longer);
         }
-        let longer = if new.cut.is_some() {
-            Vec::new()
-        } else {
-            lengthened(song, item, &was, &mut content)
-        };
-        let (id, data) = (item.id, with_pitches(content.write_into(&item.data), &new.pitches));
-        out.push(ItemAction::SetItemData { id, data });
-        out.extend(longer);
     }
-    Ok(out)
+    out
+}
+
+/// `item` as it is before the edit, with what else of them is `there`.
+fn page<'a>(song: &'a Song, item: &'a Item, there: &[&Item]) -> Option<Page<'a>> {
+    let counted = Counted::of(song, item)?;
+    let was = MidiItem::of(item)?;
+    let end = counted.ticks(item.end());
+    // One cut short, or split, ends where it was cut.
+    let goes_on = there
+        .iter()
+        .any(|other| other.id != item.id && other.position >= item.end() - NUDGED);
+    let is_cut = goes_on || was.notes.values().any(|note| note.start >= end);
+    Some(Page {
+        item,
+        counted,
+        pitches: pitches_in(item, &was),
+        from: counted.ticks(item.position).max(0),
+        cut: is_cut.then_some(end),
+        content: was.clone(),
+        was,
+    })
+}
+
+/// The notes heard of `item`: each pitch, and where.
+fn notes_heard(song: &Song, item: &Item) -> Vec<(u8, f64)> {
+    let (Some(counted), Some(content)) = (Counted::of(song, item), MidiItem::of(item)) else {
+        return Vec::new();
+    };
+    let notes = content.notes.values().map(|note| (note.pitch, counted.seconds(note.start)));
+    notes.filter(|(_, at)| *at >= item.position - NUDGED && *at < item.end()).collect()
+}
+
+/// `song` with every item heard.
+fn unmuted(song: &Song) -> Song {
+    let mut song = song.clone();
+    song.items.update(|item| {
+        item.muted.then(|| Item {
+            muted: false,
+            ..item.clone()
+        })
+    });
+    song
+}
+
+/// What the notes written from any group's hits come to when `song` is
+/// edited to `next`: a hit deleted, one marked, a slice dragged.
+#[must_use]
+pub fn all_follow(song: &Song, next: &Song) -> Vec<ItemAction> {
+    let groups = song.editing.groups().iter();
+    groups.flat_map(|group| follow(song, next, group)).collect()
+}
+
+/// Whether notes in `items` were written from any group's hits.
+#[must_use]
+pub fn any_written(items: &item::Items) -> bool {
+    items.all().iter().any(|item| item.data.contains_key(WRITTEN_FROM))
 }
 
 fn micros(at: f64) -> i64 {
@@ -218,37 +369,44 @@ pub(crate) fn ticks(song: &Song, at: f64) -> i64 {
     (song.tempo.beats_at(time::Seconds(at)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64
 }
 
-/// What a note new to an item is, and where the item ends.
+/// What a note new to a track is.
 struct New {
-    /// The pitches of the hits written there.
-    pitches: BTreeSet<u8>,
     velocities: BTreeMap<(u8, i64), u8>,
     /// Whether they key a gate.
     is_key: bool,
-    /// Where it was cut short: nothing after is its to play.
-    cut: Option<i64>,
+    /// The notes the edit itself put on the track.
+    put: Vec<(u8, f64)>,
 }
 
-/// The note of each place `went` were, or none: a hand took it away.
-fn notes_of(song: &Song, content: &MidiItem, went: &[Went<'_>], cut: Option<i64>) -> Vec<Vec<Option<NoteId>>> {
-    let mut by_place: BTreeMap<(u8, i64), Vec<NoteId>> = BTreeMap::new();
-    for (id, note) in content.notes.iter().filter(|(_, note)| cut.is_none_or(|cut| note.start < cut)) {
-        by_place.entry((note.pitch, note.start)).or_default().push(*id);
+impl New {
+    fn is_put(&self, pitch: u8, at: f64) -> bool {
+        self.put.iter().any(|(on, there)| *on == pitch && (there - at).abs() <= NUDGED)
     }
-    let mut out: Vec<Vec<Option<NoteId>>> = went.iter().map(|went| vec![None; went.from.len()]).collect();
-    // Those on their hits first: a nudged one's is what is left.
-    for near in [ON_THE_EVENT, NUDGED] {
-        for (went, notes) in went.iter().zip(&mut out) {
-            for (at, note) in went.from.iter().zip(notes).filter(|(_, note)| note.is_none()) {
-                let on = ticks(song, *at);
-                let there = (went.pitch, ticks(song, at - near))..=(went.pitch, ticks(song, at + near));
-                let nearest = by_place.range(there).min_by_key(|((_, start), _)| (start - on).abs());
-                let Some(place) = nearest.map(|(place, _)| *place) else {
-                    continue;
-                };
-                *note = by_place.get_mut(&place).and_then(Vec::pop);
-                if by_place.get(&place).is_some_and(Vec::is_empty) {
-                    by_place.remove(&place);
+}
+
+/// The note of each place `went` were, by its page, or none: a hand took it
+/// away.
+fn notes_of(pages: &[Page<'_>], went: &[Went<'_>]) -> Vec<Vec<Option<(usize, NoteId)>>> {
+    let mut out: Vec<Vec<Option<(usize, NoteId)>>> = went.iter().map(|went| vec![None; went.from.len()]).collect();
+    for (n, page) in pages.iter().enumerate() {
+        let mut by_place: BTreeMap<(u8, i64), Vec<NoteId>> = BTreeMap::new();
+        for (id, note) in page.content.notes.iter().filter(|(_, note)| page.plays(note.start)) {
+            by_place.entry((note.pitch, note.start)).or_default().push(*id);
+        }
+        // Those on their hits first: a nudged one's is what is left.
+        for near in [ON_THE_EVENT, NUDGED] {
+            for (went, notes) in went.iter().zip(&mut out) {
+                for (at, note) in went.from.iter().zip(notes).filter(|(_, note)| note.is_none()) {
+                    let on = page.counted.ticks(*at);
+                    let there = (went.pitch, page.counted.ticks(at - near))..=(went.pitch, page.counted.ticks(at + near));
+                    let nearest = by_place.range(there).min_by_key(|((_, start), _)| (start - on).abs());
+                    let Some(place) = nearest.map(|(place, _)| *place) else {
+                        continue;
+                    };
+                    *note = by_place.get_mut(&place).and_then(Vec::pop).map(|id| (n, id));
+                    if by_place.get(&place).is_some_and(Vec::is_empty) {
+                        by_place.remove(&place);
+                    }
                 }
             }
         }
@@ -256,78 +414,104 @@ fn notes_of(song: &Song, content: &MidiItem, went: &[Went<'_>], cut: Option<i64>
     out
 }
 
-fn take_along(song: &Song, content: &mut MidiItem, went: &[Went<'_>], new: &New) {
-    let notes = notes_of(song, content, went, new.cut);
-    let mut next = content.notes.keys().map(|id| id.0 + 1).max().unwrap_or(0);
-    let mut add = |content: &mut MidiItem, note: Note| {
-        if new.cut.is_none_or(|cut| note.start < cut) {
-            content.notes.insert(NoteId(next), note);
-            next += 1;
-        }
-    };
+fn take_along(pages: &mut [Page<'_>], went: &[Went<'_>], new: &New) {
+    let notes = notes_of(pages, went);
     for (went, notes) in went.iter().zip(notes).filter(|(went, _)| went.from != went.to) {
         // How far a hand has it from its hit goes along too.
-        let beside = |n: usize| Some((went.from.get(n)?, content.notes.get(&(*notes.get(n)?)?)?));
-        let like = (0..notes.len())
-            .find_map(beside)
-            .map(|(at, note)| (note.start - ticks(song, *at), *note));
+        let beside = |n: usize| {
+            let (page, id) = notes[n]?;
+            let page = &pages[page];
+            let note = page.content.notes.get(&id)?;
+            Some((note.start - page.counted.ticks(went.from[n]), *note))
+        };
+        let besides: Vec<Option<(i64, Note)>> = (0..notes.len()).map(beside).collect();
+        let like = besides.iter().flatten().next().copied();
         for (from, to) in went.pairs() {
-            let note = from.and_then(|n| notes[n]);
-            match (from, to) {
-                (Some(n), Some(to)) => {
-                    if let Some(id) = note {
-                        shift(content, id, ticks(song, to) - ticks(song, went.from[n]), new.cut);
+            let known = from.and_then(|n| Some((notes[n]?, besides[n]?, went.from[n])));
+            match (known, to) {
+                (Some(((on, id), (beside, _), was)), Some(to)) => {
+                    let far = (to - was).abs() > NUDGED;
+                    let holds = pages[on]
+                        .holds(to)
+                        .then_some(on)
+                        .or_else(|| pages.iter().position(|page| page.holds(to)));
+                    match holds {
+                        _ if far && new.is_put(went.pitch, to) => pages[on].remove(id),
+                        Some(page) if page != on => carry(pages, (on, id), page, (to, beside)),
+                        // Past the end of all of them.
+                        None if far => pages[on].remove(id),
+                        _ => {
+                            let start = pages[on].counted.ticks(to) + beside;
+                            pages[on].put(id, start);
+                        }
                     }
                 }
-                (Some(_), None) => {
-                    if let Some(id) = note {
-                        remove(content, id);
-                    }
-                }
-                (None, Some(to)) => {
-                    let start = ticks(song, to).max(0);
-                    let lasting = |pitch: u8, seconds: f64, velocity: u8| {
-                        let length = (ticks(song, to + seconds) - start).max(1);
-                        Note::new(start, length, pitch, velocity)
+                (Some(((on, id), ..)), None) => pages[on].remove(id),
+                (None, Some(to)) if from.is_none() && !new.is_put(went.pitch, to) => {
+                    let Some(page) = pages.iter_mut().find(|page| page.holds(to)) else {
+                        continue;
                     };
-                    if let Some((beside, note)) = like {
+                    let start = page.counted.ticks(to).max(0);
+                    let lasting = |seconds: f64, velocity: u8| {
+                        let length = (page.counted.ticks(to + seconds) - start).max(1);
+                        Note::new(start, length, went.pitch, velocity)
+                    };
+                    let note = if let Some((beside, note)) = like {
                         // A bar copied, its hit's note with it.
                         let start = (start + beside).max(0);
-                        add(content, Note { start, ..note });
-                    } else if !went.from.is_empty() || !new.pitches.contains(&went.pitch) {
+                        Some(Note { start, ..note })
+                    } else if !went.from.is_empty() || !page.pitches.contains(&went.pitch) {
                         // Taken away by hand, or never written here.
+                        None
                     } else if !new.is_key {
                         let velocity = new.velocities.get(&(went.pitch, micros(to))).copied().unwrap_or(100);
-                        add(content, lasting(went.pitch, event_dsp::notes::NOTE_SECS, velocity));
-                    } else if key::is_sure(went.event) {
-                        add(content, lasting(went.pitch, key::CLICK_SECS, key::click_velocity()));
+                        Some(lasting(event_dsp::notes::NOTE_SECS, velocity))
+                    } else {
+                        key::is_sure(went.event).then(|| lasting(key::CLICK_SECS, key::click_velocity()))
+                    };
+                    if let Some(note) = note {
+                        page.add(note);
                     }
                 }
-                (None, None) => {}
+                (None, _) => {}
             }
         }
     }
 }
 
-/// Note `id` put `by` ticks later, before `cut`, its expression with it.
-fn shift(content: &mut MidiItem, id: NoteId, by: i64, cut: Option<i64>) {
-    let Some(note) = content.notes.get_mut(&id) else { return };
-    let start = (note.start + by).max(0).min(cut.map_or(i64::MAX, |cut| cut - 1));
-    let by = start - note.start;
-    note.start = start;
-    for event in content.events.values_mut() {
-        if matches!(event.body, Body::Expression { note, .. } if note == id) {
-            event.at = (event.at + by).max(0);
-        }
+/// Note `id` of the page `on` put `beside` the time `at` on the page `to`,
+/// all that is written of it with it.
+fn carry(pages: &mut [Page<'_>], (on, id): (usize, NoteId), to: usize, (at, beside): (f64, i64)) {
+    let from = &mut pages[on].content;
+    let Some(note) = from.notes.get(&id).copied() else { return };
+    let events: Vec<midi_item::Event> = from.events.values().filter(|event| is_of(event, id)).cloned().collect();
+    let notation = from.notation.get(&id).cloned();
+    remove(from, id);
+    let page = &mut pages[to];
+    let start = (page.counted.ticks(at) + beside).max(page.from);
+    let new = page.add(Note { start, ..note });
+    if let Some(notation) = notation {
+        page.content.notation.insert(new, notation);
     }
+    let next = page.content.events.keys().map(|id| id.0 + 1).max().unwrap_or(0);
+    for (n, mut event) in (next..).zip(events) {
+        event.at = (event.at + start - note.start).max(0);
+        if let Body::Expression { note, .. } = &mut event.body {
+            *note = new;
+        }
+        page.content.events.insert(midi_item::EventId(n), event);
+    }
+}
+
+/// Whether `event` is note `id`'s expression.
+fn is_of(event: &midi_item::Event, id: NoteId) -> bool {
+    matches!(event.body, Body::Expression { note, .. } if note == id)
 }
 
 fn remove(content: &mut MidiItem, id: NoteId) {
     content.notes.remove(&id);
     content.notation.remove(&id);
-    content
-        .events
-        .retain(|_, event| !matches!(event.body, Body::Expression { note, .. } if note == id));
+    content.events.retain(|_, event| !is_of(event, id));
 }
 
 #[cfg(test)]

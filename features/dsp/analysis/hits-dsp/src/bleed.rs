@@ -26,6 +26,7 @@
 use crate::attack::{attack_peak, attack_start};
 use crate::fuse::Hit;
 use crate::gate::{Gate, Scan, gate};
+use crate::kit::{Settings, gate_on};
 
 /// How much louder than the predicted bleed a moment must be, linear.
 pub const MARGIN: f64 = 2.0;
@@ -129,6 +130,15 @@ pub fn confident(samples: &[f32], scan: &Scan, crest_db: f64, sensitivity_db: f6
     (at_least(moments, &levels, valley), valley)
 }
 
+/// The strokes of a mic nothing else reaches, its soft ones too: the loose
+/// gate's moments over [`floor_alone`].
+#[must_use]
+pub fn alone(samples: &[f32], scan: &Scan, crest_db: f64, sensitivity_db: f64) -> Vec<usize> {
+    let (moments, levels) = proposed(samples, scan, crest_db);
+    let floor = floor_alone(&levels, sensitivity_db);
+    at_least(moments, &levels, floor)
+}
+
 /// The loose gate's moments, and how loud each is, dB.
 fn proposed(samples: &[f32], scan: &Scan, crest_db: f64) -> (Vec<usize>, Vec<f64>) {
     let rate = scan.rate();
@@ -184,16 +194,16 @@ pub struct Other<'a> {
 /// `others` (the other close mics, same clock and rate) would put there.
 /// A sensitivity asks half as much more or less over that bleed. With
 /// `None`, nothing else is heard on it, and every stroke is its own
-/// ([`floor_alone`]); no others with a mic of their own is `Some(&[])`.
+/// ([`floor_alone`]); no others with a mic of their own is `Some(&[])`. A
+/// gate that was fixed proposes them in place of its own.
 #[must_use]
-pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, crest_db: f64, sensitivity_db: f64) -> Vec<Hit> {
+pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, settings: &Settings) -> Vec<Hit> {
     let rate = scan.rate();
-    let moments = if others.is_none() {
-        let (moments, levels) = proposed(own, scan, crest_db);
-        let floor = floor_alone(&levels, sensitivity_db);
-        at_least(moments, &levels, floor)
-    } else {
-        confident(own, scan, crest_db, sensitivity_db).0
+    let (crest_db, sensitivity_db) = (settings.crest_db, settings.sensitivity_db);
+    let moments = match (&settings.gate, others) {
+        (Some(gate), _) => gate_on(scan, own, gate),
+        (None, None) => alone(own, scan, crest_db, sensitivity_db),
+        (None, Some(_)) => confident(own, scan, crest_db, sensitivity_db).0,
     };
     let others = others.unwrap_or_default();
     let margin = (MARGIN * crate::gain(-sensitivity_db / 2.0)).max(1.1);
@@ -202,7 +212,7 @@ pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, c
         .enumerate()
         .filter_map(|(n, other)| bleed_gain(own, other.samples, rate, other.strokes).map(|g| (n, g)))
         .collect();
-    let hits = moments
+    let mut hits: Vec<Hit> = moments
         .into_iter()
         .filter_map(|t| {
             let mine = attack_level(own, rate, t);
@@ -228,6 +238,16 @@ pub fn without_trigger(own: &[f32], scan: &Scan, others: Option<&[Other<'_>]>, c
             })
         })
         .collect();
+    // Of its own strokes only: a kick heard just before one doesn't count.
+    if let Some(retrig) = settings.mic_retrig_secs {
+        let retrig = crate::samples(retrig, rate);
+        let mut last: Option<usize> = None;
+        hits.retain(|hit| {
+            let starts = last.is_none_or(|last| hit.at >= last + retrig);
+            last = if starts { Some(hit.at) } else { last };
+            starts
+        });
+    }
     crate::fuse::settle(hits, rate)
 }
 

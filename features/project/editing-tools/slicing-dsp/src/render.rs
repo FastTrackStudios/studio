@@ -36,6 +36,9 @@ const HOLE: f64 = 0.001;
 /// The most of a recording two slices side by side leave out between them,
 /// seconds.
 const SKIPPED: f64 = 1.0;
+/// Further than this from what was laid somewhere, another part of the
+/// recording plays there, not the same one nudged, seconds.
+const ELSEWHERE: f64 = 0.050;
 /// The fade beside a hole, seconds.
 const HOLE_FADE: f64 = 0.002;
 
@@ -109,12 +112,16 @@ fn laid(
             .iter()
             .filter(|c| c.end() > from + EDGE && c.position < to - EDGE)
             .collect();
+        let last_heard = under.iter().rposition(|source| !source.muted);
         for (n, source) in under.iter().enumerate() {
             let (a, b) = (source.position.max(from), source.end().min(to));
             let offset = source.content_time(a);
-            // The piece's own ends crossfade; a join between two source
-            // items inside it keeps the source lane's own fades.
-            let (first, last) = (n == 0, n + 1 == under.len());
+            // The piece's own ends crossfade; where a source item starts or
+            // ends inside it (a join between two, one laid over another) the
+            // source lane's own fades are kept.
+            // A mic whose take ends a hair before the others' ends with them.
+            let first = source.position <= from + reach_back + fade_in + EDGE;
+            let last = source.end() >= to - fade_out - EDGE;
             let fin = if first { fade_in } else { source.fade_in.seconds };
             let fout = if last { fade_out } else { source.fade_out.seconds };
             let mut placed = Placed {
@@ -144,9 +151,15 @@ fn laid(
                     placed.length = ends - starts;
                     placed.markers = Some(markers);
                 }
-            } else if last && let Some(reach) = piece.drawn_to {
+            } else if Some(n) == last_heard
+                && let Some(reach) = piece.drawn_to
+            {
                 // The wire's 0.2: drawn from just past its attack.
-                if let Some((longer, markers)) = items::draw_out(placed.length, offset, reach - placed.at) {
+                if let Some((longer, mut markers)) = items::draw_out(placed.length, offset, reach - placed.at) {
+                    // Counted in seconds played: as many of its content as its rate.
+                    for (_, content) in &mut markers {
+                        *content = offset + (*content - offset) * source.rate;
+                    }
                     placed.length = longer;
                     placed.markers = Some(markers);
                 }
@@ -161,34 +174,28 @@ fn laid(
 /// `pieces` instead: only where the two differ ([`changed`]). Every slice
 /// elsewhere is left as it is, whatever a hand did to it, and one the change
 /// reaches keeps its mute, its gain, its pitch and its id. What a hand took out of the
-/// lane isn't brought back by a piece that moves over it.
+/// lane isn't brought back by a piece that moves over it, and nothing is
+/// changed inside `kept`: stretches a hand laid something else in
+/// ([`laid_by_hand`]).
 pub fn render_changed(
     lanes: &TrackLanes,
     was: &[Piece],
     pieces: &[Piece],
     span: (f64, f64),
     joins: Joins,
+    kept: &[(f64, f64)],
     new_id: &mut dyn FnMut() -> ItemId,
 ) -> Vec<ItemAction> {
-    let changes = changed(was, pieces, joins.crossfade);
+    let changes: Vec<(f64, f64)> = changed(was, pieces, joins.crossfade)
+        .into_iter()
+        .flat_map(|change| kept.iter().fold(vec![change], |left, kept| less(left, *kept)))
+        .collect();
     if changes.is_empty() {
         return Vec::new();
     }
-    let lay = |pieces: &[Piece]| -> Vec<Item> {
-        let mut items: Vec<Item> = laid(lanes, pieces, span, joins, &mut || ItemId(0))
-            .into_iter()
-            .filter_map(|action| {
-                if let ItemAction::AddItem { item } = action {
-                    Some(item)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        items.sort_by(|a, b| a.position.total_cmp(&b.position));
-        items
-    };
-    let gone = taken_out(&lay(was), &lanes.edit);
+    let lay = |pieces: &[Piece]| laid_out(lanes, pieces, span, joins);
+    let laid = lay(was);
+    let gone = taken_out(&laid, &lanes.edit);
     let new = lay(pieces);
     let mut first = 0;
     let mut done: Vec<Slice> = Vec::new();
@@ -208,6 +215,7 @@ pub fn render_changed(
         while let Some(slice) = ahead.pop_front_if(|slice| slice.item.position <= to + EDGE) {
             touched.push(slice);
         }
+        let seams = seams(&laid, &touched, &lanes.ridden);
         while new.get(first).is_some_and(|item| item.end() < from - EDGE) {
             first += 1;
         }
@@ -215,14 +223,66 @@ pub fn render_changed(
             .iter()
             .take_while(|item| item.position <= to + EDGE)
             .flat_map(|item| without(item, &gone))
+            .flat_map(|item| in_parts(item, &seams))
             .filter(|item| item.end() >= from - EDGE && item.position <= to + EDGE)
             .collect();
-        for slice in spliced(touched, &here, (from, to), joins.crossfade).into_iter().rev() {
+        for slice in spliced(touched, &here, (from, to), joins.crossfade, &lanes.ridden)
+            .into_iter()
+            .rev()
+        {
             ahead.push_front(slice);
         }
     }
     done.extend(ahead);
     written(&lanes.edit, &done, new_id)
+}
+
+/// `pieces` as the slices they are on the lane, in order.
+fn laid_out(lanes: &TrackLanes, pieces: &[Piece], span: (f64, f64), joins: Joins) -> Vec<Item> {
+    let mut items: Vec<Item> = laid(lanes, pieces, span, joins, &mut || ItemId(0))
+        .into_iter()
+        .filter_map(|action| {
+            if let ItemAction::AddItem { item } = action {
+                Some(item)
+            } else {
+                None
+            }
+        })
+        .collect();
+    items.sort_by(|a, b| a.position.total_cmp(&b.position));
+    items
+}
+
+/// The stretches of the track's edit lane that play another part of the
+/// recording, or another one, than the layout `was` it was cut by: bars
+/// pasted there, a fill replaced. In order, those that touch as one, each
+/// inside its slices' fades.
+pub fn laid_by_hand(lanes: &TrackLanes, was: &[Piece], span: (f64, f64), joins: Joins) -> Vec<(f64, f64)> {
+    let laid = laid_out(lanes, was, span, joins);
+    let as_laid = |slice: &Item, at: f64| {
+        let begun = laid.partition_point(|item| item.position <= at);
+        laid[..begun]
+            .iter()
+            .rev()
+            .take(4)
+            .filter(|item| at < item.end() && source_of(item) == source_of(slice))
+            .any(|item| (item.content_time(at) - slice.content_time(at)).abs() < ELSEWHERE)
+    };
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut reached = f64::NEG_INFINITY;
+    for slice in &lanes.edit {
+        if as_laid(slice, f64::midpoint(slice.position, slice.end())) {
+            continue;
+        }
+        let (from, to) = (slice.position + slice.fade_in.seconds, slice.end() - slice.fade_out.seconds);
+        match out.last_mut() {
+            // Side by side, however long they crossfade.
+            Some((_, till)) if slice.position - reached <= NEAR => *till = till.max(to),
+            _ => out.push((from, to)),
+        }
+        reached = reached.max(slice.end());
+    }
+    out
 }
 
 /// A piece as it sounds: from where to where, crossfades with it.
@@ -413,6 +473,86 @@ fn without(item: &Item, gone: &[Stretch]) -> Vec<Item> {
         .collect()
 }
 
+/// Where one slice ends and the next starts with something else set on it:
+/// a hit's ring muted, or a muted hit before one that isn't.
+struct Seam {
+    file: String,
+    /// What of the recording the part before plays to, and the one after
+    /// from: they may crossfade.
+    until: f64,
+    from: f64,
+    fades: (Fade, Fade),
+    /// For two hits that lie apart: what of the recording has to play as
+    /// one for the seam to be needed, half of each at least.
+    both: Option<(f64, f64)>,
+}
+
+/// The seams of `slices`, in order: those a hand cut, which the layout they
+/// were cut by (`laid`) has not, and those between two hits.
+fn seams(laid: &[Item], slices: &[Slice], ridden: &BTreeSet<ItemId>) -> Vec<Seam> {
+    let of_the_layout = |at: f64| {
+        let next = laid.partition_point(|item| item.position < at - NEAR);
+        laid.get(next).is_some_and(|item| item.position <= at + NEAR)
+    };
+    let has_ride = |item: &Item| ridden.contains(&item.id);
+    slices
+        .windows(2)
+        .filter_map(|pair| {
+            let (one, other) = (&pair[0].item, &pair[1].item);
+            let differ = !alike(one, other) || (one.id != other.id && (has_ride(one) || has_ride(other)));
+            if !differ || one.backwards() || other.backwards() || source_of(one) != source_of(other) {
+                return None;
+            }
+            let file = source_of(one)?.to_owned();
+            let at = other.position;
+            let (first, last) = (content_of(one), content_of(other));
+            let goes_on = (one.end() - at).abs() <= one.fade_out.seconds + HOLE && continues(one, other, at);
+            if goes_on && !of_the_layout(at) {
+                return Some(Seam {
+                    file,
+                    until: first.1,
+                    from: last.0,
+                    fades: (one.fade_out, other.fade_in),
+                    both: None,
+                });
+            }
+            let fade = Fade::linear(HOLE_FADE);
+            (first.0 < last.0 && last.0 - first.1 < SKIPPED).then(|| Seam {
+                file,
+                until: last.0 + HOLE_FADE,
+                from: last.0,
+                fades: (fade, fade),
+                both: Some((f64::midpoint(first.0, last.0), f64::midpoint(last.0, last.1))),
+            })
+        })
+        .collect()
+}
+
+/// `item` cut again at the `seams` in what it plays, so each part gets what
+/// was set on it.
+fn in_parts(item: Item, seams: &[Seam]) -> Vec<Item> {
+    let whole = content_of(&item);
+    let mut out = vec![item];
+    for seam in seams {
+        let Some(last) = out.last_mut() else { continue };
+        let (from, to) = content_of(last);
+        let inside = from + NEAR < seam.from && seam.until < to - NEAR;
+        // The ring of one drawn on over the start of the next is its own.
+        let as_one = seam.both.is_none_or(|(from, to)| whole.0 < from && to < whole.1);
+        if !inside || !as_one || last.backwards() || source_of(last) != Some(seam.file.as_str()) {
+            continue;
+        }
+        let mut after = last.clone();
+        let (start, end) = (last.position, last.end());
+        put(&mut after, last.timeline_time(seam.from), end);
+        after.fade_in = seam.fades.1;
+        put(last, start, last.timeline_time(seam.until));
+        last.fade_out = seam.fades.0;
+        out.push(after);
+    }
+    out
+}
+
 /// One slice of a lane being changed.
 struct Slice {
     item: Item,
@@ -487,7 +627,13 @@ fn carried(new: &Item, held: &Item) -> Item {
     item.muted = held.muted;
     item.color = held.color;
     item.notes.clone_from(&held.notes);
-    (item.pitch, item.preserve_pitch) = (held.pitch, held.preserve_pitch);
+    if (held.rate - new.rate).abs() < 1e-9 || !(held.preserve_pitch || new.preserve_pitch) {
+        (item.pitch, item.preserve_pitch) = (held.pitch, held.preserve_pitch);
+    } else {
+        // One of them drawn out, the other not: as high as it sounded.
+        let by_rate = |item: &Item| if item.preserve_pitch { 0.0 } else { 12.0 * item.rate.log2() };
+        item.pitch = (held.pitch + by_rate(held) - by_rate(new)).clamp(-item::MAX_PITCH, item::MAX_PITCH);
+    }
     if let (Some(own), Some(set)) = (AudioItem::from_data(&new.data), AudioItem::from_data(&held.data))
         && (own.gain, own.channels, own.pan) != (set.gain, set.channels, set.pan)
     {
@@ -508,8 +654,8 @@ fn carried(new: &Item, held: &Item) -> Item {
 
 /// The slices `touched` with `new` played from `from` to `to`: what reaches
 /// in from outside plays on where `new` goes on with it, else crossfades
-/// into it over `crossfade`.
-fn spliced(touched: Vec<Slice>, new: &[Item], (from, to): (f64, f64), crossfade: f64) -> Vec<Slice> {
+/// into it over `crossfade`. One of the `ridden` stays a slice of its own.
+fn spliced(touched: Vec<Slice>, new: &[Item], (from, to): (f64, f64), crossfade: f64, ridden: &BTreeSet<ItemId>) -> Vec<Slice> {
     let had: Vec<Item> = touched.iter().map(|slice| slice.item.clone()).collect();
     let mut out = Vec::new();
     let (mut before, mut after): (Vec<Side>, Vec<Side>) = (Vec::new(), Vec::new());
@@ -553,8 +699,13 @@ fn spliced(touched: Vec<Slice>, new: &[Item], (from, to): (f64, f64), crossfade:
             .or_else(|| right.map(|k| &after[k].slice.item))
             .or_else(|| owner(item, inside, &had));
         let mut made = held.map_or_else(|| item.clone(), |held| carried(item, held));
-        let left = left.filter(|k| alike(&before[*k].slice.item, &made));
-        let right = right.filter(|k| alike(&after[*k].slice.item, &made));
+        let of = held.map(|held| held.id);
+        let same_ride = |side: &Side| {
+            let id = side.slice.item.id;
+            of == Some(id) || !(ridden.contains(&id) || of.is_some_and(|of| ridden.contains(&of)))
+        };
+        let left = left.filter(|k| alike(&before[*k].slice.item, &made) && same_ride(&before[*k]));
+        let right = right.filter(|k| alike(&after[*k].slice.item, &made) && same_ride(&after[*k]));
         let (start, fade_in) = if enters {
             (from, Fade::linear(past(&before).1))
         } else {

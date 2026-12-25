@@ -20,7 +20,7 @@ use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 use transport::TransportAction;
 
-use crate::drag::TakeLanes;
+use crate::drag::{self, TakeLanes};
 use crate::{Edit, gesture, ruler};
 
 /// What a command needs to know of the window: the document, this
@@ -323,8 +323,9 @@ pub fn marks_end(marks: &marker::Marks) -> f64 {
 /// from the next lane with a take there (or, `back`, the one before), and the same on every
 /// track of its edit group ([`ProjectState::comped_across_group`]): a
 /// group is swapped once, by its first track here. Where the group can't
-/// follow, each of `tracks` in it is swapped alone. A track with no comp
-/// playing, or no area there, is left as it is.
+/// follow, each of `tracks` in it is swapped alone. Over a finished edit it
+/// is the phrase the edit was made of there, in a new comp of the edit. A
+/// track with no comp, or no area there, is left as it is.
 fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bool) -> Vec<ProjectAction> {
     let (mut together, mut apart) = (Vec::new(), Vec::new());
     let mut out: Vec<ProjectAction> = Vec::new();
@@ -335,18 +336,22 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         }
         let owner = Owner::Track(*track);
         let comping = project.comping(owner);
-        // The one chosen, or the one behind the lane that is.
-        let Some(comp) = comping.comp_to_edit() else {
-            continue;
+        // The one chosen, or the one behind the lane that is; over a finished
+        // edit, a new one of it.
+        let comp = drag::swipe_comp(project, *track);
+        let here = comping.comp(comp).and_then(|comp| Some(comp.areas[comp.area_at(at)?].lane));
+        let playing = match here {
+            Some(lane) if !drag::made_since(project, *track, &comping, lane) => Some(lane),
+            None if comping.comp(comp).is_some() => None,
+            // The take the edit was made of there.
+            _ => drag::phrase_behind(project, *track, at).map(|area| area.lane),
         };
-        let Some(index) = comp.area_at(at).and_then(|index| u32::try_from(index).ok()) else {
-            continue;
-        };
-        let swapped = crate::drag::swapped(project, *track, comp.id, index, at, back);
+        let Some(playing) = playing else { continue };
+        let swapped = drag::swapped(project, *track, comp, playing, at, back);
         if swapped.is_empty() {
             continue;
         }
-        let actions = crate::drag::heard(project, *track, comp.id, swapped);
+        let actions = drag::heard(project, *track, comp, swapped);
         let follows = !group.is_some_and(|group| apart.contains(&group));
         let spread = follows.then(|| project.comped_across_group(*track, &actions).ok()).flatten();
         if let Some(spread) = spread {
@@ -1123,7 +1128,7 @@ mod tests {
         };
         assert_eq!(lanes(DRUMS), Some(vec![LaneId(1), LaneId(3)]));
         assert_eq!(lanes(BASS), lanes(DRUMS), "the group swapped once, together");
-        // Bass without the lane Drums swaps to: each swapped alone, once.
+        // Bass without the take Drums swaps to keeps what it plays.
         let renamed = grouped
             .apply(&on(
                 BASS,
@@ -1135,7 +1140,7 @@ mod tests {
             .expect("renames");
         assert_eq!(
             asked(Command::SwapCompArea { back: false }, &renamed, &both),
-            edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))]))
+            edit(on(DRUMS, swap(false)))
         );
     }
 
