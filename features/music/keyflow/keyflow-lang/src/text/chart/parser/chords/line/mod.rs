@@ -1027,6 +1027,8 @@ fn opens_a_bar(after: &[&str]) -> bool {
     let tune = |word: &str| word.starts_with("m{") || word.starts_with('$');
     after
         .iter()
+        // An accent (`>G`) is the chord's.
+        .map(|word| word.trim_start_matches('>'))
         .take_while(|word| !word.starts_with('|') && !word.starts_with("@repeat"))
         .find(|word| tune(word) || word.starts_with('/') || rest(word) || (is_chord(word) && !word.contains("..")))
         .is_some_and(|word| !word.starts_with('/') && !tune(word))

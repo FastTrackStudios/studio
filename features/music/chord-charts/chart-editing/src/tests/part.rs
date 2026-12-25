@@ -110,4 +110,18 @@ fn a_tune_in_numbers_keeps_its_octave() {
         .map(|note| note.octave)
         .collect();
     assert_eq!(octaves, [Some(5), Some(5)], "{high}");
+    // And from where the line before it ended.
+    let two = "Made Up\n#G 100bpm 4/4\n\nVS 2\n\\octave 5\nm{ 1_2 3_2 }\nm{ 1_2 3_2 }\n";
+    let two = part_of(two, &[-3, 9], "Their part", true).unwrap().text;
+    let read = read_document(&two).unwrap();
+    let bars = read.sections[0].measures();
+    let tune = |bar: usize| -> Vec<(String, Option<u8>)> {
+        bars[bar].melodies[0]
+            .notes
+            .iter()
+            .map(|note| (note.pitch.clone(), note.octave))
+            .collect()
+    };
+    assert_eq!(tune(0), [("E".to_owned(), Some(4)), ("G#".to_owned(), Some(4))], "{two}");
+    assert_eq!(tune(1), tune(0), "{two}");
 }

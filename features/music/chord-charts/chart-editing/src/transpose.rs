@@ -749,9 +749,6 @@ fn melodies(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// A melody's notes moved, each octave the one it sounds in: a note that
-/// names none (`C'_8`, the nearest to the last) is given one only where
-/// the nearest would no longer be the right one.
 /// `text` with its notes by number written by letter, in the octave they
 /// sound in; none when it has none, or can't be written so.
 pub(crate) fn lettered(text: &str, chart: &Chart) -> Option<String> {
@@ -772,19 +769,24 @@ pub(crate) fn lettered(text: &str, chart: &Chart) -> Option<String> {
     };
     let of = |&(from, to): &(usize, usize), octave: u8| letters_of(&text[from..to], from, &keys.at(from).from, octave);
     // An octave said before a tune (`\octave 5`) is where it starts; without one it's 4.
-    let plain: Option<Vec<_>> = places.iter().map(|place| of(place, 4)).collect();
-    if let Some(made) = plain.and_then(|edits| same(&edits.concat())) {
-        return Some(made);
+    let octaves = [4, 5, 3, 6, 2];
+    let alike = octaves.iter().find_map(|&octave| {
+        let edits: Option<Vec<_>> = places.iter().map(|place| of(place, octave)).collect();
+        same(&edits?.concat())
+    });
+    if alike.is_some() {
+        return alike;
     }
+    // Else each its own, from the last back: a tune may start where the one before ended.
     let mut edits = Vec::new();
     let mut made = None;
-    for place in &places {
-        let tried = [4, 5, 3, 6, 2].into_iter().find_map(|octave| {
-            let more = [edits.clone(), of(place, octave)?].concat();
-            same(&more).map(|made| (more, made))
-        });
-        let (more, text) = tried?;
-        (edits, made) = (more, Some(text));
+    let mut last = 4;
+    for place in places.iter().rev() {
+        let (octave, more, text) = std::iter::once(last).chain(octaves).find_map(|octave| {
+            let more = [of(place, octave)?, edits.clone()].concat();
+            same(&more).map(|made| (octave, more, made))
+        })?;
+        (last, edits, made) = (octave, more, Some(text));
     }
     made
 }
@@ -837,6 +839,9 @@ fn heard(chart: &Chart) -> Vec<Vec<i16>> {
     out
 }
 
+/// A melody's notes moved, each octave the one it sounds in: a note that
+/// names none (`C'_8`, the nearest to the last) is given one only where
+/// the nearest would no longer be the right one.
 fn move_melody(content: &str, key: &Move) -> String {
     let mut pieces: Vec<(&str, Option<Named>)> = Vec::new();
     let mut from = 0;

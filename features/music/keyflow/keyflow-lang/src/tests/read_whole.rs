@@ -396,6 +396,7 @@ fn words_and_marks_keep_their_bar() {
     assert_eq!(marks("VS 1\nC / / / / dyn f"), [1]);
     assert_eq!(marks("VS 2\nC / / dyn f / / G"), [1, 0]);
     assert_eq!(marks("VS 2\nC / / / / dyn f m{ E_4 F_4 G_4 A_4 } G"), [1, 0], "the tune's bar");
+    assert_eq!(marks("VS 2\nC / / / / dyn f >G"), [0, 1]);
     // No section's words are the next one's.
     let after = chart("VS 1\nC\n[rhythm]\n\"Shaker only\"\n\nCH 1\nF");
     let chorus = after.sections.last().unwrap().measures();
