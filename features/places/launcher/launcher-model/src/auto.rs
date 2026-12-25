@@ -189,11 +189,14 @@ impl Auto {
         // Tapped again, or another tempo or meter: as far into its look as it
         // was, whatever the bars are called now.
         let counted = (origin, heard.bpm, beats_a_bar);
-        if self.counted.replace(counted).is_some_and(|was| was != counted)
-            && let (Some(was), Some(started)) = (self.bar, self.started)
+        if let Some((origin, bpm, long)) = self.counted.replace(counted).filter(|was| *was != counted)
+            && let Some(started) = self.started
         {
-            self.started = Some(bar - (was - started));
-            self.bar = Some(bar);
+            let was = (heard.now - origin) / (60_000.0 / bpm.max(1.0)) / long;
+            let now = (heard.now - counted.0) / beat_ms / beats_a_bar;
+            self.started = Some((now - was).round() as i64 + started);
+            // The bar it's in was acted on, or is to be.
+            self.bar = (self.bar == Some(was.floor() as i64)).then_some(bar);
         }
         let quiet = heard.now < self.quiet_until;
         let started = *self.started.get_or_insert(bar);

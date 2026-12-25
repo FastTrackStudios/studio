@@ -36,8 +36,9 @@ impl Busk {
         // Not over what a person has the stage doing: an ending on its way, a
         // stop, a hold. Its bars are counted again after.
         if matches!(ask, AutoAsk::Think) && (self.hold.is_some() || self.ending_on() || self.ending_due() || self.freezing()) {
-            self.planner.rest();
-            return Vec::new();
+            let filling = self.planner.let_go();
+            let gone = filling.map(|item| Act::Fill { item, down: false });
+            return self.act(gone.into_iter().collect(), at);
         }
         let looks: Vec<String> = desk.looks.iter().map(|l| l.name.clone()).collect();
         let playing = self.look.clone();
@@ -82,9 +83,11 @@ impl Busk {
                 }
                 Act::Build { item, bars } => {
                     // The length a person set stays theirs.
-                    let theirs = self.build_length.replace(bars);
+                    let long = f64::from(bars) * self.beats_a_bar / crate::live_fx::BEATS_A_BAR;
+                    let theirs = self.build_length.replace(long as f32);
                     drives.extend(self.press(BuskPress::Build { item, at }));
                     self.build_length = theirs;
+                    self.auto_build = true;
                     continue;
                 }
                 Act::Fill { item, down: true } => BuskPress::Fill(Some(item)),

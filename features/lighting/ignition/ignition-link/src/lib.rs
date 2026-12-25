@@ -433,6 +433,11 @@ impl DeskLink {
         }
     }
 
+    /// Not heard for [`LOST_MS`] at the last poll.
+    fn stalled(&self) -> bool {
+        self.heard_at.is_some_and(|heard| self.polled_at - heard > LOST_MS)
+    }
+
     fn there(&self) -> bool {
         self.carrier.peers().contains(&DESK)
     }
@@ -454,7 +459,8 @@ impl DeskLink {
     /// [`LOST_MS`] at the last poll (what waits in a stalled network would
     /// land seconds after it was meant).
     pub fn press(&self, press: BuskPress) -> Result<(), LinkError> {
-        if self.heard_at.is_some_and(|heard| self.polled_at - heard > LOST_MS) {
+        // A finger lifted goes, however late: what it held mustn't stay on.
+        if self.stalled() && !matches!(Finger::of(&press), Some((_, false))) {
             return Err(LinkError::NotConnected);
         }
         self.send(&ToDesk::Press(press))
@@ -468,6 +474,9 @@ impl DeskLink {
     pub fn ask(&self, ask: LightAsk) -> Result<(), LinkError> {
         if !travels(&ask) {
             return Ok(());
+        }
+        if self.stalled() {
+            return Err(LinkError::NotConnected);
         }
         self.send(&ToDesk::Ask(ask))
     }

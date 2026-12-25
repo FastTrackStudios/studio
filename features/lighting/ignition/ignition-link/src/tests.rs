@@ -222,7 +222,7 @@ fn a_controller_gone_lets_go_of_what_it_held() {
     let mut busk = Busk::default();
     let white = Tagged {
         item: FxItem::Effect("white".into()),
-        ..Tagged::default()
+        tags: Vec::new(),
     };
     apply(&mut host, &mut busk, 0.0);
     phone.poll(1.0);
@@ -255,7 +255,7 @@ fn letting_go_of_a_hit_another_took_leaves_it_held() {
     let hit = |name: &str| BuskPress::Hit {
         item: Some(Tagged {
             item: FxItem::Effect(name.into()),
-            ..Tagged::default()
+            tags: Vec::new(),
         }),
         at: 2.0,
     };
@@ -317,4 +317,6 @@ fn a_press_into_a_stalled_network_is_refused() {
     assert!(phone.press(BuskPress::Hold(Hold::BlackOut)).is_ok());
     phone.poll(LOST_MS + 2.0);
     assert_eq!(phone.press(BuskPress::Hold(Hold::BlackOut)), Err(LinkError::NotConnected));
+    assert_eq!(phone.press(BuskPress::Fill(None)), Ok(()), "a finger lifted goes");
+    assert_eq!(phone.ask(LightAsk::AutoGo), Err(LinkError::NotConnected));
 }

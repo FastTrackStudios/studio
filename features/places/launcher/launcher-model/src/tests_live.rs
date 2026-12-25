@@ -1497,7 +1497,7 @@ fn auto_leaves_a_persons_ending_queue_and_length() {
     busk.fill = Some(strobe.clone());
     let tagged = Tagged {
         item: strobe.clone(),
-        ..Tagged::default()
+        tags: Vec::new(),
     };
     let drives = busk.act(
         vec![
@@ -1519,6 +1519,24 @@ fn auto_leaves_a_persons_ending_queue_and_length() {
     let up = Drive::Hit { item: strobe, down: false };
     assert!(!drives.contains(&up) && !busk.tick(300.0).contains(&up), "held yet");
     assert!(busk.tick(500.0).contains(&up));
+    busk.tick(2_300.0);
+    assert!(busk.build.is_none(), "over");
+    assert_eq!(busk.pending.look, Some(Some("Chorus".into())), "queued still");
+
+    // A stop over AUTO's last beat: its fill goes.
+    let desk = PhoneDesk {
+        library: vec![("strobe fill".into(), vec!["fill".into()])],
+        ..desk
+    };
+    let mut busk = playing();
+    let fill = busk.auto_play(&desk, AutoAsk::Think, mark - 400.0, None);
+    assert!(fill.iter().any(|drive| matches!(drive, Drive::Fill { down: true, .. })), "{fill:?}");
+    busk.press(BuskPress::Groove {
+        down: true,
+        at: mark - 300.0,
+    });
+    let gone = busk.auto_play(&desk, AutoAsk::Think, mark - 200.0, None);
+    assert!(matches!(gone.as_slice(), [Drive::Fill { down: false, .. }]), "{gone:?}");
 }
 
 /// Tapped again, AUTO is as far into its look as it was; another tempo

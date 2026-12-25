@@ -64,6 +64,7 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
     let show = &project.show.desk;
     ignition_desk::fill(desk, show, &rig.show.palettes, library(screen));
     (desk.can_undo, desk.can_redo) = screen.look_history.borrow().can(show);
+    desk.show = project.items.all().iter().any(|item| item.kind == lighting_item::KIND);
     // The person's generic live actions over the factory's (a file that
     // doesn't read is left out: the factory's plays).
     desk.user_actions = dirs::data_dir()
@@ -1011,7 +1012,7 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                 // AUTO thinks five times a second: it reads the whole desk.
                 // AUTO reads the desk as the pages have it (made once per
                 // change of the show or of what's live).
-                if busk.peek().auto && busk.peek().hold.is_none() && ticks.is_multiple_of(5) {
+                if busk.peek().auto && ticks.is_multiple_of(5) {
                     // Off Ignition's tabs AUTO still plays: the desk made here.
                     let desk = desk.peek().clone().unwrap_or_else(|| {
                         let mut desk = crate::launcher::phone_desk(&screen);

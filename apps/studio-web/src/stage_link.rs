@@ -93,10 +93,7 @@ pub(crate) fn use_clock(link: StageLink, section: impl Fn() -> Option<i64> + Cop
             }
             let at = now_ms();
             link.play(|busk| busk.tick(at));
-            let auto = {
-                let busk = link.busk.peek();
-                busk.auto && busk.hold.is_none()
-            };
+            let auto = link.busk.peek().auto;
             if auto && ticks.is_multiple_of(5) && !link.desk.peek().groups.is_empty() {
                 link.play(|busk| busk.auto_play(&link.desk.peek(), AutoAsk::Think, at, section()));
             }

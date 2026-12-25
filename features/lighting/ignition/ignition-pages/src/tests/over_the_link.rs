@@ -54,7 +54,10 @@ fn LinkedPage(phone: Phone) -> Element {
     let chip = use_signal(|| Some(("Lights · test ● 3 ms".to_owned(), "green".to_owned())));
     use_context_provider(|| launcher_view::LinkChip(chip, Some(sheet)));
     let asking = phone.link.clone();
-    let desk = use_signal(PhoneDesk::default);
+    let desk = use_signal(|| PhoneDesk {
+        show: true,
+        ..PhoneDesk::default()
+    });
     let size = use_signal(|| Some((402.0, 874.0)));
     rsx! {
         IgnitionFrame { title: "Ignition", size,

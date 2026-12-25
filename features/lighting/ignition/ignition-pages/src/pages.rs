@@ -311,7 +311,7 @@ pub fn Pages(
                 }
                 {song}
                 if safety() {
-                    Safety { show: shows.loaded.is_some(), desk: here, send, press: desk_press, on_show: move |()| press.call(IgnitionPress::Resume), on_close: move |()| safety.set(false) }
+                    Safety { show: if linked { here.read().show } else { shows.loaded.is_some() }, desk: here, send, press: desk_press, on_show: move |()| press.call(IgnitionPress::Resume), on_close: move |()| safety.set(false) }
                 }
                 if black {
                     div { class: "gn-ring v-black" }

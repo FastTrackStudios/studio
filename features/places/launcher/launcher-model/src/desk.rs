@@ -191,6 +191,9 @@ pub struct PhoneDesk {
     pub can_undo: bool,
     #[serde(default)]
     pub can_redo: bool,
+    /// There's a show to go back to: the song has lighting of its own.
+    #[serde(default)]
+    pub show: bool,
 }
 
 /// A position entry's point on the stage, metres.

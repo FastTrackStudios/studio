@@ -534,6 +534,9 @@ pub struct Busk {
     pub beats_a_bar: f64,
     /// The tempo and the beat (ms) a build or a groove runs at.
     timed: Option<(f64, f64)>,
+    /// The build is AUTO's.
+    #[serde(default)]
+    pub(crate) auto_build: bool,
     /// The section the auto mode is on, stepped by hand.
     pub section: i64,
     /// What's to happen on time (the ending's steps), soonest first.
@@ -592,6 +595,7 @@ impl Default for Busk {
             beat: None,
             beats_a_bar: BEATS_A_BAR,
             timed: None,
+            auto_build: false,
             section: 0,
             due: Vec::new(),
             cues: SongCues::All,
@@ -811,7 +815,10 @@ impl Busk {
         match press {
             BuskPress::Auto => {
                 self.auto = !self.auto;
-                if !self.auto {
+                if self.auto {
+                    // The plan's section is pressed, whatever was up.
+                    self.plan.follow();
+                } else {
                     out.extend(self.planner_off());
                 }
             }
@@ -971,6 +978,7 @@ impl Busk {
                 };
                 out.push(Drive::Build { item, strength: 0.0 });
                 self.build = Some(build);
+                self.auto_build = false;
                 self.timed = Some((self.bpm, self.beat_ms()));
             }
             BuskPress::BuildFader(value) => {
@@ -1263,7 +1271,7 @@ impl Busk {
     }
 
     /// `drive` at `at`, in time order.
-    fn schedule(&mut self, at: f64, drive: Drive) {
+    pub(crate) fn schedule(&mut self, at: f64, drive: Drive) {
         let place = self.due.iter().position(|(when, _)| *when > at).unwrap_or(self.due.len());
         self.due.insert(place, (at, drive));
     }
@@ -1529,7 +1537,10 @@ impl Busk {
     fn end_build(&mut self, then: bool) -> Vec<Drive> {
         let Some(build) = self.build.take() else { return Vec::new() };
         let mut out = vec![Drive::BuildEnd { item: build.item }];
-        if then {
+        // AUTO's own ends in the look: what a person queued waits for GO.
+        if std::mem::take(&mut self.auto_build) {
+            out.extend(then.then(|| self.back(false)).into_iter().flatten());
+        } else if then {
             out.extend(self.go_to_queued());
         }
         out
