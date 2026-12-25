@@ -31,7 +31,6 @@
 
 #[cfg(target_arch = "wasm32")]
 mod abi;
-#[path = "../../desktop-assembly/src/chain.rs"]
 mod chain;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -256,6 +255,21 @@ impl KeyflowEngine {
         self.piano = if loaded.is_ok() { PianoIs::Loaded } else { PianoIs::Failed };
         self.decode_the_charts_notes();
         loaded
+    }
+
+    /// The piano as a computer holds it, decoded whole: what another engine's
+    /// sound is compared with, the browser's 16 bits out of it.
+    ///
+    /// # Errors
+    ///
+    /// The pack isn't one.
+    pub fn install_whole_piano(&mut self, pack: &Path) -> Result<(), Refused> {
+        let failed = |why: String| Refused::Piano { why };
+        let mut bank = SamplerBank::new(self.rate.hz());
+        bank.open_pack(PIANO, pack).map_err(|why| failed(why.to_string()))?;
+        bank.set_default_instrument(PIANO);
+        bank.preload_instrument(PIANO).map_err(|why| failed(why.to_string()))?;
+        self.sampler.play(bank).map_err(|_busy| failed("the sampler was busy".to_owned()))
     }
 
     /// How much decoded sound the piano holds, bytes.

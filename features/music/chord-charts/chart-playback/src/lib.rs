@@ -9,7 +9,7 @@
 use effect_chains::{EffectsAction, Owner};
 use item::{Item, ItemAction, ItemId};
 use midi_item::MidiItem;
-use mixer::MixerAction;
+use mixer::{Input, MixerAction, Monitoring};
 use project::{ProjectAction, ProjectState};
 use track::{Track, TrackAction, TrackId};
 
@@ -27,8 +27,19 @@ pub enum Plays {
 }
 
 impl Plays {
+    /// What a press goes on to.
+    #[must_use]
+    pub fn next(self) -> Plays {
+        match self {
+            Plays::All => Plays::Chords,
+            Plays::Chords => Plays::Melody,
+            Plays::Melody => Plays::All,
+        }
+    }
+
     /// Whether a note on `channel` of the chart is played.
-    fn takes(self, channel: u8) -> bool {
+    #[must_use]
+    pub fn takes(self, channel: u8) -> bool {
         match self {
             Plays::All => true,
             Plays::Chords => channel < chart_midi::MELODY_CHANNEL,
@@ -48,6 +59,9 @@ pub struct ChartPiano {
     /// Its level as a gain: 1 unchanged.
     pub gain: f64,
     pub plays: Plays,
+    /// Whether the virtual keyboard plays it too: a note written, a chord
+    /// pressed. It's there whatever the chart holds, then.
+    pub keyboard: bool,
 }
 
 impl ChartPiano {
@@ -59,6 +73,7 @@ impl ChartPiano {
             muted: false,
             gain: 1.0,
             plays: Plays::All,
+            keyboard: false,
         }
     }
 }
@@ -76,17 +91,20 @@ fn piano_item(project: &ProjectState) -> ItemId {
 }
 
 /// `project` as it's heard with its chart played by `piano`. `None` when it
-/// has no chart, or a chart with nothing to play: it's heard as it is.
+/// has no chart, or a chart with nothing to play, and no keyboard plays the
+/// piano either: it's heard as it is.
 #[must_use]
 pub fn with_piano(project: &ProjectState, piano: &ChartPiano) -> Option<ProjectState> {
-    let chart = chart_editing::chart_item(project)?;
     let track = piano_track(project);
-    let played = played(chart, piano.plays, piano_item(project), track)?;
+    let played = chart_editing::chart_item(project).and_then(|chart| played(chart, piano.plays, piano_item(project), track));
+    if played.is_none() && !piano.keyboard {
+        return None;
+    }
     let block = signal::Block {
         state: Some(piano.instrument.clone()),
         ..signal::Block::new(track.0.to_string(), signal::BlockKind::Signal("sampler".into()))
     };
-    let made: [ProjectAction; 6] = [
+    let mut made: Vec<ProjectAction> = vec![
         TrackAction::AddTrack {
             track: Track::new(track, "Piano"),
         }
@@ -111,8 +129,28 @@ pub fn with_piano(project: &ProjectState, piano: &ChartPiano) -> Option<ProjectS
                 at: None,
             },
         }),
-        ItemAction::AddItem { item: played }.into(),
     ];
+    made.extend(played.map(|item| ItemAction::AddItem { item }.into()));
+    if piano.keyboard {
+        let input = Some(Input::Midi {
+            device: Some(mixer::VIRTUAL_KEYBOARD),
+            channel: None,
+        });
+        made.extend([
+            MixerAction::SetInput {
+                id: track,
+                input,
+                port: None,
+            }
+            .into(),
+            MixerAction::SetMonitoring {
+                id: track,
+                monitoring: Monitoring::On,
+            }
+            .into(),
+            MixerAction::SetRecordArm { id: track, armed: true }.into(),
+        ]);
+    }
     made.iter().try_fold(project.clone(), |heard, action| heard.apply(action).ok())
 }
 

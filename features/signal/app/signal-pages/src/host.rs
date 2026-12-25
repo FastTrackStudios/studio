@@ -5,8 +5,9 @@
 
 use std::rc::Rc;
 
+use launcher_model::editing::Shelf;
 use launcher_model::{Launcher, RunningOrder};
-use setlist::{EntryId, SetlistId};
+use setlist::{EntryId, SetlistAction, SetlistId};
 use signal_arrangement_view::SongOnDisk;
 use signal_live_view::Live;
 
@@ -194,6 +195,16 @@ pub struct RigCard {
     pub opened: Option<u64>,
 }
 
+/// The setlists as they are, once what was asked of them is done.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetsKept {
+    pub shelf: Shelf,
+    /// The set to show: one just made.
+    pub then: Option<SetlistId>,
+    /// Why a change wasn't kept.
+    pub refused: Option<String>,
+}
+
 /// The machine under Signal's pages. Used on the screen's thread only.
 pub trait SignalHost {
     /// The mode it runs in.
@@ -204,6 +215,17 @@ pub trait SignalHost {
     fn opens_on(&self) -> Option<SetlistId>;
     /// `set`'s running order, each song's rig read with it.
     fn order(&self, set: &SetlistId) -> Option<RunningOrder>;
+    /// Whether the setlists can be changed here ([`keep_sets`](Self::keep_sets)).
+    fn edits_sets(&self) -> bool {
+        false
+    }
+    /// `actions` done on the setlists and kept in their files, soon; then
+    /// `then` is shown.
+    fn keep_sets(&self, _actions: Vec<SetlistAction>, _then: Option<SetlistId>) {}
+    /// The setlists read again, once nothing asked of them is still to come.
+    fn sets_kept(&self) -> Option<SetsKept> {
+        None
+    }
     /// What the pages show now: the rig playing, or the profile unplugged.
     fn live(&self) -> Rc<Live>;
     /// The rig, as it stands.

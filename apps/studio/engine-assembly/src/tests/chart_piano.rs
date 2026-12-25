@@ -2,7 +2,7 @@
 //! exactly the song and the piano together, at its own level and with its own
 //! mute, and never anything in the project.
 
-use super::instruments::{RATE, Sine, by_hand, engine_with, left, play};
+use super::instruments::{Sine, by_hand, engine_with, left, play};
 use crate::ChartPiano;
 use chart_playback::Plays;
 

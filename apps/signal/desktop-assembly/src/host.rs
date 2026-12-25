@@ -11,15 +11,16 @@ use std::time::Instant;
 use architect::Traced;
 use carrier::{CarrierRef, PeerId};
 use follower::{Follower, SyncStatus};
+use launcher_home::keeper::{Keeper, On};
 use launcher_model::{Launcher, RowKind, RunningOrder};
-use setlist::{EntryId, SetlistId, SetlistStore as _};
+use setlist::{EntryId, SetlistAction, SetlistId, SetlistStore as _, SetlistStoreRef};
 use setlist_files::FolderStore;
 use signal_arrangement_view::SongOnDisk;
 use signal_live_view::Live;
 use signal_pages::new_rig::NewRig;
 use signal_pages::open_rigs::{OpenRigs, TabId};
 use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
-use signal_pages::{Link, Mode, RigCard, RigNow, SignalHost, SongSection, Tick};
+use signal_pages::{Link, Mode, RigCard, RigNow, SetsKept, SignalHost, SongSection, Tick};
 use signal_performance::{FootController, Profile, ProfileDocument as _, RigFiles};
 use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
@@ -181,6 +182,10 @@ pub(crate) struct TempoNow {
 pub struct Desktop {
     mode: Mode,
     store: FolderStore,
+    /// Changes to the setlists, kept on a thread of their own over the same
+    /// folders; and what came of them, until nothing more is to come.
+    sets: (Keeper, SetlistStoreRef),
+    sets_kept: RefCell<Option<SetsKept>>,
     home: PathBuf,
     profile: RefCell<String>,
     setlist: Option<String>,
@@ -293,13 +298,20 @@ impl Desktop {
                 tabs.show(id);
             }
         }
+        let folders = setlist_files::Folders {
+            songs: plan.songs,
+            setlists: plan.setlists,
+        };
+        let sets = (
+            Keeper::start(Arc::new(launcher_home::files::Disk), Some(folders.setlists.clone())),
+            Arc::new(FolderStore::new(folders.clone())) as SetlistStoreRef,
+        );
         let desktop = Desktop {
             can_follow,
             mode: plan.mode,
-            store: FolderStore::new(setlist_files::Folders {
-                songs: plan.songs,
-                setlists: plan.setlists,
-            }),
+            store: FolderStore::new(folders),
+            sets,
+            sets_kept: RefCell::default(),
             home: plan.home,
             profile: RefCell::new(plan.profile),
             into_rig: plan.load || plan.into_rig,
@@ -332,6 +344,8 @@ impl Desktop {
             agents,
             asked,
         };
+        // The songs and setlists read, to be changed.
+        desktop.keep_sets(Vec::new(), None);
         if load {
             desktop.load(true);
         }
@@ -977,6 +991,34 @@ impl SignalHost for Desktop {
             self.cue(&mut state);
         }
         Some(order)
+    }
+
+    fn edits_sets(&self) -> bool {
+        true
+    }
+
+    fn keep_sets(&self, actions: Vec<SetlistAction>, then: Option<SetlistId>) {
+        let on = On {
+            store: self.sets.1.clone(),
+            showing: None,
+            lights: false,
+        };
+        self.sets.0.keep(on, actions, then);
+    }
+
+    fn sets_kept(&self) -> Option<SetsKept> {
+        let mut waiting = self.sets_kept.borrow_mut();
+        for kept in self.sets.0.arrived() {
+            let was = waiting.take();
+            let (then, refused) = was.map(|was| (was.then, was.refused)).unwrap_or_default();
+            *waiting = Some(SetsKept {
+                shelf: kept.shelf,
+                then: kept.then.or(then),
+                refused: kept.refused.or(refused),
+            });
+        }
+        // One asked for since has more in it.
+        if self.sets.0.busy() { None } else { waiting.take() }
     }
 
     fn live(&self) -> Rc<Live> {

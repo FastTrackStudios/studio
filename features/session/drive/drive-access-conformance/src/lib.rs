@@ -330,6 +330,11 @@ async fn writes<D: DriveAccess>(drive: &D, org: &OrgId) {
         Some(first.clone()),
         "listed with the hash the write gave"
     );
+    assert_eq!(
+        drive.hash_of(b"version 1\nname Written\n"),
+        first,
+        "and what's read says its version itself"
+    );
     assert!(
         told.borrow()
             .iter()

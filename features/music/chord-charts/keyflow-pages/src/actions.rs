@@ -912,8 +912,8 @@ impl Action {
             Action::UnlinkSection => "Unlink the section".into(),
             Action::Clef(clef) => format!("The section in the {} clef", clef_word(clef)),
             Action::Mark(mark) => mark.label(),
-            Action::Mix(step) if step > 0 => "More piano, less reference".into(),
-            Action::Mix(_) => "More reference, less piano".into(),
+            Action::Mix(step) if step > 0 => "Piano louder".into(),
+            Action::Mix(_) => "Piano quieter".into(),
             Action::Speed(step) if step > 0 => "Play faster".into(),
             Action::Speed(_) => "Play slower".into(),
             Action::Loop => "Loop the bars or the section".into(),
@@ -1003,8 +1003,8 @@ impl Action {
             | Action::CopyChords
             | Action::Frets => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
-            Action::Mix(step) if step > 0 => "[",
-            Action::Mix(_) => "]",
+            Action::Mix(step) if step > 0 => "]",
+            Action::Mix(_) => "[",
             Action::Speed(step) if step > 0 => "Ctrl+Alt+=",
             Action::Speed(_) => "Ctrl+Alt+-",
             Action::Loop => "Ctrl+Alt+L",
@@ -1242,6 +1242,29 @@ impl Action {
             | Action::Annotate
             | Action::Mix(_) => Does::Own,
         }
+    }
+
+    /// Whether its key does it with no chart on show (Home, the setlists):
+    /// there a chart that is open is out of sight, and isn't edited.
+    #[must_use]
+    pub fn off_the_chart(self) -> bool {
+        matches!(
+            self,
+            Action::Space(_)
+                | Action::NewChart
+                | Action::CloseTab
+                | Action::NextTab
+                | Action::PreviousTab
+                | Action::NextSong
+                | Action::PreviousSong
+                | Action::CloseSheet
+                | Action::Play
+                | Action::Stop
+                | Action::Mix(_)
+                | Action::Speed(_)
+                | Action::Click
+                | Action::Help
+        )
     }
 
     /// The window's own keys: what Keyflow binds before the page's.

@@ -354,7 +354,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     comps_unlocked(project, &comped, taken.first().map_or(from, |first| first.0))?;
     for item in project.items.all().iter().filter(|item| !item.locked) {
         if let Some((group, stretches)) = kit_of(item) {
-            gone.extend(kits::cut_out(to, group, item, stretches)?);
+            gone.extend(kits::cut_out(to, &project.items, group, item, stretches)?);
         } else if comped.contains(&item.track) && item.lane.is_some() && !reached.contains(&item.id) {
             gone.extend(cut_out(to, item, &taken)?);
         }

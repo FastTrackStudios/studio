@@ -403,6 +403,38 @@ fn reference_mode_is_the_engine_s_saved_with_the_setlist_and_changes_no_song() {
 }
 
 #[test]
+fn how_a_set_is_heard_is_saved_with_what_was_changed_since_it_was_opened_kept() {
+    let (performer, _) = sunday();
+    open(&performer);
+    let mut details = performer.store.setlists().get(&id()).unwrap().details.clone();
+    details.venue = "Main hall".into();
+    let changed = SetlistAction::SetDetails { setlist: id(), details };
+    performer.store.execute(changed).unwrap();
+    performer.perform(PerformAction::Hear { by: Hearing::Reference }).unwrap();
+    let kept = performer.store.setlists().get(&id()).unwrap().details.clone();
+    assert_eq!((kept.venue.as_str(), kept.hear), ("Main hall", Hearing::Reference));
+}
+
+#[test]
+fn a_song_twice_in_a_set_is_in_its_own_key_again_where_the_set_names_none() {
+    let (performer, engine) = sunday();
+    let again = SetlistAction::AddEntry {
+        setlist: id(),
+        piece: Piece::song(SongId("two".into()), ""),
+        at: Some(3),
+    };
+    performer.store.execute(again).unwrap();
+    open(&performer);
+    let key = || engine.project().key.key().unwrap().root;
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!((loaded(&engine).as_str(), key()), ("/Two", 2), "as the set has it");
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!((loaded(&engine).as_str(), key()), ("/Two", 4), "its own");
+    performer.perform(PerformAction::PreviousSong).unwrap();
+    assert_eq!(key(), 2);
+}
+
+#[test]
 fn a_setlist_opened_while_the_engine_hears_references_is_heard_so() {
     let (performer, engine) = sunday();
     engine.hear(Hearing::Reference);

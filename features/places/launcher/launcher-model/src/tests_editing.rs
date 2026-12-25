@@ -143,7 +143,7 @@ fn a_song_the_library_doesnt_have_isnt_opened_and_is_stepped_over() {
 fn a_key_picked_for_a_set_keeps_the_songs_mode_and_says_how_far_it_moved() {
     let store = store();
     let pick = |entry, root| {
-        let action = editing::in_key(&sunday(&store), &store.library(), EntryId(entry), root).expect("a key");
+        let action = editing::in_key(&sunday(&store), &store.library(), EntryId(entry), root, None).expect("a key");
         store.execute(action).expect("keyed");
         editing::played(&store.library(), &sunday(&store).entries[entry as usize - 1])
     };
@@ -155,7 +155,10 @@ fn a_key_picked_for_a_set_keeps_the_songs_mode_and_says_how_far_it_moved() {
     assert_eq!(editing::semitones(moved.own_key.expect("its own"), moved.key.expect("a key")), -1);
     let back = pick(1, None);
     assert_eq!(back.key, Some(Key::major(7)), "the song's own again");
-    assert_eq!(editing::in_key(&sunday(&store), &store.library(), EntryId(1), Some("H")), None);
+    assert_eq!(
+        editing::in_key(&sunday(&store), &store.library(), EntryId(1), Some("H"), None),
+        None
+    );
     let open = editing::open_entry(&shelf(&store), &at(3)).expect("a song");
     assert_eq!((open.key, open.playing), (Some(key), Some(at(3))));
 }
@@ -222,6 +225,68 @@ fn a_name_of_only_spaces_makes_and_renames_nothing() {
     assert_eq!(editing::rename(&sunday(&store), " "), None);
     assert_eq!(editing::rename(&sunday(&store), "Sunday "), None, "the same name");
     assert_eq!(editing::details(&sunday(&store), |_| {}), None);
+}
+
+#[test]
+fn what_one_page_changes_of_a_sets_details_leaves_what_another_changed() {
+    let store = store();
+    // Both looked at it before either changed it.
+    let seen = sunday(&store);
+    let there = editing::details(&seen, |details| details.date = Some(THURSDAY)).expect("a change");
+    let here = editing::details(&seen, |details| details.venue = "Main hall".into()).expect("a change");
+    for action in [there, here] {
+        store.execute(action).expect("kept");
+    }
+    let now = sunday(&store).details;
+    assert_eq!((now.date, now.venue.as_str()), (Some(THURSDAY), "Main hall"));
+}
+
+#[test]
+fn a_time_is_read_as_people_write_it() {
+    let read = |text| editing::time_text(editing::parse_time(text));
+    assert_eq!(
+        ["18:30", "6:30 PM", "6 pm", "7:05a.m.", "12am", "12:15pm"].map(read),
+        ["18:30", "18:30", "18:00", "7:05", "0:00", "12:15"]
+    );
+    assert_eq!(["7", "25:00", "13pm", "0am", "soon", ""].map(read), [""; 6]);
+}
+
+#[test]
+fn a_song_with_no_key_in_the_library_keeps_its_charts_mode() {
+    let store = store();
+    let bare = Song {
+        key: None,
+        ..song(&store, "slow-tide")
+    };
+    store
+        .change_library(LibraryAction::PutSong { song: bare, folder: None })
+        .expect("kept");
+    let key = |shown| {
+        let action = editing::in_key(&sunday(&store), &store.library(), EntryId(3), Some("C"), shown);
+        store.execute(action.expect("a key")).expect("keyed");
+        let key = editing::played(&store.library(), &sunday(&store).entries[2]).key;
+        let back = editing::in_key(&sunday(&store), &store.library(), EntryId(3), None, None);
+        store.execute(back.expect("its own")).expect("back");
+        editing::key_name(key.expect("a key"))
+    };
+    assert_eq!([key(Some("Am")), key(Some("A")), key(None)], ["Cm", "C", "C"]);
+}
+
+#[test]
+fn a_meeting_with_an_empty_set_is_that_set_given_last_times_songs() {
+    let store = store();
+    let event = sundays(&store);
+    let new = |from| NewSet {
+        date: editing::next_unplanned(&store.setlists(), &event, THURSDAY),
+        event: Some(event.id.clone()),
+        from,
+        ..NewSet::default()
+    };
+    let first = make(&store, &new(None));
+    let (again, nothing) = editing::make(&store.setlists(), &new(None)).expect("the set there");
+    assert_eq!((&again, nothing), (&first, Vec::new()));
+    let filled = make(&store, &new(Some(sunday(&store).id)));
+    assert_eq!((&filled, titles(&set(&store, &filled.0))), (&first, titles(&sunday(&store))));
 }
 
 #[test]

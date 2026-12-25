@@ -15,6 +15,7 @@ pub(crate) mod media_finding;
 pub(crate) mod midi;
 pub(crate) mod mix;
 pub(crate) mod outside;
+pub(crate) mod playing;
 pub(crate) mod preview;
 pub(crate) mod project;
 pub(crate) mod recording;

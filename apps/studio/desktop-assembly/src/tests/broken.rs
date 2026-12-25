@@ -16,7 +16,7 @@ const KEYED: &[(&str, &[(&str, f64)])] = &[
 ];
 
 fn made(name: &str, set: &[(&str, f64)]) -> Option<Box<dyn Processor>> {
-    let effects = StudioEffects::<false>;
+    let effects = StudioEffects::<false>::default();
     let making = Making {
         rate: SampleRate::constant(48_000),
         max_frames: FRAMES as u32,
@@ -84,7 +84,7 @@ fn playing(mut processor: Box<dyn Processor>, input: usize) -> impl FnMut(&[f32]
 
 #[test]
 fn every_built_in_effect_plays_on_after_a_broken_sample() {
-    let plain = StudioEffects::<false>.names().into_iter().map(|name| (name, &[][..]));
+    let plain = StudioEffects::<false>::default().names().into_iter().map(|name| (name, &[][..]));
     let stopped: Vec<String> = std::thread::scope(|scope| {
         let checks: Vec<_> = plain
             .chain(KEYED.iter().copied())
