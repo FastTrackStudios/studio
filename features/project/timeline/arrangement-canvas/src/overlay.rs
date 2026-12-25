@@ -144,8 +144,12 @@ impl Overlay {
         if !self.gliding.get() {
             return false;
         }
-        let parts = self.parts.borrow();
         let glides = self.glides.borrow();
+        // A big song's selected items are tens of thousands, none gliding.
+        if glides.is_empty() {
+            return false;
+        }
+        let parts = self.parts.borrow();
         parts
             .iter()
             .flatten()

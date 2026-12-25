@@ -165,6 +165,10 @@ pub(crate) fn kinds_keeping(
 /// renders without it (a file that slow is said in the log).
 pub(crate) const MEDIA_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
+/// How many times over: what a follow asks for only once something else is
+/// here is waited for in the next.
+const MEDIA_ROUNDS: usize = 4;
+
 impl Engine {
     /// Follow the mix again each time media asked for in the background
     /// ends loading (`media::MediaStore::load_later`): an item left silent
@@ -229,13 +233,25 @@ impl Engine {
     /// offline render can't be late, as it waits for its plug-ins), and the
     /// mix followed again so what arrived plays in it, as must a load that
     /// ended since the last follow (its wake may not have followed yet).
-    /// A few reads when nothing is loading or new.
+    /// A few reads when nothing is loading or new. What a follow finds is
+    /// needed too (an item's guide, once the item's own sound is here) is
+    /// waited for in its turn.
     pub(crate) fn wait_for_media(&self) {
+        for _ in 0..MEDIA_ROUNDS {
+            if !self.media_waited() {
+                return;
+            }
+        }
+    }
+
+    /// Media loading waited for once and the mix followed again; `false`
+    /// when there was nothing to wait for or follow.
+    fn media_waited(&self) -> bool {
         // Nothing loading, and nothing ended since the last look: as it was.
         let ordering = std::sync::atomic::Ordering::Acquire;
         let loaded = self.media.loads_pending() == 0 && self.media.loads_ended() == self.media_followed.load(ordering);
         if loaded && self.tuner.pending() == 0 && self.tuner.ended() == self.takes_followed.load(ordering) {
-            return;
+            return false;
         }
         if !self.media.wait_loaded(MEDIA_WAIT) {
             tracing::warn!(
@@ -258,5 +274,6 @@ impl Engine {
         self.media_followed.fetch_max(ended, std::sync::atomic::Ordering::AcqRel);
         self.takes_followed.fetch_max(heard, std::sync::atomic::Ordering::AcqRel);
         self.loading.media_arrived();
+        true
     }
 }
