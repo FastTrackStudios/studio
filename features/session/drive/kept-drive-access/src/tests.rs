@@ -183,3 +183,24 @@ fn what_is_written_new_is_listed_with_no_network_and_so_are_the_folders_made_for
         assert_eq!(block_on(page.read(&band(), file)), Ok(b"made here".to_vec()));
     }
 }
+
+#[test]
+fn while_the_sign_in_cant_be_renewed_what_was_read_is_still_there() {
+    let (drive, _, page) = kept();
+    block_on(page.session()).expect("signed in");
+    let first = open(&page);
+    drive.network(Network::SignedOut);
+    assert_eq!(open(&page), first);
+}
+
+#[test]
+fn once_signed_out_nothing_opens_here_with_no_network_either() {
+    let (drive, device, page) = kept();
+    block_on(page.session()).expect("signed in");
+    open(&page).1.expect("read, so kept");
+    drive.network(Network::Down);
+    device.left.set(true);
+    let next = Kept::new(drive, device.clone());
+    assert!(block_on(next.session()).is_err(), "nobody's songs to list");
+    assert!(device.things.borrow().is_empty(), "and none of them are left on the device");
+}

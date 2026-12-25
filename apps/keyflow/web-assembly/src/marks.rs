@@ -22,17 +22,11 @@ pub fn kept<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(devic
         Box::pin(async move {
             let whose = account.as_ref().map_or("", |(_, who)| who);
             let key = format!("marks/{whose}/{from}");
-            let here = device
-                .get(&key)
-                .await
-                .and_then(|json| serde_json::from_slice::<Annotations>(&json).ok())
-                .unwrap_or_default();
-            let mut mine = here.merge(&mine);
-            if mine != here {
-                put(&device, &key, &mine).await;
-            }
-            let Some((account, who)) = account else { return Ok(mine) };
-            let Some(song) = DocPath::new(&from) else { return Ok(mine) };
+            let (mut mine, mut on_device) = put(&device, &key, &mine).await;
+            const NO_ROOM: &str = "there is no room on this device to keep your marks";
+            let (Some((account, who)), Some(song)) = (account, DocPath::new(&from)) else {
+                return if on_device { Ok(mine) } else { Err(NO_ROOM.to_owned()) };
+            };
             // One write of a song at a time: what's marked meanwhile goes in the next.
             if let Some(next) = writing.borrow_mut().get_mut(&from) {
                 *next = Some(mine.clone());
@@ -43,24 +37,36 @@ pub fn kept<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(devic
                 match account.keep_marks(&song, &who, &mine).await {
                     Ok(both) => mine = mine.merge(&both),
                     // On this device until Drive is back: the next mark, or the next opening, writes them.
-                    Err(DriveError::Unreachable { .. }) => break Ok(()),
+                    Err(DriveError::Unreachable { .. } | DriveError::SignedOut) if on_device => break Ok(()),
+                    Err(DriveError::Unreachable { .. }) => break Err(format!("no connection, and {NO_ROOM}")),
                     Err(why) => break Err(why.to_string()),
                 }
                 let next = writing.borrow_mut().get_mut(&from).and_then(Option::take);
                 match next {
-                    Some(next) => mine = mine.merge(&next),
+                    Some(next) => (mine, on_device) = put(&device, &key, &mine.merge(&next)).await,
                     None => break Ok(()),
                 }
             };
             writing.borrow_mut().remove(&from);
-            put(&device, &key, &mine).await;
+            (mine, _) = put(&device, &key, &mine).await;
             wrote.map(|()| mine)
         })
     }))
 }
 
-async fn put<S: Device>(device: &S, key: &str, marks: &Annotations) {
-    if let Ok(json) = serde_json::to_vec(marks) {
-        device.put(key, json).await;
-    }
+/// `marks` brought together with those the device has now (another tab's may
+/// be among them) and kept there: them all, and whether they are kept.
+async fn put<S: Device>(device: &S, key: &str, marks: &Annotations) -> (Annotations, bool) {
+    let here = device
+        .get(key)
+        .await
+        .and_then(|json| serde_json::from_slice::<Annotations>(&json).ok())
+        .unwrap_or_default();
+    let all = here.merge(marks);
+    let kept = all == here
+        || match serde_json::to_vec(&all) {
+            Ok(json) => device.put(key, json).await,
+            Err(_) => false,
+        };
+    (all, kept)
 }

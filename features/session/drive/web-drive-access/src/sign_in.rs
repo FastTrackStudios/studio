@@ -29,6 +29,64 @@ struct Tokens {
     refresh_token: Option<String>,
     /// When the access token runs out (ms since the epoch).
     expires_at: f64,
+    /// Which sign-in these are from: another one may be another person's.
+    /// (None in those Drive's own app kept.)
+    #[serde(default)]
+    sign_in: String,
+}
+
+/// An access token, and which sign-in it is from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fresh {
+    pub token: String,
+    pub sign_in: String,
+}
+
+impl Tokens {
+    fn fresh(&self) -> Fresh {
+        Fresh {
+            token: self.access_token.clone(),
+            sign_in: self.sign_in.clone(),
+        }
+    }
+}
+
+/// What a refresh leaves of the page's sign-in.
+#[derive(Debug, PartialEq)]
+enum After {
+    /// These, kept from now on.
+    Renewed(Tokens),
+    /// What is kept already, as it is.
+    AsKept(Tokens),
+    /// The issuer ended this sign-in: forgotten.
+    Ended,
+    /// No token now; what is kept, if anything, stays for the next try.
+    None,
+}
+
+/// The issuer's `answer` (its status and JSON; none: it wasn't reached) to a
+/// refresh of `sent`, where `kept` are the page's tokens by now: another tab
+/// may have renewed them, signed out, or signed somebody else in, and that stands.
+fn after_refresh(sent: &Tokens, kept: Option<Tokens>, answer: Option<(u16, serde_json::Value)>, now: f64) -> After {
+    let Some(kept) = kept else { return After::None };
+    if kept != *sent {
+        return if kept.expires_at > now { After::AsKept(kept) } else { After::None };
+    }
+    match answer {
+        Some((200, answer)) => {
+            let refresh = sent.refresh_token.as_deref();
+            match tokens_from(&sent.issuer, &sent.client_id, &answer, refresh, now) {
+                Some(new) => After::Renewed(Tokens {
+                    sign_in: sent.sign_in.clone(),
+                    ..new
+                }),
+                None => After::None,
+            }
+        }
+        Some((400 | 401, answer)) if answer["error"].as_str() == Some("invalid_grant") => After::Ended,
+        _ if sent.expires_at > now => After::AsKept(kept),
+        _ => After::None,
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -142,6 +200,7 @@ fn tokens_from(issuer: &str, client_id: &str, answer: &serde_json::Value, old_re
         // A refresh that doesn't rotate keeps the old refresh token.
         refresh_token: answer["refresh_token"].as_str().or(old_refresh).map(str::to_owned),
         expires_at: now + answer["expires_in"].as_f64().unwrap_or(3600.0) * 1000.0,
+        sign_in: String::new(),
     })
 }
 
@@ -158,17 +217,27 @@ fn base64_url(bytes: &[u8]) -> String {
     out
 }
 
-pub use page::{begin, finish, fresh_token, has_signed_in, is_callback, sign_out};
+pub use page::{begin, finish, fresh, has_signed_in, is_callback, sign_out};
+
+/// The access token, refreshed when within `margin_ms` of running out;
+/// none when signed out (or the refresh was refused: then signed out).
+pub async fn fresh_token(margin_ms: f64) -> Option<String> {
+    Some(fresh(margin_ms).await?.token)
+}
 
 #[cfg(target_arch = "wasm32")]
 mod page {
     //! The page's storage, location, cookie, randomness and `fetch`.
 
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use drive_access::SignIn;
-    use wasm_bindgen::JsCast as _;
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen::{JsCast as _, JsValue};
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{Attempt, PENDING, Pending, TOKENS, Tokens};
+    use super::{After, Attempt, Fresh, PENDING, Pending, TOKENS, Tokens};
 
     fn window() -> Option<web_sys::Window> {
         web_sys::window()
@@ -312,8 +381,9 @@ mod page {
                 answer["error_description"].as_str().or(answer["error"].as_str()).unwrap_or("")
             ));
         }
-        let tokens =
+        let mut tokens =
             super::tokens_from(&pending.issuer, &pending.client_id, &answer, None, now()).ok_or("the issuer sent no access token")?;
+        tokens.sign_in = random().unwrap_or_default();
         save(&tokens);
         remove(PENDING);
         let back = if pending.return_to.contains(callback) {
@@ -333,32 +403,98 @@ mod page {
         get(TOKENS).is_some()
     }
 
-    /// The access token, refreshed when within `margin_ms` of running out;
-    /// none when signed out (or the refresh was refused: then signed out).
-    pub async fn fresh_token(margin_ms: f64) -> Option<String> {
+    /// [`super::fresh_token`], with the sign-in it is from.
+    pub async fn fresh(margin_ms: f64) -> Option<Fresh> {
+        let in_date = |tokens: &Tokens| tokens.expires_at - now() > margin_ms;
         let tokens = load()?;
-        if tokens.expires_at - now() > margin_ms {
-            return Some(tokens.access_token);
+        if in_date(&tokens) {
+            return Some(tokens.fresh());
         }
-        let Some(refresh) = tokens.refresh_token.clone() else {
-            return (tokens.expires_at > now()).then_some(tokens.access_token);
+        // One refresh at a time, in this page and every other tab: a refresh
+        // token is good once, and a second use of it ends the sign-in.
+        let _turn = Turn::wait().await;
+        let tokens = load()?;
+        if in_date(&tokens) {
+            return Some(tokens.fresh());
+        }
+        let Some(refresh) = &tokens.refresh_token else {
+            return (tokens.expires_at > now()).then(|| tokens.fresh());
         };
         let body = format!(
             "grant_type=refresh_token&refresh_token={}&client_id={}",
-            super::enc(&refresh),
+            super::enc(refresh),
             super::enc(&tokens.client_id)
         );
-        match token_request(&tokens.issuer, &body).await {
-            Some((200, answer)) => {
-                let new = super::tokens_from(&tokens.issuer, &tokens.client_id, &answer, Some(&refresh), now())?;
+        let answer = token_request(&tokens.issuer, &body).await;
+        match super::after_refresh(&tokens, load(), answer, now()) {
+            After::Renewed(new) => {
                 save(&new);
-                Some(new.access_token)
+                Some(new.fresh())
             }
-            Some((400 | 401, answer)) if answer["error"].as_str() == Some("invalid_grant") => {
+            After::AsKept(kept) => Some(kept.fresh()),
+            After::Ended => {
                 sign_out();
                 None
             }
-            _ => (tokens.expires_at > now()).then_some(tokens.access_token),
+            After::None => None,
+        }
+    }
+
+    /// This page's turn to refresh, over when dropped. A Web Lock (typed by
+    /// web-sys only behind a flag, so asked by name).
+    struct Turn(Option<js_sys::Function>);
+
+    /// How long another tab's refresh is waited for, ms: a tab put to sleep in
+    /// the middle of one would hold the rest for good.
+    const TURN_MS: f64 = 10_000.0;
+
+    impl Turn {
+        async fn wait() -> Turn {
+            let of = |object: &JsValue, name: &str| js_sys::Reflect::get(object, &name.into()).ok();
+            let call = |object: &JsValue, name: &str| of(object, name)?.dyn_into::<js_sys::Function>().ok();
+            let locks = window()
+                .and_then(|window| of(&of(&window, "navigator")?, "locks"))
+                .filter(JsValue::is_object);
+            let Some((request, locks)) = locks.and_then(|locks| Some((call(&locks, "request")?, locks))) else {
+                return Turn(None);
+            };
+            let options = js_sys::Object::new();
+            let signal = of(&js_sys::global(), "AbortSignal")
+                .and_then(|signals| call(&signals, "timeout")?.call1(&signals, &TURN_MS.into()).ok());
+            if let Some(signal) = signal {
+                let _ = js_sys::Reflect::set(&options, &"signal".into(), &signal);
+            }
+            // Held until this is called.
+            let let_go: Rc<RefCell<Option<js_sys::Function>>> = Rc::default();
+            let answer = js_sys::Promise::new(&mut |tell, _| {
+                let (let_go, told) = (let_go.clone(), tell.clone());
+                let held = Closure::once_into_js(move |_: JsValue| -> JsValue {
+                    let until = js_sys::Promise::new(&mut |done, _| *let_go.borrow_mut() = Some(done));
+                    let _ = told.call0(&JsValue::NULL);
+                    until.into()
+                });
+                let asked = request
+                    .call3(&locks, &"drive:auth-refresh".into(), &options, &held)
+                    .and_then(|asked| asked.dyn_into::<js_sys::Promise>());
+                wasm_bindgen_futures::spawn_local(async move {
+                    // Settled only once let go, or when the wait was given up.
+                    if let Ok(asked) = asked {
+                        let _ = JsFuture::from(asked).await;
+                    }
+                    let _ = tell.call0(&JsValue::NULL);
+                });
+            });
+            let _ = JsFuture::from(answer).await;
+            let let_go = let_go.borrow_mut().take();
+            Turn(let_go)
+        }
+    }
+
+    impl Drop for Turn {
+        fn drop(&mut self) {
+            if let Some(let_go) = self.0.take() {
+                let _ = let_go.call0(&JsValue::NULL);
+            }
         }
     }
 }
@@ -388,7 +524,7 @@ mod page {
         false
     }
 
-    pub async fn fresh_token(_margin_ms: f64) -> Option<String> {
+    pub async fn fresh(_margin_ms: f64) -> Option<super::Fresh> {
         None
     }
 }
@@ -445,6 +581,41 @@ mod tests {
         );
         assert!(parse_callback("?code=abc", None).is_err());
         assert_eq!(query_param("?a=x%2Fy+z", "a").as_deref(), Some("x/y z"));
+    }
+
+    #[test]
+    fn a_refresh_never_undoes_what_another_tab_did_meanwhile() {
+        let tokens = |access: &str, refresh: &str, expires_at| Tokens {
+            issuer: "i".into(),
+            client_id: "drive".into(),
+            access_token: access.into(),
+            refresh_token: Some(refresh.into()),
+            expires_at,
+            sign_in: "ann".into(),
+        };
+        let (sent, now) = (tokens("old", "r1", 500.0), 1000.0);
+        let refused = || Some((400, serde_json::json!({ "error": "invalid_grant" })));
+        let renewed = || Some((200, serde_json::json!({ "access_token": "new", "refresh_token": "r2", "expires_in": 60 })));
+        let new = tokens("new", "r2", 61_000.0);
+        assert_eq!(after_refresh(&sent, Some(sent.clone()), renewed(), now), After::Renewed(new.clone()));
+        assert_eq!(after_refresh(&sent, Some(sent.clone()), refused(), now), After::Ended);
+        assert_eq!(
+            after_refresh(&sent, Some(new.clone()), refused(), now),
+            After::AsKept(new.clone()),
+            "the other tab was first: this one is signed in by it, not out"
+        );
+        let bob = Tokens {
+            sign_in: "bob".into(),
+            ..new
+        };
+        assert_eq!(
+            after_refresh(&sent, Some(bob.clone()), renewed(), now),
+            After::AsKept(bob),
+            "Ann's late answer doesn't take Bob's place"
+        );
+        assert_eq!(after_refresh(&sent, None, renewed(), now), After::None, "signed out meanwhile stays so");
+        assert_eq!(after_refresh(&sent, Some(sent.clone()), None, now), After::None, "the issuer is down: tried again");
+        assert_eq!(after_refresh(&sent, Some(sent.clone()), None, 0.0), After::AsKept(sent.clone()), "still good");
     }
 
     #[test]

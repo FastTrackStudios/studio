@@ -19,6 +19,13 @@ pub struct Memory {
     claimed: Rc<RefCell<BTreeSet<String>>>,
 }
 
+impl Memory {
+    /// Every page open on it is killed: what each had claimed is free again.
+    pub fn close_pages(&self) {
+        self.claimed.borrow_mut().clear();
+    }
+}
+
 impl Device for Memory {
     async fn get(&self, key: &str) -> Option<Vec<u8>> {
         self.things.borrow().get(key).cloned()

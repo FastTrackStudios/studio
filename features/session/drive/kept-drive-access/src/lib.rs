@@ -119,8 +119,8 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         }
     }
 
-    /// What Drive answers (`ask`), unless it can't be reached or takes too
-    /// long and `key` is kept: then that (`Err`).
+    /// What Drive answers (`ask`), unless it can't be reached, takes too long
+    /// or can't renew the sign-in just now, and `key` is kept: then that (`Err`).
     async fn answer<T>(&self, key: &str, ask: impl Future<Output = Result<T, DriveError>>) -> Result<T, Instead> {
         let mut ask = pin!(ask);
         let asked = match select(ask.as_mut(), pin!(self.device.patience())).await {
@@ -138,7 +138,7 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
                 self.away.set(false);
                 Ok(answer)
             }
-            Err(why @ DriveError::Unreachable { .. }) => match self.device.get(key).await {
+            Err(why @ (DriveError::Unreachable { .. } | DriveError::SignedOut)) if !self.device.left() => match self.device.get(key).await {
                 Some(bytes) => {
                     self.away.set(true);
                     Err(Instead::Kept(bytes))
@@ -249,8 +249,18 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
                 }
                 Ok(session)
             }
+            // Signed out since: nobody's to open here any more, network or not.
+            Err(Instead::Kept(_)) if self.device.left() => {
+                self.device.clear().await;
+                Err(DriveError::SignedOut)
+            }
             Err(Instead::Kept(bytes)) => read_back(&bytes),
-            Err(Instead::Refused(why)) => Err(why),
+            Err(Instead::Refused(why)) => {
+                if self.device.left() {
+                    self.device.clear().await;
+                }
+                Err(why)
+            }
         }
     }
 
