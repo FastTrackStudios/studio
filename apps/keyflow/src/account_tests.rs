@@ -15,8 +15,8 @@ use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow, Opener};
 use keyflow_pages::supply::{MarksKept, Offer, Reader, Supply};
 
-use super::{ASIDE, Later, Place, Signs, Theirs, is_theirs};
 use crate::desktop;
+use keyflow_web_assembly::account::{ASIDE, Later, Place, Signs, Theirs, is_theirs};
 
 const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
 const HARBOR: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
@@ -457,9 +457,9 @@ fn a_song_with_recordings_beside_it_stays() {
     let song = folder.path().join("Tide");
     std::fs::create_dir(&song).expect("made");
     std::fs::write(song.join("Tide.session"), "").expect("written");
-    assert_eq!(super::goes(&song.join("Tide.session")), Ok(vec![song.clone()]));
+    assert_eq!(keyflow_web_assembly::account::goes(&song.join("Tide.session")), Ok(vec![song.clone()]));
     std::fs::write(song.join("take.wav"), "").expect("written");
-    assert!(super::goes(&song.join("Tide.session")).is_err());
+    assert!(keyflow_web_assembly::account::goes(&song.join("Tide.session")).is_err());
 }
 
 #[test]

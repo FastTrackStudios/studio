@@ -84,13 +84,8 @@ setlist.workspace = true
 library-bundle.workspace = true
 song.workspace = true
 # The account, signed in to here: its songs on Drive, read, kept and merged as
-# the web app does it (its library, what waits, its marks).
+# the web app does it.
 keyflow-web-assembly.workspace = true
-keyflow-drive.workspace = true
-drive-access.workspace = true
-kept-drive-access.workspace = true
-web-drive-access.workspace = true
-web-page.workspace = true
 # What the thread has done, looked for; a phone's file opened before the window is there waits for it.
 futures-timer.workspace = true
 # A person's own marks over a chart, in a file beside it.
@@ -125,7 +120,10 @@ web-sys = { version = "0.3", features = ["console", "Location", "Window"] }
 fontique.workspace = true
 
 [dev-dependencies]
-# src/account.rs: signing in, sending and signing out, on a Drive in memory.
+# src/account_tests.rs: signing in, sending and signing out, on a Drive in memory.
+drive-access.workspace = true
+kept-drive-access.workspace = true
+keyflow-drive.workspace = true
 drive-access-fake.workspace = true
 chart.workspace = true
 pollster.workspace = true

@@ -1,6 +1,9 @@
 //! Keyflow in a browser, wired (`keyflow.fasttrackstudio.app`): the charts
-//! its Home lists, and each open chart's document ([`live`]).
+//! its Home lists, and each open chart's document ([`live`]). The desktop's
+//! and the phone's apps keep an account's charts by the same ([`account`]).
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod account;
 pub mod here;
 pub mod leaving;
 pub mod library;
@@ -13,6 +16,8 @@ pub mod place;
 pub mod playback;
 pub mod rooms;
 pub mod sets;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod signing;
 pub mod site;
 pub mod stopped;
 pub mod unwritten;

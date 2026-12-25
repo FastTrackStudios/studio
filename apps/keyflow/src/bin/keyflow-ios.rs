@@ -3,8 +3,6 @@
 //! Documents, the piano in the app, the window joined to iOS's scene
 //! (`phone`).
 
-#[path = "../account.rs"]
-mod account;
 #[path = "../desktop.rs"]
 mod desktop;
 #[path = "../marks.rs"]

@@ -6,7 +6,7 @@
 //!   Drive, `Studio/Songs/<Title>/<Title>.session` ([`is_theirs`]). Which it
 //!   is says who reads it, who keeps it and whose marks go over it.
 //! - Reading, writing, merging and what waits for a connection are the web
-//!   app's own (`keyflow_web_assembly`'s library, unwritten and marks).
+//!   app's own (this crate's library, unwritten and marks).
 //! - A new chart is this device's, signed in or not.
 //! - Signing out sends what isn't on Drive yet first. What can't be sent is
 //!   said, and the person stays signed in, or has it kept as charts of this
@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 
+use crate::library::{self, Keeper, Unsaved};
+use crate::unwritten::Unwritten;
 use annotations::Annotations;
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId, SignIn};
@@ -29,8 +31,6 @@ use keyflow_pages::chart::OpenChart;
 use keyflow_pages::naming::filed;
 use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_pages::supply::{Banner, MarksKept, Offer, Reader, Reading, Shelf};
-use keyflow_web_assembly::library::{self, Keeper, Unsaved};
-use keyflow_web_assembly::unwritten::Unwritten;
 use project::{Project as _, ProjectState};
 
 /// The folder, beside a chart of this device, one moved to the account is
@@ -192,7 +192,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
     }
 
     /// `work` done in the window's own time.
-    fn run<F: Future<Output = ()> + 'static>(self: &Rc<Self>, work: impl FnOnce(Rc<Self>) -> F) {
+    pub fn run<F: Future<Output = ()> + 'static>(self: &Rc<Self>, work: impl FnOnce(Rc<Self>) -> F) {
         dioxus::core::spawn_forever(work(self.clone()));
     }
 
@@ -525,7 +525,6 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
 
     /// The app is behind the others, and may be killed there: what's typed is
     /// the charts', and put away.
-    #[cfg_attr(not(feature = "phone"), allow(dead_code))]
     pub fn behind(&self) {
         drop(self.keyflow.open_charts());
         self.put_away();
@@ -548,7 +547,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
     /// there. Which songs have some is noted until they are known to be there.
     fn marks(&self, account: &Account<Kept<D, S>>, who: &str) -> MarksKept {
         let device = self.place.marks.clone();
-        let keeps = keyflow_web_assembly::marks::kept(device.clone(), Some((account.clone(), who.to_owned())));
+        let keeps = crate::marks::kept(device.clone(), Some((account.clone(), who.to_owned())));
         let who = who.to_owned();
         MarksKept(Rc::new(move |from: &str, mine: Annotations| {
             let (device, who, from, keeps) = (device.clone(), who.clone(), from.to_owned(), keeps.clone());
@@ -570,10 +569,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         let device = &self.place.marks;
         let mut left = Vec::new();
         for from in marked(device, &open.who).await {
-            let (Some(song), Some(mine)) = (
-                DocPath::new(&from),
-                keyflow_web_assembly::marks::here(device, &open.who, &from).await,
-            ) else {
+            let (Some(song), Some(mine)) = (DocPath::new(&from), crate::marks::here(device, &open.who, &from).await) else {
                 continue;
             };
             if open.account.keep_marks(&song, &open.who, &mine).await.is_err() {
@@ -843,7 +839,7 @@ fn song_of<D: DriveAccess>(
 /// # Errors
 ///
 /// It's a song with more than its chart (recordings, lights): only Session takes those along.
-fn goes(from: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn goes(from: &Path) -> Result<Vec<PathBuf>, String> {
     let marks = |path: &Path| {
         path.file_name()
             .is_some_and(|name| name.to_string_lossy().ends_with(".annotations.json"))
@@ -901,7 +897,3 @@ fn keep_in(folder: &Path, song: &Unsent) -> std::io::Result<PathBuf> {
     file.sync_all()?;
     Ok(to)
 }
-
-#[cfg(test)]
-#[path = "account_tests.rs"]
-mod tests;

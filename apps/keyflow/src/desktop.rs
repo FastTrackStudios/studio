@@ -86,7 +86,7 @@ pub fn main() -> ExitCode {
     };
     app_shell_native::launch(window, popout, config);
     // The last edits are still being written.
-    crate::signing::leaving();
+    keyflow_web_assembly::signing::leaving();
     if !SAVER.finish(std::time::Duration::from_secs(20)) {
         tracing::warn!("keyflow: closed with a chart still being written");
     }
@@ -271,8 +271,8 @@ fn window() -> Element {
         if chart.from.is_empty() {
             return;
         }
-        if crate::account::is_theirs(&chart.from) {
-            return crate::signing::changed(chart);
+        if keyflow_web_assembly::account::is_theirs(&chart.from) {
+            return keyflow_web_assembly::signing::changed(chart);
         }
         // A chart alone left with no text is never written over its file.
         if chart.song.is_none() && chart.text.trim().is_empty() {
@@ -317,7 +317,7 @@ fn window() -> Element {
         let person = Person::here();
         keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry, start| {
             // An account's song is no file here for another program to share.
-            let between = if crate::account::is_theirs(&entry.from) {
+            let between = if keyflow_web_assembly::account::is_theirs(&entry.from) {
                 Between::NoOne
             } else {
                 Between::here()
@@ -464,7 +464,7 @@ fn use_phone(
                 engine.front(front);
                 // Behind the others, it may be killed without a word.
                 if !front {
-                    crate::signing::behind();
+                    keyflow_web_assembly::signing::behind();
                 }
                 // The Files app may have put setlists and projects in meanwhile.
                 if let Some(sets) = sets.as_ref().filter(|_| front) {

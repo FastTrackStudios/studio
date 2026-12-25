@@ -12123,8 +12123,6 @@ dependencies = [
  "tracing",
  "track",
  "transport",
- "web-drive-access",
- "web-page",
  "web-sys",
  "webbrowser",
 ]
