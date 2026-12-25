@@ -125,6 +125,11 @@ fn a_mic_cut_finer_goes_with_the_slice_whole_and_one_that_plays_past_it_stops_it
     let uneven = [mics[0], &whole[..]];
     assert!(slipped(&uneven, 3.0, 0.25).is_empty());
     assert_eq!(gone(&uneven, 3.0), 0);
+    // The last slice of a recording that ends later goes on to its own end.
+    let mut longer = on(&items);
+    longer[1].last_mut().expect("the last").length += 1.0;
+    let longer: Vec<&[Item]> = longer.iter().map(Vec::as_slice).collect();
+    assert_eq!((gone(&longer, 5.0), slipped(&longer, 5.0, 0.25).is_empty()), (2, false));
 }
 
 #[test]

@@ -135,11 +135,14 @@ const ALIKE: f64 = 0.010;
 /// own) has every piece in it. None when a mic plays on past its edges:
 /// what's done to the slice would take that mic's other sound along.
 fn slice(mics: &Mics, at: f64) -> Option<Vec<(usize, Range<usize>)>> {
-    let there: Vec<&Item> = mics.iter().filter_map(|on| Some(&on[under(on, at)?])).collect();
+    let there: Vec<(&[Item], usize)> = mics.iter().filter_map(|on| Some((*on, under(on, at)?))).collect();
     let alike = |a: &Item, b: &Item| (a.position - b.position).abs() < ALIKE && (a.end() - b.end()).abs() < ALIKE;
-    let have = |one: &&&Item| there.iter().filter(|other| alike(one, other)).count();
+    let have = |(on, n): &&(&[Item], usize)| there.iter().filter(|(other, m)| alike(&on[*n], &other[*m])).count();
     // Of two as many have, the first mic's.
-    let most = there.iter().rev().max_by_key(have)?;
+    let (its, n) = there.iter().rev().max_by_key(have)?;
+    let most = &its[*n];
+    // Recordings begin and end each where it does.
+    let (first, last) = (*n == 0, n + 1 == its.len());
     let (from, to) = (most.position, most.end());
     let middle = f64::midpoint(from, to);
     let mut out = Vec::new();
@@ -148,7 +151,7 @@ fn slice(mics: &Mics, at: f64) -> Option<Vec<(usize, Range<usize>)>> {
             let its = f64::midpoint(item.position, item.end());
             (from..to).contains(&its) || (item.position..item.end()).contains(&middle)
         };
-        for item in *on {
+        for (n, item) in on.iter().enumerate() {
             // The slices either side reach in as far as their crossfade.
             let (before, after) = if own(item) {
                 (from - item.position, item.end() - to)
@@ -157,7 +160,8 @@ fn slice(mics: &Mics, at: f64) -> Option<Vec<(usize, Range<usize>)>> {
             } else {
                 (0.0, to - item.position - item.fade_in.seconds)
             };
-            if before > ALIKE || after > ALIKE {
+            let (starts, ends) = (first && n == 0, last && n + 1 == on.len());
+            if (before > ALIKE && !starts) || (after > ALIKE && !ends) {
                 return None;
             }
         }
