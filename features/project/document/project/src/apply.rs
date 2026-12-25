@@ -369,6 +369,10 @@ impl ProjectState {
                     .automation
                     .clone()
                     .retimed(&self.tempo, &next.tempo, |envelope| self.keeps_beats(envelope));
+                next.automation_items = self.automation_items.retimed(&self.tempo, &next.tempo, |on| {
+                    let envelope = self.automation.get(on);
+                    envelope.is_some_and(|envelope| envelope.time == automation::EnvelopeTime::Seconds && self.keeps_beats(envelope))
+                });
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -610,6 +614,7 @@ impl ProjectState {
         let timebase = match (envelope.target.holder, self.mode_owner(&envelope.target)) {
             // Counted from the item's start, which moves by itself.
             (Holder::Item(_) | Holder::Take { .. }, _) => return false,
+            (Holder::Slot(block), _) if matches!(self.effects.block(block), Some((effect_chains::Owner::Item(_), ..))) => return false,
             (_, Some(automation::ModeOwner::Track(track))) => self.timebases.resolve(None, track),
             _ => self.timebases.project,
         };

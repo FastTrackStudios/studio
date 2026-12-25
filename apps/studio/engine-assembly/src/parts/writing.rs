@@ -469,7 +469,7 @@ impl Engine {
         let mut automation = state.automation.clone();
         for envelope in self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).values() {
             // One with nothing on it yet is in the document: this one in its place.
-            if automation.get(envelope.id).is_some_and(|there| there.points.is_empty())
+            if automation.get(envelope.id).is_some_and(|there| nothing_on(&state, there))
                 && let Ok(without) = automation.apply(&automation::AutomationAction::RemoveEnvelope { id: envelope.id })
             {
                 automation = without;
@@ -497,7 +497,7 @@ impl Engine {
         let state = self.project.state();
         let mode = self.writing.writer.overriding().unwrap_or_else(|| state.mode_for(address));
         if !matches!(mode, automation::Mode::Touch | automation::Mode::Latch | automation::Mode::Write)
-            || state.automation.on(address).is_some_and(|envelope| !envelope.points.is_empty())
+            || state.automation.on(address).is_some_and(|envelope| !nothing_on(&state, envelope))
         {
             return;
         }
@@ -533,8 +533,13 @@ impl Engine {
 
     /// A finished pass, as the step that puts it in the document: with the
     /// envelope it's the first of, when that isn't there yet. None when
-    /// it's left for the window whose hand it was.
-    fn kept_pass(&self, action: automation::AutomationAction) -> Option<Vec<project::ProjectAction>> {
+    /// it's left for the window whose hand it was. `before` are those worked
+    /// out with it, not run yet: an envelope of theirs has its number.
+    fn kept_pass(
+        &self,
+        action: automation::AutomationAction,
+        before: &[Vec<project::ProjectAction>],
+    ) -> Option<Vec<project::ProjectAction>> {
         let automation::AutomationAction::WritePoints { id, points } = action else {
             return Some(vec![action.into()]);
         };
@@ -549,7 +554,7 @@ impl Engine {
             None => vec![write(id, points)],
             Some(mut envelope) => match state.automation.on(&envelope.target) {
                 // Someone automated it in the meantime: the pass goes on theirs.
-                Some(there) if !there.points.is_empty() => vec![write(there.id, points)],
+                Some(there) if !nothing_on(&state, there) => vec![write(there.id, points)],
                 there => {
                     // The strip's own level is in the envelope now, which is
                     // played times the strip (or added, a pan in trim/read):
@@ -561,9 +566,12 @@ impl Engine {
                             write(there.id, envelope.points.clone()),
                         ],
                         None => {
-                            if state.automation.get(id).is_some() {
-                                let last = state.automation.envelopes().iter().map(|envelope| envelope.id.0).max();
-                                envelope.id = automation::EnvelopeId(last.unwrap_or(0) + 1);
+                            let there = state.automation.envelopes().iter().map(|envelope| envelope.id);
+                            let taken: std::collections::BTreeSet<automation::EnvelopeId> =
+                                there.chain(self.numbers_given(before)).collect();
+                            if taken.contains(&id) {
+                                let last = taken.last().map_or(0, |last| last.0);
+                                envelope.id = automation::EnvelopeId(last + 1);
                             }
                             vec![
                                 automation::AutomationAction::AddEnvelope {
@@ -590,6 +598,23 @@ impl Engine {
             }
             None => Some(step),
         }
+    }
+
+    /// The numbers of the envelopes on their way into the document: made for
+    /// a pass still being written, or by one of `steps` or of those left for
+    /// a window.
+    fn numbers_given(&self, steps: &[Vec<project::ProjectAction>]) -> Vec<automation::EnvelopeId> {
+        let added = |action: &project::ProjectAction| match action {
+            project::ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) => Some(envelope.id),
+            _ => None,
+        };
+        let made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut given: Vec<automation::EnvelopeId> = made.keys().copied().collect();
+        drop(made);
+        let left = self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner);
+        given.extend(left.iter().flat_map(|pass| &pass.step).filter_map(added));
+        given.extend(steps.iter().flatten().filter_map(added));
+        given
     }
 
     /// `steps` finished together (the faders of a group let go of, a stop
@@ -642,7 +667,10 @@ impl Engine {
         let (mut first, mut steps) = (Ok(()), Vec::new());
         for written in self.writing.writer.take() {
             match written {
-                Written::Action(action) => steps.extend(self.kept_pass(action)),
+                Written::Action(action) => {
+                    let step = self.kept_pass(action, &steps);
+                    steps.extend(step);
+                }
                 Written::Engine { address, effect } => first = first.and(self.held(&address, effect)),
             }
         }
@@ -717,6 +745,11 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// Whether `envelope` plays nothing yet: no points, and no automation items.
+fn nothing_on(state: &project::ProjectState, envelope: &automation::Envelope) -> bool {
+    envelope.points.is_empty() && state.automation_items.on(envelope.id).next().is_none()
 }
 
 #[cfg(test)]

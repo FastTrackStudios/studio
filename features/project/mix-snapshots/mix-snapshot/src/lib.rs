@@ -519,12 +519,21 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
     let covered =
         |track: &TrackId| snapshot.strips.contains_key(track) || snapshot.scope.as_ref().is_some_and(|scope| scope.contains(track));
     let wanted: BTreeMap<SendId, &Send> = snapshot.sends.iter().map(|send| (send.id, send)).collect();
-    for send in mix
-        .routing
-        .sends()
-        .iter()
-        .filter(|send| covered(&send.from) && !wanted.contains_key(&send.id))
-    {
+    // One whose number another track's send has by now: put back before under
+    // a new number, it's there already.
+    let mut renumbered: BTreeMap<SendId, SendId> = BTreeMap::new();
+    for want in &snapshot.sends {
+        if mix.routing.send(want.id).is_none_or(|is| covered(&is.from)) {
+            continue;
+        }
+        let alike = |is: &&Send| (is.from, is.to) == (want.from, want.to) && !wanted.contains_key(&is.id);
+        let free = |is: &&Send| renumbered.values().all(|taken| *taken != is.id);
+        if let Some(is) = mix.routing.sends().iter().find(|is| alike(is) && free(is)) {
+            renumbered.insert(want.id, is.id);
+        }
+    }
+    let kept = |id: SendId| wanted.contains_key(&id) || renumbered.values().any(|now| *now == id);
+    for send in mix.routing.sends().iter().filter(|send| covered(&send.from) && !kept(send.id)) {
         out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: send.id }));
     }
     let mut adds = Vec::new();
@@ -544,7 +553,8 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
             out.missing.push(Missing::Send(want.id));
             continue;
         }
-        let Some(is) = mix.routing.send(want.id) else {
+        let id = renumbered.get(&want.id).copied().unwrap_or(want.id);
+        let Some(is) = mix.routing.send(id) else {
             adds.push(Change::Routing(RoutingAction::AddSend { send: want.clone() }));
             continue;
         };
@@ -561,7 +571,6 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
             adds.push(Change::Routing(RoutingAction::AddSend { send }));
             continue;
         }
-        let id = want.id;
         let mut set = |differs: bool, action: RoutingAction| {
             if differs {
                 out.changes.push(Change::Routing(action));

@@ -259,3 +259,40 @@ fn a_source_that_would_feed_back_is_dim_and_a_reverb_takes_no_key() {
     );
     assert!(list(&song, verb).is_none());
 }
+
+/// The send itself taken off leaves nothing listening to it, and a copy put
+/// beside a keyed effect hears what it does: neither is shut.
+#[test]
+fn a_keys_send_taken_off_or_its_effect_copied_beside_it_shuts_no_gate() {
+    let (id, project) = song();
+    let keyed = picked(&project, id, "Kick");
+    let send = keyed.routing.sends()[0].id;
+    let without = done(&keyed, crate::sends::remove(&keyed, send));
+    assert_eq!(heard(&without, id), (Vec::new(), None));
+    assert!(!listening(&without, id));
+
+    // Keyed as REAPER's is: a send onto 3 and 4, and no name for it.
+    let by_hand = keyed
+        .apply(&inserts::effects(
+            Owner::Track(BASS),
+            ChainAction::SetBlockKey {
+                layer: signal::MAIN.into(),
+                block: id.0.to_string(),
+                key: None,
+            },
+        ))
+        .expect("allowed");
+    let copied = done(
+        &by_hand,
+        inserts::dropped(&by_hand, id, Owner::Track(BASS), 0, true).expect("copies"),
+    );
+    let keys: Vec<Option<String>> = copied
+        .effects
+        .chain(Owner::Track(BASS))
+        .expect("the chain")
+        .lanes
+        .iter()
+        .flat_map(|layer| layer.blocks.iter().map(|block| block.key.clone()))
+        .collect();
+    assert_eq!(keys, vec![Some("sidechain:3-4".to_owned()); 2]);
+}

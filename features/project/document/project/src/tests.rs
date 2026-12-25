@@ -1236,6 +1236,29 @@ fn a_tempo_change_moves_a_beats_tracks_automation_with_its_items() {
         [points[0].at, points[1].at]
     });
     assert_eq!(times, [[2.0, 6.0], [1.0, 3.0], [1.0, 3.0], [2.0, 6.0]]);
+    // An automation item on one goes with its points.
+    use automation::{AutomationItem, AutomationItemAction, AutomationItemId, Pool, PoolId};
+    let pool = Pool {
+        id: PoolId(1),
+        length: 1.0,
+        points: vec![curve::Point::new(0.0, 0.5)],
+    };
+    let item = |id: u64, on: EnvelopeId| AutomationItem::new(AutomationItemId(id), on, PoolId(1), 4.0, 1.0);
+    let with = project
+        .apply_all(&[
+            AutomationItemAction::AddPool { pool }.into(),
+            AutomationItemAction::AddAutomationItem { item: item(1, ids[0]) }.into(),
+            AutomationItemAction::AddAutomationItem { item: item(2, ids[1]) }.into(),
+        ])
+        .unwrap();
+    let slower = with.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let places: Vec<(f64, f64, f64)> = slower
+        .automation_items
+        .items()
+        .iter()
+        .map(|item| (item.at, item.length, item.rate))
+        .collect();
+    assert_eq!(places, [(8.0, 2.0, 0.5), (4.0, 1.0, 1.0)]);
 }
 
 #[test]

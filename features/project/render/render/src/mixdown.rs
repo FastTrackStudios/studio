@@ -78,6 +78,13 @@ pub trait Mixdown: Send + Sync {
     /// couldn't be made.
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String>;
 
+    /// Whether something is soloed now. The master is what is heard, so it
+    /// has the solo; a point is written whatever is soloed: the two aren't
+    /// one mix then.
+    fn soloed(&self) -> bool {
+        false
+    }
+
     /// A fresh mix of the whole song playing from `from`, with each of
     /// `points` tapped in time with it, keeping its last `keep` frames
     /// (read after each render of at most that many). A mix that can't

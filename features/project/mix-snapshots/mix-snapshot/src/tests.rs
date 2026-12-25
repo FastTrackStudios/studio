@@ -417,6 +417,8 @@ fn a_recall_of_some_tracks_takes_off_no_others_send() {
         [(t(2), Some(t(5))), (t(3), Some(t(5))), (t(4), Some(t(5)))].into(),
         "the bass's back, the snare's still there"
     );
+    let again = song.recall(&kept, None);
+    assert_eq!(again.changes, [], "and is there the next time");
 }
 
 #[test]

@@ -614,6 +614,11 @@ impl Mixdown for EngineMixdown {
         crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
     }
 
+    fn soloed(&self) -> bool {
+        let state = self.project.state();
+        state.tracks.all().iter().any(|track| state.mixer.strip(track.id).soloed)
+    }
+
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {
         Ok(Box::new(self.copy(hears, (from, upto), &[])?))
     }

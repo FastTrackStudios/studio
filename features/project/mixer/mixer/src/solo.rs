@@ -84,7 +84,9 @@ impl Pass {
 /// it sends). What else is on that way stays as the solo left it.
 fn with_safe(mut pass: Vec<Pass>, parents: &[Option<usize>], sends: &[Vec<usize>], safe: &[bool]) -> Vec<Pass> {
     let held = |j: usize| safe[j] || inside(parents, j, safe);
-    let mut queue: VecDeque<usize> = (0..pass.len()).filter(|&j| held(j) && !pass[j].passes()).collect();
+    // One that only feeds what's soloed isn't heard by itself: it is now.
+    let silent = |pass: Pass| matches!(pass, Pass::Off | Pass::Feed);
+    let mut queue: VecDeque<usize> = (0..pass.len()).filter(|&j| held(j) && silent(pass[j])).collect();
     for &j in &queue {
         pass[j] = Pass::On;
     }
@@ -311,5 +313,10 @@ mod tests {
         };
         assert_eq!(safe(2), [Pass::On, Pass::On, Pass::On, Pass::Off, Pass::On]);
         assert_eq!(safe(1), [Pass::On; 5], "a safe folder keeps what's in it");
+        // The bus soloed: the effects feed it, and kept safe are heard beside it.
+        let soloed = [false, false, false, false, true];
+        let safe = [false, true, false, false, false];
+        let heard = with_safe(mask(&parents, &sends, &soloed), &parents, &sends, &safe);
+        assert_eq!((heard[1], heard[4]), (Pass::On, Pass::On));
     }
 }

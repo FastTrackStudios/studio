@@ -1358,6 +1358,35 @@ mod editing {
         }
     }
 
+    /// 0.4 less 0.3 is a hair before 0.1: what was after the cut still comes
+    /// after what was before it.
+    #[test]
+    fn a_seam_is_the_right_way_round_whatever_the_rounding() {
+        let mut envelope = Envelope::new(e(1), Target::Volume(TrackId(1)));
+        envelope.points = vec![Point::new(0.0, 1.0), Point::new(0.5, 0.0)];
+        let before = Automation::default().apply(&AddEnvelope { envelope }).unwrap();
+        for (from, to) in (1..20).flat_map(|from| (from + 1..40).map(move |to| (from, to))) {
+            let span = Span {
+                from: f64::from(from) * 0.01,
+                to: f64::from(to) * 0.01,
+            };
+            let cut = CutSpan {
+                id: e(1),
+                span,
+                close: true,
+            };
+            let closed = before.apply(&cut).unwrap();
+            let closed = closed.get(e(1)).unwrap();
+            assert!(
+                closed.points.windows(2).all(|pair| pair[0].at <= pair[1].at),
+                "{span:?}: {:?}",
+                closed.points
+            );
+            let after = closed.value_at(span.from).unwrap();
+            assert!((after - (1.0 - span.to * 2.0)).abs() < 1e-6, "{span:?}: {after}");
+        }
+    }
+
     /// Ten seconds put in half way down a fade: held there, then the fade
     /// goes on from where it was; a point where they're put in goes with
     /// the music there.

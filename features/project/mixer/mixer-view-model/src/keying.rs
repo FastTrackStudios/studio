@@ -16,7 +16,7 @@
 //! that takes a key does. So when a second effect is given a key, one that
 //! heard everything is held to what it had.
 
-use effect_chains::Owner;
+use effect_chains::{EffectChains, Owner};
 use plugin_host::Format;
 use project::{ProjectAction, ProjectState};
 use routing::{Channels, Destination, RoutingAction, Send, SendId, Tap};
@@ -304,7 +304,6 @@ pub(crate) fn rekeyed(
     let mut onto: Vec<TrackId> = Vec::new();
     for (block, from, to, _) in placed {
         if let Owner::Track(track) = to
-            && from != to
             && is_keyed(block)
             && !onto.contains(track)
         {
@@ -318,27 +317,68 @@ pub(crate) fn rekeyed(
         }
     }
     actions.extend(placing);
-    for (block, from, to, id) in placed {
-        if from == to || !is_keyed(block) {
-            continue;
-        }
-        let source = sources(project, *from, block).first().copied().filter(|_| listens(block));
-        // Refused already, it's refused when it's run, with its reason.
-        let Ok(now) = project.apply_all(&actions) else { return actions };
+    if !placed.iter().any(|(block, ..)| is_keyed(block)) {
+        return actions;
+    }
+    // Refused already, it's refused when it's run, with its reason.
+    let Ok(mut now) = concerned(project, placed).apply_all(&actions) else {
+        return actions;
+    };
+    for (block, from, to, id) in placed.iter().filter(|(block, ..)| is_keyed(block)) {
         let Some((_, layer, there)) = id.parse().ok().and_then(|id| now.effects.block(id)) else {
             continue;
         };
+        if from == to {
+            // Beside the one it's a copy of, it hears what that one does.
+            if let Owner::Track(track) = *to
+                && block.key.is_none()
+                && let Some(of) = keyed(project, track).iter().find(|each| each.block.id == block.id)
+                && let Some(pair) = span(&of.hears)
+            {
+                let beside = Keyed {
+                    layer,
+                    block: there,
+                    hears: Vec::new(),
+                };
+                actions.push(set_key(track, &beside, Some(key_of(pair))));
+            }
+            continue;
+        }
+        let source = sources(project, *from, block).first().copied().filter(|_| listens(block));
         let keyed_there = || {
             let Owner::Track(track) = *to else { return None };
             let from = source.filter(|from| *from != track)?;
             let all = keyed(&now, track);
             let of = all.iter().find(|each| each.block.id == *id)?;
             let onto = keyed_onto(&now, track, &all, of, from, &[]);
-            (!onto.is_empty() && now.apply_all(&onto).is_ok()).then_some(onto)
+            let then = (!onto.is_empty()).then(|| now.apply_all(&onto).ok()).flatten()?;
+            Some((onto, then))
         };
-        actions.extend(keyed_there().unwrap_or_else(|| left_alone(*to, layer, there)));
+        if let Some((onto, then)) = keyed_there() {
+            actions.extend(onto);
+            now = then;
+        } else {
+            let alone = left_alone(*to, layer, there);
+            now = now.apply_all(&alone).unwrap_or(now);
+            actions.extend(alone);
+        }
     }
     actions
+}
+
+/// The part of the song that placing effects is worked out on: its tracks
+/// and items, its routing, and the chains they go from and to. The whole
+/// song copied at each step held a long list up as it opened.
+fn concerned(project: &ProjectState, placed: &[(&Block, Owner, Owner, String)]) -> ProjectState {
+    let chains = project.effects.chains().iter();
+    let chains = chains.filter(|owned| placed.iter().any(|(_, from, to, _)| [*from, *to].contains(&owned.owner)));
+    ProjectState {
+        tracks: project.tracks.clone(),
+        items: project.items.clone(),
+        routing: project.routing.clone(),
+        effects: EffectChains::from_parts(chains.cloned(), |_| true),
+        ..ProjectState::default()
+    }
 }
 
 /// An effect made another (`replacing`) keeps its key if the new one takes
@@ -362,6 +402,18 @@ pub(crate) fn replaced(project: &ProjectState, owner: Owner, block: &Block, repl
         actions.extend(left_alone(owner, layer, new));
     }
     actions
+}
+
+/// What only send `id` keyed lets go of its key: run with its removal.
+pub(crate) fn send_gone(project: &ProjectState, id: SendId) -> Vec<ProjectAction> {
+    let to = project.routing.send(id).and_then(Send::to_track_id);
+    let unfed = |each: &Keyed<'_>| is_keyed(each.block) && !each.hears.is_empty() && each.hears.iter().all(|aside| aside.id == id);
+    to.into_iter()
+        .flat_map(|track| {
+            let unfed = keyed(project, track).into_iter().filter(unfed);
+            unfed.flat_map(move |each| left_alone(Owner::Track(track), each.layer, each.block))
+        })
+        .collect()
 }
 
 /// What the tracks `going` were the only ones to key lets go of its key:

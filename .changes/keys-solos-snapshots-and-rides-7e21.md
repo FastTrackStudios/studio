@@ -8,6 +8,9 @@
 "automation-writer" = "patch"
 "project" = "patch"
 "timeline-view-model" = "patch"
+"render" = "patch"
+"render-engine" = "patch"
+"routing-matrix" = "patch"
 "studio-engine" = "patch"
 "studio" = "patch"
 ---

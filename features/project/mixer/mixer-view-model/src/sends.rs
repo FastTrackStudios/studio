@@ -197,10 +197,16 @@ pub fn set_tap(id: SendId, tap: Tap) -> Edit {
     RoutingAction::SetSendTap { id, tap }.into()
 }
 
-/// The send taken off.
+/// The send taken off, and what only it keyed listening to itself again: a
+/// gate that hears a key nothing feeds never opens.
 #[must_use]
-pub fn remove(id: SendId) -> Edit {
-    RoutingAction::RemoveSend { id }.into()
+pub fn remove(project: &ProjectState, id: SendId) -> Edit {
+    let let_go = crate::keying::send_gone(project, id);
+    if let_go.is_empty() {
+        return RoutingAction::RemoveSend { id }.into();
+    }
+    let removed = ProjectAction::Routing(RoutingAction::RemoveSend { id });
+    Edit::Together(std::iter::once(removed).chain(let_go).collect())
 }
 
 /// What a tap is called.
@@ -258,7 +264,7 @@ fn pans(row: &SendRow) -> Vec<Row> {
 /// One send's rows: its mute, what its sound has (level, pan, tap), and
 /// taking it off.
 #[must_use]
-pub fn send_rows(row: &SendRow) -> Vec<Row> {
+pub fn send_rows(project: &ProjectState, row: &SendRow) -> Vec<Row> {
     let mut rows = vec![Row::Pick {
         label: "Muted".into(),
         checked: row.muted,
@@ -283,7 +289,7 @@ pub fn send_rows(row: &SendRow) -> Vec<Row> {
         Row::Pick {
             label: "Remove".into(),
             checked: false,
-            edit: remove(row.id),
+            edit: remove(project, row.id),
         },
     ]);
     rows
@@ -355,7 +361,11 @@ pub(crate) fn track_rows(project: &ProjectState, targets: &[Target], pick: &impl
 /// list in it is longer than [`MOST`] rows.
 #[must_use]
 pub fn menu(project: &ProjectState, track: TrackId) -> Vec<Row> {
-    let list = |rows: Vec<SendRow>| rows.iter().map(|row| Row::Sub(line(row), send_rows(row))).collect::<Vec<Row>>();
+    let list = |rows: Vec<SendRow>| {
+        rows.iter()
+            .map(|row| Row::Sub(line(row), send_rows(project, row)))
+            .collect::<Vec<Row>>()
+    };
     let mut rows = vec![Row::Heading("Sends".into())];
     let sends = out_of(project, track);
     if sends.is_empty() {
