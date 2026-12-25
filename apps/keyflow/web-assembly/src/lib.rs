@@ -11,6 +11,7 @@ pub mod live;
 pub mod marks;
 pub mod memory;
 pub mod offline;
+pub mod own;
 pub mod paper;
 pub mod place;
 pub mod playback;

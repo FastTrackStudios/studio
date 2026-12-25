@@ -103,8 +103,8 @@ impl RigServer {
     /// Serve `rig` (playing the profile or patches `value`), or nothing
     /// (`failed`: why a Load didn't); every controller is told.
     pub fn serve(&mut self, rig: Option<(Arc<dyn LiveRig>, serde_json::Value)>, failed: Option<String>) {
+        self.heard_again();
         self.served = rig;
-        self.muted.clear();
         self.failed = failed;
         let said = self.said();
         let _ = self.carrier.send(To::Everyone, encode(&said));
@@ -152,6 +152,16 @@ impl RigServer {
             }
         }
         asked
+    }
+
+    /// The player plays on at the rig itself: no controller's tuner keeps the
+    /// instrument muted.
+    pub fn heard_again(&mut self) {
+        if !std::mem::take(&mut self.muted).is_empty()
+            && let Some((rig, _)) = &self.served
+        {
+            rig.mute_input(false);
+        }
     }
 
     /// `peer`'s tuner up or down: the instrument is muted while any is. One
@@ -449,6 +459,12 @@ mod tests {
         server.poll(|_| None);
         dial.poll();
         let (linked, _) = dial.linked().expect("a linked rig");
+        linked.mute_input(true);
+        dial.poll();
+        server.poll(|_| None);
+        assert!(rig.told().muted);
+        server.heard_again();
+        assert!(!rig.told().muted, "the player played on at the rig");
         linked.mute_input(true);
         dial.poll();
         server.poll(|_| None);

@@ -74,6 +74,20 @@ impl Ringing {
         }
     }
 
+    /// Not run any more. Unless it has rung out, what is left in it comes up
+    /// from silence when it's run again, never at full level at once.
+    pub const fn let_go(&self, lengths: &Lengths) -> Ringing {
+        let rest = Ringing::new(false, lengths);
+        if self.is_quiet(lengths) {
+            return rest;
+        }
+        Ringing {
+            out: 0.0,
+            loud: self.loud,
+            ..rest
+        }
+    }
+
     /// Its input is all in and what it makes is at full level: nothing to
     /// work out per frame.
     pub const fn steady(&self, on: bool, lengths: &Lengths) -> bool {

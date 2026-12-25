@@ -858,12 +858,62 @@ fn pulse_from(page: &ChartPage, bar: u32, beat: u32, forward: bool) -> Selected 
     beat_from(page, bar, beat, if forward { by as i32 } else { -(by as i32) })
 }
 
+/// `ticks` into bar `bar`, as Session writes a position: `4.2.25`.
+#[must_use]
+pub fn position_at(page: &ChartPage, bar: u32, ticks: u32) -> String {
+    let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks);
+    tempo_map::BarPosition::in_bar(page.counted(bar), ticks, beat).to_string()
+}
+
+/// Beat `beat` of bar `bar`, written as [`position_at`] does: `4.2.00`.
+#[must_use]
+pub fn on_beat(page: &ChartPage, bar: u32, beat: u32) -> String {
+    tempo_map::BarPosition::in_bar(page.counted(bar), beat.saturating_sub(1), 1).to_string()
+}
+
+/// A position's bar, beat and hundredths, when `word` is one.
+fn position_in(word: &str) -> Option<(&str, &str, &str)> {
+    let mut parts = word.split('.');
+    let found = (parts.next()?, parts.next()?, parts.next()?);
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let bar = found.0.strip_prefix('-').unwrap_or(found.0);
+    (parts.next().is_none() && digits(bar) && digits(found.1) && found.2.len() == 2 && digits(found.2)).then_some(found)
+}
+
+/// Whether `word` begins with a position (`4.2.25`, `4.2.00–4.4.00`).
+#[must_use]
+pub fn is_position(word: &str) -> bool {
+    word.split([',', '–', ' ']).next().is_some_and(|first| position_in(first).is_some())
+}
+
+/// `line` for a screen reader, its positions in words: `4.2.25` is
+/// `bar 4, beat 2.25`.
+#[must_use]
+pub fn in_words(line: &str) -> String {
+    line.split_inclusive([' ', ',', '–'])
+        .map(|piece| {
+            let word = piece.trim_end_matches([' ', ',', '–']);
+            let after = &piece[word.len()..];
+            position_in(word).map_or_else(
+                || piece.to_owned(),
+                |(bar, beat, hundredths)| {
+                    let bar = if bar == "0" { "pickup".to_owned() } else { format!("bar {bar}") };
+                    let through = hundredths.trim_end_matches('0');
+                    let point = if through.is_empty() { "" } else { "." };
+                    let after = if after == "–" { " to " } else { after };
+                    format!("{bar}, beat {beat}{point}{through}{after}")
+                },
+            )
+        })
+        .collect()
+}
+
 /// The status line: where the selection is and what is being typed.
 pub fn status(page: &ChartPage, editing: &Editing) -> String {
     let place = match editing.selected {
         Selected::Nothing => "Nothing selected".to_owned(),
         Selected::Bar(bar) => page.called(bar),
-        Selected::Beat { bar, beat } => format!("{}, beat {beat}", page.called(bar)),
+        Selected::Beat { bar, beat } => on_beat(page, bar, beat),
         Selected::Bars { from, to } => page.called_from_to(from, to, " to "),
         Selected::Section(n) => format!("Section {n}"),
     };

@@ -75,6 +75,18 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
     out
 }
 
+/// What still rings in `chain`, fading over a block.
+fn ring_out(chain: &mut crate::DelayChain) -> [Vec<f32>; 2] {
+    let frames = FRAMES as usize;
+    let mut tail = [vec![0.0; frames], vec![0.0; frames]];
+    let [left, right] = &mut tail;
+    chain.process(left, right);
+    tail.map(|side| {
+        let faded = side.iter().enumerate();
+        faded.map(|(n, s)| (s * (1.0 - (n + 1) as f64 / frames as f64)) as f32).collect()
+    })
+}
+
 /// The same, through delay-dsp's chain called directly: a new chain where
 /// the profile changes, the values written in where anything changes.
 fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
@@ -89,8 +101,9 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
             let at = delay::position(name).expect("a delay parameter");
             values.0[at] = parameters[at].plain(Normalized::new(*value));
         }
+        let mut was = None;
         if crate::rebuilds(&before, &values) {
-            chain = crate::chain(&values, config);
+            was = Some(std::mem::replace(&mut chain, crate::chain(&values, config)));
         } else if values != before {
             crate::sync(&mut chain, &values, config);
         }
@@ -100,6 +113,13 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
         chain.process(&mut left, &mut right);
         out[0].extend(left.iter().map(|s| *s as f32));
         out[1].extend(right.iter().map(|s| *s as f32));
+        if let Some(mut was) = was {
+            // The one replaced rings out under it, over the block.
+            for (heard, tail) in out.iter_mut().zip(ring_out(&mut was)) {
+                let from = heard.len() - tail.len();
+                heard[from..].iter_mut().zip(tail).for_each(|(sample, tail)| *sample += tail);
+            }
+        }
     }
     out
 }

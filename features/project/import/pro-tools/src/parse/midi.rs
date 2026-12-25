@@ -114,7 +114,7 @@ fn parse_midi_chunks(blocks: &[Block], cursor: &Cursor<'_>) -> Vec<MidiChunk> {
             let zero_ticks_u64 = u64::from_le_bytes(data[zt_offset..zt_offset + 8].try_into().unwrap());
 
             let events_start = magic_pos + EVENTS_START_OFFSET;
-            let mut events = Vec::with_capacity(n_events);
+            let mut events = Vec::with_capacity(n_events.min(data.len() / EVENT_STRIDE));
             let mut max_pos: u64 = 0;
 
             for i in 0..n_events {

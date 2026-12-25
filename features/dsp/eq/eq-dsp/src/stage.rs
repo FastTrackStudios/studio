@@ -6,6 +6,7 @@
 //! both play a stage through it, so a parameter means one thing on both.
 //! Moved from `eq-engine` as it was: no arithmetic changed.
 
+use dsp_core::Glide;
 use eq::{BAND_PARAMETERS, BANDS, BYPASS_START, PARAMETER_COUNT, STAGE_PARAMETERS, hardware as steps, id};
 
 use crate::Placement;
@@ -160,8 +161,10 @@ pub struct Stage {
     pub ssl: HardwareEqModel,
     /// An index into `eq::MODELS`.
     pub model: usize,
-    /// Linear.
+    /// Linear. Turned while it plays, it glides there.
     pub output_gain: f64,
+    level: Glide,
+    hz: f64,
 }
 
 impl Stage {
@@ -186,6 +189,8 @@ impl Stage {
             ssl: HardwareEqModel::new(hz, HardwareEqSettings::Ssl(SslChannelSettings::e_series())),
             model: 0,
             output_gain: 1.0,
+            level: Glide::new(hz),
+            hz,
         }
     }
 
@@ -204,6 +209,7 @@ impl Stage {
         self.pultec.reset();
         self.api.reset();
         self.ssl.reset();
+        self.level = Glide::new(self.hz);
     }
 
     /// One block, in place. Allocation-free.
@@ -221,8 +227,8 @@ impl Stage {
             _ => self.parametric.process_keyed(left, right, key),
         }
         // At 0 dB a multiply by exactly 1.0: the EQ is untouched.
-        let gain = self.output_gain;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let gain = self.level.next(self.output_gain);
             *l *= gain;
             *r *= gain;
         }

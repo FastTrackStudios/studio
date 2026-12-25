@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 12);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 13);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -64,7 +64,8 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("chart_view.flip_stem", ApiVersion::new(1, 8)),
     ("comping.audition_lane", ApiVersion::new(1, 7)),
     ("chart_view.select_whole_chord", ApiVersion::new(1, 6)),
-    ("chart_view.select_similar", ApiVersion::new(1, 6)),
+    // Since 1.6 as `select_similar`, a name `midi_selection` had already.
+    ("chart_view.select_similar_notes", ApiVersion::new(1, 6)),
     ("chart_view.select_similar_in_range", ApiVersion::new(1, 6)),
     ("chart_view.exchange_voices", ApiVersion::new(1, 6)),
     ("chart_view.toggle_note_mark", ApiVersion::new(1, 6)),
@@ -144,6 +145,12 @@ pub const ALIASES: &[Alias] = &[
         old: "audio_editor.judge",
         new: "audio_editor.judge_list",
         since: ApiVersion::new(1, 5),
+        removed_in: 2,
+    },
+    Alias {
+        old: "chart_view.select_similar",
+        new: "chart_view.select_similar_notes",
+        since: ApiVersion::new(1, 13),
         removed_in: 2,
     },
 ];

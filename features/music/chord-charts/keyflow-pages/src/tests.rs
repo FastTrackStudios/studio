@@ -3094,7 +3094,7 @@ mod palette {
             bar: 2,
             tick: chart::TICKS_PER_WHOLE / 2,
         };
-        assert_eq!(place(&state, &page), "Bar 3, beat 3");
+        assert_eq!(place(&state, &page), "3.3.00");
     }
 
     #[test]

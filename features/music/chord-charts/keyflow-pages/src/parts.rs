@@ -6,7 +6,7 @@ use app_frame::look::{DIM, FAINT, INK, PILL, RIM};
 use app_frame::slots::{Filled, Layout, Part, PartKind, Registry, Space};
 use chart::ChartPage;
 use dioxus::prelude::*;
-use notation_view::gesture::Selected;
+use notation_view::gesture::{Selected, on_beat, position_at};
 
 use crate::actions::{Action, NOTE_VALUES, SpaceId, value_name};
 use crate::state::Keyflow;
@@ -776,13 +776,12 @@ fn Inspector() -> Element {
         Selected::Bar(n) | Selected::Beat { bar: n, .. } | Selected::Bars { from: n, .. } => match bar_of(n) {
             Some((section, bar)) => {
                 let mut rows = vec![("Bar", n.to_string()), ("Section", section.name.clone())];
-                let beat_ticks = bar.beat_ticks().max(1);
                 rows.extend(bar.slots.iter().filter_map(|slot| match &slot.kind {
                     chart::SlotKind::Chord { symbol, pushed } => {
                         let push = pushed.map_or_else(String::new, |by| format!(", {}", by.said()));
-                        Some(("Chord", format!("{} on beat {}{push}", shown(symbol), slot.at / beat_ticks + 1)))
+                        Some(("Chord", format!("{} · {}{push}", shown(symbol), position_at(&page, n, slot.at))))
                     }
-                    chart::SlotKind::Rest => Some(("Rest", format!("beat {}", slot.at / beat_ticks + 1))),
+                    chart::SlotKind::Rest => Some(("Rest", position_at(&page, n, slot.at))),
                     chart::SlotKind::Hold => None,
                 }));
                 if let Some(words) = &bar.lyric {
@@ -790,7 +789,7 @@ fn Inspector() -> Element {
                 }
                 rows.extend(bar.verses.iter().map(|(n, words)| ("Verse", format!("{n}. {words}"))));
                 if let Selected::Beat { beat, .. } = selected {
-                    rows.insert(1, ("Beat", beat.to_string()));
+                    rows.insert(1, ("At", on_beat(&page, n, beat)));
                 }
                 rows
             }
