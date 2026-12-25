@@ -334,17 +334,14 @@ fn without_extension(path: &str) -> &str {
 }
 
 impl SessionHistory {
-    /// The song as its text is written in `folder`: in another than its
-    /// own, media beside it is named by its whole path, or the copy would
-    /// look for it there and play nothing.
-    fn for_a_folder(&self, folder: &Path) -> ProjectState {
+    /// The song as its text is written in another folder: media beside it is
+    /// named by its whole path, or the copy would look for it there and play
+    /// nothing.
+    fn for_another_folder(&self) -> ProjectState {
         let state = self.state();
         let Some(own) = self.folder().and_then(|own| std::path::absolute(own).ok()) else {
             return state;
         };
-        if std::path::absolute(folder).is_ok_and(|folder| folder == own) {
-            return state;
-        }
         let whole =
             |source: &str| (!source.is_empty() && Path::new(source).is_relative()).then(|| own.join(source).to_string_lossy().into_owned());
         let named: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), whole)
@@ -593,6 +590,8 @@ impl ProjectFiles for SessionHistory {
                 name: None,
                 path: Some(path),
             } => {
+                crate::refuse_in_another_songs_folder(Path::new(path))
+                    .map_err(|_| ProjectFileError::InAnotherSongsFolder { path: path.clone() })?;
                 let folder = PathBuf::from(path);
                 let folder = if path.ends_with(FILE_EXTENSION) {
                     folder.parent().map(Path::to_path_buf).unwrap_or_default()
@@ -659,16 +658,24 @@ impl ProjectFiles for SessionHistory {
                     format!("{to}{FILE_EXTENSION}")
                 };
                 // A copy is a new file: never over another song, nor the
-                // place of one's text not saved yet.
-                let path = Path::new(&file);
-                let unsaved = path.parent().is_some_and(|folder| {
-                    folder.join(crate::HISTORY).exists() && path == folder.join(format!("{}.{EXTENSION}", name_of(folder)))
-                });
+                // place of one's text not saved yet, nor beside one, where
+                // opening it would open that song.
+                let path = std::path::absolute(&file).map_err(disk(Path::new(&file)))?;
+                let path = path.as_path();
+                let folder = path.parent().unwrap_or(Path::new(""));
+                let own = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+                let unsaved = folder.join(crate::HISTORY).exists();
                 let there = || ProjectFileError::AlreadyThere { path: file.clone() };
-                if unsaved {
-                    return Err(there());
+                if path != own && (unsaved || own.exists()) {
+                    return Err(ProjectFileError::InAnotherSongsFolder { path: file });
                 }
-                let text = session_text::to_text(&self.for_a_folder(path.parent().unwrap_or(Path::new(""))));
+                if path == own {
+                    if unsaved {
+                        return Err(there());
+                    }
+                    fs::create_dir_all(folder).map_err(disk(folder))?;
+                }
+                let text = session_text::to_text(&self.for_another_folder());
                 crate::disk::write_over(path, &text, None).map_err(disk_error)?.ok_or_else(there)?;
                 FileDone::Saved { path: file }
             }

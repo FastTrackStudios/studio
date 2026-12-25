@@ -427,6 +427,22 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
+/// A take put aside as unused may be what an undo brings back: the next one
+/// isn't given its name, or the undo would play that.
+#[test]
+fn a_take_isnt_named_as_one_put_aside() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    let aside = folder.path().join(media::ASIDE).join("Media");
+    std::fs::create_dir_all(&aside).unwrap();
+    std::fs::write(aside.join("Mic-01.wav"), b"an old take").unwrap();
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(4 * u64::from(BLOCK)).unwrap();
+    let stopped = run(&engine, "recorder.stop_recording", json!({})).unwrap().unwrap();
+    assert_eq!(stopped["media"], json!(["Mic-02.wav"]));
+}
+
 /// Another song opened while it records: the takes are the song's they were
 /// recorded in, and the one opened has none of them.
 #[test]

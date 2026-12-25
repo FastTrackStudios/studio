@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::{SessionHistory, fresh_peer};
 use history::{By, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Moment, NewStep, RestoreTo, Revision};
 use project::{HistoryAction as Undo, ProjectAction, ProjectState};
-use project_file::{FileDone, ProjectFileAction, ProjectFiles, When};
+use project_file::{FileDone, ProjectFileAction, ProjectFileError, ProjectFiles, When};
 use track::{Track, TrackAction, TrackId};
 
 fn add(session: &SessionHistory, id: u64, name: &str) {
@@ -460,10 +460,65 @@ fn a_copy_saved_elsewhere_plays_the_songs_own_media() {
         sources(&save(&elsewhere.join("Mix two.session"))),
         [folder.join("Media/Take.wav").display().to_string(), "/Away/Other.wav".to_owned()]
     );
-    // Beside the song, as it names them; and the song itself is as it was.
-    assert_eq!(
-        sources(&save(&folder.join("Mix two.session"))),
-        ["Media/Take.wav", "/Away/Other.wav"]
-    );
+    // The song itself is as it was.
     assert_eq!(sources(&session.state()), ["Media/Take.wav", "/Away/Other.wav"]);
+}
+
+/// A folder opens as one song: a copy saved beside it couldn't be opened.
+#[test]
+fn a_copy_goes_in_a_folder_of_its_own_and_not_beside_a_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    add(&session, 1, "Bass");
+    let save = |to: &Path| {
+        let to = Some(to.display().to_string());
+        session.run(ProjectFileAction::SaveSession { to }, When(1_764_597_907))
+    };
+    // Beside it before it was ever saved, and after.
+    for _ in 0..2 {
+        let beside = folder.join("Song v2.session");
+        let refused = save(&beside);
+        assert!(matches!(refused, Err(ProjectFileError::InAnotherSongsFolder { .. })), "{refused:?}");
+        assert!(!beside.exists());
+        session.save().unwrap();
+    }
+    let copy = dir.path().join("Song v2/Song v2.session");
+    save(&copy).expect("its folder is made for it");
+    let opened = SessionHistory::new(fresh_peer());
+    opened.run(open_file(&copy), When(1_764_597_908)).expect("it opens");
+    assert_eq!((opened.text_file(), names(&opened.state())), (Some(copy), vec!["Bass".to_owned()]));
+}
+
+fn open_file(file: &Path) -> ProjectFileAction {
+    ProjectFileAction::OpenSession {
+        name: None,
+        path: Some(file.display().to_string()),
+    }
+}
+
+/// A `.session` put beside a song opened the song, and said it had opened.
+#[test]
+fn a_text_in_another_songs_folder_is_refused_and_a_renamed_folders_own_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let song = in_folder(&folder);
+    add(&song, 1, "Bass");
+    song.save().unwrap();
+    drop(song);
+    let beside = folder.join("Song v2.session");
+    std::fs::copy(folder.join("Song.session"), &beside).unwrap();
+    let opening = |file: &Path| {
+        let session = SessionHistory::new(fresh_peer());
+        session.run(open_file(file), When(1)).map(|_| names(&session.state()))
+    };
+    let refused = opening(&beside);
+    assert!(matches!(refused, Err(ProjectFileError::InAnotherSongsFolder { .. })), "{refused:?}");
+    assert_eq!(opening(&folder.join("Song.session")).unwrap(), ["Bass"]);
+    assert_eq!(opening(&folder).unwrap(), ["Bass"]);
+    // The folder renamed: its text has the old name, and is still its song's.
+    std::fs::remove_file(&beside).unwrap();
+    let renamed = dir.path().join("Better");
+    std::fs::rename(&folder, &renamed).unwrap();
+    assert_eq!(opening(&renamed.join("Song.session")).unwrap(), ["Bass"]);
 }
