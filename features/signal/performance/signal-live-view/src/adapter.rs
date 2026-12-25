@@ -295,7 +295,7 @@ pub struct Rig {
     /// The block picked in the chain (the old routing selection).
     pub selected: Signal<Option<String>>,
     /// The slot tapped that a capture is being picked for.
-    pub filling: Signal<Option<Slot>>,
+    pub filling: Signal<Option<(String, Slot)>>,
     /// The block another is being picked for in the browser, until it closes.
     pub replacing: Signal<Option<String>>,
     /// What the browser is trying on the playing patch, until it's kept.
@@ -1028,17 +1028,20 @@ impl Rig {
         let _ = self.edit_profile(signal_performance::ProfileEdit::Variations { stack, patch, change });
     }
 
-    /// `slot`, which nothing fills, tapped: what one of its kind starts with
-    /// is put in it. A capture's waits for the one picked in the browser
+    /// `slot` of module `module`, which nothing fills, tapped: what one of its
+    /// kind starts with is put in it. A capture's waits for the one picked in the browser
     /// ([`Rig::fill_with_capture`]).
-    pub fn fill_slot(&self, slot: &Slot) {
+    pub fn fill_slot(&self, module: &str, slot: &Slot) {
         let id = slot.blocks.first().map_or(slot.kind.as_str(), String::as_str);
         if let Some(block) = starting(&slot.kind, id, &slot.name) {
-            self.add_block(block);
+            self.add_block(signal::Block {
+                module: Some(module.to_owned()),
+                ..block
+            });
         } else if slot.kind == "amp" {
             self.select(None);
             let mut filling = self.filling;
-            filling.set(Some(slot.clone()));
+            filling.set(Some((module.to_owned(), slot.clone())));
         } else {
             self.say(format!("No {} to add", slot.name));
         }
@@ -1047,6 +1050,7 @@ impl Rig {
     /// Capture `path` in a new block: the slot waiting for it, else `id`'s.
     pub fn fill_with_capture(&self, id: &str, path: &str) -> Option<String> {
         let slot = self.filling.peek().clone();
+        let (module, slot) = slot.unzip();
         let id = slot.as_ref().and_then(|slot| slot.blocks.first()).map_or(id, String::as_str);
         let name = std::path::Path::new(path)
             .parent()
@@ -1055,6 +1059,7 @@ impl Rig {
         let block = signal::Block {
             name: name.unwrap_or_default(),
             state: Some(path.to_owned()),
+            module,
             ..signal::Block::signal(id, "nam")
         };
         self.place_block(block)
@@ -2114,6 +2119,36 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_undone_leaves_the_name_given_since_and_a_rename_is_undone_itself() {
+        after_on(guitar, |rig, _| {
+            let named = |name: &str| {
+                let mut next = rig.profile.peek().clone();
+                next.name = name.to_owned();
+                next
+            };
+            let was = rig.profile.peek().name.clone();
+            let stack = rig.profile.peek().stacks[0].id.clone();
+            let glass = signal_performance::ProfileEdit::RenameStack {
+                stack,
+                name: "Glass".into(),
+            };
+            rig.edit_profile(glass).expect("renamed");
+            // Renamed in its tab, which is no step of the page's.
+            rig.put_profile(named("Sunday"));
+            assert!(rig.undo());
+            assert_eq!(rig.profile.peek().name, "Sunday");
+            assert_ne!(rig.profile.peek().stacks[0].name, "Glass", "undone");
+            assert!(rig.redo());
+            assert_eq!(rig.profile.peek().name, "Sunday");
+            assert_eq!(rig.profile.peek().stacks[0].name, "Glass");
+            rig.put_profile(named(&was));
+            rig.change(named("Evening"));
+            assert!(rig.undo());
+            assert_eq!(rig.profile.peek().name, was, "the rename itself");
+        });
+    }
+
+    #[test]
     fn a_profile_edit_is_kept_undone_and_redone_and_a_refused_one_changes_nothing() {
         let (document, _, shown) = after_on(guitar, |rig, _| {
             let stack = rig.profile.peek().stacks[0].id.clone();
@@ -2204,20 +2239,21 @@ mod tests {
     fn an_empty_slot_tapped_is_filled_heard_and_undone() {
         after_on(guitar, |rig, _| {
             let id = rig.profile.peek().playing_id();
-            let slot = |name: &str| {
-                signal_performance::layout::guitar()
-                    .into_iter()
-                    .flat_map(|module| module.slots)
-                    .find(|slot| slot.name == name)
-                    .expect("a slot")
+            let fill = |name: &str| {
+                let layout = signal_performance::layout::guitar();
+                let found = layout
+                    .iter()
+                    .find_map(|module| Some((module, module.slots.iter().find(|slot| slot.name == name)?)));
+                let (module, slot) = found.expect("a slot");
+                rig.fill_slot(&module.name, slot);
             };
-            rig.fill_slot(&slot("DLY 2"));
+            fill("DLY 2");
             assert_eq!(rig.selected.peek().as_deref(), Some("delay2"), "picked, its controls at hand");
             assert_eq!(rig.live.rig.bypassed(&id, "delay2"), Some(false), "on the rig");
             assert!(rig.undo());
             assert_eq!(rig.live.rig.bypassed(&id, "delay2"), None, "and off it");
 
-            rig.fill_slot(&slot("Amp R"));
+            fill("Amp R");
             assert!(rig.filling.peek().is_some() && !rig.can_undo_redo().0, "waits for its capture");
             assert_eq!(rig.fill_with_capture("amp", "/c/AC30/clean.nam").as_deref(), Some("amp-r"));
             assert!(rig.filling.peek().is_none());
