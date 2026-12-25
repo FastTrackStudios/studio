@@ -350,7 +350,7 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
                     room,
                     onpick: move |ask| {
                         if let Ask::Edit(edit) = ask {
-                            execute.call(actions(edit));
+                            execute.call(model::actions(edit));
                         }
                     },
                     onchosen: move |()| listed.set(None),
