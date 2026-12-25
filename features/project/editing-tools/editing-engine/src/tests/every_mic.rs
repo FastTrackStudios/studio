@@ -1,8 +1,8 @@
 //! Edits that listen, on a kit: every mic is heard, whichever was named.
 
-use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, GroupTrack, Preset};
+use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, Event, EventId, GroupTrack, Preset};
 use item::{Item, ItemAction, ItemId, KindData, KindValue};
-use item_editing::{ArrangeRequest, On, Outcome, Treat};
+use item_editing::{ArrangeRequest, Measure, On, Outcome, Treat, gain_of};
 use project::{ProjectAction, ProjectState};
 use track::{Track, TrackAction, TrackId};
 
@@ -164,4 +164,41 @@ fn nothing_is_cleaned_from_under_another_mics_stroke() {
     let alone = song.apply(&group.into()).unwrap();
     assert_eq!(ticks(&alone), [31, 45], "both are there, on a mic by itself");
     assert_eq!(ticks(&song), [45]);
+}
+
+#[test]
+fn a_hits_ring_is_turned_up_as_much_as_the_hit_not_to_its_level() {
+    let (mut song, engine) = kit();
+    // The kick at 1 s and the snare at 3 s, each cut from its ring, as a
+    // quantize that draws one out leaves them.
+    let mut actions: Vec<ProjectAction> = [("Kick", 1.0), ("Snare", 3.0)]
+        .map(|(class, at)| {
+            let event = Event::new(EventId::new(class), ClassLabel::new(class), at);
+            EditingAction::AddEvent { id: EditGroupId(1), event }.into()
+        })
+        .to_vec();
+    for track in 1..=3 {
+        let mut piece = track;
+        for (n, at) in [0.99, 1.1, 2.99, 3.1].into_iter().enumerate() {
+            let (id, new_id) = (ItemId(piece), ItemId(track * 100 + n as u64));
+            actions.push(ItemAction::SplitItem { id, at, new_id }.into());
+            piece = new_id.0;
+        }
+    }
+    song = song.apply_all(&actions).unwrap();
+    let level = ArrangeRequest::NormalizeItems {
+        on: on_the_kick(),
+        db: -6.0,
+        by: Measure::Peak,
+        together: false,
+    };
+    let turned = engine.arrange(&song, &level).unwrap();
+    let actions: Vec<ProjectAction> = turned.items.into_iter().map(Into::into).collect();
+    let after = song.apply_all(&actions).unwrap();
+    let gain = |id: u64| gain_of(after.items.get(ItemId(id)).unwrap());
+    for mic in [100, 200] {
+        let [kick, its_ring, snare, its_ring_too] = [mic, mic + 1, mic + 2, mic + 3].map(gain);
+        assert!(kick > 1.0 && snare > 1.0, "{kick} {snare}");
+        assert_eq!((its_ring, its_ring_too), (kick, snare));
+    }
 }

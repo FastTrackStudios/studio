@@ -360,8 +360,9 @@ pub enum EditRequest {
         #[serde(default)]
         span: Option<Span>,
     },
-    /// Write the events as MIDI, each class on its note, on `track`, and
-    /// keep it so. Old `DRUMS_HITS_MIDI`.
+    /// Write the events as MIDI, each class on its note, on `track`. The
+    /// edits asked for here keep the notes with the hits; after one made to
+    /// the items by hand, ask again. Old `DRUMS_HITS_MIDI`.
     EventsToNotes {
         group: EditGroupId,
         track: TrackId,

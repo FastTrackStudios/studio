@@ -7,7 +7,9 @@
 //! the ones named, and cut alike. A kit is heard on every mic: what is
 //! silence on one is a stroke on another.
 
-use editing::DetectSettings;
+use std::collections::BTreeMap;
+
+use editing::{DetectSettings, EditGroupId, Song};
 use hits_dsp::kit::{Piece, detect_kit};
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, StretchMarker};
 use item_editing::{
@@ -90,6 +92,36 @@ fn together(project: &ProjectState, on: &On, mut items: Vec<Item>) -> Vec<Togeth
         .collect()
 }
 
+/// The set each of `sets` is the ring of, cut from it by a quantize: the
+/// kit's before it, when that ends where it starts and no hit plays in it.
+fn rings_on(project: &ProjectState, sets: &[Together]) -> Vec<Option<usize>> {
+    let song = Song {
+        editing: project.editing.clone(),
+        items: project.items.clone(),
+        ..Song::default()
+    };
+    let hits: BTreeMap<EditGroupId, Vec<f64>> = project
+        .editing
+        .groups()
+        .iter()
+        .map(|kit| {
+            let playing = song.playing(kit);
+            (kit.id, kit.events.iter().flat_map(|event| playing.heard(event)).collect())
+        })
+        .collect();
+    let mut before: BTreeMap<EditGroupId, usize> = BTreeMap::new();
+    let ring = |(n, set): (usize, &Together)| {
+        let kit = set.items.iter().find_map(|item| project.editing.group_of(item.track))?.id;
+        let before = before.insert(kit, n)?;
+        let (from, to) = (set.first().position, set.first().end());
+        let is_in = |at: &f64| (from - BEFORE_ATTACK..to - BEFORE_ATTACK).contains(at);
+        let hits = hits.get(&kit).filter(|hits| !hits.is_empty())?;
+        let follows = sets[before].first().end() > from - ONE_STROKE;
+        (follows && !hits.iter().any(is_in)).then_some(before)
+    };
+    sets.iter().enumerate().map(ring).collect()
+}
+
 /// Whether two items are cut at the same places.
 fn cut_alike(project: &ProjectState, one: &Item, other: &Item) -> bool {
     let ms = |t: f64| (t * 1_000.0).round() as i64;
@@ -169,7 +201,7 @@ impl EditingEngine {
         let mut edited = Edited::new(project);
         let to = &mut edited;
         match request {
-            ArrangeRequest::NormalizeItems { db, by, together, .. } => self.normalize(to, &sets, *db, *by, *together)?,
+            ArrangeRequest::NormalizeItems { db, by, together, .. } => self.normalize(to, project, &sets, *db, *by, *together)?,
             ArrangeRequest::SplitAtAttacks { sensitivity, .. } => self.split_at_attacks(to, on, &sets, *sensitivity)?,
             ArrangeRequest::StripSilence {
                 threshold_db,
@@ -249,7 +281,15 @@ impl EditingEngine {
         }
     }
 
-    fn normalize(&self, to: &mut Edited, sets: &[Together], target: f64, by: Measure, all: bool) -> Result<(), ArrangeError> {
+    fn normalize(
+        &self,
+        to: &mut Edited,
+        project: &ProjectState,
+        sets: &[Together],
+        target: f64,
+        by: Measure,
+        all: bool,
+    ) -> Result<(), ArrangeError> {
         let mut levels = Vec::new();
         for set in sets {
             let mut level = 0.0_f64;
@@ -267,8 +307,12 @@ impl EditingEngine {
         if loudest <= 0.0 {
             return Err(nothing("nothing sounds there"));
         }
-        for (set, level) in sets.iter().zip(levels) {
-            let level = if all { loudest } else { level };
+        let rings = rings_on(project, sets);
+        for (n, set) in sets.iter().enumerate() {
+            if let Some(hit) = rings[n].filter(|hit| levels[*hit] > 0.0) {
+                levels[n] = levels[hit];
+            }
+            let level = if all { loudest } else { levels[n] };
             if level <= 0.0 {
                 to.leave(set.first().id, "it's silent");
                 continue;
