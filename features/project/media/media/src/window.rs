@@ -88,9 +88,10 @@ impl Shape {
     }
 
     /// A [waiting](Window::waiting) window's, rendering offline: a 50 ms
-    /// head and a second of ring, 50 ms of it behind. Its reads wait for the
-    /// reader, so it needn't read far ahead; a second is many blocks, even
-    /// at four times the speed. A window per item of a long song adds up:
+    /// head and a second of ring, 200 ms of it behind (a tuned take asks for
+    /// what a moved note reads a little before it's there). Its reads wait
+    /// for the reader, so it needn't read far ahead; 800 ms is many blocks,
+    /// even at four times the speed. A window per item of a long song adds up:
     /// [`seconds`](Shape::seconds)' came to 1 MB a channel, 3 GB over the
     /// Coco mix's 2,900 items.
     pub const fn offline(rate: u32) -> Shape {
@@ -98,7 +99,7 @@ impl Shape {
         Shape {
             head: rate / 20,
             ring: rate,
-            behind: rate / 20,
+            behind: rate / 5,
         }
     }
 }
