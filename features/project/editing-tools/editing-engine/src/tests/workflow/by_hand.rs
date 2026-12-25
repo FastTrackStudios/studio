@@ -558,11 +558,7 @@ fn what_was_pasted_past_the_recording_outlives_the_next_quantize() {
     let last = stroke(&song, 7.5);
     let after = moved(&engine, &song, &last, 15.0);
     assert_eq!(pasted(&after), pasted(&song));
-    assert_eq!(
-        pasted(&run(&engine, &after, again()).0).len(),
-        0,
-        "started again, only the recording is there"
-    );
+    assert_eq!(pasted(&run(&engine, &after, again()).0), pasted(&song), "quantized whole");
 }
 
 #[test]

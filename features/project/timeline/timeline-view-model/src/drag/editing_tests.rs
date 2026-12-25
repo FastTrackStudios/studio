@@ -159,7 +159,7 @@ fn a_kits_slice_takes_the_other_mics_along() {
     let last = after(&song, &none, (at(4.5, VOX), at(4.6, VOX)), Held::NONE);
     assert_eq!(starts(&last), [2.0, 4.1, 2.0, 4.1, 2.0], "it only rings longer");
     let cut = after(&song, &none, (at(4.01, GTR), at(4.21, GTR)), Held::NONE);
-    assert_eq!(starts(&cut), [2.0, 4.2, 2.0, 4.2, 2.0], "trimmed");
+    assert_eq!(starts(&cut), [2.0, 4.21, 2.0, 4.21, 2.0], "trimmed on both, to the pointer");
     // Off to another track it goes by itself.
     let off = after(&song, &none, (at(2.5, GTR), at(8.5, BASS)), Held::NONE);
     assert_eq!(starts(&off), [2.0, 4.0, 8.0, 4.0, 2.0]);
