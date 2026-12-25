@@ -1157,3 +1157,35 @@ fn a_hit_in_a_group_rings_as_it_did() {
     let grouped = [outer.item(ItemId(1), TrackId(1), 0.0, 6.0), group];
     assert!(frames_of(&stage, &grouped, 0..200) == frames_of(&stage, &[whole], 0..200));
 }
+
+/// A relay pack's lamp channel is its light: switched on and off it's a strobe,
+/// held to the ceiling as any. A lamp channel beside a dimmer isn't light.
+#[test]
+fn a_relay_packs_sockets_are_under_the_strobe_ceiling() {
+    let data = lighting_data::root().join("data");
+    let docs = light_fixture::Library::load_dir(data.join("fixtures"));
+    let mut stage = norco();
+    let pack = dmx_encode::table::VenueFixture {
+        chan: Some(1),
+        manufacturer: Some("ADJ / Eliminator Lighting".into()),
+        model: Some("MBDMX-PLUS".into()),
+        universe: Some(1),
+        address: Some(11),
+        ..Default::default()
+    };
+    stage.table = dmx_encode::PatchTable::from_venue(&[pack], &docs);
+    let lamps = crate::live_items::lamps(&stage, &light_safety::SafetyRules::default());
+    assert_eq!(lamps.len(), 1);
+    let mut wire = light_safety_engine::wire::Wire::default();
+    wire.set(&lamps, 3.0);
+    let (mut on, mut rose) = (false, 0);
+    for k in 0..40 {
+        let mut levels = [[0; 512]];
+        levels[0][10] = if k % 4 < 2 { 255 } else { 0 };
+        wire.clamp(&[1], &mut levels, &[], 1.0 / 40.0);
+        let now = levels[0][10] >= 128;
+        rose += usize::from(now && !on);
+        on = now;
+    }
+    assert_eq!(rose, 3);
+}

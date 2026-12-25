@@ -46,13 +46,15 @@ pub fn however_it_ends(engine: Arc<Engine>) {
 /// Finish the engine, if it hasn't been: a second caller waits for the first.
 pub fn finish() {
     let mut engine = ENGINE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(engine) = engine.take()
-        && !within(AT_MOST, move || engine.finish())
-    {
-        eprintln!(
-            "studio: ended before everything was written: {} seconds weren't enough",
-            AT_MOST.as_secs()
-        );
+    if let Some(engine) = engine.take() {
+        let finishing = engine.clone();
+        if !within(AT_MOST, move || finishing.finish()) {
+            eprintln!(
+                "studio: ended before everything was written: {} seconds weren't enough",
+                AT_MOST.as_secs()
+            );
+        }
+        super::lights_end(&engine);
     }
 }
 

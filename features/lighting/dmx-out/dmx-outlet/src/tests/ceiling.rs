@@ -210,3 +210,75 @@ fn no_presses_together_strobe_past_the_ceiling() {
         }
     }
 }
+
+/// A fixture lit by a dimmer alone, at `channel`.
+fn par(channel: u16) -> Lamp {
+    Lamp {
+        emitters: Vec::new(),
+        strobe: None,
+        dimmers: vec![Level {
+            channel,
+            dark: 0,
+            full: 255,
+        }],
+        ..head(0)
+    }
+}
+
+/// `frames` of channels 1 and 2 through a target; how often each came up in
+/// all.
+fn came_up(target: &Target, source: &Source, from: u32, frames: impl Iterator<Item = [u8; 2]>) -> [usize; 2] {
+    let (mut was, mut rose) = ([0u8; 2], [0; 2]);
+    for (k, levels) in (from..).zip(frames) {
+        let mut lights = crate::Lights::default();
+        lights.hold(&[(1, 0, levels[0]), (1, 1, levels[1])]);
+        let out = target.kept(source, Some(lights), f64::from(k) / f64::from(HZ)).unwrap();
+        for channel in 0..2 {
+            let now = out.universe(1).unwrap()[channel];
+            rose[channel] += usize::from(now > was[channel].saturating_add(100));
+            was[channel] = now;
+        }
+    }
+    rose
+}
+
+/// A song on its way whose rig hasn't one of the fixtures of the song playing:
+/// that one is held to the ceiling till it lands.
+#[test]
+fn a_song_on_its_way_leaves_the_playing_ones_fixtures_under_the_ceiling() {
+    let (source, target) = (Source::default(), Target::default());
+    source.set_ceiling(vec![par(0), par(1)], 3.0, Vec::new());
+    source.arriving();
+    source.set_ceiling(vec![par(0)], 8.0, Vec::new());
+    let flicker = || (0..HZ).map(|k| if k % 4 < 2 { [255, 255] } else { [0, 0] });
+    assert_eq!(came_up(&target, &source, 1, flicker()), [3, 3], "both at the lower ceiling");
+    source.landed();
+    assert_eq!(
+        came_up(&target, &source, 1 + 2 * HZ, flicker()),
+        [8, 10],
+        "the next song's rig and rules"
+    );
+}
+
+/// Output off and on again and again: a node goes dark at each off, so each on
+/// is a flash like any.
+#[test]
+fn output_off_and_on_is_held_to_the_ceiling() {
+    let (source, target) = (Source::default(), Target::default());
+    source.set_ceiling(vec![par(0)], 3.0, Vec::new());
+    let (mut rose, mut lit) = (0, false);
+    for k in 1..=HZ {
+        let at = f64::from(k) / f64::from(HZ);
+        let now = if k % 4 < 2 {
+            target.off(&source, at);
+            false
+        } else {
+            let mut lights = crate::Lights::default();
+            lights.hold(&[(1, 0, 255)]);
+            target.kept(&source, Some(lights), at).unwrap().universe(1).unwrap()[0] > 100
+        };
+        rose += usize::from(now && !lit);
+        lit = now;
+    }
+    assert_eq!(rose, 3);
+}

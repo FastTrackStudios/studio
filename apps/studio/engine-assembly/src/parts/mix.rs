@@ -1005,6 +1005,9 @@ impl Mix {
             // Before what's dark: the last rig's, for the universes it leaves.
             self.lights.set_universes(super::lighting::universes(&rig));
             self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
+            if self.lighting.landing() != 0 {
+                self.lights.arriving();
+            }
             self.lights.set_ceiling(
                 show_cook::live_items::lamps(&stage, &rig.safety),
                 rig.safety.strobe.max_hz.min(rig.safety.venue_ceiling_hz),

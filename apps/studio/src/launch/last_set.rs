@@ -32,6 +32,9 @@ pub struct Setup {
     /// The USB DMX port (`--dmx-usb`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dmx_usb: Option<String>,
+    /// The node universe 1 goes to (`--dmx-to`), on another machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dmx_to: Option<String>,
     /// The Live followed (`--follow-ableton`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_ableton: Option<String>,
@@ -48,6 +51,7 @@ impl Setup {
         let last = |flag: &str| args.iter().rposition(|arg| arg == flag).and_then(|at| args.get(at + 1)).cloned();
         Setup {
             dmx_usb: last("--dmx-usb"),
+            dmx_to: last("--dmx-to").filter(|to| !on_this_machine(to)),
             follow_ableton: if own_clock { None } else { last("--follow-ableton") },
             own_clock,
         }
@@ -67,6 +71,9 @@ impl Setup {
         let mut flags = Vec::new();
         if let Some(port) = self.dmx_usb.as_ref().filter(|_| !has("--dmx-usb")) {
             flags.extend(["--dmx-usb".to_owned(), port.clone()]);
+        }
+        if let Some(node) = self.dmx_to.as_ref().filter(|_| !has("--dmx-to")) {
+            flags.extend(["--dmx-to".to_owned(), node.clone()]);
         }
         // A Live on this machine was every launch's default until Ignition
         // opened on its own clock: never brought back (another machine's is).
@@ -224,6 +231,7 @@ mod tests {
             setup,
             Setup {
                 dmx_usb: Some("/dev/cu.usbserial-B003M6ML".into()),
+                dmx_to: None,
                 follow_ableton: Some("192.168.8.174".into()),
                 own_clock: false
             }
@@ -262,9 +270,15 @@ mod tests {
             (strings(&["--dmx-usb", "/dev/x"]), true),
             "its own clock again, following nothing"
         );
+        let node = Setup::of(&strings(&["--dmx-to", "10.0.0.7", "--own-clock"]), true);
+        assert_eq!(node.restored(&[], false).0, strings(&["--dmx-to", "10.0.0.7"]), "the node again");
+        assert!(node.restored(&strings(&["--dmx-to", "10.0.0.8"]), false).0.is_empty());
+        let viewer = Setup::of(&strings(&["--dmx-to", "127.0.0.1:15568"]), true);
+        assert_eq!(viewer.dmx_to, None, "a viewer here isn't a rig");
         // The old default (a Live on this machine) isn't brought back: Ignition opens on its own clock.
         let here = Setup {
             dmx_usb: None,
+            dmx_to: None,
             follow_ableton: Some("127.0.0.1".into()),
             own_clock: false,
         };

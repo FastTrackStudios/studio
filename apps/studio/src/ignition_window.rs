@@ -34,7 +34,26 @@ fn output_now(screen: &Screen) -> (Output, Option<dmx_out::OutputStatus>) {
     let status = screen
         .read_action(actions::Action::DmxOutputRead(dmx_out::OutputRead::OutputStatus))
         .and_then(|value| serde_json::from_value(value).ok());
-    (output_of(status.as_ref(), screen.dmx_blind()), status)
+    let output = output_of(status.as_ref(), screen.dmx_blind());
+    let outputs = || {
+        let listed = screen.read_action(actions::Action::DmxOutputRead(dmx_out::OutputRead::ListOutputs))?;
+        serde_json::from_value::<dmx_out::Outputs>(listed).ok()
+    };
+    if output == Output::Live && outputs().is_some_and(|outputs| stays_here(&outputs)) {
+        return (Output::Off, status);
+    }
+    (output, status)
+}
+
+/// Whether nothing leaves this machine: what goes out is only what the 3D
+/// stage beside it shows.
+fn stays_here(outputs: &dmx_out::Outputs) -> bool {
+    outputs.all().filter(|output| output.enabled).all(|output| {
+        output.kinds.iter().all(|kind| match kind {
+            dmx_out::OutputKind::Sacn(sacn) => !sacn.multicast && sacn.unicast.iter().all(|to| to.ip[0] == 127),
+            _ => false,
+        })
+    })
 }
 
 /// Where the lights go out now and what each universe does, looked at
@@ -179,6 +198,33 @@ mod tests {
     fn a_fault_shows_over_everything_else() {
         let broken = status(true, Vec::new(), vec!["the node is gone".to_owned()]);
         assert_eq!(output_of(Some(&broken), true), Output::Fault("the node is gone".to_owned()));
+    }
+
+    #[test]
+    fn what_only_the_3d_stage_is_sent_stays_here() {
+        let sacn = |ip: [u8; 4]| {
+            dmx_out::OutputKind::Sacn(dmx_out::Sacn {
+                multicast: false,
+                unicast: vec![dmx_out::Destination { ip, port: 5568 }],
+                ..dmx_out::Sacn::default()
+            })
+        };
+        let out = |kinds: Vec<dmx_out::OutputKind>| {
+            let output = dmx_out::Output {
+                universe: 1,
+                enabled: true,
+                kinds,
+                max_hz: 40.0,
+                keepalive_hz: 1.0,
+            };
+            dmx_out::Outputs::default()
+                .apply(&dmx_out::OutputAction::AddOutput { output })
+                .unwrap()
+        };
+        assert!(stays_here(&out(vec![sacn([127, 0, 0, 1])])));
+        assert!(!stays_here(&out(vec![sacn([127, 0, 0, 1]), sacn([10, 0, 0, 7])])));
+        let usb = dmx_out::Usb::new(dmx_out::UsbDevice::Serial("A10K".into()));
+        assert!(!stays_here(&out(vec![dmx_out::OutputKind::Usb(usb)])));
     }
 
     #[test]

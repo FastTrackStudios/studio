@@ -157,6 +157,16 @@ impl Flashes {
         self.next = (self.next + 1) % FLASH_MEMORY;
     }
 
+    /// The last one goes on now, if it's since `since`; else this is one.
+    pub(crate) fn goes_on(&mut self, since: f64, now: f64) {
+        let last = (self.next + FLASH_MEMORY - 1) % FLASH_MEMORY;
+        if self.times[last] > since && self.times[last] <= now {
+            self.times[last] = now;
+        } else {
+            self.add(now);
+        }
+    }
+
     /// How many since `since` (exclusive).
     pub(crate) fn since(&self, since: f64, now: f64) -> usize {
         // One after `now` was in a frame taken back.

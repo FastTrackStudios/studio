@@ -960,7 +960,7 @@ fn start_shared(
     let dmx = dmx_outlet::Target::default();
     if config.dmx == DmxOutput::Sender {
         let sender: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new(
-            "Studio",
+            &source_name(std::env::current_exe().ok().as_deref()),
             dmx_artnet::BindAddrs::default(),
         )));
         dmx.set(Some(sender));
@@ -1334,6 +1334,16 @@ pub fn catalog() -> serde_json::Value {
 }
 
 /// Seconds since 1970, for the history's steps and the song's files.
+/// What the app at `program` is called on an sACN network. A receiver knows a
+/// source by its name's identifier: two apps on one machine under one name
+/// would be one source with two minds, and either ending would end both.
+fn source_name(program: Option<&std::path::Path>) -> String {
+    match program.and_then(|program| program.file_stem()) {
+        Some(name) => format!("Studio ({})", name.to_string_lossy()),
+        None => "Studio".to_owned(),
+    }
+}
+
 fn now_seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

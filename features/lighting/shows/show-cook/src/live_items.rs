@@ -1594,6 +1594,16 @@ pub fn lamps(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<light_safe
                     full: byte(attr, full),
                 });
             }
+            // A relay pack: what it switches is all its light. (Beside a light
+            // of the fixture's own, a lamp channel strikes the lamp.)
+            if lamp.dimmers.is_empty() && lamp.emitters.is_empty() {
+                let relays = map.channels.iter().filter(|(_, attr)| switches(attr));
+                lamp.emitters.extend(relays.map(|(offset, _)| Level {
+                    channel: at(*offset),
+                    dark: 127,
+                    full: 128,
+                }));
+            }
             let strobes = map.channels.iter().filter(|(_, attr)| *attr == Attribute::Strobe);
             let channels: Vec<u16> = strobes.map(|(offset, _)| at(*offset)).collect();
             if !channels.is_empty() {
@@ -1670,6 +1680,12 @@ fn colours(attr: &Attribute) -> Option<Colours> {
         Function::Known(Known::Cyan | Known::Magenta | Known::Yellow) => Some(Colours::Flag),
         _ => None,
     }
+}
+
+/// Whether a channel switches a lamp, on from half.
+fn switches(attr: &Attribute) -> bool {
+    use light_fixture::{Function, Known};
+    matches!(attr, Attribute::Custom(name) if light_fixture::resolve(name) == Function::Known(Known::Lamp))
 }
 
 /// Whether a channel may start a program of the fixture's own (a macro, sound

@@ -269,6 +269,39 @@ fn colours_swapped_are_held_to_the_ceiling() {
     }
 }
 
+/// Red gone over to green a while ago: red coming up again, green steady, is
+/// a light of its own, from its first flash.
+#[test]
+fn a_colour_that_went_a_while_ago_flashes_no_more_often() {
+    let frame = |k: usize| match k {
+        0..10 => [255, 0, 0],
+        10..60 => [0, 255, 0],
+        _ if k % 2 == 0 => [255, 255, 0],
+        _ => [0, 255, 0],
+    };
+    let out = sent(par(), (0..HZ * 4).map(frame));
+    let most = pulses(&out, |frame| f32::from(frame[0]) / 255.0);
+    assert!((1..=3).contains(&most), "{most}");
+}
+
+/// House lights kept lit, panic on and off with no flash allowed: on once a
+/// second at the most.
+#[test]
+fn with_no_flash_allowed_house_lights_dont_flash_either() {
+    let mut wire = Wire::default();
+    wire.set(&[Lamp { least: 0.6, ..head() }], 0.0);
+    let out: Vec<[u8; 3]> = (0..HZ * 4)
+        .map(|k| {
+            let mut levels = [[0; 512]];
+            levels[0][..3].copy_from_slice(&[if k / 4 % 2 == 0 { 153 } else { 0 }, 255, 255]);
+            wire.clamp(&[1], &mut levels, &[], FRAME);
+            levels[0][..3].try_into().unwrap()
+        })
+        .collect();
+    assert_eq!(out[0][0], 153, "on at once");
+    assert!(pulses(&out, |frame| f32::from(frame[0]) / 255.0) <= 2);
+}
+
 /// A slow swell, a shimmer under a tenth and a change of colour now and then
 /// go out as they are.
 #[test]

@@ -191,7 +191,8 @@ impl Lamp {
         self.emitters.iter().chain(&self.dimmers).map(|level| level.channel)
     }
 
-    fn channels(&self) -> impl Iterator<Item = u16> {
+    /// Every channel of its light.
+    pub fn channels(&self) -> impl Iterator<Item = u16> {
         let strobe = self.strobe.iter().flat_map(|strobe| strobe.channels.iter().copied());
         self.dimmers.iter().chain(&self.emitters).map(|level| level.channel).chain(strobe)
     }
@@ -363,12 +364,16 @@ impl Wire {
             }
         }
         let none = self.rules.venue_ceiling_hz < 1.0;
+        let since = Frame::at(&self.rules, self.state.now, f64::from(seconds.max(0.0))).since;
         // As they go out: one's channels may be another's.
         for (((lamp, slot), shown), memory) in self.lamps.iter().zip(&slots).zip(&mut self.shown).zip(&mut self.state.fixtures) {
             let sent = slot.map_or(&[0; 512], |slot| &levels[slot]);
             // A universe not sent is dark, whichever way its dimmers run.
             let lights = lamp.lights(sent).map(|light| if slot.is_some() { light } else { 0.0 });
             let flashed = shown.flashes(lights.clone());
+            // Another of its lights up, none down since the last flash: the
+            // same flash, seen till now, or its next pulse would be one more.
+            let goes_on = !flashed && shown.pulses.iter().zip(lights.clone()).any(|(pulse, light)| pulse.flashes(light));
             // Where it crept to, less a byte's rounding, isn't darker.
             let slack = if none { CREEP / 10.0 } else { 0.0 };
             for (pulse, light) in shown.pulses.iter_mut().zip(lights) {
@@ -378,6 +383,8 @@ impl Wire {
             if flashed {
                 shown.fallen = false;
                 memory.flashes.add(self.state.now);
+            } else if goes_on {
+                memory.flashes.goes_on(since, self.state.now);
             }
             shown.bytes.clear();
             shown.shut = lamp.is_shut(sent);
@@ -416,7 +423,8 @@ impl Wire {
         // that does (one lit steadily beside it is left alone). With none
         // allowed, ever, that comes up slowly, or a stage once dark would stay
         // so.
-        let least = if frame.allowed == 0 {
+        // House lights come on at once, but not twice in a second.
+        let least = if frame.allowed == 0 && memory.flashed(frame) == 0 {
             lamp.least / asked.max(f32::EPSILON)
         } else {
             0.0

@@ -163,6 +163,28 @@ struct Inner {
     /// node does not flood the list every tick and one that's back leaves it.
     reported: Reported,
     ended: Ended,
+    nodes: Nodes,
+}
+
+/// A socket for each node sent to by its address, made at its first packet.
+/// What waits for a node that isn't there fills its socket's buffer: another's
+/// frames never wait behind it, nor does the caller.
+type Nodes = HashMap<SocketAddr, UdpSocket>;
+
+/// Send `pkt` to `node` on its own socket, from the address `shared` has.
+fn send_to_node(nodes: &mut Nodes, shared: &UdpSocket, node: SocketAddr, pkt: &[u8]) -> std::io::Result<usize> {
+    let sock = match nodes.entry(node) {
+        std::collections::hash_map::Entry::Occupied(there) => there.into_mut(),
+        std::collections::hash_map::Entry::Vacant(first) => {
+            let sock = UdpSocket::bind(SocketAddr::new(shared.local_addr()?.ip(), 0))?;
+            sock.set_nonblocking(true)?;
+            first.insert(sock)
+        }
+    };
+    sock.send_to(pkt, node).map_err(|why| match why.kind() {
+        std::io::ErrorKind::WouldBlock => std::io::Error::new(why.kind(), "it isn't answering"),
+        _ => why,
+    })
 }
 
 /// The sACN streams ended, by universe: whether it's still ended, and when it
@@ -224,6 +246,7 @@ impl Sender {
                 errors,
                 reported: Reported::default(),
                 ended: Ended::new(),
+                nodes: Nodes::new(),
             }),
         }
     }
@@ -250,12 +273,18 @@ impl Sender {
             })
             .collect();
         self.terminate(&let_go);
-        self.ends(let_go.iter().filter(|(number, gone)| sacn_of(&self.config, **number).as_ref() == Some(*gone)).map(|(number, _)| *number));
+        self.ends(
+            let_go
+                .iter()
+                .filter(|(number, gone)| sacn_of(&self.config, **number).as_ref() == Some(*gone))
+                .map(|(number, _)| *number),
+        );
         let was = std::mem::replace(&mut self.config, config);
         let Inner {
             universes,
             errors,
             reported,
+            nodes,
             ..
         } = self.inner.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut before = std::mem::take(universes);
@@ -270,6 +299,7 @@ impl Sender {
             };
             universes.insert(*number, state);
         }
+        nodes.clear();
         // What fails still is said again.
         for (_, msg) in reported.drain() {
             errors.retain(|error| *error != msg);
@@ -362,7 +392,7 @@ impl Sender {
             };
             let soon = |began: &Option<Instant>| began.is_some_and(|began| now.saturating_duration_since(began) < BEGINS_AGAIN);
             let waits = cfg.sacn.is_some() && inner.ended.get(number).is_some_and(|(ended, began)| *ended && soon(began));
-            if (waits && cfg.artnet.is_none()) || !state.limiter.should_send(data, now) {
+            if (waits && cfg.artnet.is_none() && cfg.usb.is_none()) || !state.limiter.should_send(data, now) {
                 continue;
             }
             // Its sACN, still waiting, is owed.
@@ -370,11 +400,10 @@ impl Sender {
             if let Some((ended, began)) = inner.ended.get_mut(number).filter(|(ended, _)| *ended && !waits) {
                 (*ended, *began) = (false, Some(now));
             }
-            if !waits
-                && let (Some(sacn), Some(sock)) = (&cfg.sacn, &self.sacn_socket) {
+            if !waits && let (Some(sacn), Some(sock)) = (&cfg.sacn, &self.sacn_socket) {
                 let pkt = sacn::data_packet(&self.cid, &self.source_name, sacn.priority, state.sacn_seq, *number, data);
                 state.sacn_seq = state.sacn_seq.wrapping_add(1);
-                arrived &= send_sacn(sock, sacn, *number, &pkt, &mut inner.errors, &mut inner.reported);
+                arrived &= send_sacn(sock, sacn, *number, &pkt, &mut inner.nodes, &mut inner.errors, &mut inner.reported);
             }
             if let (Some(art), Some(sock)) = (&cfg.artnet, &self.artnet_socket) {
                 let pkt = artnet::art_dmx(state.artnet_seq, PortAddress::from(art), data);
@@ -383,7 +412,7 @@ impl Sender {
                     0 => 1,
                     n => n,
                 };
-                arrived &= send_artnet(sock, art, *number, &pkt, &mut inner.errors, &mut inner.reported);
+                arrived &= send_artnet(sock, art, *number, &pkt, &mut inner.nodes, &mut inner.errors, &mut inner.reported);
             }
             if !arrived {
                 // A cable out for a moment: a black out isn't left for the
@@ -451,7 +480,7 @@ impl Sender {
             for _ in 0..3 {
                 let pkt = sacn::terminate_packet(&self.cid, &self.source_name, sacn.priority, state.sacn_seq, *number);
                 state.sacn_seq = state.sacn_seq.wrapping_add(1);
-                send_sacn(sock, sacn, *number, &pkt, &mut inner.errors, &mut inner.reported);
+                send_sacn(sock, sacn, *number, &pkt, &mut inner.nodes, &mut inner.errors, &mut inner.reported);
             }
             state.limiter.reset();
         }
@@ -460,6 +489,10 @@ impl Sender {
     /// Start again after [`Sender::stop`].
     pub fn restart(&self) {
         self.stopped.store(false, Ordering::SeqCst);
+        // Whichever way each goes: a frame offered next goes out at once.
+        for universe in self.lock().universes.values_mut() {
+            universe.limiter.reset();
+        }
         self.set_enabled(true);
     }
 
@@ -615,18 +648,10 @@ fn open_sacn(addrs: BindAddrs, errors: &mut Vec<String>) -> Option<UdpSocket> {
 
 /// The Art-Net socket; `None` with the reason in `errors`.
 fn open_artnet(addrs: BindAddrs, errors: &mut Vec<String>) -> Option<Arc<UdpSocket>> {
-    match UdpSocket::bind(addrs.artnet).or_else(|first| {
-        // 6454 is taken (often by our own visualizer's listener).
-        // We can still *send* from any port; we just will not hear
-        // ArtPoll, so say so.
-        let fallback = SocketAddr::new(addrs.artnet.ip(), 0);
-        UdpSocket::bind(fallback).inspect(|_| {
-            errors.push(format!(
-                "Art-Net: bind {} failed ({first}); sending from an ephemeral port, \
-                 ArtPoll discovery will not be answered",
-                addrs.artnet
-            ));
-        })
+    match UdpSocket::bind(addrs.artnet).or_else(|_| {
+        // 6454 is taken (often by our own visualizer's listener): sent from
+        // any other, nothing is lost but a poll nobody here would answer.
+        UdpSocket::bind(SocketAddr::new(addrs.artnet.ip(), 0))
     }) {
         Ok(s) => {
             if let Err(e) = s.set_broadcast(true) {
@@ -681,7 +706,15 @@ const fn chunk_salt(i: usize) -> u64 {
 }
 
 /// Send to every target of `cfg`; whether each took it.
-fn send_sacn(sock: &UdpSocket, cfg: &SacnOutput, universe: u16, pkt: &[u8], errors: &mut Vec<String>, reported: &mut Reported) -> bool {
+fn send_sacn(
+    sock: &UdpSocket,
+    cfg: &SacnOutput,
+    universe: u16,
+    pkt: &[u8],
+    nodes: &mut Nodes,
+    errors: &mut Vec<String>,
+    reported: &mut Reported,
+) -> bool {
     let mut every = true;
     if cfg.multicast {
         let target = sacn::multicast_addr(universe);
@@ -703,7 +736,7 @@ fn send_sacn(sock: &UdpSocket, cfg: &SacnOutput, universe: u16, pkt: &[u8], erro
     }
     for target in &cfg.unicast {
         let key = format!("sacn/{universe}/{target}");
-        match sock.send_to(pkt, target) {
+        match send_to_node(nodes, sock, *target, pkt) {
             Ok(_) => {
                 recovered(errors, reported, &key);
             }
@@ -722,7 +755,15 @@ fn send_sacn(sock: &UdpSocket, cfg: &SacnOutput, universe: u16, pkt: &[u8], erro
 }
 
 /// Send to every target of `cfg`; whether each took it.
-fn send_artnet(sock: &UdpSocket, cfg: &ArtnetOutput, universe: u16, pkt: &[u8], errors: &mut Vec<String>, reported: &mut Reported) -> bool {
+fn send_artnet(
+    sock: &UdpSocket,
+    cfg: &ArtnetOutput,
+    universe: u16,
+    pkt: &[u8],
+    nodes: &mut Nodes,
+    errors: &mut Vec<String>,
+    reported: &mut Reported,
+) -> bool {
     let mut every = true;
     if cfg.broadcast {
         let target = SocketAddr::new(IpAddr::V4(cfg.broadcast_addr), artnet::ARTNET_PORT);
@@ -744,7 +785,7 @@ fn send_artnet(sock: &UdpSocket, cfg: &ArtnetOutput, universe: u16, pkt: &[u8], 
     }
     for target in &cfg.unicast {
         let key = format!("artnet/{universe}/{target}");
-        match sock.send_to(pkt, target) {
+        match send_to_node(nodes, sock, *target, pkt) {
             Ok(_) => {
                 recovered(errors, reported, &key);
             }
@@ -1130,14 +1171,13 @@ mod tests {
                 ..Default::default()
             },
         );
-        // Art-Net's preferred port is taken; it falls back and says so.
+        // Art-Net's preferred port is taken; it sends from another.
         // sACN is asked to bind a port that is also taken: hard error.
         let sender = Sender::bind_at(cfg, "x", BindAddrs { sacn: held, artnet: held });
         drop(holder);
         let st = sender.status();
-        assert_eq!(st.errors.len(), 2, "{:?}", st.errors);
+        assert_eq!(st.errors.len(), 1, "{:?}", st.errors);
         assert!(st.errors[0].starts_with("sACN: bind"));
-        assert!(st.errors[1].contains("ArtPoll discovery will not be answered"));
         assert!(st.sending, "Art-Net still runs from its fallback port");
         assert_eq!(st.per_universe[0].protocols, vec![Protocol::Artnet]);
     }
@@ -1202,6 +1242,66 @@ mod tests {
         }
         // The first, the first press on, and one a second after it.
         assert_eq!(began, 3);
+    }
+
+    /// A universe that goes out by USB too: its sACN waiting to begin again
+    /// doesn't hold what the USB port is sent. And one with no sACN is sent as
+    /// soon as output is on again, its look as it was.
+    #[test]
+    fn what_goes_out_by_usb_never_waits_for_a_stream() {
+        let (_sacn_rx, sacn_addr) = local_receiver();
+        let usb = || Some(dmx_out::Usb::new(dmx_out::UsbDevice::Serial("A10K".into())));
+        for sacn in [
+            Some(SacnOutput {
+                multicast: false,
+                unicast: vec![sacn_addr],
+                ..SacnOutput::default()
+            }),
+            None,
+        ] {
+            let output = UniverseOutput {
+                usb: usb(),
+                sacn,
+                ..UniverseOutput::default()
+            };
+            let config = OutputConfig {
+                universes: BTreeMap::from([(1, output)]),
+            };
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let keeps = sent.clone();
+            let addrs = BindAddrs {
+                sacn: loopback(0),
+                artnet: loopback(0),
+            };
+            let sender = Sender::bind_at(config, "x", addrs)
+                .with_sink(Box::new(move |_: u16, data: &[u8; 512]| keeps.lock().unwrap().push(data[0])));
+            let start = Instant::now();
+            for (at, level) in [(0, 9), (100, 9), (200, 5)] {
+                sender.send(&HashMap::from([(1u16, [level; 512])]), start + Duration::from_millis(at));
+                sender.stop();
+                sender.restart();
+            }
+            assert_eq!(*sent.lock().unwrap(), [9, 9, 5]);
+        }
+    }
+
+    /// Each node has a socket of its own, that never waits: what's queued for
+    /// one that isn't there holds up nobody else's frames.
+    #[test]
+    fn each_node_is_sent_to_on_its_own_socket() {
+        let ((here, first), (there, second)) = (local_receiver(), local_receiver());
+        let shared = UdpSocket::bind(loopback(0)).unwrap();
+        let mut nodes = Nodes::new();
+        for node in [first, second, first] {
+            send_to_node(&mut nodes, &shared, node, b"levels").unwrap();
+        }
+        assert_eq!(nodes.len(), 2);
+        let mut packet = [0u8; 16];
+        let from = [here.recv_from(&mut packet).unwrap().1, there.recv_from(&mut packet).unwrap().1];
+        assert_ne!(from[0], from[1]);
+        nodes[&first].set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let waits = nodes[&first].recv_from(&mut packet).unwrap_err();
+        assert_eq!(waits.kind(), std::io::ErrorKind::WouldBlock);
     }
 
     /// A cue whose packet reached nobody goes out again at once, not at the

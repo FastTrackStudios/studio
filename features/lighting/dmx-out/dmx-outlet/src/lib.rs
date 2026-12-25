@@ -551,9 +551,22 @@ impl Target {
         #[expect(clippy::cast_possible_truncation, reason = "seconds between two frames")]
         let seconds = (at - *last).clamp(0.0, 1.0) as f32;
         *last = last.max(at);
-        wire.set(&held.lamps, held.ceiling);
+        held.under_ceiling(wire);
         wire.clamp(&lights.numbers, &mut lights.levels, &held.tested, seconds);
         Some(lights)
+    }
+
+    /// Nothing goes out at `at`, output being off: a node told so is dark, so
+    /// what comes up when it's on again is a flash as any is.
+    pub fn off(&self, source: &Source, at: f64) {
+        let held = source.1.read().unwrap_or_else(PoisonError::into_inner);
+        let mut limit = self.3.lock().unwrap_or_else(PoisonError::into_inner);
+        let Limit { wire, last } = &mut *limit;
+        #[expect(clippy::cast_possible_truncation, reason = "seconds between two frames")]
+        let seconds = (at - *last).clamp(0.0, 1.0) as f32;
+        *last = last.max(at);
+        held.under_ceiling(wire);
+        wire.clamp(&[], &mut [], &[], seconds);
     }
 
     /// Send to `out` from now on; `None` sends nowhere.
@@ -635,6 +648,11 @@ struct Held {
     /// The rig's fixtures, and the flashes a second each may make.
     lamps: Vec<light_safety_engine::wire::Lamp>,
     ceiling: f32,
+    /// Those of the song playing that the one on its way hasn't, under its
+    /// ceiling too, till that one lands ([`Source::arriving`]).
+    arriving: bool,
+    leaving: Vec<light_safety_engine::wire::Lamp>,
+    leaving_ceiling: f32,
 }
 
 impl Default for Held {
@@ -657,6 +675,21 @@ impl Default for Held {
             tested: Vec::new(),
             lamps: Vec::new(),
             ceiling: light_safety::DEFAULT_MAX_HZ,
+            arriving: false,
+            leaving: Vec::new(),
+            leaving_ceiling: f32::INFINITY,
+        }
+    }
+}
+
+impl Held {
+    /// The fixtures `wire` holds to the ceiling now.
+    fn under_ceiling(&self, wire: &mut light_safety_engine::wire::Wire) {
+        if self.leaving.is_empty() {
+            wire.set(&self.lamps, self.ceiling.min(self.leaving_ceiling));
+        } else {
+            let all: Vec<_> = self.lamps.iter().chain(&self.leaving).cloned().collect();
+            wire.set(&all, self.ceiling.min(self.leaving_ceiling));
         }
     }
 }
@@ -722,6 +755,14 @@ impl Source {
         self.0.write().unwrap_or_else(PoisonError::into_inner).leaving = true;
     }
 
+    /// A song is on its way while another plays: what's told next is its rig,
+    /// and the fixtures of the one playing are under the strobe ceiling
+    /// ([`set_ceiling`](Self::set_ceiling)) till it has
+    /// [`landed`](Self::landed).
+    pub fn arriving(&self) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).arriving = true;
+    }
+
     /// The song coming in has landed: an outlet [`leave`](Self::leave) named
     /// is gone, and what the show still has out on a universe its rig hasn't
     /// is the last song's.
@@ -729,8 +770,14 @@ impl Source {
         if self.0.read().unwrap_or_else(PoisonError::into_inner).leaving {
             self.set(None);
         }
-        if !self.1.read().unwrap_or_else(PoisonError::into_inner).landed {
-            self.1.write().unwrap_or_else(PoisonError::into_inner).landed = true;
+        let settled = {
+            let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+            held.landed && !held.arriving
+        };
+        if !settled {
+            let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
+            (held.landed, held.arriving) = (true, false);
+            (held.leaving, held.leaving_ceiling) = (Vec::new(), f32::INFINITY);
         }
     }
 
@@ -945,6 +992,18 @@ impl Source {
     /// shutter, a wheel), never swept on the way back from blind.
     pub fn set_ceiling(&self, lamps: Vec<light_safety_engine::wire::Lamp>, ceiling: f32, steps: Vec<(u16, u16)>) {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        if now.arriving {
+            // A channel the next song's rig has too is counted there.
+            let next: std::collections::BTreeSet<(u16, u16)> = lamps
+                .iter()
+                .flat_map(|lamp| lamp.channels().map(|channel| (lamp.universe, channel)))
+                .collect();
+            let was = std::mem::take(&mut now.lamps);
+            now.leaving.extend(was);
+            now.leaving
+                .retain(|lamp| !lamp.channels().any(|channel| next.contains(&(lamp.universe, channel))));
+            now.leaving_ceiling = now.leaving_ceiling.min(now.ceiling);
+        }
         (now.lamps, now.ceiling, now.steps) = (lamps, ceiling, steps);
     }
 
@@ -1034,7 +1093,9 @@ fn between(from: &Lights, to: &Lights, share: f64) -> Lights {
 /// the forwarding thread does each tick, for a test to call by hand.
 pub fn forward_once(source: &Source, target: &Target, at: f64) {
     let Some(out) = target.get() else { return };
-    if let Some(lights) = target.kept(source, source.lights(), at) {
+    if !out.outputs().enabled {
+        target.off(source, at);
+    } else if let Some(lights) = target.kept(source, source.lights(), at) {
         out.send(lights.frame(at));
     }
 }

@@ -1153,12 +1153,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             action: ConnectionAction::Disconnect.into(),
         });
     }
-    // Every node told the stream has ended, so a desk standing by takes over
-    // at once. Not the output's own off, which would be remembered.
-    if let Some(out) = engine.dmx_out() {
-        use dmx_out::DmxOut as _;
-        let _ = out.execute(dmx_out::OutputAction::SetEnabled { enabled: false });
-    }
+    // With no window nothing above did.
+    lights_end(&engine);
     // The 3D stage's viewers end with Studio (their sockets would close
     // anyway when this process does).
     #[cfg(not(target_os = "ios"))]
@@ -1458,6 +1454,16 @@ fn universe_one(to: Option<std::net::SocketAddrV4>, usb: Option<dmx_out::UsbDevi
         max_hz: 40.0,
         keepalive_hz: 1.0,
     })
+}
+
+/// Every node told the stream has ended, so a desk standing by takes over at
+/// once; one that isn't told holds the last look till it gives up. Straight to
+/// the output, not the engine's own action: nothing is kept of it.
+fn lights_end(engine: &Engine) {
+    if let Some(out) = engine.dmx_out() {
+        use dmx_out::DmxOut as _;
+        let _ = out.execute(dmx_out::OutputAction::SetEnabled { enabled: false });
+    }
 }
 
 /// `output` patched through the engine's own action (`dmx_output.add_output`).
