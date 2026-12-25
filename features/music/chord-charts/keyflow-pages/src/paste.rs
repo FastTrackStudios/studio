@@ -69,21 +69,17 @@ pub fn Listens() -> Element {
 /// Paste, beside Import.
 #[component]
 pub fn PasteButton(
-    /// Big enough for a thumb (a phone's Home).
+    /// Big enough for a thumb (a phone's top bar, on Home).
     #[props(default)]
     touch: bool,
 ) -> Element {
     let keyflow: Keyflow = use_context();
-    let size = if touch {
-        "height:44px; padding:0 16px; border-radius:22px; font-size:14px; font-weight:600;"
-    } else {
-        "margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px;"
-    };
+    let look = crate::home::button_look(touch);
     rsx! {
         button {
             "data-action": "chart.paste",
             title: "Paste a chord sheet or an iReal Pro link",
-            style: "{size} border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-family:inherit; cursor:pointer;",
+            style: "{look} font-family:inherit; cursor:pointer;",
             onclick: move |_| keyflow.open_paste(),
             "Paste"
         }
@@ -149,7 +145,8 @@ fn SystemPaste(height: f64) -> Element {
 fn Field() -> Element {
     let keyflow: Keyflow = use_context();
     let mut pasting = keyflow.pasting;
-    let mut typed = use_signal(String::new);
+    // Kept if the sheet closes unasked (a stray key, a press beside it).
+    let mut typed = keyflow.paste_draft;
     let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut bring = move || {
         let text = typed.peek().clone();
@@ -163,6 +160,7 @@ fn Field() -> Element {
             return;
         }
         pasting.set(false);
+        typed.set(String::new());
         keyflow.paste(&text);
     };
     // 16 px on a phone, or Safari zooms the page to the field.
@@ -185,7 +183,7 @@ fn Field() -> Element {
                 textarea {
                     "data-paste-input": "",
                     aria_label: "A chord sheet or an iReal Pro link",
-                    placeholder: "A chord sheet or an iReal Pro link",
+                    placeholder: "Chord sheet or iReal Pro link",
                     spellcheck: "false",
                     autocomplete: "off",
                     value: "{typed}",
@@ -210,12 +208,16 @@ fn Field() -> Element {
                     button {
                         "data-paste-cancel": "",
                         style: "{button} border:1px solid {RIM}; background:transparent; color:{DIM};",
-                        onclick: move |_| pasting.set(false),
+                        onclick: move |_| {
+                            typed.set(String::new());
+                            pasting.set(false);
+                        },
                         "Cancel"
                     }
                     button {
                         "data-paste-import": "",
-                        style: "{button} border:none; background:{ACCENT}; color:#ffffff;",
+                        disabled: typed.read().trim().is_empty(),
+                        style: if typed.read().trim().is_empty() { "{button} border:none; background:{RIM}; color:{DIM};" } else { "{button} border:none; background:{ACCENT}; color:#ffffff;" },
                         onclick: move |_| bring(),
                         "Import"
                     }

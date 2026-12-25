@@ -13,7 +13,7 @@ use launcher_model::editing::{self, NewSet, Played, key_name, semitones};
 use launcher_model::kind_words;
 use setlist::{Date, EntryId, EventId, ItemKind, Kind, Piece, SetlistAction, SetlistId, Transition};
 
-use crate::editing::{Editing, Sheet, Sheets, use_editing, use_sheets};
+use crate::editing::{Charts, Editing, Sheet, Sheets, use_editing, use_sheets};
 use crate::icons::{I, Icon};
 use crate::look::{self, FIFTHS};
 use crate::pages::set::{item_icon, song_hue};
@@ -328,6 +328,11 @@ fn AddSongs(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
         return VNode::empty();
     };
     let found: Vec<song::Placed> = editing::search(&shelf.library, &query.read(), 8, 30).into_iter().cloned().collect();
+    let charts = use_hook(try_consume_context::<Charts>);
+    // Being made a song: not asked for twice.
+    let mut asked = use_signal(Vec::<String>::new);
+    let mut loose = charts.map(|charts| charts.found(&shelf.library, &query.read())).unwrap_or_default();
+    loose.retain(|chart| !asked.read().contains(&chart.key));
     let into = now.clone();
     let mut add_else = move || {
         editing.act(editing::add_else(&into, *item.peek(), &name.peek()));
@@ -350,7 +355,7 @@ fn AddSongs(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
                 oninput: move |event| query.set(event.value()),
             }
         }
-        if found.is_empty() {
+        if found.is_empty() && loose.is_empty() {
             div { class: "s1",
                 if query.read().trim().is_empty() { "No songs in the library yet." } else { "Nothing called “{query}”." }
             }
@@ -384,6 +389,25 @@ fn AddSongs(editing: Editing, sheets: Sheets, set: SetlistId) -> Element {
                             span { class: "kc", style: "--h:{song_hue(&key)}", "{key}" }
                         }
                     }
+                }
+            }
+        }
+        if let Some(charts) = charts.filter(|_| !loose.is_empty()) {
+            div { class: "fsec", "Charts" }
+            for chart in loose {
+                button {
+                    key: "{chart.key}",
+                    class: "mi big addsong",
+                    "data-set-add-chart": "{chart.title}",
+                    onclick: {
+                        let (set, chart) = (set.clone(), chart.clone());
+                        move |_| {
+                            asked.write().push(chart.key.clone());
+                            charts.add.call((set.clone(), chart.clone()));
+                        }
+                    },
+                    span { class: "ic", Icon { name: I::Plus, size: 18 } }
+                    span { class: "mid", span { class: "t1", "{chart.title}" } }
                 }
             }
         }

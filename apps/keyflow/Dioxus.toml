@@ -14,9 +14,12 @@ copyright = "© FastTrackStudios"
 short_description = "Keyflow: Master Rhythm Charts, engraved and edited"
 # Keyflow's mark (taste/fasttrackstudio/marks/keyflow.svg), rendered at 1024.
 icon = ["bundle/icon.png"]
+# The plug-in hosting's helpers, beside `keyflow` (as Session's): a song's own
+# mix plays its plug-ins sandboxed, scanned out of process.
+external_bin = ["../../target/bundle/sandboxed-plugin", "../../target/bundle/clap-scan"]
 
 # The Mac app: `APP=keyflow just bundle-macos` (scripts/bundle/macos.sh).
-# No helpers beside `keyflow` and no resources: the piano is content, read
+# No resources: the piano is content, read
 # from the user's content folder (keyflow-desktop-assembly's `piano_pack`).
 [bundle.macos]
 minimum_system_version = "13.0"
