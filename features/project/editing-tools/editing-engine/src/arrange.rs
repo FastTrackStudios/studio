@@ -8,10 +8,12 @@
 
 use std::collections::BTreeMap;
 
+use editing::DetectSettings;
+use hits_dsp::kit::{Piece, detect_kit};
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, StretchMarker};
 use item_editing::{
-    Against, ArrangeError, ArrangeQuery, ArrangeRequest, Edited, Measure, Method, On, Outcome, Spot, Tight, Treat, from_db, gain_of, plan,
-    plays, reached,
+    Against, ArrangeError, ArrangeQuery, ArrangeRequest, Edited, Groups, Measure, Method, On, Outcome, Spot, Tight, Treat, from_db,
+    gain_of, plan, plays, reached,
 };
 use media::MediaStoreRef;
 use part_tightening_dsp as tightening;
@@ -22,6 +24,7 @@ use vocal_cleanup_dsp::{self as cleanup, Found, Kind};
 
 use crate::EditingEngine;
 use crate::audio::{Heard, hear};
+use crate::detect::kit_settings;
 
 /// How far before an attack it's cut.
 const BEFORE_ATTACK: f64 = 0.002;
@@ -168,7 +171,7 @@ impl EditingEngine {
             } => {
                 let settings = tightening::Settings {
                     strength: strength.clamp(0.0, 1.0),
-                    window: window.max(0.0),
+                    window: window.unwrap_or_else(|| against.window()).max(0.0),
                     // What's cut is played, what's stretched is sung.
                     material: match method {
                         Method::Slice => tightening::Material::HarmonicInstrument,
@@ -207,10 +210,11 @@ impl EditingEngine {
         let mut levels = Vec::new();
         for set in sets {
             let heard = whole(&self.media, &set.heard)?;
-            levels.push(match by {
+            let recorded = match by {
                 Measure::Peak => heard.samples.iter().fold(0.0_f64, |peak, s| peak.max(f64::from(s.abs()))),
                 Measure::Average => average(&heard),
-            });
+            };
+            levels.push(recorded * gain_of(&set.heard));
         }
         let loudest = levels.iter().copied().fold(0.0, f64::max);
         if loudest <= 0.0 {
@@ -222,15 +226,15 @@ impl EditingEngine {
                 to.leave(set.heard.id, "it's silent");
                 continue;
             }
-            // Those edited together keep their balance: all by what the one heard needs.
-            let change = if all {
-                from_db(target) / level
-            } else {
-                from_db(target) / level / gain_of(&set.heard)
-            };
+            // Those edited together keep their balance: all by what the one
+            // heard needs, and with `all` every one by what the loudest does.
+            let ratio = from_db(target) / level;
             for item in &set.items {
-                let gain = if all { change } else { gain_of(item) * change };
-                to.gain(item.id, gain, None)?;
+                if all {
+                    to.turn(item.id, ratio)?;
+                } else {
+                    to.gain(item.id, gain_of(item) * ratio, None)?;
+                }
             }
         }
         Ok(())
@@ -340,8 +344,9 @@ impl EditingEngine {
                     Treat::Lower(db) => lower.push((what, (a, b), db.abs(), joins)),
                 }
             }
+            let mut groups = Groups::new();
             for item in &set.items {
-                turn_down(to, item, &lower)?;
+                turn_down(to, item, &lower, &mut groups)?;
             }
             // What was turned down cut the items up: the cuts are made in the pieces.
             let ids: Vec<Item> = pieces_of(to, &set.items);
@@ -378,6 +383,10 @@ impl EditingEngine {
                 to.leave(item.id, "it's stretched already");
                 continue;
             }
+            if set.items.iter().any(|item| item.reversed) && method == Method::Slice {
+                to.leave(item.id, "it plays backwards: turn it round before slicing it");
+                continue;
+            }
             // Heard whole, with the tail of what's before the stretch.
             let part = listen(&self.media, &[as_recorded(item)], span)?;
             let notes = notes_of(&part, sensitivity);
@@ -401,7 +410,7 @@ impl EditingEngine {
                     ..spot(item.track, "note", (m.from, m.from), m.sure)
                 });
             }
-            let mut groups = BTreeMap::new();
+            let mut groups = Groups::new();
             for item in &set.items {
                 match method {
                     Method::Slice => sliced(
@@ -411,13 +420,15 @@ impl EditingEngine {
                         span,
                         &mut groups,
                     )?,
-                    Method::Stretch => stretched(to, item, &tightening::markers(&moves, span, settings), span)?,
+                    Method::Stretch => stretched(to, item, &tightening::markers(&moves, span, settings), span, &mut groups)?,
                 }
             }
             all.extend(moves);
         }
         if all.is_empty() {
-            return Err(nothing("no note was heard in them"));
+            // Why the first was left says more than that nothing was heard.
+            let why = to.report.left.first().map_or("no note was heard in them", |left| left.why.as_str());
+            return Err(nothing(why));
         }
         let tight = tightening::tightness(&all);
         to.report.tightness = Some(Tight {
@@ -447,11 +458,7 @@ impl EditingEngine {
         let around = ((span.0 - settings.window).max(0.0), span.1 + settings.window);
         Ok(match against {
             Against::Hits(tracks) => {
-                let mut hits = Vec::new();
-                for track in tracks {
-                    hits.extend(notes_of(&self.track_heard(project, *track, around)?, sensitivity));
-                }
-                hits.sort_by(|a, b| a.at.total_cmp(&b.at));
+                let hits = self.struck(project, tracks, around, sensitivity)?;
                 if hits.is_empty() {
                     return Err(nothing("nothing is struck on the tracks to follow there"));
                 }
@@ -486,6 +493,58 @@ impl EditingEngine {
                 tightening::against_hits(notes, &[], Some(&lines), settings)
             }
         })
+    }
+
+    /// What's struck on `tracks` over `span`, in order: each close mic's own
+    /// strokes, found as the drum editor finds them, the others' in it not
+    /// counted and no ghost notes.
+    fn struck(
+        &self,
+        project: &ProjectState,
+        tracks: &[TrackId],
+        span: (f64, f64),
+        sensitivity: f64,
+    ) -> Result<Vec<tightening::Note>, ArrangeError> {
+        let heard = tracks
+            .iter()
+            .map(|track| self.track_heard(project, *track, span))
+            .collect::<Result<Vec<_>, _>>()?;
+        let Some(rate) = heard.first().map(|first| first.rate) else {
+            return Ok(Vec::new());
+        };
+        let length = ((span.1 - span.0) * rate) as usize;
+        let mics: Vec<Vec<f32>> = heard.iter().map(|mic| resampled(mic, rate, length)).collect();
+        let pieces: Vec<Piece<'_>> = mics
+            .iter()
+            .map(|mic| Piece {
+                mic,
+                trigger: None,
+                settings: None,
+            })
+            .collect();
+        let kit = tracks.iter().find_map(|track| project.editing.group_of(*track));
+        let preset = kit.map(|kit| kit.preset.clone()).unwrap_or_default();
+        let settings = kit_settings(
+            &preset,
+            &DetectSettings {
+                sensitivity_db: (sensitivity - 0.5) * 20.0,
+                ..DetectSettings::default()
+            },
+        );
+        let found = detect_kit(&pieces, &[], rate, &settings);
+        let mut hits: Vec<tightening::Note> = found
+            .iter()
+            .flat_map(|piece| {
+                let loudest = piece.hits.iter().map(|hit| hit.peak).fold(f32::MIN_POSITIVE, f32::max);
+                let struck = piece.hits.iter().filter(|hit| !hit.ghost);
+                struck.map(move |hit| tightening::Note {
+                    at: span.0 + hit.at as f64 / rate,
+                    strength: f64::from(hit.peak / loudest),
+                })
+            })
+            .collect();
+        hits.sort_by(|a, b| a.at.total_cmp(&b.at));
+        Ok(hits)
     }
 
     /// What plays on a track over a stretch, as recorded.
@@ -666,15 +725,12 @@ fn take_out(to: &mut Edited, items: &[Item], spans: &[(f64, f64)], fade: f64) ->
 /// Each of `found` (in order) in `item` turned down, crossfaded into what's
 /// around it. The two sides are one recording, so a straight crossfade
 /// keeps the level between them.
-fn turn_down(to: &mut Edited, item: &Item, found: &[(&str, (f64, f64), f64, f64)]) -> Result<(), ArrangeError> {
+fn turn_down(to: &mut Edited, item: &Item, found: &[(&str, (f64, f64), f64, f64)], groups: &mut Groups) -> Result<(), ArrangeError> {
     let mut rest = item.id;
-    for (what, (a, b), db, join) in found {
+    for (n, (what, (a, b), db, join)) in found.iter().enumerate() {
         let before = to.item(rest);
-        let sound = match to.split(rest, *a)? {
-            Some(later) => later,
-            None => rest,
-        };
-        let after = to.split(sound, *b)?;
+        let sound = cut_off(to, rest, *a, (item.group, 2 * n), groups)?.unwrap_or(rest);
+        let after = cut_off(to, sound, *b, (item.group, 2 * n + 1), groups)?;
         let gain = to.item(sound).map_or(1.0, |item| gain_of(&item));
         to.gain(sound, gain * from_db(-db), Some(what))?;
         let join = join.min((b - a) / 3.0);
@@ -688,86 +744,137 @@ fn turn_down(to: &mut Edited, item: &Item, found: &[(&str, (f64, f64), f64, f64)
     Ok(())
 }
 
-/// `item` made of `pieces`, each playing where it goes; what's outside `span` stays.
-fn sliced(
+/// Cut `id` at `at`: what's after, grouped with what the same `cut` cuts off
+/// the others that were in its group.
+fn cut_off(
     to: &mut Edited,
-    item: &Item,
-    pieces: &[tightening::Piece],
-    span: (f64, f64),
-    groups: &mut BTreeMap<usize, u32>,
-) -> Result<(), ArrangeError> {
+    id: ItemId,
+    at: f64,
+    (group, cut): (Option<u32>, usize),
+    groups: &mut Groups,
+) -> Result<Option<ItemId>, ArrangeError> {
+    let later = to.split(id, at)?;
+    if let Some(later) = later {
+        to.regroup(later, group, cut, groups)?;
+    }
+    Ok(later)
+}
+
+/// What of `item` is in `span`, as an item of its own: what's before and
+/// after stays. The cuts at its ends are the first two of the item's group.
+fn inside(to: &mut Edited, item: &Item, span: (f64, f64), groups: &mut Groups) -> Result<Option<Item>, ArrangeError> {
+    let mut middle = item.id;
+    if span.0 > item.position {
+        middle = cut_off(to, middle, span.0, (item.group, 0), groups)?.unwrap_or(middle);
+    }
+    cut_off(to, middle, span.1, (item.group, 1), groups)?;
+    Ok(to.item(middle))
+}
+
+/// `item` made of `pieces`, each playing where it goes; what's outside `span` stays.
+fn sliced(to: &mut Edited, item: &Item, pieces: &[tightening::Piece], span: (f64, f64), groups: &mut Groups) -> Result<(), ArrangeError> {
     let still = |piece: &tightening::Piece| (piece.from.0 - piece.to.0).abs() < 1e-6;
     if pieces.iter().all(still) {
         return Ok(());
     }
-    // What's before and after the stretch stays an item of its own.
-    let mut middle = item.id;
-    if span.0 > item.position
-        && let Some(later) = to.split(middle, span.0)?
-    {
-        middle = later;
-    }
-    to.split(middle, span.1)?;
-    let Some(whole) = to.item(middle) else { return Ok(()) };
-    to.make(ItemAction::RemoveItem { id: middle })?;
-    to.report.made.retain(|made| *made != middle);
+    let Some(whole) = inside(to, item, span, groups)? else {
+        return Ok(());
+    };
     let last = pieces.len() - 1;
     for (n, piece) in pieces.iter().enumerate() {
-        // The first keeps the item's id, so it stays the one selected.
-        let id = if n == 0 { middle } else { to.fresh() };
-        let group = whole.group.map(|group| {
-            if n == 0 {
-                group
-            } else {
-                *groups.entry(n).or_insert_with(|| to.fresh_group())
-            }
-        });
         // No further than its recording goes.
         let (before, after) = whole.room();
-        let (from, till) = (piece.from.0.max(whole.position - before), piece.from.1.min(whole.end() + after));
-        let length = till - from;
-        if length < 0.001 {
-            continue;
-        }
+        let start = piece.from.0.max(whole.position - before);
+        let (position, end) = (piece.to.0 + (start - piece.from.0), piece.from.1.min(whole.end() + after));
+        let length = end - start;
         let fade = |seconds: f64| Fade {
             seconds: seconds.clamp(0.0, length / 2.0),
             shape: FadeShape::EqualPower,
             curve: 0.0,
         };
-        let mut cut = whole.clone();
-        cut.cut_to(from, till);
-        let made = Item {
-            id,
-            group,
-            position: piece.to.0 + (from - piece.from.0),
-            offset: cut.offset.max(0.0),
-            fade_in: if n == 0 { whole.fade_in } else { fade(piece.fade_in) },
-            fade_out: if n == last { whole.fade_out } else { fade(piece.fade_out) },
-            snap_offset: 0.0,
-            beats: None,
-            ..cut
-        };
-        to.make(ItemAction::AddItem { item: made })?;
-        if n > 0 {
-            to.report.made.push(id);
+        if n == 0 {
+            if length < 0.001 {
+                to.make(ItemAction::RemoveItem { id: whole.id })?;
+                to.report.made.retain(|made| *made != whole.id);
+                continue;
+            }
+            // The first is the item itself, so it stays the one selected
+            // and keeps what hangs on it.
+            if n < last {
+                to.fade(whole.id, FadeEnd::Out, Fade::NONE)?;
+            }
+            to.trim(whole.id, start, end)?;
+            to.make(ItemAction::MoveItem {
+                id: whole.id,
+                track: whole.track,
+                position,
+            })?;
+            if n < last {
+                to.fade(whole.id, FadeEnd::Out, fade(piece.fade_out))?;
+            }
+            continue;
         }
+        if length < 0.001 {
+            continue;
+        }
+        let made = Item {
+            id: to.fresh(),
+            position,
+            fade_in: fade(piece.fade_in),
+            fade_out: if n == last {
+                Fade {
+                    seconds: whole.fade_out.seconds.min(length / 2.0),
+                    ..whole.fade_out
+                }
+            } else {
+                fade(piece.fade_out)
+            },
+            ..part(&whole, start - whole.position, length)
+        };
+        let id = made.id;
+        to.copied(id, whole.id, start - whole.position);
+        to.make(ItemAction::AddItem { item: made })?;
+        to.regroup(id, item.group, n + 1, groups)?;
+        to.report.made.push(id);
     }
     Ok(())
 }
 
+/// `whole` from `into` seconds after its start, for `length`: what it holds
+/// by its start (its content, its takes', its stretch markers) moved as a
+/// trim moves it.
+fn part(whole: &Item, into: f64, length: f64) -> Item {
+    let content = into * whole.rate;
+    let mut part = Item {
+        length,
+        offset: (whole.offset + content).max(0.0),
+        snap_offset: 0.0,
+        beats: None,
+        ..whole.clone()
+    };
+    for take in &mut part.takes {
+        take.offset = (take.offset + content).max(0.0);
+    }
+    for marker in &mut part.stretch_markers {
+        marker.position -= content;
+    }
+    part
+}
+
 /// `item` stretched by `markers`, given in song time.
-fn stretched(to: &mut Edited, item: &Item, markers: &[tightening::Marker], span: (f64, f64)) -> Result<(), ArrangeError> {
+fn stretched(
+    to: &mut Edited,
+    item: &Item,
+    markers: &[tightening::Marker],
+    span: (f64, f64),
+    groups: &mut Groups,
+) -> Result<(), ArrangeError> {
     if markers.iter().all(|marker| (marker.position - marker.source).abs() < 1e-6) {
         return Ok(());
     }
-    let mut middle: ItemId = item.id;
-    if span.0 > item.position
-        && let Some(later) = to.split(middle, span.0)?
-    {
-        middle = later;
-    }
-    to.split(middle, span.1)?;
-    let Some(whole) = to.item(middle) else { return Ok(()) };
+    let Some(whole) = inside(to, item, span, groups)? else {
+        return Ok(());
+    };
     for marker in markers {
         let into = if whole.backwards() {
             whole.end() - marker.position
@@ -776,7 +883,7 @@ fn stretched(to: &mut Edited, item: &Item, markers: &[tightening::Marker], span:
         };
         let position = into * whole.rate;
         to.make(ItemAction::AddStretchMarker {
-            id: middle,
+            id: whole.id,
             marker: StretchMarker::new(position, whole.content_time(marker.source)),
         })?;
     }

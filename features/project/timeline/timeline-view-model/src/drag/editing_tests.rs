@@ -3,7 +3,7 @@
 
 use audio_item::AudioItem;
 use comping::{Choice, Lane};
-use item::{Fade, FadeShape, Item, ItemAction};
+use item::{Fade, FadeShape, Item, ItemAction, StretchMarker};
 use project::ProjectAction;
 use timeline::Reshape;
 use track::{Track, TrackAction};
@@ -385,6 +385,96 @@ fn a_marquee_and_a_razor_leave_a_hidden_take_alone() {
     assert_eq!(span(&done, A), (2.0, 2.5));
 }
 
+/// `areas`' insides taken `by` seconds on, and where the areas are then.
+fn razor_moved(song: &ProjectState, areas: &[(TrackId, f64, f64)], by: f64, copy: bool) -> (ProjectState, Vec<RazorArea>) {
+    let mut timeline = Timeline::default();
+    timeline.presence.razor = areas
+        .iter()
+        .map(|(track, start, end)| RazorArea {
+            track: *track,
+            range: Range { start: *start, end: *end },
+        })
+        .collect();
+    match &move_razor(song, &timeline, by, copy)[..] {
+        [Edit::Together(actions), Edit::Timeline(TimelineAction::SetRazor { areas, .. })] => {
+            (song.apply_all(actions).expect("the contracts take it"), areas.clone())
+        }
+        other => panic!("one step, then the areas: {other:?}"),
+    }
+}
+
+/// The item on `track` that starts at `start`.
+fn starting(song: &ProjectState, track: TrackId, start: f64) -> &Item {
+    let there = |item: &&Item| (item.position - start).abs() < 1e-9;
+    song.items.on(track).find(there).expect("an item there")
+}
+
+#[test]
+fn a_razor_area_whose_edges_are_in_fades_moves_whats_in_it() {
+    let song = song([Item {
+        fade_in: Fade::linear(1.0),
+        fade_out: Fade::linear(1.0),
+        ..audio(A, VOX, 2.0, 4.0)
+    }]);
+    let (moved, _) = razor_moved(&song, &[(VOX, 2.5, 5.5)], 10.0, false);
+    assert_eq!(span(&moved, A), (2.0, 2.5));
+    assert_eq!(starting(&moved, VOX, 5.5).length, 0.5);
+    let inside = starting(&moved, VOX, 12.5);
+    assert_eq!((inside.length, inside.offset), (3.0, 5.5));
+}
+
+#[test]
+fn a_razor_copy_plays_what_was_there_its_stretch_markers_in_step_and_leaves_the_original() {
+    let song = song([Item {
+        stretch_markers: vec![StretchMarker::new(1.5, 6.6)],
+        ..audio(A, VOX, 2.0, 4.0)
+    }]);
+    let (copied, _) = razor_moved(&song, &[(VOX, 2.5, 5.0)], 10.0, true);
+    assert_eq!(copied.items.get(A), song.items.get(A), "whole, where it was");
+    let copy = starting(&copied, VOX, 12.5);
+    assert_eq!((copy.length, copy.offset), (2.5, 5.5));
+    assert_eq!(copy.stretch_markers, [StretchMarker::new(1.0, 6.6)]);
+}
+
+#[test]
+fn razor_areas_dragged_past_the_start_stop_there_as_far_apart_as_they_were() {
+    let song = song([audio(A, VOX, 1.0, 1.0), audio(B, GTR, 3.0, 1.0)]);
+    let (moved, areas) = razor_moved(&song, &[(VOX, 1.0, 2.0), (GTR, 3.0, 4.0)], -5.0, false);
+    assert_eq!((span(&moved, A), span(&moved, B)), ((0.0, 1.0), (2.0, 3.0)));
+    assert_eq!(
+        areas.iter().map(|area| (area.range.start, area.range.end)).collect::<Vec<_>>(),
+        [(0.0, 1.0), (2.0, 3.0)]
+    );
+}
+
+#[test]
+fn a_take_dragged_to_another_track_lands_where_its_heard() {
+    let takes = takes();
+    let drag = (at(3.0, VOX), at(3.0, GTR));
+    let landed = |song: &ProjectState| {
+        let done = after(song, &selecting(&[A]), drag, Held::NONE);
+        let take = done.items.get(A).expect("there");
+        (take.track, take.position, take.lane)
+    };
+    assert_eq!(landed(&takes), (GTR, 2.0, None), "a track without lanes");
+    let on = |action| {
+        ProjectAction::from(LaneAction {
+            owner: Owner::Track(GTR),
+            action,
+        })
+    };
+    let laned = takes
+        .apply_all(&[
+            on(CompingAction::AddLane {
+                lane: Lane::new(LaneId(7), "Take"),
+                at: None,
+            }),
+            on(CompingAction::PlayLane { lane: LaneId(7) }),
+        ])
+        .expect("builds");
+    assert_eq!(landed(&laned), (GTR, 2.0, Some(LaneId(7))), "the lane that plays there");
+}
+
 // ── gain ─────────────────────────────────────────────────────────────
 
 fn db(song: &ProjectState, id: ItemId) -> f64 {
@@ -718,4 +808,30 @@ fn a_razored_piece_of_a_punch_is_heard_where_it_is_put() {
     };
     let after = song.apply_all(actions).unwrap();
     assert!(heard_areas(&after).contains(&(14.5, 15.5, 2)), "{:?}", heard_areas(&after));
+}
+
+#[test]
+fn an_item_dragged_along_as_a_copy_keeps_its_volume_ride() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let ridden = |song: &ProjectState| {
+        let mut ride = Envelope::new(EnvelopeId(5), Target::ItemVolume(A));
+        ride.points = vec![curve::Point::new(0.0, 0.25), curve::Point::new(2.0, 0.75)];
+        song.apply(&AutomationAction::AddEnvelope { envelope: ride }.into()).unwrap()
+    };
+    let copied = |song: &ProjectState, picked: &[ItemId]| {
+        let song = ridden(song);
+        let after = after(&song, &selecting(picked), (at(1.0, VOX), at(11.0, VOX)), Held::ALT);
+        let new = after.items.on(VOX).find(|item| item.position == 10.0).expect("a copy").id;
+        let ride = |id| {
+            after
+                .automation
+                .on(&Target::ItemVolume(id).address())
+                .map(|ride| ride.points.clone())
+        };
+        assert_eq!(ride(new), ride(A));
+        assert!(ride(A).is_some());
+    };
+    let alone = song([audio(A, VOX, 0.0, 4.0), audio(B, GTR, 0.0, 4.0)]);
+    copied(&alone, &[]);
+    copied(&alone, &[A, B]);
 }

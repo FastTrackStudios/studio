@@ -439,6 +439,17 @@ fn cut_alike(before: &ProjectState, after: &ProjectState) -> bool {
         && before.marks == after.marks
         && before.automation == after.automation
         && before.automation_items == after.automation_items
+        && effects(before).eq(effects(after))
+}
+
+/// Every effect's id, which a copy's must not have, with an item's whole
+/// chain, which its copies get. A knob turned on a track's changes none.
+fn effects(project: &ProjectState) -> impl Iterator<Item = (Vec<&str>, Option<&effect_chains::OwnedChain>)> {
+    project.effects.chains().iter().map(|owned| {
+        let blocks = owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter());
+        let items = matches!(owned.owner, effect_chains::Owner::Item(_));
+        (blocks.map(|block| block.id.as_str()).collect(), items.then_some(owned))
+    })
 }
 
 /// What the editing engine doesn't work out yet is refused by name (each

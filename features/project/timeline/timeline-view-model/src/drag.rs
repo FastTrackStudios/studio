@@ -12,10 +12,12 @@
 //! window and everyone else's by the same theme pages), and [`tool_of`]
 //! which tool a press would take up.
 
+use std::collections::HashMap;
+
 use comping::{Area, Choice, CompId, CompingAction, Edge, LaneId};
-use item::{Item, ItemAction, ItemId};
-use item_editing::{Landed, go_along};
-use project::{ProjectState, lanes::LaneAction, lanes::Owner};
+use item::{Item, ItemAction, ItemId, Items};
+use item_editing::{ArrangeError, Edited, Landed, go_along};
+use project::{ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, Range, RazorArea, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
 
@@ -729,7 +731,7 @@ pub(crate) fn comped_across_group(project: &ProjectState, track: TrackId, action
     let spread: Vec<LaneAction> = project.comped_across_group(track, actions).unwrap_or_else(|_| alone());
     match <[LaneAction; 1]>::try_from(spread) {
         Ok([one]) => Edit::Project(one.into()),
-        Err(many) => Edit::Together(many.into_iter().map(project::ProjectAction::from).collect()),
+        Err(many) => Edit::Together(many.into_iter().map(ProjectAction::from).collect()),
     }
 }
 
@@ -797,11 +799,11 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
                 return Vec::new();
             };
             let items = marqueed(project, timeline, from, at, range);
-            one(TimelineAction::SelectItems {
+            let select = TimelineAction::SelectItems {
                 items,
                 how: if add { Pick::Add } else { Pick::Only },
-            }
-            .into())
+            };
+            std::iter::once(select.into()).chain(razor_gone(timeline, add)).collect()
         }
         Grab::Razor { from, add } => {
             let Some(range) = stretch(from.seconds, at.seconds) else {
@@ -820,6 +822,13 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
         Grab::MoveRazor { from } => move_razor(project, timeline, at.seconds - from, bindings.copies(held)),
         _ => land::edit(land::land(project, timeline, grab, at, held, bindings)),
     }
+}
+
+/// This person's razor areas let go of, as something else is selected in
+/// their place (not `add`ed): the keys act on what was picked last.
+#[must_use]
+pub fn razor_gone(timeline: &Timeline, add: bool) -> Option<Edit> {
+    (!add && !timeline.presence.razor.is_empty()).then(|| TimelineAction::ClearRazor.into())
 }
 
 /// The items a marquee from `from` to `at`, across `range`, takes: those on
@@ -875,91 +884,54 @@ fn over_kits(project: &ProjectState, areas: &[RazorArea]) -> Vec<RazorArea> {
     over
 }
 
+/// Shorter than this isn't inside a razor area: a cut leaves no less.
+const SLIVER: f64 = 0.001;
+
+/// Razor areas by the stretch of time they're over, each with its tracks,
+/// in the order they were made: an area drawn down several tracks is one.
+#[must_use]
+pub fn razor_stretches(areas: &[RazorArea]) -> Vec<(Range, Vec<TrackId>)> {
+    let mut stretches: Vec<(Range, Vec<TrackId>)> = Vec::new();
+    for area in areas {
+        match stretches.iter_mut().find(|(range, _)| *range == area.range) {
+            Some((_, tracks)) => tracks.push(area.track),
+            None => stretches.push((area.range, vec![area.track])),
+        }
+    }
+    stretches
+}
+
+/// How far razor areas dragged `by` seconds go: all alike, none before the
+/// song's start.
+#[must_use]
+pub fn razor_by(areas: &[RazorArea], by: f64) -> f64 {
+    by.max(-areas.iter().map(|area| area.range.start).fold(f64::INFINITY, f64::min))
+}
+
 /// What's in this person's razor areas, moved `by` seconds (or copied):
 /// each item split where an area's edge crosses it, the part inside moved
 /// (a copy of the part inside added, the original left whole), all as one
-/// step; then the areas follow.
+/// step; then the areas follow. Nothing when an item refuses it.
 pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> Vec<Edit> {
     let areas = &timeline.presence.razor;
+    let by = razor_by(areas, by);
     if by == 0.0 || areas.is_empty() {
         return Vec::new();
     }
-    let mut next = next_item_id(project);
-    let mut fresh = || {
-        let id = ItemId(next);
-        next += 1;
-        id
-    };
-    let mut actions = Vec::new();
-    let mut landed = Vec::new();
-    let lanes = TakeLanes::of(project, timeline);
-    for area in &over_kits(project, areas) {
-        let Range { start, end } = area.range;
-        for item in project
-            .items
-            .all()
-            .iter()
-            .filter(|item| item.track == area.track && item.position < end && item.end() > start && lanes.razored(item, area.range))
-        {
-            let (from, to) = (item.position.max(start), item.end().min(end));
-            let Some(part) = project.in_beats().part(item, from, to) else {
-                continue;
-            };
-            let was = Item {
-                fade_in: Default::default(),
-                fade_out: Default::default(),
-                ..part
-            };
-            let position = (from + by).max(0.0);
-            let now = project.in_beats().moved(&was, position);
-            if copy {
-                landed.push(Landed::copied(&was, &now));
-                let piece = Item { id: fresh(), ..now };
-                actions.push(ItemAction::AddItem { item: piece }.into());
-                continue;
-            }
-            landed.push(Landed::moved(&was, &now));
-            let mut inside = item.id;
-            if start > item.position {
-                let id = fresh();
-                actions.push(
-                    ItemAction::SplitItem {
-                        id: inside,
-                        at: start,
-                        new_id: id,
-                    }
-                    .into(),
-                );
-                inside = id;
-            }
-            if end < item.end() {
-                actions.push(
-                    ItemAction::SplitItem {
-                        id: inside,
-                        at: end,
-                        new_id: fresh(),
-                    }
-                    .into(),
-                );
-            }
-            actions.push(
-                ItemAction::MoveItem {
-                    id: inside,
-                    track: area.track,
-                    position,
-                }
-                .into(),
-            );
+    let actions = match razored(project, timeline, by, copy) {
+        Ok(actions) => actions,
+        Err(why) => {
+            tracing::info!(%why, "a razor area's drag came to nothing");
+            return Vec::new();
         }
-    }
-    actions.extend(go_along(project, &landed));
+    };
     let moved: Vec<RazorArea> = areas
         .iter()
         .map(|area| RazorArea {
             track: area.track,
             range: Range {
                 start: (area.range.start + by).max(0.0),
-                end: (area.range.end + by).max(SHORTEST),
+                end: area.range.end + by,
             },
         })
         .collect();
@@ -975,6 +947,85 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
         .into(),
     );
     edits
+}
+
+/// What takes the parts of items inside the razor areas `by` seconds on, or
+/// puts copies of them there, with what hangs on them.
+fn razored(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> Result<Vec<ProjectAction>, ArrangeError> {
+    let lanes = TakeLanes::of(project, timeline);
+    let stretches = razor_stretches(&over_kits(project, &timeline.presence.razor));
+    let mut edited = Edited::new(project);
+    if copy {
+        for (range, tracks) in &stretches {
+            let crossed = razor_items(&project.items, &lanes, *range, tracks);
+            copy_inside(project, &mut edited, &crossed, *range, by)?;
+        }
+    } else {
+        for (range, tracks) in &stretches {
+            let crossed = razor_items(&edited.items, &lanes, *range, tracks);
+            item_editing::cut(&mut edited, &crossed, &[range.start, range.end])?;
+        }
+        let inside: Vec<Item> = stretches
+            .iter()
+            .flat_map(|(range, tracks)| razor_items(&edited.items, &lanes, *range, tracks))
+            .collect();
+        // What of each went where, for the comps that play them.
+        let went = stretches.iter().flat_map(|(range, tracks)| {
+            let crossed = razor_items(&project.items, &lanes, *range, tracks);
+            let to = |part: Item| Landed::moved(&part, &project.in_beats().moved(&part, (part.position + by).max(0.0)));
+            crossed.into_iter().filter_map(move |item| {
+                let (start, end) = (item.position.max(range.start), item.end().min(range.end));
+                project.in_beats().part(&item, start, end).map(to)
+            })
+        });
+        edited.landed.extend(went);
+        for piece in inside {
+            edited.make(ItemAction::MoveItem {
+                id: piece.id,
+                track: piece.track,
+                position: (piece.position + by).max(0.0),
+            })?;
+        }
+    }
+    let along = go_along(project, &edited.landed);
+    edited.carried.extend(along);
+    let outcome = edited.outcome();
+    Ok(outcome.items.into_iter().map(ProjectAction::from).chain(outcome.carried).collect())
+}
+
+/// The items on `tracks` that a razor area over `range` takes, but locked ones.
+fn razor_items(items: &Items, lanes: &TakeLanes<'_>, range: Range, tracks: &[TrackId]) -> Vec<Item> {
+    let within = |item: &Item| item.end().min(range.end) - item.position.max(range.start) > SLIVER;
+    items
+        .all()
+        .iter()
+        .filter(|item| !item.locked && tracks.contains(&item.track) && within(item) && lanes.razored(item, range))
+        .cloned()
+        .collect()
+}
+
+/// Add copies of what of `items` is inside `range`, `by` seconds on, their
+/// groups groups of their own.
+fn copy_inside(project: &ProjectState, to: &mut Edited, items: &[Item], range: Range, by: f64) -> Result<(), ArrangeError> {
+    let mut cropped = Edited::new(project);
+    let mut groups: HashMap<u32, u32> = HashMap::new();
+    for item in items {
+        let start = item.position.max(range.start);
+        let Some(piece) = cropped.crop(item.id, start, item.end().min(range.end))? else {
+            continue;
+        };
+        let id = to.fresh();
+        to.copied(id, item.id, start - item.position);
+        let copy = Item {
+            id,
+            group: item.group.map(|own| *groups.entry(own).or_insert_with(|| to.fresh_group())),
+            beats: None,
+            ..project.in_beats().moved(&piece, (piece.position + by).max(0.0))
+        };
+        to.landed.push(Landed::copied(&piece, &copy));
+        to.make(ItemAction::AddItem { item: copy })?;
+    }
+    Ok(())
 }
 
 /// The tracks from `a` to `b` in the project's order, both included.
@@ -1795,6 +1846,12 @@ mod tests {
                 items: vec![RIFF],
                 how: Pick::Only
             })]
+        );
+        let over_a_razor = let_go(&razored(7.0, 8.0), at(9.0, BASS), at(3.0, GUITAR), Held::NONE);
+        assert_eq!(
+            over_a_razor.last(),
+            Some(&Edit::Timeline(TimelineAction::ClearRazor)),
+            "the items are what's picked now"
         );
         let added = let_go(&Timeline::default(), at(9.0, BASS), at(3.0, GUITAR), Held::SHIFT);
         assert_eq!(

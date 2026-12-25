@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use editing::{
-    ClassLabel, DetectPatch, DetectSettings, EditGroup, EditingAction, Event, EventId, Flag, GroupTrack, Heard as HeardBy, Origin,
+    ClassLabel, DetectPatch, DetectSettings, EditGroup, EditingAction, Event, EventId, Flag, GroupTrack, Heard as HeardBy, Origin, Preset,
     RequestError, Ride, RideKind, Song, Span, TakeKey, Trust,
     service::{Explained, Fundamental, Heard, source_of},
 };
@@ -56,8 +56,8 @@ fn only_bleeds(group: &EditGroup, track: &GroupTrack) -> bool {
         .all(|class| Some(class) != group.preset.fallback.as_ref() && group.preset.class(class).is_some_and(|spec| !spec.detects))
 }
 
-/// The kit detector's settings for these.
-fn kit_settings(group: &EditGroup, settings: &DetectSettings) -> KitSettings {
+/// The kit detector's settings for these, on a group of `preset`.
+pub(crate) fn kit_settings(preset: &Preset, settings: &DetectSettings) -> KitSettings {
     let retrig_secs = settings.retrig_ms / 1000.0;
     KitSettings {
         retrig_secs,
@@ -70,7 +70,7 @@ fn kit_settings(group: &EditGroup, settings: &DetectSettings) -> KitSettings {
         crest_db: settings.crest_db,
         trust: trust(settings.trust),
         // Percussion is played over: what sounds with it is no bleed.
-        alone: group.preset.name == "percussion",
+        alone: preset.name == "percussion",
         sensitivity_db: settings.sensitivity_db,
     }
 }
@@ -193,13 +193,13 @@ pub fn detect(
             mic: &mic.samples,
             trigger: trigger.as_ref().map(|t| t.samples.as_slice()),
             settings: Some(kit_settings(
-                group,
+                &group.preset,
                 &group.detect_for(class, if wanted(class) { patch } else { &as_kept }),
             )),
         })
         .collect();
     let extra: Vec<&[f32]> = extra.iter().map(|h| h.samples.as_slice()).collect();
-    let found = detect_kit(&pieces, &extra, rate, &kit_settings(group, &group.detect.with(patch)));
+    let found = detect_kit(&pieces, &extra, rate, &kit_settings(&group.preset, &group.detect.with(patch)));
     let mut events = Vec::new();
     for ((class, heard_on, _, _), found) in signals.iter().zip(found).filter(|((class, ..), _)| wanted(class)) {
         let source = song.source_items(heard_on);
