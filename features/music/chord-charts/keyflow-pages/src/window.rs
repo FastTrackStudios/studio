@@ -233,8 +233,9 @@ pub fn KeyflowWindow(
     // Edited by finger, its own bar is at the foot.
     let editing = keyflow.touch_pane().is_some();
     use_keyboard_kept(keyflow, editing);
-    // Over the pill: the playing, else the set's next and previous song.
-    let accessory = if playing() {
+    // Over the pill: the playing, else the set's next and previous song. The
+    // bar over a phone's chart says it already, and the keys stay where they are.
+    let accessory = if playing() && !keyflow.chart_top() {
         Some(rsx! { Playing {} })
     } else {
         (space == SpaceId::Chart && keyflow.in_set().is_some())

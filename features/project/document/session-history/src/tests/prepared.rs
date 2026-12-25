@@ -102,8 +102,7 @@ fn a_song_written_while_it_was_read_ahead_opens_with_the_change() {
     let session = SessionHistory::new(2);
     session.open(&a).unwrap();
     let file = b.join("B.session");
-    // The reading's order, with the write between: stamped, read, written.
-    let stamped = crate::stamp(&file);
+    // Written after it was read, before it was ready.
     let (inner, _) = SessionHistory::read(&b, &session.inner().kept.files.clone()).unwrap();
     let state = inner.doc.state();
     // Another length: the stamp tells it from the text before by length alone.
@@ -111,7 +110,7 @@ fn a_song_written_while_it_was_read_ahead_opens_with_the_change() {
     std::fs::write(&file, text).unwrap();
     session
         .prepared()
-        .insert(SessionHistory::key(&b), crate::Prepared::read(inner, state, stamped));
+        .insert(SessionHistory::key(&b), crate::Prepared::new(inner, state));
     assert!(
         matches!(session.open(&b).unwrap(), Opened::HistoryAndText { .. }),
         "read again, the copy is stale"

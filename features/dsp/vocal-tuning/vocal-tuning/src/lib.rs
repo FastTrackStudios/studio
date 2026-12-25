@@ -230,8 +230,16 @@ impl Tuning {
         !self.bypass && self.notes.iter().any(|note| !note.edit.is_none())
     }
 
-    fn free_id(&self) -> NoteId {
-        NoteId(self.notes.iter().map(|note| note.id.0 + 1).max().unwrap_or(1))
+    /// The number of what's split off the note `of`: a note's own, so two
+    /// people who each split a note at once make two notes, not two with one
+    /// number, of which only one would be kept.
+    fn split_off(&self, of: NoteId) -> NoteId {
+        // Six digits; the step has no divisor in common with how many there
+        // are, so no two notes come to the same.
+        (0..)
+            .map(|n: u64| NoteId(100_000 + ((u64::from(of.0) * 7_919 + n) % 900_000) as u32))
+            .find(|id| self.note(*id).is_none())
+            .expect("an item has fewer notes")
     }
 }
 

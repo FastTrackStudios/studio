@@ -1,5 +1,5 @@
 //! `studio import-setlist <setlist note> <folder> [--id <id>] [--charts]
-//! [--show <show.rpp>] [--lighting <lighting data> --venue <venue> [--lighting-set <set>]]`:
+//! [--show <show.rpp>] [--lighting <lighting data> --venue <venue> [--lighting-set <set>]] [--replace]`:
 //! a setlist kept in a vault (a setlist note, each song's folder with its
 //! `.rpp`, `.kf` and `.lrc`) made Studio's own in `<folder>`, which is all
 //! that's written:
@@ -31,9 +31,10 @@
 //! (`setlist_import::sections`), as old Studio coloured them on opening:
 //! the REAPER projects carry no region colours.
 //!
-//! The vault is only read. Run again, it writes the same files again (a
-//! song's session text is written over; a folder with a history opens it
-//! with the text's differences on top). `--charts` lays each song's `.kf`
+//! The vault is only read. Run again, it writes the same files again, but
+//! never over what's been worked on: a session that says anything else by
+//! now, a song's details in the library and the setlist itself are kept as
+//! they are, and said to be, unless `--replace`. `--charts` lays each song's `.kf`
 //! (with its `.lrc`) into its session as the chart lane and the Music Stand
 //! read it; not into a show (one chart a session). Then:
 //! `STUDIO_SONGS=<folder>/Songs STUDIO_SETLISTS=<folder>/Setlists studio --setlist <id>`.
@@ -63,16 +64,18 @@ pub struct Options {
     /// The show kept as one session, each song a stretch of it, instead of
     /// a session a song (old Studio's split, the default).
     pub one_session: bool,
+    /// What's there already is made again from the vault, edits and all.
+    pub replace: bool,
 }
 
 impl Options {
-    /// `<setlist note> <folder> [--id <id>] [--charts] [--show <rpp>] [--lighting <dir> --venue <name> [--lighting-set <set>]]`.
+    /// `<setlist note> <folder> [--id <id>] [--charts] [--show <rpp>] [--lighting <dir> --venue <name> [--lighting-set <set>]] [--replace]`.
     ///
     /// # Errors
     ///
     /// What's missing or not understood, with the usage.
     pub fn parse(args: &[String]) -> Result<Options, String> {
-        const USAGE: &str = "studio import-setlist <setlist note .md> <folder> [--id <setlist id>] [--charts] [--show <show.rpp>] [--lighting <lighting data> --venue <venue> [--lighting-set <set>]] [--one-session]";
+        const USAGE: &str = "studio import-setlist <setlist note .md> <folder> [--id <setlist id>] [--charts] [--show <show.rpp>] [--lighting <lighting data> --venue <venue> [--lighting-set <set>]] [--one-session] [--replace]";
         let mut options = Options::default();
         let mut paths = Vec::new();
         let mut args = args.iter();
@@ -82,6 +85,7 @@ impl Options {
                 "--id" => options.id = Some(value()?),
                 "--charts" => options.charts = true,
                 "--one-session" => options.one_session = true,
+                "--replace" => options.replace = true,
                 "--show" => options.show = Some(PathBuf::from(value()?)),
                 "--lighting" => options.lighting = Some(PathBuf::from(value()?)),
                 "--venue" => options.venue = Some(value()?),
@@ -140,6 +144,39 @@ fn light_show(data: &Path, set: &str, song: &str) -> Option<(String, show_import
     };
     let plan = serde_json::from_str(&std::fs::read_to_string(songs.join(format!("{song}.audio.json"))).ok()?).ok()?;
     Some((text, plan))
+}
+
+/// Write a song's session in its folder. One that's there and says anything
+/// else is left as it is unless `replace`: what's been done to it since,
+/// here or on another computer, may be nowhere else.
+fn write_session(songs: &Path, folder: &str, project: &project::ProjectState, replace: bool, report: &mut String) -> Result<(), String> {
+    let named = folder;
+    let folder = songs.join(named);
+    let file = folder.join(format!("{named}.session"));
+    let text = session_text::to_text(project);
+    let failed = |why: std::io::Error| format!("{}: {why}", file.display());
+    let there = match std::fs::read(&file) {
+        Ok(there) => Some(there),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
+        Err(why) => return Err(failed(why)),
+    };
+    if there.is_some_and(|there| there != text.as_bytes()) && !replace {
+        let _ = writeln!(
+            report,
+            "  KEPT as it is: {} isn't what the vault makes (worked on since, or the vault has changed); --replace makes it again",
+            file.display()
+        );
+        return Ok(());
+    }
+    std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+    std::fs::write(&file, text).map_err(failed)?;
+    let _ = writeln!(report, "  written: {}", file.display());
+    Ok(())
+}
+
+/// Whether the song in `folder` has its details in a file of its own.
+fn has_details(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|entries| entries.flatten().any(|entry| entry.path().extension().is_some_and(|e| e == "song")))
 }
 
 /// The recording in a song's folder: the first `.ogg`, `.wav` or `.flac` in its `Media/`.
@@ -476,7 +513,6 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
         });
     for ((line, planned), shape) in note.songs().zip(&planned).zip(&shapes) {
         let from = vault.join(&line.folder);
-        let folder = songs_root.join(&planned.folder);
         let mut project = match (*shape, lit(line)) {
             (plan::Shape::Own, Some((text, audio_plan))) => {
                 let _ = writeln!(
@@ -629,34 +665,63 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
         }
         let (project, coloured) = sections::coloured(&project);
         let _ = writeln!(report, "  sections coloured by kind: {coloured}");
-        std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
-        let file = folder.join(format!("{}.session", planned.folder));
-        std::fs::write(&file, session_text::to_text(&project)).map_err(|why| format!("{}: {why}", file.display()))?;
-        let _ = writeln!(report, "  written: {}", file.display());
+        write_session(&songs_root, &planned.folder, &project, options.replace, &mut report)?;
     }
     // The show, written once every song of it is laid in.
     if let Some((planned, project)) = show.as_ref().filter(|_| !split) {
         let (project, coloured) = sections::coloured(project);
         let _ = writeln!(report, "\nthe show's sections coloured by kind: {coloured}");
-        let folder = songs_root.join(&planned.folder);
-        std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
-        let file = folder.join(format!("{}.session", planned.folder));
-        std::fs::write(&file, session_text::to_text(&project)).map_err(|why| format!("{}: {why}", file.display()))?;
-        let _ = writeln!(report, "\nthe show written: {}", file.display());
+        write_session(&songs_root, &planned.folder, &project, options.replace, &mut report)?;
     }
+    let here = store.library();
     for action in library {
+        // Its details may have been changed since: kept, but for a session
+        // it hadn't yet.
+        let action = match action {
+            song::LibraryAction::PutSong { song, folder } => {
+                let kept = here
+                    .get(&song.id)
+                    .filter(|there| !options.replace && has_details(&songs_root.join(there.folder.as_str())));
+                match kept {
+                    Some(there) if there.song.session.is_some() || song.session.is_none() => {
+                        if there.song != song {
+                            let _ = writeln!(report, "\n{}: its details KEPT as they are", there.song.title);
+                        }
+                        continue;
+                    }
+                    Some(there) => song::LibraryAction::PutSong {
+                        song: song::Song {
+                            session: song.session,
+                            ..there.song.clone()
+                        },
+                        folder,
+                    },
+                    None => song::LibraryAction::PutSong { song, folder },
+                }
+            }
+            other => other,
+        };
         store.change_library(action).map_err(|why| format!("the library: {why}"))?;
     }
-    // The setlist made again from the note: what was there before goes.
-    if store.setlists().get(&id).is_some() {
-        store
-            .execute(SetlistAction::DeleteSetlist { setlist: id.clone() })
-            .map_err(|why| format!("the setlist: {why}"))?;
+    let there = store.setlists().get(&id).is_some();
+    if there && !options.replace {
+        let _ = writeln!(
+            report,
+            "\nsetlist {} KEPT as it is in {} (--replace makes it again from the note)",
+            id.0,
+            setlists_root.display()
+        );
+    } else {
+        if there {
+            store
+                .execute(SetlistAction::DeleteSetlist { setlist: id.clone() })
+                .map_err(|why| format!("the setlist: {why}"))?;
+        }
+        for action in setlist {
+            store.execute(action).map_err(|why| format!("the setlist: {why}"))?;
+        }
+        let _ = writeln!(report, "\nsetlist {} written in {}", id.0, setlists_root.display());
     }
-    for action in setlist {
-        store.execute(action).map_err(|why| format!("the setlist: {why}"))?;
-    }
-    let _ = writeln!(report, "\nsetlist {} written in {}", id.0, setlists_root.display());
     for problem in store.problems() {
         let _ = writeln!(
             report,

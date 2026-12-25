@@ -38,7 +38,7 @@ fn items(notes: Vec<Note>) -> Items {
 }
 
 fn after(action: TuningAction) -> Result<Tuning, TuningError> {
-    let ItemAction::SetItemData { id, data } = action.to_item_action(&items(sung()))? else {
+    let ItemAction::SetItemData { id, data } = action.to_item_action(&items(sung()), |_| None)? else {
         panic!("a tuning is written as item data")
     };
     assert_eq!(id, ID);
@@ -343,7 +343,8 @@ fn a_split_plays_the_same_and_a_join_undoes_it() {
     .unwrap();
     assert_eq!(cut.notes.len(), 4);
     let (left, right) = (cut.notes[2], cut.notes[3]);
-    assert_eq!((left.id, right.id), (NoteId(3), NoteId(4)));
+    assert_eq!(left.id, NoteId(3));
+    assert!(moved.note(right.id).is_none(), "a number of its own");
     assert_eq!(
         (left.plays(), right.plays()),
         ((2.0, 2.75), (2.75, 3.5)),
@@ -352,7 +353,7 @@ fn a_split_plays_the_same_and_a_join_undoes_it() {
     assert_eq!((left.sung, right.sung), (60.8, 61.0));
     let whole = TuningAction::JoinTunedNotes {
         id: ID,
-        notes: vec![NoteId(3), NoteId(4)],
+        notes: vec![NoteId(3), right.id],
     }
     .apply(&cut)
     .unwrap();
@@ -402,6 +403,75 @@ fn reset_bypass_and_clear() {
     assert_eq!(after(TuningAction::ClearTuning { id: ID }), Ok(Tuning::default()));
 }
 
+/// Two people's splits are merged note by note, by number: two halves with
+/// one number would be one note.
+#[test]
+fn notes_split_by_two_people_at_once_are_two_notes() {
+    let split = |note, at| {
+        let cut = after(TuningAction::SplitTunedNote {
+            id: ID,
+            note: NoteId(note),
+            at,
+            sung: None,
+        })
+        .unwrap();
+        cut.notes.iter().map(|note| note.id).find(|id| id.0 > 3).unwrap()
+    };
+    let new = [split(1, 0.7), split(2, 1.2), split(3, 2.5)];
+    assert!(new[0] != new[1] && new[1] != new[2] && new[0] != new[2], "{new:?}");
+    // One split again and again: a new number each time.
+    let mut tuning = Tuning {
+        notes: vec![note(1, 0.0, 8.0, 60.0)],
+        bypass: false,
+    };
+    for at in [6.0, 5.0, 4.0, 3.0] {
+        let again = TuningAction::SplitTunedNote {
+            id: ID,
+            note: NoteId(1),
+            at,
+            sung: None,
+        };
+        tuning = again.apply(&tuning).unwrap();
+    }
+    let mut ids: Vec<u32> = tuning.notes.iter().map(|note| note.id.0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 5);
+}
+
+/// The take that's heard is tuned; the item's own, and its recording, stay.
+#[test]
+fn the_take_thats_heard_is_the_one_tuned() {
+    use comping::{Choice, Comping, Lane, LaneId};
+    let (own, other) = (LaneId(1), LaneId(2));
+    let mut item = AudioItem::new("a.wav").item(ID, TrackId(1), 0.0, 4.0);
+    item.takes = vec![item::Take::new(
+        other,
+        0.0,
+        AudioItem::new("b.wav").item(ID, TrackId(1), 0.0, 4.0).data,
+    )];
+    let items = Items::from_items([item.clone()]);
+    let takes = Comping::from_parts([Lane::new(own, "1"), Lane::new(other, "2")], None, [], Some(Choice::Lane(other)));
+    let on = |action: TuningAction, items: &Items| {
+        let action = action.to_item_action(items, |_| Some(&takes)).unwrap();
+        items.apply(&action).unwrap()
+    };
+    let heard = on(TuningAction::SetTunedNotes { id: ID, notes: sung() }, &items);
+    let tuned = on(
+        TuningAction::SetTunedPitch {
+            id: ID,
+            note: NoteId(1),
+            pitch: 58.0,
+        },
+        &heard,
+    );
+    let after = tuned.get(ID).unwrap();
+    assert_eq!(after.data, item.data, "the take that isn't heard is as it was");
+    let take = &after.take(other).unwrap().data;
+    assert_eq!(AudioItem::from_data(take).unwrap().source.0, "b.wav");
+    assert!((Tuning::from_data(take).unwrap().note(NoteId(1)).unwrap().pitch() - 58.0).abs() < 1e-9);
+}
+
 #[test]
 fn only_an_analysed_audio_item_is_tuned() {
     let on = |id| {
@@ -410,7 +480,7 @@ fn only_an_analysed_audio_item_is_tuned() {
             notes: vec![],
             semitones: 1.0,
         }
-        .to_item_action(&items(sung()))
+        .to_item_action(&items(sung()), |_| None)
         .unwrap_err()
     };
     assert_eq!(on(ItemId(9)), TuningError::NoSuchItem { id: ItemId(9) });
