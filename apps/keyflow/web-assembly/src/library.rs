@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, DriveError};
 use futures_util::lock::Mutex;
 use kept_drive_access::Device;
-use keyflow_drive::{Account, Debounce, Listed, Saved};
+use keyflow_drive::{Account, Debounce, Listed, Looked, ReadError, Saved};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow, new_chart_text};
 use keyflow_pages::supply::{Banner, Brought, Placer, Reader, Saving, Supply, Taken, Taker};
@@ -304,6 +304,25 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 Shared::Unsettled => return Err(NotKept::Yet(Saving::Saving)),
             }
         }
+        // Another wrote the file since this device read or wrote it: what it says now is read
+        // first, so nothing somebody put back is written over, or taken for written.
+        let mut overlaps = false;
+        if let Some(together) = &together
+            && let Some(base) = self.account.base(&path)
+            && !together.room().is_filed(&base)
+        {
+            let room = together.room().clone();
+            let (mine, mut merged) = (room.song().state(), crate::rooms::taking_in(together));
+            let looked = self.account.look(&path, &mine, &|text| room.includes(text), &mut merged).await;
+            overlaps = matches!(looked, Ok(Looked::Overlaps));
+            // Anything else (it's gone, it doesn't read) is for the write to meet.
+            if let Err(ReadError::Drive(DriveError::Unreachable { .. })) = looked {
+                return Err(NotKept::Yet(match kept {
+                    true => Saving::Waiting("No connection. Kept on this device until there is one".to_owned()),
+                    false => Saving::Failed("no connection, and no room on this device: leave this page open until it is saved".to_owned()),
+                }));
+            }
+        }
         // As it is by now: others' changes with it, and nothing older than what they have.
         let song = match &together {
             Some(together) => {
@@ -341,12 +360,12 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
             }
         };
         let holds = |text: &str| together.as_ref().is_some_and(|together| together.room().includes(text));
-        let written = if together.as_ref().is_some_and(|together| together.room().is_apart()) {
+        let written = if overlaps || together.as_ref().is_some_and(|together| together.room().is_apart()) {
             self.account.keep_apart(&path, &song).await
         } else {
             self.account.write_together(&path, *song, &holds, &mut merged).await
         };
-        if let (Some(together), Ok(Saved::Written | Saved::Merged { .. } | Saved::Copied { .. })) = (&together, &written)
+        if let (Some(together), Ok(Saved::Unchanged | Saved::Written | Saved::Merged { .. } | Saved::Copied { .. })) = (&together, &written)
             && let Some(now) = self.account.base(match &written {
                 Ok(Saved::Copied { path, .. }) => path,
                 _ => &path,
@@ -407,7 +426,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
 /// Whose a shared chart's change is to write.
 enum Shared {
     Ours,
-    /// Someone else writes the file, and has all of it.
+    /// Someone else writes the file, and has written all of it.
     Theirs,
     /// Not known yet.
     Unsettled,

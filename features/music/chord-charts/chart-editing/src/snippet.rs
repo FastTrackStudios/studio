@@ -95,7 +95,7 @@ pub fn snippet_of(text: &str, from: u32, to: u32, name: &str) -> Result<String, 
 /// How the bar `written` is written where no barline ends it: `A B` on a
 /// line of barlined bars is one bar, on a line of its own two. None when it's
 /// one bar as it is, or can't be written so.
-fn alone(written: &str, (beats, unit): (u8, u8)) -> Option<String> {
+pub(crate) fn alone(written: &str, (beats, unit): (u8, u8)) -> Option<String> {
     let read = |text: &str| read_chart(&format!("Bar\n#C {beats}/{unit}\n\nVS\n{text}\n")).ok();
     if drawn_bars(&*read(written)?).len() < 2 {
         return None;

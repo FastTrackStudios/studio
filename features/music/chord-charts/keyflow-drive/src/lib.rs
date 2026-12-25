@@ -29,7 +29,7 @@ mod merge;
 mod save;
 mod songs;
 
-pub use account::{Account, Merges, Waiting};
+pub use account::{Account, Looked, Merges, Waiting};
 pub use debounce::{Debounce, Ticket};
 pub use kept::{Changes, what_changed};
 pub use marks::marks_path;

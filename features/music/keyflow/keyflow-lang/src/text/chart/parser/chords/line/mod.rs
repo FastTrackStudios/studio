@@ -863,8 +863,9 @@ impl<'a> ChartParser<'a> {
                         st.pending_start_repeat = false;
                     }
 
-                    // Another chord after it with no space between: only this one is read, and said so.
-                    if crate::text::ide::run_together(token_str) {
+                    // Another chord after it with no space between, or letters no
+                    // chord has: only this one is read, and said so.
+                    if crate::text::ide::run_together(token_str) || crate::text::ide::letters_left(token_str).is_some() {
                         self.skipped.push(token_str.to_string());
                     }
 

@@ -203,3 +203,14 @@ Hum along to-night
     );
     assert_eq!(lane_text(&after, 2).as_deref(), Some("@1 Hum @1:3 along @3 to-night"));
 }
+
+#[test]
+fn a_sung_solo_heads_no_section_and_a_sung_a_is_no_chord() {
+    let text = "Song - Band\n#C 100bpm 4/4\n\nVS\nC F\n[lyrics lrc]\n@1 Solo\n@2 A new day\n\nCH 2 ; loud\nA D\n";
+    let chart = parse_chart(text).unwrap();
+    assert_eq!(chart.sections.len(), 2);
+    assert_eq!(lane_text(&chart, 0).as_deref(), Some("@1 Solo\n@2 A new day"));
+    let chord = &chart.sections[1].measures()[0].chords[0];
+    let span = chord.source_span.as_ref().expect("written");
+    assert_eq!(span.start, text.rfind("A D").unwrap());
+}
