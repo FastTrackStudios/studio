@@ -53,6 +53,24 @@ fn removing_a_track_removes_its_items() {
     assert_eq!(removed.items.all(), [item(11, 2)]);
 }
 
+/// One person took a track out while another cut an item on it anew, both
+/// kept: the copy a render or a sync builds is the song without it.
+#[test]
+fn an_item_whose_track_is_gone_is_left_out_of_what_is_built() {
+    let song = song();
+    let mut parts = Parts::from(song.clone());
+    parts.items.push(item(77, 99));
+    parts.compings.push(crate::lanes::OwnedComping {
+        owner: crate::lanes::Owner::Item(ItemId(77)),
+        comping: comping::Comping::default(),
+    });
+    let merged = ProjectState::from(parts);
+    assert!(merged.items.get(ItemId(77)).is_some(), "it is kept");
+    let built = ProjectState::default().apply_all(&merged.building_actions());
+    assert_eq!(built.expect("the rest builds").items, song.items);
+    assert!(matches!(song.in_place(), Cow::Borrowed(_)));
+}
+
 #[test]
 fn an_item_action_changes_the_items_by_their_rule() {
     let moved = song()

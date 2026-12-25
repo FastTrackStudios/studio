@@ -2,7 +2,7 @@
 //! song cut at the changed boundaries into blocks, each moved whole, with
 //! perhaps a span inserted or one gone.
 
-use tempo_map::SAME_TIME;
+use tempo_map::{SAME_TIME, Stretch, TempoMap};
 
 /// A stretch of the old song, `[from, to)` in seconds, put at `at`.
 #[derive(Debug, Clone, PartialEq)]
@@ -109,6 +109,16 @@ impl Layout {
             removed,
             inserted,
         }
+    }
+
+    /// `map` laid out as the song is.
+    pub(crate) fn tempo(&self, map: &TempoMap) -> TempoMap {
+        let blocks = self.blocks.iter().map(|block| {
+            let (from, to) = (block.from, block.to);
+            (block.at, Stretch::Old { from, to })
+        });
+        let inserted = self.inserted.map(|inserted| (inserted.at, Stretch::New { like: inserted.like }));
+        map.laid_out(blocks.chain(inserted))
     }
 
     /// The block something starting at `t` is in: none in a removed span.

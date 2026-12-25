@@ -257,6 +257,22 @@ impl ProjectState {
     }
 }
 
+impl ProjectState {
+    /// The project without the items that play nowhere, their track gone
+    /// (one person took a mic out while another re-cut it), and without
+    /// what hangs on them: all that can be built again step by step.
+    #[must_use]
+    pub fn in_place(&self) -> Cow<'_, ProjectState> {
+        let placed = |item: &Item| self.tracks.get(item.track).is_some();
+        if self.items.all().iter().all(placed) {
+            return Cow::Borrowed(self);
+        }
+        let mut parts = Parts::from(self.clone());
+        parts.items.retain(placed);
+        Cow::Owned(parts.into())
+    }
+}
+
 impl From<ProjectState> for Parts {
     fn from(project: ProjectState) -> Parts {
         Parts {

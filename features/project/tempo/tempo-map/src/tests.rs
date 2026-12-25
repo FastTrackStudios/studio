@@ -33,6 +33,26 @@ fn times(map: &TempoMap) -> Vec<f64> {
     map.points().iter().map(|point| point.at).collect()
 }
 
+/// Time put in takes the tempo and meter there, what follows goes on as it
+/// was, and the same time taken out again gives the map back.
+#[test]
+fn time_put_in_and_taken_out_moves_the_changes_after_it() {
+    let map = song();
+    let opened = map.opened(12.0, 3.0);
+    assert_eq!(times(&opened), [10.0, 23.0]);
+    assert_eq!(opened.closed(&[(12.0, 15.0)]), map);
+    assert_eq!(times(&map.opened(0.0, 4.0)), [14.0, 24.0]);
+    // A change taken out still holds for what came after it.
+    let closed = map.closed(&[(2.0, 4.0), (9.0, 11.0)]);
+    assert_eq!(times(&closed), [7.0, 16.0]);
+    assert_eq!(closed.tempo_at(Seconds(8.0)), 140.0);
+    assert_eq!(map.closed(&[(0.0, 10.0)]).tempo_at(Seconds(0.0)), 140.0);
+    assert_eq!(
+        TempoMap::constant(97.0, TimeSignature::COMMON).opened(3.3, 1.7),
+        TempoMap::constant(97.0, TimeSignature::COMMON)
+    );
+}
+
 // ── ported: daw-proto `tempo_map/engine.rs` ─────────────────────────────
 
 #[test]

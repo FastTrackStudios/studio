@@ -11,8 +11,13 @@ impl ProjectState {
     /// map, the timebases, every item, the marks, the parent sends that are off and the
     /// sends, every strip
     /// that isn't the default, every effect, every envelope. Run as one
-    /// step, it's one undo.
+    /// step, it's one undo. An item whose track is gone plays nowhere, and
+    /// is left out.
     pub fn building_actions(&self) -> Vec<ProjectAction> {
+        self.in_place().actions_that_build()
+    }
+
+    fn actions_that_build(&self) -> Vec<ProjectAction> {
         let mut actions: Vec<ProjectAction> = Vec::new();
         let tracks = self.tracks.all();
         actions.extend(tracks.iter().map(|track| {

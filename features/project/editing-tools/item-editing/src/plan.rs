@@ -10,7 +10,7 @@ use alloc::{
 
 use comping::{Choice, LaneId};
 use editing::{EditGroup, EditGroupId};
-use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, KindValue};
+use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, Items, KindValue};
 use project::{InBeats, ProjectState, lanes::Owner};
 use track::TrackId;
 
@@ -508,8 +508,6 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     }
     let whole = |item: &&Item| item.position >= span.0 - SHORTEST && item.end() <= span.1 + SHORTEST;
     let let_go: Vec<Landed> = loose.iter().filter(whole).map(Landed::gone).collect();
-    to.carried = closed(project, &taken);
-    to.carried.extend(kits::closed(project, &hits));
     to.carried.extend(comped::retimed(project, &comped, &let_go, |track, lane, at| {
         let of_track = || of(track).iter().map(|(start, end)| (*start, *end, end - start)).collect();
         let stays = apart.iter().any(|group| kits::has_lane(group, track, lane)) && !rows.contains(&(track, Some(lane)));
@@ -538,6 +536,8 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
             })?;
         }
     }
+    to.carried.extend(kits::closed(project, &hits));
+    to.carried.extend(closed(project, &taken, &to.items));
     Ok(())
 }
 
@@ -577,16 +577,17 @@ fn gone_from(to: &mut Edited, id: ItemId) -> Done {
 }
 
 /// The tracks' automation closed up over what each lost; and the song's
-/// marks, when all of them lost the same.
-fn closed(project: &ProjectState, taken: &Taken) -> Vec<project::ProjectAction> {
+/// marks and tempo changes, when all of them lost the same.
+fn closed(project: &ProjectState, taken: &Taken, items: &Items) -> Vec<project::ProjectAction> {
     let mut spans = taken.values();
     let first = spans.next();
     if let Some(alike) = first.filter(|first| spans.all(|other| other == *first)) {
         let tracks: Vec<TrackId> = taken.keys().copied().collect();
-        return carried::closed(project, &tracks, alike);
+        return carried::closed(project, &tracks, alike, items);
     }
     let each = taken.iter();
-    each.flat_map(|(track, spans)| carried::closed(project, &[*track], spans)).collect()
+    each.flat_map(|(track, spans)| carried::closed(project, &[*track], spans, items))
+        .collect()
 }
 
 /// How much earlier `item` comes once a stretch is gone. One that only fades
@@ -728,7 +729,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
             position: item.position + seconds,
         })?;
     }
-    to.carried = carried::opened(project, &tracks, at, seconds);
+    to.carried = carried::opened(project, &tracks, at, seconds, &to.items);
     to.carried.extend(kits::opened(project, &seams, seconds));
     to.carried.extend(comped::retimed(project, &comped, &[], |track, lane, there| {
         let after = there >= kits::place_on(&seams, (track, lane), at) - SHORTEST;

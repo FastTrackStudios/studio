@@ -20,6 +20,7 @@
 
 extern crate alloc;
 
+mod laid_out;
 mod maths;
 
 use alloc::vec::Vec;
@@ -28,6 +29,8 @@ use core::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use time::{Beats, Seconds};
+
+pub use laid_out::Stretch;
 
 /// The slowest tempo a point may have, in quarter notes a minute: REAPER's.
 pub const MIN_BPM: f64 = 1.0;

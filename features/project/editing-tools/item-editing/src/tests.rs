@@ -443,6 +443,73 @@ fn automation_closes_up_with_its_track_and_markers_only_with_the_whole_song() {
     assert_eq!((last(&wide, 0), wide.marks.markers()[0].at), (5.0, 6.0));
 }
 
+/// Time taken out of the whole song takes its tempo changes along, and time
+/// put in the same: every item is where the edit put it, those that keep
+/// their beats and those that are locked too.
+#[test]
+fn the_whole_song_s_tempo_changes_go_with_its_time() {
+    use tempo_map::{TempoAction, TempoPoint};
+    use timebase::Timebase;
+    let on_beats = Item {
+        timebase: Some(Timebase::BeatsPosition),
+        ..piece(3, DI, 9.0, 2.0, 0.0)
+    };
+    let change = TempoAction::AddTempoPoint {
+        point: TempoPoint::new(8.0, 90.0),
+    };
+    let project = with([piece(1, AMP, 0.0, 12.0, 0.0), piece(2, DI, 0.0, 8.0, 0.0), on_beats])
+        .apply(&change.into())
+        .unwrap();
+    let changes = |project: &ProjectState| project.tempo.points().iter().map(|point| (point.at, point.bpm)).collect::<Vec<_>>();
+    let starts = |project: &ProjectState| [1, 3].map(|id| project.items.get(ItemId(id)).map(|item| item.position));
+    let was = starts(&project)[1].unwrap();
+    let late = R::InsertTime {
+        at: 8.5,
+        seconds: 2.0,
+        tracks: vec![],
+    };
+    let (wide, _) = after(&project, &late);
+    assert_eq!(changes(&wide), [(8.0, 90.0)], "the change is before it");
+    let early = R::InsertTime {
+        at: 4.0,
+        seconds: 2.0,
+        tracks: vec![],
+    };
+    let (wide, _) = after(&project, &early);
+    assert_eq!(changes(&wide), [(10.0, 90.0)]);
+    let near = |at: Option<f64>, want: f64| at.is_some_and(|at| (at - want).abs() < 1e-9);
+    assert!(near(starts(&wide)[1], was + 2.0), "{:?}", starts(&wide));
+    assert_eq!(wide.items.get(ItemId(3)).unwrap().timebase, Some(Timebase::BeatsPosition));
+    let (one, _) = after(
+        &project,
+        &R::InsertTime {
+            at: 4.0,
+            seconds: 2.0,
+            tracks: vec![AMP],
+        },
+    );
+    assert_eq!(changes(&one), [(8.0, 90.0)], "one track's time is its own");
+
+    let lock = ItemAction::SetItemLock {
+        id: ItemId(3),
+        locked: true,
+    };
+    let locked = project.apply(&lock.into()).unwrap();
+    let (held, _) = after(&locked, &early);
+    assert!(near(starts(&held)[1], was), "{:?}", starts(&held));
+    assert!(held.items.get(ItemId(3)).unwrap().locked);
+
+    let on = On {
+        tracks: vec![AMP, DI],
+        from: Some(1.0),
+        to: Some(3.0),
+        ..On::default()
+    };
+    let (closed, _) = after(&project, &R::RemoveItems { on, close: true });
+    assert_eq!(changes(&closed), [(6.0, 90.0)]);
+    assert!(near(starts(&closed)[1], was - 2.0), "{:?}", starts(&closed));
+}
+
 /// What plays on `tracks` from `from` to `to`.
 fn stretch(tracks: &[TrackId], from: f64, to: f64) -> On {
     On {

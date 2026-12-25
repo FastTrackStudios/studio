@@ -1,56 +1,74 @@
-//! The tempo map after a structure edit: each block's tempo segment moved
-//! with it, an inserted span taking the tempo and meter of the time it's
-//! like, and a block that no longer follows what it followed starting
-//! with the tempo and meter it started with.
+//! The tempo map of a song whose time is rearranged: each stretch's tempo
+//! and meter moved with it, new time taking the tempo and meter of the
+//! time it's like, and a stretch that no longer follows what it followed
+//! starting with the tempo and meter it started with.
 
-use tempo_map::{SAME_TIME, TempoMap, TempoPoint, TempoShape};
+use alloc::vec::Vec;
+
 use time::Seconds;
 
-use crate::layout::Layout;
+use crate::{SAME_TIME, TempoMap, TempoPoint, TempoShape};
 
 /// Two tempos closer than this are one.
 const SAME_TEMPO: f64 = 1e-9;
 
-/// Where one piece of the new song comes from.
-enum Source {
+/// Where one stretch of a rearranged song comes from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stretch {
     /// The old song's `[from, to)`.
     Old { from: f64, to: f64 },
-    /// Nothing: a new span, in the tempo and meter at `like`.
+    /// Nothing: new time, in the tempo and meter at `like`.
     New { like: f64 },
 }
 
-/// `map` laid out as `layout` lays the song.
-pub(crate) fn rebuilt(map: &TempoMap, layout: &Layout) -> TempoMap {
-    let mut pieces: Vec<(f64, Source)> = layout
-        .blocks
-        .iter()
-        .map(|block| {
-            (
-                block.at,
-                Source::Old {
-                    from: block.from,
-                    to: block.to,
-                },
-            )
-        })
-        .chain(layout.inserted.map(|inserted| (inserted.at, Source::New { like: inserted.like })))
-        .collect();
-    pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut points: Vec<(TempoPoint, bool)> = Vec::new();
-    for (at, source) in pieces {
-        match source {
-            Source::Old { from, to } => points.extend(moved(map, from, to, at)),
-            Source::New { like } => points.push((
-                TempoPoint {
-                    shape: TempoShape::Hold,
-                    tension: 0.0,
-                    ..state(map, like, at)
-                },
-                true,
-            )),
+impl TempoMap {
+    /// The map with `stretches` of the song put where each says.
+    #[must_use]
+    pub fn laid_out(&self, stretches: impl IntoIterator<Item = (f64, Stretch)>) -> TempoMap {
+        let mut stretches: Vec<(f64, Stretch)> = stretches.into_iter().collect();
+        stretches.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut points: Vec<(TempoPoint, bool)> = Vec::new();
+        for (at, stretch) in stretches {
+            match stretch {
+                Stretch::Old { from, to } => points.extend(moved(self, from, to, at)),
+                Stretch::New { like } => points.push((
+                    TempoPoint {
+                        shape: TempoShape::Hold,
+                        tension: 0.0,
+                        ..state(self, like, at)
+                    },
+                    true,
+                )),
+            }
         }
+        TempoMap::from_points(self.bpm, self.signature, without_repeats(self, points))
     }
-    TempoMap::from_points(map.bpm, map.signature, without_repeats(map, points))
+
+    /// The map with `seconds` put in at `at`, in the tempo and meter there.
+    #[must_use]
+    pub fn opened(&self, at: f64, seconds: f64) -> TempoMap {
+        let before = (at > SAME_TIME).then_some((0.0, Stretch::Old { from: 0.0, to: at }));
+        let after = Stretch::Old {
+            from: at,
+            to: f64::INFINITY,
+        };
+        self.laid_out(before.into_iter().chain([(at, Stretch::New { like: at }), (at + seconds, after)]))
+    }
+
+    /// The map with the stretches `taken` (in order, apart) gone and closed
+    /// up.
+    #[must_use]
+    pub fn closed(&self, taken: &[(f64, f64)]) -> TempoMap {
+        let starts = core::iter::once(0.0).chain(taken.iter().map(|(_, end)| *end));
+        let ends = taken.iter().map(|(start, _)| *start).chain([f64::INFINITY]);
+        let mut at = 0.0;
+        let left = starts.zip(ends).filter(|(from, to)| to - from > SAME_TIME).map(|(from, to)| {
+            let place = at;
+            at += to - from;
+            (place, Stretch::Old { from, to })
+        });
+        self.laid_out(left)
+    }
 }
 
 /// The points of `[from, to)` moved to start at `at`, each marked whether

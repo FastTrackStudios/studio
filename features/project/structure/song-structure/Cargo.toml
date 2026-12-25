@@ -21,7 +21,11 @@ automation.workspace = true
 curve.workspace = true
 parameters.workspace = true
 time.workspace = true
+# A kit's recordings, slices, hits and comps go along together.
+editing.workspace = true
+item-editing.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 track.workspace = true
+comping.workspace = true

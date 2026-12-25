@@ -1028,7 +1028,8 @@ fn list(out: &mut String, name: &str, lines: impl IntoIterator<Item = String>) {
 
 /// The project as session text: every part of [`Parts`], each in its
 /// section. (`Parts` is taken apart with no `..`, so a new part doesn't
-/// compile until it has a section.)
+/// compile until it has a section.) An item whose track is gone plays
+/// nowhere and isn't in it: the text would be refused when it's read.
 pub fn to_text(project: &ProjectState) -> String {
     let Parts {
         tracks,
@@ -1065,7 +1066,7 @@ pub fn to_text(project: &ProjectState) -> String {
         live_tracks,
         declared,
         seek_preroll,
-    } = Parts::from(project.clone());
+    } = Parts::from(project.in_place().into_owned());
     let mut out = String::new();
     let _ = writeln!(
         out,
