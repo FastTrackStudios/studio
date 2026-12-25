@@ -241,7 +241,7 @@ pub fn PhoneHome() -> Element {
     let query = use_signal(String::new);
     let (snippets, charts, all) = listed(&keyflow.library.read(), &query.read());
     let empty = nothing(all, &query.read(), "No charts yet: New chart makes one");
-    let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
+    let has_sets = keyflow.has_sets();
     let first = charts.first().cloned();
     let shelf = keyflow.supply.read().as_ref().and_then(|supply| supply.shelf.clone());
     let (charts, account) = shelved(charts, shelf.as_ref());
