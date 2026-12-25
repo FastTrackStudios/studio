@@ -2664,6 +2664,14 @@ mod import {
         done(&mut window, &|| write_text(keyflow, text, chorus));
         let bar = window.in_runtime(|| keyflow.page.peek().selected.bar());
         assert_eq!(bar, Some(6), "the chorus's second bar");
+        // A word half typed doesn't read: the chart stays in the chorus.
+        window.in_runtime(|| {
+            let at = keyflow.written_at(None);
+            assert_eq!(at, Some(notation_view::gesture::Selected::Bar(6)));
+            write_text(keyflow, &text.replace("F G C F\n", "F Gzz{ C F\n"), chorus);
+            assert_eq!(keyflow.written_at(at), at, "it stays");
+            write_text(keyflow, text, chorus);
+        });
         done(&mut window, &|| keyflow.touch_done());
         assert!(!drawn(&window, "[data-text-entry]") && drawn(&window, "[data-phone=transport-row]"));
         assert!(

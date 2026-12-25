@@ -3,6 +3,7 @@
 //! the section the text's caret is in ([`notation_view::touch::section_of`]).
 
 use dioxus::prelude::*;
+use notation_view::gesture::Selected;
 
 use crate::parts::TextEditor;
 use crate::state::Keyflow;
@@ -24,6 +25,18 @@ impl Keyflow {
     pub fn text_entry(&self) -> bool {
         self.phone() && self.touch_pane() == Some(Pane::Text)
     }
+
+    /// Where on the chart a phone's text is being written: its caret's bar
+    /// or section, whatever is on its line. `was` while the text doesn't
+    /// read, as it often doesn't within a word: the chart stays put.
+    pub(crate) fn written_at(self, was: Option<Selected>) -> Option<Selected> {
+        if !self.text_entry() {
+            return None;
+        }
+        let buffer = self.editor.read();
+        let places = crate::link::places(&buffer.doc.to_string());
+        places.map_or(was, |places| crate::link::within(&places, buffer.selection.primary().head))
+    }
 }
 
 /// The four lines, in the palette's place.
@@ -41,7 +54,7 @@ pub fn TextEntry() -> Element {
     });
     let problem = use_context::<crate::state::Problems>().0.read().first().cloned();
     rsx! {
-        style { ".kf-code-editor .kf-code-editor-frame {{ font-size:16px; line-height:{LINE}px; }}" }
+        style { ".kf-code-editor .kf-code-editor-frame, .kf-code-editor .editor-root, .kf-code-editor .editor-root .cm-line {{ font-size:16px; line-height:{LINE}px; }}" }
         div {
             "data-text-entry": "",
             style: "position:relative; flex:none; z-index:3; display:flex; padding-bottom:env(safe-area-inset-bottom, 0px); background:{GROUND}; border-top:1px solid {HAIR}; color:#EDEDEF;",

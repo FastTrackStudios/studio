@@ -39,8 +39,8 @@ pub struct Aim {
     pub space: Option<f64>,
     /// Whether what's selected has its two handles.
     pub handles: bool,
-    /// The section what's selected is in, shown as large as goes whole.
-    pub section: bool,
+    /// The section this is in, shown as large as goes whole.
+    pub section: Option<Selected>,
 }
 
 /// What the fingers just said.
@@ -978,7 +978,7 @@ const SECTION: (f64, f64) = (0.75, 2.0);
 /// symbols are over its bars.
 const ROUND: f64 = 24.0;
 
-/// The section what's `selected` is in: its name and its bars, together.
+/// The section `selected` is in: its name and its bars, together.
 #[must_use]
 pub fn section_of(geometry: &Geometry, selected: Selected) -> Option<Rect> {
     let bars = || geometry.of_kind("bar");

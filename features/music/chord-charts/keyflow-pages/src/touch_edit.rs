@@ -314,12 +314,12 @@ impl Keyflow {
     /// Chords, marks and words stand off the staff: for them, and as a chart
     /// opens, the whole line is across the view.
     #[must_use]
-    pub fn touch_aim(&self) -> Aim {
+    pub fn touch_aim(&self, written: Option<Selected>) -> Aim {
         let (pane, typing) = (self.touch_pane(), self.page.read().typing.is_some());
         Aim {
             space: self.note_space().filter(|_| (self.touch)().placed),
             handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
-            section: self.text_entry(),
+            section: written,
         }
     }
 

@@ -690,9 +690,8 @@ pub fn EngravedPage(
         unpinch.set(None);
     }));
     let section = aim
-        .is_some_and(|aim| aim.section)
-        .then(|| touch::section_of(&geometry, selected))
-        .flatten();
+        .and_then(|aim| aim.section)
+        .and_then(|within| touch::section_of(&geometry, within));
     let unpinched = match (section, pane()) {
         (Some(section), Some(view)) => touch::section_near(section, view),
         _ => unpinched,
