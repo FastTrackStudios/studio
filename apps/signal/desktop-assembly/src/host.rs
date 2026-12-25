@@ -980,7 +980,7 @@ impl Desktop {
             let set = state.set.as_ref().and_then(|set| sets.get(set));
             let piece = set.and_then(|set| Some(&set.entries.iter().find(|each| each.id == entry)?.piece));
             let end = match piece {
-                Some(setlist::Piece::Song { part, .. }) => part.and_then(|part| part.end),
+                Some(setlist::Piece::Song { part, .. }) => part.map(|part| part.end),
                 _ => None,
             };
             let hear = set.map(|set| set.hear).unwrap_or_default();
