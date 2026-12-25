@@ -294,6 +294,74 @@ fn a_section_inserted_at_the_end_follows_the_last() {
     assert_span(&after, SONG, (0.0, 24.0));
 }
 
+/// The song, its volume down by half at the chorus, ridden up inside it and
+/// left there for the bridge, which has no point of its own.
+fn ridden() -> ProjectState {
+    let mut song = song();
+    let mut volume = Envelope::new(VOLUME, Target::Volume(GUITAR));
+    volume.points = [(0.0, 1.0), (8.0, 1.0), (8.0, 0.5), (10.0, 0.5), (14.0, 0.8)]
+        .map(|(at, value)| Point::new(at, value))
+        .to_vec();
+    song.automation = Automation::from_envelopes([volume]);
+    song
+}
+
+/// The volume at `at`.
+fn level(project: &ProjectState, at: f64) -> f64 {
+    project.automation.get(VOLUME).unwrap().value_at(at).unwrap()
+}
+
+/// Every level of `before` from `from` to `to`, now from `at` on.
+fn assert_levels(before: &ProjectState, (from, to): (f64, f64), after: &ProjectState, at: f64) {
+    for step in 1..80 {
+        let into = (to - from) * f64::from(step) / 80.0;
+        let (was, is) = (level(before, from + into), level(after, at + into));
+        assert!((was - is).abs() < 1e-6, "{} was at {was}, and is at {is}", from + into);
+    }
+}
+
+#[test]
+fn what_a_section_set_holds_in_what_follows_when_its_removed_or_moved() {
+    let song = ridden();
+    let (removed, _) = edited(&song, StructureEdit::Remove { region: CHORUS });
+    assert_levels(&song, (0.0, 8.0), &removed, 0.0);
+    assert_levels(&song, (16.0, 24.0), &removed, 8.0);
+
+    let bridge_first = StructureEdit::Move {
+        region: BRIDGE,
+        before: Some(CHORUS),
+    };
+    let (moved, _) = edited(&song, bridge_first);
+    assert_levels(&song, (0.0, 8.0), &moved, 0.0);
+    assert_levels(&song, (16.0, 24.0), &moved, 8.0);
+    assert_levels(&song, (8.0, 16.0), &moved, 16.0);
+
+    let verse_last = StructureEdit::Move {
+        region: VERSE,
+        before: None,
+    };
+    let (last, _) = edited(&song, verse_last);
+    assert_levels(&song, (8.0, 24.0), &last, 0.0);
+    assert_levels(&song, (0.0, 8.0), &last, 16.0);
+}
+
+#[test]
+fn a_ramp_cut_by_new_bars_goes_on_where_it_was() {
+    let mut song = ridden();
+    let mut volume = Envelope::new(VOLUME, Target::Volume(GUITAR));
+    volume.points = [(4.0, 1.0), (12.0, 0.2)].map(|(at, value)| Point::new(at, value)).to_vec();
+    song.automation = Automation::from_envelopes([volume]);
+    let edit = StructureEdit::Insert {
+        before: Some(CHORUS),
+        name: "Pre".into(),
+        bars: 2,
+    };
+    let (after, _) = edited(&song, edit);
+    assert_levels(&song, (0.0, 8.0), &after, 0.0);
+    assert_levels(&song, (8.0, 24.0), &after, 12.0);
+    assert!((level(&after, 10.0) - 0.6).abs() < 1e-6, "held through the new bars");
+}
+
 // ── remove ──────────────────────────────────────────────────────────────
 
 #[test]

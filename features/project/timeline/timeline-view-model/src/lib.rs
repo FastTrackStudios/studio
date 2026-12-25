@@ -542,7 +542,7 @@ pub fn envelope_preview(project: &ProjectState, envelope: &Envelope) -> Envelope
     EnvelopePreview {
         name: envelope_name(project, &envelope.target),
         points: envelope
-            .points
+            .points_in_seconds(&project.tempo)
             .iter()
             .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
             .collect(),
@@ -556,6 +556,7 @@ pub fn envelope_preview(project: &ProjectState, envelope: &Envelope) -> Envelope
 fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<AutomationItemView> {
     let items = &project.automation_items;
     let played = automation::flatten(envelope, items);
+    let shown = |at: f64| envelope::shown_at(project, envelope, at) as f32;
     items
         .on(envelope.id)
         .map(|item| {
@@ -563,19 +564,19 @@ fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<Aut
             let mut points: Vec<(f32, f32)> = played
                 .iter()
                 .filter(|point| point.at >= item.at && point.at <= end)
-                .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
+                .map(|point| (shown(point.at), lane_value(&envelope.target, point.value) as f32))
                 .collect();
             for at in [item.at, end] {
-                if !points.iter().any(|(t, _)| f64::from(*t) == at) {
+                if !points.iter().any(|(t, _)| *t == shown(at)) {
                     let value = curve::value_at(&played, at).unwrap_or_else(|| automation::neutral(&envelope.target));
-                    points.push((at as f32, lane_value(&envelope.target, value) as f32));
+                    points.push((shown(at), lane_value(&envelope.target, value) as f32));
                 }
             }
             points.sort_by(|a, b| a.0.total_cmp(&b.0));
             AutomationItemView {
                 name: format!("Pool {}", item.pool.0),
-                start: item.at as f32,
-                length: item.length as f32,
+                start: shown(item.at),
+                length: shown(end) - shown(item.at),
                 pooled: items.items().iter().filter(|other| other.pool == item.pool).count() > 1,
                 points,
             }
