@@ -397,26 +397,31 @@ fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, up: bool, no
     }
 }
 
-/// Session's loop taken up here as it changes there (`was`, the last taken
-/// up): turned back on its own frame, and the set not gone on past it.
-fn go_round(engine: &Engine, was: &mut Option<(u64, (f64, f64))>, followed: &Followed) {
-    let here = engine.heard_now().performance.map(|performance| performance.current.0);
-    if !followed.playing || here != followed.entry {
+/// Session's loop taken up here: turned back on its own frame, and the set
+/// not gone on past it. One `refused` isn't tried again until it changes.
+fn go_round(engine: &Engine, refused: &mut Option<Option<(f64, f64)>>, followed: &Followed) {
+    let here = engine.heard_now();
+    let (entry, theirs) = (here.performance.map(|performance| performance.current.0), followed.looping);
+    if !followed.playing || !here.playing || entry != followed.entry || *refused == Some(theirs) {
         return;
     }
-    let round = followed.entry.zip(followed.looping);
-    if round == *was {
-        return;
-    }
+    let state = engine.transport.sent();
+    let ours = state
+        .loop_range
+        .filter(|_| state.looping)
+        .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0));
     let looping = |on| Action::Transport(TransportAction::SetLooping { on });
-    let actions = match round {
-        Some((_, (start, end))) => vec![Action::Transport(TransportAction::SetLoopRange { start, end }), looping(true)],
-        None => vec![looping(false)],
+    let actions = match (theirs, ours) {
+        (Some((start, end)), Some((from, to))) if (start - from).abs() < 0.001 && (end - to).abs() < 0.001 => return,
+        (Some((start, end)), _) => vec![Action::Transport(TransportAction::SetLoopRange { start, end }), looping(true)],
+        (None, Some(_)) => vec![looping(false)],
+        (None, None) => return,
     };
-    *was = round;
+    *refused = None;
     for action in actions {
         if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
-            tracing::warn!(?round, ?why, "following the session round its loop: refused");
+            tracing::warn!(?theirs, ?why, "following the session round its loop: refused");
+            *refused = Some(theirs);
         }
     }
 }

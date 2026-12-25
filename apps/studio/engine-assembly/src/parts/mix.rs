@@ -127,6 +127,8 @@ pub(crate) struct Mix {
     /// out: the faders they share stay where that one has them until it
     /// has ended ([`Mix::levels_land`]).
     pub(crate) levels_wait: bool,
+    /// What the song playing out still uses, let go of as it ends.
+    pub(crate) leaving: Vec<Leaving>,
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
     pub(crate) lighting: LightingSource,
@@ -255,6 +257,16 @@ fn hosted_state(state: Option<&str>) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(state?).ok()
 }
 
+/// What a node taken out of the graph leaves on the control side.
+pub(crate) enum Leaving {
+    Tap(midi_ports::live::TapId),
+    Out(midi_ports::live::OutId),
+    Input(device_input::TrackInputController),
+    Instance(InstanceId),
+    Lights,
+    Picture(TrackId),
+}
+
 /// Tracks' MIDI inputs: the control side of the audio thread's MIDI in.
 pub(crate) struct Live {
     pub(crate) control: midi_ports::live::MidiInControl,
@@ -326,12 +338,6 @@ impl Live {
         Some((Box::new(node), done))
     }
 
-    pub(crate) fn untap(&mut self, track: TrackId) {
-        if let Some((tap, _, _)) = self.taps.remove(&track) {
-            self.control.untap(tap);
-        }
-    }
-
     /// Where a track's MIDI goes out: the port it keeps, or where it keeps
     /// none the n-th output the computer lists (REAPER's device number);
     /// one that isn't there, or isn't open, nowhere.
@@ -356,12 +362,6 @@ impl Live {
         let (node, tell) = midi_ports::track_out::track_out(to, sending);
         self.outs.insert(track, (out, sending, tell));
         Some(node)
-    }
-
-    pub(crate) fn unout(&mut self, track: TrackId) {
-        if let Some((out, _, _)) = self.outs.remove(&track) {
-            self.control.unout(out);
-        }
     }
 
     /// Each tap's route and hearing, and each output's port, as its strip
@@ -856,6 +856,14 @@ impl Mix {
             self.uncommitted = true;
         }
         let changes = self.applied.diff(&next);
+        // Until the song rolled into lands, only what's its alone follows it.
+        let made = self.levels_wait.then(|| {
+            let effect = |role: &Role| match role {
+                Role::Effect(id) => Some(*id),
+                _ => None,
+            };
+            changes.add.iter().filter_map(effect).collect::<std::collections::BTreeSet<_>>()
+        });
         if self.loading.loading() {
             self.plan_effects(&changes.add, project);
         }
@@ -876,13 +884,25 @@ impl Mix {
             self.uncommitted = false;
         }
         self.follow_quiet(project);
-        self.live.follow(project);
-        self.follow_inputs(project);
-        if !self.levels_wait {
+        if made.is_none() {
+            self.live.follow(project);
+            self.follow_inputs(project);
             self.follow_levels(project);
         }
+        self.follow_values(project, &plays, made.as_ref());
+    }
+
+    /// Every effect's values, the lighting and the players' items, as
+    /// `project` has them. Given `made` (a song rolled into, the one before
+    /// playing out), of what both have nothing: the effects made for the
+    /// new one, and its players.
+    fn follow_values(&mut self, project: &ProjectState, plays: &[Plays], made: Option<&std::collections::BTreeSet<Effect>>) {
+        let shared = |id: &Effect| made.is_some_and(|made| !made.contains(id));
         let effects_span = tracing::info_span!("mix.effects", effects = self.effects.len()).entered();
         for (id, node) in &mut self.effects {
+            if shared(id) {
+                continue;
+            }
             let Some(run) = project_graph::effects::find(&project.effects, *id) else {
                 continue;
             };
@@ -967,7 +987,7 @@ impl Mix {
             timebases: &project.timebases,
             envelopes: &envelopes,
         };
-        if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
+        if made.is_none() && self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
             // The stage made again only when what it's made of changed: set,
             // the whole show is built again (an edit to anything else, a
             // strip's volume, built it every time: 0.8 s on a light show).
@@ -1011,13 +1031,16 @@ impl Mix {
         // Every track's lighting player follows, then the show is built once.
         let hold = self.lighting.hold();
         let mut checked = std::mem::take(&mut self.checked);
-        let swapped = std::mem::take(&mut self.swapped);
+        let swapped = match made {
+            Some(_) => self.swapped.clone(),
+            None => std::mem::take(&mut self.swapped),
+        };
         self.read_claims(project);
         let following_span = tracing::info_span!("mix.followed").entered();
         let following: Vec<_> = self
             .players
             .iter()
-            .filter(|((id, kind), _)| !swapped.contains(&(*id, *kind)))
+            .filter(|((id, kind), _)| !swapped.contains(&(*id, *kind)) && (made.is_none() || *kind != lighting_item::KIND))
             .map(|((id, kind), player)| {
                 // A plug-in playing the track's notes from its timeline isn't
                 // sent them too; live input still reaches it.
@@ -1027,7 +1050,7 @@ impl Mix {
                     if claimed {
                         Vec::new()
                     } else {
-                        followed(project, *id, kind, &plays, &self.kinds, &mut checked)
+                        followed(project, *id, kind, plays, &self.kinds, &mut checked)
                     },
                 )
             })
@@ -1051,12 +1074,14 @@ impl Mix {
             player.follow(&items, &song);
         }
         for (id, (_, player)) in &self.parked_lights {
-            if !self.players.contains_key(&(*id, lighting_item::KIND)) {
+            if made.is_none() && !self.players.contains_key(&(*id, lighting_item::KIND)) {
                 player.follow(&[], &song);
             }
         }
-        self.give_timelines(project, &song, &plays, &mut checked);
-        self.give_chords(project);
+        self.give_timelines(project, &song, plays, &mut checked, made);
+        if made.is_none() {
+            self.give_chords(project);
+        }
         self.checked = checked;
         drop(hold);
     }
@@ -1109,11 +1134,15 @@ impl Mix {
         song: &Song<'_>,
         plays: &[Plays],
         checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
+        made: Option<&std::collections::BTreeSet<Effect>>,
     ) {
         let Some(feed) = self.hosting.as_ref().and_then(|hosting| hosting.feed.as_ref()) else {
             return;
         };
         for (id, node) in &self.effects {
+            if made.is_some_and(|made| !made.contains(id)) {
+                continue;
+            }
             let Some(instance) = node.instance else { continue };
             let timeline = track_of(project, *id).and_then(|track| {
                 let items = followed(project, track, midi_item::KIND, plays, &self.kinds, checked);
@@ -1247,13 +1276,53 @@ impl Mix {
         self.uncommitted = true;
     }
 
-    /// The levels kept back while a song rolled in ([`Mix::levels_wait`])
-    /// are the open song's from here.
+    /// What was kept back while a song rolled in ([`Mix::levels_wait`]) is
+    /// the open song's from here, and what only the one before used goes.
     pub(crate) fn levels_land(&mut self, project: &ProjectState) {
         self.levels_wait = false;
-        match self.as_heard(project) {
-            Some(heard) => self.follow_levels(&heard),
-            None => self.follow_levels(project),
+        for leaving in std::mem::take(&mut self.leaving) {
+            self.let_leave(leaving);
+        }
+        self.follow(project);
+    }
+
+    /// `leaving` let go of: now, or, the song before playing out, as it ends.
+    fn leave(&mut self, leaving: Leaving) {
+        if self.levels_wait {
+            self.leaving.push(leaving);
+        } else {
+            self.let_leave(leaving);
+        }
+    }
+
+    fn let_leave(&mut self, leaving: Leaving) {
+        match leaving {
+            Leaving::Tap(tap) => {
+                self.live.control.untap(tap);
+            }
+            Leaving::Out(out) => {
+                self.live.control.unout(out);
+            }
+            // Silent at once: the node leaves the graph at the commit's
+            // block, which Buffer Guard may take a while to reach (it plays
+            // what it rendered ahead first).
+            Leaving::Input(controller) => controller.follow(device_input::Hearing {
+                channel: 0,
+                pair: false,
+                heard: device_input::Heard::Never,
+            }),
+            Leaving::Instance(instance) => {
+                if let Some(hosting) = &self.hosting {
+                    // Gone from the graph already; a host that lost it has nothing to free.
+                    let _ = hosting.host.release(instance);
+                }
+            }
+            // Unless the song come to has made its own since.
+            Leaving::Lights if !self.nodes.contains_key(&Role::LightingOutlet) => self.lights.set(None),
+            Leaving::Picture(track) if !self.nodes.contains_key(&Role::VideoOutlet(track)) => {
+                self.pictures.lock().unwrap_or_else(PoisonError::into_inner).remove(&track);
+            }
+            Leaving::Lights | Leaving::Picture(_) => {}
         }
     }
 
@@ -1547,8 +1616,9 @@ impl Mix {
         }
         // No room for it: what it would end rings on, and nothing else is lost.
         let Ok(node) = self.graph.add_boxed(node) else { return };
-        // Rendered ahead as that was: live, it would take the instrument with it.
-        let _ = self.graph.set_ahead(node, self.ahead.contains(&role));
+        // Rendered ahead where the instrument is: live, it would hold that
+        // live too.
+        let _ = self.graph.set_ahead(node, true);
         for (to, input) in heard_by {
             let _ = self.graph.connect(node, "out", to, input);
         }
@@ -1611,22 +1681,23 @@ impl Mix {
                 Role::Trim(track) => {
                     self.trims.remove(&track);
                 }
-                Role::MidiInput(track) => self.live.untap(track),
+                Role::MidiInput(track) => {
+                    if let Some((tap, _, _)) = self.live.taps.remove(&track) {
+                        self.leave(Leaving::Tap(tap));
+                    }
+                }
                 Role::Input(track) => {
-                    // Silent at once: the node leaves the graph at the
-                    // commit's block, which Buffer Guard may take a while
-                    // to reach (it plays what it rendered ahead first).
                     if let Some(controller) = self.inputs.remove(&track) {
-                        controller.follow(device_input::Hearing {
-                            channel: 0,
-                            pair: false,
-                            heard: device_input::Heard::Never,
-                        });
+                        self.leave(Leaving::Input(controller));
                     }
                 }
                 // Its entry went when it closed: nothing holds its ring but the reader's.
                 Role::LiveTap(_) => {}
-                Role::MidiOutput(track) => self.live.unout(track),
+                Role::MidiOutput(track) => {
+                    if let Some((out, _, _)) = self.live.outs.remove(&track) {
+                        self.leave(Leaving::Out(out));
+                    }
+                }
                 Role::ClockOut => {
                     if let Some((out, _)) = self.lead.node.take() {
                         self.live.control.unout(out);
@@ -1637,12 +1708,11 @@ impl Mix {
                 }
                 Role::Effect(slot) => {
                     let instance = self.effects.remove(&slot).and_then(|node| node.instance);
-                    if let (Some(instance), Some(hosting)) = (instance, &self.hosting) {
-                        // Gone from the graph already; a host that lost it has nothing to free.
-                        let _ = hosting.host.release(instance);
+                    if let Some(instance) = instance {
+                        self.leave(Leaving::Instance(instance));
                     }
                 }
-                Role::LightingOutlet => self.lights.set(None),
+                Role::LightingOutlet => self.leave(Leaving::Lights),
                 Role::Send(send) => {
                     self.sends.remove(&send);
                 }
@@ -1654,9 +1724,7 @@ impl Mix {
                 | Role::MasterMeter
                 | Role::MidiOutlet(_)
                 | Role::Click(_) => {}
-                Role::VideoOutlet(track) => {
-                    self.pictures.lock().unwrap_or_else(PoisonError::into_inner).remove(&track);
-                }
+                Role::VideoOutlet(track) => self.leave(Leaving::Picture(track)),
             }
         }
         for role in &changes.add {

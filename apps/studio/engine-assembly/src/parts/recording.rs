@@ -162,10 +162,11 @@ impl Engine {
                     .and_then(SessionHistory::folder)
                     .unwrap_or_else(|| self.media_folder_now());
                 let compensation = self.compensation(into.recording.offset_frames);
-                let unwritable = self.recorder.failed();
+                let ended = self.recorder.failed() || self.recorder.is_cut();
                 let stopped = self.placing(&into, (&folder, compensation), |context| self.recorder.stop(context));
-                // Nothing more was being written (a full disk): the band plays on.
-                if !elsewhere && !unwritable {
+                // It had ended by itself (a full disk, a next song that didn't
+                // open): the band plays on.
+                if !elsewhere && !ended {
                     let _ = self.move_transport(TransportAction::Stop);
                 }
                 self.hear_while_recording(false, &state);

@@ -301,6 +301,11 @@ impl Engine {
             let _step = self.recording_step();
             performer.perform(action)
         };
+        if done.is_err() {
+            // Refused once its song was open: what plays of that isn't left
+            // waiting for a landing that won't come.
+            self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.release_at(0);
+        }
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click
         // sent to an outside player is placed in it before that player has
@@ -318,7 +323,7 @@ impl Engine {
         self.rolls_at(&self.transport.sent(), self.transport.now())
     }
 
-    fn rolls_at(&self, state: &transport::TransportState, now: u64) -> bool {
+    pub(crate) fn rolls_at(&self, state: &transport::TransportState, now: u64) -> bool {
         let lands = self.rolls_in_at.load(std::sync::atomic::Ordering::Acquire);
         let coming = state.locating.is_some_and(|locate| locate.on_block && locate.at == lands);
         state.playing && (lands == u64::MAX || coming && now < lands)

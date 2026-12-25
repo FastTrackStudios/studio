@@ -837,6 +837,12 @@ impl Engine {
         self.make_move(action, self.device_settings().transport.stop)
     }
 
+    /// Where this playback started in the song open, seconds: what a stop
+    /// goes back to.
+    pub fn started_at(&self) -> Option<f64> {
+        *self.play_started.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// [`move_transport`](Self::move_transport), a stop leaving the playhead
     /// as `stop` says.
     fn make_move(&self, action: transport::TransportAction, stop: transport::StopBehaviour) -> Result<(), transport::TransportError> {
@@ -859,6 +865,16 @@ impl Engine {
                 | transport::TransportAction::CancelSeek
         );
         let rolling = moves && preroll.cancel();
+        // The next song coming in, this one's last moment playing: a move is
+        // made in that one (it's the song open), which comes in with it.
+        let lands = (moves && self.rolls_at(&before, self.transport.now())).then(|| {
+            let from = self.transport.now() + 2 * u64::from(self.config.block_frames);
+            self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.release_sooner(from);
+            from
+        });
+        if lands.is_some() && matches!(action, transport::TransportAction::CancelSeek) {
+            return Ok(());
+        }
         // During a pre-roll the transport is as good as playing.
         let playing = before.playing || rolling;
         let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
@@ -903,7 +919,12 @@ impl Engine {
             }
             return Ok(());
         }
-        self.transport.execute(action)?;
+        self.transport.execute(match (action, lands) {
+            (transport::TransportAction::Seek { seconds } | transport::TransportAction::SeekNow { seconds }, Some(from)) => {
+                transport::TransportAction::LocateOnBlock { seconds, from }
+            }
+            (action, _) => action,
+        })?;
         *started = next;
         // A loop set or cleared reaches every timeline now, not on the
         // next report: a plug-in that plays its timeline ahead must know

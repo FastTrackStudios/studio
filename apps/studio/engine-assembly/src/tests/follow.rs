@@ -1536,6 +1536,40 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     assert!(heard.seconds < 9.0, "in song 2: {}", heard.seconds);
     run(&engine, "perform.next_song", json!({})).unwrap();
     assert_ne!(current(&engine), second, "pressed in song 2, it goes on");
+    // A jump pressed in song 2's last moment is made in the song coming in,
+    // which comes in with it, there.
+    (0..10)
+        .find(|_| {
+            engine
+                .perform(PerformAction::GoToSong {
+                    entry: setlist::EntryId(second),
+                })
+                .unwrap();
+            run(&engine, "transport.seek", json!({"seconds": 9.1})).unwrap();
+            until_long("rolling on", || {
+                engine.link_tick(engine.midi_now_us());
+                current(&engine) != second
+            });
+            let Some(landing) = engine.transport.sent().locating else {
+                return false;
+            };
+            run(&engine, "transport.seek", json!({"seconds": 5.0})).unwrap();
+            engine.transport.now() < landing.at
+        })
+        .expect("pressed in time once in ten");
+    let place = |engine: &Engine| {
+        let state = engine.transport.state();
+        state.rate.seconds(state.position_at(engine.transport.now())).0
+    };
+    until_long("half a second on from the jump", || {
+        engine.link_tick(engine.midi_now_us());
+        (5.5..7.0).contains(&place(&engine))
+    });
+    assert_ne!(current(&engine), second);
+    let heard = engine.live_taps.heard(&point, 0.3).expect("the tap");
+    let left: Vec<f32> = heard.samples.iter().step_by(2).copied().collect();
+    assert!(left.iter().all(|s| *s < 0.29), "only the song come to is heard");
+    assert!(left.iter().any(|s| *s > 0.01), "and it is heard");
 }
 
 /// What an edit costs on Out Of The Black (its 275 lighting items), on the

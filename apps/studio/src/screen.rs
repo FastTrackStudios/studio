@@ -304,6 +304,8 @@ pub struct Screen {
     /// Where the playback under way started, seconds: Play pressed again
     /// goes back there (Logic's).
     pub played_from: Rc<Cell<f64>>,
+    /// …and the setlist's song it was in.
+    played_in: Rc<Cell<Option<setlist::EntryId>>>,
     /// What the inspector's selection asks the browser to show (Logic's
     /// Browser Focus): a rig's module or slot.
     pub browse_focus: Signal<Option<browser::Focus>>,
@@ -650,6 +652,7 @@ impl Screen {
             title_menu: Signal::new(None),
             title_menu_at: Signal::new(0.0),
             played_from: Rc::new(Cell::new(0.0)),
+            played_in: Rc::new(Cell::new(None)),
             browse_focus: Signal::new(None),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             ruler_open: Signal::new(false),
@@ -3579,9 +3582,15 @@ impl Screen {
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.
+        let song = self.set.peek().current;
         if shown.playing && !transport.peek().playing {
             self.played_from.set(f64::from(seconds));
+        } else if shown.playing && song != self.played_in.get() {
+            // The set went on: the song's own start, not a place in the last.
+            let started = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().started_at());
+            self.played_from.set(started.unwrap_or(0.0));
         }
+        self.played_in.set(song);
         if *transport.peek() != shown {
             transport.set(shown);
         }

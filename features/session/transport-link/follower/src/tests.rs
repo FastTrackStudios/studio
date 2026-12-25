@@ -306,6 +306,12 @@ fn a_song_that_is_not_here_leaves_silence_not_the_song_before() {
         chaser.moves(&gone_to, here(1, 60.5, false), SONG_AGAIN_MS),
         vec![Move::GoToSong { entry: 2 }]
     );
+    // Opened, left, and gone back to much later: asked for as if new.
+    chaser.moves(&gone_to, here(2, 10.0, true), 5_000.0);
+    assert_eq!(
+        chaser.moves(&gone_to, here(3, 1.0, true), 60_000.0),
+        vec![Move::GoToSong { entry: 2 }]
+    );
 }
 
 #[test]

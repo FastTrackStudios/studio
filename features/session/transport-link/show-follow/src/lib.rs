@@ -123,10 +123,17 @@ impl Ask {
             return self;
         };
         let after = self == Ask::NextSong;
-        let beside = songs.iter().position(|song| *song == from).and_then(|at| match after {
+        let Some(at) = songs.iter().position(|song| *song == from) else {
+            // Not among this device's songs, nor which is beside it.
+            return Ask::GoToSong {
+                entry: from,
+                beside: Some(Beside { from, after }),
+            };
+        };
+        let beside = match after {
             true => songs.get(at + 1),
-            false => songs.get(at.checked_sub(1)?),
-        });
+            false => at.checked_sub(1).and_then(|before| songs.get(before)),
+        };
         beside.map_or(self, |entry| Ask::GoToSong {
             entry: *entry,
             beside: Some(Beside { from, after }),

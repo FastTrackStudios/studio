@@ -432,6 +432,7 @@ impl Chaser {
                 .chain(stop)
                 .collect();
         }
+        self.steering.song_asked = None;
         let mut moves = Vec::new();
         // Just opened, it's put in time at once: bent there, it would be out
         // for the song's first seconds.
