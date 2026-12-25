@@ -222,7 +222,10 @@ fn read_back<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, DriveErr
 
 impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
     async fn session(&self) -> Result<Session, DriveError> {
+        let asked = self.device.signed_in();
         match self.answer(SESSION, self.drive.session()).await {
+            // Somebody else signed in meanwhile, in another tab: not theirs to be kept for.
+            Ok(session) if session.signed_in && self.device.signed_in() != asked => Ok(session),
             Ok(session) if session.signed_in => {
                 let before: Option<Session> = self.kept(SESSION).await;
                 if before.is_some_and(|before| before.who != session.who) {

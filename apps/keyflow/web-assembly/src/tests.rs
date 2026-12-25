@@ -583,7 +583,7 @@ mod account {
         let device = Memory::default();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device), None);
             let chart = edited(&read(&account, &unsaved, &entries[1]), "Am");
             unsaved.changed(HARBOR, chart.clone());
             drive.network(Network::SignedOut);
@@ -611,7 +611,7 @@ mod account {
         device.full.set(true);
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device));
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device), None);
             unsaved.changed(HARBOR, edited(&read(&account, &unsaved, &entries[1]), "Am"));
             drive.network(Network::Down);
             pollster::block_on(keeper.flush());
