@@ -560,6 +560,30 @@ fn a_pedal_held_through_the_timeline_is_down_after_it() {
     assert!(player.sounding().0 > 0, "the pedal holds it");
 }
 
+/// Reset All Controllers lets the pedal up: what it held ends.
+#[test]
+fn a_reset_of_the_controllers_lets_the_pedal_up() {
+    let patch = Patch::new("reset");
+    let mut player = DocumentPlayer::new(ID, patch.bank(true), Some(patch.bank(true)), BLOCK).with_live_version();
+    let key = phrase().notes[0].pitch;
+    let struck = [
+        (0, LiveEvent::Cc { cc: 1, value: CC1 }),
+        (0, LiveEvent::Cc { cc: 64, value: 127 }),
+        (0, LiveEvent::NoteOn { note: key, velocity: 100 }),
+    ];
+    let _ = run(&mut player, None, false, &struck, QN as usize / 4);
+    let _ = run(&mut player, None, false, &[(0, LiveEvent::NoteOff { note: key })], QN as usize);
+    assert!(player.sounding().0 > 0, "the pedal holds it");
+    let _ = run(
+        &mut player,
+        None,
+        false,
+        &[(0, LiveEvent::Cc { cc: 121, value: 0 })],
+        2 * QN as usize,
+    );
+    assert_eq!(player.sounding(), (0, 0));
+}
+
 /// A patch loaded under a held pedal knows it's down.
 #[test]
 fn a_new_player_knows_the_pedal_is_down() {

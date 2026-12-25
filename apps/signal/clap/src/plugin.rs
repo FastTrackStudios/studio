@@ -88,6 +88,8 @@ pub struct Shared {
     /// The loader thread is done, loaded or not (a patch that doesn't open
     /// never sets `loaded`): what an offline render waits for.
     load_ended: AtomicBool,
+    /// The last load came to nothing: the next activation tries it again.
+    load_failed: AtomicBool,
     /// Which load is the latest: a host may activate twice in a row (REAPER
     /// does, realtime then offline), and only the last load's player plays.
     load_generation: AtomicU64,
@@ -154,6 +156,7 @@ impl Shared {
             spec: Mutex::new(None),
             loaded: AtomicBool::new(false),
             load_ended: AtomicBool::new(true),
+            load_failed: AtomicBool::new(false),
             load_generation: AtomicU64::new(0),
             rate: AtomicU32::new(0),
             host: AtomicPtr::new(std::ptr::null_mut()),
@@ -177,6 +180,14 @@ impl Shared {
 
     pub(crate) fn myself(&self) -> Option<Arc<Shared>> {
         self.me.upgrade()
+    }
+    /// How many loads were started, once the last has ended.
+    #[cfg(test)]
+    pub(crate) fn loads(&self) -> u64 {
+        while !self.load_ended.load(Ordering::Acquire) {
+            std::thread::yield_now();
+        }
+        self.load_generation.load(Ordering::Acquire)
     }
     pub(crate) fn host(&self) -> *const clap_host {
         self.host.load(Ordering::Acquire)
@@ -353,15 +364,17 @@ impl Shared {
         };
         let mut asked = lock(&self.asked);
         // A player built for longer blocks plays shorter ones.
-        if asked
-            .as_ref()
-            .is_some_and(|(has, at, longest, bounce)| *has == path && *at == rate && *longest >= max_block && *bounce == offline)
+        if !self.load_failed.load(Ordering::Acquire)
+            && asked
+                .as_ref()
+                .is_some_and(|(has, at, longest, bounce)| *has == path && *at == rate && *longest >= max_block && *bounce == offline)
         {
             return;
         }
         *asked = Some((path.clone(), rate, max_block, offline));
         self.loaded.store(false, Ordering::Release);
         self.load_ended.store(false, Ordering::Release);
+        self.load_failed.store(false, Ordering::Release);
         let generation = self.load_generation.fetch_add(1, Ordering::AcqRel) + 1;
         drop(asked);
         // Offline (CLAP's `render`, set by the host before activating): no
@@ -372,6 +385,8 @@ impl Shared {
         let spawned = std::thread::Builder::new().name("signal-clap-loader".into()).spawn(move || {
             shared.load(path, rate, max_block, policy, generation);
             if shared.load_generation.load(Ordering::Acquire) == generation {
+                // The patch's drive wasn't there, say.
+                shared.load_failed.store(!shared.loaded.load(Ordering::Acquire), Ordering::Release);
                 shared.load_ended.store(true, Ordering::Release);
             }
         });
@@ -410,7 +425,7 @@ impl Shared {
                 return;
             }
         };
-        let document = file.bank(patch.clone(), rate);
+        let mut document = file.bank(patch.clone(), rate);
         // The other banks read the document bank's samples. Nothing is
         // preloaded whole (a library's patch is gigabytes, most of it
         // articulations a part never plays): the warmer decodes what live
@@ -421,8 +436,11 @@ impl Shared {
         // it (Cinematic Studio Strings' 1st Violins: 3.4 GB).
         *lock(&self.warmer) = Some(file.bank(patch.clone(), rate));
         self.live_warmed.store(false, Ordering::Release);
-        let live = file.bank(patch.clone(), rate);
-        let shadow = file.bank(patch.clone(), rate);
+        let mut live = file.bank(patch.clone(), rate);
+        let mut shadow = file.bank(patch.clone(), rate);
+        for bank in [&mut document, &mut live, &mut shadow] {
+            bank.keep_finished_voices(KEPT_VOICES);
+        }
         let spec = document.instrument_spec(INSTRUMENT);
         let player = match DocumentPlayer::new(INSTRUMENT, document, Some(live), max_block).with_worker(shadow, policy) {
             Ok(mut player) => {
@@ -466,15 +484,16 @@ impl Shared {
         // After the spec: warming reads which articulation it opens on.
         if let Some(me) = self.myself() {
             // Waits for the audio thread's word that live input came (a
-            // flag it sets; it never calls out itself).
+            // flag it sets; it never calls out itself), and frees what that
+            // thread let go of, till the next load's.
             let spawned = std::thread::Builder::new().name("signal-clap-live-watch".into()).spawn(move || {
                 let weak = Arc::downgrade(&me);
                 drop(me);
-                while let Some(me) = weak.upgrade() {
+                while let Some(me) = weak.upgrade().filter(|me| me.load_generation.load(Ordering::Acquire) == generation) {
                     if me.live_asked.load(Ordering::Acquire) {
                         me.warm_live();
-                        return;
                     }
+                    crate::replay::Left::free(&me.left);
                     drop(me);
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 }
@@ -494,7 +513,13 @@ impl Shared {
         let mut names = Vec::new();
         if let Some(rig) = file.rig.as_ref() {
             match Rig::open(std::path::Path::new(rig), rate as f32, max_block) {
-                Ok(rig) => {
+                Ok(mut rig) => {
+                    // The patch last chosen in the window.
+                    let chosen = self.status.rig_patch.read().unwrap_or_else(PoisonError::into_inner).clone();
+                    if let Some(at) = rig.names().iter().position(|name| *name == chosen) {
+                        rig.open_on(at);
+                        rig.jump_to(at);
+                    }
                     tracing::info!(patches = rig.len(), "rig ready");
                     // Effect tails at a start: a replay of its own, on a bank
                     // sharing the samples.
@@ -541,6 +566,9 @@ pub struct SignalParams {
     /// instance's own transition and interval; empty: on, the patch's.
     #[persist = "live-version"]
     pub live_version: Arc<RwLock<String>>,
+    /// The rig's patch chosen in the window, by name; empty: the rig's own.
+    #[persist = "rig-patch"]
+    pub rig_patch: Arc<RwLock<String>>,
     #[persist = "editor-state"]
     pub editor_state: Arc<nice_plug_dioxus::DioxusState>,
 }
@@ -594,14 +622,16 @@ pub struct SignalClap {
 
 impl Default for SignalClap {
     fn default() -> Self {
+        let shared = Shared::new();
         Self {
             params: Arc::new(SignalParams {
+                rig_patch: Arc::clone(&shared.status.rig_patch),
                 patch: RwLock::new(String::new()),
                 editor_state: crate::editor::window(),
                 effect_tails: Arc::new(RwLock::new(String::new())),
                 live_version: Arc::new(RwLock::new(String::new())),
             }),
-            shared: Shared::new(),
+            shared,
             scratch: Vec::new(),
             events: Vec::with_capacity(MAX_EVENTS),
             marked: Vec::with_capacity(MAX_EVENTS),
@@ -779,6 +809,13 @@ impl Plugin for SignalClap {
             match *event {
                 // Not the channel's mode messages (all notes off…).
                 LiveEvent::Cc { cc, value } if cc < 120 => self.controllers[usize::from(cc)] = value,
+                LiveEvent::Cc {
+                    cc: sampler_bank::RESET_ALL_CONTROLLERS,
+                    ..
+                } => {
+                    sampler_bank::reset(&mut self.controllers);
+                    self.wheel = 8192;
+                }
                 LiveEvent::Bend { raw } => self.wheel = raw,
                 _ => {}
             }
@@ -853,6 +890,9 @@ impl Plugin for SignalClap {
             // anything the host marks live, is live (REAPER marks nothing).
             player.process_unclaimed(self.current.as_ref(), &t, &self.events, &self.marked, scratch);
         }
+        if let Ok(mut left) = shared.left.try_lock() {
+            player.take_finished_voices(|voice| left.take_voice(voice));
+        }
         for (i, [left, right]) in scratch.as_chunks::<2>().0.iter().enumerate() {
             output[0][i] = *left;
             output[1][i] = *right;
@@ -861,6 +901,10 @@ impl Plugin for SignalClap {
         ProcessStatus::Normal
     }
 }
+
+/// The finished voices each bank keeps for another thread to free: its whole
+/// pool may end in one block.
+const KEPT_VOICES: usize = 224;
 
 /// How long a replayed rig fades in over the one it replaces (live).
 const REPLAY_FADE_MS: u64 = 5;
@@ -884,13 +928,18 @@ impl SignalClap {
         let (Some(worker), Some(schedule)) = (self.replay.as_ref(), self.current.as_ref()) else {
             return false;
         };
-        if tails == crate::replay::EffectTails::Off || self.rig.is_none() {
+        let Some(opening) = self
+            .rig
+            .as_ref()
+            .map(Rig::opening)
+            .filter(|_| tails != crate::replay::EffectTails::Off)
+        else {
             return false;
-        }
+        };
         let rate = i64::from(self.shared.rate.load(Ordering::Relaxed));
         if self.offline {
             // No deadline offline: wait for the exact rig.
-            if worker.ask(schedule, &self.switches, 0, pos, block) {
+            if worker.ask(schedule, (&self.switches, opening), 0, pos, block) {
                 let rig = loop {
                     if let Some(rig) = worker.take(pos) {
                         break rig;
@@ -904,7 +953,7 @@ impl SignalClap {
         }
         let at = pos + rate * REPLAY_LEAD_MS as i64 / 1000;
         let from = at - (signal::TAIL_SECONDS * rate as f64) as i64;
-        if worker.ask(schedule, &self.switches, from, at, block) {
+        if worker.ask(schedule, (&self.switches, opening), from, at, block) {
             self.awaited = Some(at);
         }
         false
@@ -948,12 +997,13 @@ impl SignalClap {
         // The editor's word, then the playing patch back to it.
         let status = &self.shared.status;
         if let Ok(asked) = usize::try_from(status.asked.swap(-1, Ordering::Relaxed)) {
-            rig.switch(asked);
+            rig.choose(asked);
         }
         status.playing.store(rig.playing(), Ordering::Relaxed);
         let program = self.live_program.take();
         if let Some(program) = program.filter(|_| !t.playing) {
-            rig.switch(rig.patch_of_program(program));
+            // Play starts on it, not on the patch it was switched from.
+            rig.choose(rig.patch_of_program(program));
         }
         if !t.playing {
             self.awaited = None;

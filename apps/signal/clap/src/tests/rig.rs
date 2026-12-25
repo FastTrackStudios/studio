@@ -69,6 +69,16 @@ fn a_switch_fades_the_patch_left_out_over_signals_fade_and_a_jump_doesnt() {
 }
 
 #[test]
+fn a_patch_chosen_while_stopped_is_the_one_play_starts_on() {
+    let mut rig = rig();
+    rig.choose(1);
+    rig.place_at(0, &[]);
+    assert_eq!(rig.playing(), 1);
+    rig.place_at(2_000, &[(1_000, 0)]);
+    assert_eq!(rig.playing(), 0, "the timeline's own switches still have it");
+}
+
+#[test]
 fn the_program_in_force_is_the_last_switch_at_or_before_a_frame() {
     let switches = [(1_000, 2), (5_000, 0)];
     assert_eq!(program_at(&switches, 999), None);
@@ -179,4 +189,17 @@ fn a_state_naming_another_patch_is_one_to_load() {
     assert!(!shared.is_another("/nowhere/a.styx"));
     assert!(!shared.is_another(""), "a state that names none keeps the one it has");
     assert!(shared.is_another("/nowhere/b.styx"));
+}
+
+/// A patch that didn't open (its drive not there yet) is tried again at the
+/// next activation.
+#[test]
+fn a_patch_that_didnt_open_is_tried_again() {
+    let plugin = crate::plugin::SignalClap::default();
+    let shared = plugin.shared();
+    shared.activated_for(48_000, 256, false);
+    shared.open("/nowhere/a.styx".into());
+    assert_eq!(shared.loads(), 1);
+    shared.open("/nowhere/a.styx".into());
+    assert_eq!(shared.loads(), 2);
 }

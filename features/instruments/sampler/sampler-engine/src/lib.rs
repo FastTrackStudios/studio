@@ -170,13 +170,9 @@ impl Moved {
     fn hear(&mut self, [status, data1, data2]: [u8; 3]) {
         let channel = usize::from(status & 0x0f);
         match status & 0xf0 {
-            // Reset all controllers.
-            0xb0 if data1 == 121 => {
+            0xb0 if data1 == sampler_bank::RESET_ALL_CONTROLLERS => {
                 self.wheels[channel] = None;
-                for at in [1, 2, 64, 65, 66, 67] {
-                    self.controllers[channel][at] = sampler_bank::UNMOVED;
-                }
-                self.controllers[channel][11] = sampler_bank::UNMOVED;
+                sampler_bank::reset(&mut self.controllers[channel]);
             }
             0xb0 => {
                 if let Some(at) = self.controllers[channel].get_mut(usize::from(data1)) {

@@ -103,6 +103,9 @@ enum Links {
         dial: RigDial,
         link: lan_carrier::Link,
         device: String,
+        /// The screen made for the rig linked: another page and back finds it
+        /// as it was left.
+        live: Option<(Arc<LinkedRig>, Rc<Live>)>,
     },
 }
 
@@ -292,6 +295,7 @@ impl Desktop {
                     dial,
                     link,
                     device: device.clone(),
+                    live: None,
                 }
             }
         };
@@ -398,6 +402,12 @@ impl Desktop {
             done.extend(state.gestures.feed(edge, since(at)).map(|gesture| (gesture, at)));
         }
         done.extend(state.gestures.due(since(now)).into_iter().map(|gesture| (gesture, now)));
+        if !done.is_empty()
+            && let Links::Device { server: Some(served), .. } = &mut state.links
+        {
+            // A phone left on its tuner doesn't keep the player silent.
+            served.server.heard_again();
+        }
         for (gesture, at) in done {
             tracing::info!(?gesture, "signal: the pedal");
             match gesture {
@@ -1224,18 +1234,25 @@ impl SignalHost for Desktop {
 
     fn live(&self) -> Rc<Live> {
         let mut state = self.state.borrow_mut();
-        if let Links::Controller { dial, device, .. } = &state.links {
+        if let Links::Controller { dial, device, live, .. } = &mut state.links {
             let held = dial.linked().map(|(linked, value)| {
+                if let Some((rig, live)) = live
+                    && Arc::ptr_eq(rig, &linked)
+                {
+                    return live.clone();
+                }
                 let profile = serde_json::from_value::<Profile>(value).unwrap_or_else(|_| self.library_profile());
-                let mut live = Live::held(linked, device.clone(), profile);
+                let mut made = Live::held(linked.clone(), device.clone(), profile);
                 // The set's songs and sections are played from here too.
-                live.footswitch = Some(self.pedal.clone());
+                made.footswitch = Some(self.pedal.clone());
                 // What was stepped with no rig there doesn't all play now.
                 let _ = self.pedal.take_actions();
                 let _ = self.pedal.take_programmed();
-                live
+                let made = Rc::new(made);
+                *live = Some((linked, made.clone()));
+                made
             });
-            return Rc::new(held.unwrap_or_else(|| Live::unplugged(self.library_profile())));
+            return held.unwrap_or_else(|| Rc::new(Live::unplugged(self.library_profile())));
         }
         let footswitch: Arc<dyn FootController> = self.pedal.clone();
         let Some(open) = state.tabs.active_mut() else {

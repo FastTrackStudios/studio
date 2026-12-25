@@ -302,7 +302,7 @@ pub struct Rig {
     pub trying: Signal<Option<Trying>>,
     pub health: Signal<Health>,
     pub toast: Signal<Option<(String, Instant)>>,
-    pub pressed: Signal<Option<Press>>,
+    pub pressed: Signal<Vec<Press>>,
     pub taps: Signal<logic::TapTempo>,
     pub tuner: Signal<TunerView>,
     /// The block preset last applied to each block (by block id): what the
@@ -442,7 +442,7 @@ impl Rig {
             selected: Signal::new(None),
             health: Signal::new(Health::default()),
             toast: Signal::new(None),
-            pressed: Signal::new(None),
+            pressed: Signal::new(Vec::new()),
             taps: Signal::new(logic::TapTempo::default()),
             tuner: Signal::new(TunerView::default()),
             filling: Signal::new(None),
@@ -556,18 +556,22 @@ impl Rig {
     /// A main-row switch went down.
     pub fn switch_down(&self, switch: usize) {
         let mut pressed = self.pressed;
-        pressed.set(Some(Press {
+        let mut down = pressed.write();
+        down.retain(|press| press.switch != switch);
+        down.push(Press {
             switch,
             at: Instant::now(),
             held: false,
-        }));
+        });
     }
 
     /// A main-row switch came up: a tap, unless its hold already fired.
     pub fn switch_up(&self, switch: usize) {
         let mut pressed = self.pressed;
-        let press = pressed.take();
-        if let Some(press) = press.filter(|press| press.switch == switch && !press.held) {
+        // Its own press: another finger's, on another switch, stays down.
+        let at = pressed.peek().iter().position(|press| press.switch == switch);
+        let press = at.map(|at| pressed.write().remove(at));
+        if let Some(press) = press.filter(|press| !press.held) {
             let hold = logic::is_hold(press.at.elapsed());
             self.by_hand(PerformAction::Press { switch, hold });
         }
@@ -576,8 +580,9 @@ impl Rig {
     /// The pointer left a switch: the press is let go, nothing fires.
     pub fn switch_left(&self, switch: usize) {
         let mut pressed = self.pressed;
-        if pressed.peek().is_some_and(|press| press.switch == switch && !press.held) {
-            pressed.set(None);
+        let gone = |press: &Press| press.switch == switch && !press.held;
+        if pressed.peek().iter().any(gone) {
+            pressed.write().retain(|press| !gone(press));
         }
     }
 
@@ -1164,9 +1169,13 @@ impl Rig {
             .find(|b| b.id == block)
             // As it's shown and heard: the song's own values too.
             .map(|b| self.shown(&b))
-            .map(|b| signal_performance::presets::BlockPreset {
-                params: b.params,
-                bypass: b.bypass,
+            .map(|b| {
+                // What it leaves at its default is part of how it sounds.
+                let mut params = b.params.clone();
+                for parameter in self.live.rig.parameters_of(&b).unwrap_or_default() {
+                    params.entry(signal::parameter_key(&parameter.id)).or_insert(parameter.default);
+                }
+                signal_performance::presets::BlockPreset { params, bypass: b.bypass }
             })
     }
 
@@ -1616,7 +1625,12 @@ impl Rig {
     /// The rig to patch `id`; false when it hasn't it.
     fn ask(&self, id: &str) -> bool {
         self.live.asked.set(Some(Instant::now()));
-        self.live.rig.play(id)
+        let plays = self.live.rig.play(id);
+        if plays {
+            // Back on the one before by somebody else's hand is a change.
+            self.live.heard.replace(id.to_owned());
+        }
+        plays
     }
 
     /// Another controller of the rig (a phone, the pedal at the device)
@@ -1705,16 +1719,13 @@ impl Rig {
         }
         self.take_waiting();
         let mut pressed = self.pressed;
-        let press = *pressed.peek();
-        if let Some(press) = press
-            && !press.held
-            && logic::is_hold(press.at.elapsed())
-        {
-            pressed.set(Some(Press { held: true, ..press }));
-            self.by_hand(PerformAction::Press {
-                switch: press.switch,
-                hold: true,
-            });
+        let due = |press: &Press| !press.held && logic::is_hold(press.at.elapsed());
+        let held: Vec<usize> = pressed.peek().iter().filter(|press| due(press)).map(|press| press.switch).collect();
+        for switch in held {
+            for press in pressed.write().iter_mut().filter(|press| press.switch == switch) {
+                press.held = true;
+            }
+            self.by_hand(PerformAction::Press { switch, hold: true });
         }
         if let Some(reading) = self.live.tuner.take() {
             let mut tuner = self.tuner;
@@ -2015,6 +2026,34 @@ mod tests {
         assert_eq!((empty.stacks.len(), empty.stacks[0].patches.len()), (1, 1));
         assert!(crate::rig::blocks(&empty).is_empty(), "nothing in it");
         assert_eq!(new_profile(NewProfile::Copy, "C", &loaded, &factory).stacks, loaded.stacks);
+    }
+
+    #[test]
+    fn a_second_switch_pressed_leaves_the_first_down() {
+        after_on(guitar, |rig, _| {
+            let down = || rig.pressed.peek().iter().map(|press| press.switch).collect::<Vec<_>>();
+            rig.switch_down(0);
+            rig.switch_down(1);
+            assert_eq!(down(), [0, 1]);
+            rig.switch_up(0);
+            assert_eq!(down(), [1]);
+        });
+    }
+
+    #[test]
+    fn a_saved_preset_says_every_setting_the_defaults_too() {
+        after_on(guitar, |rig, _| {
+            let block = crate::rig::blocks(&rig.profile.peek())
+                .into_iter()
+                .find(|b| b.id == "delay")
+                .expect("a delay");
+            let settings = rig.live.rig.parameters_of(&block).expect("its settings");
+            let preset = rig.as_preset("delay").expect("a preset");
+            assert!(!settings.is_empty());
+            for each in settings {
+                assert!(preset.params.contains_key(&signal::parameter_key(&each.id)), "{:?}", each.id);
+            }
+        });
     }
 
     #[test]

@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::Thread;
 
 use sampler_bank::{BlockTransport, RealtimeScheduler, SamplerBank, Schedule};
+use sampler_dsp::engine::voice::Voice;
 use signal::Patches;
 
 use crate::rig::{Rig, Switches};
@@ -98,15 +99,24 @@ impl Replayer {
     }
 
     /// The rig at frame `to`: built fresh, the sampler's output from `from`
-    /// to `to` played through it (switches in place), discarded. `block`
+    /// to `to` played through it (switches in place, `opening` before the
+    /// first), discarded. `block`
     /// lays the pieces where the plug-in's blocks fell (multiples of it from
     /// 0), so the rig runs over the same pieces a play-through did.
     ///
     /// # Errors
     ///
     /// When the rig doesn't build.
-    pub fn rig_at(&mut self, schedule: &Arc<Schedule>, switches: &Switches, from: i64, to: i64, block: usize) -> Result<Rig, String> {
+    pub fn rig_at(
+        &mut self,
+        schedule: &Arc<Schedule>,
+        (switches, opening): (&Switches, usize),
+        from: i64,
+        to: i64,
+        block: usize,
+    ) -> Result<Rig, String> {
         let mut rig = Rig::build(&self.patches, self.rate as f32, self.max_block)?;
+        rig.open_on(opening);
         let block = block.clamp(1, self.max_block) as i64;
         // From a block's edge at or before `from`.
         let from = (from.clamp(0, to.max(0)) / block) * block;
@@ -141,18 +151,24 @@ impl Replayer {
 pub struct Left {
     pub rigs: Vec<Rig>,
     pub workers: Vec<Arc<Worker>>,
+    /// The sampler's voices that ended.
+    pub voices: Vec<Voice>,
 }
 
 impl Left {
     /// The most kept of each: the room is made here, never by the audio
     /// thread.
     const MOST: usize = 8;
+    /// A chord's end under the pedal, a few times over (a voice is about
+    /// 10 KB).
+    const VOICES: usize = 256;
 
     #[must_use]
     pub fn new() -> Left {
         Left {
             rigs: Vec::with_capacity(Self::MOST),
             workers: Vec::with_capacity(Self::MOST),
+            voices: Vec::with_capacity(Self::VOICES),
         }
     }
 
@@ -160,6 +176,14 @@ impl Left {
     #[must_use]
     pub fn has_room(&self) -> bool {
         self.rigs.len() + 2 <= Self::MOST && self.workers.len() < Self::MOST
+    }
+
+    /// Take a finished voice to be freed (the audio thread); with no room it
+    /// ends here.
+    pub fn take_voice(&mut self, voice: Voice) {
+        if self.voices.len() < Self::VOICES {
+            self.voices.push(voice);
+        }
     }
 
     /// Take `rig` to be freed (the audio thread), or give it back: no room,
@@ -180,8 +204,9 @@ impl Left {
         let mut kept = lock(left);
         let rigs: Vec<Rig> = kept.rigs.drain(..).collect();
         let workers: Vec<Arc<Worker>> = kept.workers.drain(..).collect();
+        let voices: Vec<Voice> = kept.voices.drain(..).collect();
         drop(kept);
-        drop((rigs, workers));
+        drop((rigs, workers, voices));
     }
 }
 
@@ -195,6 +220,8 @@ impl Default for Left {
 struct Request {
     schedule: Arc<Schedule>,
     switches: Arc<Switches>,
+    /// The patch before the first of them.
+    opening: usize,
     from: i64,
     to: i64,
     block: usize,
@@ -231,7 +258,13 @@ impl Worker {
                     std::thread::park();
                     continue;
                 };
-                match replayer.rig_at(&request.schedule, &request.switches, request.from, request.to, request.block) {
+                match replayer.rig_at(
+                    &request.schedule,
+                    (&request.switches, request.opening),
+                    request.from,
+                    request.to,
+                    request.block,
+                ) {
                     Ok(rig) => {
                         // A rig not taken yet is freed here, on this thread.
                         let old = lock(&give).replace((request.to, rig));
@@ -252,13 +285,14 @@ impl Worker {
     /// Ask for the rig at `to`, replayed from `from` in pieces of `block`
     /// (the audio thread: it moves `Arc`s in and wakes the thread; with the
     /// slot busy this very moment, false: ask again next block).
-    pub fn ask(&self, schedule: &Arc<Schedule>, switches: &Arc<Switches>, from: i64, to: i64, block: usize) -> bool {
+    pub fn ask(&self, schedule: &Arc<Schedule>, (switches, opening): (&Arc<Switches>, usize), from: i64, to: i64, block: usize) -> bool {
         let Ok(mut slot) = self.asked.try_lock() else { return false };
         // A request replaced unread lets go of its `Arc`s only (the
         // annotator holds what they point at).
         *slot = Some(Request {
             schedule: Arc::clone(schedule),
             switches: Arc::clone(switches),
+            opening,
             from,
             to,
             block,

@@ -269,8 +269,22 @@ pub struct DocumentPlayer {
 /// The pitch wheel let go of.
 const WHEEL_AT_REST: u16 = 8192;
 
+/// The mode message that puts the controllers back.
+pub const RESET_ALL_CONTROLLERS: u8 = 121;
+
 /// In a list of controllers' values, one nobody moved.
 pub const UNMOVED: u8 = 0xff;
+
+/// Where [`RESET_ALL_CONTROLLERS`] puts the controllers that were moved: the
+/// pedals up, expression open. The dynamics (1) and the vibrato (2) stay, as
+/// the sampler has them.
+pub fn reset(controllers: &mut [u8; 120]) {
+    for (cc, rest) in [(64, 0), (65, 0), (66, 0), (67, 0), (11, 127)] {
+        if controllers[cc] != UNMOVED {
+            controllers[cc] = rest;
+        }
+    }
+}
 
 /// The controllers' values to tell a bank that comes later, in the order it
 /// takes them: the dynamics (1) last, as what it picks is of the articulation
@@ -450,8 +464,23 @@ impl DocumentPlayer {
     /// A controller moved live. A mode message (all notes off…) is no
     /// controller.
     fn moved(&mut self, cc: u8, value: u8) {
+        if cc == RESET_ALL_CONTROLLERS {
+            reset(&mut self.controllers);
+            self.wheel = WHEEL_AT_REST;
+            return;
+        }
         if let Some(at) = self.controllers.get_mut(usize::from(cc)) {
             *at = value;
+        }
+    }
+
+    /// Hand the voices that finished since the last call to `give`, to be
+    /// freed on another thread
+    /// ([`SamplerBank::keep_finished_voices`]). Real-time safe.
+    pub fn take_finished_voices(&mut self, mut give: impl FnMut(sampler_dsp::engine::voice::Voice)) {
+        self.doc.take_finished_voices(&mut give);
+        if let Some(live) = self.live.as_deref_mut() {
+            live.take_finished_voices(&mut give);
         }
     }
 

@@ -78,13 +78,12 @@ impl Places {
     /// Every file path in `profile` through `each` ([`Places::resolve`],
     /// [`Places::portable`]).
     pub fn map_profile(&self, profile: &mut Profile, each: impl Fn(&Places, &str) -> String) {
-        let blocks = profile
-            .stacks
-            .iter_mut()
-            .flat_map(|stack| &mut stack.patches)
-            .flat_map(|patch| &mut patch.chain.lanes)
-            .flat_map(|lane| &mut lane.blocks);
-        self.map_blocks(blocks, each);
+        for patch in profile.stacks.iter_mut().flat_map(|stack| &mut stack.patches) {
+            let playing = patch.chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks);
+            // And the blocks it keeps to go back to.
+            let kept = patch.variations.iter_mut().map(|variation| &mut variation.block);
+            self.map_blocks(playing.chain(kept), &each);
+        }
     }
 
     /// Every file path in `blocks` through `each`: a NAM block's capture
@@ -186,6 +185,22 @@ mod tests {
         ] {
             assert_eq!(places.resolve(&places.portable(path)), path);
         }
+    }
+
+    #[test]
+    fn a_blocks_kept_variations_are_mapped_too() {
+        let mut profile = signal_performance::worship_bass("/c");
+        let patch = &mut profile.stacks[0].patches[0];
+        let mut block = Block::signal("cab", "cab");
+        block.asset = Some(signal::AssetRef::path("captures/ir.wav"));
+        patch.variations = vec![signal_performance::blocks::Variation {
+            name: "Before".into(),
+            block,
+        }];
+        here().map_profile(&mut profile, Places::resolve);
+        let kept = profile.stacks[0].patches[0].variations[0].block.asset.clone();
+        let ir = here().resolve("captures/ir.wav");
+        assert_eq!(kept, Some(signal::AssetRef::path(&ir)));
     }
 
     #[test]
