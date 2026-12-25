@@ -19,8 +19,6 @@ pub fn LibraryNotes() -> Element {
     // with the same button: one of them, not both.
     let said_by_import = keyflow.imports.read().said.is_some() && banner.as_ref().is_some_and(|banner| banner.offer.is_some());
     let banner = banner.filter(|_| !said_by_import);
-    let opening = keyflow.opening.read().clone();
-    let mut opening_signal = keyflow.opening;
     let size = if keyflow.phone() {
         format!(
             "height:{}px; padding:0 18px; font:700 14px system-ui, sans-serif;",
@@ -45,6 +43,17 @@ pub fn LibraryNotes() -> Element {
                 }
             }
         }
+        OpeningSong {}
+    }
+}
+
+/// The song being read to be opened, or why it couldn't be.
+#[component]
+pub(crate) fn OpeningSong() -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut opening_signal = keyflow.opening;
+    let opening = opening_signal.read().clone();
+    rsx! {
         if let Some(said) = opening.said() {
             div {
                 "data-opening-song": if matches!(opening, Opening::Failed { .. }) { "failed" } else { "reading" },

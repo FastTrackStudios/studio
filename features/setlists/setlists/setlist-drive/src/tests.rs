@@ -180,3 +180,21 @@ fn paths_go_between_the_store_and_drive() {
     assert!(read_first(&DocPath::new("Studio/Setlists/People/jt.person").unwrap()));
     assert!(!read_first(&path), "a session is read when its set opens");
 }
+
+#[test]
+fn a_set_taken_away_elsewhere_goes_here_and_one_changed_here_stays() {
+    let drive = drive();
+    let (here, there) = (opened(&drive), opened(&drive));
+    let _heard = [watch(&here, || false, || {}), watch(&there, || false, || {})];
+    there.store.write(&evening(), "changed there").unwrap();
+    drive.remove(&org(), &at("Studio/Setlists/Evening.setlist"));
+    assert!(!here.store.exists(&evening()));
+    assert_eq!(pollster::block_on(save(&there)).unwrap().written, 1);
+    assert_eq!(here.store.read(&evening()).unwrap(), "changed there");
+    // Not told of it: Drive says so when it's written.
+    let last = opened(&drive);
+    drive.remove(&org(), &at("Studio/Setlists/Evening.setlist"));
+    last.store.write(&evening(), "changed last").unwrap();
+    assert_eq!(pollster::block_on(save(&last)).unwrap().written, 1);
+    assert_eq!(opened(&drive).store.read(&evening()).unwrap(), "changed last");
+}

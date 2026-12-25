@@ -3,7 +3,6 @@
 //! and on Drive soon after (`setlist-drive`, the same rules Studio's pages
 //! keep them by).
 
-use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -11,7 +10,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId, Subscription};
-use kept_drive_access::Device;
+use kept_drive_access::{Claim, Device};
 use keyflow_pages::setlists::{Projects, Setlists, start};
 use keyflow_pages::state::Entry;
 use launcher_model::editing::{self, Open, Shelf};
@@ -19,7 +18,7 @@ use launcher_model::navigation::Opened;
 use launcher_model::{Launcher, RunningOrder};
 use launcher_view::editing::Change;
 use setlist::{Date, SetlistAction, SetlistId, SetlistStore as _};
-use setlist_drive::{Library, PutAway, Saved, doc_path};
+use setlist_drive::{Library, PutAway, Saved, Waiting, doc_path};
 use setlist_files::FolderStore;
 use text_files::{InMemory as _, MemoryFiles};
 
@@ -56,14 +55,75 @@ pub trait Sets {
 /// The setlists being read.
 pub type Reading = Pin<Box<dyn Future<Output = Result<Rc<dyn Sets>, String>>>>;
 
-/// Reads the account's setlists, when they're first looked at.
+/// Reads the account's setlists: when they're first looked at, or at once
+/// when an earlier page left changes to be written.
 #[derive(Clone)]
-pub struct Reads(pub Rc<dyn Fn() -> Reading>);
+pub struct Reads {
+    read: Rc<dyn Fn() -> Reading>,
+    left: Rc<dyn Fn() -> Pin<Box<dyn Future<Output = bool>>>>,
+}
 
 impl PartialEq for Reads {
     fn eq(&self, other: &Reads) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Rc::ptr_eq(&self.read, &other.read)
     }
+}
+
+/// How many pages on one device each keep what waits in a place of their own.
+const PLACES: usize = 8;
+
+/// The places under `key`, the first where it always was.
+fn places(key: &str) -> impl Iterator<Item = String> {
+    (0..PLACES).map(move |n| match n {
+        0 => key.to_owned(),
+        n => format!("{key}/{n}"),
+    })
+}
+
+/// What's kept that this build can't read, beside its place: never thrown away.
+fn unread(place: &str) -> String {
+    format!("{place}/unread")
+}
+
+/// What waits on this device and no open page has.
+struct Left {
+    /// This page's own place; none when as many pages as there are places are open.
+    own: Option<(String, Claim)>,
+    /// Those of closed pages.
+    others: Vec<(String, Claim)>,
+    waiting: Vec<Waiting>,
+}
+
+async fn left<S: Device>(device: &S, key: &str) -> Left {
+    let mut left = Left {
+        own: None,
+        others: Vec::new(),
+        waiting: Vec::new(),
+    };
+    for place in places(key) {
+        let Some(claim) = device.claim(&place).await else { continue };
+        let kept = device.get(&place).await;
+        let had = kept.is_some();
+        if let Some(kept) = kept {
+            match Waiting::from_json(&kept) {
+                Some(waiting) => left.waiting.push(waiting),
+                None if device.put(&unread(&place), kept).await => {
+                    tracing::warn!(
+                        keyflow.place = place,
+                        "setlist changes put away don't read, and are kept as they are"
+                    );
+                }
+                // Left where it is, and the place with it.
+                None => continue,
+            }
+        }
+        match had {
+            _ if left.own.is_none() => left.own = Some((place, claim)),
+            true => left.others.push((place, claim)),
+            false => {}
+        }
+    }
+    left
 }
 
 /// `org`'s setlists on `drive`; what isn't written there yet is kept on
@@ -74,17 +134,47 @@ where
     S: Device + Clone + 'static,
 {
     let key = format!("setlists/{}/{}", org.0, who.unwrap_or_default());
-    Reads(Rc::new(move || {
+    let waits = {
+        let (device, key) = (device.clone(), key.clone());
+        move || -> Pin<Box<dyn Future<Output = bool>>> {
+            let (device, key) = (device.clone(), key.clone());
+            Box::pin(async move {
+                for place in places(&key) {
+                    if device.get(&place).await.is_some() {
+                        return true;
+                    }
+                }
+                false
+            })
+        }
+    };
+    let read = move || -> Reading {
         let (drive, org, device, key) = (drive.clone(), org.clone(), device.clone(), key.clone());
         Box::pin(async move {
             let opened = open(drive, org)
                 .await
                 .map_err(|why| format!("Your setlists couldn't be read: {why}"))?;
-            let kept = device.get(&key).await;
-            opened.resume(kept.as_deref(), put_away(device, key));
+            resume(&opened, device, &key).await;
             Ok(Rc::new(opened) as Rc<dyn Sets>)
         })
-    }))
+    };
+    Reads {
+        read: Rc::new(read),
+        left: Rc::new(waits),
+    }
+}
+
+/// What closed pages left on `device` done here again, and from now on kept
+/// there in this page's own place.
+async fn resume<D: DriveAccess, S: Device + Clone + 'static>(sets: &Over<D>, device: S, key: &str) {
+    let Left { own, others, waiting } = left(&device, key).await;
+    sets.resume(waiting, put_away(device.clone(), own));
+    // Theirs goes once it's in this page's.
+    if sets.kept().await {
+        for (place, _claim) in others {
+            device.remove(&place).await;
+        }
+    }
 }
 
 /// # Errors
@@ -98,27 +188,19 @@ pub async fn open<D: DriveAccess + Clone + 'static>(drive: D, org: OrgId) -> Res
     .await
 }
 
-/// What waits put away on `device` under `key`, one at a time, the newest last.
-fn put_away<S: Device + Clone + 'static>(device: S, key: String) -> PutAway {
-    let next: Rc<RefCell<Option<Vec<u8>>>> = Rc::default();
-    let putting = Rc::new(Cell::new(false));
+/// What waits put away on `device` in this page's `own` place.
+fn put_away<S: Device + Clone + 'static>(device: S, own: Option<(String, Claim)>) -> PutAway {
+    let own = Rc::new(own);
     Rc::new(move |json| {
-        *next.borrow_mut() = Some(json);
-        if putting.replace(true) {
-            return;
-        }
-        let (device, key, next, putting) = (device.clone(), key.clone(), next.clone(), putting.clone());
-        spawn(Box::pin(async move {
-            loop {
-                let Some(json) = next.take() else { break };
-                if json.is_empty() {
-                    device.remove(&key).await;
-                } else {
-                    device.put(&key, json).await;
-                }
+        let (device, own) = (device.clone(), own.clone());
+        Box::pin(async move {
+            let Some((place, _claim)) = &*own else { return false };
+            if json.is_empty() {
+                device.remove(place).await;
+                return true;
             }
-            putting.set(false);
-        }));
+            device.put(place, json).await
+        })
     })
 }
 
@@ -131,7 +213,8 @@ fn spawn(work: Pin<Box<dyn Future<Output = ()>>>) {
 }
 
 /// What to say of a save that didn't go through as asked; none when it did.
-fn wrong(saved: Result<Saved, DriveError>) -> Option<Wrong> {
+/// `kept`: what waits is on this device.
+fn wrong(saved: Result<Saved, DriveError>, kept: bool) -> Option<Wrong> {
     let (why, again) = match saved {
         Ok(saved) if saved.lost > 0 => (
             "Changed elsewhere first, and part of what you changed is no longer in the set".to_owned(),
@@ -141,6 +224,10 @@ fn wrong(saved: Result<Saved, DriveError>) -> Option<Wrong> {
         Ok(_) => (
             "Changed elsewhere first: the set is as it was left there. Make the edit again.".to_owned(),
             false,
+        ),
+        Err(DriveError::Unreachable { .. }) if !kept => (
+            "No connection: leave this page open until it is back, or what you changed is lost".to_owned(),
+            true,
         ),
         Err(DriveError::Unreachable { .. }) => ("No connection: the setlist is saved once it is back".to_owned(), true),
         Err(why) => (format!("The setlist isn't saved: {why}"), false),
@@ -170,7 +257,8 @@ impl<D: DriveAccess + Clone + 'static> Sets for Over<D> {
     }
 
     fn keep(&self, told: Box<dyn Fn(Option<Wrong>)>) {
-        setlist_drive::save_soon(self, move |saved| told(wrong(saved)));
+        let sets = self.clone();
+        setlist_drive::save_soon(self, move |saved| told(wrong(saved, sets.is_kept())));
     }
 
     fn waits(&self) -> bool {
@@ -231,7 +319,7 @@ pub fn use_setlists(reads: Option<Reads>, looked: ReadSignal<bool>, today: Date,
     let mut home = use_signal(Launcher::default);
     let mut shelf = use_signal(Shelf::default);
     let (mut at, mut order) = (use_signal(start), use_signal(|| None));
-    let (up, leaving) = (use_signal(|| None), use_signal(|| None));
+    let (up, coming) = (use_signal(|| None), use_signal(|| None));
     let mut sets = use_signal(|| None::<Rc<dyn Sets>>);
     // Told, while the page is up, what other devices change.
     let mut heard = use_signal(Vec::<Subscription>::new);
@@ -292,17 +380,32 @@ pub fn use_setlists(reads: Option<Reads>, looked: ReadSignal<bool>, today: Date,
         tries += 1;
     });
     let show = use_callback(move |_: SetlistId| refresh(()));
-    // Read when they're first looked at, and at the next look if that failed.
+    // Read when they're first looked at, and at the next look if that failed;
+    // looked at or not, when a page closed too soon left something to write.
     let mut reading = use_signal(|| false);
+    let mut left = use_signal(|| false);
+    use_future({
+        let reads = reads.clone();
+        move || {
+            let reads = reads.clone();
+            async move {
+                if let Some(reads) = reads {
+                    left.set((reads.left)().await);
+                }
+            }
+        }
+    });
     use_effect({
         let reads = reads.clone();
         move || {
-            let Some(reads) = reads.clone().filter(|_| looked()) else { return };
+            let Some(reads) = reads.clone().filter(|_| looked() || left()) else {
+                return;
+            };
             if sets.peek().is_some() || reading.replace(true) {
                 return;
             }
             dioxus::prelude::spawn(async move {
-                match (reads.0)().await {
+                match (reads.read)().await {
                     Ok(read) => {
                         // Ours is on top of what came: written too.
                         heard.set(read.watch(Box::new(move || {
@@ -332,7 +435,7 @@ pub fn use_setlists(reads: Option<Reads>, looked: ReadSignal<bool>, today: Date,
         at,
         order,
         up,
-        leaving,
+        coming,
         act: Some(act),
         show,
         projects,
@@ -344,6 +447,7 @@ pub fn use_setlists(reads: Option<Reads>, looked: ReadSignal<bool>, today: Date,
 #[cfg(test)]
 mod tests {
     use drive_access_fake::{FakeDrive, Network};
+    use kept_drive_access::memory::Memory;
     use launcher_model::editing::{NewSet, Playing, add_song, make, open_entry};
 
     use super::*;
@@ -393,7 +497,7 @@ mod tests {
         let drive = drive();
         let here = read(&drive);
         let id = made(&here);
-        assert_eq!(wrong(pollster::block_on(setlist_drive::save(&here))), None);
+        assert_eq!(save(&here), None);
 
         let there = read(&drive);
         let shelf = Sets::shelf(&there);
@@ -425,9 +529,9 @@ mod tests {
         let here = read(&drive);
         made(&here);
         drive.network(Network::Down);
-        assert!(wrong(pollster::block_on(setlist_drive::save(&here))).unwrap().again);
+        assert!(save(&here).unwrap().again);
         drive.network(Network::Up);
-        assert_eq!(wrong(pollster::block_on(setlist_drive::save(&here))), None);
+        assert_eq!(save(&here), None);
     }
 
     /// `name`'s song put in `set`, as the pages do it.
@@ -442,8 +546,20 @@ mod tests {
         order.songs().iter().map(|row| row.title.clone()).collect()
     }
 
-    fn save(sets: &Over<FakeDrive>) -> Option<Wrong> {
-        wrong(pollster::block_on(setlist_drive::save(sets)))
+    fn save<D: DriveAccess + Clone + 'static>(sets: &Over<D>) -> Option<Wrong> {
+        wrong(pollster::block_on(setlist_drive::save(sets)), sets.is_kept())
+    }
+
+    type OnDevice = kept_drive_access::Kept<FakeDrive, Memory>;
+
+    /// A page on `device`, as the site opens one: what was read is on the
+    /// device too, and so is what waits.
+    fn page(drive: &FakeDrive, device: &Memory) -> Over<OnDevice> {
+        pollster::block_on(async {
+            let sets = open(OnDevice::new(drive.clone(), device.clone()), org()).await.unwrap();
+            resume(&sets, device.clone(), "setlists").await;
+            sets
+        })
     }
 
     #[test]
@@ -503,27 +619,15 @@ mod tests {
 
     #[test]
     fn a_set_changed_with_no_network_is_written_by_the_next_page() {
-        use kept_drive_access::{Kept, memory::Memory};
-        let drive = drive();
-        let device = Memory::default();
-        let page = |drive: &FakeDrive| {
-            // As the site has it: what was read is on the device too.
-            let sets = pollster::block_on(open(Kept::new(drive.clone(), device.clone()), org())).unwrap();
-            let kept = pollster::block_on(device.get("setlists"));
-            let device = device.clone();
-            sets.resume(
-                kept.as_deref(),
-                Rc::new(move |json| pollster::block_on(device.put("setlists", json))),
-            );
-            sets
-        };
+        let (drive, device) = (drive(), Memory::default());
+        let page = |drive: &FakeDrive| page(drive, &device);
         let first = page(&drive);
         let id = made(&first);
-        assert_eq!(wrong(pollster::block_on(setlist_drive::save(&first))), None);
+        assert_eq!(save(&first), None);
         drive.network(Network::Down);
         let away = page(&drive);
         add(&away, &id, "Harbor");
-        assert!(wrong(pollster::block_on(setlist_drive::save(&away))).unwrap().again);
+        assert!(save(&away).unwrap().again);
         drop(away);
         // Opened again, still with none: it's there, and waits.
         let still = page(&drive);
@@ -536,10 +640,180 @@ mod tests {
         add(&there, &id, "Tide");
         assert_eq!(save(&there), None);
         let back = page(&drive);
-        assert_eq!(wrong(pollster::block_on(setlist_drive::save(&back))), None);
+        assert_eq!(save(&back), None);
         assert!(!back.waits());
         assert_eq!(titles(&read(&drive), &id), ["Harbor", "Tide", "Tide", "Harbor"], "once each");
         // A page after it has nothing left to do again.
         assert!(!page(&drive).waits());
+    }
+
+    fn entry(sets: &dyn Sets, set: &SetlistId, n: usize) -> setlist::Entry {
+        sets.shelf().setlists.get(set).unwrap().entries[n].clone()
+    }
+
+    fn noted(set: &SetlistId, entry: &setlist::Entry, notes: &str) -> SetlistAction {
+        SetlistAction::SetEntryNotes {
+            setlist: set.clone(),
+            entry: entry.id,
+            notes: notes.to_owned(),
+        }
+    }
+
+    /// Drive lists the newer version, and then only this device's older text is to be had.
+    #[test]
+    fn an_older_text_from_the_device_is_not_taken_for_the_version_drive_lists() {
+        let (drive, device) = (drive(), Memory::default());
+        let first = page(&drive, &device);
+        let id = made(&first);
+        assert_eq!(save(&first), None);
+        let there = read(&drive);
+        add(&there, &id, "Harbor");
+        assert_eq!(save(&there), None);
+        let goes = drive.clone();
+        let progress = Rc::new(move |doing: String| {
+            if doing.starts_with("Reading") {
+                goes.network(Network::Down);
+            }
+        });
+        let on = OnDevice::new(drive.clone(), device);
+        let here = pollster::block_on(setlist_drive::open(on, org(), progress, spawn, |folders, files| {
+            let setlist_drive::Folders { songs, setlists } = folders;
+            FolderStore::over(setlist_files::Folders { songs, setlists }, files)
+        }))
+        .unwrap();
+        drive.network(Network::Up);
+        assert_eq!(titles(&here, &id), ["Harbor", "Tide"], "as this device had it");
+        add(&here, &id, "Tide");
+        assert_eq!(save(&here), None);
+        assert_eq!(titles(&read(&drive), &id), ["Harbor", "Tide", "Harbor", "Tide"]);
+    }
+
+    #[test]
+    fn a_change_that_got_to_drive_unheard_is_not_made_twice() {
+        let drive = drive();
+        let first = read(&drive);
+        let id = made(&first);
+        save(&first);
+        let (here, there) = (read(&drive), read(&drive));
+        add(&here, &id, "Harbor");
+        add(&there, &id, "Harbor");
+        assert_eq!(save(&here), None);
+        there.change(noted(&id, &entry(&there, &id, 0), "slower")).unwrap();
+        assert_eq!(save(&there), None);
+        let last = read(&drive);
+        assert_eq!(titles(&last, &id), ["Harbor", "Tide", "Harbor"]);
+        assert_eq!(entry(&last, &id, 0).notes, "slower");
+    }
+
+    #[test]
+    fn two_pages_on_one_device_each_keep_their_own_changes() {
+        let (drive, device) = (drive(), Memory::default());
+        let first = page(&drive, &device);
+        let id = made(&first);
+        assert_eq!(save(&first), None);
+        drop(first);
+        drive.network(Network::Down);
+        let (one, two) = (page(&drive, &device), page(&drive, &device));
+        add(&one, &id, "Harbor");
+        add(&two, &id, "Tide");
+        // Opened beside them: what an open page has waiting is that page's.
+        assert!(!page(&drive, &device).waits());
+        drop((one, two));
+        let next = page(&drive, &device);
+        assert_eq!(titles(&next, &id), ["Harbor", "Tide", "Harbor", "Tide"]);
+        drive.network(Network::Up);
+        assert_eq!(save(&next), None);
+        assert!(!page(&drive, &device).waits());
+        assert_eq!(titles(&read(&drive), &id), ["Harbor", "Tide", "Harbor", "Tide"]);
+        let left = device.things.borrow().keys().filter(|key| key.starts_with("setlists")).count();
+        assert_eq!(left, 0, "nothing is left to be done again");
+    }
+
+    #[test]
+    fn a_note_on_an_entry_is_never_put_on_another_song_given_its_number() {
+        let drive = drive();
+        let first = read(&drive);
+        let id = made(&first);
+        save(&first);
+        let (here, there) = (read(&drive), read(&drive));
+        let last = entry(&here, &id, 1);
+        here.change(SetlistAction::RemoveEntry {
+            setlist: id.clone(),
+            entry: last.id,
+        })
+        .unwrap();
+        add(&here, &id, "Harbor");
+        assert_eq!(entry(&here, &id, 1).id, last.id, "its number is given again");
+        save(&here);
+        there.change(noted(&id, &last, "slower")).unwrap();
+        assert!(save(&there).unwrap().why.contains("no longer in the set"));
+        assert_eq!(entry(&read(&drive), &id, 1).notes, "");
+    }
+
+    #[test]
+    fn a_change_changed_back_waits_for_nothing() {
+        let drive = drive();
+        let here = read(&drive);
+        let id = made(&here);
+        save(&here);
+        here.change(noted(&id, &entry(&here, &id, 0), "slower")).unwrap();
+        here.change(noted(&id, &entry(&here, &id, 0), "")).unwrap();
+        assert!(here.waits());
+        assert_eq!(save(&here), None);
+        assert!(!here.waits());
+    }
+
+    #[test]
+    fn two_details_changed_whole_on_two_devices_are_both_kept() {
+        let drive = drive();
+        let first = read(&drive);
+        let id = made(&first);
+        save(&first);
+        let (here, there) = (read(&drive), read(&drive));
+        let details = |sets: &Over<FakeDrive>| sets.shelf().setlists.get(&id).unwrap().details.clone();
+        let set = |sets: &Over<FakeDrive>, details| {
+            let setlist = id.clone();
+            sets.change(SetlistAction::SetDetails { setlist, details }).unwrap();
+        };
+        set(
+            &here,
+            setlist::Details {
+                notes: "doors at six".to_owned(),
+                ..details(&here)
+            },
+        );
+        set(
+            &there,
+            setlist::Details {
+                colour: Some(0x0044_5566),
+                ..details(&there)
+            },
+        );
+        assert_eq!((save(&here), save(&there)), (None, None));
+        let both = details(&read(&drive));
+        assert_eq!((both.notes.as_str(), both.colour), ("doors at six", Some(0x0044_5566)));
+    }
+
+    #[test]
+    fn a_device_with_no_room_says_to_leave_the_page_open() {
+        let (drive, device) = (drive(), Memory::default());
+        let here = page(&drive, &device);
+        device.full.set(true);
+        made(&here);
+        drive.network(Network::Down);
+        assert!(save(&here).unwrap().why.contains("leave this page open"));
+        device.full.set(false);
+        assert!(save(&here).unwrap().why.contains("saved once it is back"));
+    }
+
+    #[test]
+    fn what_waits_and_does_not_read_is_kept_as_it_is() {
+        let (drive, device) = (drive(), Memory::default());
+        let bytes = b"from another version".to_vec();
+        device.things.borrow_mut().insert("setlists".to_owned(), bytes.clone());
+        let here = page(&drive, &device);
+        made(&here);
+        assert_eq!(save(&here), None);
+        assert_eq!(device.things.borrow().get("setlists/unread"), Some(&bytes));
     }
 }

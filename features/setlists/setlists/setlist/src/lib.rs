@@ -212,7 +212,7 @@ impl Details {
             size: one(size, &from.size, &to.size),
             colour: one(colour, &from.colour, &to.colour),
             event: one(event, &from.event, &to.event),
-            lineup: one(lineup, &from.lineup, &to.lineup),
+            lineup: lineup.changed(&from.lineup, &to.lineup),
             from: one(started_from, &from.from, &to.from),
             hear: one(hear, &from.hear, &to.hear),
             published: one(published, &from.published, &to.published),

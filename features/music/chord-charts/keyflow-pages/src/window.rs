@@ -56,7 +56,7 @@ pub fn KeyflowWindow(
 ) -> Element {
     let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone(), supply.clone()));
     crate::keyboard_in::use_keyboard(keyflow);
-    crate::setlists::use_leaving(keyflow);
+    crate::setlists::use_arriving(keyflow);
     // The shared document, read at the screen's pace: someone else's edit
     // (or the song arriving) followed, who's here heard, a typing burst
     // ended by a pause.

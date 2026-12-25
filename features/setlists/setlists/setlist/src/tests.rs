@@ -974,3 +974,19 @@ fn an_action_as_json() {
     );
     assert_eq!(SetlistError::NoName.to_string(), "it needs a name");
 }
+
+#[test]
+fn a_lineup_changed_on_two_devices_has_what_both_did() {
+    use crate::lineup::{Lineup, Position};
+    let of = |positions: &[(&str, &str)]| Lineup {
+        positions: positions.iter().map(|(seat, person)| Position::held(seat, person)).collect(),
+        players: Vec::new(),
+    };
+    let from = of(&[("drums", "ann"), ("bass", "bo"), ("keys", "cy")]);
+    // There: another on bass, and a guitar. Here: another on drums, and no keys.
+    let now = of(&[("drums", "ann"), ("bass", "di"), ("keys", "cy"), ("guitar", "ed")]);
+    let to = of(&[("drums", "fay"), ("bass", "bo")]);
+    assert_eq!(now.changed(&from, &to), of(&[("drums", "fay"), ("bass", "di"), ("guitar", "ed")]));
+    assert_eq!(from.changed(&from, &to), to, "as it is here, when nobody else changed it");
+    assert_eq!(now.changed(&from, &from), now);
+}

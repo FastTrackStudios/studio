@@ -150,7 +150,7 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
     let shelf = use_signal(Shelf::default);
     let at = use_signal(start);
     let order = use_signal(|| None);
-    let (up, leaving) = (use_signal(|| None), use_signal(|| None));
+    let (up, coming) = (use_signal(|| None), use_signal(|| None));
     let sets = use_hook(|| {
         let folders = folders?;
         let keeper = Rc::new(Keeper::start(Arc::new(Disk), Some(folders.setlists.clone())));
@@ -191,7 +191,7 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
         at,
         order,
         up,
-        leaving,
+        coming,
         act: Some(act),
         show,
         projects: use_hook(|| {
