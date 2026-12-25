@@ -8,7 +8,7 @@ fn every_made_up_chart_reads_and_has_its_document() {
     assert_eq!(library.len(), library_bundle::MADE_UP.len());
     for entry in &library {
         assert!(entry.opened().page().is_ok_and(|page| !page.sections.is_empty()), "{}", entry.title);
-        let live = super::live::live(entry).expect("its document");
+        let live = super::live::live(entry, keyflow_pages::live::Start::Kept).expect("its document");
         let undone = live.project.execute(ProjectAction::History(HistoryAction::Undo));
         assert!(undone.is_err(), "{}: opening isn't a step to undo", entry.title);
     }
@@ -297,6 +297,42 @@ mod account {
         let body: Body = Rc::new(Cell::new(Some(Box::new(body))));
         VirtualDom::new_with_props(root, Given(library, body, done.clone())).rebuild_in_place();
         assert!(done.get(), "it ran to its end");
+    }
+
+    /// `text` typed over the chart shown, its own undo step.
+    fn types(keyflow: Keyflow, text: &str) {
+        let mut editor = keyflow.editor;
+        editor.set(chord_chart_view::view::editor_state::EditorState::new(text.to_owned()));
+        keyflow.flush_typed();
+        keyflow.stop_typing();
+    }
+
+    #[test]
+    fn a_new_chart_is_one_document_from_the_first_press_named_and_kept() {
+        use keyflow_pages::actions::Action;
+        let (_drive, account, entries) = account();
+        in_a_window(Vec::new(), move |keyflow| {
+            let supply = super::super::library::supply(&account, &Unsaved::default(), banner());
+            let (mut supplied, mut library) = (keyflow.supply, keyflow.library);
+            supplied.set(Some(supply));
+            library.set(entries);
+            keyflow.run(Action::NewChart);
+            let document = keyflow.live.peek().clone().expect("before anything is entered");
+            assert_eq!(keyflow.document_note(), None);
+            let began = keyflow.chart.peek().text.clone();
+            let named = format!("Paper Boats\n{began}");
+            types(keyflow, &named);
+            keyflow.run(Action::Undo);
+            assert_eq!((keyflow.said.peek().clone(), keyflow.chart.peek().text.clone()), (None, began));
+            keyflow.run(Action::Redo);
+            assert_eq!(keyflow.chart.peek().text, named);
+            // Kept on Drive under another name: the same document still.
+            let from = keyflow.chart.peek().from.clone();
+            keyflow.moved(&from, "Studio/Songs/Paper Boats 2/Paper Boats 2.session");
+            keyflow.run(Action::Undo);
+            assert_eq!(keyflow.said.peek().clone(), None);
+            assert!(keyflow.live.peek().as_ref() == Some(&document), "never another");
+        });
     }
 
     fn read(account: &Account<FakeDrive>, unsaved: &Unsaved, entry: &Entry) -> Entry {
@@ -668,7 +704,7 @@ mod account {
                 snippet: false,
                 unread: false,
             };
-            let live = super::super::live::live(&entry).unwrap_or_else(|| panic!("{file}: no document"));
+            let live = super::super::live::live(&entry, keyflow_pages::live::Start::Kept).unwrap_or_else(|why| panic!("{file}: {why}"));
             assert!(
                 session_text::to_text(&live.project.latest().project) == session_text::to_text(&song),
                 "{file}"

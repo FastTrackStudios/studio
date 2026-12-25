@@ -59,6 +59,43 @@ window.tests = {
   },
 };
 
+Object.assign(window.tests, {
+  /**
+   * A MIDI track on a sampled instrument, its FLAC pack handed over by the
+   * page: each of its two strokes takes another sample, heard to its end
+   * (nothing goes on decoding in a page).
+   */
+  async sampler() {
+    const project = await (await fetch(new URL('sampler.json', fixture))).json();
+    const context = new OfflineAudioContext({ numberOfChannels: 2, length: 96000, sampleRate: 48000 });
+    const told = [];
+    let brought;
+    const into = new Promise((done) => (brought = (name, why) => (told.push([name, why]), done())));
+    const engine = await StudioEngine.open({
+      context,
+      media: new HttpRangeMedia(fixture),
+      dist: new URL('../dist/', location.href),
+      instrument: async (name) => new Uint8Array(await (await fetch(new URL(`${name}.signalpack`, fixture))).arrayBuffer()),
+      brought,
+    });
+    const refused = await engine.load(project);
+    if (refused) return { ok: false, why: refused };
+    await into;
+    await engine.play();
+    const sound = (await context.startRendering()).getChannelData(0);
+    engine.close();
+    // How many times it goes up through zero in a second.
+    const pitch = (from, to) => {
+      let up = 0;
+      for (let k = from * 48000 + 1; k < to * 48000; k++) if (sound[k - 1] < 0 && sound[k] >= 0) up += 1;
+      return up / (to - from);
+    };
+    const strokes = [[0.6, 0.9, 440], [1.6, 1.9, 660]].map(([from, to, hz]) => ({ hz, heard: pitch(from, to), rms: rms(sound.subarray(from * 48000, to * 48000)) }));
+    log(`sampler: ${JSON.stringify(strokes)}`);
+    return { ok: told.length === 1 && told[0][1] === null && strokes.every(({ hz, heard, rms }) => rms > 0.01 && Math.abs(hz - heard) < 8), strokes, told };
+  },
+});
+
 async function nulls(media) {
     const { project, reference } = await session();
     const frames = reference.length / 2;

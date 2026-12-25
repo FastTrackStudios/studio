@@ -245,3 +245,39 @@ fn a_set_taken_away_elsewhere_goes_here_and_one_changed_here_stays() {
     assert_eq!(pollster::block_on(save(&last)).unwrap().written, 1);
     assert_eq!(opened(&drive).store.read(&evening()).unwrap(), "changed last");
 }
+
+thread_local! {
+    static BACK_AFTER: RefCell<Option<(FakeDrive, usize)>> = const { RefCell::new(None) };
+}
+
+/// A wait in which the network may come back.
+fn a_while() -> Pin<Box<dyn Future<Output = ()>>> {
+    BACK_AFTER.with_borrow_mut(|back| {
+        if let Some((drive, waits)) = back {
+            *waits -= 1;
+            if *waits == 0 {
+                drive.network(Network::Up);
+            }
+        }
+    });
+    Box::pin(async {})
+}
+
+#[test]
+fn a_save_with_no_network_is_tried_until_it_is_back_and_said_once() {
+    let drive = drive();
+    let here = opened(&drive);
+    here.store.fill(&evening(), "evening, later".to_owned());
+    drive.network(Network::Down);
+    BACK_AFTER.set(Some((drive.clone(), 3)));
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let hears = told.clone();
+    save_until_there(&here, a_while, Rc::new(move |saved| hears.borrow_mut().push(saved.is_ok())));
+    assert_eq!(
+        *told.borrow(),
+        [false, true],
+        "said once that it can't be reached, then that it's there"
+    );
+    let there = pollster::block_on(drive.read(&org(), &at("Studio/Setlists/Evening.setlist"))).unwrap();
+    assert_eq!(there, b"evening, later");
+}

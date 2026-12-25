@@ -23,6 +23,8 @@
 // memory, so nothing the page does (engraving a chart) can make it stutter.
 
 const PIECE = 48000;
+/** How long the device may hold the sound (ms) before what played counts as stopped. */
+const HALT = 3000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -67,12 +69,19 @@ export class KeyflowEngine {
     this.held = null;
     // Charts on their way to the worklet, not answered yet: Play waits for them too.
     this.following = 0;
+    // The device holds the sound (a call, another app): since when, and
+    // whether it held it so long that what played is stopped.
+    this.heldSince = null;
+    this.halted = false;
     globalThis.keyflowEngine = this;
     this.said('opening');
     // A tab shown again, a call over: a context the system stopped goes on
     // when it's asked to (a press; a browser may refuse otherwise).
     context.addEventListener?.('statechange', () => this.revive());
-    this.visible = () => document.visibilityState === 'visible' && this.revive();
+    this.visible = () => {
+      this.heldSince = null;
+      if (document.visibilityState === 'visible') this.revive();
+    };
     document.addEventListener('visibilitychange', this.visible);
   }
 
@@ -285,6 +294,8 @@ export class KeyflowEngine {
    */
   play(seconds) {
     this.intent = { playing: true, ref: ++this.ref, from: seconds, started: false };
+    this.heldSince = null;
+    this.halted = false;
     this.revive();
     if (this.piano === 'failed') this.retryPiano?.();
     for (const [id, state] of this.recordings) {
@@ -312,6 +323,7 @@ export class KeyflowEngine {
 
   stop() {
     this.held = null;
+    this.halted = false;
     this.intent = { ...this.intent, playing: false, ref: ++this.ref };
     this.node?.port.postMessage({ type: 'stop', ref: this.intent.ref });
   }
@@ -320,6 +332,12 @@ export class KeyflowEngine {
   position() {
     const { intent, report } = this;
     if (!intent.playing) return null;
+    if (this.taken()) {
+      // Play is pressed to go on, so it isn't playing: the page keeps the place.
+      this.stop();
+      this.halted = true;
+      return null;
+    }
     // Until the worklet has taken the press, the playhead is where it was pressed.
     if (!report || report.acked < intent.ref) return intent.from;
     if (!report.playing) {
@@ -332,14 +350,28 @@ export class KeyflowEngine {
     return report.seconds;
   }
 
+  /** The device waits to give the sound: nothing plays, though it should. */
+  waiting() {
+    return this.context.state !== 'running' && this.intent.playing && this.piano !== 'loading';
+  }
+
+  /** It has waited too long, with the page in view (out of view, a phone always holds it). */
+  taken() {
+    if (!this.waiting() || document.visibilityState !== 'visible') {
+      this.heldSince = null;
+      return false;
+    }
+    this.heldSince ??= performance.now();
+    return performance.now() - this.heldSince > HALT;
+  }
+
   /** Why something isn't heard, if so; the piano's and the recording's. */
   silent() {
     const said = [];
     if (this.piano === 'loading') said.push('The piano is loading');
     else if (this.piano === 'failed') said.push(this.pianoWhy);
-    if (this.context.state !== 'running' && this.intent.playing && this.piano !== 'loading') {
-      said.push('The sound was stopped by the device: press Play to go on');
-    }
+    if (this.halted) said.push('The sound was stopped by the device: press Play to go on');
+    else if (this.waiting()) said.push('Waiting for the sound');
     for (const state of this.recordings.values()) {
       if (state === 'loading') said.push('The recording is loading');
       else if (state !== 'ready') said.push(state);

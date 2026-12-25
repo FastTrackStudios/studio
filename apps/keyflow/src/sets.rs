@@ -358,6 +358,9 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
+    use everywhere::Person as _;
+    use setlist_conformance::everywhere;
+
     use super::*;
 
     /// The folders a configuration names, whatever this computer's own say.
@@ -383,6 +386,150 @@ mod tests {
         assert!(at.path().join("Songs").is_dir() && at.path().join("Setlists").is_dir());
         assert_eq!(Folders::within(at.path()), Some(found.clone()), "and found again");
         assert!(!found.listed(&Shelf::default()).setlists_folder.is_empty(), "the page says where");
+    }
+
+    thread_local! {
+        static FOLDERS: std::cell::RefCell<Option<Folders>> = const { std::cell::RefCell::new(None) };
+        static OPENED: std::cell::Cell<Option<keyflow_pages::state::Keyflow>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// Keyflow's window over the setlists in `FOLDERS`, as `desktop` has it.
+    #[component]
+    fn Root() -> Element {
+        let refused = use_callback(|why: String| panic!("refused: {why}"));
+        let sets = use_setlists(FOLDERS.with_borrow(Clone::clone), refused);
+        let supply = use_hook(|| keyflow_pages::supply::Supply {
+            sets,
+            home_first: true,
+            ..Default::default()
+        });
+        rsx! {
+            keyflow_pages::window::KeyflowWindow {
+                title: "Keyflow",
+                library: vec![],
+                open: None,
+                supply,
+                ready: move |keyflow| OPENED.set(Some(keyflow)),
+            }
+        }
+    }
+
+    struct Person {
+        window: headless_window::Headless,
+        started: std::time::Instant,
+    }
+
+    impl Person {
+        fn at(root: &Path) -> Person {
+            let at = library_bundle::Folders::in_root(root);
+            FOLDERS.set(Some(Folders {
+                songs: at.songs,
+                setlists: at.setlists,
+            }));
+            let window = headless_window::Headless::new(VirtualDom::new(Root), (1280, 800), 0.0);
+            Person {
+                window,
+                started: std::time::Instant::now(),
+            }
+        }
+
+        fn frame(&mut self) -> f64 {
+            let now = self.started.elapsed().as_secs_f64() * 1000.0;
+            self.window.settle(now);
+            now
+        }
+
+        fn until(&mut self, what: &str, done: impl Fn(&mut Person) -> bool) {
+            let started = std::time::Instant::now();
+            while !done(self) {
+                assert!(started.elapsed() < Duration::from_secs(30), "{what} never came");
+                self.frame();
+                std::thread::sleep(Duration::from_millis(4));
+            }
+        }
+    }
+
+    impl everywhere::Person for Person {
+        fn press(&mut self, selector: &str) {
+            self.until(selector, |person| person.window.middle(selector).is_some());
+            // Where it rests.
+            for _ in 0..4 {
+                self.frame();
+            }
+            let spot = self.window.middle(selector).expect("still there");
+            let now = self.frame();
+            self.window.down(spot, now);
+            self.window.up(spot, now + 16.0);
+            self.frame();
+        }
+
+        fn press_song(&mut self, title: &str) {
+            let row = |person: &Person| {
+                let tree = person.window.tree();
+                let named = |(name, value): &(String, String)| name == "data-home-song" && value == title;
+                let shown = |element: &&headless_window::Element| element.shown.3 > 0.0 && element.attrs.iter().any(named);
+                let row = tree.elements.iter().find(shown).map(|element| element.shown);
+                row.map(|(x, y, _, height)| (x + 110.0, y + height / 2.0))
+            };
+            self.until(title, |person| row(person).is_some());
+            let spot = row(self).expect("still there");
+            let now = self.frame();
+            self.window.down(spot, now);
+            self.window.up(spot, now + 16.0);
+            self.frame();
+        }
+
+        fn key(&mut self, name: &str) {
+            let now = self.frame();
+            self.window.key(name, now);
+        }
+
+        fn has(&self, selector: &str) -> bool {
+            self.window.find(selector).is_some()
+        }
+    }
+
+    fn library(root: &Path) -> library_bundle::Folders {
+        let folders = library_bundle::Folders::in_root(root);
+        let store = keyflow_desktop_assembly::setlists(folders.songs.clone(), folders.setlists.clone());
+        library_bundle::give_made_up(&folders, 20_000, &store).expect("the made-up library");
+        folders
+    }
+
+    #[test]
+    fn a_setlist_made_here_is_the_file_every_app_writes() {
+        let root = tempfile::tempdir().unwrap();
+        let folders = library(root.path());
+        let mut person = Person::at(root.path());
+        person.press("[data-tab=Setlists]");
+        person.press("[data-home-press=new-set]");
+        everywhere::name_it(&mut person);
+        everywhere::fill_it(&mut person);
+        let text = || std::fs::read_to_string(folders.setlists.join(everywhere::FILE)).unwrap_or_default();
+        person.until("the key, kept", |_| text().contains("key D"));
+        everywhere::is_it(&text());
+    }
+
+    #[test]
+    fn a_setlist_another_app_made_opens_here_and_its_song_is_a_chart() {
+        let root = tempfile::tempdir().unwrap();
+        let folders = library(root.path());
+        std::fs::write(folders.setlists.join(everywhere::FILE), everywhere::TEXT).unwrap();
+        let mut person = Person::at(root.path());
+        person.press("[data-tab=Setlists]");
+        person.press(&format!("[data-home-setlist={}]", everywhere::NAME));
+        person.press("[data-set-edit=\"2\"]");
+        assert!(person.has("[data-set-editor=\"2\"]"));
+        let (_, second) = everywhere::SONGS[1];
+        person.press_song(second);
+        let charts = |person: &mut Person| {
+            let keyflow = OPENED.get().expect("the window told its state");
+            person.window.in_runtime(|| {
+                let titles: Vec<String> = keyflow.open_tabs().into_iter().map(|tab| tab.title).collect();
+                (titles, keyflow.in_set().map(|here| (here.place, here.songs)))
+            })
+        };
+        person.until("its chart", |person| charts(person) == (vec![second.to_owned()], Some((2, 2))));
     }
 
     /// A chart in a folder of its own, put in a set.

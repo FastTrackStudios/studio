@@ -22,6 +22,8 @@ setlist.workspace = true
 session-text.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# What was kept and doesn't read is said.
+tracing.workspace = true
 
 [dev-dependencies]
 drive-access-fake.workspace = true

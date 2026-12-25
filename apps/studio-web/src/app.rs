@@ -132,6 +132,9 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
             Some("The made-up library: no Drive is configured here.".to_owned()),
         ),
     };
+    // Whose changes are kept on this device: nobody's in the demo, by a
+    // link, or on the made-up library.
+    let mut account = None;
     let (org, shared) = match (&sandbox, &link) {
         (Some(sandbox), _) => (OrgId(sandbox.space.clone()), None),
         (None, Some(link)) => {
@@ -161,10 +164,17 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
                 (Some(_), false) => "you're not in the organization this address names. Open the app without ?org= for your own",
                 (None, false) => "no organization to open",
             };
+            account = config.is_some().then_some(session.who);
             (org.ok_or(why)?, None)
         }
     };
     let library = library::open(drive, org, progress).await?;
+    #[cfg(target_arch = "wasm32")]
+    if let Some(who) = &account {
+        library::keep_here(&library, who.as_deref()).await;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _: Option<Option<String>> = account;
     let setlist = match (&shared, &opening.setlist) {
         (Some(shared), _) => Some(library::shared_setlist(&library.store, shared).ok_or("the link's setlist isn't there")?),
         (None, Some(name)) => library::setlist_named(&library.store, name),
@@ -508,22 +518,13 @@ pub fn Studio(ready: Ready) -> Element {
             })
         }
     };
-    // What didn't get to Drive (offline, signed out) is tried again, and
-    // leaving with it asks first.
+    // Leaving with what isn't on Drive yet asks first: a session's edits are
+    // on this page alone.
     #[cfg(feature = "session-pages")]
     use_hook({
-        let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
+        let leaving = library.clone();
         move || {
-            let leaving = library.clone();
             browser::warn_while(move || writes && !crate::demo::resetting() && leaving.unwritten());
-            spawn(async move {
-                loop {
-                    browser::sleep(AGAIN_SECS * 1000).await;
-                    if writes && library.unwritten() {
-                        save_sessions(&library, said, refresh.clone(), runtime.clone());
-                    }
-                }
-            });
         }
     });
     // Each frame: where the player is, and where the song shown is.
@@ -1026,10 +1027,6 @@ impl crate::device::Page for DevicePage {
     }
 }
 
-/// How often what isn't on Drive yet is tried again.
-#[cfg(feature = "session-pages")]
-const AGAIN_SECS: u32 = 20;
-
 /// What was edited written to Drive soon, and what came of it said.
 #[cfg(feature = "session-pages")]
 fn save_sessions(library: &Library, said: Signal<Option<String>>, refresh: impl Fn() + 'static, runtime: Rc<dioxus::core::Runtime>) {
@@ -1037,16 +1034,11 @@ fn save_sessions(library: &Library, said: Signal<Option<String>>, refresh: impl 
         let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
         let mut said = said;
         let elsewhere = matches!(&saved, Ok(saved) if saved.lost + saved.conflicts.len() + saved.copies.len() > 0);
-        match crate::set_editing::wrong(saved) {
+        // A session's edits are on this page alone until they're on Drive.
+        match crate::set_editing::wrong(saved, false) {
             Some(why) => said.set(Some(why)),
             // Said while it wasn't saved, and it is now.
-            None if said
-                .peek()
-                .as_ref()
-                .is_some_and(|said| said.starts_with(crate::set_editing::NOT_SAVED)) =>
-            {
-                said.set(None)
-            }
+            None if said.peek().as_deref().is_some_and(crate::set_editing::says_unsaved) => said.set(None),
             None => {}
         }
         if elsewhere {

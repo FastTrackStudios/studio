@@ -1908,3 +1908,76 @@ fn a_place_accepted_stays_accepted_until_its_listed_again() {
         Err(EditingError::NotATime { .. })
     ));
 }
+
+#[test]
+fn what_a_group_keeps_goes_with_the_songs_time() {
+    let mut kept = group();
+    kept.events = vec![ev("e1", "A", 1.0), ev("e2", "A", 3.0), ev("e3", "B", 6.0)];
+    kept.events[1].placed = Some(3.1);
+    kept.events[2].placed = Some(6.1);
+    kept.events[2].found_at = Some(6.02);
+    kept.events[2].ride = Some(Ride {
+        leader: id("e2"),
+        kind: RideKind::Pair,
+    });
+    let zone = |id, start, end| Zone {
+        id: ZoneId(id),
+        start,
+        end,
+        kind: ZoneKind::Fill,
+        origin: ZoneOrigin::Approved,
+        note: String::new(),
+        grid: None,
+    };
+    kept.zones = vec![zone(1, 1.5, 3.0), zone(2, 2.5, 3.5), zone(3, 3.0, 7.0)];
+    let refused = |at| Refused {
+        class: ClassLabel::new("A"),
+        at,
+    };
+    kept.refused = vec![refused(2.5), refused(8.0)];
+    kept.accepted = vec![
+        Accepted {
+            kind: SpotKind::Gap,
+            at: 3.0,
+        },
+        Accepted {
+            kind: SpotKind::Gap,
+            at: 5.0,
+        },
+    ];
+    let step = |spans: &[(f64, f64)]| PlanStep {
+        place: Where {
+            spans: spans.iter().map(|(from, to)| Span { from: *from, to: *to }).collect(),
+            sections: Vec::new(),
+        },
+        ..PlanStep::default()
+    };
+    kept.plan = vec![step(&[(2.5, 3.5)]), step(&[]), step(&[(0.0, 2.5), (5.0, 6.0)])];
+    // 2 s to 4 s goes.
+    let to = |at: f64| {
+        if at < 2.0 {
+            Moment::At(at)
+        } else if at < 4.0 {
+            Moment::Gone(2.0)
+        } else {
+            Moment::At(at - 2.0)
+        }
+    };
+    let now = kept.retimed(to, to);
+    let events: Vec<_> = now.events.iter().map(|e| (e.id.0.as_str(), e.at, e.placed, e.found_at)).collect();
+    assert_eq!(events, [("e1", 1.0, None, None), ("e3", 4.0, Some(6.1 - 2.0), Some(6.02 - 2.0))]);
+    assert_eq!(now.events[1].ride, None, "what it rode is gone");
+    let zones: Vec<_> = now.zones.iter().map(|z| (z.id.0, z.start, z.end)).collect();
+    assert_eq!(zones, [(1, 1.5, 2.0), (3, 2.0, 5.0)]);
+    assert_eq!(now.refused, [refused(6.0)]);
+    assert_eq!(
+        now.accepted,
+        [Accepted {
+            kind: SpotKind::Gap,
+            at: 3.0
+        }]
+    );
+    // The step whose stretch went goes: with none it would be everywhere.
+    assert_eq!(now.plan, [step(&[]), step(&[(0.0, 2.0), (3.0, 4.0)])]);
+    assert_eq!(kept.retimed(Moment::At, Moment::At), kept);
+}

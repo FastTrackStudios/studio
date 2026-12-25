@@ -1295,7 +1295,14 @@ impl SampleCache {
         if self.get_loaded(path).is_some() {
             return Ok(None);
         }
-        let data = decode_path(&self.inner, path)?.into_16_bit();
+        let packed = self.inner.pcm_pack.as_ref();
+        let compressed = packed.and_then(|pack| Some((pack, pack.entry_for_path(path)?)).filter(|(_, entry)| entry.mapped_fmt().is_none()));
+        // Whole: nothing goes on decoding a long one as it plays, here.
+        let data = match compressed {
+            Some((pack, entry)) => decode_pack_entry(&pack.mmap, entry)?,
+            None => decode_path(&self.inner, path)?,
+        }
+        .into_16_bit();
         let bytes = data.decoded_bytes();
         self.insert_loaded(path.to_owned(), Arc::new(data), true);
         Ok(Some(bytes))
@@ -2404,6 +2411,11 @@ fn load_pack_sample(map: &PackBytes, entry: &PackEntry) -> Result<SampleData, Sa
     {
         return Ok(SampleData::streamed(streamed));
     }
+    decode_pack_entry(map, entry)
+}
+
+/// All of a compressed entry, decoded now.
+fn decode_pack_entry(map: &PackBytes, entry: &PackEntry) -> Result<SampleData, SamplerError> {
     let bytes = map
         .read_range(entry.offset, entry.bytes as usize)
         .map_err(|_| invalid_data("signal pack entry out of bounds"))?;

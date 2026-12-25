@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 use launcher_model::editing;
 use launcher_model::{Launcher, Press, RunningOrder};
-use setlist::SetlistId;
+use setlist::{EntryId, SetlistId};
 
 use super::set::SetView;
 use crate::editing::use_editing;
@@ -26,13 +26,15 @@ pub fn SetOver(
     let is_open = open.is_some();
     let shown = open.or_else(|| editing::order(&editing.shelf.read(), &id, &home.read().songs_folder));
     let place = home.read().setlists.iter().position(|card| card.id == id);
+    let songs: Vec<EntryId> = shown
+        .as_ref()
+        .map(|order| order.songs().iter().map(|row| row.entry).collect())
+        .unwrap_or_default();
     let press = move |press: Press| match press {
-        Press::Song(_) => {
-            // Its set first, when another is open.
-            if let Some(n) = place.filter(|_| !is_open) {
-                on_press.call(Press::Setlist(n));
-            }
-            on_press.call(press);
+        Press::Song(entry) => {
+            // Another set open: this one instead, straight on that song.
+            let there = place.filter(|_| !is_open).zip(songs.iter().position(|song| *song == entry));
+            on_press.call(there.map_or(press, |(set, song)| Press::SetlistAt { set, song }));
             on_close.call(());
         }
         Press::OpenSet => {
