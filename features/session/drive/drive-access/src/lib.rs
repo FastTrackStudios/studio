@@ -212,6 +212,9 @@ pub struct ProjectInfo {
     /// computer's own folders, are not listed here).
     #[serde(default)]
     pub parts: Vec<DocPath>,
+    /// How many parts it has elsewhere: a link to it gives those too.
+    #[serde(default)]
+    pub elsewhere: usize,
     /// The app documents in it (`studio:setlist:sunday`).
     #[serde(default)]
     pub docs: Vec<String>,

@@ -63,6 +63,8 @@ pub struct Supply {
     pub sets: Option<crate::setlists::Setlists>,
     /// An account's setlists, on the same page as `sets`, one or the other shown.
     pub account_sets: Option<crate::setlists::AccountSets>,
+    /// Shares the open chart by a link ([`crate::sharing`]); none: the window doesn't offer to.
+    pub sharing: Option<crate::sharing::Sharing>,
 }
 
 /// A person's own choices, kept on their device (the app's).

@@ -32,6 +32,7 @@ fn is_tree(part: &Part) -> bool {
 }
 
 fn info(project: projects::Project) -> ProjectInfo {
+    let elsewhere = project.parts.iter().filter(|part| !is_tree(part)).count();
     let parts = project
         .parts
         .iter()
@@ -44,6 +45,7 @@ fn info(project: projects::Project) -> ProjectInfo {
         kind: project.kind,
         created: project.created,
         parts,
+        elsewhere,
         docs: project.docs,
     }
 }

@@ -853,6 +853,7 @@ fn Inspector() -> Element {
             SettingInput { field: chart::HeaderField::Footer, label: "Footer", hint: "at the foot of each page (-: none)" }
             crate::shown::ShownForChoice {}
             crate::handout::HandOutChoice {}
+            crate::sharing::ShareChoice {}
             // On a phone, only what's selected: its song is in the fields above.
             if !keyflow.phone() || !matches!(selected, Selected::Nothing) {
                 div { style: "font-size:{heading}px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", if keyflow.phone() { "Selected" } else { "Inspector" } }

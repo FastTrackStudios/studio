@@ -20,7 +20,16 @@ fn place(from: &str) -> String {
     let hash = from.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
-    format!("unread-{hash:016x}")
+    format!("{TEXT}{hash:016x}")
+}
+
+/// What every chart's text is remembered under begins so.
+const TEXT: &str = "unread-";
+
+/// Whether `what` is remembered of a chart's text, not of the person's choices.
+#[must_use]
+pub fn is_text(what: &str) -> bool {
+    what.starts_with(TEXT)
 }
 
 impl Unread {
