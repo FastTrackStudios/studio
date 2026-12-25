@@ -22,6 +22,9 @@ pub(super) struct SystemBars<'a> {
     pub(super) text_metrics: &'a TextFontMetrics,
     /// The line's width after its clef, key and time signature.
     pub(super) measures_area_width: f64,
+    /// The room the words under its bars take: a short line is drawn long
+    /// enough for them.
+    pub(super) words_width: f64,
 }
 
 /// What a system's width planning decided.
@@ -176,6 +179,7 @@ impl ChartLayoutEngine {
         } else {
             measures_area_width
         };
+        let total_width_to_distribute = total_width_to_distribute.max(bars.words_width.min(measures_area_width));
 
         let distributed_widths = self.distribute_bars(
             bars,
@@ -221,6 +225,7 @@ impl ChartLayoutEngine {
         } else {
             measures_area_width
         };
+        let total_width_to_distribute = total_width_to_distribute.max(bars.words_width.min(measures_area_width));
 
         let distributed_widths = self.distribute_bars(
             bars,

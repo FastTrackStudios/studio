@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chart::{BarRange, ChartRefusal, Way};
 use chord_chart::chart::Chart;
-use chord_chart::chart::melody::{Melody, MelodyNote};
+use chord_chart::chart::melody::{Melody, MelodyNote, grace_pitches};
 use chord_chart::chart::track::Track;
 use chord_chart::chart::types::{ChordInstance, Measure, RhythmElement};
 use chord_chart::chord::{Chord, ChordQuality};
@@ -29,7 +29,7 @@ use crate::page::{drawn, drawn_bars};
 use crate::text::{block, is_key_token, key_token, reads, set_key, splice};
 
 /// The keys a chart is written in, by semitone from C.
-const MAJORS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+pub(crate) const MAJORS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const MINORS: [&str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
 
 /// `text` with every key, chord and written note `by` semitones higher
@@ -45,7 +45,17 @@ pub fn transpose(text: &str, by: i8) -> Result<String, ChartRefusal> {
         reads(text)?;
         return Ok(text.to_owned());
     }
+    moved_or_same(text, by)?.ok_or_else(nothing)
+}
+
+/// [`transpose`]; none when nothing in `text` is written by letter, and it
+/// reads the same in any key.
+pub(crate) fn moved_or_same(text: &str, by: i8) -> Result<Option<String>, ChartRefusal> {
     whole(text, by, None)
+}
+
+fn nothing() -> ChartRefusal {
+    cannot(1, "it has nothing to transpose: no key, no chord by letter and no written note")
 }
 
 /// [`transpose`], or of `bars` only: their chords and notes, the key as it
@@ -102,7 +112,7 @@ pub(crate) fn transpose_to(text: &str, key: &str, way: Way, bars: Option<BarRang
     };
     let spelled = AskedKey { from, to };
     match bars {
-        None => whole(text, by, Some(&spelled)),
+        None => whole(text, by, Some(&spelled))?.ok_or_else(nothing),
         Some(bars) => part(text, by, Some(&spelled), bars),
     }
 }
@@ -118,22 +128,19 @@ pub fn key_at(text: &str, bar: u32) -> Option<String> {
     Force::all(&chart).into_iter().nth(bar.checked_sub(1)? as usize)?.key
 }
 
-fn whole(text: &str, by: i8, spelled: Option<&AskedKey>) -> Result<String, ChartRefusal> {
+fn whole(text: &str, by: i8, spelled: Option<&AskedKey>) -> Result<Option<String>, ChartRefusal> {
     reads(text)?;
     let chart = read_document(text).map_err(ChartRefusal::does_not_read)?;
     let keys = Keys::of(text, &chart, by, spelled);
     let mut edits = keys.edits();
     edits.extend(music_edits(text, &chart, &keys, &|_| true)?);
     if edits.is_empty() {
-        return Err(cannot(
-            1,
-            "it has nothing to transpose: no key, no chord by letter and no written note",
-        ));
+        return Ok(None);
     }
     let made = splice(text, edits);
     let after = read_document(&made).map_err(ChartRefusal::does_not_read)?;
     moved(&chart, &after, by, keys.opens(text, &chart))?;
-    Ok(made)
+    Ok(Some(made))
 }
 
 /// The chords and notes of `text` moved, those at the places `wanted`.
@@ -515,12 +522,14 @@ pub(crate) fn chords(text: &str, chart: &Chart, is: impl Fn(&str) -> bool) -> Ve
     let bars = headers.iter().next().copied().unwrap_or(text.len());
     let mut out = Vec::new();
     for (at, line) in music_lines(text) {
-        // A break or a barline in front of a bar is not a line of its own.
+        // A break, a barline or an ending (`[1] G`) in front of a bar is not
+        // a line of its own.
+        let ending = |word: &str| matches!(crate::marks::read_prefix(word), Some(chart::BarMark::Ending { .. }));
         let mut music = line.trim_start();
         while let Some(word) = music
             .split_whitespace()
             .next()
-            .filter(|word| parse_break(word).is_some() || parse_barline(word).is_some())
+            .filter(|word| parse_break(word).is_some() || parse_barline(word).is_some() || ending(word))
         {
             music = music[word.len()..].trim_start();
         }
@@ -633,9 +642,11 @@ fn chord_edits(token: &str, key: &Move) -> Vec<((usize, usize), String)> {
             out.push(((from, *to), name));
         }
     }
-    if let Some(slash) = token[from..].find('/').map(|at| from + at + 1)
-        && let Some((to, bass)) = letter_at(token, slash)
-    {
+    // The `/9` of a `C6/9` is no bass.
+    let bass = token[from..]
+        .match_indices('/')
+        .find_map(|(at, _)| Some((from + at + 1, letter_at(token, from + at + 1)?)));
+    if let Some((slash, (to, bass))) = bass {
         // Its letter as far from the root's as it was: `D/F#` is `Eb/G`.
         let moved = root
             .and_then(|(root_to, root)| {
@@ -815,8 +826,14 @@ fn notes(content: &str) -> Vec<(usize, usize, Named)> {
     let bytes = content.as_bytes();
     let mut out = Vec::new();
     let mut at = 0;
+    // Inside a `-grace:B3.C4`, whose octaves stand straight after the names.
+    let mut grace = false;
     while at < bytes.len() {
-        let begins = at == 0 || bytes[at - 1].is_ascii_whitespace() || b"<~',".contains(&bytes[at - 1]);
+        grace = bytes[..at].ends_with(b"-grace:") || (grace && !b"- \t".contains(&bytes[at - 1]));
+        let begins = (grace && b":.".contains(&bytes[at - 1]))
+            || at == 0
+            || bytes[at - 1].is_ascii_whitespace()
+            || b"<~',([!".contains(&bytes[at - 1]);
         let Some((mut to, note)) = letter_at(content, at).filter(|_| begins) else {
             at += 1;
             continue;
@@ -835,7 +852,7 @@ fn notes(content: &str) -> Vec<(usize, usize, Named)> {
         } else {
             // `C5_4`: an octave only when a duration is set off after it.
             digit(to)
-                .filter(|_| bytes.get(to + 1) == Some(&b'_'))
+                .filter(|_| grace || bytes.get(to + 1) == Some(&b'_'))
                 .map(|octave| (1, (false, octave)))
         };
         if let Some((len, _)) = octave {
@@ -864,8 +881,10 @@ fn pitches(content: &str) -> Option<Vec<i16>> {
         melody
             .notes
             .iter()
-            .filter(|note| note.scale_degree.is_none())
-            .flat_map(sounding)
+            .flat_map(|note| {
+                let own = if note.scale_degree.is_none() { sounding(note) } else { Vec::new() };
+                own.into_iter().chain(graces(note))
+            })
             .collect(),
     )
 }
@@ -876,8 +895,17 @@ fn sounding(written: &MelodyNote) -> Vec<i16> {
     let all = own
         .into_iter()
         .chain(written.extra_pitches.iter().map(|(name, octave)| (name.as_str(), *octave)));
-    all.filter_map(|(name, octave)| Some(i16::from(octave?) * 12 + above_c(&MusicalNote::from_string(name.trim_end_matches('n'))?)))
-        .collect()
+    all.filter_map(|(name, octave)| height(name, octave?)).collect()
+}
+
+/// The pitches of the grace notes before it.
+fn graces(written: &MelodyNote) -> Vec<i16> {
+    let named = written.articulations.iter().filter_map(|mark| grace_pitches(mark)).flatten();
+    named.filter_map(|(name, octave)| height(&name, octave)).collect()
+}
+
+fn height(name: &str, octave: u8) -> Option<i16> {
+    Some(i16::from(octave) * 12 + above_c(&MusicalNote::from_string(name.trim_end_matches('n'))?))
 }
 
 // ---------------------------------------------------------------------------
@@ -1047,10 +1075,20 @@ fn put_melody_back(a: &mut Melody, b: &Melody, by: i8) -> Result<(), String> {
         return Err("its notes would be counted differently in another key".to_owned());
     }
     for (a, b) in a.notes.iter_mut().zip(&b.notes) {
-        let by = if b.scale_degree.is_some() { 0 } else { i16::from(by) };
-        let (now, was) = (sounding(a), sounding(b));
-        if now.len() != was.len() || now.iter().zip(&was).any(|(now, was)| *now != was + by) {
+        let own = if b.scale_degree.is_some() { 0 } else { i16::from(by) };
+        let went = |now: &[i16], was: &[i16], by: i16| now.len() == was.len() && now.iter().zip(was).all(|(now, was)| *now == was + by);
+        if !went(&sounding(a), &sounding(b), own) || !went(&graces(a), &graces(b), i16::from(by)) {
             return Err(format!("the note {b} would come out as {a}"));
+        }
+        if b.scale_degree.is_some() && !graces(b).is_empty() {
+            return Err(format!(
+                "the note {b} is by its number and its grace notes by letter: write them one way"
+            ));
+        }
+        for (now, was) in a.articulations.iter_mut().zip(&b.articulations) {
+            if grace_pitches(now).is_some() && grace_pitches(was).is_some() {
+                now.clone_from(was);
+            }
         }
         a.pitch.clone_from(&b.pitch);
         a.octave = b.octave;

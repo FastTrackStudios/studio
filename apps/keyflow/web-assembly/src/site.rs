@@ -20,6 +20,7 @@ use web_drive_access::{WebDrive, sign_in};
 use crate::here::{self, Here};
 use crate::library::{self, Keeper};
 use crate::playback::Resolver;
+use crate::rooms::Rooms;
 use crate::unwritten::Unwritten;
 
 /// What the page opens on.
@@ -40,10 +41,13 @@ pub struct Ready {
     /// Where a recording beside a song is streamed from: its account's Drive.
     /// None with no account: the examples have no recordings.
     pub media: Option<Resolver>,
-    /// The account's setlists, read when they're first looked at; none with nobody signed in.
+    /// The setlists, read when they're first looked at: the account's, or
+    /// with nobody signed in those kept on this device. None: no Drive here.
     pub sets: Option<crate::sets::Reads>,
     /// Nobody is signed in: how to.
     pub sign_in: Option<Offer>,
+    /// Where the account's open charts are shared; none with nobody signed in.
+    pub rooms: Option<Rooms>,
 }
 
 impl PartialEq for Ready {
@@ -54,6 +58,7 @@ impl PartialEq for Ready {
             && self.media == other.media
             && self.sets == other.sets
             && self.sign_in == other.sign_in
+            && self.rooms == other.rooms
     }
 }
 
@@ -95,11 +100,12 @@ pub async fn start(base: &str, home: &str) -> Start {
         };
     }
     // What is read is kept on the device: with no network, the songs it last had.
+    let web = WebDrive::new(&config.drive, None);
     let drive = Kept::new(
-        WebDrive::new(&config.drive, None),
+        web.clone(),
         Browser {
             name: "kept-drive",
-            left: || !sign_in::has_signed_in(),
+            signed_in: sign_in::signed_in,
         },
     );
     let reload = || Offer {
@@ -131,6 +137,7 @@ pub async fn start(base: &str, home: &str) -> Start {
         ))
         .await;
         ready.sign_in = offer;
+        ready.sets = Some(crate::sets::reads_here(drive, unwritten_device()));
         return Start::Ready(ready);
     }
     let Some(org) = session.default.clone().or_else(|| session.orgs.first().cloned()) else {
@@ -143,13 +150,8 @@ pub async fn start(base: &str, home: &str) -> Start {
             .await,
         );
     };
-    // A store of its own: what isn't written outlasts a sign-in.
-    let device = Browser {
-        name: "keyflow-unwritten",
-        left: || false,
-    };
-    let unwritten = Unwritten::new(device, &org, session.who.as_deref());
-    let mut ready = account(drive, unwritten, org, session.who).await;
+    let unwritten = Unwritten::new(unwritten_device(), &org, session.who.as_deref());
+    let mut ready = account(drive, web, unwritten, Here::new(here_device()), org, session.who).await;
     // What was made here before signing in is listed too, and stays here.
     let here = Here::new(here_device());
     let charts = here.charts().await;
@@ -161,11 +163,21 @@ pub async fn start(base: &str, home: &str) -> Start {
     Start::Ready(Box::new(ready))
 }
 
+/// Where what isn't written is put away: a store of its own, that outlasts
+/// a sign-in. Sets made with nobody signed in are here too.
+fn unwritten_device() -> Browser {
+    Browser {
+        name: "keyflow-unwritten",
+        // What isn't written outlasts a sign-in.
+        signed_in: || None,
+    }
+}
+
 /// Where charts made with nobody signed in are put away: a store of its own, that outlasts a sign-in.
 fn here_device() -> Browser {
     Browser {
         name: "keyflow-here",
-        left: || false,
+        signed_in: || None,
     }
 }
 
@@ -189,7 +201,7 @@ fn apart(made: BTreeSet<String>, account: Keeps, here: Here<Browser>) -> Keeps {
 fn marks_device() -> Browser {
     Browser {
         name: "keyflow-marks",
-        left: || false,
+        signed_in: || None,
     }
 }
 
@@ -219,6 +231,7 @@ fn examples(why: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
         media: None,
         sets: None,
         sign_in: None,
+        rooms: None,
     })
 }
 
@@ -245,13 +258,16 @@ async fn keep_ahead<D: DriveAccess, S: Device>(drive: Kept<D, S>, org: OrgId, so
 /// `org`'s songs on `drive`, listed (none read).
 async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     drive: Kept<D, S>,
+    web: WebDrive,
     unwritten: Unwritten<S>,
+    here: Here<S>,
     org: OrgId,
     who: Option<String>,
 ) -> Ready {
     let account = Account::new(drive.clone(), org.clone());
-    let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref());
+    let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref(), here);
     let person = who.clone().unwrap_or_default();
+    let rooms = Rooms::new(web, org.clone(), &person, account.clone());
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
     let away = drive.away();
@@ -305,8 +321,9 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
             })
         }
     }));
+    let sharing = rooms.clone();
     let keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
-        let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten.clone());
+        let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten.clone(), Some(sharing.clone()));
         keeper.resume();
         dioxus::core::spawn_forever(library::name_the_unnamed(account.clone(), keyflow));
         Rc::new(move |chart: OpenChart| keeper.changed(chart))
@@ -318,5 +335,6 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         media: Some(media),
         sets: Some(sets),
         sign_in: None,
+        rooms: Some(rooms),
     }
 }

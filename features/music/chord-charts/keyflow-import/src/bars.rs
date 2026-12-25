@@ -9,7 +9,7 @@ use keyflow_lang::text::rests::bar_rest;
 
 use crate::chordpro::{Head, clean_label, first_words, heading};
 use crate::keyflow::MOST_BARS;
-use crate::title::song_name;
+use crate::title::{song_name, title_apart};
 use crate::{Format, Imported, Refused};
 
 /// How many bars stand on one line of the text.
@@ -47,7 +47,7 @@ pub(crate) struct Bar {
     /// The key from here on, as a chart's header writes it, where it changes.
     pub key: Option<String>,
     /// The tempo from here on, where it changes.
-    pub tempo: Option<u32>,
+    pub tempo: Option<f64>,
     /// Words over the bar; a road sign's (`D.C. al Fine`) are its sign.
     pub cues: Vec<String>,
     /// `|:` before it, `:|` after it (how many times it's played), and the
@@ -205,12 +205,17 @@ pub(crate) fn placed(onsets: &[usize], cells: usize, (over, under): (u8, u8)) ->
     (parts, places)
 }
 
+/// A tempo to a hundredth, with no more digits than it needs: `92.5`.
+fn hundredths(tempo: f64) -> f64 {
+    (tempo * 100.0).round() / 100.0
+}
+
 /// A song read out of a file, its bars in the order they're written.
 pub(crate) struct Song {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub key: Option<String>,
-    pub tempo: Option<u32>,
+    pub tempo: Option<f64>,
     pub bars: Vec<Bar>,
 }
 
@@ -250,13 +255,7 @@ impl Song {
 
     /// The chart's text; `apart`: the title said again on a line of its own.
     fn text(&self, title: &str, apart: bool) -> String {
-        let mut out = if apart {
-            let bare: String = title.chars().map(|c| if "-–()[]".contains(c) { ' ' } else { c }).collect();
-            let bare = bare.split_whitespace().collect::<Vec<_>>().join(" ");
-            if bare.is_empty() { "Imported chart".to_owned() } else { bare }
-        } else {
-            title.to_owned()
-        };
+        let (mut out, own_line) = title_apart(title, apart);
         if let Some(artist) = self.artist.as_deref().and_then(clean_label) {
             out.push_str(&format!(" - {artist}"));
         }
@@ -264,13 +263,11 @@ impl Song {
         let mut meter = self.bars.first().map_or((4, 4), |bar| bar.meter);
         let mut line: Vec<String> = Vec::new();
         line.extend(self.key.clone());
-        line.extend(self.tempo.map(|tempo| format!("{tempo}bpm")));
+        line.extend(self.tempo.map(|tempo| format!("{}bpm", hundredths(tempo))));
         line.push(format!("{}/{}", meter.0, meter.1));
         out.push_str(&line.join(" "));
         out.push('\n');
-        if apart {
-            out.push_str(&format!("\\title \"{}\"\n", title.replace('"', "'").replace(';', ",")));
-        }
+        out.push_str(&own_line);
         let mut at = 0;
         while at < self.bars.len() {
             let end = (at + 1..self.bars.len())
@@ -288,7 +285,7 @@ impl Song {
                     before.push(format!("T{}/{}", meter.0, meter.1));
                 }
                 before.extend(bar.key.clone());
-                before.extend(bar.tempo.map(|tempo| format!("->{tempo}bpm")));
+                before.extend(bar.tempo.map(|tempo| format!("->{}bpm", hundredths(tempo))));
                 let (text, alone) = bar.text(place.checked_sub(1).filter(|_| place > at).map(|before| &self.bars[before]));
                 if !line.is_empty() && (!before.is_empty() || alone || line.len() == BARS_A_LINE) {
                     out.push_str(&format!("{}\n", std::mem::take(&mut line).join("  ")));

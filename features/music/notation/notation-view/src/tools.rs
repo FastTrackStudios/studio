@@ -85,12 +85,38 @@ pub struct Context {
     /// The rest of an edit that is several (bars taken out), after the one
     /// given back: whoever does that one takes these too.
     pub more: Vec<ChartAction>,
+    /// How often an edit made elsewhere moved the bars ([`Context::renumber`]).
+    pub renumbered: u32,
 }
 
 impl Context {
     /// The chart notes and symbols are copied from.
     pub(crate) fn copied_from(&self) -> Option<&Rc<Model>> {
         self.written.as_ref().or(self.model.as_ref())
+    }
+
+    /// The scale where the input is; where the selection is, in Normal mode.
+    #[must_use]
+    pub(crate) fn scale(&self) -> keyflow_lang::edit::Scale {
+        let state = &self.input.state;
+        let picked = state.picks.first().map(|pick| pick.bar);
+        let selected = self.editing.selected.bar().map(|bar| bar.saturating_sub(1) as usize);
+        let bar = if state.mode.is_input() { None } else { picked.or(selected) }.unwrap_or(state.cursor.bar);
+        self.model.as_ref().map(|model| model.score.scale_at(bar)).unwrap_or_default()
+    }
+
+    /// Whether note input's cursor is at its bar's end: the chart's last, full.
+    fn is_past_the_bar(&self) -> bool {
+        let at = self.input.state.cursor;
+        let bar = self.model.as_ref().and_then(|model| model.score.bars.get(at.bar));
+        bar.is_some_and(|bar| at.tick >= bar.length)
+    }
+
+    /// What the note in hand is called, in note input.
+    #[must_use]
+    pub(crate) fn hand(&self) -> Option<String> {
+        let model = self.model.as_ref().filter(|_| self.input.mode().is_input())?;
+        self.input.state.hand_name(&model.score)
     }
 
     /// The note a click at `at` enters, in note input: what the page shows
@@ -102,7 +128,8 @@ impl Context {
     pub fn shadow(&self, geometry: &Geometry, at: Point) -> Option<Shadow> {
         let state = &self.input.state;
         let notes = matches!(state.mode, Mode::NoteName | Mode::Duration) && state.target == Target::Notes;
-        if !notes || state.repitch || self.editing.typing.is_some() {
+        // In duration mode the keys say the pitch: a press takes what's there in hand.
+        if !notes || state.by_degree.is_some() || state.repitch || self.editing.typing.is_some() {
             return None;
         }
         shadow::under(geometry, self.model.as_ref()?, &self.input, at)
@@ -121,6 +148,8 @@ pub struct ChartTool {
     symbol: Option<symbols::Grabbed>,
     /// A press in Normal mode a drag may come of, until the release.
     pressed: Option<Pressed>,
+    /// The bars' numbers these were pressed by ([`Context::renumbered`]).
+    renumbered: u32,
 }
 
 /// Where a drag starts: on a note, which moves the notes selected, or away
@@ -153,6 +182,7 @@ impl ChartTool {
             label: None,
             symbol: None,
             pressed: None,
+            renumbered: 0,
         }
     }
 
@@ -363,6 +393,11 @@ fn field_key(context: &mut Context, key: &str) -> Option<ChartAction> {
 /// after it those left in [`Context::more`].
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
     context.entered_again = false;
+    // Out of note input a length is its digit.
+    let action = match action {
+        ChartViewAction::ChooseLength { digit } if !context.input.mode().is_input() => ChartViewAction::ChartDigit { digit },
+        other => other,
+    };
     // The mark selected, first: taken off, or typed again.
     if let Some(done) = marked::run(context, action) {
         return done;
@@ -416,7 +451,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         let edit = context.take(step);
         // Entered by its name over the same: the place moved on, no more.
         context.entered_again = edit.is_none()
-            && matches!(action, ChartViewAction::ChartLetter { .. })
+            && matches!(action, ChartViewAction::ChartLetter { .. } | ChartViewAction::EnterDegree { .. })
             && matches!(context.input.mode(), Mode::NoteName)
             && context.input.state.cursor != from;
         if was_input && !context.input.mode().is_input() {
@@ -520,6 +555,30 @@ impl Tool for ChartTool {
                 }
             }
         }
+        // Duration mode's keys change the note in hand: it is seen.
+        if context.input.state.by_degree.is_some()
+            && let Some(at) = context.input.state.selected.filter(|_| context.hand().is_some())
+        {
+            let (bar, tick) = modes::place(at);
+            let symbols = || {
+                let on = |chord: &&tool::Anchor| chord.num("bar") as u32 == bar && (chord.num("tick") - f64::from(tick)).abs() < 0.5;
+                geometry.of_kind("chord").filter(on).map(|chord| chord.id.to_string()).collect()
+            };
+            let ids: Vec<String> = match context.input.state.target {
+                Target::Chords => symbols(),
+                Target::Notes => gesture::written_at(geometry, bar, f64::from(tick)),
+            };
+            for id in ids {
+                if let Some(anchor) = geometry.get(&id) {
+                    marks.push(mark(
+                        &format!("selected-{id}"),
+                        "notation.selection",
+                        anchor.rect,
+                        vec![("person.is_me".into(), Value::Flag(true))],
+                    ));
+                }
+            }
+        }
         if let Some(rect) = syllables::selected_rect(&context) {
             marks.push(mark(
                 syllables::MARK,
@@ -530,7 +589,7 @@ impl Tool for ChartTool {
         }
         // A note selected is its own mark: no caret at its beat.
         if !context.has_notes()
-            && let Some(caret) = caret_of(geometry, &context.editing, &context.input)
+            && let Some(caret) = caret_of(geometry, &context.editing, &context.input, context.is_past_the_bar())
         {
             let typing = context.editing.typing.is_some() || context.input.mode().is_input();
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
@@ -559,6 +618,12 @@ impl Tool for ChartTool {
     }
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
+        // What was pressed isn't where it was: let go of, nothing done.
+        let renumbered = self.context.borrow().renumbered;
+        if renumbered != std::mem::replace(&mut self.renumbered, renumbered) {
+            (self.label, self.symbol, self.pressed) = (None, None, None);
+            self.context.borrow_mut().dragging = None;
+        }
         // A press away from what's being typed writes it first.
         if matches!(input, Input::Press { .. }) {
             let mut context = self.context.borrow_mut();
@@ -820,10 +885,17 @@ pub(crate) fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32
 
 /// Where the caret is: the input's cursor in an input mode, else the
 /// selected beat, or where something is typed (a bar, a section's label).
-fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput) -> Option<Rect> {
+/// `full`: the input's cursor is past its bar's last beat.
+fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput, full: bool) -> Option<Rect> {
     if input.mode().is_input() {
         let (bar, tick) = modes::place(input.state.cursor);
-        return slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6);
+        let rect = slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6)?;
+        // The chart's last bar full: after its last note, not on it.
+        let end = geometry
+            .get(&format!("bar:{bar}"))
+            .map(|bar| bar.rect.x + bar.rect.w)
+            .filter(|_| full);
+        return Some(end.map_or(rect, |x| Rect { x, w: 0.0, ..rect }));
     }
     if let Some((bar, tick)) = syllables::place(editing) {
         return slot_at(geometry, bar, |slot| slot.num("tick") >= tick - 1.0);

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId};
 use project::{ProjectAction, ProjectState};
 
-use crate::save::{Saved, keep_copy, save};
+use crate::save::{Saved, keep_copy, save_over, told};
 use crate::songs::{Created, Held, Listed, ReadError, SongError, list, new_song, read};
 
 /// How many times a save follows a change made elsewhere (merging it in, then
@@ -28,6 +28,10 @@ pub struct Waiting {
     pub was: String,
     pub now: String,
 }
+
+/// Does what someone else changed (the actions, and their whole song) on the
+/// page's copy, and answers with the copy after it; none: it can't be done.
+pub type Merges<'a> = dyn FnMut(Vec<ProjectAction>, &ProjectState) -> Option<ProjectState> + 'a;
 
 /// One signed-in account's songs on one Drive. Clones share what they hold.
 #[derive(Clone)]
@@ -67,6 +71,19 @@ impl<D: DriveAccess> Account<D> {
         let state = held.state.clone();
         self.held.borrow_mut().insert(path.clone(), held);
         Ok(state)
+    }
+
+    /// The song at `path` at the version last read or written here; none: it
+    /// wasn't opened or made through this account.
+    #[must_use]
+    pub fn base(&self, path: &DocPath) -> Option<ProjectState> {
+        self.held.borrow().get(path).map(|held| held.state.clone())
+    }
+
+    /// Whether the song at `path`, opened or made here, is on Drive.
+    #[must_use]
+    pub fn is_kept(&self, path: &DocPath) -> bool {
+        self.held.borrow().get(path).is_some_and(|held| held.hash.is_some())
     }
 
     /// The title the chart of the song at `path` has; none: it has none, or
@@ -158,11 +175,23 @@ impl<D: DriveAccess> Account<D> {
     /// Drive refused ([`DriveError::Denied`]: the song isn't this person's to
     /// change; the page keeps its edit and nothing is written) or couldn't be
     /// reached, or the song wasn't opened or made through this account.
-    pub async fn write(
+    pub async fn write(&self, path: &DocPath, mine: ProjectState, merged: &mut Merges<'_>) -> Result<Saved, DriveError> {
+        self.write_together(path, mine, &|_| false, merged).await
+    }
+
+    /// As [`Account::write`], where others who edit the song with this page may
+    /// have written it: a version whose text `holds` knows is all in the page's
+    /// copy already.
+    ///
+    /// # Errors
+    ///
+    /// As [`Account::write`].
+    pub async fn write_together(
         &self,
         path: &DocPath,
         mine: ProjectState,
-        merged: &mut dyn FnMut(Vec<ProjectAction>) -> Option<ProjectState>,
+        holds: &dyn Fn(&str) -> bool,
+        merged: &mut Merges<'_>,
     ) -> Result<Saved, DriveError> {
         let Some(mut held) = self.held.borrow().get(path).cloned() else {
             return Err(DriveError::Unexpected {
@@ -170,14 +199,15 @@ impl<D: DriveAccess> Account<D> {
             });
         };
         let mut mine = mine;
-        let mut merges = 0;
+        let (mut merges, mut news) = (0, false);
         let outcome = loop {
-            let step = save(&self.drive, &self.org, &mut held, &mine).await;
+            let step = save_over(&self.drive, &self.org, &mut held, &mine, holds).await;
             match step {
                 Ok(Saved::Merged { .. }) if merges == ROUNDS => break keep_copy(&self.drive, &self.org, &mut held, &mine).await,
                 Ok(Saved::Merged { actions }) => {
                     merges += 1;
-                    match merged(actions) {
+                    news |= !actions.is_empty();
+                    match merged(actions, &held.state) {
                         Some(next) => mine = next,
                         // Theirs can't be done to the page's copy: its version is kept whole.
                         None => break keep_copy(&self.drive, &self.org, &mut held, &mine).await,
@@ -196,8 +226,57 @@ impl<D: DriveAccess> Account<D> {
         }
         outcome.map(|saved| match saved {
             // Merged in, and written: it was one save, and the page should say so.
-            Saved::Written if merges > 0 => Saved::Merged { actions: Vec::new() },
+            Saved::Written if news => Saved::Merged { actions: Vec::new() },
             other => other,
         })
+    }
+
+    /// The song at `path` read again: what someone outside changed in it, that
+    /// the page's copy (`mine`) lacks and that can be done on it, is `merged`
+    /// in. Whether there was any. Changes that overlap are left to the next
+    /// [`Account::write`], which keeps both.
+    ///
+    /// # Errors
+    ///
+    /// [`ReadError`]: it can't be read now.
+    pub async fn look(
+        &self,
+        path: &DocPath,
+        mine: &ProjectState,
+        holds: &dyn Fn(&str) -> bool,
+        merged: &mut Merges<'_>,
+    ) -> Result<bool, ReadError> {
+        let fresh = read(&self.drive, &self.org, path).await?;
+        let mut all = self.held.borrow_mut();
+        let Some(held) = all.get_mut(path).filter(|held| held.hash != fresh.hash) else {
+            return Ok(false);
+        };
+        let Some((_, actions)) = told(&held.state, mine, &session_text::to_text(&fresh.state), holds) else {
+            return Ok(false);
+        };
+        let news = !actions.is_empty();
+        if merged(actions, &fresh.state).is_some() {
+            *held = fresh;
+        }
+        Ok(news)
+    }
+
+    /// `mine`, the page's copy of the song at `path`, kept as a song of its own
+    /// ([`Saved::Copied`]): it can't be joined with what the others have.
+    ///
+    /// # Errors
+    ///
+    /// As [`Account::write`].
+    pub async fn keep_apart(&self, path: &DocPath, mine: &ProjectState) -> Result<Saved, DriveError> {
+        let Some(mut held) = self.held.borrow().get(path).cloned() else {
+            return Err(DriveError::Unexpected {
+                why: format!("{} wasn't opened here", path.as_str()),
+            });
+        };
+        let kept = keep_copy(&self.drive, &self.org, &mut held, mine).await?;
+        let mut all = self.held.borrow_mut();
+        all.remove(path);
+        all.insert(held.path.clone(), held);
+        Ok(kept)
     }
 }

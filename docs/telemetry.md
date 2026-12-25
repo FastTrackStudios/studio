@@ -96,7 +96,17 @@ address, not per install.
 - **Scrubbing**: `privacy::scrub` takes the home folder, any user's folder
   (`/Users/x`, `/home/x`, `C:\Users\x`), e-mail addresses and the value after
   `token=`, `key=`, `password=`, `secret=`, `Bearer ` or `X-Ingest-Key:` out of
-  free text. Crash reports go through it.
+  free text. A crash's message goes through `privacy::scrub_message`, which
+  also takes out quoted text and paths (a path to the code stays).
+- **What a person made or is called** (`telemetry::withheld`, before the span
+  exporter): text leaves in a span only under a field's name listed there, and
+  only as one of the code's own words (`source = "mouse"`). Of an action goes
+  its name (`Song.SetChart`), never what it was asked with; of a log line goes
+  where it is in the code (`file:line`), never its words; an error's text and
+  every other string is exported as `<withheld>`. Numbers go as they are. A new
+  field whose text agents need is added to the list there. The whole text is
+  printed on the machine (stderr). A metric's fields are its labels, and are
+  not looked at: only the code's own words go there.
 
 - **The first-run notice** (`telemetry-view`'s `TelemetryNotice`): a card at the
   foot of the main window while the choice is *unasked*. It says what is sent,
@@ -122,9 +132,6 @@ address, not per install.
 
 *Not built*:
 
-- **Spans and metrics fields are not audited** for personal data. The rule is
-  that none go in a span field (`logging-best-practices`, `rules/fts-rust.md`);
-  nothing enforces it yet.
 - **At the VPS**: a scrub of paths and e-mails in the collector as a second
   wall; sampling that always keeps errors, slow spans and crashes; per-install
   limits. Infra changes, not made.

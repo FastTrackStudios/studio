@@ -84,7 +84,7 @@ pub fn LightsTab(
         // The song names its one show; the web loads no other.
         launcher_model::ignition::Ask::Load(_) => {}
     });
-    let org = matches!(library.drive, studio_web_assembly::AnyDrive::Web(_)).then(|| library.org.0.clone());
+    let org = library.drive.is_served().then(|| library.org.0.clone());
     // The show the song names, when its file is in the library: played on the stage at the song's seconds.
     let show = folder
         .as_deref()

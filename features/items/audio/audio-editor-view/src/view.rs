@@ -704,22 +704,22 @@ pub fn AudioEditor(
     let apply = {
         let scene = scene.clone();
         use_callback(move |()| {
-            let request = {
+            let asks = {
                 let (project, opened) = (project.peek(), opened.peek());
                 let group = opened
                     .as_ref()
                     .and_then(|shown| shown.group)
                     .and_then(|id| project.editing.group(id))
                     .filter(|_| !busy);
-                group.map(|group| quantise::request(group, &scene.borrow().picked, &view.peek().quantise))
+                group.map(|group| quantise::asks(group, &scene.borrow().picked, &view.peek().quantise))
             };
-            if let Some(request) = request {
+            if let Some(asks) = asks {
                 quantising.set(true);
                 // What it makes is what's to be heard.
                 if side() == Side::Recorded {
                     switch.call(Side::Playing);
                 }
-                send.call(Edit::Engine(vec![Ask::Edit(request)]));
+                send.call(Edit::Engine(asks));
             }
         })
     };

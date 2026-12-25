@@ -32,6 +32,10 @@ web-drive-access.workspace = true
 kept-drive-access.workspace = true
 # The deploy's config.json and the page's timer.
 web-page.workspace = true
+# Each open chart shared with whoever else has it open, over Drive's connection.
+keyflow-live-assembly.workspace = true
+drive-carrier.workspace = true
+carrier.workspace = true
 # The window's state, told how it saves.
 dioxus.workspace = true
 session-chart.workspace = true
@@ -79,4 +83,6 @@ tempo-map.workspace = true
 # The random walk: the window with no screen, its Text panel drawn as a window draws it.
 headless-window.workspace = true
 keyflow-export.workspace = true
+chart-document-text.workspace = true
+notation-view.workspace = true
 chord-chart-view = { workspace = true, default-features = false, features = ["native"] }

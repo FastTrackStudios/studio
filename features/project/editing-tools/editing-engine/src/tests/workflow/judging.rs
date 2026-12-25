@@ -312,7 +312,7 @@ fn sent_without(
     }
     edit.remove.extend(out.iter().map(|id| id.0.clone()));
     let base = crate::cut::Base::Now;
-    let (settled, said) = crate::cut::settled(song, &group, &group.settings, edit, base);
+    let (settled, said) = crate::cut::settled(song, &group, &group.settings, edit, base, &std::collections::BTreeSet::new());
     let cut = crate::cut::cut(song, &group, &group.settings, &settled, base, &mut crate::cut::Ids::of(song));
     (said, cut)
 }

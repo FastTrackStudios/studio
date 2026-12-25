@@ -10,6 +10,7 @@ use track::TrackId;
 
 use super::Shown;
 use super::hits::Picked;
+use crate::Ask;
 
 /// Either side of the picked hits, so the first and last are in, s.
 const ROUND: f64 = 0.001;
@@ -60,6 +61,19 @@ pub fn request(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> EditR
         lock: None,
         plan: Vec::new(),
     }
+}
+
+/// What the bar's button sends: the quantise, each mic with no lanes to be
+/// cut on given them first (one just added would stay as it was while the
+/// others move).
+#[must_use]
+pub fn asks(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> Vec<Ask> {
+    let bare = group.tracks.iter().any(|track| track.lanes.is_none());
+    let lanes = bare.then_some(EditRequest::SetUpLanes {
+        group: group.id,
+        reset: false,
+    });
+    lanes.into_iter().chain([request(group, picked, quantise)]).map(Ask::Edit).collect()
 }
 
 /// That, tried and nothing changed; none for a group with nothing to move.
@@ -218,6 +232,30 @@ mod tests {
             (None, None, Some(STRAIGHT), Some(TrackId(0))),
             "no grid: nothing to swing"
         );
+    }
+
+    #[test]
+    fn a_mic_with_no_lanes_is_given_them_before_the_cut() {
+        let mut group = group();
+        let sent = |group: &EditGroup| -> Vec<&'static str> {
+            asks(group, &Picked::default(), &Quantise::default())
+                .iter()
+                .map(|ask| match ask {
+                    Ask::Edit(EditRequest::SetUpLanes { reset: false, .. }) => "lanes",
+                    Ask::Edit(EditRequest::QuantizeEvents { .. }) => "quantize",
+                    _ => "else",
+                })
+                .collect()
+        };
+        let mut mic = editing::GroupTrack::new(TrackId(1), []);
+        mic.lanes = Some(editing::EditLanes {
+            source: comping::LaneId(1),
+            edit: comping::LaneId(2),
+        });
+        group.tracks = vec![mic];
+        assert_eq!(sent(&group), ["quantize"]);
+        group.tracks.push(editing::GroupTrack::new(TrackId(2), []));
+        assert_eq!(sent(&group), ["lanes", "quantize"]);
     }
 
     #[test]

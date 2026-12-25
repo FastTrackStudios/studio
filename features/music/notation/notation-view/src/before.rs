@@ -8,9 +8,12 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use keyflow_lang::edit::{InputState, notes};
+use keyflow_lang::edit::notes::Pick;
+use keyflow_lang::edit::{InputState, Pos, notes};
 
-use crate::gesture::Selected;
+use crate::gesture::{Entry, Selected, Typing};
+use crate::marked::Marked;
+use crate::syllables::Spot;
 use crate::tools::Context;
 
 /// How many edits are remembered.
@@ -137,6 +140,65 @@ impl Before {
 }
 
 impl Context {
+    /// The bars are at other numbers, by an edit made elsewhere: everything
+    /// held by a bar's number goes with its bar. What was being typed on one
+    /// that was taken out goes with it, and is said.
+    pub fn renumber(&mut self, now: &crate::Renumbered<'_>) {
+        let pos = |at: Pos| {
+            let bar = (now.bar)(u32::try_from(at.bar).ok()? + 1)?;
+            Some(Pos {
+                bar: usize::try_from(bar).ok()?.checked_sub(1)?,
+                ..at
+            })
+        };
+        let pick = |at: Pick| pos(at.pos()).map(|to| Pick { bar: to.bar, ..at });
+        let spot = |at: Spot| (now.bar)(at.bar).map(|bar| Spot { bar, ..at });
+        let selected = match self.editing.selected {
+            Selected::Nothing => Some(Selected::Nothing),
+            Selected::Bar(bar) => (now.bar)(bar).map(Selected::Bar),
+            Selected::Beat { bar, beat } => (now.bar)(bar).map(|bar| Selected::Beat { bar, beat }),
+            Selected::Bars { from, to } => {
+                let there = || (from.min(to)..=from.max(to)).filter_map(|bar| (now.bar)(bar));
+                there().min().zip(there().max()).map(|(from, to)| Selected::Bars { from, to })
+            }
+            Selected::Section(section) => (now.section)(section).map(Selected::Section),
+        };
+        let state = &mut self.input.state;
+        let cursor = pos(state.cursor);
+        let typing = self.editing.typing.take();
+        let was_typing = typing.is_some();
+        self.editing.typing = typing.and_then(|typing| {
+            let entry = match typing.entry {
+                Entry::Syllable(at) => Entry::Syllable(spot(at)?),
+                Entry::Retype => cursor.map(|_| Entry::Retype)?,
+                entry => selected.map(|_| entry)?,
+            };
+            Some(Typing { entry, ..typing })
+        });
+        if was_typing && self.editing.typing.is_none() {
+            self.said = Some("Someone else took out the bar you were typing in".to_owned());
+        }
+        self.editing.selected = selected.unwrap_or_default();
+        // Its bar gone, the cursor is at the start of the one before it, or the first.
+        state.cursor = cursor.unwrap_or_else(|| {
+            let before = (0..state.cursor.bar).rev().find_map(|bar| pos(Pos { bar, tick: 0 }));
+            before.unwrap_or_default()
+        });
+        state.selected = state.selected.and_then(pos);
+        state.pivot = state.pivot.and_then(pick);
+        state.picks = std::mem::take(&mut state.picks).into_iter().filter_map(pick).collect();
+        self.bar_pivot = self.bar_pivot.and_then(|bar| (now.bar)(bar));
+        self.word = self.word.and_then(spot);
+        self.marked = self.marked.take().and_then(|marked| {
+            Some(Marked {
+                bar: (now.bar)(marked.bar)?,
+                ..marked
+            })
+        });
+        self.hovered = Selected::Nothing;
+        self.renumbered = self.renumbered.wrapping_add(1);
+    }
+
     /// Back at `place`, where the page was at `text`. The mode stays the one
     /// it's in now, and something being typed is left alone.
     fn put_back(&mut self, place: &Place, text: &str) {
@@ -147,8 +209,11 @@ impl Context {
         let state = &mut self.input.state;
         match (place.state.mode.is_input(), mode.is_input()) {
             (true, true) => {
+                let by_degree = state.by_degree;
                 *state = InputState {
                     mode,
+                    by_degree,
+                    target: by_degree.map_or(place.state.target, |kind| kind.target()),
                     ..place.state.clone()
                 };
                 self.editing.selected = place.selected;
@@ -314,6 +379,35 @@ mod tests {
             page.show(text);
             assert_eq!(page.state(), *state, "{text}");
         }
+    }
+
+    #[test]
+    fn duration_mode_is_undone_key_by_key_and_stays_what_it_is_now() {
+        let mut page = Page::new("r1");
+        let on = |kind| chart::ChartViewAction::NoteInputByDegree { enters: kind };
+        crate::tools::run(&mut page.context.borrow_mut(), on(chart::Enters::Notes));
+        page.show(&page.text());
+        let mut was = vec![(page.text(), page.state())];
+        // Three degrees, up a step, sharp, down an octave, twice as long.
+        for name in ["1", "2", "3", "ArrowUp", "+", "w"] {
+            page.key(name);
+            assert_ne!(was.last().expect("one").0, page.text(), "{name} is an edit");
+            was.push((page.text(), page.state()));
+        }
+        assert!(page.text().contains("F#"), "{}", page.text());
+        for (text, state) in was[..was.len() - 1].iter().rev() {
+            page.show(text);
+            assert_eq!(page.state(), *state, "{text}");
+        }
+        for (text, state) in &was[1..] {
+            page.show(text);
+            assert_eq!(page.state(), *state, "{text}");
+        }
+        // Switched since: undo leaves the switch where it is.
+        crate::tools::run(&mut page.context.borrow_mut(), on(chart::Enters::Rhythms));
+        page.show(&was[2].0);
+        assert_eq!(page.state().by_degree, Some(keyflow_lang::edit::Kind::Rhythms));
+        assert_eq!(page.state().cursor, was[2].1.cursor);
     }
 
     #[test]

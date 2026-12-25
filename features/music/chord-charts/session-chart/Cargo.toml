@@ -23,12 +23,15 @@ chart-apply.workspace = true
 # The song moved, never spliced, when its structure changes.
 song-structure.workspace = true
 thiserror.workspace = true
+# A chart two people write at once: its items, and its text word by word.
+item.workspace = true
+midi-conventions.workspace = true
+word-merge.workspace = true
 
 [dev-dependencies]
 # A tempo changed in Session, in a test.
 tempo-map.workspace = true
 # Songs with items and tracks, for the structure tests.
-item.workspace = true
 track.workspace = true
 # A whole session, opened and saved as text.
 session-text.workspace = true

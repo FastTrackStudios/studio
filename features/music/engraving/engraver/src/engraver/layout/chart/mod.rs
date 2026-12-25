@@ -385,7 +385,7 @@ impl ChartLayoutEngine {
         // paths they already use, and the measure is the one the next
         // chord typed will land in.
         let synthesized;
-        let chart = if chart.sections.is_empty() {
+        let chart = if paginated::last_drawn_bar(chart).is_none() {
             synthesized = Self::with_opening_measure(chart);
             &synthesized
         } else {
@@ -612,7 +612,8 @@ impl ChartLayoutEngine {
 
     /// The chart with one empty measure, for a chart that has none.
     ///
-    /// The section is IMPLICIT — the writer typed no section header, so it
+    /// A heading written with no bars yet gets it. With no heading, the
+    /// section is IMPLICIT — the writer typed no section header, so it
     /// must not draw a section card. `as_implicit` is what suppresses it;
     /// without that a bare `#E` would engrave a "Verse 1" label nobody
     /// asked for.
@@ -624,11 +625,22 @@ impl ChartLayoutEngine {
         use crate::sections::Section;
 
         let mut out = chart.clone();
-        out.sections = vec![
-            ChartSection::new(Section::new(SectionType::Verse))
-                .as_implicit()
-                .with_measures(vec![Measure::new()]),
-        ];
+        let mut bar = Measure::new();
+        if let Some(meter) = chart.initial_time_signature.or(chart.time_signature) {
+            bar.time_signature = (meter.numerator as u8, meter.denominator as u8);
+        }
+        let heading = out
+            .sections
+            .iter_mut()
+            .find(|section| !section.section.section_type.is_compact() && !matches!(section.section.section_type, SectionType::End));
+        match heading {
+            Some(section) => section.measures_mut().push(bar),
+            None => out.sections.push(
+                ChartSection::new(Section::new(SectionType::Verse))
+                    .as_implicit()
+                    .with_measures(vec![bar]),
+            ),
+        }
         out
     }
 }

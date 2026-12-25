@@ -37,11 +37,11 @@ struct Subscribers {
     next: u64,
 }
 
-/// Someone listening to who else is in an org's tree, and what they say of
+/// Someone listening to who else is in a document, and what they say of
 /// themselves (presence: never stored, seen live).
 struct Listener {
-    org: OrgId,
-    told: Box<dyn FnMut(crate::Heard)>,
+    doc: String,
+    told: Box<dyn FnMut(crate::Met)>,
 }
 
 #[derive(Default)]
@@ -56,6 +56,14 @@ pub struct Live {
     drive: drive_client::Drive,
     subscribers: Rc<RefCell<Subscribers>>,
     listeners: Rc<RefCell<Listeners>>,
+}
+
+/// What the node said of a change sent to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Saved,
+    /// Nothing that can be told: whether it has it is to be asked.
+    Unsaid,
 }
 
 impl std::fmt::Debug for Live {
@@ -78,7 +86,11 @@ impl Live {
             while let Some(event) = events.next().await {
                 match event {
                     drive_client::Event::Changed(doc) => telling.tell(&doc),
-                    drive_client::Event::Presence { doc, peer, json, .. } => telling.hear(&doc, peer, json),
+                    drive_client::Event::Presence { doc, peer, json, .. } => {
+                        telling.hear(Some(&doc), &crate::Met::Heard(crate::Heard { peer, json }));
+                    }
+                    drive_client::Event::Status(drive_client::Status::Online) => telling.hear(None, &crate::Met::There),
+                    drive_client::Event::Status(drive_client::Status::Offline) => telling.hear(None, &crate::Met::Cut),
                     _ => {}
                 }
             }
@@ -86,15 +98,14 @@ impl Live {
         live
     }
 
-    /// Someone in `doc` (an org's tree) said something of themselves, or left.
-    fn hear(&self, doc: &str, peer: u64, json: Option<String>) {
-        let Some(org) = doc.strip_suffix("/drive:files") else { return };
+    /// Whoever listens to `doc` (none: to any document) told `met`.
+    fn hear(&self, doc: Option<&str>, met: &crate::Met) {
         let numbers: Vec<u64> = self
             .listeners
             .borrow()
             .each
             .iter()
-            .filter(|(_, each)| each.org.0 == org)
+            .filter(|(_, each)| doc.is_none_or(|doc| each.doc == doc))
             .map(|(number, _)| *number)
             .collect();
         for number in numbers {
@@ -102,21 +113,26 @@ impl Live {
             let Some(mut each) = self.listeners.borrow_mut().each.remove(&number) else {
                 continue;
             };
-            (each.told)(crate::Heard { peer, json: json.clone() });
+            (each.told)(met.clone());
             self.listeners.borrow_mut().each.insert(number, each);
         }
     }
 
-    /// Everyone else in `org`'s tree as they say or leave, until dropped.
-    pub fn listen(&self, org: &OrgId, told: Box<dyn FnMut(crate::Heard)>) -> Subscription {
-        let doc_id = tree::files_doc(&org.0);
+    /// Everyone else in the document `doc_id` as they say or leave, and our
+    /// own connection to it, until dropped.
+    pub fn listen(&self, doc_id: &str, mut told: Box<dyn FnMut(crate::Met)>) -> Subscription {
+        let doc_id = doc_id.to_owned();
         self.drive.open(&doc_id);
         self.drive.hold(&doc_id);
+        if self.drive.status() == drive_client::Status::Online {
+            told(crate::Met::There);
+        }
         let number = {
             let mut listeners = self.listeners.borrow_mut();
             listeners.next += 1;
             let number = listeners.next;
-            listeners.each.insert(number, Listener { org: org.clone(), told });
+            let doc = doc_id.clone();
+            listeners.each.insert(number, Listener { doc, told });
             number
         };
         let (listeners, drive) = (Rc::downgrade(&self.listeners), self.drive.clone());
@@ -128,11 +144,10 @@ impl Live {
         })
     }
 
-    /// Say `json` of yourself to everyone in `org`'s tree (never stored).
-    pub fn say(&self, org: &OrgId, json: String) {
-        let doc_id = tree::files_doc(&org.0);
-        self.drive.open(&doc_id);
-        self.drive.set_presence(&doc_id, json);
+    /// Say `json` of yourself to everyone in the document `doc_id` (never stored).
+    pub fn say(&self, doc_id: &str, json: String) {
+        self.drive.open(doc_id);
+        self.drive.set_presence(doc_id, json);
     }
 
     /// A fresh token, from the next handshake on.
@@ -246,7 +261,7 @@ impl Live {
     /// and has it as the file's version (another page's write may have come
     /// first). One the node wasn't there to take is asked for again as it is:
     /// the tree here has it already, and sends it on the next connection.
-    pub async fn put(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str, base: Option<&str>) -> Result<(), DriveError> {
+    pub async fn put(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str, base: Option<&str>) -> Result<Answer, DriveError> {
         let (doc_id, doc) = self.synced(org).await?;
         // Nothing is put in the tree while nobody is there to say what else changed.
         if self.drive.status() != drive_client::Status::Online {
@@ -265,25 +280,25 @@ impl Live {
             tree::put_file(&doc, path.as_str(), size, hash, base, now).map_err(|found| conflict(found.now))?;
             self.drive.commit(&doc_id);
         }
-        self.saved(&doc_id).await?;
+        let heard = self.saved(&doc_id).await?;
         // This page's own subscribers hear it as any device's change.
         self.tell(&doc_id);
         match at() {
-            Some(now) if now == hash => Ok(()),
+            Some(now) if now == hash => Ok(heard),
             now => Err(conflict(now)),
         }
     }
 
     /// Every change made here to `doc_id` is on the node.
-    async fn saved(&self, doc_id: &str) -> Result<(), DriveError> {
+    pub async fn saved(&self, doc_id: &str) -> Result<Answer, DriveError> {
         let mut waited = 0;
         loop {
             match self.drive.state(doc_id) {
-                drive_client::DocState::Saved => return Ok(()),
+                drive_client::DocState::Saved => return Ok(Answer::Saved),
                 drive_client::DocState::Refused(why) => return Err(DriveError::Unexpected { why }),
                 // This browser has no room for Drive's copy, and says that in
                 // place of whether the node has the change: given a moment.
-                drive_client::DocState::NotKept(_) if waited >= UNSAID_WAIT_MS => return Ok(()),
+                drive_client::DocState::NotKept(_) if waited >= UNSAID_WAIT_MS => return Ok(Answer::Unsaid),
                 drive_client::DocState::Pending | drive_client::DocState::NotKept(_) => {}
             }
             if waited >= SYNC_WAIT_MS {
