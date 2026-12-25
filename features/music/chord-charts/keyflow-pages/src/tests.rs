@@ -1028,8 +1028,9 @@ mod window {
         // As playback voices it: what the chart's item has at that bar.
         let voiced = {
             let chart = crate::chart::OpenChart::new("Heard", text_of(&mut window));
-            let item = crate::playback::heard(&chart).expect("heard").item;
-            let notes = midi_item::MidiItem::of(&item).expect("MIDI").notes;
+            let song = crate::playback::heard(&chart).expect("heard").song;
+            let written = chart_editing::chart_item(&song).and_then(midi_item::MidiItem::of).expect("MIDI");
+            let notes = chart_playback::voiced(&written, chart_playback::Plays::All).notes;
             let bar = 4 * midi_item::TICKS_PER_QUARTER;
             let at_bar_two = notes
                 .values()
@@ -3440,13 +3441,13 @@ fn a_rit_is_played_slower_and_slower_until_a_tempo() {
     let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");
     let heard = crate::playback::heard(&chart).expect("it plays");
     let ends = 2.0 + 8.0 * 60.0 / 90.0;
-    let at = |seconds: f64| heard.tempo.tempo_at(Seconds(seconds));
+    let at = |seconds: f64| heard.song.tempo.tempo_at(Seconds(seconds));
     assert_eq!((at(1.0), at(ends + 1.0)), (120.0, 120.0), "before it, and a tempo after");
     assert!(at(3.0) > at(4.0) && at(4.0) > at(6.0) && at(6.0) > 60.0);
     // Each bar's chord is struck where the chart draws its barline.
     let page = chart.page().expect("a page");
     for (n, bar) in page.bars().enumerate() {
-        let beats = heard.tempo.beats_at(Seconds(bar.plays[0].0)).0;
+        let beats = heard.song.tempo.beats_at(Seconds(bar.plays[0].0)).0;
         assert!((beats - 4.0 * n as f64).abs() < 1e-3, "bar {}: {beats}", n + 1);
     }
 }

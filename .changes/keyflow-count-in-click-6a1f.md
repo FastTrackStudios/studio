@@ -1,6 +1,5 @@
 ---
 "metronome" = "minor"
-"keyflow-playback" = "minor"
 "keyflow-pages" = "minor"
 ---
 

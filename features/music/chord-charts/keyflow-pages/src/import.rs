@@ -191,7 +191,7 @@ impl Keyflow {
         }
         let (text, plays) = {
             let chart = self.chart.peek();
-            let plays = crate::playback::heard(&chart).is_ok_and(|heard| !heard.references.is_empty());
+            let plays = crate::playback::heard(&chart).is_ok_and(|heard| heard.has_tracks());
             (chart_editing::retitled(&chart.text, name).map_err(|why| why.to_string())?, plays)
         };
         let taken = self.keep(&Brought {
