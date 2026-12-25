@@ -58,6 +58,8 @@ use crate::screen::{Platform, Screen};
 )]
 enum Ask {
     Run(Request),
+    /// The effect chains as its copy of the project has them.
+    Chains,
     Describe,
     /// The window drawn again from its state at `size` points: its
     /// elements, and its pixels when `picture`.
@@ -81,6 +83,7 @@ enum Ask {
 
 enum Answer {
     Ran(Result<Option<Value>, Refusal>),
+    Chains(effect_chains::EffectChains),
     Described(Value),
     Drawn(Result<Drawn, String>),
     Pointed(Result<Value, String>),
@@ -153,6 +156,7 @@ impl Slot {
         for job in jobs {
             let answer = match job.ask {
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
+                Ask::Chains => Answer::Chains(platform.studio.borrow().state().effects),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
                 Ask::Draw {
                     size,
@@ -173,7 +177,8 @@ impl Slot {
                     Answer::Apart(studio.may(needed).map(|()| studio.apart_on(engine)))
                 }
                 Ask::Stepped(before) => {
-                    platform.studio.borrow_mut().stepped_apart(before);
+                    // The control socket's edit, as one it runs here is.
+                    screen.from(crate::studio::Source::Socket, || platform.studio.borrow_mut().stepped_apart(before));
                     screen.redraw();
                     Answer::Stepped
                 }
@@ -635,18 +640,6 @@ impl Host {
         }
         refuse(format!("not done within {WORKED_OUT_WITHIN:?}: it goes on"))
     }
-
-    /// The project as `window` holds it.
-    fn held_by(&self, window: usize, by: session::Author) -> Option<project::ProjectState> {
-        let read = Request {
-            by,
-            action: actions::read::ReadAction::GetProject.into(),
-        };
-        match self.ask(window, Ask::Run(read))? {
-            Answer::Ran(Ok(Some(held))) => serde_json::from_value(held).ok(),
-            _ => None,
-        }
-    }
 }
 
 /// Whether the engine listens to the song (or searches the disk) before
@@ -663,32 +656,32 @@ fn waits_on_the_song(action: &actions::Action) -> bool {
 
 impl agent_socket::Host for Host {
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
-        // An effect or a parameter nothing here has, refused before a window takes it.
-        let checked = self.engine.check_from_outside(&request.action);
+        // An effect or a parameter nothing here has is refused before it runs.
         if self.windows == 0 {
-            checked?;
+            self.engine.check_from_outside(&request.action)?;
             self.engine.within_its_range(&request.action)?;
             return self.engine.run(request);
         }
         let window = window.unwrap_or(0).min(self.windows - 1);
-        if checked.is_err() {
-            // The window may hold edits the engine hasn't yet (a step still
-            // open): its own copy has the last word.
-            match self.held_by(window, request.by) {
-                Some(state) => self.engine.check_from_outside_on(&state, &request.action)?,
-                None => checked?,
-            }
-        }
-        self.engine.within_its_range(&request.action)?;
-        if waits_on_the_song(&request.action) {
-            return self.engine.run(request);
-        }
         let unanswered = || {
             Err(Refusal::Action(ActionError::BadArguments {
                 name: request.action.name().to_string(),
                 why: format!("window {window} didn't take it in within {WINDOW_ANSWERS_WITHIN:?}"),
             }))
         };
+        if matches!(request.action, actions::Action::Effects(_)) {
+            // Against the window's chains, where it will run: they may hold
+            // edits the engine hasn't yet (a step still open), and a block
+            // the engine doesn't know is one it can't refuse a parameter of.
+            let Some(Answer::Chains(chains)) = self.ask(window, Ask::Chains) else {
+                return unanswered();
+            };
+            self.engine.check_from_outside_on(&chains, &request.action)?;
+        }
+        self.engine.within_its_range(&request.action)?;
+        if waits_on_the_song(&request.action) {
+            return self.engine.run(request);
+        }
         // An edit the engine works out is the window's to make (its undo
         // takes it back), on this thread rather than between its frames; a
         // read is of the same copy, so it sees the edit before it. What

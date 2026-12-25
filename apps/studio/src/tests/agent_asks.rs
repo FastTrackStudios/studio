@@ -31,6 +31,19 @@ fn set(parameter: &str, value: f64) -> Action {
     })
 }
 
+/// What `work` answers, on a thread of its own as the control socket's is,
+/// `window` taking in what it asks meanwhile.
+fn served<T: Send>(window: &mut Window, slot: &Slot, work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let working = scope.spawn(work);
+        while !working.is_finished() {
+            window.does(|screen| slot.serve(screen, &screen.platform));
+            std::thread::park_timeout(Duration::from_millis(1));
+        }
+        working.join().expect("answered")
+    })
+}
+
 #[test]
 fn a_parameter_that_isnt_there_or_a_value_out_of_range_is_refused_with_what_is() {
     let engine = engine();
@@ -64,21 +77,119 @@ fn a_parameter_that_isnt_there_or_a_value_out_of_range_is_refused_with_what_is()
         shots: None,
     };
     let slot = Slot { inbox, window: 0 };
-    let mut ask = |action: Action| {
-        std::thread::scope(|scope| {
-            let asked = scope.spawn(|| host.run(None, Request { by: author(1), action }));
-            while !asked.is_finished() {
-                window.does(|screen| slot.serve(screen, &screen.platform));
-                std::thread::park_timeout(Duration::from_millis(1));
-            }
-            asked.join().expect("answered").map_err(|why| why.to_string())
-        })
-    };
+    let mut ask =
+        |action: Action| served(&mut window, &slot, || host.run(None, Request { by: author(1), action })).map_err(|why| why.to_string());
     ask(set("range", 45.0)).expect("within its range");
     let outside = ask(set("range", -45.0)).expect_err("outside it");
     assert!(outside.contains("range") && outside.contains("0 to 90"), "{outside}");
     let unknown = ask(set("depth", 1.0)).expect_err("a gate has none");
     assert!(unknown.contains("no parameter") && unknown.contains("hysteresis"), "{unknown}");
+    // A block added in a step still open, which the engine hasn't been sent.
+    ask(Action::ProjectHistory(history::HistoryAction::BeginHistoryStep {
+        name: "Batch".into(),
+        timeout_s: None,
+    }))
+    .expect("a step");
+    ask(on_snare(ChainAction::AddBlock {
+        layer: "Main".into(),
+        block: Block::signal("11", "gate"),
+        at: None,
+    }))
+    .expect("another gate");
+    let set_new = |parameter: &str| {
+        on_snare(ChainAction::SetBlockParameter {
+            layer: "Main".into(),
+            block: "11".into(),
+            parameter: parameter.into(),
+            value: 45.0,
+        })
+    };
+    let unknown = ask(set_new("rnage")).expect_err("misspelt");
+    assert!(unknown.contains("no parameter") && unknown.contains("range"), "{unknown}");
+    ask(set_new("range")).expect("one it has");
+}
+
+/// The control socket as an agent's tools act through it.
+struct Attached(Host);
+
+impl action_surface::Runner for Attached {
+    fn run(&self, request: Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        self.0.run(None, request)
+    }
+    fn has_window(&self) -> bool {
+        true
+    }
+}
+
+/// A batch refused part way is taken back, but never with what the window's
+/// person did by hand while it ran.
+#[test]
+fn a_refused_batch_never_takes_back_what_the_owner_did_meanwhile() {
+    use architect_surface::Surface as _;
+    let engine = engine();
+    let mut room = Room::new(engine.clone(), 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(SNARE, "Snare"),
+        },
+    )
+    .expect("a track");
+    room.pump();
+    let mut window = Window::open_on(studio.clone(), Some(room.hub.clone()), "Session");
+    let inbox = Inbox::default();
+    let host = Host {
+        inbox: inbox.clone(),
+        windows: 1,
+        engine,
+        shots: None,
+    };
+    let slot = Slot { inbox, window: 0 };
+    let surface = action_surface::ActionSurface::new(Attached(host), author(1));
+    let add = |id: u64| {
+        surface
+            .call("track.add_track", serde_json::json!({ "track": { "id": id, "name": "Kick" } }))
+            .map(drop)
+    };
+    let gain = || studio.borrow().state().mixer.strip(SNARE).gain;
+    let has = |id: u64| studio.borrow().state().tracks.get(TrackId(id)).is_some();
+    let fader = |gain| {
+        Action::Mixer(mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Track(SNARE),
+            gain,
+        })
+    };
+
+    // Nobody else edits: all of it is taken back.
+    served(&mut window, &slot, || {
+        surface.begin_group("Batch")?;
+        add(5)?;
+        surface.end_group("Batch", false)
+    })
+    .expect("taken back");
+    assert!(!has(5));
+
+    // It did nothing, and the owner moved a fader: the fader stays.
+    served(&mut window, &slot, || surface.begin_group("Batch")).expect("begun");
+    window.does(|screen| screen.run_request(fader(0.5))).expect("the owner's");
+    served(&mut window, &slot, || surface.end_group("Batch", false)).expect("nothing of its own to take back");
+    assert_eq!(gain(), 0.5);
+
+    // Both edited: both stay, and it's said.
+    served(&mut window, &slot, || {
+        surface.begin_group("Batch")?;
+        add(6)
+    })
+    .expect("begun");
+    window.does(|screen| screen.run_request(fader(0.25))).expect("the owner's");
+    let left = served(&mut window, &slot, || surface.end_group("Batch", false)).expect_err("left in place");
+    assert_eq!(
+        left.detail,
+        serde_json::json!({ "error": "edited_meanwhile", "left_in_place": ["track.add_track"] })
+    );
+    assert_eq!((gain(), has(6)), (0.25, true));
 }
 
 /// The window's one part in a listen is saying it may be made: with no
