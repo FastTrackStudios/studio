@@ -410,7 +410,7 @@ impl Playback for Silent {
     fn silent(&self) -> Option<String> {
         None
     }
-    fn mix(&self, _piano: f32) {}
+    fn level(&self, _piano: f32) {}
 }
 
 /// What's chosen, as a device remembers it.
