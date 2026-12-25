@@ -385,6 +385,7 @@ fn again(live: &Live) -> Box<dyn Fn() -> Option<Live> + Send> {
             open_already: true,
             place: place.upgrade()?,
             unshared: unshared.clone(),
+            barred: Arc::new(|| None),
         })
     })
 }

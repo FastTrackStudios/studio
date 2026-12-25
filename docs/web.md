@@ -484,6 +484,27 @@ contract, run by `drive-access-fake` in its tests); `drive-walk` lists the songs
 The site's `config.json` for Keyflow is `{ "drive": "/studio/api", "callback": "/auth/callback" }`
 (`/` is the app on its own subdomain). Playback is its own worklet module (below).
 
+### A chart shared by a link (`apps/keyflow`)
+
+Info's Share makes a view or an edit link to the open chart: a Drive share of a
+project whose one part is the song's `.session` file, so nothing beside it (no
+recordings) goes with the link. The address is `/editor#share=<org>/<token>`; the
+token is in the fragment, so no server logs it. Whoever opens it
+(`keyflow_web_assembly::guest`) needs no account, and one signed in here is not
+used. They come into the song's room as `link:<org>:<token>`; Drive says what the
+link allows, and each of the chart's own devices holds them to it.
+
+- A guest never writes the file. An edit link edits while one of the chart's own
+  people has it open; a view link never does (`Live::barred`).
+- Removed in Info, a link's guests are put out within seconds and it opens nothing.
+- It needs a Drive that says `"meets": true` (in `/orgs`, and in a link's
+  `/grant`). On an older one Info has no Share, and a link shows the
+  chart as last saved and says so.
+- A chart moved or renamed on Drive is another file: its links open nothing.
+- **Check:** `PARTS=sharing tests/web/keyflow-drive.sh <public dir>`, and
+  `cargo test -p keyflow-web-assembly guests_by_link -- --ignored` with
+  `DRIVE_TEST_NODE`, a `drive-node` of the test's own.
+
 ### Keyflow's sound (`apps/keyflow`)
 
 Keyflow's Play is the browser's one engine (`studio-web-engine`, the graph

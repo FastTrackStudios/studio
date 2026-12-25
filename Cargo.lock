@@ -12329,6 +12329,7 @@ dependencies = [
  "drive-access",
  "drive-access-fake",
  "drive-carrier",
+ "drive-client",
  "futures-util",
  "headless-window",
  "item",
