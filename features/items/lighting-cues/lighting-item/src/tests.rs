@@ -1084,6 +1084,41 @@ fn a_palettes_clip_tracks_the_one_before_it_when_told_to() {
     );
 }
 
+/// A clip that tracks, cut in two or trimmed at its start, stays in the
+/// item's cue stack: what it kept of the clip before stays lit.
+#[test]
+fn a_clip_that_tracks_keeps_the_rest_when_it_is_cut() {
+    let mut item = example();
+    item.clips.clear();
+    let first = Clip::new(ClipId(30), WASH, 0.0, 8.0, palettes());
+    let after = Clip {
+        tracks: true,
+        ..Clip::new(ClipId(31), WASH, 8.0, 8.0, palettes())
+    };
+    item.clips.insert(first.id, first);
+    item.clips.insert(after.id, after);
+    let split = item
+        .apply(&SplitClip {
+            clip: ClipId(31),
+            at: 12.0,
+            new_id: ClipId(32),
+        })
+        .unwrap();
+    let at = |item: &LightingItem, start: f64| {
+        let take = item.takes().into_iter().find(|take| take.start == start).unwrap();
+        (take.tracks, take.clips)
+    };
+    assert_eq!(at(&split, 12.0), (true, vec![ClipId(32)]));
+    let resize = |id: u32, start: f64, end: f64| ResizeClip {
+        clip: ClipId(id),
+        start,
+        end,
+    };
+    // The cut between the two moved a beat later.
+    let later = item.apply(&resize(31, 9.0, 16.0)).unwrap().apply(&resize(30, 0.0, 9.0)).unwrap();
+    assert_eq!(at(&later, 9.0), (true, vec![ClipId(31)]));
+}
+
 // MAtricks on clips: tricks, a trick preset, timing over the effect's own,
 // and a fade/delay fan of the clip's own.
 

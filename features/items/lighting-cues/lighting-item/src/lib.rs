@@ -620,6 +620,17 @@ impl Clip {
         self.start + self.length
     }
 
+    /// Its offset once it starts at `start`, its content staying where it is
+    /// on the timeline. One that tracks in its item's cue stack is stated
+    /// anew where it starts: into its content it would leave the stack
+    /// ([`Clip::stacks`]), and what it kept would go dark.
+    fn offset_from(&self, start: f64) -> f64 {
+        if self.tracks && self.stacks() {
+            return self.offset;
+        }
+        self.offset + (start - self.start) * self.speed
+    }
+
     /// It plays in its item's cue stack ([`LightingItem::takes`]): a set
     /// of palettes or a look, unmuted and played as written (full
     /// intensity, normal speed, the latest-takes-over blend at the normal
@@ -898,7 +909,7 @@ impl LightingItem {
                 let resized = Clip {
                     start: *start,
                     length: end - start,
-                    offset: old.offset + (start - old.start) * old.speed,
+                    offset: old.offset_from(*start),
                     ..old.clone()
                 };
                 next.put(resized)?;
@@ -920,7 +931,7 @@ impl LightingItem {
                     id: *new_id,
                     start: *at,
                     length: old.end() - at,
-                    offset: old.offset + (at - old.start) * old.speed,
+                    offset: old.offset_from(*at),
                     fade_in: 0.0,
                     ..old.clone()
                 };
