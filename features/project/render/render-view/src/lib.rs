@@ -23,7 +23,7 @@ use track::TrackId;
 
 use crate::bounce::BounceStatus;
 use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
-use crate::setup::{HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
+use crate::setup::{HEARD, Heard, LEVELS, OVER, SAMPLES, SONGS, Setup, Songs, TAIL};
 
 /// What a press in the window asks of its host.
 #[derive(Debug, Clone, PartialEq)]
