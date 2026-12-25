@@ -40,3 +40,34 @@ fn a_part_s_letters_are_counted_between_its_keys() {
     };
     assert_eq!((steps("#B"), steps("bBb"), steps("#G")), (2, 1, 1));
 }
+
+#[test]
+fn a_part_keeps_the_header_line_however_it_is_written() {
+    for (line, moved) in [
+        ("#G 100 BPM 4/4", "#A 100 BPM 4/4 treble\n"),
+        ("#G 4=100 4/4", "#A 4=100 4/4 treble\n"),
+        ("#Em 100bpm 4/4 ; live", "#F#m 100bpm 4/4 treble ; live\n"),
+        ("#Emin 100bpm 4/4", "#F#m 100bpm 4/4 treble\n"),
+        ("#em 100bpm 4/4", "#F#m 100bpm 4/4 treble\n"),
+    ] {
+        let part = part_of(&format!("Made Up\n{line}\n\nVS 1\nG\n"), &[2], "B♭ part", true).unwrap();
+        assert!(part.text.contains(moved), "{}", part.text);
+        let chart = keyflow_lang::text::chart::parse_chart(&part.text).unwrap();
+        assert_eq!(chart.metadata.part_name.as_deref(), Some("B♭ part"), "{}", part.text);
+        assert_eq!(chart.tempo.map(|tempo| tempo.bpm()), Some(100.0), "{}", part.text);
+    }
+}
+
+#[test]
+fn a_part_of_a_chart_with_no_title_or_key() {
+    let part = part_of("VS 2\nG\nD\n", &[2], "B♭ part", true).unwrap();
+    assert!(part.text.contains("VS 2\nA\nE\n"), "{}", part.text);
+    assert_eq!((part.steps, part.semitones), (1, 2));
+    let chart = keyflow_lang::text::chart::parse_chart(&part.text).unwrap();
+    assert_eq!(chart.sections.len(), 1, "{}", part.text);
+    assert_eq!(chart.metadata.part_name.as_deref(), Some("B♭ part"));
+    assert_eq!(chart.metadata.title, None, "{}", part.text);
+    let numbers = part_of("Made Up\n100bpm 4/4\n\nVS 2\n1\n4\n", &[-3, 9], "E♭ part", true).unwrap();
+    assert!(numbers.text.contains("VS 2\n1\n4\n"), "{}", numbers.text);
+    assert_eq!((numbers.steps, numbers.semitones), (-2, -3));
+}

@@ -762,10 +762,19 @@ pub(crate) fn key_token(key: &str) -> String {
     format!("{}{key}", if flat { 'b' } else { '#' })
 }
 
-/// Whether `word` is a key token (`#A`, `bBb`, `#F#m`).
+/// Whether `word` is a key token (`#A`, `bBb`, `#F#m`, also `#Dmin`, `#em`).
 pub(crate) fn is_key_token(word: &str) -> bool {
-    let mut chars = word.chars();
-    matches!(chars.next(), Some('#' | 'b')) && chart::is_key(chars.as_str())
+    let named = |key: &str| chart::is_key(&key.strip_suffix("min").map_or_else(|| key.to_owned(), |root| format!("{root}m")));
+    // A small letter only after `#`: `bb` and `bass` are no keys.
+    let small = |key: &str| {
+        let letter = key.get(..1)?;
+        matches!(letter, "a" | "b" | "c" | "d" | "e" | "f" | "g").then(|| letter.to_uppercase() + &key[1..])
+    };
+    match (word.strip_prefix('#'), word.strip_prefix('b')) {
+        (Some(key), _) => named(key) || small(key).is_some_and(|key| named(&key)),
+        (None, Some(key)) => named(key),
+        (None, None) => false,
+    }
 }
 
 pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, ChartRefusal> {

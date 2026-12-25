@@ -9,7 +9,7 @@ use chord_chart::Chart;
 use chord_chart::chart::cues::InstrumentGroup;
 use keyflow_lang::edit::ChordBar;
 
-use crate::text::{block, header, header_name, sections, splice};
+use crate::text::{block, header, header_name, is_key_token, sections, splice};
 
 /// A chart's header as its fields show it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -86,9 +86,9 @@ pub(crate) fn is_clef(word: &str) -> bool {
     chart::CLEFS.contains(&word) || word == "perc"
 }
 
-/// A tempo as a header line writes it (`97bpm`, `4.=72bpm`).
+/// A tempo as a header line writes it (`97bpm`, `4.=72bpm`, `4=100`).
 pub(crate) fn is_tempo(word: &str) -> bool {
-    word.ends_with("bpm") && chord_chart::time::Tempo::parse_text(word).is_some()
+    (word.ends_with("bpm") || word.ends_with("BPM") || word.contains('=')) && chord_chart::time::Tempo::parse_text(word).is_some()
 }
 
 /// Whether a chart's first line, `line`, is its title: a chart nobody has
@@ -100,22 +100,31 @@ fn is_title(line: &str) -> bool {
         word.split_once('/')
             .is_some_and(|(_, value)| value.parse::<u8>().is_ok_and(u8::is_power_of_two))
     };
-    let says_more = |word: &str| word.starts_with('#') || word.ends_with("bpm") || is_meter(word);
+    let says_more = |word: &str| word.starts_with('#') || word.eq_ignore_ascii_case("bpm") || is_tempo(word) || is_meter(word);
     !((is_key_line(line) && line.split_whitespace().any(says_more))
         || line.starts_with('\\')
         || line.to_lowercase().starts_with("transcribed by"))
 }
 
 /// Whether `line` is the header's line of key, tempo, meter and clef
-/// (`#G 97bpm 4/4 treble`).
+/// (`#G 97bpm 4/4 treble`, `#G 97 BPM 4/4 ; live`).
 fn is_key_line(line: &str) -> bool {
+    let line = said(line).0;
     let is_meter = |word: &str| {
         word.split_once('/')
             .is_some_and(|(a, b)| a.parse::<u8>().is_ok() && b.parse::<u8>().is_ok())
     };
-    let is_key = |word: &str| chart::is_key(word.strip_prefix(['#', 'b']).unwrap_or(word));
+    let is_key = |word: &str| chart::is_key(word) || is_key_token(word);
+    // `97 BPM`, the number and its word apart.
+    let apart = line.split_whitespace().any(|word| word.eq_ignore_ascii_case("bpm"));
+    let of_tempo = |word: &str| apart && (word.eq_ignore_ascii_case("bpm") || word.parse::<f64>().is_ok());
     let mut words = line.split_whitespace().peekable();
-    words.peek().is_some() && words.all(|word| is_meter(word) || is_tempo(word) || is_key(word) || is_clef(word))
+    words.peek().is_some() && words.all(|word| is_meter(word) || is_tempo(word) || of_tempo(word) || is_key(word) || is_clef(word))
+}
+
+/// What a line says, and the comment after it (`; live`).
+fn said(line: &str) -> (&str, &str) {
+    line.split_at(line.find(';').unwrap_or(line.len()))
 }
 
 /// A title line's parts: its name, its `(Subtitle)` if it has one, and
@@ -426,15 +435,16 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     why: "a chart's clef is bass, treble, alto, tenor or percussion".to_owned(),
                 });
             }
-            let title = title.ok_or(ChartRefusal::NoChart)?;
             // On the line that says the key and the meter; a chart with none
             // gets one, its meter said with it.
             match head.iter().skip(usize::from(named)).find(|(_, line)| is_key_line(line)) {
                 Some(line) => {
-                    let mut words: Vec<&str> = line.1.split_whitespace().filter(|word| !is_clef(word)).collect();
+                    let (music, comment) = said(line.1.trim_end());
+                    let mut words: Vec<&str> = music.split_whitespace().filter(|word| !is_clef(word)).collect();
                     if !value.is_empty() {
                         words.push(value);
                     }
+                    words.extend(Some(comment).filter(|comment| !comment.is_empty()));
                     let new = if words.is_empty() {
                         String::new()
                     } else {
@@ -447,14 +457,13 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     let credit = head
                         .iter()
                         .find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
-                    let at = range(credit.copied().unwrap_or(title)).1;
+                    let at = credit.copied().or(title).map_or(first_section, |line| range(line).1);
                     let (top, bottom) = chart.initial_time_signature.map_or((4, 4), |ts| (ts.numerator, ts.denominator));
                     Ok(splice(text, vec![((at, at), format!("{top}/{bottom} {value}\n"))]))
                 }
             }
         }
         HeaderField::Part => {
-            let title = title.ok_or(ChartRefusal::NoChart)?;
             let value = value.replace('"', "");
             let new = if value.is_empty() {
                 String::new()
@@ -469,7 +478,8 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                 line.trim().to_lowercase().starts_with("transcribed by")
                     || ["\\title", "\\subtitle"].iter().any(|name| directive(line, name).is_some())
             };
-            let at = range(head.iter().rev().find(|(_, line)| above(line)).copied().unwrap_or(title)).1;
+            let under = head.iter().rev().find(|(_, line)| above(line)).copied().or(title);
+            let at = under.map_or(first_section, |line| range(line).1);
             Ok(splice(text, vec![((at, at), new)]))
         }
         HeaderField::Swing

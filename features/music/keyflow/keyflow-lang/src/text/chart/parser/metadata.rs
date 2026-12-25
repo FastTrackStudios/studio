@@ -553,9 +553,9 @@ impl<'a> ChartParser<'a> {
     }
 
     /// Check if a line is a pure metadata line (only time sig, key, and/or tempo - no title text)
-    /// Examples: "4/4 #G", "120bpm 4/4", "#C"
+    /// Examples: "4/4 #G", "120bpm 4/4", "#C", "4/4 treble" (but not "Bass", a name)
     pub(super) fn looks_like_pure_metadata_line(line: &str) -> bool {
-        let parts: Vec<&str> = line.split_whitespace().collect();
+        let parts: Vec<&str> = line.split_whitespace().filter(|word| Self::clef_keyword(word).is_none()).collect();
         if parts.is_empty() {
             return false;
         }

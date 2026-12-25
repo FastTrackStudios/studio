@@ -45,7 +45,17 @@ pub fn transpose(text: &str, by: i8) -> Result<String, ChartRefusal> {
         reads(text)?;
         return Ok(text.to_owned());
     }
+    moved_or_same(text, by)?.ok_or_else(nothing)
+}
+
+/// [`transpose`]; none when nothing in `text` is written by letter, and it
+/// reads the same in any key.
+pub(crate) fn moved_or_same(text: &str, by: i8) -> Result<Option<String>, ChartRefusal> {
     whole(text, by, None)
+}
+
+fn nothing() -> ChartRefusal {
+    cannot(1, "it has nothing to transpose: no key, no chord by letter and no written note")
 }
 
 /// [`transpose`], or of `bars` only: their chords and notes, the key as it
@@ -102,7 +112,7 @@ pub(crate) fn transpose_to(text: &str, key: &str, way: Way, bars: Option<BarRang
     };
     let spelled = AskedKey { from, to };
     match bars {
-        None => whole(text, by, Some(&spelled)),
+        None => whole(text, by, Some(&spelled))?.ok_or_else(nothing),
         Some(bars) => part(text, by, Some(&spelled), bars),
     }
 }
@@ -118,22 +128,19 @@ pub fn key_at(text: &str, bar: u32) -> Option<String> {
     Force::all(&chart).into_iter().nth(bar.checked_sub(1)? as usize)?.key
 }
 
-fn whole(text: &str, by: i8, spelled: Option<&AskedKey>) -> Result<String, ChartRefusal> {
+fn whole(text: &str, by: i8, spelled: Option<&AskedKey>) -> Result<Option<String>, ChartRefusal> {
     reads(text)?;
     let chart = read_document(text).map_err(ChartRefusal::does_not_read)?;
     let keys = Keys::of(text, &chart, by, spelled);
     let mut edits = keys.edits();
     edits.extend(music_edits(text, &chart, &keys, &|_| true)?);
     if edits.is_empty() {
-        return Err(cannot(
-            1,
-            "it has nothing to transpose: no key, no chord by letter and no written note",
-        ));
+        return Ok(None);
     }
     let made = splice(text, edits);
     let after = read_document(&made).map_err(ChartRefusal::does_not_read)?;
     moved(&chart, &after, by, keys.opens(text, &chart))?;
-    Ok(made)
+    Ok(Some(made))
 }
 
 /// The chords and notes of `text` moved, those at the places `wanted`.
@@ -633,9 +640,11 @@ fn chord_edits(token: &str, key: &Move) -> Vec<((usize, usize), String)> {
             out.push(((from, *to), name));
         }
     }
-    if let Some(slash) = token[from..].find('/').map(|at| from + at + 1)
-        && let Some((to, bass)) = letter_at(token, slash)
-    {
+    // The `/9` of a `C6/9` is no bass.
+    let bass = token[from..]
+        .match_indices('/')
+        .find_map(|(at, _)| Some((from + at + 1, letter_at(token, from + at + 1)?)));
+    if let Some((slash, (to, bass))) = bass {
         // Its letter as far from the root's as it was: `D/F#` is `Eb/G`.
         let moved = root
             .and_then(|(root_to, root)| {
@@ -819,8 +828,10 @@ fn notes(content: &str) -> Vec<(usize, usize, Named)> {
     let mut grace = false;
     while at < bytes.len() {
         grace = bytes[..at].ends_with(b"-grace:") || (grace && !b"- \t".contains(&bytes[at - 1]));
-        let begins =
-            (grace && b":.".contains(&bytes[at - 1])) || at == 0 || bytes[at - 1].is_ascii_whitespace() || b"<~',".contains(&bytes[at - 1]);
+        let begins = (grace && b":.".contains(&bytes[at - 1]))
+            || at == 0
+            || bytes[at - 1].is_ascii_whitespace()
+            || b"<~',([!".contains(&bytes[at - 1]);
         let Some((mut to, note)) = letter_at(content, at).filter(|_| begins) else {
             at += 1;
             continue;
