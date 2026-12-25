@@ -543,6 +543,30 @@ impl Tool for ChartTool {
                 }
             }
         }
+        // Duration mode's keys change the note in hand: it is seen.
+        if context.input.state.by_degree.is_some()
+            && let Some(at) = context.input.state.selected.filter(|_| context.hand().is_some())
+        {
+            let (bar, tick) = modes::place(at);
+            let symbols = || {
+                let on = |chord: &&tool::Anchor| chord.num("bar") as u32 == bar && (chord.num("tick") - f64::from(tick)).abs() < 0.5;
+                geometry.of_kind("chord").filter(on).map(|chord| chord.id.to_string()).collect()
+            };
+            let ids: Vec<String> = match context.input.state.target {
+                Target::Chords => symbols(),
+                Target::Notes => gesture::written_at(geometry, bar, f64::from(tick)),
+            };
+            for id in ids {
+                if let Some(anchor) = geometry.get(&id) {
+                    marks.push(mark(
+                        &format!("selected-{id}"),
+                        "notation.selection",
+                        anchor.rect,
+                        vec![("person.is_me".into(), Value::Flag(true))],
+                    ));
+                }
+            }
+        }
         if let Some(rect) = syllables::selected_rect(&context) {
             marks.push(mark(
                 syllables::MARK,

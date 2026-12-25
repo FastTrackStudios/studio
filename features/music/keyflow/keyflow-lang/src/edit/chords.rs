@@ -376,6 +376,12 @@ impl ChordBar {
             .collect()
     }
 
+    /// The chord starting at `start` no longer tied to the next.
+    pub(super) fn untie(&mut self, start: u32) {
+        self.tied_at.retain(|tied| *tied != start);
+        self.written.retain(|had| had.at != start);
+    }
+
     /// The slot sounding at `tick`.
     #[must_use]
     pub fn index_at(&self, tick: u32) -> Option<usize> {

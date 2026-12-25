@@ -314,7 +314,10 @@ impl Keyflow {
                 handles: false,
             });
         }
+        let notes = self.page.read().input.by_degree == Some(keyflow_lang::edit::Kind::Notes);
         match pane {
+            // Chords and rhythms are written by the keys, on the whole line.
+            Pane::Duration if !notes => None,
             Pane::Notes => Some(Aim {
                 space: 11.0,
                 handles: false,

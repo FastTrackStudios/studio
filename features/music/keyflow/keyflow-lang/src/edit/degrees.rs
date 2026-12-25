@@ -303,8 +303,8 @@ impl InputState {
                 }
             }
             Op::Longer | Op::Shorter if hand && !chord => self.relength(score, Change::ByDot(op == Op::Longer)),
-            Op::Diatonic(up) if chord => self.move_root(score, |scale, p| step(scale, p, up)),
-            Op::Semitone(up) if chord => self.move_root(score, |scale, p| half_step(scale, p, up)),
+            Op::Diatonic(up) if chord => self.move_root(score, true, |scale, p| step(scale, p, up)),
+            Op::Semitone(up) if chord => self.move_root(score, false, |scale, p| half_step(scale, p, up)),
             Op::Octave(_) if chord => Outcome::refuse("A chord symbol has no octave"),
             Op::Diatonic(_) | Op::Semitone(_) | Op::Octave(_) if kind == Kind::Rhythms => Outcome::refuse("A rhythm has no pitch"),
             Op::Delete if chord => self.delete_chord(score),
@@ -444,7 +444,7 @@ impl InputState {
 
     /// The chord in hand's pieces, over all it is held and tied through: each
     /// one's bar, where it starts and how long it is.
-    fn chord_pieces(&self, score: &Score) -> Vec<(usize, u32, u32)> {
+    pub(super) fn chord_pieces(&self, score: &Score) -> Vec<(usize, u32, u32)> {
         let Some((mut bar, mut i)) = self.selected_chord(score) else {
             return Vec::new();
         };
@@ -480,8 +480,7 @@ impl InputState {
         for (bar, start, ticks) in &pieces {
             let line = &mut score.chords[*bar];
             line.overwrite(*start, *ticks, &Slot::Rest);
-            line.tied_at.retain(|tied| tied != start);
-            line.written.retain(|had| had.at != *start);
+            line.untie(*start);
         }
         self.cursor = at;
         let mut out = self.enter_chord_on(score, &chord, to);
@@ -498,10 +497,10 @@ impl InputState {
         out
     }
 
-    /// The root of the chord in hand moved by `to`. The key's own chord goes
-    /// on as the key's own; one off the key is major (♭7 in C is B♭); one of
-    /// another quality keeps it.
-    fn move_root(&mut self, score: &mut Score, to: impl Fn(&Scale, Pitch) -> Pitch) -> Outcome {
+    /// The root of the chord in hand moved by `to`, its kind kept (♭ on the 7
+    /// of C is B♭dim). Going along the scale (`own`), the key's own chord
+    /// goes on as the key's own.
+    fn move_root(&mut self, score: &mut Score, own: bool, to: impl Fn(&Scale, Pitch) -> Pitch) -> Outcome {
         let Some((bar, i)) = self.selected_chord(score) else {
             return Outcome::refuse("Nothing in hand to change");
         };
@@ -511,19 +510,21 @@ impl InputState {
         let scale = score.scale_at(bar);
         let moved = chords::parts(&symbol).and_then(|(marks, root, quality, bass)| {
             let had = root_pitch(root, scale.note(1))?;
-            let own = |p: Pitch| match scale.degree_of(p) {
-                (degree, true) => scale.triad(degree),
-                _ => "",
+            let triad = |p: Pitch| match scale.degree_of(p) {
+                (degree, true) => Some(scale.triad(degree)),
+                _ => None,
             };
             let now = to(&scale, had);
-            let quality = if quality == own(had) { own(now) } else { quality };
+            let quality = match (triad(had), triad(now)) {
+                (Some(was), Some(is)) if own && quality == was => is,
+                _ => quality,
+            };
             Some(format!("{marks}{}{quality}{bass}", score.root_in(bar, now)))
         });
         let Some(moved) = moved else {
             return Outcome::refuse("That chord has no root to move");
         };
-        score.chords[bar].events[i].slot = Slot::Chord(moved);
-        Outcome::bars(vec![bar])
+        self.rechord_slot(score, Slot::Chord(moved))
     }
 
     /// The chord in hand made a rest, the cursor back on it; on none, the

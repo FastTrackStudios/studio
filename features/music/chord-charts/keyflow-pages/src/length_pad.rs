@@ -222,7 +222,7 @@ fn Switch(
                             if n == on {
                                 "background:rgba(255,255,255,0.18); color:#ffffff; border-radius:8px;"
                             } else {
-                                "color:rgba(237,237,239,0.72);"
+                                "background:transparent; color:rgba(237,237,239,0.72); border-radius:8px;"
                             },
                         ),
                         "{name}"
@@ -253,7 +253,10 @@ fn Switches() -> Element {
                 mark: "names",
                 names: Names::ALL.map(Names::name).to_vec(),
                 on: at(lengths.names),
-                onchoose: move |n: usize| keyflow.keep_lengths(Lengths { names: Names::ALL[n], ..keyflow.touch.peek().lengths }),
+                onchoose: move |n: usize| {
+                    let lengths = keyflow.touch.peek().lengths;
+                    keyflow.keep_lengths(Lengths { names: Names::ALL[n], ..lengths });
+                },
             }
         }
     }
@@ -337,7 +340,7 @@ pub fn LengthPad() -> Element {
             Key { mark: "sharp", says: "♯", lit: false, strong: true, off: rhythms, onpress: move |()| keyflow.press_sign(true) }
             Key { mark: "flat", says: "♭", lit: false, strong: true, off: rhythms, onpress: move |()| keyflow.press_sign(false) }
             if chord {
-                Key { mark: "qualities", says: "m 7", lit: now.qualities.is_some(), onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
+                Key { mark: "qualities", says: "Type", lit: now.qualities.is_some(), onpress: move |()| touch.with_mut(|touch| touch.qualities = if touch.qualities.is_some() { None } else { Some(0) }) }
             } else {
                 Key { mark: "octave", says: "Oct", lit: now.octave, off: rhythms, onpress: move |()| touch.with_mut(|touch| touch.octave = !touch.octave) }
             }

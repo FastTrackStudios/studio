@@ -191,6 +191,36 @@ fn a_length_that_does_not_fit_is_tied_over_the_barline() {
 }
 
 #[test]
+fn a_chord_tied_over_the_bar_line_changes_and_goes_whole() {
+    let mut page = Page::new("C", 3, Kind::Chords);
+    page.play(&[
+        Op::Duration(Half),
+        Op::Dot,
+        degree(1),
+        Op::Duration(Half),
+        degree(7),
+        Op::Semitone(false),
+    ]);
+    assert_eq!(
+        (page.chords(0), page.chords(1)),
+        ("C:3 Bbdim:1".into(), "Bbdim:1 -:3".into()),
+        "{}",
+        page.text()
+    );
+    let (mut score, mut state) = (page.score(), page.state().clone());
+    let out = state.set_chord(&mut score, "Bbmaj7");
+    assert_eq!((out.refused, out.changed), (None, vec![0, 1]));
+    page.play(&[Op::Delete]);
+    assert_eq!(
+        (page.chords(0), page.chords(1)),
+        ("C:3 -:1".into(), "-:4".into()),
+        "{}",
+        page.text()
+    );
+    assert!(!page.text().contains('~'), "{}", page.text());
+}
+
+#[test]
 fn the_shaping_keys_change_the_note_in_hand_and_the_next_is_close_to_it() {
     let mut page = Page::new("C", 2, Kind::Notes);
     page.play(&[degree(1), Op::Diatonic(true), Op::Semitone(true)]);
@@ -214,7 +244,7 @@ fn the_shaping_keys_change_the_note_in_hand_and_the_next_is_close_to_it() {
 fn a_chord_s_root_moves_and_the_key_s_own_stay_its_own() {
     let mut page = Page::new("C", 2, Kind::Chords);
     page.play(&[degree(7), Op::Semitone(false)]);
-    assert_eq!(page.chords(0), "Bb:1 -:3", "♭7 in C");
+    assert_eq!(page.chords(0), "Bbdim:1 -:3", "a sign keeps the kind");
     page.play(&[Op::Semitone(true)]);
     assert_eq!(page.chords(0), "Bdim:1 -:3");
     page.play(&[Op::Diatonic(false), Op::Diatonic(false)]);
@@ -239,7 +269,7 @@ fn a_chart_in_numbers_has_its_chords_in_numbers() {
     page.texts.push(text);
     page.states.push(page.state().clone());
     page.play(&[Op::Duration(Half), degree(6), degree(7), Op::Semitone(false)]);
-    assert_eq!(page.chords(0), "6m:2 b7:2", "{}", page.text());
+    assert_eq!(page.chords(0), "6m:2 b7dim:2", "{}", page.text());
     page.play(&[Op::Semitone(true)]);
     assert_eq!(page.chords(0), "6m:2 7dim:2");
 }

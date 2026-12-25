@@ -1398,24 +1398,34 @@ impl InputState {
         let Some((bar, i)) = self.selected_chord(score) else {
             return Outcome::refuse("Nothing selected to change");
         };
-        let event = &mut score.chords[bar].events[i];
-        let Slot::Chord(t) = &event.slot else {
+        let Slot::Chord(t) = &score.chords[bar].events[i].slot else {
             return Outcome::refuse("No chord there");
         };
         let Some(new) = to(t) else {
             return Outcome::refuse("That chord's root is not a letter");
         };
-        event.slot = Slot::Chord(new);
-        Outcome::bars(vec![bar])
+        self.rechord_slot(score, Slot::Chord(new))
     }
 
-    /// The selected chord slot made `slot`.
+    /// The selected chord made `slot`, all it is tied on through with it.
     pub(super) fn rechord_slot(&mut self, score: &mut Score, slot: Slot) -> Outcome {
-        let Some((bar, i)) = self.selected_chord(score) else {
+        let pieces = self.chord_pieces(score);
+        if pieces.is_empty() {
             return Outcome::refuse("Nothing selected to delete");
-        };
-        score.chords[bar].events[i].slot = slot;
-        Outcome::bars(vec![bar])
+        }
+        let gone = !matches!(slot, Slot::Chord(_));
+        for (bar, start, _) in &pieces {
+            let line = &mut score.chords[*bar];
+            if let Some(i) = line.index_at(*start) {
+                line.events[i].slot = slot.clone();
+            }
+            if gone && pieces.len() > 1 {
+                line.untie(*start);
+            }
+        }
+        let mut bars: Vec<usize> = pieces.iter().map(|(bar, ..)| *bar).collect();
+        bars.dedup();
+        Outcome::bars(bars)
     }
 
     /// The selected chord given the duration chosen (normal mode).
