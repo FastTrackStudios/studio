@@ -19,7 +19,13 @@
 //! under its lane play mask, `render/node.rs:350` at `6985ad98f`; REAPER
 //! made their crossfades. There was no rule of its own to port, so this
 //! one is chosen and stated here.) Where a piece's end is the item's own
-//! end, the item's own fade is kept.
+//! end, the item's own fade is kept, or what is left there of the area's
+//! when that's longer: a take that begins on a seam doesn't start hard.
+//!
+//! **Where items on a lane touch** (a take split into phrases) a seam falls
+//! on or beside a cut. An item wholly outside the area isn't heard for the
+//! few milliseconds its fade reaches out, and one that goes on from another
+//! across the cut has no fade there: the fade is the one item's the seam is in.
 
 use alloc::vec::Vec;
 
@@ -38,12 +44,22 @@ fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option
     }
     let mut piece = item.clone();
     piece.cut_to(from, to);
+    // What's left of the fade where the item begins or ends inside it.
+    let (left_in, left_out) = (start + fade_in - item.position, item.end() - (end - fade_out));
     piece.fade_in = if start > item.position {
         Fade::linear(fade_in)
+    } else if left_in > item.fade_in.seconds && fade_in > 0.0 {
+        Fade::linear(left_in)
     } else {
         item.fade_in
     };
-    piece.fade_out = if end < item.end() { Fade::linear(fade_out) } else { item.fade_out };
+    piece.fade_out = if end < item.end() {
+        Fade::linear(fade_out)
+    } else if left_out > item.fade_out.seconds && fade_out > 0.0 {
+        Fade::linear(left_out)
+    } else {
+        item.fade_out
+    };
     // Both shortened alike when they don't fit what's left.
     let total = piece.fade_in.seconds + piece.fade_out.seconds;
     if total > piece.length {
@@ -65,6 +81,50 @@ fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option
 /// each fade past it.
 fn reach(segment: &Segment) -> (f64, f64) {
     (segment.start - segment.fade_in / 2.0, segment.end + segment.fade_out / 2.0)
+}
+
+/// Whether a lane's sound goes on from before an item, and past its end: a
+/// cut in one take, not where the take begins or ends.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Joined {
+    pub before: bool,
+    pub after: bool,
+}
+
+/// Nearer than this is touching, s.
+const TOUCHING: f64 = 1e-4;
+
+/// How `item` is [`Joined`] to the others on its lane (`on_lane`, which may
+/// have it too).
+pub fn joined<'i>(item: &Item, on_lane: impl IntoIterator<Item = &'i Item>) -> Joined {
+    let mut joined = Joined::default();
+    for other in on_lane {
+        joined.before |= other.position < item.position && other.end() >= item.position - TOUCHING;
+        joined.after |= other.end() > item.end() && other.position <= item.end() + TOUCHING;
+    }
+    joined
+}
+
+/// `item`, on a segment's lane, where the segment plays it.
+fn within(item: &Item, segment: &Segment, joined: impl FnOnce() -> Joined) -> Option<Item> {
+    if item.end() <= segment.start || item.position >= segment.end {
+        return None;
+    }
+    let (start, end) = reach(segment);
+    let (mut fade_in, mut fade_out) = (segment.fade_in, segment.fade_out);
+    // Begins or ends inside the area, within its fade.
+    let late = item.position > segment.start && item.position < segment.start + fade_in / 2.0;
+    let early = item.end() < segment.end && item.end() > segment.end - fade_out / 2.0;
+    if late || early {
+        let joined = joined();
+        if late && joined.before {
+            fade_in = 0.0;
+        }
+        if early && joined.after {
+            fade_out = 0.0;
+        }
+    }
+    cut(item, start, end, fade_in, fade_out)
 }
 
 /// `item` through its takes' comping: one piece per segment, each playing
@@ -170,21 +230,26 @@ pub fn pieces<'i, 'c>(
     takes: impl Fn(ItemId) -> Option<&'c Comping>,
 ) -> Vec<Item> {
     let segments = lanes.map(Comping::segments);
+    let played: Vec<Item> = items.into_iter().flat_map(|item| take_pieces(item, takes(item.id))).collect();
     let mut pieces = Vec::new();
-    for item in items {
-        for piece in take_pieces(item, takes(item.id)) {
-            match (&segments, piece.lane) {
-                (Some(segments), Some(lane)) => {
-                    for segment in segments.iter().filter(|segment| segment.lane == lane) {
-                        let (start, end) = reach(segment);
-                        pieces.extend(cut(&piece, start, end, segment.fade_in, segment.fade_out));
-                    }
-                }
-                _ => pieces.push(piece),
+    for piece in &played {
+        match (&segments, piece.lane) {
+            (Some(segments), Some(lane)) => {
+                let beside = || joined(piece, played.iter().filter(|other| other.lane == Some(lane)));
+                let theirs = segments.iter().filter(|segment| segment.lane == lane);
+                pieces.extend(theirs.filter_map(|segment| within(piece, segment, beside)));
             }
+            _ => pieces.push(piece.clone()),
         }
     }
     pieces
+}
+
+/// [`pieces`] of one item alone, `joined` to the others of its lane.
+pub fn pieces_of(item: &Item, joined: Joined, lanes: &Comping) -> Vec<Item> {
+    let segments = lanes.segments();
+    let theirs = segments.iter().filter(|segment| Some(segment.lane) == item.lane);
+    theirs.filter_map(|segment| within(item, segment, || joined)).collect()
 }
 
 /// [`pieces`] for a kind with nothing to cross over (notes): cut at each
@@ -205,8 +270,10 @@ pub fn pieces_uncrossed<'i, 'c>(
 
 /// The track's active comp made into ordinary items on `onto`: what
 /// [`pieces`] gives for the items on lanes, each with a new id from `ids`,
-/// on the new lane, with no takes. (The caller adds the lane and these
-/// items as one step: flattening is one undo.)
+/// on the new lane, with no takes. They're in no group and unlocked: grouped
+/// with the takes they were cut from, moving one would move those and the
+/// comp. (The caller adds the lane and these items as one step: flattening
+/// is one undo.)
 pub fn flatten<'i, 'c>(
     items: impl IntoIterator<Item = &'i Item>,
     lanes: &Comping,
@@ -217,13 +284,20 @@ pub fn flatten<'i, 'c>(
     let laned = items.into_iter().filter(|item| item.lane.is_some());
     pieces(laned, Some(lanes), takes)
         .into_iter()
-        .map(|piece| Item {
-            id: ids(),
-            lane: Some(onto),
-            takes: Vec::new(),
-            ..piece
-        })
+        .map(|piece| laid(piece, onto, ids()))
         .collect()
+}
+
+/// A comp's `piece` as an item of its own on `onto`.
+pub fn laid(piece: Item, onto: LaneId, id: ItemId) -> Item {
+    Item {
+        id,
+        lane: Some(onto),
+        takes: Vec::new(),
+        group: None,
+        locked: false,
+        ..piece
+    }
 }
 
 #[cfg(test)]
@@ -464,6 +538,85 @@ mod tests {
         }
     }
 
+    /// A punch comped from its first sample to its last: it comes in and goes
+    /// over what's left of the crossfade, never at once.
+    #[test]
+    fn a_take_that_begins_and_ends_on_its_seams_fades_there() {
+        let punch = Item {
+            position: 3.0,
+            length: 2.0,
+            ..take(2, 2, "b")
+        };
+        let segment = |start: f64, end: f64| {
+            let (start, end) = (start - 0.005, end + 0.005);
+            cut(&punch, start, end, 0.01, 0.01).expect("a piece")
+        };
+        let fades = |piece: &Item| [piece.fade_in.seconds, piece.fade_out.seconds].map(|fade| (fade * 1e6).round() / 1e6);
+        assert_eq!(fades(&segment(3.0, 5.0)), [0.005, 0.005]);
+        assert_eq!(fades(&segment(3.005, 4.995)), [0.01, 0.01]);
+        assert_eq!(fades(&segment(2.0, 6.0)), [0.0, 0.0], "well inside its area: as recorded");
+        let own = Item {
+            fade_in: Fade::linear(0.5),
+            ..punch.clone()
+        };
+        let piece = cut(&own, 2.995, 5.005, 0.01, 0.01).expect("a piece");
+        assert_eq!(piece.fade_in, own.fade_in, "its own, when longer");
+    }
+
+    /// What two takes, each cut into phrases, sound like together about a
+    /// seam at 4 s that falls on the cuts, or a few milliseconds beside
+    /// them: never louder than one, and no jump. It was at full level on
+    /// both sides of the cut.
+    #[test]
+    fn a_seam_on_a_cut_between_phrases_doesnt_click() {
+        let phrases = |id: u64, lane: u64, at: f64| {
+            let whole = take(id, lane, "x");
+            let half = |id, start, end| {
+                let mut item = Item {
+                    id: ItemId(id),
+                    ..whole.clone()
+                };
+                item.cut_to(start, end);
+                item
+            };
+            [half(id, 0.0, at), half(id + 1, at, 10.0)]
+        };
+        let comping = Comping::from_parts(
+            [Lane::new(l(1), "1"), Lane::new(l(2), "2")],
+            None,
+            [Comp {
+                areas: vec![
+                    Area {
+                        fade_out: 0.01,
+                        ..Area::new(0.0, 4.0, l(1))
+                    },
+                    Area {
+                        fade_in: 0.01,
+                        ..Area::new(4.0, 10.0, l(2))
+                    },
+                ],
+                ..Comp::new(CompId(1), "C1")
+            }],
+            Some(Choice::Comp(CompId(1))),
+        );
+        for (one, two) in [(4.0, 4.0), (3.997, 4.0), (4.003, 3.998), (4.0, 3.996), (4.004, 4.004), (5.0, 4.0)] {
+            let items = [phrases(1, 1, one), phrases(3, 2, two)].concat();
+            let pieces = pieces(&items, Some(&comping), none);
+            let level = |at: f64| -> f64 {
+                let sounding = pieces.iter().filter(|piece| piece.position <= at && at < piece.end());
+                let gain = |piece: &Item| {
+                    let ramp = |into: f64, fade: f64| if fade > 0.0 { (into / fade).min(1.0) } else { 1.0 };
+                    ramp(at - piece.position, piece.fade_in.seconds) * ramp(piece.end() - at, piece.fade_out.seconds)
+                };
+                sounding.map(gain).sum()
+            };
+            let levels: Vec<f64> = (0..400).map(|n| level(3.980_03 + f64::from(n) * 1e-4)).collect();
+            assert!(levels.iter().all(|level| *level < 1.001), "cut at {one} and {two}: {levels:?}");
+            let jump = levels.windows(2).map(|two| (two[1] - two[0]).abs()).fold(0.0, f64::max);
+            assert!(jump < 0.06, "cut at {one} and {two}, a jump of {jump}: {levels:?}");
+        }
+    }
+
     /// A fade shortened to the whole of a piece, nothing at the other end:
     /// `0.14 * (0.11 / 0.14)` is a rounding more than 0.11. And many more
     /// lengths and fades, none left longer than its piece.
@@ -525,7 +678,11 @@ mod tests {
     #[test]
     fn flatten_makes_the_comp_ordinary_items_on_one_lane() {
         let items = [
-            take(1, 1, "a"),
+            Item {
+                group: Some(5),
+                locked: true,
+                ..take(1, 1, "a")
+            },
             take(2, 2, "b"),
             Item {
                 lane: None,
@@ -542,6 +699,7 @@ mod tests {
             [(101, Some(l(9))), (102, Some(l(9)))]
         );
         assert_eq!(flat[1].data["source"], KindValue::Text("b".into()));
+        assert_eq!((flat[0].group, flat[0].locked), (None, false), "its own, not the take's");
         let comping = comp();
         let heard = pieces(&items[..2], Some(&comping), none);
         assert_eq!(shape(&flat), shape(&heard), "the same pieces the comp plays");

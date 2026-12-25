@@ -141,6 +141,9 @@ impl ChartLayoutEngine {
         // fragment, so it does not.
         let final_bar = (!self.config.snippet_mode).then(|| last_drawn_bar(chart)).flatten();
 
+        // By the line after a section: that section's first line, and its label's foot.
+        let mut label_feet = std::collections::HashMap::new();
+
         // Ties and slurs still open where a line ends.
         let mut carried = Carried::default();
 
@@ -176,6 +179,9 @@ impl ChartLayoutEngine {
                 plan.section_folded,
                 &plan.systems,
             );
+
+            let label = self.margin_label_height(chart_section, section_letters.get(&section_idx).copied(), &ctx);
+            let mut label_foot = None;
 
             for (sys_idx, measure_indices) in systems.iter().enumerate() {
                 // Reset chord tracking at line breaks (new systems)
@@ -226,7 +232,12 @@ impl ChartLayoutEngine {
                     || system_measures.first().is_some_and(|bar| bar.starts == Some(LayoutBreak::Page));
                 // The page's foot is under every row a bar's cues stack in.
                 let cue_rows = rows_below_staff(&system_measures, content_width, self.config.spatium);
-                let to_the_foot = system_height + self.config.spatium * 3.0 * cue_rows.saturating_sub(1) as f64;
+                let label_reach = if sys_idx == 0 {
+                    system_top_reserve + melody_extra_above + label
+                } else {
+                    0.0
+                };
+                let to_the_foot = (system_height + self.config.spatium * 3.0 * cue_rows.saturating_sub(1) as f64).max(label_reach);
                 if starts_page || page_y + to_the_foot > self.config.margins.top + content_height {
                     // Finalize current page (background was already added when page started)
                     if !current_page_systems.is_empty() {
@@ -241,6 +252,7 @@ impl ChartLayoutEngine {
                         });
                         page_number += 1;
                         page_y = self.config.margins.top;
+                        label_foot = None;
                     }
                 }
 
@@ -257,7 +269,6 @@ impl ChartLayoutEngine {
                         page_y += self.config.spatium * 3.0;
                     }
                     self.add_page_background(&mut root, page_x, page_offset_y, page_width, page_height);
-                    self.add_page_footer(&mut root, page_x, page_offset_y, page_width, page_height, chart, page_number);
 
                     // Add title header on first page only
                     // Include count-in snippet in header instead of on first system
@@ -304,6 +315,11 @@ impl ChartLayoutEngine {
                 // previous system's south skyline.
                 let staff_y = page_offset_y + page_y + system_top_reserve + melody_extra_above;
                 let system_page_top = page_offset_y + page_y;
+                if sys_idx == 0 && label > 0.0 {
+                    // It may reach into the space over the next line, not to that line's own label.
+                    let foot = page_y + system_top_reserve + melody_extra_above + label - self.config.spatium;
+                    label_foot = Some((global_system_index, foot));
+                }
 
                 let prefix = system_prefix(
                     chart,
@@ -595,6 +611,10 @@ impl ChartLayoutEngine {
                 page_y += actual_system_height + spacing;
                 global_system_index += 1;
             }
+            if let Some((first, foot)) = label_foot {
+                page_y = page_y.max(foot);
+                label_feet.insert(global_system_index, (first, foot));
+            }
 
             // A folded section drew no measures, so nothing inside the loop
             // advanced the counters those measures are still worth. The bars
@@ -640,7 +660,25 @@ impl ChartLayoutEngine {
             total_width,
             beat_positions,
         };
-        self.compact_paginated_vertical_dead_space(&mut result, &systems_with_ink_below, &systems_with_ink_above, &folded_systems);
+        self.compact_paginated_vertical_dead_space(
+            &mut result,
+            &systems_with_ink_below,
+            &systems_with_ink_above,
+            &folded_systems,
+            &label_feet,
+        );
+        // The page's foot stays where the paper ends, however its lines moved.
+        for page in &result.pages {
+            self.add_page_footer(
+                &mut result.scene,
+                page.x_offset,
+                page.y_offset,
+                page.width,
+                page.height,
+                chart,
+                page.number,
+            );
+        }
         result
     }
 }

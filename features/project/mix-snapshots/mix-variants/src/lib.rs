@@ -545,6 +545,8 @@ impl MixVariants {
                     strips: BTreeMap::new(),
                     sends: Vec::new(),
                     fx: BTreeMap::new(),
+                    parents_off: None,
+                    chains_off: None,
                     parent: None,
                 };
             }
@@ -882,6 +884,12 @@ pub fn rescope(snapshot: &Snapshot, scope: Option<&BTreeSet<TrackId>>, only: &BT
         out.sends.retain(|send| scope.contains(&send.from));
         out.fx
             .retain(|_, fx| matches!(fx.chain, Chain::Track(track) | Chain::Input(track) if scope.contains(&track)));
+        if let Some(off) = &mut out.parents_off {
+            off.retain(|track| scope.contains(track));
+        }
+        if let Some(off) = &mut out.chains_off {
+            off.retain(|chain| matches!(chain, Chain::Track(track) | Chain::Input(track) if scope.contains(track)));
+        }
         out.scope = Some(scope.clone());
     }
     out.only = out.only.intersection(only).copied().collect();

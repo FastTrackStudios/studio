@@ -9,7 +9,7 @@ use drive_access::{ByteRange, DocPath, DriveAccess, DriveError, Entry, OrgId};
 use project::{ProjectAction, ProjectState};
 
 use crate::save::{Saved, keep_copy, save_over, told};
-use crate::songs::{Created, Held, Listed, ReadError, SongError, list, new_song, read};
+use crate::songs::{Created, Held, Listed, ReadError, SongError, list, new_song, read, read_through};
 
 /// How many times a save follows a change made elsewhere (merging it in, then
 /// writing again) before the page's version is kept as a copy instead.
@@ -37,6 +37,17 @@ fn not_found(path: &DocPath) -> DriveError {
     DriveError::NotFound {
         path: path.as_str().to_owned(),
     }
+}
+
+/// What reading a song again came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Looked {
+    /// Nothing new in it.
+    Nothing,
+    /// What was new is merged in.
+    News,
+    /// What was new can't be: the page's copy changed the same thing.
+    Overlaps,
 }
 
 /// One signed-in account's songs on one Drive. Clones share what they hold.
@@ -250,8 +261,8 @@ impl<D: DriveAccess> Account<D> {
 
     /// The song at `path` read again: what someone outside changed in it, that
     /// the page's copy (`mine`) lacks and that can be done on it, is `merged`
-    /// in. Whether there was any. Changes that overlap are left to the next
-    /// [`Account::write`], which keeps both.
+    /// in. Changes that overlap aren't ([`Looked::Overlaps`]): both are kept by
+    /// [`Account::keep_apart`].
     ///
     /// # Errors
     ///
@@ -262,20 +273,28 @@ impl<D: DriveAccess> Account<D> {
         mine: &ProjectState,
         holds: &dyn Fn(&str) -> bool,
         merged: &mut Merges<'_>,
-    ) -> Result<bool, ReadError> {
-        let fresh = read(&self.drive, &self.org, path).await?;
+    ) -> Result<Looked, ReadError> {
+        let before = self.held.borrow().get(path).map(|held| held.hash.clone());
+        let fresh = read_through(&self.drive, &self.org, path).await?;
+        let text = session_text::to_text(&fresh.state);
         let mut all = self.held.borrow_mut();
-        let Some(held) = all.get_mut(path).filter(|held| held.hash != fresh.hash) else {
-            return Ok(false);
+        // Written from here meanwhile, what was read may be from before that.
+        let Some(held) = all.get_mut(path).filter(|held| before.as_ref() == Some(&held.hash)) else {
+            return Ok(Looked::Nothing);
         };
-        let Some((_, actions)) = told(&held.state, mine, &session_text::to_text(&fresh.state), holds) else {
-            return Ok(false);
+        // (The one held, which others wrote over since, may have been put back.)
+        if held.hash == fresh.hash && holds(&text) {
+            return Ok(Looked::Nothing);
+        }
+        let Some((_, actions)) = told(&held.state, mine, &text, holds) else {
+            return Ok(Looked::Overlaps);
         };
         let news = !actions.is_empty();
-        if merged(actions, &fresh.state).is_some() {
-            *held = fresh;
+        if merged(actions, &fresh.state).is_none() {
+            return Ok(Looked::Overlaps);
         }
-        Ok(news)
+        *held = fresh;
+        Ok(if news { Looked::News } else { Looked::Nothing })
     }
 
     /// `mine`, the page's copy of the song at `path`, kept as a song of its own

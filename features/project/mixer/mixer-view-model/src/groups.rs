@@ -86,7 +86,21 @@ fn part(group: &Group, track: TrackId) -> Option<Role> {
 /// part in the VCA left as it is. In a group with no VCA that is the plain
 /// action; in one with both, the group put back with that member changed, in
 /// one action, since the plain ones speak for every family at once.
+/// One that joins a balance group balances with the others.
 fn set_part(id: GroupId, group: &Group, track: TrackId, role: Option<Role>) -> GroupAction {
+    let joins = !group.members.contains_key(&track);
+    if let (Some(role), true, true) = (role, joins, balances(group)) {
+        let mut next = group.clone();
+        let mut member = Member::new(role);
+        if group.linked.contains(&Family::Vca) {
+            member.except.insert(Family::Vca, None);
+        }
+        next.members.insert(track, member);
+        return GroupAction::PutGroup {
+            id,
+            group: balanced(&next, true),
+        };
+    }
     if !group.linked.contains(&Family::Vca) {
         return match role {
             None => GroupAction::RemoveMember { id, track },

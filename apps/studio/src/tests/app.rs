@@ -131,6 +131,28 @@ fn the_app_opens_a_reaper_project_and_plays_it() {
     play_and_check_meters(&mut room, &mut window, 96_000);
 }
 
+/// A project with an effect only REAPER plays: the window says how the song
+/// differs from its file, until it's saved as a session.
+#[test]
+fn a_window_says_how_an_import_differs_from_its_file() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let rpp = folder.path().join("Song.RPP");
+    let text = "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Vox\n<FXCHAIN\nBYPASS 0 0 0\n<VST \"VST: ReaTune (Cockos)\" reatune.vst.dylib 0 \"\" 1919251566<5653547265746E7265617475> \"\"\n>\nWAK 0 0\n>\n>\n>\n";
+    std::fs::write(&rpp, text).expect("written");
+    let engine = engine();
+    engine.open(&rpp).expect("it opens");
+    let mut room = Room::new(engine, 0);
+    let studio = room.join(1, "Someone");
+    room.pump();
+    let mut window = Window::open_on(studio, Some(room.hub.clone()), "Session");
+    let line = |window: &mut Window| {
+        window.tick();
+        window.html().contains("from the REAPER project")
+    };
+    assert!((0..200).any(|_| line(&mut window)), "{:?}", room.engine.not_imported());
+    assert!(room.engine.not_imported()[0].contains("ReaTune"));
+}
+
 #[test]
 fn a_refused_action_is_said_on_the_window_and_changes_nothing() {
     let mut room = Room::new(engine(), 0);

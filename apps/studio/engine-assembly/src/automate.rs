@@ -56,6 +56,27 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64, ids: &[ParameterI
     lanes
 }
 
+/// What a hand holds of an effect's parameters, by block and place: the
+/// value it's held at (normalized), or none where the plug-in's own window
+/// moved it, whose value stands with no envelope over it.
+pub(crate) type Hands = std::collections::BTreeMap<u64, std::collections::BTreeMap<u32, Option<f64>>>;
+
+/// `lanes` as they play under the `held` parameters of their effect: each
+/// held at its value, or left alone.
+pub(crate) fn under_hands(
+    mut lanes: Vec<(u32, Vec<curve::Point>)>,
+    held: Option<&std::collections::BTreeMap<u32, Option<f64>>>,
+) -> Vec<(u32, Vec<curve::Point>)> {
+    let Some(held) = held else { return lanes };
+    lanes.retain(|(place, _)| !held.contains_key(place));
+    let values = held
+        .iter()
+        .filter_map(|(place, value)| Some((*place, vec![curve::Point::new(0.0, (*value)?)])));
+    lanes.extend(values);
+    lanes.sort_by_key(|(place, _)| *place);
+    lanes
+}
+
 #[cfg(test)]
 mod tests {
     use parameters::ParameterId;

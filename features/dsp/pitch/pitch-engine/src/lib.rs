@@ -28,7 +28,7 @@ use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::Glide;
 use dsp_core::audio::{AudioConfig, Processor as _};
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use pitch::{MAX_SEMITONES, PARAMETER_COUNT, id};
 use pitch_dsp::chain::PitchChain;
 use processor::{Inputs, Outputs, Port, Processor};
@@ -197,6 +197,8 @@ pub struct Pitch {
     /// back to land `declared` frames after it went in.
     ring: Vec<[f64; 4]>,
     ring_at: usize,
+    /// What its envelopes hold.
+    automated: Automated,
     /// The mix and the output on their way to where they're set.
     glides: [Glide; 2],
 }
@@ -237,6 +239,7 @@ impl Pitch {
             None,
             vec![[0.0; 4]; RING],
             0,
+            Automated::new(pitch::parameters()),
             [Glide::new(f64::from(rate.hz())); 2],
         )
     }
@@ -362,11 +365,22 @@ impl Processor for PitchProcessor {
         self.take_waiting();
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        self.automated.hold(index, value);
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         // The values first: a chain they pick was sent before them.
-        if self.values.updated() {
+        if self.values.updated() | self.automated.moved() {
             self.playing = *self.values.read();
+            // The engine is another chain, the control side's to send.
+            let engine = self.playing.0[ENGINE];
+            self.automated.over(&mut self.playing.0, |next| next[ENGINE] == engine);
         }
         while let Some(chain) = self.chains.pop() {
             match self.granted {

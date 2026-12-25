@@ -342,43 +342,48 @@ impl ProjectState {
             .into());
         }
         let track = Owner::Track(item.track);
-        let mut on_track = self.comping(track);
-        let mut add = |action: CompingAction| -> Result<(), ProjectError> {
-            on_track = on_track.apply(&action)?;
-            Ok(())
+        let on_track = self.comping(track);
+        let was = on_track.choice();
+        let mut onto = Onto {
+            comping: on_track,
+            lanes: Vec::with_capacity(lanes.len()),
         };
         for lane in lanes {
-            add(CompingAction::AddLane {
-                lane: lane.clone(),
-                at: None,
-            })?;
+            let taken = self
+                .items
+                .on(item.track)
+                .any(|other| other.id != id && other.lane == Some(lane.id) && other.position < item.end() && other.end() > item.position);
+            onto.lane(lane, taken)?;
         }
         // Its comps in content seconds become the track's on the timeline.
+        let mut heard = Heard::Nothing;
+        if let Some(Choice::Lane(lane)) = takes.active() {
+            heard = Heard::Lane(onto.of(lane));
+        }
         for comp in takes.comps() {
-            add(CompingAction::CreateComp {
-                id: comp.id,
-                name: comp.name.clone(),
-            })?;
-            for area in &comp.areas {
-                let (start, end) = item.timeline_span(area.start, area.end);
-                let (first, last) = if item.backwards() {
-                    (area.fade_out, area.fade_in)
-                } else {
-                    (area.fade_in, area.fade_out)
-                };
-                add(CompingAction::AddCompArea {
-                    comp: comp.id,
-                    area: Area {
-                        start,
-                        end,
-                        fade_in: first / item.rate,
-                        fade_out: last / item.rate,
-                        ..*area
-                    },
-                })?;
+            let areas = comp.areas.iter().map(|area| Area {
+                lane: onto.of(area.lane),
+                ..area_on_timeline(item, area)
+            });
+            let areas: Vec<Area> = areas.collect();
+            let made = onto.comp(comp, &areas)?;
+            if takes.active() == Some(Choice::Comp(comp.id)) {
+                heard = Heard::Comp(made, areas);
             }
         }
-        add(choose(takes.active()))?;
+        let lane_of = onto.lanes.clone();
+        let on_lane = |id: LaneId| {
+            lane_of
+                .iter()
+                .find_map(|(theirs, ours)| (*theirs == id).then_some(*ours))
+                .unwrap_or(id)
+        };
+        let on_track = match was {
+            // Nothing chosen on the track: the item's choice is the track's.
+            None => onto.comping.apply(&choose(heard.choice()))?,
+            // A comp made is chosen: the track's own choice first.
+            Some(was) => self.heard_among(item, was, &heard, onto.comping.apply(&choose(Some(was)))?, &lane_of)?,
+        };
         let mut items: Vec<Item> = self.items.all().iter().filter(|other| other.id != id).cloned().collect();
         for (n, lane) in lanes.iter().enumerate() {
             let new_id = if n == 0 { id } else { new_ids[n - 1] };
@@ -388,11 +393,19 @@ impl ProjectState {
             let (offset, data) = item.content(lane.id);
             items.push(Item {
                 id: new_id,
-                lane: Some(lane.id),
+                lane: Some(on_lane(lane.id)),
                 offset,
                 data: data.clone(),
                 // Its rating and marks go with it, under the same lane.
-                takes: item.takes.iter().filter(|take| take.lane == lane.id).cloned().collect(),
+                takes: item
+                    .takes
+                    .iter()
+                    .filter(|take| take.lane == lane.id)
+                    .map(|take| Take {
+                        lane: on_lane(take.lane),
+                        ..take.clone()
+                    })
+                    .collect(),
                 ..item.clone()
             });
         }
@@ -400,6 +413,77 @@ impl ProjectState {
         next.items = item::Items::from_items(items);
         next.compings.set(Owner::Item(id), Comping::default());
         next.compings.set(track, on_track);
+        Ok(next)
+    }
+
+    /// `on_track`, which plays its choice (`was`), hearing what `item` did
+    /// (`heard`) where the item sounds, and everywhere else what it did: in
+    /// that comp, or in one made of what plays of that lane. Over another
+    /// item that sounds there, the item's alone is heard: a track plays one
+    /// lane at a time. `onto`: the lanes the item's takes are on now.
+    fn heard_among(
+        &self,
+        item: &Item,
+        was: Choice,
+        heard: &Heard,
+        on_track: Comping,
+        onto: &[(LaneId, LaneId)],
+    ) -> Result<Comping, ProjectError> {
+        let (from, to) = (item.position, item.end());
+        let (mut next, comp) = match was {
+            Choice::Lane(lane) if matches!(heard, Heard::Lane(own) if *own == lane) => return Ok(on_track),
+            Choice::Comp(comp) => (on_track, comp),
+            Choice::Lane(lane) => {
+                let id = unused_comp(&on_track);
+                let name = on_track.unused_comp_name("Comp");
+                let mut next = on_track.apply(&CompingAction::CreateComp { id, name })?;
+                let mut spans: Vec<(f64, f64)> = self
+                    .items
+                    .on(item.track)
+                    .filter(|other| other.lane == Some(lane))
+                    .map(|other| (other.position, other.end()))
+                    .collect();
+                spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut areas: Vec<Area> = Vec::new();
+                for (start, end) in spans {
+                    match areas.last_mut() {
+                        Some(last) if start <= last.end => last.end = last.end.max(end),
+                        _ => areas.push(Area::new(start, end, lane)),
+                    }
+                }
+                for area in areas {
+                    next = next.apply(&CompingAction::AddCompArea { comp: id, area })?;
+                }
+                (next.apply(&CompingAction::SetActiveComp { id: Some(id) })?, id)
+            }
+        };
+        // An area on a lane the item's takes are on now, silent there till
+        // now: it isn't to play one of them.
+        let base = next.comp(comp).map(|comp| comp.areas.clone()).unwrap_or_default();
+        for area in base.iter().filter(|area| onto.iter().any(|(_, ours)| *ours == area.lane)) {
+            let Some(there) = clipped(area, from, to) else { continue };
+            let cut = Area::new(there.start, there.end, area.lane);
+            next = next.apply(&CompingAction::AddCompArea { comp, area: cut })?;
+            if let Some(index) = place_of(&next, comp, &cut) {
+                next = next.apply(&CompingAction::RemoveCompArea { comp, index })?;
+            }
+        }
+        let areas = heard.areas(from, to);
+        for area in &areas {
+            next = next.apply(&CompingAction::AddCompArea { comp, area: *area })?;
+        }
+        // One laid beside another crosses with it: each fades as it did.
+        for area in &areas {
+            if let Some(index) = place_of(&next, comp, area) {
+                let (fade_in, fade_out) = (area.fade_in, area.fade_out);
+                next = next.apply(&CompingAction::SetCompAreaFades {
+                    comp,
+                    index,
+                    fade_in,
+                    fade_out,
+                })?;
+            }
+        }
         Ok(next)
     }
 
@@ -435,13 +519,35 @@ impl ProjectState {
                 at: None,
             })?;
         }
-        let chosen = match on_track.active() {
+        let chosen = match on_track.choice() {
             Some(Choice::Lane(lane)) if lanes.contains(&lane) => lane,
             _ => order.first().map(|lane| lane.id).expect("two lanes or more"),
         };
         takes = takes.apply(&CompingAction::PlayLane { lane: chosen })?;
+        // Comped across the lanes, it's the same comp of its takes.
+        if let Some(Choice::Comp(playing)) = on_track.choice()
+            && let Some(playing) = on_track.comp(playing)
+        {
+            let (from, to) = (first.position, first.end());
+            let ours = playing.areas.iter().filter(|area| lanes.contains(&area.lane));
+            let areas: Vec<Area> = ours
+                .filter_map(|area| clipped(area, from, to))
+                .map(|area| area_in_content(first, &area))
+                .collect();
+            let comp = Comp {
+                areas,
+                ..Comp::new(playing.id, playing.name.clone())
+            };
+            takes = made(&takes, &comp)?;
+        }
         let mut left = on_track;
-        for lane in &lanes {
+        // A lane something else of the track is on stays.
+        let used = |lane: LaneId| {
+            self.items
+                .on(first.track)
+                .any(|item| item.lane == Some(lane) && !ids.contains(&item.id))
+        };
+        for lane in lanes.iter().filter(|lane| !used(**lane)) {
             left = left.apply(&CompingAction::RemoveLane { id: *lane })?;
         }
         let imploded = Item {
@@ -473,6 +579,162 @@ impl ProjectState {
         next.compings.set(Owner::Item(first.id), takes);
         Ok(next)
     }
+}
+
+/// The takes' lanes and comps put on a track that may have its own.
+struct Onto {
+    comping: Comping,
+    /// Each lane of the takes, and the track's it became.
+    lanes: Vec<(LaneId, LaneId)>,
+}
+
+impl Onto {
+    /// The track's lane for the takes' `id`.
+    fn of(&self, id: LaneId) -> LaneId {
+        let found = self.lanes.iter().find(|(theirs, _)| *theirs == id);
+        found.map_or(id, |(_, ours)| *ours)
+    }
+
+    /// A lane for the takes' `lane`: the track's own of that name and id when
+    /// nothing is on it there (another item exploded before), else a new one.
+    fn lane(&mut self, lane: &comping::Lane, taken: bool) -> Result<(), ProjectError> {
+        let ours = self.lanes.iter().any(|(_, ours)| *ours == lane.id);
+        let id = match self.comping.lane(lane.id) {
+            Some(same) if !taken && !ours && same.name == lane.name => {
+                self.lanes.push((lane.id, lane.id));
+                return Ok(());
+            }
+            Some(_) => {
+                let known = self.comping.lanes().iter().map(|lane| lane.id);
+                LaneId(known.chain([lane.id]).map(|id| id.0).max().unwrap_or(0) + 1)
+            }
+            None => lane.id,
+        };
+        let added = comping::Lane { id, ..lane.clone() };
+        self.comping = self.comping.apply(&CompingAction::AddLane { lane: added, at: None })?;
+        self.lanes.push((lane.id, id));
+        Ok(())
+    }
+
+    /// The takes' `comp` on the track, made of `areas`: its id there.
+    fn comp(&mut self, comp: &Comp, areas: &[Area]) -> Result<CompId, ProjectError> {
+        let (id, name) = match self.comping.comp(comp.id) {
+            Some(_) => (unused_comp(&self.comping), self.comping.unused_comp_name(&comp.name)),
+            None => (comp.id, comp.name.clone()),
+        };
+        let comp = Comp {
+            areas: areas.to_vec(),
+            ..Comp::new(id, name)
+        };
+        self.comping = made(&self.comping, &comp)?;
+        Ok(id)
+    }
+}
+
+/// What an item with takes sounds, in the track's lanes.
+enum Heard {
+    Nothing,
+    Lane(LaneId),
+    /// The comp it became, and its areas on the timeline.
+    Comp(CompId, Vec<Area>),
+}
+
+impl Heard {
+    fn choice(&self) -> Option<Choice> {
+        match self {
+            Heard::Nothing => None,
+            Heard::Lane(lane) => Some(Choice::Lane(*lane)),
+            Heard::Comp(comp, _) => Some(Choice::Comp(*comp)),
+        }
+    }
+
+    /// Its areas from `from` to `to`.
+    fn areas(&self, from: f64, to: f64) -> Vec<Area> {
+        match self {
+            Heard::Nothing => Vec::new(),
+            Heard::Lane(lane) => alloc::vec![Area::new(from, to, *lane)],
+            Heard::Comp(_, areas) => areas.iter().filter_map(|area| clipped(area, from, to)).collect(),
+        }
+    }
+}
+
+/// An id no comp of `comping` has.
+fn unused_comp(comping: &Comping) -> CompId {
+    CompId(comping.comps().iter().map(|comp| comp.id.0).max().unwrap_or(0) + 1)
+}
+
+/// `comping` with `comp` made in it, and chosen.
+fn made(comping: &Comping, comp: &Comp) -> Result<Comping, ProjectError> {
+    let create = CompingAction::CreateComp {
+        id: comp.id,
+        name: comp.name.clone(),
+    };
+    let mut next = comping.apply(&create)?;
+    for action in comp.laying() {
+        next = next.apply(&action)?;
+    }
+    Ok(next)
+}
+
+/// Where in `comp` the area with `area`'s times is.
+fn place_of(comping: &Comping, comp: CompId, area: &Area) -> Option<u32> {
+    let areas = &comping.comp(comp)?.areas;
+    let at = areas.iter().position(|own| own.start == area.start && own.end == area.end)?;
+    u32::try_from(at).ok()
+}
+
+/// What of `area` is from `from` to `to`, with no fade at an end cut off it.
+fn clipped(area: &Area, from: f64, to: f64) -> Option<Area> {
+    let (start, end) = (area.start.max(from), area.end.min(to));
+    if end <= start {
+        return None;
+    }
+    let area = Area {
+        start,
+        end,
+        fade_in: if area.start < from { 0.0 } else { area.fade_in },
+        fade_out: if area.end > to { 0.0 } else { area.fade_out },
+        ..*area
+    };
+    Some(area.fitted())
+}
+
+/// An area of `item`'s takes, in content seconds, on the timeline.
+fn area_on_timeline(item: &Item, area: &Area) -> Area {
+    let (start, end) = item.timeline_span(area.start, area.end);
+    // Backwards, its end is heard first.
+    let (first, last) = if item.backwards() {
+        (area.fade_out, area.fade_in)
+    } else {
+        (area.fade_in, area.fade_out)
+    };
+    Area {
+        start,
+        end,
+        fade_in: first / item.rate,
+        fade_out: last / item.rate,
+        ..*area
+    }
+    // Rounded on the way, its fades must still fit it.
+    .fitted()
+}
+
+/// [`area_on_timeline`] the other way.
+fn area_in_content(item: &Item, area: &Area) -> Area {
+    let (a, b) = (item.content_time(area.start), item.content_time(area.end));
+    let (fade_in, fade_out) = if item.backwards() {
+        (area.fade_out, area.fade_in)
+    } else {
+        (area.fade_in, area.fade_out)
+    };
+    Area {
+        start: a.min(b),
+        end: a.max(b),
+        fade_in: fade_in * item.rate,
+        fade_out: fade_out * item.rate,
+        ..*area
+    }
+    .fitted()
 }
 
 /// The comping action that makes `choice` the choice.
@@ -608,10 +870,7 @@ pub(crate) fn building_actions(owner: Owner, comping: &Comping) -> Vec<LaneActio
             id: comp.id,
             name: comp.name.clone(),
         });
-        actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea {
-            comp: comp.id,
-            area: *area,
-        }));
+        actions.extend(comp.laying());
     }
     if comping.record_lane().is_some() {
         actions.push(CompingAction::SetRecordLane {

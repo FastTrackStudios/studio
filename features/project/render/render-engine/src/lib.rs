@@ -850,7 +850,11 @@ impl Listening for RenderEngine {
             .as_deref()
             .map(|name| std::path::Path::new(&folder).join(format!("{}.wav", render::safe_name(name))));
         files::over_no_media(&song, paths.iter().chain(&master).map(std::path::PathBuf::as_path))?;
-        if self.mix.rate() == rate && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())? {
+        let one_mix = master.is_none() || !self.mix.soloed();
+        if one_mix
+            && self.mix.rate() == rate
+            && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())?
+        {
             let mut out = Vec::with_capacity(paths.len());
             for (point, path) in request.points.iter().zip(&paths) {
                 let samples = files::read_float(path)?;

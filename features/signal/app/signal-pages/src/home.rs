@@ -399,6 +399,7 @@ fn RenameField(name: String, rename: Callback<(String, String)>, onleave: EventH
         _ => {}
     }));
     rsx! {
+        signal_live_view::KeysBack {}
         input {
             "data-rig-rename": "{name}",
             r#type: "text",

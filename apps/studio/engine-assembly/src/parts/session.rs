@@ -350,6 +350,9 @@ impl Engine {
         actions.extend(building);
         self.filled_by(|| self.project.execute_all(actions))
             .inspect_err(|_| self.media_in(&was))?;
+        *self.not_imported.lock().unwrap_or_else(PoisonError::into_inner) =
+            Arc::new(not_carried.iter().map(|entry| entry.said.clone()).collect());
+        self.heard_afresh();
         self.find_opened_media(Some(moved));
         self.opened_untitled(Some(path));
         Ok(Open::Imported(not_carried))
