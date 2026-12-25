@@ -100,11 +100,21 @@ fn same_but_values(a: &Chain, b: &Chain) -> bool {
     bare(a) == bare(b)
 }
 
+/// Whether a block of `now` leaves unsaid a value `was` said.
+fn takes_a_value_off(was: &Chain, now: &Chain) -> bool {
+    let blocks = |chain: &Chain| chain.lanes.iter().flat_map(|lane| lane.blocks.clone()).collect::<Vec<_>>();
+    blocks(was)
+        .iter()
+        .zip(&blocks(now))
+        .any(|(was, now)| was.params.keys().any(|key| !now.params.contains_key(key)))
+}
+
 /// A rig's state edited from `old` to `new`, followed by its running
 /// patches: each value or bypass that changed set on its block, a patch
 /// whose blocks changed built again and swapped in with the fade. False
-/// when a swap waits for the audio side (follow again later). A value
-/// taken off a block keeps its last.
+/// when a swap waits for the audio side (follow again later). So is one
+/// with a value taken off a block (an undo): the block's default is its
+/// maker's to say.
 pub(crate) fn follow_state(control: &dyn LivePatches, old: Option<&str>, new: Option<&str>) -> bool {
     let (Some(old), Some(new)) = (patches_in(old), patches_in(new)) else {
         return true;
@@ -114,7 +124,7 @@ pub(crate) fn follow_state(control: &dyn LivePatches, old: Option<&str>, new: Op
         if was == now {
             continue;
         }
-        if same_but_values(was, now) {
+        if same_but_values(was, now) && !takes_a_value_off(was, now) {
             let blocks = |chain: &Chain| chain.lanes.iter().flat_map(|lane| lane.blocks.clone()).collect::<Vec<_>>();
             for (before, after) in blocks(was).iter().zip(blocks(now)) {
                 for (key, value) in &after.params {
@@ -233,7 +243,7 @@ pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Makin
     let (control, processor) = built_ins
         .patches(&patches, making, make_block(built_ins.clone()))
         .map_err(|why| failed(why.to_string()))?;
-    let picks = control.clone();
+    let (picks, stale) = (control.clone(), control.clone());
     let parameter = patch_parameter();
     Ok((
         control,
@@ -253,11 +263,26 @@ pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Makin
                 None
             }),
             most_latency: 0,
-            collect: Box::new(|| {}),
+            collect: Box::new(move || freshen(&stale)),
             chords: None,
             instance: None,
         },
     ))
+}
+
+/// The patches cut off mid-tail built again, on a thread of their own (a
+/// patch's captures take a while to read).
+fn freshen(control: &Arc<dyn LivePatches>) {
+    if !control.has_stale() {
+        return;
+    }
+    let control = control.clone();
+    if let Err(why) = std::thread::Builder::new()
+        .name("rig-freshen".to_owned())
+        .spawn(move || control.freshen())
+    {
+        tracing::warn!(%why, "patches cut off keep what rang in them");
+    }
 }
 
 /// The parameters block `block` has (its contract: ids, names, ranges,

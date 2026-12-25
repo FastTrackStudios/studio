@@ -1376,6 +1376,7 @@ fn HomeRig(page: RigPage) -> Element {
 fn HomeRigNow(page: RigPage, pressed: Signal<u32>) -> Element {
     let screen: Screen = use_context();
     let shown = use_hook(|| std::rc::Rc::new(crate::screen::signal_shown(&screen, None)));
+    crate::screen::use_signal_page_up(&screen);
     if let Some(state) = shown.state() {
         let screen = screen.clone();
         use_context_provider(|| signal_live_view::RigHere {
