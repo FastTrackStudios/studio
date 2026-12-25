@@ -87,6 +87,8 @@ project.workspace = true
 timeline.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
 actions.workspace = true
+# A call a control surface makes, before it is an action.
+action-call.workspace = true
 # What the app's import part answers (REAPER projects, old Studio's songs):
 # `studio_assembly::import` for Studio.
 project-import.workspace = true
@@ -380,8 +382,6 @@ patch.workspace = true
 fixture.workspace = true
 dmx-encode.workspace = true
 dmx-out-fake.workspace = true
-# A request as a front end sends it.
-action-call.workspace = true
 comping.workspace = true
 # The EQ's parameter numbers (tests/effects.rs).
 # The dynamics' parameter numbers (tests/effects.rs).

@@ -211,6 +211,8 @@ impl Engine {
             }
             let (to, heard) = std::sync::mpsc::channel();
             if ports.listen(&midi_device::PortId(input.clone()), to).is_ok() {
+                // Plugged in (again): it shows nothing it was sent before.
+                hosted.host.refresh(&surface.id);
                 hosted.heard.insert(surface.id.clone(), heard);
             }
         }
