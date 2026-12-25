@@ -1197,8 +1197,8 @@ fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, to
 /// What a press on an envelope lane took hold of.
 #[derive(Debug, Clone, Copy)]
 enum Holding {
-    /// A point there, by its index.
-    Point(usize),
+    /// A point there, by its id: another person's edit moves it in the list.
+    Point(automation::PointId),
     /// A point the press on the curve made.
     New,
     /// A line (Ctrl) drawn from the press to where it's let go.
@@ -1249,13 +1249,12 @@ impl Envelope {
         let seconds = held.from.0 + (at.x - held.at.x) / pps;
         let lane = (held.from.1 - (at.y - held.at.y) / (held.height - 4.0).max(1.0)).clamp(0.0, 1.0);
         let edit = match held.holds {
-            Holding::Point(index) => {
-                let point = scene
-                    .project
-                    .automation
-                    .get(held.id)
-                    .and_then(|envelope| envelope.points.get(index));
-                point.and_then(|point| {
+            Holding::Point(id) => {
+                let point = scene.project.automation.get(held.id).and_then(|envelope| {
+                    let index = envelope.index_of(id)?;
+                    Some((index, envelope.points.get(index)?))
+                });
+                point.and_then(|(index, point)| {
                     // Up and down alone, it stays at its own time.
                     let to = if (at.x - held.at.x).abs() < 1.0 {
                         point.at
@@ -1319,7 +1318,13 @@ impl Tool for Envelope {
                     Some(_) if double && made == Some(id) => return Out::Nothing,
                     Some(index) if keys.alt => return commit(crate::envelope::delete_point(&scene.project, id, index)),
                     Some(index) if double => return commit(crate::envelope::reset_point(&scene.project, id, index)),
-                    Some(index) => Holding::Point(index),
+                    Some(index) => {
+                        let ids = scene.project.automation.get(id).map(|envelope| &envelope.point_ids);
+                        let Some(point) = ids.and_then(|ids| ids.get(index)) else {
+                            return Out::Nothing;
+                        };
+                        Holding::Point(*point)
+                    }
                     None if keys.shift || double => return commit(crate::envelope::add_point(&scene.project, id, seconds, value)),
                     None if crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
                     None => return Out::Nothing,
