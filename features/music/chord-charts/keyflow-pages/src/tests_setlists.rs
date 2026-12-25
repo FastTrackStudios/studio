@@ -307,6 +307,28 @@ fn a_song_of_a_set_opens_its_project_and_next_and_previous_go_through_the_set() 
     }
 }
 
+/// A chart put in a set is copied into a project there: two documents, which
+/// their tabs tell apart.
+#[test]
+fn a_chart_open_beside_its_copy_in_a_set_has_a_tab_told_from_the_set_s() {
+    let mut person = Person::at(LAPTOP);
+    person.does(|keyflow| keyflow.open(&loose("Tide", ".kf")));
+    person.look();
+    person.press("[data-tab=Setlists]");
+    person.press("[data-home-setlist=Evening]");
+    person.press("[data-home-song=Tide]");
+    let both = vec!["Tide".to_owned(), "Tide (Evening)".to_owned()];
+    assert_eq!(person.open().0, both);
+    // The chart itself shown again: the set's is still the set's.
+    let own = person.does(|keyflow| keyflow.open_tabs()[0].id);
+    person.does(|keyflow| keyflow.show_tab(own));
+    person.look();
+    assert_eq!(person.open().0, both);
+    person.does(|keyflow| keyflow.close_tab(own));
+    person.look();
+    assert_eq!(person.open().0, ["Tide"], "alone, it's only called by its title");
+}
+
 /// The window's own time gone by: the playhead is read at the screen's pace.
 fn heard(person: &mut Person, until: impl Fn(&mut Person) -> bool) -> bool {
     (0..60).any(|_| {
