@@ -465,7 +465,7 @@ pub(crate) fn TextEditor(#[props(default)] entry: bool) -> Element {
             return;
         };
         // A phone's text is typed on in: selected, the next letter would take its place.
-        let start = if entry.is_some() { end } else { start };
+        let start = if entry { end } else { start };
         let now = editor.peek().selection.primary();
         if (now.from(), now.to()) != (start, end) && end <= editor.peek().doc.len() {
             from_chart.set(Some((start, end)));

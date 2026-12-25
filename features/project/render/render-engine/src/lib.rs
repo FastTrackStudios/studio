@@ -252,8 +252,14 @@ impl RenderEngine {
         let text = std::fs::read_to_string(&on_disk).map_err(|why| ListenError::Failed {
             why: format!("{}: {why}", on_disk.display()),
         })?;
-        serde_json::from_str(&text).map_err(|why| ListenError::Failed {
+        let report: render::RenderReport = serde_json::from_str(&text).map_err(|why| ListenError::Failed {
             why: format!("{}: {why}", on_disk.display()),
+        })?;
+        // The song may have been moved since, or come from someone else: its
+        // files are in the folder it is in now.
+        Ok(render::RenderReport {
+            folder: self.mix.song().folder.clone(),
+            ..report
         })
     }
 
