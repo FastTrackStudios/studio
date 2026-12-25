@@ -5,7 +5,7 @@
 //! document: every track, in order and in its folder, with its timebase,
 //! every audio item with its media reference and every MIDI item with its
 //! notes and events ([`midi`]), each with its timebase, snap offset, loop,
-//! pitch, fade shapes, stretch markers and colour, the project's timebase, the tempo map, markers and regions, the sends,
+//! pitch, fade shapes, stretch markers, take ratings and colour, the project's timebase, the tempo map, markers and regions, the sends,
 //! parent sends and hardware outputs, every track's strip and the
 //! master's, every effect (its id and its raw state) and every envelope
 //! ([`carry`]). Opening a file is applying those actions, so the document
@@ -49,6 +49,7 @@ mod moved;
 mod notation;
 mod pro_q;
 mod section;
+mod take_markers;
 mod words;
 
 /// A REAPER project, opened.
@@ -162,6 +163,17 @@ pub enum What {
     TakeEffects { names: Vec<String> },
     /// A take's own colour (`TAKECOLOR`): no take holds one (`items/item`).
     TakeColor,
+    /// Take markers, a rating of only part of a take among them: `kept` by
+    /// the take, which the timeline doesn't draw yet; or left out, the item
+    /// being on no lane (`items/item`).
+    TakeMarkers { count: usize, kept: bool },
+    /// A part of the file that couldn't be read, and why: left out.
+    Unread { part: String },
+    /// A track whose media plays later or earlier (`PLAYOFFS`): in seconds,
+    /// or in samples.
+    PlayOffset { by: f64, samples: bool },
+    /// A project played at a rate other than 1 (`PLAYRATE`).
+    ProjectRate { rate: f64 },
     /// Pooled MIDI (`POOLEDEVTS`): each item keeps its own copy of the
     /// events, so editing one no longer edits the others (`items/midi`).
     PooledMidi,
@@ -282,6 +294,19 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             // BEAT: -1 (or none) is the project's.
             timebase: from.beat.and_then(|mode| Timebase::from_reaper(mode, false)),
         });
+        for part in &from.unread {
+            notes.add(&place, What::Unread { part: part.clone() });
+        }
+        // Flag 1: switched off.
+        if let Some((by, flags)) = from.play_offset.filter(|(by, flags)| *by != 0.0 && flags & 1 == 0) {
+            notes.add(
+                &place,
+                What::PlayOffset {
+                    by,
+                    samples: flags & 2 != 0,
+                },
+            );
+        }
         let (lanes, lane_ids) = carry::lanes(from, &mut numbers, &place, &mut notes);
         if let Some(comping) = lanes {
             parts.compings.push(OwnedComping {
@@ -366,7 +391,9 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             if !names.is_empty() {
                 notes.add(&place, What::TakeEffects { names });
             }
-            if let Some((item, takes)) = carried_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
+            let from = item;
+            if let Some((mut item, takes)) = carried_item(from, next, id, lane, &mut numbers, &place, &mut notes) {
+                take_markers::carry(from, &mut item, takes.as_ref(), &place, &mut notes);
                 parts.envelopes.extend(carry::item_envelopes(
                     item.id,
                     take_blocks,
@@ -448,6 +475,12 @@ fn project_notes(file: &ReaperProject, notes: &mut Notes) {
         .filter(|law| !(mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW).contains(law))
     {
         notes.add(&Place::Project, What::PanLaw { law });
+    }
+    for part in &file.unread {
+        notes.add(&Place::Project, What::Unread { part: part.clone() });
+    }
+    if let Some((rate, ..)) = properties.play_rate.filter(|(rate, ..)| (rate - 1.0).abs() > 1e-6) {
+        notes.add(&Place::Project, What::ProjectRate { rate });
     }
     if !file.items.is_empty() {
         notes.add(&Place::Project, What::ItemsOutsideTracks { count: file.items.len() });

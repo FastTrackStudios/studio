@@ -452,6 +452,9 @@ pub struct Take {
     /// take; the first take's markers are also mirrored on
     /// `Item::stretch_markers` for callers that predate this field.
     pub stretch_markers: Vec<StretchMarker>,
+    /// `TKM` lines read under this take: its markers, its ratings among them.
+    #[serde(default)]
+    pub markers: Vec<TakeMarker>,
     /// Nested blocks under this take that are not `<SOURCE>` — chiefly
     /// `<EXT>` (REAPER's per-take extension store, e.g.
     /// `ORIGINAL_FILENAME`). Kept verbatim so a round trip does not drop
@@ -474,6 +477,7 @@ impl Default for Take {
             rec_pass: None,
             source: None,
             stretch_markers: Vec::new(),
+            markers: Vec::new(),
             extra_blocks: Vec::new(),
         }
     }
@@ -682,6 +686,22 @@ pub struct StretchMarker {
     pub rate: Option<f64>,
 }
 
+/// A marker on a take, at a place in its source.
+///
+/// From `TKM` lines: `TKM <position> <name> [<colour>] [<length>]`. REAPER
+/// keeps a take's rating as one named `:)` to `:)))))`, or `:(`, over the
+/// stretch it rates.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TakeMarker {
+    /// Seconds into the take's source.
+    pub position: f64,
+    pub name: String,
+    /// REAPER's own colour number, 0 for none.
+    pub color: i32,
+    /// How far it reaches, in seconds of the source, when it does.
+    pub length: Option<f64>,
+}
+
 /// Whether an accumulated take holds anything — a source, a name or a GUID.
 ///
 /// Distinguishes "the item began with an inline take" from "the parser had an
@@ -724,6 +744,7 @@ impl Item {
                 | "TAKEVOLPAN"
                 | "TAKECOLOR"
                 | "SM"
+                | "TKM"
         )
     }
 
@@ -779,6 +800,7 @@ impl Item {
             rec_pass: None,
             source: None,
             stretch_markers: Vec::new(),
+            markers: Vec::new(),
             extra_blocks: Vec::new(),
         }
     }
@@ -1031,6 +1053,16 @@ impl Item {
                 }
                 if let Some(take) = current_take {
                     take.stretch_markers.push(sm);
+                }
+            }
+            "TKM" if tokens.len() >= 2 => {
+                if let Some(take) = current_take {
+                    take.markers.push(TakeMarker {
+                        position: Self::parse_float(&tokens[1])?,
+                        name: tokens.get(2).map(Self::parse_string).transpose()?.unwrap_or_default(),
+                        color: tokens.get(3).map(Self::parse_int).transpose()?.unwrap_or_default(),
+                        length: tokens.get(4).map(Self::parse_float).transpose()?,
+                    });
                 }
             }
             _ => {}
@@ -2129,6 +2161,32 @@ mod tests {
         assert_eq!(midi.cfg_edit_view.as_ref().unwrap()[0], "3787.8");
         assert_eq!(midi.cfg_edit.as_ref().unwrap()[0], "1");
         assert_eq!(midi.evt_filter.as_ref().unwrap()[0], "0");
+    }
+
+    #[test]
+    fn a_takes_markers_are_read_and_written_under_the_take() {
+        let text = "<ITEM\n  POSITION 1\n  LENGTH 4\n  NAME one\n  TKM 2.5 :)) 0 4\n  TKM 3 \"second verse\" 16777471\n  <SOURCE WAVE\n    FILE \"a.wav\"\n  >\n  TAKE SEL\n  NAME two\n  TKM 0.5 :( 0\n  <SOURCE WAVE\n    FILE \"b.wav\"\n  >\n>";
+        let mut item = Item::from_rpp_block(text).unwrap();
+        let marker = |position, name: &str, color, length| TakeMarker {
+            position,
+            name: name.into(),
+            color,
+            length,
+        };
+        assert_eq!(
+            item.takes[0].markers,
+            [marker(2.5, ":))", 0, Some(4.0)), marker(3.0, "second verse", 16_777_471, None)]
+        );
+        assert_eq!(item.takes[1].markers, [marker(0.5, ":(", 0, None)]);
+        item.raw_content.clear();
+        let mut out = String::new();
+        crate::types::serialize::RppSerialize::write_rpp(&item, &mut out, "");
+        let back = Item::from_rpp_block(&out).unwrap();
+        assert_eq!(
+            back.takes.iter().map(|take| &take.markers).collect::<Vec<_>>(),
+            item.takes.iter().map(|take| &take.markers).collect::<Vec<_>>(),
+            "{out}"
+        );
     }
 
     #[test]

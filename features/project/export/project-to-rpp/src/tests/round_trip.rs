@@ -1171,6 +1171,44 @@ fn a_tracks_fixed_lanes_and_its_comp_are_written() {
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
 
+/// A take's rating and its markers, which REAPER keeps as one thing.
+#[test]
+fn a_takes_rating_and_its_markers_are_written() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-fixed-lanes-and-comp.RPP");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let plain = read(&text);
+    let marks = "      TKM 0 :)) 0 60\n      TKM 0.5 \"second verse\" 16777471\n      <SOURCE WAVE";
+    let first = read(&text.replacen("      <SOURCE WAVE", marks, 1));
+    let take = |project: &ProjectState| {
+        let item = project
+            .items
+            .all()
+            .iter()
+            .find(|item| !item.takes.is_empty())
+            .expect("a marked item");
+        item.take(item.lane.expect("on a lane")).expect("its lane's take").clone()
+    };
+    let marked = take(&first);
+    assert_eq!(marked.rating, Some(item::Rating::Up(2)));
+    assert_eq!(
+        marked
+            .markers
+            .iter()
+            .map(|mark| (mark.at, mark.name.as_str(), mark.color))
+            .collect::<Vec<_>>(),
+        [(0.5, "second verse", Some(0xff_00_00))]
+    );
+    let written = write(&first);
+    assert_eq!(
+        written.not_written.len(),
+        write(&plain).not_written.len(),
+        "nothing more is left out: {:?}",
+        written.not_written
+    );
+    assert_eq!(take(&read(&written.text)), marked, "{}", written.text);
+}
+
 #[test]
 fn an_items_pan_is_written() {
     let first = read(

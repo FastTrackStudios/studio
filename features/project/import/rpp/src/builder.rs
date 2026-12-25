@@ -1651,6 +1651,7 @@ impl ReaperProjectBuilder {
             ruler_lanes: vec![],
             ruler_height: None,
             pooled_envelopes: vec![],
+            unread: vec![],
         }
     }
 }

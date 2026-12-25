@@ -1065,6 +1065,41 @@ fn a_take_beside_one_from_a_section_keeps_its_own_place() {
     assert_eq!(item.takes.iter().map(|take| take.offset).collect::<Vec<_>>(), [0.5]);
 }
 
+/// What REAPER does with a track's or a project's time that the project
+/// can't, and what of the file couldn't be read, are said.
+#[test]
+fn an_offset_track_another_rate_and_an_unread_line_are_said() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  PLAYRATE 1.05 0 0.25 4\n  <TRACK\n    NAME \"Late\"\n    PLAYOFFS 0.02 0\n    PERF loud\n  >\n  <TRACK\n    NAME \"Off\"\n    PLAYOFFS 0.02 1\n  >\n>\n";
+    let (state, notes) = opened(file);
+    assert_eq!(state.tracks.all().len(), 2, "a line that can't be read costs no track");
+    let what = whats(&notes);
+    assert!(
+        matches!(what[0], What::ProjectRate { rate } if (rate - 1.05).abs() < 1e-9),
+        "{what:?}"
+    );
+    assert!(
+        matches!(what[1], What::Unread { part } if part.starts_with("PERF loud")),
+        "{what:?}"
+    );
+    assert_eq!(what[2..], [&What::PlayOffset { by: 0.02, samples: false }]);
+}
+
+/// REAPER's rating of a take is the take's here too; on an item in no
+/// lane there's no take to rate, and it's said.
+#[test]
+fn a_takes_rating_comes_with_it() {
+    let two = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      NAME one\n      TKM 0 :( 0 2\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n      TAKE SEL\n      NAME two\n      SOFFS 3\n      TKM 3 :))) 0 2\n      <SOURCE WAVE\n        FILE \"Media/b.wav\"\n      >\n    >\n  >\n>\n";
+    let (state, notes) = opened(two);
+    let item = &state.items.all()[0];
+    assert_eq!(
+        item.takes.iter().map(|take| (take.rating, take.offset)).collect::<Vec<_>>(),
+        [(Some(item::Rating::Down), 0.0), (Some(item::Rating::Up(3)), 3.0)]
+    );
+    assert!(whats(&notes).is_empty(), "{notes:?}");
+    let (_, notes) = opened(&one_item("      TKM 0 :) 0 2"));
+    assert_eq!(whats(&notes), [&What::TakeMarkers { count: 1, kept: false }]);
+}
+
 /// REAPER keeps a flipped polarity as a volume below 0: heard, and said.
 #[test]
 fn a_take_with_its_polarity_flipped_is_not_silent() {

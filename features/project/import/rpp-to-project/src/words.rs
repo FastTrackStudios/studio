@@ -60,6 +60,15 @@ impl fmt::Display for What {
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
             What::TakeEffects { names } => write!(f, "effects on a take ({}): it plays without them", names.join(", ")),
             What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
+            What::TakeMarkers { count, kept: true } => write!(f, "take markers ({count}): kept, but not drawn yet"),
+            What::TakeMarkers { count, kept: false } => write!(f, "take markers or ratings ({count}) on an item in no lane: left out"),
+            What::Unread { part } => write!(f, "couldn't be read, left out: {part}"),
+            What::PlayOffset { by, samples } => write!(
+                f,
+                "its media plays {by} {} later in REAPER: played on time here",
+                if *samples { "samples" } else { "s" }
+            ),
+            What::ProjectRate { rate } => write!(f, "REAPER plays it at rate {rate}: played at 1 here"),
             What::PooledMidi => write!(
                 f,
                 "pooled MIDI: each item keeps its own copy, so editing one no longer edits the others"
