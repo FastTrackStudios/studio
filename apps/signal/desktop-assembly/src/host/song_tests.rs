@@ -119,7 +119,7 @@ fn the_place_goes_with_the_followed_show_to_a_song_with_no_cues() {
     assert_eq!(state.place, Some(Place { song: 0, cue: 3 }), "the song it's in already");
     desktop.come_to(&mut state, EntryId(2));
     assert_eq!(state.place, Some(Place { song: 1, cue: 0 }));
-    assert!(state.unplayed);
+    assert!(!state.unplayed, "no cue to play: the next step goes on");
     assert_eq!(state.following, Some((EntryId(2), true)));
 }
 
@@ -162,4 +162,39 @@ fn a_patch_programmed_in_the_second_tag_is_the_second_tags() {
     let sheet = sheet_to_edit(&desktop.home).expect("a sheet");
     let patches: Vec<&str> = sheet.cues("One").iter().map(|cue| cue.patch.as_str()).collect();
     assert_eq!(patches, ["a", "b", "mine"]);
+}
+
+/// The show is in song one; the player picks song two, which has its own
+/// rig. They stay there, on its patch.
+#[test]
+fn a_song_picked_by_hand_beside_the_show_plays_its_patch_on_its_rig() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, guitar, bass) = both(home.path());
+    desktop.save_rig(bass).expect("saved");
+    desktop.show_rig(guitar);
+    set(&desktop, &["One", "Two"]);
+    let mut state = desktop.state.borrow_mut();
+    let named = SongOverrides {
+        profile: Some(BASS.to_owned()),
+        ..SongOverrides::default()
+    };
+    let profile = state.tabs.get(bass).expect("its tab").copy.now();
+    let (stack, patch) = (&profile.stacks[0].id.0, &profile.stacks[0].patches[0].id.0);
+    let on_bass = signal_performance::patch_id(stack, patch);
+    state.sheet.overrides.insert("Two".into(), named);
+    state.sheet.songs.insert("Two".into(), vec![cue("Verse", &on_bass)]);
+    state.followed = true;
+    state.heard = Some(Heard {
+        entry: EntryId(1),
+        section: None,
+        seconds: 1.0,
+    });
+    state.place = Some(Place { song: 1, cue: 0 });
+    for _ in 0..3 {
+        desktop.lay_overrides(&mut state, false);
+    }
+    assert_eq!(state.tabs.rigs().active(), Some(bass));
+    assert_eq!(state.place, Some(Place { song: 1, cue: 0 }));
+    drop(state);
+    assert_eq!(told(&desktop), [on_bass]);
 }

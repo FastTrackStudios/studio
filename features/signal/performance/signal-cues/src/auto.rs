@@ -219,9 +219,18 @@ impl AutoPatches {
     }
 
     /// The change point the show is in seen as if just come to: another rig
-    /// is on that hasn't played it, or another set is open.
+    /// is on that hasn't played it.
     pub fn again(&mut self) {
         self.last = None;
+    }
+
+    /// Another set is open, its songs numbered as the last one's: its first
+    /// change point plays, whatever was picked by hand in the last.
+    pub fn another_set(&mut self) {
+        self.last = None;
+        if matches!(self.held, Some(Hold::Manual(_))) {
+            self.held = None;
+        }
     }
 
     /// Auto on or off. Turned on, nothing plays until the next change
@@ -309,6 +318,23 @@ impl AutoPatches {
 mod tests {
     use super::*;
     use crate::Alternate;
+
+    /// The next set's first song has the last one's number: it still plays
+    /// its patch, though another was picked by hand before.
+    #[test]
+    fn another_set_starts_with_its_own_patch() {
+        let first = |patch: &str| ChangePoint {
+            cue: 0,
+            step: 0,
+            patch: patch.into(),
+        };
+        let mut auto = AutoPatches::default();
+        assert_eq!(auto.at(1, &first("a"), 0.0, true, 0.0), Change::Fire("a".into()));
+        auto.rig_plays("a");
+        auto.rig_plays("mine");
+        auto.another_set();
+        assert_eq!(auto.at(1, &first("b"), 0.0, true, 50.0), Change::Fire("b".into()));
+    }
 
     fn cue(section: &str, patch: &str) -> Cue {
         Cue {

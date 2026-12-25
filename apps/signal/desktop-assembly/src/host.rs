@@ -564,7 +564,7 @@ impl Desktop {
         };
         if state.place.is_none_or(|at| at.song != song) {
             state.place = Some(Place { song, cue: 0 });
-            state.unplayed = true;
+            state.unplayed = !state.sheet.cues(&state.songs[song].1).is_empty();
             self.mark(state);
         }
     }
@@ -1164,7 +1164,7 @@ impl SignalHost for Desktop {
         if !edited {
             // Another set's entries have the same numbers.
             state.heard = None;
-            state.auto.again();
+            state.auto.another_set();
         }
         if state.songs != titles {
             let was = state.place.filter(|_| edited);
@@ -1711,12 +1711,10 @@ impl SignalHost for Desktop {
             let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
                 return Err("the song followed isn't in the set open".to_owned());
             };
-            // The second Tag's own cue where it has one, else the Tags'.
+            // The second Tag's own cue: the first's doesn't play there.
             let cues = state.sheet.cues(&state.songs[song].1);
-            let own = signal_cues::section_key(&spot.section, spot.nth);
-            let has = cues.iter().any(|cue| cue.section.trim().eq_ignore_ascii_case(&own));
-            let section = if has { own } else { spot.section };
-            let after = state.place.filter(|at| at.song == song).map(|at| at.cue);
+            let section = signal_cues::section_key(&spot.section, spot.nth);
+            let after = state.place.filter(|at| at.song == song && !state.unplayed).map(|at| at.cue);
             (entry, signal_cues::programmed(cues, &section, patch, after))
         };
         let cue = match &edit {

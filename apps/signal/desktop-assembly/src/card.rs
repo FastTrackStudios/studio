@@ -169,7 +169,8 @@ impl OpenCard {
             input_from: setup.input_channel,
             output_at: outputs.first,
             buffer: 0,
-        });
+        })
+        .live();
         let config = Config {
             rate: SampleRate::new(rate).map_err(|why| not_started(why.to_string()))?,
             block_frames: block,

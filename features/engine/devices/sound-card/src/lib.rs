@@ -136,6 +136,8 @@ fn input_device(choice: &Choice) -> Option<cpal::Device> {
 #[derive(Default)]
 pub struct SoundCard {
     choice: Choice,
+    /// Its input is played through live ([`SoundCard::live`]).
+    live: bool,
     config: Option<Config>,
     frames: Arc<AtomicU64>,
     xruns: Arc<AtomicU64>,
@@ -163,6 +165,14 @@ impl SoundCard {
     /// The devices `choice` names.
     pub fn choosing(choice: Choice) -> Self {
         Self { choice, ..Self::default() }
+    }
+
+    /// A player hears themselves through it: input left waiting for no
+    /// reason (a late output callback leaves some for good) is skipped,
+    /// where a recording needs every frame.
+    #[must_use]
+    pub fn live(self) -> Self {
+        Self { live: true, ..self }
     }
 
     /// The devices and buffer it opens.
@@ -251,6 +261,7 @@ impl SoundCard {
         // Room for four buffers of input waiting: what the two streams'
         // callbacks drifting apart can need.
         let (into_ring, inlet) = Inlet::new(config, buffer, measured.clone());
+        let inlet = if self.live { inlet.live() } else { inlet };
         let mut handback = Handback {
             interleaver: Some(interleaver.with_inlet(inlet)),
             back,
@@ -619,10 +630,17 @@ pub struct Inlet {
     ring: rtrb::Consumer<f32>,
     inputs: usize,
     measured: Arc<Measured>,
-    spare: Spare,
-    /// Frames to skip in the next block.
+    /// None: every frame is kept, in its place (it may be recorded).
+    spare: Option<Spare>,
+    /// The device's buffer, frames, and its rate, Hz.
+    buffer: usize,
+    rate: usize,
+    /// Frames to skip in the next block long enough to fade over.
     skip: usize,
 }
+
+/// The shortest block input is skipped in, in frames: the fade is as long.
+const FADED_OVER: usize = 32;
 
 /// How much input waits for no reason. A late output callback, or an input
 /// clock a little fast, leaves frames in the ring that nothing takes out
@@ -683,10 +701,18 @@ impl Inlet {
                 ring,
                 inputs,
                 measured,
-                spare: Spare::new(buffer as usize, config.rate.hz() as usize),
+                spare: None,
+                buffer: buffer as usize,
+                rate: config.rate.hz() as usize,
                 skip: 0,
             },
         )
+    }
+
+    /// Played through live: what waits for no reason is skipped.
+    fn live(mut self) -> Inlet {
+        self.spare = Some(Spare::new(self.buffer, self.rate));
+        self
     }
 
     /// The next `frames` of input into `input`; what isn't there is silent
@@ -701,7 +727,11 @@ impl Inlet {
         }
         let have = (self.ring.slots() / self.inputs).min(frames);
         // From what was next to what is `skip` later, over the block.
-        let skip = std::mem::take(&mut self.skip).min(self.ring.slots() / self.inputs - have);
+        let skip = if have == frames && have >= FADED_OVER {
+            std::mem::take(&mut self.skip).min(self.ring.slots() / self.inputs - have)
+        } else {
+            0
+        };
         if let Ok(chunk) = self.ring.read_chunk((have + skip) * self.inputs) {
             let (first, second) = chunk.as_slices();
             let heard = |at: usize| first.get(at).or_else(|| second.get(at - first.len())).copied().unwrap_or(0.0);
@@ -714,7 +744,9 @@ impl Inlet {
             chunk.commit_all();
         }
         let waiting = self.ring.slots() / self.inputs;
-        self.skip = self.skip.max(self.spare.after(frames, waiting));
+        if let Some(spare) = self.spare.as_mut().filter(|_| self.skip == 0) {
+            self.skip = spare.after(frames, waiting);
+        }
         self.measured.dropped.fetch_add((frames - have) as u64, Relaxed);
         self.measured.waiting.store(waiting as u32, Relaxed);
     }
@@ -888,7 +920,7 @@ mod tests {
     #[test]
     fn input_left_waiting_by_a_late_callback_is_skipped() {
         let measured = Arc::new(Measured::default());
-        let (mut ring, mut inlet) = Inlet::new(
+        let (mut ring, inlet) = Inlet::new(
             Config {
                 block_frames: 4096,
                 ..CONFIG
@@ -896,6 +928,7 @@ mod tests {
             128,
             measured.clone(),
         );
+        let mut inlet = inlet.live();
         let mut at = 0u32;
         let mut hear = |ring: &mut rtrb::Producer<f32>, frames: u32| {
             for _ in 0..frames {

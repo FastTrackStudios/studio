@@ -180,7 +180,10 @@ impl Desktop {
     /// The song's patch on the rig it just brought: picked before, it was
     /// another rig's.
     fn cue_again(&self, state: &mut State) {
-        if state.followed {
+        let on = state.place.and_then(|at| state.songs.get(at.song)).map(|(entry, _)| *entry);
+        let shows = state.heard.as_ref().map(|heard| heard.entry);
+        // The show's own song; one picked by hand beside it is the player's.
+        if state.followed && on == shows {
             state.auto.again();
         } else if !state.unplayed {
             self.cue(state);
