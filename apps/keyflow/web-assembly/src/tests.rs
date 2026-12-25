@@ -590,10 +590,10 @@ mod account {
                 stored(&drive, HARBOR)
             };
             let first = writes(1, "Am");
-            assert!(text_of(&writes(2, "Em")).contains("Em"));
+            assert!(text_of(&writes(2, "Bb")).contains("Bb"));
             drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&first));
             let text = text_of(&writes(1, "Dm"));
-            assert!(text.contains("Dm") && !text.contains("Em"), "{text}");
+            assert!(text.contains("Dm") && !text.contains("Bb"), "{text}");
             let here = text_of(&together.room().song().state());
             assert_eq!(here, text, "the page shows what is kept");
         });

@@ -103,6 +103,8 @@ struct Inner {
     /// What of our history is in the file, and the versions on their way there.
     wrote: Version,
     writing: Vec<(u64, Version)>,
+    /// The version last compared with the file's.
+    looked: Version,
     /// Versions another copy of our history holds, ours once it has all that
     /// one had, in the order they were told.
     coming: Vec<(u64, Version)>,
@@ -166,6 +168,7 @@ impl SongRoom {
                 filed: number_of(file),
                 wrote,
                 writing: Vec::new(),
+                looked: Version::NOTHING,
                 coming: Vec::new(),
                 carrier: None,
                 standings: Arc::new(|_| Standing::Member),
@@ -319,6 +322,7 @@ impl SongRoom {
         let number = number_of(state);
         inner.base = state.clone();
         inner.filed = number;
+        inner.looked = Version::NOTHING;
         inner.knows(number);
         if let Some(at) = inner.writing.iter().rposition(|(writing, _)| *writing == number) {
             let version = inner.writing.swap_remove(at).1;
@@ -349,6 +353,7 @@ impl SongRoom {
         }
         inner.base = theirs.clone();
         inner.filed = number;
+        inner.looked = Version::NOTHING;
         inner.knows(number);
         inner.say(&self.song);
     }
@@ -652,13 +657,22 @@ impl Inner {
         let Some(carrier) = self.carrier.as_ref().filter(|_| !self.apart) else {
             return;
         };
+        let version = song.version();
+        // Changed and changed back (an undo), it's what the file says: there
+        // is nothing to write, and whoever did it waits to hear that it's there.
+        if self.keeps && version != self.wrote && version != self.looked {
+            if number_of(&song.state()) == self.filed {
+                self.wrote = version.clone();
+            }
+            self.looked = version.clone();
+        }
         let says = Says {
             tag: self.tag,
             was: self.was.clone(),
             begun: self.begun,
             base: number_of(&self.base),
             known: self.known.clone(),
-            version: song.version(),
+            version,
             wrote: Some(self.wrote.clone()),
             edits: self.edits,
             keeps: self.keeps,

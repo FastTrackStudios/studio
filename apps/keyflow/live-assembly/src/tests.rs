@@ -494,6 +494,13 @@ fn whoever_keeps_the_file_hands_it_on_with_what_it_wrote() {
     table.people[keeper].room.wrote(&written);
     table.after(3_000);
     assert!(table.people[other].room.is_handed_over());
+    // Changed and undone, the file has it as it is: nothing will be written.
+    table.chord(other, 6, 1, "Gm");
+    let undo = ProjectAction::History(HistoryAction::Undo);
+    table.people[other].room.song().execute(undo).expect("undone");
+    assert!(!table.people[other].room.is_handed_over());
+    table.after(5_000);
+    assert!(table.people[other].room.is_handed_over());
     assert!(table.people[other].room.includes(&session_text::to_text(&written)));
     table.network.cut(table.peer(keeper));
     table.after(8_000);
