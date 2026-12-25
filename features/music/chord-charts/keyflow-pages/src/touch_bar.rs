@@ -15,6 +15,7 @@ use crate::navigation;
 use crate::parts::{ACCENT, ACCENT_TEXT, Glyph};
 use crate::piano::Piano;
 use crate::state::Keyflow;
+use crate::supply::Saving;
 use crate::touch_edit::{Choices, Pane};
 use crate::turning::{TextLine, TurnSign, WayKey};
 
@@ -368,7 +369,18 @@ pub(crate) const TOLD_SIDEWAYS: f64 = 2.4;
 fn Told(pane: Pane) -> Element {
     let keyflow: Keyflow = use_context();
     let (main, sub, wrong) = told(keyflow, pane);
-    let lost = matches!(*keyflow.saving.read(), crate::supply::Saving::Failed(_));
+    let kept = use_hook(|| std::rc::Rc::new(std::cell::Cell::new("")));
+    let lost = {
+        let saving = keyflow.saving.read();
+        // While the next change is being kept, what was said of the last one stands: no flicker at each press.
+        match &*saving {
+            Saving::Saving => {}
+            Saving::Here | Saving::Waiting(_) => kept.set(crate::notes::phone_line(&saving)),
+            _ => kept.set(""),
+        }
+        matches!(*saving, Saving::Failed(_))
+    };
+    let kept = if wrong { "" } else { kept.get() };
     let ink = if wrong { "#FD7273" } else { "#EDEDEF" };
     let size = if wrong { 13 } else { 15 };
     // Why it wasn't done has both lines.
@@ -380,11 +392,14 @@ fn Told(pane: Pane) -> Element {
             role: "status",
             style: "flex:3.4 1 {least}px; min-width:0; height:{SIDE}px; box-sizing:border-box; border-top:1px solid {HAIR}; display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden; line-height:1.2; text-align:center;",
             div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:{wraps}; color:{ink}; font-size:{size}px; font-weight:650; font-variant-numeric:tabular-nums;", role: "img", aria_label: in_words(&main), "{main}" }
-            if !sub.is_empty() || lost {
+            if !sub.is_empty() || lost || !kept.is_empty() {
                 div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-variant-numeric:tabular-nums; color:rgba(237,237,239,0.66);",
                     span { role: "img", aria_label: in_words(&sub), "{sub}" }
                     if lost {
                         span { style: "color:#FD7273;", if sub.is_empty() { "Not saved" } else { " \u{b7} Not saved" } }
+                    } else if !kept.is_empty() {
+                        if !sub.is_empty() { " \u{b7} " }
+                        "{kept}"
                     }
                 }
             }

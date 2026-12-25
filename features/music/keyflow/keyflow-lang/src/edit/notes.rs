@@ -856,6 +856,7 @@ fn tied_as(event: &Event, values: Vec<Duration>, first: bool, last: bool) -> Vec
                 duration,
                 tie: event.kind != EventKind::Rest && (!ends || event.tie),
                 marks: if starts { event.marks } else { 0 },
+                grace: if starts { event.grace } else { [None; 2] },
                 slur_start: starts && event.slur_start,
                 slur_stop: ends && event.slur_stop,
                 beam: (starts && event.beam.0, ends && event.beam.1),
@@ -946,6 +947,7 @@ impl Phrase {
                         out.push(Event {
                             slur_start: false,
                             marks: 0,
+                            grace: [None; 2],
                             ..*event
                         });
                     }
