@@ -422,6 +422,15 @@ pub(crate) fn text_hover(
 /// in the text selects what it's in on the chart).
 #[component]
 fn TextPanel() -> Element {
+    rsx! {
+        TextEditor {}
+    }
+}
+
+/// The chart's text in its editor, and what doesn't read in it. `entry`: a
+/// phone's few lines over its keyboard ([`crate::text_mode`]), by that id.
+#[component]
+pub(crate) fn TextEditor(#[props(default)] entry: Option<&'static str>) -> Element {
     use chord_chart_view::view::editor_state::{Range, Selection, TransactionSpec};
     use chord_chart_view::view::editor_view::DecorationSource;
     let keyflow: Keyflow = use_context();
@@ -556,6 +565,7 @@ fn TextPanel() -> Element {
             div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:hidden;",
                 chord_chart_view::view::KeyflowEditor {
                     initial,
+                    id: entry.map(str::to_owned),
                     state: Some(editor),
                     on_change: move |text: String| keyflow.type_in(text),
                     extra_decorations: Some(marked.clone()),
@@ -567,7 +577,7 @@ fn TextPanel() -> Element {
                     note: if count == 0 { "Reads".to_owned() } else if count == 1 { "1 problem".to_owned() } else { format!("{count} problems") },
                 }
             }
-            div { "data-text-problems": "{count}", style: if count == 0 { "display:none;" } else { "flex:none; max-height:30%; overflow-y:scroll; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};" },
+            div { "data-text-problems": "{count}", style: if count == 0 || entry.is_some() { "display:none;" } else { "flex:none; max-height:30%; overflow-y:scroll; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};" },
                 for (n, problem) in problems.into_iter().enumerate() {
                     div { key: "{n}", style: "display:flex; gap:8px; padding:2px 0;",
                         span { style: "flex:none; color:{FAINT}; font-variant-numeric:tabular-nums;", "Line {problem.line}" }
@@ -848,7 +858,7 @@ fn Inspector() -> Element {
             if let Selected::Section(n) = selected
                 && let Some(section) = page.sections.get(n.saturating_sub(1) as usize)
             {
-                SectionBars { section: n, bars: section.bars.len() as u32 }
+                SectionBars { section: n, bars: section.bars.iter().filter(|bar| !bar.pickup).count() as u32 }
             }
             for (n, (name, value)) in rows.into_iter().enumerate().filter(|_| !keyflow.phone() || !matches!(selected, Selected::Nothing)) {
                 div { key: "{n}", style: "display:flex; gap:10px; padding:4px 0; border-bottom:1px solid {RIM}; font-size:13px;",

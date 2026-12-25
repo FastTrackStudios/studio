@@ -436,9 +436,7 @@ fn music_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
         let from = at;
         at += line.len();
         // `<< C ; m{ … } >>` sets its layers apart with the same sign.
-        let line = chord_chart::syntax::comment_start(line)
-            .filter(|at| !line.contains("<<") && !line[*at..].contains("m{") && !line[*at..].contains(">>"))
-            .map_or(line, |at| &line[..at]);
+        let line = crate::bars::remark_start(line).map_or(line, |at| &line[..at]);
         let bare = line.trim_start();
         (!bare.is_empty() && !bare.starts_with('@')).then_some((from, line))
     })

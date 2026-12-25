@@ -11,6 +11,7 @@ use keyflow_lang::edit::chords;
 use notation_view::gesture::Selected;
 
 use crate::actions::{Action, SectionKind};
+use crate::parts::Glyph;
 use crate::state::Keyflow;
 use crate::theory;
 use crate::touch_bar::{ChoiceRow, Key, Line};
@@ -104,6 +105,81 @@ pub fn after(page: &ChartPage, at: (u32, u32), pace: Pace) -> Option<(u32, u32)>
     bars.next().map(|bar| (bar.number, 1))
 }
 
+/// The place beside `at`, `by` 1 or -1: as far as the next chord goes, or
+/// the chord on the way there. None past the chart's ends.
+#[must_use]
+pub fn along(page: &ChartPage, at: (u32, u32), pace: Pace, by: i32) -> Option<(u32, u32)> {
+    let places = page.sections.iter().flat_map(|section| &section.bars).flat_map(|bar| {
+        let step = pace.of(bar.beats()).max(1);
+        (1..=bar.beats())
+            .filter(move |beat| (beat - 1).is_multiple_of(step) || notation_view::touch::chord_on(bar, *beat).is_some())
+            .map(|beat| (bar.number, beat))
+    });
+    if by < 0 {
+        places.take_while(|place| *place < at).last()
+    } else {
+        places.skip_while(|place| *place <= at).next()
+    }
+}
+
+/// The place a chord goes at or before `at`: a finger in the middle of a bar
+/// means the bar while a chord takes a bar.
+#[must_use]
+pub fn settled(page: &ChartPage, (bar, beat): (u32, u32), pace: Pace) -> (u32, u32) {
+    let next = page
+        .bar(bar)
+        .filter(|its| beat < its.beats())
+        .map_or((bar + 1, 1), |_| (bar, beat + 1));
+    along(page, next, pace, -1).filter(|at| at.0 == bar).unwrap_or((bar, beat))
+}
+
+/// How many bars a section after the one bar `bar` is in gets: as many, its
+/// pickup not counted.
+#[must_use]
+pub fn as_long(page: &ChartPage, bar: u32) -> Option<u32> {
+    let mut sections = page.sections.iter();
+    let its = sections.find(|section| section.bars.iter().any(|each| each.number == bar))?;
+    u32::try_from(its.bars.iter().filter(|bar| !bar.pickup).count())
+        .ok()
+        .filter(|bars| *bars > 0)
+}
+
+/// How early or late the chord on a bar and beat sounds, when it isn't on it.
+#[must_use]
+pub fn pushed_at(page: &ChartPage, (bar, beat): (u32, u32)) -> Option<chart::Push> {
+    let its = page.bar(bar)?;
+    let at = beat.checked_sub(1)? * its.beat_ticks();
+    its.slots.iter().find(|slot| slot.at == at).and_then(|slot| match slot.kind {
+        chart::SlotKind::Chord { pushed, .. } => pushed,
+        _ => None,
+    })
+}
+
+/// `chord` put on `at` in the place of the one there, which keeps its push
+/// and its articulations (`text` is the chart's).
+#[must_use]
+pub fn reshaped(page: &ChartPage, text: &str, (bar, beat): (u32, u32), chord: String) -> Vec<ChartAction> {
+    let push = pushed_at(page, (bar, beat)).map(|by| ChartAction::SetPush {
+        bar,
+        beat,
+        pushed: true,
+        by,
+    });
+    let marks = chart_editing::articulations_at(text, bar, beat)
+        .into_iter()
+        .map(|articulation| ChartAction::SetArticulation {
+            bar,
+            beat,
+            articulation,
+            on: true,
+        });
+    [ChartAction::SetChord { bar, beat, chord }]
+        .into_iter()
+        .chain(push)
+        .chain(marks)
+        .collect()
+}
+
 /// Where a chart is gone on with: the first bar without a chord; one that
 /// is full, its first.
 #[must_use]
@@ -187,7 +263,7 @@ pub fn told(page: &ChartPage, caret: Option<(u32, u32)>, wrote: Option<Wrote>, b
     let on = |(bar, beat): (u32, u32)| notation_view::touch::chord_on(page.bar(bar)?, beat).map(|symbol| theory::shown(&symbol));
     match (wrote, caret) {
         (Some(wrote), _) => {
-            let symbol = on(wrote.at).unwrap_or_default();
+            let symbol = on(wrote.at).unwrap_or_else(|| "Rest".to_owned());
             if bass {
                 return (
                     format!("{}/", symbol.split('/').next().unwrap_or_default()),
@@ -258,7 +334,11 @@ impl Keyflow {
             its.and_then(|section| section.bars.last()).map_or(0, |bar| bar.number)
         };
         let end = last(&self.last_page.peek());
-        self.run(Action::AddSection(kind));
+        let bars = as_long(&self.last_page.peek(), bar).unwrap_or_else(|| *self.section_bars.peek());
+        if let Err(why) = self.add_section_of(kind, bars) {
+            self.said.set(Some(why));
+            return;
+        }
         self.touch.with_mut(|touch| {
             touch.choices = None;
             touch.wrote = None;
@@ -268,7 +348,35 @@ impl Keyflow {
 
     /// `chord` written at the caret, which goes on; past the last bar, in a
     /// new one after it.
-    pub fn put_chord(mut self, chord: String) {
+    pub fn put_chord(self, chord: String) {
+        self.put(|bar, beat| ChartAction::SetChord { bar, beat, chord });
+    }
+
+    /// A rest written at the caret, which goes on.
+    pub fn put_rest(self) {
+        self.put(|bar, beat| ChartAction::SetRest { bar, beat });
+    }
+
+    /// The chord being shaped an eighth early, or back on its beat.
+    pub fn push_chord(self) {
+        let Some((bar, beat)) = self.shaped_at() else { return };
+        let caret = self.chord_at();
+        let pushed = pushed_at(&self.last_page.peek(), (bar, beat)).is_none();
+        let set = ChartAction::SetPush {
+            bar,
+            beat,
+            pushed,
+            by: chart::Push::default(),
+        };
+        if self.chart_done(vec![set]).is_ok()
+            && let Some((bar, beat)) = caret
+        {
+            self.select(Selected::Beat { bar, beat });
+        }
+    }
+
+    /// What `set` makes for a bar and beat, done at the caret, which goes on.
+    fn put(mut self, set: impl FnOnce(u32, u32) -> ChartAction) {
         let page = self.last_page.peek().clone();
         let Some(caret) = self.chord_at().or_else(|| begins(&page)) else {
             return;
@@ -279,11 +387,7 @@ impl Keyflow {
         } else {
             (caret, None)
         };
-        let set = ChartAction::SetChord {
-            bar: at.0,
-            beat: at.1,
-            chord,
-        };
+        let set = set(at.0, at.1);
         if self.chart_done(first.into_iter().chain([set]).collect()).is_err() {
             return;
         }
@@ -292,6 +396,7 @@ impl Keyflow {
         self.touch.with_mut(|touch| {
             touch.wrote = Some(Wrote { at, caret });
             touch.bass = false;
+            touch.under = false;
         });
         self.select(Selected::Beat {
             bar: caret.0,
@@ -305,7 +410,8 @@ impl Keyflow {
             return;
         };
         let caret = self.chord_at();
-        if self.chart_done(vec![ChartAction::SetChord { bar, beat, chord }]).is_ok()
+        let actions = reshaped(&self.last_page.peek(), &self.chart.peek().text, (bar, beat), chord);
+        if self.chart_done(actions).is_ok()
             && let Some((bar, beat)) = caret
         {
             self.select(Selected::Beat { bar, beat });
@@ -316,23 +422,52 @@ impl Keyflow {
     fn chord_pressed(mut self, symbol: &str) {
         if self.touch.peek().bass {
             self.reshape(rooted(self.shaped().as_deref(), &root_of(symbol), true));
-            self.touch.write().bass = false;
+            // A sign now is the bass's.
+            self.touch.with_mut(|touch| (touch.bass, touch.under) = (false, true));
         } else {
             self.put_chord(symbol.to_owned());
         }
     }
 
-    /// Delete on the chord keys: the chord just written, the caret back on
-    /// its place; else the one at the caret.
+    /// The caret on to the next place a chord goes, or back.
+    pub fn step_chord(mut self, by: i32) {
+        self.touch.with_mut(|touch| (touch.wrote, touch.bass) = (None, false));
+        let page = self.last_page.peek().clone();
+        let pace = self.touch.peek().pace;
+        let to = match self.chord_at() {
+            Some(at) => along(&page, at, pace, by).unwrap_or(at),
+            None => match begins(&page) {
+                Some(at) => at,
+                None => return,
+            },
+        };
+        self.select(Selected::Beat { bar: to.0, beat: to.1 });
+    }
+
+    /// Delete on the chord keys: the chord just written, else the one at the
+    /// caret, which is then there; with none there, back to the one before.
+    /// Never the bars selected.
     pub fn take_chord(mut self) {
-        if let Some(wrote) = self.wrote() {
-            self.select(Selected::Beat {
-                bar: wrote.at.0,
-                beat: wrote.at.1,
-            });
-            self.touch.write().wrote = None;
+        let Some((bar, beat)) = self.shaped_at() else { return };
+        let there = self.shaped().is_some();
+        let rested = !there && self.wrote().is_some();
+        self.touch.write().wrote = None;
+        if rested {
+            // A rest just written: its place again, for a chord.
+            self.select(Selected::Beat { bar, beat });
+            return;
         }
-        self.touch_does(chart::ChartViewAction::ChartDelete);
+        if there {
+            self.select(Selected::Beat { bar, beat });
+            self.touch_does(chart::ChartViewAction::ChartDelete);
+            return;
+        }
+        let page = self.last_page.peek().clone();
+        let before = std::iter::successors(along(&page, (bar, beat), Pace::Beat, -1), |at| along(&page, *at, Pace::Beat, -1));
+        let on = |(bar, beat): &(u32, u32)| page.bar(*bar).and_then(|bar| notation_view::touch::chord_on(bar, *beat)).is_some();
+        if let Some((bar, beat)) = before.into_iter().find(on) {
+            self.select(Selected::Beat { bar, beat });
+        }
     }
 }
 
@@ -346,8 +481,18 @@ pub fn ChordPad() -> Element {
     let at = keyflow.chord_at();
     use_effect(use_reactive!(|at| {
         let _ = at;
-        if touch.peek().bass {
-            touch.write().bass = false;
+        if touch.peek().bass || touch.peek().under {
+            touch.with_mut(|touch| (touch.bass, touch.under) = (false, false));
+        }
+    }));
+    // A finger in the middle of a bar chooses the place a chord goes.
+    use_effect(use_reactive!(|at| {
+        let Some(at) = at.filter(|_| keyflow.wrote().is_none()) else {
+            return;
+        };
+        let to = settled(&keyflow.last_page.peek(), at, touch.peek().pace);
+        if to != at {
+            keyflow.select(Selected::Beat { bar: to.0, beat: to.1 });
         }
     }));
     // Always somewhere: with nothing chosen, where the chart is gone on with.
@@ -368,6 +513,8 @@ pub fn ChordPad() -> Element {
         let symbol = symbol.clone();
         move |written: &str, had: &str| {
             let now = quality(had, written);
+            let mut touch = keyflow.touch;
+            touch.write().under = false;
             keyflow.reshape(symbol.as_deref().and_then(|symbol| chords::with_quality(symbol, &now)));
         }
     };
@@ -379,13 +526,16 @@ pub fn ChordPad() -> Element {
         }
     };
     let sign_key = {
-        let (symbol, shown) = (symbol.clone(), if now.bass { under.clone() } else { root.clone() });
+        let (symbol, shown) = (symbol.clone(), if now.bass || now.under { under.clone() } else { root.clone() });
         move |(sign, says): (char, &'static str)| {
             let symbol = symbol.clone();
             let lit = shown.contains(sign);
             rsx! {
                 Key { key: "{sign}", mark: "sign-{says}", says, lit, off: !there, onpress: move |()| {
-                    keyflow.reshape(symbol.as_deref().and_then(|symbol| signed(symbol, sign, keyflow.touch.peek().bass)));
+                    keyflow.reshape(symbol.as_deref().and_then(|symbol| {
+                        let touch = keyflow.touch.peek();
+                        signed(symbol, sign, touch.bass || touch.under)
+                    }));
                 } }
             }
         }
@@ -420,6 +570,7 @@ pub fn ChordPad() -> Element {
     }
     let own = in_key(&page, bar);
     let whole = symbol.clone().unwrap_or_default();
+    let early = keyflow.shaped_at().and_then(|at| pushed_at(&page, at)).is_some();
     rsx! {
         Line {
             for (n, (name, numeral)) in own.into_iter().enumerate() {
@@ -449,8 +600,14 @@ pub fn ChordPad() -> Element {
             ChoiceRow { choices }
         } else {
         Line {
-            for each in [('b', "♭"), ('#', "♯")] {
-                {sign_key(each)}
+            // A bass takes a sign as it's chosen; a root's are under More.
+            if now.bass || now.under {
+                for each in [('b', "♭"), ('#', "♯")] {
+                    {sign_key(each)}
+                }
+            } else {
+                Key { mark: "push", says: "Push", lit: early, off: !there, onpress: move |()| keyflow.push_chord() }
+                Key { mark: "chord-rest", says: "Rest", glyph: Glyph::Rest, lit: false, onpress: move |()| keyflow.put_rest() }
             }
             for name in beside(&page, bar, 3) {
                 {
@@ -526,5 +683,52 @@ mod tests {
         assert_eq!(told(&page, Some((2, 1)), None, false), say("C", "2.1.00"));
         assert_eq!(told(&page, Some((2, 1)), None, true), say("C/", "Choose the bass"));
         assert_eq!(told(&page, Some((4, 1)), None, false), say("4.1.00", "Choose a chord"));
+    }
+
+    #[test]
+    fn back_and_on_go_by_the_pace_and_stop_on_a_chord_off_it() {
+        let page = page(SONG);
+        assert_eq!(along(&page, (2, 1), Pace::Bar, 1), Some((3, 1)));
+        assert_eq!(along(&page, (3, 1), Pace::Bar, 1), Some((3, 3)), "the A on beat 3");
+        assert_eq!(along(&page, (4, 1), Pace::Bar, -1), Some((3, 3)));
+        assert_eq!(along(&page, (2, 4), Pace::Bar, -1), Some((2, 1)));
+        assert_eq!(along(&page, (2, 1), Pace::Half, -1), Some((1, 3)));
+        assert_eq!(
+            [along(&page, (1, 1), Pace::Bar, -1), along(&page, (4, 1), Pace::Bar, 1)],
+            [None, None]
+        );
+    }
+
+    #[test]
+    fn a_finger_inside_a_bar_chooses_where_a_chord_goes() {
+        let page = page(SONG);
+        assert_eq!(settled(&page, (1, 3), Pace::Bar), (1, 1));
+        assert_eq!(settled(&page, (3, 4), Pace::Bar), (3, 3), "the A it is over");
+        assert_eq!(settled(&page, (1, 4), Pace::Half), (1, 3));
+        assert_eq!(settled(&page, (4, 4), Pace::Beat), (4, 4));
+        assert_eq!(settled(&page, (4, 4), Pace::Bar), (4, 1), "in the last bar too");
+    }
+
+    #[test]
+    fn the_next_section_is_as_long_as_this_one() {
+        let page = page("S\n120bpm 4/4 #D\n\nVS 2\nD | C\n\nCH 3\nG | A | D\n");
+        assert_eq!([as_long(&page, 1), as_long(&page, 4), as_long(&page, 9)], [Some(2), Some(3), None]);
+    }
+
+    #[test]
+    fn a_chord_shaped_keeps_its_push_and_its_accent() {
+        let text = "S\n120bpm 4/4 #D\n\nVS 2\nD | '>C\n";
+        let mut chart = crate::chart::OpenChart::new("S", text);
+        let page = page(text);
+        for action in reshaped(&page, text, (2, 1), "C7".to_owned()) {
+            chart.apply(&action).expect("done");
+        }
+        assert!(["'>C7", ">'C7"].iter().any(|word| chart.text.contains(word)), "{}", chart.text);
+    }
+
+    #[test]
+    fn a_bass_takes_the_sign_pressed_after_it() {
+        let chosen = rooted(Some("D"), "F", true).expect("a bass");
+        assert_eq!(signed(&chosen, '#', true).as_deref(), Some("D/F#"));
     }
 }
