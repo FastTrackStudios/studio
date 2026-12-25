@@ -14,7 +14,9 @@
 //! **Chasing.** Starting to play, a seek and a loop going round start every
 //! note under the new place on its first frame, at its own velocity, as
 //! REAPER does with "chase MIDI note-ons". An edit doesn't: a note muted and
-//! unmuted while the playhead is inside it waits for its next start.
+//! unmuted while the playhead is inside it waits for its next start. The
+//! patch, controllers, pedal and pitch bend are sent as they are there too,
+//! those that differ from what was last sent.
 //!
 //! **No note is left hanging.** The schedule ends every note at the item's
 //! end (and at the end of a looped item's content, each time round). The
@@ -31,8 +33,7 @@
 //! events no instrument is sent. A program change and channel pressure use
 //! two of the three bytes; the third is 0.
 //!
-//! **Not yet:** chasing controllers (a seek doesn't send the last value of
-//! each controller before it); a MIDI item's rate other than through its
+//! **Not yet:** a MIDI item's rate other than through its
 //! ruler (an item played at rate 2 plays its content twice as fast, as
 //! `Placed` says); pooled content.
 
@@ -184,7 +185,13 @@ impl Channels {
     fn say(&mut self, bytes: [u8; 3]) {
         let channel = usize::from(bytes[0] & 0x0f);
         match bytes[0] & 0xf0 {
-            0xb0 => self.controllers[channel][usize::from(bytes[1])] = bytes[2],
+            0xb0 => {
+                self.controllers[channel][usize::from(bytes[1])] = bytes[2];
+                // A bank is taken up by the program after it.
+                if matches!(bytes[1], 0 | 32) {
+                    self.programs[channel] = UNSAID;
+                }
+            }
             0xc0 => self.programs[channel] = bytes[1],
             0xe0 => self.bends[channel] = Some([bytes[1], bytes[2]]),
             _ => {}
@@ -526,6 +533,40 @@ const CAUGHT_UP_AT_ONCE: usize = 32;
 /// The sustain pedal's controller.
 const SUSTAIN: u8 = 64;
 
+/// The channels `bent` as they are in `left`, or straight; whether there was
+/// room. Real-time safe.
+fn bend_to(left: &Channels, bent: &mut u16, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
+    let mut all = true;
+    for (channel, bend) in (0..16_u8).zip(left.bends) {
+        let bend = bend.unwrap_or(STRAIGHT);
+        let bit = 1 << channel;
+        if bend == STRAIGHT && *bent & bit == 0 {
+            continue;
+        }
+        let bytes = [0xe0 | channel, bend[0], bend[1]];
+        if !out.push(MidiEvent { offset, bytes }) {
+            all = false;
+        } else if bend == STRAIGHT {
+            *bent &= !bit;
+        } else {
+            *bent |= bit;
+        }
+    }
+    all
+}
+
+/// Put down every pedal that's down in `left`. Real-time safe.
+fn press(left: &Channels, pedals: &mut u16, out: &mut processor::Events<MidiEvent>, offset: u32) {
+    for channel in 0..16_u8 {
+        let value = left.controllers[usize::from(channel)][usize::from(SUSTAIN)];
+        let down = value != UNSAID && value > 0;
+        let bytes = [0xb0 | channel, SUSTAIN, value];
+        if down && out.push(MidiEvent { offset, bytes }) {
+            *pedals |= 1 << channel;
+        }
+    }
+}
+
 /// `said` caught up with `left` on `offset`, as far as a block has room for;
 /// whether it was. Real-time safe.
 fn catch_up(left: &Channels, said: &mut Channels, out: &mut processor::Events<MidiEvent>, offset: u32) -> bool {
@@ -623,7 +664,7 @@ impl Processor for MidiItemPlayerProcessor {
                 *said = Channels::UNSAID;
             }
             *behind = run.playing && (jumped || *behind);
-            let left = if run.playing && (jumped || *owed || *behind) {
+            let left = if run.playing && (jumped || changed || *owed || *behind) {
                 schedule.left(position)
             } else {
                 Channels::UNSAID
@@ -632,23 +673,11 @@ impl Processor for MidiItemPlayerProcessor {
                 // Stopped, sought, gone round a loop: everything ends here…
                 // (a pedal left down would ring what's ended for good)
                 *owed = !(playing.release(out, run.offset, |_, _| false) & lift(pedals, out, run.offset));
-                // …with the bends, patches and controllers of the new place…
-                for (channel, bend) in (0..16_u8).zip(left.bends) {
-                    let bend = bend.unwrap_or(STRAIGHT);
-                    let bit = 1 << channel;
-                    if bend == STRAIGHT && *bent & bit == 0 {
-                        continue;
-                    }
-                    let bytes = [0xe0 | channel, bend[0], bend[1]];
-                    if !out.push(MidiEvent { offset: run.offset, bytes }) {
-                        *owed = true;
-                    } else if bend == STRAIGHT {
-                        *bent &= !bit;
-                    } else {
-                        *bent |= bit;
-                    }
-                }
+                // …with the bends, pedals, patches and controllers of the new
+                // place…
+                *owed |= !bend_to(&left, bent, out, run.offset);
                 if *behind && jumped {
+                    press(&left, pedals, out, run.offset);
                     *behind = !catch_up(&left, said, out, run.offset);
                 }
                 // …and, playing, every note under the playhead starts here.
@@ -668,6 +697,7 @@ impl Processor for MidiItemPlayerProcessor {
                 *owed |= !lift(&mut up, out, run.offset);
                 // What found no room is still down.
                 *pedals |= up;
+                *owed |= !bend_to(&left, bent, out, run.offset);
             }
             if *behind && !jumped {
                 *behind = !catch_up(&left, said, out, run.offset);

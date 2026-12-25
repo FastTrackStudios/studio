@@ -479,6 +479,11 @@ fn a_pedal_left_down_is_lifted_where_its_item_ends_or_is_muted() {
     let mut player = Player::new(512);
     player.follow(&[item.clone(), second], &constant());
     assert_eq!(lifts(player.run_to(96_000)), [72_000]);
+    // Played from where it's down.
+    let mut player = Player::new(512);
+    player.follow(std::slice::from_ref(&item), &constant());
+    let sent = player.block_with(&[(0, 24_000)]);
+    assert_eq!(sent, [(24_000, [0xb0, 64, 127])]);
     // Muted with it down.
     let mut player = Player::new(512);
     player.follow(std::slice::from_ref(&item), &constant());
@@ -512,6 +517,9 @@ fn a_bend_is_as_it_is_where_the_playhead_goes() {
     assert_eq!(bends(player.block_with(&[(0, 50_512)])), Vec::<i16>::new());
     player.playing = true;
     assert_eq!(bends(player.block_with(&[(0, 50_512)])), [-8_192], "and played on");
+    player.follow(&[], &constant());
+    let at = player.at;
+    assert_eq!(bends(player.block_with(&[(0, at)])), [0], "taken away");
 }
 
 /// Played from its chorus, or sent there, a part has the patch and the levels
@@ -530,6 +538,8 @@ fn a_patch_is_the_one_it_has_where_the_playhead_goes() {
             (0, level(121, 0)),
             (2 * Q, level(11, 90)),
             (4 * Q, program(7)),
+            (6 * Q, level(0, 2)),
+            (6 * Q, program(7)),
         ],
     );
     let said = |sent: Vec<(i64, [u8; 3])>| {
@@ -544,7 +554,9 @@ fn a_patch_is_the_one_it_has_where_the_playhead_goes() {
     assert_eq!(said(player.block_with(&[(0, 60_000)])), [bank, [0xb0, 11, 90], five]);
     assert_eq!(said(player.block_with(&[(0, 60_000)])), Vec::<[u8; 3]>::new(), "it has them");
     assert_eq!(said(player.block_with(&[(0, 120_000)])), [seven], "only what's otherwise there");
-    assert_eq!(said(player.block_with(&[(0, 24_000)])), [[0xb0, 11, 40], five]);
+    let other_bank = said(player.block_with(&[(0, 150_000)]));
+    assert_eq!(other_bank, [[0xb0, 0, 2], seven], "one number in another bank");
+    assert_eq!(said(player.block_with(&[(0, 24_000)])), [bank, [0xb0, 11, 40], five]);
     player.playing = false;
     assert_eq!(said(player.block_with(&[(0, 24_512)])), Vec::<[u8; 3]>::new());
     player.playing = true;
