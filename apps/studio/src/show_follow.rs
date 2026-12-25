@@ -334,14 +334,21 @@ impl SessionSet {
 }
 
 /// Both sets go on to their next song by themselves, a moment apart: this
-/// one, gone `rolled` (from, to), is left to it while the show plays either.
-fn rolls_with(rolled: Option<(u64, u64)>, followed: &Followed) -> bool {
-    followed.playing && rolled.is_some_and(|(from, to)| followed.entry == Some(from) || followed.entry == Some(to))
+/// one, gone `rolled` (from, where that ends, to), is left to it while the
+/// show plays that song's last moment or the next. Gone back in it (Session
+/// goes round its last section), it's followed there.
+fn rolls_with(rolled: Option<(u64, f64, u64)>, followed: &Followed) -> bool {
+    followed.playing
+        && rolled.is_some_and(|(from, end, to)| {
+            // Still being opened here: the one it goes to isn't known yet.
+            let coming = from == to && followed.entry != Some(from);
+            coming || followed.entry == Some(to) && from != to || followed.entry == Some(from) && followed.seconds > end - 1.0
+        })
 }
 
 /// `engine` moved to where `followed` is, by `chaser`'s moves.
 fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
-    if rolls_with(engine.rolled().map(|(from, to)| (from.0, to.0)), followed) {
+    if rolls_with(engine.rolled().map(|(from, end, to)| (from.0, end, to.0)), followed) {
         return;
     }
     let HeardNow {
@@ -497,16 +504,22 @@ mod tests {
     /// other's. Another song pressed, or a stop, is followed at once.
     #[test]
     fn a_set_rolling_on_with_session_s_is_left_to_it() {
-        let playing = |entry| at(Some("sunday"), Some(entry));
-        assert!(rolls_with(Some((3, 4)), &playing(3)), "gone on here first");
-        assert!(rolls_with(Some((3, 4)), &playing(4)), "there first");
-        assert!(!rolls_with(Some((3, 4)), &playing(7)));
-        assert!(!rolls_with(None, &playing(4)));
+        let playing = |entry, seconds| Followed {
+            seconds,
+            ..at(Some("sunday"), Some(entry))
+        };
+        let rolled = Some((3, 200.0, 4));
+        assert!(rolls_with(rolled, &playing(3, 199.6)), "gone on here first");
+        assert!(rolls_with(rolled, &playing(4, 0.1)), "there first");
+        assert!(rolls_with(Some((3, 200.0, 3)), &playing(4, 0.1)), "there while it opens here");
+        assert!(!rolls_with(rolled, &playing(3, 180.0)), "round its last section again");
+        assert!(!rolls_with(rolled, &playing(7, 0.0)));
+        assert!(!rolls_with(None, &playing(4, 0.0)));
         let stopped = Followed {
             playing: false,
-            ..playing(3)
+            ..playing(3, 199.6)
         };
-        assert!(!rolls_with(Some((3, 4)), &stopped));
+        assert!(!rolls_with(rolled, &stopped));
     }
 
     /// Entry 3 of another set is another song: Session's set is opened, and

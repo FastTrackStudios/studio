@@ -1151,7 +1151,9 @@ fn follow_ableton(engine: Arc<Engine>, host: String) {
         let mut said = false;
         let mut told = None;
         loop {
-            if told.is_some() && !hello_again(&engine.following(), told, || toward(&host)) {
+            // Another source followed since, by hand, is left alone.
+            let live = matches!(engine.followed_source(), Some(transport_link::Source::Osc { .. }));
+            if told.is_some() && !(live && hello_again(&engine.following(), told, || toward(&host))) {
                 std::thread::sleep(FOLLOW_AGAIN);
                 continue;
             }
@@ -1349,7 +1351,7 @@ fn saved_output(output: Output) -> Option<std::path::PathBuf> {
         return None;
     }
     let env = |name: &str| std::env::var(name).ok();
-    studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
+    studio_config::load(&env, &crate::library::platform(), &crate::library::read_file)
         .ok()?
         .device_settings
 }

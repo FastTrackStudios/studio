@@ -27,6 +27,9 @@ struct Asked {
     /// metronome off.
     click: Option<bool>,
     silenced: bool,
+    /// The next song is open while this one plays out: nothing is told
+    /// until it lands ([`SongTransport::land`]).
+    waits: bool,
 }
 
 /// Follows the open song for the transport.
@@ -43,12 +46,27 @@ impl SongTransport {
         }
     }
 
+    /// The song that plays keeps its tempo, meter and click while the next
+    /// one is opened.
+    pub(crate) fn wait(&self) {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).waits = true;
+    }
+
+    /// The next song comes in, `project`: its tempo, meter and click.
+    pub(crate) fn land(&self, project: &ProjectState) {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).waits = false;
+        self.follow(project);
+    }
+
     /// The project changed: its tempo and its click, told to the transport
     /// only when they changed.
     #[tracing::instrument(skip_all, name = "song_transport.follow")]
     pub(crate) fn follow(&self, project: &ProjectState) {
-        self.transport.follow(&project.tempo);
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        if asked.waits {
+            return;
+        }
+        self.transport.follow(&project.tempo);
         let bpm = opening_bpm(project);
         if asked.bpm != Some(bpm) {
             asked.bpm = Some(bpm);

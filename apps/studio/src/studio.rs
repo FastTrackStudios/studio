@@ -798,7 +798,13 @@ impl Studio {
             Action::Transport(transport::TransportAction::Stop) if self.recording() => {
                 self.record(recording::RecorderAction::StopRecording, by)
             }
-            Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
+            Action::Transport(action) => {
+                // A range given here is this song's, the same seconds or not.
+                if matches!(action, transport::TransportAction::SetLoopRange { .. }) {
+                    self.left_loop = None;
+                }
+                Ok(self.transport.execute(action).map(|()| None)?)
+            }
             Action::Recorder(step) => self.record(step, by),
             // The window's own: not the project's, not sent to anyone.
             // A history step is this person's undo, so it's kept on this

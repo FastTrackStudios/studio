@@ -1442,16 +1442,19 @@ fn a_switch_lands_whole(engine: &Engine, root: &std::path::Path) {
 /// own level to its end, song 2's fader (at half) with song 2.
 #[test]
 fn next_pressed_as_a_song_rolls_over_skips_nothing() {
-    use setlist::{Details, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    use setlist::{Details, PerformAction, Piece, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
     let engine = null_output();
     make_ramp_songs(&engine, root.path());
     engine
         .project
-        .execute_all(vec![project::ProjectAction::Mixer(mixer::MixerAction::SetVolume {
-            id: mixer::StripId::Track(track::TrackId(1)),
-            gain: 0.5,
-        })])
+        .execute_all(vec![
+            project::ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+                id: mixer::StripId::Track(track::TrackId(1)),
+                gain: 0.5,
+            }),
+            tempo_map::TempoAction::SetSongTempo { bpm: 90.0 }.into(),
+        ])
         .unwrap();
     engine.save().unwrap();
     engine.open_setlists(library(root.path()));
@@ -1500,12 +1503,14 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
             });
             let second = current(&engine);
             let landing = engine.transport.sent().locating?;
+            let bpm = engine.transport.sent().bpm;
             let heard = engine.heard_now();
             if heard.plays_out {
                 assert_eq!(heard.performance.unwrap().current.0, first, "the song still heard, with its place");
                 assert!(heard.seconds > 9.0, "{}", heard.seconds);
+                assert_eq!(bpm, 120.0, "song 1's tempo to its end");
             }
-            assert_eq!(engine.rolled().map(|(from, to)| (from.0, to.0)), Some((first, second)));
+            assert_eq!(engine.rolled().map(|(from, _, to)| (from.0, to.0)), Some((first, second)));
             run(&engine, "perform.next_song", json!({})).unwrap();
             let after = current(&engine);
             (engine.transport.now() < landing.at).then(|| {
@@ -1527,6 +1532,7 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
     assert_eq!(current(&engine), second);
     let heard = engine.heard_now();
     assert_eq!((heard.performance.unwrap().current.0, heard.plays_out), (second, false));
+    assert_eq!(engine.transport.sent().bpm, 90.0, "song 2's tempo with it");
     assert!(heard.seconds < 9.0, "in song 2: {}", heard.seconds);
     run(&engine, "perform.next_song", json!({})).unwrap();
     assert_ne!(current(&engine), second, "pressed in song 2, it goes on");

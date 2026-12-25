@@ -606,11 +606,12 @@ impl Engine {
         // end is left alone.
         let from = set.performer.performance();
         let songs = from.as_ref().map_or(1, |performance| performance.playable.len());
-        *self.rolled.lock().unwrap_or_else(PoisonError::into_inner) = from.map(|from| Rolled { from, lands: frame });
+        *self.rolled.lock().unwrap_or_else(PoisonError::into_inner) = from.map(|from| Rolled { from, end, lands: frame });
         self.rolls_in_at.store(u64::MAX, Ordering::Release);
         // Come in at once (this song over already), it brings its levels.
         if left > 0.0 {
             self.levels_wait.store(true, Ordering::Release);
+            self.song_transport.wait();
             self.mix.lock().unwrap_or_else(PoisonError::into_inner).levels_wait = true;
         }
         let mut rolled = false;
@@ -654,6 +655,7 @@ impl Engine {
             return;
         }
         self.levels_wait.store(false, Ordering::Release);
+        self.song_transport.land(&self.project.state());
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.levels_land(&self.project.state());
     }
@@ -794,6 +796,14 @@ impl Engine {
     /// where it says; the song note; the place): for a screen or an agent.
     pub fn following(&self) -> transport_link::Following {
         self.link.lock().unwrap_or_else(PoisonError::into_inner).following
+    }
+
+    /// The outside clock or player followed, if one is.
+    pub fn followed_source(&self) -> Option<transport_link::Source> {
+        match &self.link.lock().unwrap_or_else(PoisonError::into_inner).link.mode {
+            transport_link::Mode::Follow { source } => Some(source.clone()),
+            _ => None,
+        }
     }
 
     /// The setlist open goes to `entry` when it's another song: its

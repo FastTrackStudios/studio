@@ -476,6 +476,8 @@ pub struct Engine {
     pub(crate) rolled: Mutex<Option<Rolled>>,
     /// Whether that song's levels wait for it ([`Engine::roll_on`]).
     pub(crate) levels_wait: std::sync::atomic::AtomicBool,
+    /// The open song's tempo, meter and click, the transport's too.
+    pub(crate) song_transport: Arc<song_transport::SongTransport>,
     /// The output chosen last time, while it isn't there ([`Engine::keep_device`]).
     pub(crate) absent_output: Mutex<Option<audio_device::OutputChoice>>,
     /// When the sound card open went, while it's gone.
@@ -956,8 +958,9 @@ fn start_shared(
         }
     });
     // The song's tempo is the transport's; its own click silences the metronome.
-    let song_transport = song_transport::SongTransport::new(transport.clone());
-    session.on_change(move |project| song_transport.follow(project));
+    let song_transport = Arc::new(song_transport::SongTransport::new(transport.clone()));
+    let follows = song_transport.clone();
+    session.on_change(move |project| follows.follow(project));
 
     let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
     let dmx = dmx_outlet::Target::default();
@@ -1070,6 +1073,7 @@ fn start_shared(
         rolls_in_at: Default::default(),
         rolled: Mutex::default(),
         levels_wait: Default::default(),
+        song_transport,
         absent_output: Mutex::new(None),
         device_lost_at: Mutex::new(None),
         preroll: Arc::default(),

@@ -320,14 +320,15 @@ impl Engine {
         }
     }
 
-    /// The song the set last went on from by itself, and the one it went
-    /// to: from then until a second after the new one came in.
-    pub fn rolled(&self) -> Option<(setlist::EntryId, setlist::EntryId)> {
+    /// The song the set last went on from by itself, where it ends
+    /// (seconds), and the one it went to: from then until a second after
+    /// the new one came in.
+    pub fn rolled(&self) -> Option<(setlist::EntryId, f64, setlist::EntryId)> {
         use setlist::SetPerformer as _;
         use transport::Transport as _;
         let rolled = self.rolled.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
         let to = self.performer()?.performance()?.current;
-        (self.transport.now() < rolled.lands + u64::from(self.config.rate.hz())).then_some((rolled.from.current, to))
+        (self.transport.now() < rolled.lands + u64::from(self.config.rate.hz())).then_some((rolled.from.current, rolled.end, to))
     }
 
     /// Hear every song `by` from now: reference mode (each song's
@@ -384,6 +385,8 @@ impl Engine {
 #[derive(Debug, Clone)]
 pub(crate) struct Rolled {
     pub(crate) from: setlist::Performance,
+    /// Where that song ends, seconds.
+    pub(crate) end: f64,
     pub(crate) lands: u64,
 }
 
