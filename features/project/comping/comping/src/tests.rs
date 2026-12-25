@@ -876,3 +876,23 @@ fn an_unused_comp_name_counts_up_past_the_names_taken() {
         .unwrap();
     assert_eq!(two.unused_comp_name("Auto"), "Auto 3");
 }
+
+#[test]
+fn areas_go_where_their_lanes_went_and_keep_the_edges_they_share() {
+    // Lane 1 plays at half speed; lane 2's take starts 1 s late.
+    let moved = comping().retimed(|lane, at| if lane == l(1) { at * 2.0 } else { at + 1.0 });
+    let areas: Vec<(f64, f64)> = moved.comps()[0].areas.iter().map(|area| (area.start, area.end)).collect();
+    assert_eq!(areas, [(0.0, 5.0), (5.0, 9.0)]);
+    assert_eq!(moved.active(), comping().active());
+    // One left with nothing goes.
+    let squeezed = comping().retimed(|lane, at| if lane == l(1) { at } else { 0.0 });
+    assert!(squeezed.comps()[0].areas.is_empty(), "{:?}", squeezed.comps());
+}
+
+#[test]
+fn uncrossed_is_the_same_areas_with_hard_edges() {
+    let hard = comping().uncrossed();
+    let areas = &hard.comps()[0].areas;
+    assert!(areas.iter().all(|area| area.fade_in == 0.0 && area.fade_out == 0.0));
+    assert_eq!((areas[0].end, areas[1].start), (4.0, 4.0));
+}
