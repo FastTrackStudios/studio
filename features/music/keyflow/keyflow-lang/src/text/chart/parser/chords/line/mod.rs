@@ -621,7 +621,7 @@ impl<'a> ChartParser<'a> {
 
             // Check for key change - should be ONLY a key signature (short token like "#G", "bBb")
             // Not a chord like "bbmaj7" or "g7"
-            let looks_like_key_sig = token_str.len() <= 3 && (token_str.starts_with('#') || token_str.starts_with('b'));
+            let looks_like_key_sig = super::auto_duration::may_be_key(token_str);
 
             if looks_like_key_sig && let Ok(new_key) = Key::parse(token_str) {
                 self.record_key_change(&st, new_key);

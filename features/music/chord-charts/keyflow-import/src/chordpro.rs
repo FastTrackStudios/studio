@@ -47,7 +47,10 @@ pub(crate) fn bring(song: &Song, format: Format, stem: &str, rhythm: Option<&str
     let mut written = song.write(&mut chords, false);
     let whole = |text: &str| {
         parse_chart(text).is_ok_and(|chart| {
-            let said = |read: &Option<String>, wanted: Option<String>| wanted.is_none() || *read == wanted;
+            // On a line of its own a title has no `"` and no `;`.
+            let plain = |text: &String| text.replace('"', "'").replace(';', ",");
+            let said =
+                |read: &Option<String>, wanted: Option<String>| wanted.is_none() || *read == wanted || *read == wanted.as_ref().map(plain);
             said(&chart.metadata.title, song.title.as_deref().map(|title| song_name(Some(title), "")))
                 && said(&chart.metadata.artist, song.artist.as_deref().and_then(clean_label))
         })
@@ -257,6 +260,8 @@ impl Song {
         let mut heading_ends: Option<usize> = None;
         let mut symbols = Symbols::default();
         let mut headed = false;
+        // The key in force where the reading is.
+        let mut key_now: Option<String> = None;
         let mut stanzas = 0usize;
         for line in &document.lines {
             if let Some((env, lines)) = skipping.as_mut() {
@@ -283,10 +288,16 @@ impl Song {
                         DirectiveKind::Meta(meta) => match meta.item.as_str() {
                             "artist" => song.artist = song.artist.take().or_else(|| non_empty(&meta.value)),
                             "key" => match key_syntax(&meta.value) {
-                                Some(key) if song.key.as_ref().is_some_and(|now| *now != key) && !song.sections.is_empty() => {
-                                    song.change(open, &mut carried, key, None);
+                                Some(key) if key_now.is_some() && !song.sections.is_empty() => {
+                                    if key_now.as_ref() != Some(&key) {
+                                        key_now = Some(key.clone());
+                                        song.change(open, &mut carried, key, None);
+                                    }
                                 }
-                                Some(key) => song.key = song.key.take().or(Some(key)),
+                                Some(key) => {
+                                    song.key = song.key.take().or(Some(key));
+                                    key_now.clone_from(&song.key);
+                                }
                                 None => lost.meta("key", &meta.value),
                             },
                             "tempo" => match meta.value.split_whitespace().next().and_then(|n| n.parse::<f32>().ok()) {
@@ -486,9 +497,11 @@ impl Song {
         let mut kinds: HashMap<String, Played> = HashMap::new();
         let mut chord_total = 0usize;
         let mut over = Vec::new();
+        // Changes after a section's last bar: the next one's first bar has them.
+        let mut waiting: Vec<String> = Vec::new();
         for section in &self.sections {
             let before = kinds.get(&section.head.kind);
-            let plain = section.rows.is_empty();
+            let plain = section.rows.is_empty() && waiting.is_empty();
             if section.recall
                 && plain
                 && let Some(before) = before
@@ -498,12 +511,12 @@ impl Song {
                 bars_so_far += before.bars.len();
                 continue;
             }
-            let mut read = section.bars(chords, meter);
+            let mut read = section.bars(chords, meter, std::mem::take(&mut waiting));
             chord_total += read.chords;
             // Words with no chords of their own, or a heading and a remark: the
             // chords of the last one of its kind. A stanza nobody headed is
             // that only when it goes line for line with it.
-            let again = before.filter(|before| read.chords == 0 && (!section.stanza || before.lines.len() == read.lines.len()));
+            let again = before.filter(|before| read.marked == 0 && (!section.stanza || before.lines.len() == read.lines.len()));
             if let Some(before) = again {
                 if !read.words.is_empty() {
                     over.push(section.head.kind.clone());
@@ -527,10 +540,11 @@ impl Song {
                 for change in &bar.changes {
                     text.push_str(&format!("{change}\n"));
                 }
-                meter = bar.meter;
                 line.push(bar.token());
             }
             text.push_str(&format!("{}\n", line.join(" ")));
+            meter = read.meter;
+            waiting = std::mem::take(&mut read.waiting);
             bars_so_far += read.bars.len();
             for bar in &mut read.bars {
                 bar.cues.clear();
@@ -569,6 +583,11 @@ struct SectionBars {
     /// The bars of each line with words.
     lines: Vec<std::ops::Range<usize>>,
     chords: usize,
+    /// The bars it says something of: a chord, `N.C.`, a chord nobody reads.
+    marked: usize,
+    /// What changes after its last bar, and the meter from there on.
+    waiting: Vec<String>,
+    meter: (u8, u8),
 }
 
 impl SectionBars {
@@ -620,11 +639,10 @@ impl SectionBars {
 }
 
 impl Section {
-    /// The section's rows as bars, from a bar of `meter` on.
-    fn bars(&self, chords: &mut ChordCheck, mut meter: (u8, u8)) -> SectionBars {
+    /// The section's rows as bars, from a bar of `meter` on, `changes` on the first.
+    fn bars(&self, chords: &mut ChordCheck, mut meter: (u8, u8), mut changes: Vec<String>) -> SectionBars {
         let mut read = SectionBars::default();
         let mut cues: Vec<String> = Vec::new();
-        let mut changes: Vec<String> = Vec::new();
         for row in &self.rows {
             let chunks = match row {
                 Row::Cue(cue) => {
@@ -652,6 +670,7 @@ impl Section {
                 });
                 if let Some((chord, counts)) = sounds {
                     read.chords += usize::from(counts);
+                    read.marked += 1;
                     read.bars.push(Bar {
                         chord,
                         cues: std::mem::take(&mut cues),
@@ -697,13 +716,15 @@ impl Section {
             read.bars.push(Bar {
                 chord: None,
                 cues,
-                changes,
+                changes: std::mem::take(&mut changes),
                 meter,
             });
         } else if let Some(last) = read.bars.last_mut() {
-            // Cues after the last chord: on it. A change there has no bar to change.
+            // Cues after the last chord: on it.
             last.cues.append(&mut cues);
         }
+        read.waiting = changes;
+        read.meter = meter;
         read
     }
 }

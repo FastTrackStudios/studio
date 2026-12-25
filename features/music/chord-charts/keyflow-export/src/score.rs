@@ -705,6 +705,7 @@ fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
         .map(|note| {
             let start = at;
             at += note_length(note);
+            let note = &key.map_or_else(|| note.clone(), |key| note.sounded_in(key));
             Tone {
                 start,
                 end: at,

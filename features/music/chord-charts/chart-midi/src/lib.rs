@@ -704,6 +704,7 @@ fn pitch_of(spelling: Spelling, octave: u8) -> Option<u8> {
 fn sounding(note: &MelodyNote, key: Option<&chord_chart::Key>) -> Vec<(Spelling, u8)> {
     // A degree with no key is no note yet. A natural is its letter alone.
     let natural = |name: &str| Spelling::parse(name.trim_end_matches('n'));
+    let note = &key.map_or_else(|| note.clone(), |key| note.sounded_in(key));
     let own = natural(&note.pitch)
         .filter(|_| note.scale_degree.is_none() || key.is_some())
         .map(|spelling| (spelling, note.octave));
@@ -777,9 +778,9 @@ fn melody_token(token: &str, note: &Note) -> String {
     let name_end = body
         .char_indices()
         .skip(1)
-        .find(|(_, c)| !matches!(c, '#' | 'b'))
+        .find(|(_, c)| !matches!(c, '#' | 'b' | 'n'))
         .map_or(body.len(), |(i, _)| i);
-    let Some(written) = Spelling::parse(&body[..name_end]) else {
+    let Some(written) = Spelling::parse(body[..name_end].trim_end_matches('n')) else {
         return token.to_string();
     };
     let rest = &body[name_end..];

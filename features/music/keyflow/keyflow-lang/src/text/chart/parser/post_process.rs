@@ -63,16 +63,9 @@ impl<'a> ChartParser<'a> {
     }
 
     fn resolve_melody_octaves(&mut self) {
-        for (at, section) in self.sections.iter_mut().enumerate() {
-            for (bar, measure) in section.measures_mut().iter_mut().enumerate() {
+        for section in &mut self.sections {
+            for measure in section.measures_mut() {
                 for melody in &mut measure.melodies {
-                    let before = |change: &&crate::text::chart::types::KeyChange| {
-                        (change.section_index, change.position.total_duration.measure) <= (at, bar as i32)
-                    };
-                    let changed = self.key_changes.iter().rfind(before).map(|change| &change.to_key);
-                    if let Some(key) = changed.or(self.initial_key.as_ref()) {
-                        melody.name_degrees(key);
-                    }
                     melody.resolve_absolute_octaves();
                 }
             }

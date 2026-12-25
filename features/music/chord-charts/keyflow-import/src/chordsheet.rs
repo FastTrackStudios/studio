@@ -297,7 +297,14 @@ fn heads(line: &str) -> Option<(Head, usize, &str)> {
 /// The heading that `[name]` alone on a line is, with `after` behind it; none
 /// when it's a chord, or more than a heading.
 pub(crate) fn bracketed_head(name: &str, after: &str) -> Option<Head> {
-    if after.trim().is_empty() && !matches!(mark(name).as_deref(), Some([Mark::NoChord])) {
+    // `H7`, `X/Y`: a chord nobody here reads, and no section's name.
+    let odd_chord = heading_of(name).is_none()
+        && !name.contains(char::is_whitespace)
+        && name
+            .find(|c: char| c.is_ascii_digit() || matches!(c, '/' | '#'))
+            .unwrap_or(name.len())
+            <= 3;
+    if after.trim().is_empty() && !odd_chord && !matches!(mark(name).as_deref(), Some([Mark::NoChord])) {
         heads(&format!("[{name}]")).map(|(head, _, _)| head)
     } else {
         None

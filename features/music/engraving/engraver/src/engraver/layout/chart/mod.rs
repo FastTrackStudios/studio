@@ -625,16 +625,20 @@ impl ChartLayoutEngine {
         use crate::sections::Section;
 
         let mut out = chart.clone();
+        let mut bar = Measure::new();
+        if let Some(meter) = chart.initial_time_signature.or(chart.time_signature) {
+            bar.time_signature = (meter.numerator as u8, meter.denominator as u8);
+        }
         let heading = out
             .sections
             .iter_mut()
             .find(|section| !section.section.section_type.is_compact() && !matches!(section.section.section_type, SectionType::End));
         match heading {
-            Some(section) => section.measures_mut().push(Measure::new()),
+            Some(section) => section.measures_mut().push(bar),
             None => out.sections.push(
                 ChartSection::new(Section::new(SectionType::Verse))
                     .as_implicit()
-                    .with_measures(vec![Measure::new()]),
+                    .with_measures(vec![bar]),
             ),
         }
         out

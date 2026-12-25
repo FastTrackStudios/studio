@@ -96,7 +96,7 @@ impl LyricFont {
 }
 
 /// FreeSans upright, the page's words' face, measured from its own outlines.
-pub(super) fn upright() -> &'static TextFontMetrics {
+pub(crate) fn upright() -> &'static TextFontMetrics {
     // layout:allow(static) metrics of an embedded font, read once and never changed
     static UPRIGHT: std::sync::OnceLock<TextFontMetrics> = std::sync::OnceLock::new();
     UPRIGHT.get_or_init(|| TextFontMetrics::new(std::sync::Arc::new(crate::engraver::fonts::bundle::FREESANS_FONT_BYTES.to_vec())))
@@ -200,9 +200,13 @@ impl WordWidths {
     /// Whether every line of words fits under `bars` in `room`, drawn no
     /// smaller than words may be.
     pub(super) fn fit(&self, bars: &[usize], room: f64) -> bool {
-        self.0
-            .iter()
-            .all(|line| bars.iter().filter_map(|bar| line.get(bar)).sum::<f64>() * LEAST_WORD_SCALE <= room)
+        self.under(bars) * LEAST_WORD_SCALE <= room
+    }
+
+    /// The room the widest line of words under `bars` takes at its size.
+    pub(super) fn under(&self, bars: &[usize]) -> f64 {
+        let width = |line: &std::collections::HashMap<usize, f64>| bars.iter().filter_map(|bar| line.get(bar)).sum::<f64>();
+        self.0.iter().map(width).fold(0.0, f64::max)
     }
 }
 

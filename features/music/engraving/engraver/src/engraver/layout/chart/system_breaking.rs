@@ -317,14 +317,22 @@ fn uniform_lines(needed: &[f64], usable: f64, cap: usize) -> Vec<Vec<usize>> {
 
 /// `systems` with every line halved, and halved again, until its words fit
 /// under it: `fits` says whether these bars' words do. A run of rest bars
-/// drawn as one stays whole.
+/// drawn as one stays whole, and so do a sign for several bars (`%%`) and
+/// an ending.
 pub(super) fn halve_for_words(
     systems: Vec<Vec<usize>>,
     measures: &[crate::chart::types::Measure],
     fits: impl Fn(&[usize]) -> bool,
 ) -> Vec<Vec<usize>> {
     let units = rest_runs::units(measures);
-    let starts_unit = |bar: usize| units.iter().any(|unit| unit.start == bar);
+    let starts_unit = |bar: usize| {
+        let inside_ending = measures[..bar].iter().enumerate().any(|(at, before)| {
+            let volta = before.volta_start.as_ref();
+            volta.is_some_and(|volta| at + usize::from(volta.length_measures) > bar)
+        });
+        let inside_sign = measures[bar].simile_run.is_some_and(|run| !run.is_first());
+        !inside_ending && !inside_sign && units.iter().any(|unit| unit.start == bar)
+    };
     let mut out = Vec::with_capacity(systems.len());
     let mut left: Vec<Vec<usize>> = systems.into_iter().rev().collect();
     while let Some(mut line) = left.pop() {
@@ -439,5 +447,9 @@ mod tests {
         assert_eq!(halve_for_words(systems, &bars, fits), [vec![0, 1, 2, 3], vec![4, 5], vec![6, 7]]);
         let never = halve_for_words(vec![vec![0, 1, 2]], &bars, |_| false);
         assert_eq!(never, [vec![0], vec![1], vec![2]], "a bar alone stays");
+        let chart = keyflow_lang::text::chart::parse_chart("S\n#C 100bpm 4/4\n\nVS\nC | F | %% | G\n").expect("parses");
+        let signed = chart.sections[0].measures();
+        let lines = halve_for_words(vec![(0..signed.len()).collect()], signed, |_| false);
+        assert!(lines.contains(&vec![2, 3]), "a two-bar sign stays whole: {lines:?}");
     }
 }

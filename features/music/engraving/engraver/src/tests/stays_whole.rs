@@ -75,6 +75,10 @@ fn more_words_than_a_line_holds_stay_on_the_page() {
     let sheet = &page.pages[0];
     let boxes = words(&page);
     assert_eq!(boxes.len(), 44, "every word is drawn");
+    // At three quarters of their size or more: "running" on the first line.
+    let full = laid_out("S\n#C 90bpm 4/4\n\nVS 4\nC\nF\nG\nC\n[lyrics lrc]\n@1 running\n");
+    let width = |(left, right): (f64, f64)| right - left;
+    assert!(width(boxes[0]) >= 0.74 * width(words(&full)[0]), "the words can be read");
     for (left, right) in boxes {
         assert!(
             left >= sheet.x_offset && right <= sheet.x_offset + sheet.width,
@@ -90,6 +94,17 @@ fn a_heading_with_no_bars_still_makes_a_page() {
     let page = laid_out("My Song - Me\n120bpm 4/4\n\nVS\n");
     assert_eq!(page.pages.len(), 1);
     text(&page, "\u{201c}My Song");
+    // Its one bar is in the chart's meter: one signature, not a change too.
+    let threes = |source: &str| {
+        let pipeline = ChartPipeline::shared().expect("the pipeline builds");
+        pipeline
+            .export_svg_pages_linked(&laid_out(source))
+            .join("")
+            .matches('\u{E083}')
+            .count()
+    };
+    let head = "My Song - Me\n120bpm 3/4\n\nVS";
+    assert_eq!(threes(head), threes(&format!("{head}\nC\n")));
 }
 
 #[test]
@@ -127,11 +142,26 @@ fn a_letter_no_face_has_is_a_box_and_hebrew_runs_right_to_left() {
 }
 
 #[test]
-fn a_melody_in_scale_degrees_is_drawn_in_its_key() {
-    let chart = keyflow_lang::text::chart::parse_chart("S\n#D 100bpm 4/4\n\nVS\n<< D ; m{ 1_4 3_4 7b_4 4#_4 } >>\n").expect("parses");
-    let notes = &chart.sections[0].measures()[0].melodies[0].notes;
-    let names: Vec<_> = notes.iter().map(|note| (note.pitch.as_str(), note.octave)).collect();
-    assert_eq!(names, [("D", Some(4)), ("F#", Some(4)), ("C", Some(4)), ("G#", Some(4))]);
-    let written: Vec<_> = notes.iter().map(ToString::to_string).collect();
-    assert_eq!(written, ["1:4_4", "3:4_4", "7b:4_4", "4#:4_4"], "and written as it was");
+fn a_melody_in_scale_degrees_is_drawn_as_the_notes_it_names() {
+    let drawn = |notes: &str| {
+        let pipeline = ChartPipeline::shared().expect("the pipeline builds");
+        let page = laid_out(&format!("S\n#D 100bpm 4/4\n\nVS\n<< D ; m{{ {notes} }} >>\n"));
+        pipeline
+            .export_svg_pages_linked(&page)
+            .join("")
+            .split("<text")
+            .skip(1)
+            .map(|text| {
+                let place = |name: &str| {
+                    text.split(&format!("{name}=\""))
+                        .nth(1)
+                        .and_then(|rest| rest.split('"').next())
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                (place(" x"), place(" y"), text.split('>').nth(1).unwrap_or_default().to_owned())
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(drawn("1_4 3_4 7b_4 4#_4"), drawn("D:44 F#:44 C:54 G#:44"));
 }

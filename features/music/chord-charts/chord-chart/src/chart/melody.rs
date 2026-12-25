@@ -86,11 +86,6 @@ pub struct MelodyNote {
     /// Original scale degree if parsed from number (1-7)
     pub scale_degree: Option<u8>,
 
-    /// The accidental written after that degree (`b` in `7b`), which
-    /// `pitch` has worked into the note's name in its key.
-    #[facet(default)]
-    pub degree_accidental: String,
-
     /// Position in the song (set during position calculation)
     pub position: Option<AbsolutePosition>,
 
@@ -153,7 +148,6 @@ impl MelodyNote {
             dotted: false,
             tuplet: None,
             scale_degree: None,
-            degree_accidental: String::new(),
             position: None,
             extra_pitches: Vec::new(),
             extra_pitch_modifiers: Vec::new(),
@@ -178,7 +172,6 @@ impl MelodyNote {
             dotted: false,
             tuplet: None,
             scale_degree: None,
-            degree_accidental: String::new(),
             position: None,
             extra_pitches: Vec::new(),
             extra_pitch_modifiers: Vec::new(),
@@ -238,6 +231,27 @@ impl MelodyNote {
         let base_class = PITCH_CLASS.iter().find(|(p, _)| p.starts_with(base_pitch)).map(|(_, c)| *c)?;
 
         Some((base_class + alteration(&self.pitch)).rem_euclid(12))
+    }
+
+    /// The note as it is in `key`: one written as a scale degree (`3`, `7b`)
+    /// by its name there, for `pitch` holds it as in C. The line keeps its
+    /// shape, all of it moved to the tonic nearest to C. Any other note, and
+    /// one whose octave isn't known yet, is as it was.
+    #[must_use]
+    pub fn sounded_in(&self, key: &crate::key::Key) -> Self {
+        let mut note = self.clone();
+        let (Some(_), Some(octave)) = (self.scale_degree, self.octave) else {
+            return note;
+        };
+        if let Some((pitch, octave)) = degree_in(key, &self.pitch, octave) {
+            (note.pitch, note.octave, note.scale_degree) = (pitch, Some(octave), None);
+        }
+        for (pitch, octave) in &mut note.extra_pitches {
+            if let Some((named, at)) = octave.and_then(|octave| degree_in(key, pitch, octave)) {
+                (*pitch, *octave) = (named, Some(at));
+            }
+        }
+        note
     }
 
     /// Resolve the absolute octave for this note given a reference pitch
@@ -404,7 +418,6 @@ impl MelodyNote {
                 dotted,
                 tuplet,
                 scale_degree: None,
-                degree_accidental: String::new(),
                 position: None,
                 extra_pitches: Vec::new(),
                 extra_pitch_modifiers: Vec::new(),
@@ -437,7 +450,6 @@ impl MelodyNote {
             // Check for accidental after the number
             let mut final_pitch = pitch;
             take_accidental(&mut chars, &mut final_pitch);
-            let degree_accidental = final_pitch[1..].to_owned();
 
             // Check for octave modifier
             let parsed_modifier = Self::parse_octave_modifier(&mut chars);
@@ -458,7 +470,6 @@ impl MelodyNote {
                 dotted,
                 tuplet,
                 scale_degree: Some(degree),
-                degree_accidental,
                 position: None,
                 extra_pitches: Vec::new(),
                 extra_pitch_modifiers: Vec::new(),
@@ -503,7 +514,6 @@ impl MelodyNote {
             dotted,
             tuplet,
             scale_degree: None,
-            degree_accidental: String::new(),
             position: None,
             extra_pitches: Vec::new(),
             extra_pitch_modifiers: Vec::new(),
@@ -683,7 +693,10 @@ impl fmt::Display for MelodyNote {
         // Use scale degree if available, otherwise pitch letter
         if let Some(degree) = self.scale_degree {
             write!(f, "{}", degree)?;
-            write!(f, "{}", self.degree_accidental)?;
+            // Add accidental if present (after removing base letter)
+            if self.pitch.len() > 1 {
+                write!(f, "{}", &self.pitch[1..])?;
+            }
         } else {
             write!(f, "{}", self.pitch)?;
         }
@@ -731,7 +744,9 @@ impl fmt::Display for MelodyNote {
 fn write_pitch_without_duration(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     if let Some(degree) = note.scale_degree {
         write!(f, "{}", degree)?;
-        write!(f, "{}", note.degree_accidental)?;
+        if note.pitch.len() > 1 {
+            write!(f, "{}", &note.pitch[1..])?;
+        }
     } else {
         write!(f, "{}", note.pitch)?;
     }
@@ -1219,23 +1234,6 @@ impl Melody {
         self.notes.iter().map(|n| n.duration_beats()).sum()
     }
 
-    /// Name every note written as a scale degree by what it is in `key`:
-    /// `7b` in D is C, and drawn, heard and led from as one.
-    pub fn name_degrees(&mut self, key: &crate::key::Key) {
-        for note in &mut self.notes {
-            let Some(named) = note.scale_degree.and_then(|degree| key.get_scale_degree(degree)) else {
-                continue;
-            };
-            let Some(letter) = named.name.chars().next() else { continue };
-            let sharps = match note.degree_accidental.as_str() {
-                "n" => 0,
-                written => alteration(&named.name) + written.chars().map(|c| if c == '#' { 1 } else { -1 }).sum::<i8>(),
-            };
-            let sign = if sharps < 0 { "b" } else { "#" };
-            note.pitch = format!("{letter}{}", sign.repeat(usize::from(sharps.unsigned_abs().min(2))));
-        }
-    }
-
     /// Resolve all relative notes to concrete octaves.
     pub fn resolve_absolute_octaves(&mut self) {
         self.resolve_absolute_octaves_from(0, 4);
@@ -1428,6 +1426,29 @@ impl Melody {
 
         Ok((name, melody))
     }
+}
+
+/// The degree that is `written` in octave `octave` of C (`Bb`: the flat
+/// seventh), by its name and octave in `key`.
+fn degree_in(key: &crate::key::Key, written: &str, octave: u8) -> Option<(String, u8)> {
+    let letter = written.chars().next()?;
+    let degree = PITCH_CLASS.iter().position(|(name, _)| name.starts_with(letter))? + 1;
+    let named = key.get_scale_degree(u8::try_from(degree).ok()?)?;
+    let letter = named.name.chars().next()?;
+    let natural = PITCH_CLASS.iter().find(|(name, _)| name.starts_with(letter))?.1;
+    let tonic = i16::from(key.root().semitone);
+    let above = (i16::from(named.semitone) - tonic).rem_euclid(12);
+    let tonic = if tonic > 6 { tonic - 12 } else { tonic };
+    // The key's own accidental, and the one written.
+    let bent = if written.ends_with('n') {
+        0
+    } else {
+        alteration(&named.name) + alteration(written)
+    };
+    let plain = i16::from(octave) * 12 + tonic + above - i16::from(alteration(&named.name));
+    let octave = u8::try_from((plain - i16::from(natural)).div_euclid(12)).ok()?;
+    let sign = if bent < 0 { "b" } else { "#" };
+    Some((format!("{letter}{}", sign.repeat(usize::from(bent.unsigned_abs()))), octave))
 }
 
 fn absolute_pitch_value(pitch_class: i8, octave: u8) -> i16 {
@@ -1661,6 +1682,29 @@ mod tests {
     }
 
     // New tests for scale degrees, octave modifiers, and relative pitch
+
+    #[test]
+    fn a_degree_is_its_note_in_the_key_and_the_line_keeps_its_shape() {
+        use crate::key::Key;
+        use crate::primitives::MusicalNote;
+        let line = |text: &str, key: Key| -> Vec<String> {
+            let mut melody = Melody::parse(text).unwrap();
+            melody.resolve_absolute_octaves();
+            let sounded = melody.notes.iter().map(|note| note.sounded_in(&key));
+            sounded
+                .flat_map(|note| std::iter::once((note.pitch, note.octave)).chain(note.extra_pitches))
+                .map(|(pitch, octave)| format!("{pitch}{}", octave.unwrap()))
+                .collect()
+        };
+        let major = |name: &str| Key::major(MusicalNote::from_string(name).unwrap());
+        assert_eq!(line("1_4 3_4 7b_4 4#_4", major("D")), ["D4", "F#4", "C5", "G#4"]);
+        assert_eq!(line("1_4 7_4 1_4", major("C")), ["C4", "B3", "C4"]);
+        assert_eq!(line("1_4 7_4 1_4", major("D")), ["D4", "C#4", "D4"]);
+        assert_eq!(line("1_4 7_4 1_4", major("Bb")), ["Bb3", "A3", "Bb3"]);
+        assert_eq!(line("4_4 7n_4", major("G")), ["C4", "F4"]);
+        assert_eq!(line("1_4 3_4", Key::minor(MusicalNote::from_string("A").unwrap())), ["A3", "C4"]);
+        assert_eq!(line("<1:4 3:4>2 C_4", major("D")), ["D4", "F#4", "C4"], "a letter is itself");
+    }
 
     #[test]
     fn test_parse_scale_degree() {

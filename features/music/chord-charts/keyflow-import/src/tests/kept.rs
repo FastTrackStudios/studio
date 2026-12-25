@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The headings of `text`'s sections, as they're written.
+/// The chart text `sheet` comes to.
 fn text_of(name: &str, sheet: &str) -> String {
     imported(name, sheet.as_bytes()).text
 }
@@ -305,4 +305,52 @@ fn a_score_in_another_encoding_reads() {
         .flat_map(u16::to_be_bytes)
         .collect();
     assert_eq!(chords_of(&imported("s.musicxml", &wide).text), ["C"]);
+}
+
+#[test]
+fn a_change_after_a_sections_last_bar_is_on_the_next_ones_first() {
+    let text = text_of(
+        "a.cho",
+        "{key: G}\n{c: Verse}\n[G]a\n{time: 3/4}\n{key: A}\n{c: Chorus}\n[A]b\n{key: G}\n{c: Verse}\n[G]c\n",
+    );
+    let chart = keyflow_lang::text::chart::parse_chart(&text).unwrap();
+    let meters: Vec<_> = chart
+        .sections
+        .iter()
+        .flat_map(|s| s.measures())
+        .map(|bar| bar.time_signature)
+        .collect();
+    assert_eq!(meters, [(4, 4), (3, 4), (3, 4)], "{text}");
+    let keys: Vec<_> = chart
+        .key_changes
+        .iter()
+        .map(|change| (change.section_index, change.to_key.short_name()))
+        .collect();
+    assert_eq!(
+        keys.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
+        [1, 2],
+        "there, and home again: {text}"
+    );
+}
+
+#[test]
+fn a_change_to_a_key_of_four_letters_is_read() {
+    let text = text_of("a.cho", "{key: A}\n{c: Verse}\n[A]a\n{key: F#m}\n{c: Chorus}\n[F#m]b\n");
+    let chart = keyflow_lang::text::chart::parse_chart(&text).unwrap();
+    assert_eq!(chart.key_changes.len(), 1, "{text}");
+    assert_eq!(chords_of(&text), ["A", "F#m"], "{text}");
+}
+
+#[test]
+fn a_section_of_no_chord_isnt_given_the_last_ones_chords() {
+    let text = text_of("a.cho", "{sov}\n[G]a [D]b\n{eov}\n{sov}\n[N.C.]spoken\n{eov}\n");
+    assert_eq!(chords_of(&text), ["G", "D"], "{text}");
+    assert_eq!(bars_of(&text), [2, 1], "{text}");
+}
+
+#[test]
+fn a_chord_nobody_reads_is_said_and_no_heading() {
+    let done = imported("a.cho", b"[C]a\n[H7]\n[G]b\n");
+    assert_eq!(bars_of(&done.text), [3], "{}", done.text);
+    assert!(done.losses.iter().any(|loss| loss.contains("H7")), "{:?}", done.losses);
 }

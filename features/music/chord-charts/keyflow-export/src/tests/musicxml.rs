@@ -365,7 +365,7 @@ fn an_empty_chart_is_still_a_score() {
         for format in [Format::MusicXml, Format::Midi] {
             assert!(!export(&empty, format).bytes.is_empty());
         }
-        assert_eq!(count(&xml(text), "divisions"), 1, "a rest's length is counted in them");
+        assert_eq!(count(text, "divisions"), 1, "a rest's length is counted in them");
         assert!(count(text, "measure") >= 1, "a part needs a bar");
     }
 }
@@ -483,7 +483,7 @@ fn pitches(text: &str) -> Vec<String> {
 #[test]
 fn a_melody_in_scale_degrees_is_in_its_key_with_its_accidentals() {
     let text = "Degrees - Nobody\n#D 100bpm 4/4\n\nVS\n<< D ; m{ 1_4 3_4 7b_4 4#_4 } >>\n";
-    assert_eq!(pitches(text), ["D4", "F#4", "C4", "G#4"]);
+    assert_eq!(pitches(text), ["D4", "F#4", "C5", "G#4"]);
     let changed = "Degrees - Nobody\n#C 100bpm 4/4\n\nVS\n<< C ; m{ 1_1 } >>\n\nCH\n#G\n<< G ; m{ 7_1 } >>\n";
     assert_eq!(pitches(changed), ["C4", "F#4"]);
 }

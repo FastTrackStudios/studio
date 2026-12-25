@@ -18,8 +18,16 @@ fn takes_no_beats(token: &str) -> bool {
             .is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
     });
     let ending = token.starts_with('[') && token.ends_with(']');
-    let key = token.len() <= 3 && (token.starts_with('#') || token.starts_with('b')) && Key::parse(token).is_ok();
+    let key = may_be_key(token) && Key::parse(token).is_ok();
     token == "~" || token == "pickup" || token.starts_with("->") || meter || ending || key || rests::parse_rest_run(token).is_some()
+}
+
+/// Whether a token is shaped like a key (`#G`, `bEb`, `#F#m`): not a chord
+/// like `bbmaj7`.
+pub(super) fn may_be_key(token: &str) -> bool {
+    let signed = token.starts_with('#') || token.starts_with('b');
+    let long = matches!(token.as_bytes(), [_, b'A'..=b'G', b'#' | b'b', b'm']);
+    signed && (token.len() <= 3 || long)
 }
 
 /// What a chord that takes `beats` of a bar of `bar` beats (each a

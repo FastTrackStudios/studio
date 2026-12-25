@@ -1047,16 +1047,9 @@ fn put_melody_back(a: &mut Melody, b: &Melody, by: i8) -> Result<(), String> {
         return Err("its notes would be counted differently in another key".to_owned());
     }
     for (a, b) in a.notes.iter_mut().zip(&b.notes) {
-        let by = i16::from(by);
+        let by = if b.scale_degree.is_some() { 0 } else { i16::from(by) };
         let (now, was) = (sounding(a), sounding(b));
-        // A degree is the same one in any key, whatever its name there.
-        let moved = |(now, was): (&i16, &i16)| *now == was + by;
-        let same = if a.scale_degree.is_some() && a.scale_degree == b.scale_degree {
-            a.degree_accidental == b.degree_accidental && now.iter().zip(&was).skip(1).all(moved)
-        } else {
-            now.iter().zip(&was).all(moved)
-        };
-        if now.len() != was.len() || !same {
+        if now.len() != was.len() || now.iter().zip(&was).any(|(now, was)| *now != was + by) {
             return Err(format!("the note {b} would come out as {a}"));
         }
         a.pitch.clone_from(&b.pitch);
