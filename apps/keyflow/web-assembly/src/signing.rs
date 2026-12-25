@@ -120,6 +120,11 @@ pub fn open(keyflow: Keyflow, app: App) {
     };
     #[cfg(not(target_os = "ios"))]
     let safe = native::FileSafe(folder.join("sign-in.json"));
+    // Before anything makes the account's folder.
+    if let Err(why) = native::fresh_install_forgets(&safe, &folder) {
+        tracing::warn!(%why, "keyflow: opened without an account");
+        return;
+    }
     native::start(native::Native {
         safe: Box::new(safe),
         spawn: |work| {
