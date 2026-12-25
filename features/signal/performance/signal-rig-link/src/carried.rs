@@ -70,6 +70,8 @@ pub struct RigServer {
     failed: Option<String>,
     /// What controllers changed of the rig's sound, for the app to keep.
     edits: Vec<Command>,
+    /// The controllers whose tuner mutes the instrument.
+    muted: std::collections::BTreeSet<PeerId>,
 }
 
 impl RigServer {
@@ -81,6 +83,7 @@ impl RigServer {
             served: None,
             failed: None,
             edits: Vec::new(),
+            muted: std::collections::BTreeSet::new(),
         }
     }
 
@@ -101,6 +104,7 @@ impl RigServer {
     /// (`failed`: why a Load didn't); every controller is told.
     pub fn serve(&mut self, rig: Option<(Arc<dyn LiveRig>, serde_json::Value)>, failed: Option<String>) {
         self.served = rig;
+        self.muted.clear();
         self.failed = failed;
         let said = self.said();
         let _ = self.carrier.send(To::Everyone, encode(&said));
@@ -139,17 +143,27 @@ impl RigServer {
                     let Ok(command) = serde_json::from_slice::<Command>(&bytes) else {
                         continue;
                     };
-                    if let Some(answer) = self.play(command, &mut asked) {
+                    if let Some(answer) = self.play(from, command, &mut asked) {
                         let _ = self.carrier.send(To::Peer(from), encode(&answer));
                     }
                 }
-                Event::Left { .. } => {}
+                // Gone with its tuner up: the instrument is heard again.
+                Event::Left { peer } => self.mute(peer, false),
             }
         }
         asked
     }
 
-    fn play(&mut self, command: Command, asked: &mut Vec<Asked>) -> Option<FromRig> {
+    /// `peer`'s tuner up or down: the instrument is muted while any is. One
+    /// that muted nothing unmutes nothing: the player may be tuning here.
+    fn mute(&mut self, peer: PeerId, muted: bool) {
+        let changed = if muted { self.muted.insert(peer) } else { self.muted.remove(&peer) };
+        if let Some((rig, _)) = self.served.as_ref().filter(|_| changed) {
+            rig.mute_input(!self.muted.is_empty());
+        }
+    }
+
+    fn play(&mut self, from: PeerId, command: Command, asked: &mut Vec<Asked>) -> Option<FromRig> {
         match command {
             Command::Load { rig } => {
                 asked.push(Asked::Load(rig));
@@ -161,6 +175,10 @@ impl RigServer {
             }
             // A controller's own business: it fetches nothing from here.
             Command::Wanted { .. } => return None,
+            Command::Mute(muted) => {
+                self.mute(from, muted);
+                return None;
+            }
             Command::Keep { .. } => {
                 self.edits.extend(self.served.is_some().then_some(command));
                 return None;
@@ -183,7 +201,7 @@ impl RigServer {
             Command::Bypass { patch, block, bypass } => {
                 rig.bypass(&patch, &block, bypass);
             }
-            Command::Mute(muted) => rig.mute_input(muted),
+            Command::Tempo(bpm) => rig.follow_tempo(bpm),
             Command::Replace { id, chain } => {
                 let _ = rig.replace_patch(&id, &chain);
             }
@@ -199,7 +217,7 @@ impl RigServer {
                 }));
             }
             Command::Heard => return Some(FromRig::Heard(rig.heard())),
-            Command::Load { .. } | Command::Unload | Command::Wanted { .. } | Command::Keep { .. } => {}
+            Command::Load { .. } | Command::Unload | Command::Wanted { .. } | Command::Keep { .. } | Command::Mute(_) => {}
         }
         None
     }
@@ -417,5 +435,26 @@ mod tests {
         server.poll(|_| None);
         assert!(dial.poll());
         assert_eq!(*dial.state(), Dialled::Rig);
+    }
+
+    /// A phone that goes with its tuner up doesn't leave the rig mute.
+    #[test]
+    fn a_controller_gone_with_its_tuner_up_leaves_the_rig_heard() {
+        let network = FakeNetwork::new();
+        let mut server = RigServer::new(Arc::new(network.join(RIG)));
+        let value = serde_json::to_value(patches()).unwrap();
+        let rig = Arc::new(FakeRig::new(&patches()));
+        server.serve(Some((rig.clone(), value)), None);
+        let mut dial = RigDial::new(Arc::new(network.join(PeerId(7))), Arc::new(builtin_parameters));
+        server.poll(|_| None);
+        dial.poll();
+        let (linked, _) = dial.linked().expect("a linked rig");
+        linked.mute_input(true);
+        dial.poll();
+        server.poll(|_| None);
+        assert!(rig.told().muted);
+        drop((linked, dial));
+        server.poll(|_| None);
+        assert!(!rig.told().muted);
     }
 }

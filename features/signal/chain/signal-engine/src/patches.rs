@@ -94,9 +94,42 @@ pub struct Making {
 #[derive(Clone, Copy)]
 struct Told<'a> {
     midi: &'a [MidiEvent],
+    /// The keys down when the block began.
+    down: &'a Keys,
     at: u32,
     /// The tempo followed, bpm, when there's one.
     tempo: Option<f64>,
+}
+
+/// The keys down, a bit a pitch, by channel.
+#[derive(Clone, Copy, Default)]
+struct Keys([u128; 16]);
+
+/// The most keys down a stage that missed them is told of.
+const KEYS_TOLD: usize = 16;
+
+impl Keys {
+    fn hear(&mut self, event: &MidiEvent) {
+        let [status, key, velocity] = event.bytes;
+        let keys = &mut self.0[usize::from(status & 0x0f)];
+        let bit = 1u128 << (key & 0x7f);
+        match status & 0xf0 {
+            0x90 if velocity > 0 => *keys |= bit,
+            0x80 | 0x90 => *keys &= !bit,
+            0xb0 if key == 120 || key >= 123 => *keys = 0,
+            _ => {}
+        }
+    }
+
+    /// Each as a note-on at frame 0.
+    fn events(self) -> impl Iterator<Item = MidiEvent> {
+        (0u8..16).zip(self.0).flat_map(|(channel, keys)| {
+            (0u8..128).filter(move |key| keys & (1u128 << key) != 0).map(move |key| MidiEvent {
+                offset: 0,
+                bytes: [0x90 | channel, key, 100],
+            })
+        })
+    }
 }
 
 const ALL_NOTES_OFF: MidiEvent = MidiEvent {
@@ -226,6 +259,17 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
             // Bypassed or in another patch, it missed notes ending.
             if block.start != stage.heard_to {
                 heard.push(ALL_NOTES_OFF);
+                // And keys going down: a chord held over the switch steers
+                // this one's pitch too.
+                if !run.left {
+                    let mut down = *told.down;
+                    for event in told.midi.iter().filter(|event| event.offset < told.at) {
+                        down.hear(event);
+                    }
+                    for event in down.events().take(KEYS_TOLD) {
+                        heard.push(event);
+                    }
+                }
             }
             stage.heard_to = block.start + u64::from(block.frames);
             let part = told.at..told.at + block.frames;
@@ -1019,6 +1063,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         panics,
         answered: 0,
         out_level: 1.0,
+        down: Keys::default(),
         taps,
         pending: None,
     };
@@ -1054,6 +1099,8 @@ pub struct PatchesProcessor {
     answered: u64,
     /// The output's level, fading to 0 for a panic and back.
     out_level: f32,
+    /// The keys down when the block began.
+    down: Keys,
     /// The instrument's first channel, for the tuner (dropped when full).
     taps: rtrb::Producer<f32>,
     /// A switch a `patch` value asked for: at which frame, to which place.
@@ -1188,6 +1235,10 @@ impl Processor for PatchesProcessor {
         }
         let followed = f64::from_bits(self.tempo.load(Relaxed));
         let tempo = [followed, self.transport].into_iter().find(|bpm| *bpm > 0.0);
+        let down = self.down;
+        for event in midi {
+            self.down.hear(event);
+        }
         let split = self
             .pending
             .map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
@@ -1196,7 +1247,12 @@ impl Processor for PatchesProcessor {
                 let before = if k > 0 {
                     self.render(
                         &Block::new(block.start, k as u32, block.rate),
-                        Told { midi, at: 0, tempo },
+                        Told {
+                            midi,
+                            down: &down,
+                            at: 0,
+                            tempo,
+                        },
                         input,
                         out,
                     )
@@ -1207,13 +1263,28 @@ impl Processor for PatchesProcessor {
                 self.wanted.store(place, Relaxed);
                 let after = self.render(
                     &Block::new(block.start + k as u64, (frames - k) as u32, block.rate),
-                    Told { midi, at: k as u32, tempo },
+                    Told {
+                        midi,
+                        down: &down,
+                        at: k as u32,
+                        tempo,
+                    },
                     input,
                     out,
                 );
                 before.max(after)
             }
-            _ => self.render(block, Told { midi, at: 0, tempo }, input, out),
+            _ => self.render(
+                block,
+                Told {
+                    midi,
+                    down: &down,
+                    at: 0,
+                    tempo,
+                },
+                input,
+                out,
+            ),
         };
         let peak = if silent || self.out_level < 1.0 {
             self.fade_out(silent, frames, out)

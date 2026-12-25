@@ -394,3 +394,35 @@ fn a_blocks_midi_is_the_rigs() {
     let last = (4..12).map(|n| run(n, None)).last().expect("blocks");
     assert!(last.iter().all(|sample| *sample == 0.0), "let go of");
 }
+
+/// A chord held while a block that listens was out of the sound is that
+/// block's when it comes back; a key let go of meanwhile isn't.
+#[test]
+fn keys_held_over_a_switch_are_the_next_blocks_too() {
+    for let_go in [false, true] {
+        let (control, mut rig) = rig(vec![("a", chain(&[("k", "keyed")]))], "a");
+        assert!(control.bypass("a", "k", true));
+        let mut buffers = Rig::new(&rig, &FORMAT);
+        let mut run = |n: u64, status: Option<u8>| {
+            for channel in buffers.input::<Audio>(0).expect("an input").channels_mut() {
+                channel[..128].fill(0.5);
+            }
+            let midi = buffers.input::<Midi>(1).expect("the rig takes MIDI");
+            midi.clear();
+            if let Some(status) = status {
+                midi.push(MidiEvent {
+                    offset: 0,
+                    bytes: [status, 60, 100],
+                });
+            }
+            buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+            buffers.output::<Audio>(0).expect("an output").channel(0)[..128].to_vec()
+        };
+        (0..40).for_each(|n| drop(run(n, None)));
+        run(40, Some(0x90));
+        run(41, let_go.then_some(0x80));
+        assert!(control.bypass("a", "k", false));
+        let last = (42..60).map(|n| run(n, None)).last().expect("blocks");
+        assert_eq!(last.iter().all(|sample| *sample > 0.0), !let_go, "let go {let_go}");
+    }
+}

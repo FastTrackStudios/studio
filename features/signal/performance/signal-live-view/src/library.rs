@@ -106,60 +106,67 @@ fn kind_of(kind: &str) -> BlockKind {
 /// A capture's preset (`nam`) on a chain with no capture block: a
 /// capture block needs its capture.
 pub fn apply_block(chain: &mut Chain, kind: &str, preset: &BlockPreset, target: Option<&str>) -> Result<String, String> {
-    let blocks = lane(chain).ok_or("the patch has no blocks")?;
     let is = |b: &Block| b.kind == kind_of(kind);
-    let at = target
-        .and_then(|t| blocks.iter().position(|b| b.id == t && is(b)))
-        .or_else(|| blocks.iter().position(is));
-    let id = match at {
-        Some(at) => blocks[at].id.clone(),
+    // In whichever lane holds it, as [`apply_module`] looks.
+    let all = || chain.lanes.iter().flat_map(|lane| &lane.blocks);
+    let there = all()
+        .find(|b| target == Some(b.id.as_str()) && is(b))
+        .or_else(|| all().find(|b| is(b)));
+    let id = match there.map(|b| b.id.clone()) {
+        Some(id) => id,
         None if kind == "nam" => return Err("no capture block in this patch: pick a capture first".to_owned()),
         None => {
-            let id = free_id(blocks, kind);
-            // A preset doesn't say what it leaves out; a delay's is its
-            // old times.
-            let mut new = Block::signal(id.clone(), kind);
-            if !preset.params.is_empty() {
-                new.state_delay_times(Since::Before);
-            }
-            insert(blocks, new);
+            let id = free_id(chain, kind);
+            let blocks = lane(chain).ok_or("the patch has no blocks")?;
+            insert(blocks, Block::signal(id.clone(), kind));
             id
         }
     };
-    let block = blocks.iter_mut().find(|b| b.id == id).expect("the block just found or added");
-    for (key, value) in &preset.params {
-        block.params.insert(key.clone(), *value);
-    }
+    let block = chain
+        .lanes
+        .iter_mut()
+        .flat_map(|lane| &mut lane.blocks)
+        .find(|b| b.id == id)
+        .expect("the block just found or added");
+    block.params = stated(kind, preset);
     block.bypass = preset.bypass;
     Ok(id)
 }
 
-/// A block of `kind` set as `preset`, called `name`.
-pub fn from_preset(kind: &str, name: &str, preset: &BlockPreset) -> Block {
-    let mut block = Block {
-        name: name.to_owned(),
-        ..Block::signal(kind, kind)
-    };
-    // As in [`apply_block`]: what a preset leaves out is a delay's old times.
+/// Every value a block of `kind` has as `preset`: a value it doesn't say is
+/// where the block rests, not what the block had before. A delay's times are
+/// said either way: left out, they are the old ones.
+#[must_use]
+pub fn stated(kind: &str, preset: &BlockPreset) -> std::collections::BTreeMap<String, f64> {
+    let mut block = Block::signal(kind, kind);
+    block.params.extend(preset.params.iter().map(|(key, value)| (key.clone(), *value)));
     if !preset.params.is_empty() {
         block.state_delay_times(Since::Before);
     }
-    block.params.extend(preset.params.iter().map(|(key, value)| (key.clone(), *value)));
-    block.bypass = preset.bypass;
-    block
+    block.params
 }
 
-/// An id for a new block of `kind` the lane hasn't: the guitar chain's own
+/// A block of `kind` set as `preset`, called `name`.
+pub fn from_preset(kind: &str, name: &str, preset: &BlockPreset) -> Block {
+    Block {
+        name: name.to_owned(),
+        params: stated(kind, preset),
+        bypass: preset.bypass,
+        ..Block::signal(kind, kind)
+    }
+}
+
+/// An id for a new block of `kind` no lane has: the guitar chain's own
 /// for that kind when free (a delay is `delay`, a reverb `verb`), else
 /// `<kind>-2`, `-3`…
-fn free_id(blocks: &[Block], kind: &str) -> String {
+fn free_id(chain: &Chain, kind: &str) -> String {
     let base = match kind {
         "reverb" => "verb",
         "modulation" => "chorus",
         "eq" => "ampeq",
         other => other,
     };
-    let taken = |id: &str| blocks.iter().any(|b| b.id == id);
+    let taken = |id: &str| chain.lanes.iter().flat_map(|lane| &lane.blocks).any(|b| b.id == id);
     if !taken(base) {
         return base.to_owned();
     }
@@ -344,5 +351,23 @@ mod tests {
         assert_eq!(folders["King of Tone"], "Drive");
         assert_eq!(folders["Fender Deluxe Reverb 1965"], "Amp");
         assert_eq!(folders["Vox AC30"], "Amp");
+    }
+
+    /// A preset is the whole block: a value it doesn't say isn't the one the
+    /// block had. Found in whichever lane holds it.
+    #[test]
+    fn a_block_preset_leaves_nothing_of_the_one_before() {
+        let mut patch = chain(&[("amp", "nam")]);
+        let mut time = chain(&[("comp", "comp")]).lanes.remove(0);
+        time.name = "Time".into();
+        time.blocks[0].params.insert("ratio".into(), 20.0);
+        patch.lanes.push(time);
+        let preset = BlockPreset {
+            params: BTreeMap::from([("threshold".into(), -20.0)]),
+            bypass: false,
+        };
+        assert_eq!(apply_block(&mut patch, "comp", &preset, Some("comp")), Ok("comp".into()));
+        assert_eq!(patch.lanes[0].blocks.len(), 1, "none added");
+        assert_eq!(patch.lanes[1].blocks[0].params, preset.params);
     }
 }

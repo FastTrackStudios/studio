@@ -38,7 +38,13 @@ pub struct Arrivals {
     pub(crate) clock: Clock,
     pub(crate) dropped: Arc<AtomicU64>,
     pub(crate) arrived: Arc<AtomicU64>,
+    /// The channel each key that is down was sent on, by the channel and key
+    /// it came in on ([`UP`]: none).
+    pub(crate) sent_on: Box<[[u8; 128]; 16]>,
 }
+
+/// No key is down there.
+pub(crate) const UP: u8 = 0xff;
 
 impl Arrivals {
     /// A message came in: run through the input's settings
@@ -53,9 +59,8 @@ impl Arrivals {
         let mut message = [0; 3];
         message[..len].copy_from_slice(&bytes[..len]);
         let event = MidiEvent { offset: 0, bytes: message };
-        let Some(passed) = settings::unpack(self.settings.load(Ordering::Acquire)).pass(event) else {
-            return;
-        };
+        let passed = settings::unpack(self.settings.load(Ordering::Acquire)).pass(event);
+        let Some(passed) = self.with_its_key(event, passed) else { return };
         let stamped = Stamped {
             at_us: self.clock.now_us(),
             bytes: passed.bytes,
@@ -64,6 +69,30 @@ impl Arrivals {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         } else {
             self.arrived.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// `passed` as `event` goes on: a key-up goes where its key-down went,
+    /// whatever the settings are by then, so a channel changed or shut under
+    /// a held key leaves no note on.
+    fn with_its_key(&mut self, event: MidiEvent, passed: Option<MidiEvent>) -> Option<MidiEvent> {
+        let [status, key, value] = event.bytes;
+        let sent_on = &mut self.sent_on[usize::from(status & 0x0f)][usize::from(key & 0x7f)];
+        match status & 0xf0 {
+            0x90 if value > 0 => {
+                if let Some(passed) = passed {
+                    *sent_on = passed.bytes[0] & 0x0f;
+                }
+                passed
+            }
+            0x80 | 0x90 => match std::mem::replace(sent_on, UP) {
+                UP => passed,
+                channel => Some(MidiEvent {
+                    bytes: [(status & 0xf0) | channel, key, value],
+                    ..event
+                }),
+            },
+            _ => passed,
         }
     }
 }
@@ -83,6 +112,7 @@ pub(crate) fn input_queue(
             clock,
             dropped,
             arrived,
+            sent_on: Box::new([[UP; 128]; 16]),
         },
         read,
     )
@@ -313,5 +343,22 @@ mod tests {
         }
         assert!(!writer.send(0, 0, 480, 48_000, MidiEvent::note_on(0, 0, 60, 100)));
         assert_eq!(dropped.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_key_up_goes_where_its_key_down_went() {
+        let clock = Clock::manual(0);
+        let (mut arrivals, mut read) = arrivals(InputSettings { map_to: Some(10), ..ON }, &clock);
+        arrivals.arrive(&[0x90, 60, 100]);
+        let now = arrivals.settings.clone();
+        let set = |settings| now.store(settings::pack(settings), Ordering::Release);
+        set(ON);
+        arrivals.arrive(&[0x80, 60, 0]);
+        arrivals.arrive(&[0x90, 60, 100]);
+        set(InputSettings { enabled: false, ..ON });
+        arrivals.arrive(&[0x90, 60, 0]);
+        arrivals.arrive(&[0x90, 62, 100]);
+        let heard: Vec<[u8; 3]> = std::iter::from_fn(|| read.pop().ok()).map(|each| each.bytes).collect();
+        assert_eq!(heard, [[0x99, 60, 100], [0x89, 60, 0], [0x90, 60, 100], [0x90, 60, 0]]);
     }
 }

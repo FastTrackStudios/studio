@@ -152,7 +152,7 @@ impl Desktop {
 
     /// Song `title`'s overrides edited (`edit`), kept in the cue sheet and
     /// laid on the rig when it's the song on.
-    pub(super) fn edit_song_overrides(&self, title: &str, edit: &OverrideEdit) -> Result<(), String> {
+    pub(crate) fn edit_song_overrides(&self, title: &str, edit: &OverrideEdit) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
         let mut sheet = super::sheet_to_edit(&self.home)?;
         let overrides = sheet.overrides.entry(title.to_owned()).or_default();

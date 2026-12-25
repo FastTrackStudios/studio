@@ -234,6 +234,11 @@ pub struct DocumentPlayer {
     live_held: [bool; 128],
     /// Where the pitch wheel was last put, 8192 at rest.
     wheel: u16,
+    /// Controllers moved live while the timeline played, for the document's
+    /// bank once it is played live ([`UNMOVED`]: none).
+    owed: [u8; 128],
+    /// The host's controllers have been told ([`meet`](Self::meet)).
+    met: bool,
     /// The block's live events, worked out in place (never grows past its
     /// capacity on the audio thread).
     live_events: Vec<(u32, LiveEvent)>,
@@ -262,6 +267,9 @@ pub struct DocumentPlayer {
 /// The pitch wheel let go of.
 const WHEEL_AT_REST: u16 = 8192;
 
+/// In a list of controllers' values, one nobody moved.
+pub const UNMOVED: u8 = 0xff;
+
 impl DocumentPlayer {
     /// A player for instrument `id` of `doc` (and `live`, the same patch
     /// on a bank of its own; `None`: live input is dropped while the
@@ -278,6 +286,8 @@ impl DocumentPlayer {
             live_keys: [false; 128],
             live_held: [false; 128],
             wheel: WHEEL_AT_REST,
+            owed: [UNMOVED; 128],
+            met: false,
             live_events: Vec::with_capacity(LIVE_EVENTS),
             worker: None,
             spare: None,
@@ -408,6 +418,23 @@ impl DocumentPlayer {
             .is_ok_and(|done| done.as_ref().is_some_and(|d| d.2.at == start))
     }
 
+    /// Where the controllers (by number, [`UNMOVED`] for one nobody moved) and
+    /// the wheel were before this player came: a patch loaded under a held
+    /// pedal knows it's down. The first call counts, the rest do nothing.
+    pub fn meet(&mut self, controllers: &[u8; 128], wheel: u16) {
+        if std::mem::replace(&mut self.met, true) {
+            return;
+        }
+        self.owed = *controllers;
+        self.wheel = wheel;
+        if let Some(live) = self.live.as_deref_mut() {
+            for (cc, value) in (0u8..).zip(controllers).filter(|(_, value)| **value != UNMOVED) {
+                live.cc(&self.id, cc, *value);
+            }
+            live.pitch_bend(&self.id, wheel);
+        }
+    }
+
     /// One block. `published` is the schedule to play (adopted here, at
     /// the block boundary, when it changed); `events` are this block's
     /// MIDI at their frames, sorted; `out` is interleaved stereo, written.
@@ -521,8 +548,10 @@ impl DocumentPlayer {
         // Told each block, as the worker may have changed the bank.
         self.doc.pitch_bend(&self.id, if want { WHEEL_AT_REST } else { self.wheel });
         for (_, event) in if want { live } else { events } {
-            if let LiveEvent::Bend { raw } = *event {
-                self.wheel = raw;
+            match *event {
+                LiveEvent::Bend { raw } => self.wheel = raw,
+                LiveEvent::Cc { cc, value } if want => self.owed[usize::from(cc & 127)] = value,
+                _ => {}
             }
         }
         let played = if want && self.deferring(t, frames) {
@@ -538,6 +567,11 @@ impl DocumentPlayer {
             if let Some((on, over)) = self.live_version {
                 self.doc.set_live_profile(&self.id, on);
                 self.doc.set_live_override(&self.id, over);
+            }
+            for (cc, value) in (0u8..).zip(&mut self.owed) {
+                if *value != UNMOVED {
+                    self.doc.cc(&self.id, cc, std::mem::replace(value, UNMOVED));
+                }
             }
             play_live(&mut self.doc, &self.id, events.iter().copied(), out);
             Played::Live

@@ -254,6 +254,19 @@ impl ProfileDocument for WorkingCopy {
         signal_performance_store::set_unread_aside(&path).map_err(|why| RigError::Refused {
             why: format!("{} doesn't read, and couldn't be kept: {why}", path.display()),
         })?;
+        // Saved by another window since this one opened it: that one's kept
+        // beside this.
+        let there = signal_performance_store::load_profile(&path).ok();
+        if there.is_some_and(|there| !same_rig(&there, &self.saved.borrow()) && !same_rig(&there, &now)) {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |at| at.as_secs());
+            let kept = path.with_extension(format!("json.bak-{secs}"));
+            std::fs::copy(&path, &kept).map_err(|why| RigError::Refused {
+                why: format!("{} was changed elsewhere, and couldn't be kept: {why}", path.display()),
+            })?;
+            tracing::warn!(kept = %kept.display(), "signal: a rig saved over another window's save, which is kept");
+        }
         signal_performance_store::save_profile(path, &now).map_err(|why| RigError::Refused { why: why.to_string() })?;
         self.now.replace(now.clone());
         self.saved.replace(now);

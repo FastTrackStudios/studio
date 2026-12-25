@@ -230,6 +230,16 @@ fn slug(text: &str) -> String {
     out.trim_end_matches('-').to_owned()
 }
 
+/// `name` as an id none has yet (`taken`), counted on when one does;
+/// `else_` for a name with no letters.
+fn free_slug(name: &str, else_: &str, taken: impl Fn(&str) -> bool) -> String {
+    let base = Some(slug(name)).filter(|id| !id.is_empty()).unwrap_or_else(|| else_.to_owned());
+    if !taken(&base) {
+        return base;
+    }
+    (2..).map(|n| format!("{base}-{n}")).find(|id| !taken(id)).expect("a free id")
+}
+
 /// Patch `name` playing `chain` on stack `stack` of `profile` (the stack
 /// made when there's none, a patch of that name replaced).
 fn put_patch(
@@ -247,8 +257,9 @@ fn put_patch(
     {
         Some(at) => at,
         None => {
+            let id = free_slug(stack, "stack", |id| profile.stacks.iter().any(|each| each.id.0 == id));
             profile.stacks.push(signal_performance::Stack {
-                id: StackId(slug(stack)),
+                id: StackId(id),
                 name: stack.to_owned(),
                 colour: colour.unwrap_or("#64748b").to_owned(),
                 patches: Vec::new(),
@@ -258,20 +269,27 @@ fn put_patch(
         }
     };
     let own = &mut profile.stacks[at];
+    let here = own.patches.iter().position(|each| each.name.eq_ignore_ascii_case(name));
+    // A replaced one keeps its id, the cues' and songs' name for it; a new
+    // one's is its own: two of an id are a rig that doesn't open again.
+    let id = match here {
+        Some(at) => own.patches[at].id.clone(),
+        None => PatchId(free_slug(name, "patch", |id| own.patches.iter().any(|each| each.id.0 == id))),
+    };
     if let Some(colour) = colour {
         own.colour = colour.to_owned();
     }
     let patch = signal_performance::Patch {
         modules: Default::default(),
         variations: Default::default(),
-        id: PatchId(slug(name)),
+        id,
         name: name.to_owned(),
         chain: signal::Chain {
             name: name.to_owned(),
             ..chain
         },
     };
-    match own.patches.iter().position(|each| each.name.eq_ignore_ascii_case(name)) {
+    match here {
         Some(at) => own.patches[at] = patch,
         None => own.patches.push(patch),
     }
@@ -511,10 +529,23 @@ impl Desktop {
         Ok(())
     }
 
+    /// Rig `name`'s changes not saved, when it's closed with some.
+    fn unsaved_copy(&self, name: &str) -> Option<super::working_copy::WorkingCopy> {
+        let kept = self.home.join(super::working_copy::OPEN).join(format!("{name}.json"));
+        if !kept.is_file() {
+            return None;
+        }
+        Some(super::working_copy::WorkingCopy::open(&self.home, name)).filter(|copy| copy.has_changes())
+    }
+
     /// Profile `name` from Signal's home.
     fn profile_named(&self, name: &str) -> Result<Profile, LiveError> {
         if let Some(open) = self.state.borrow().tabs.named(name) {
             return Ok(open.copy.now());
+        }
+        // Closed with changes never saved: the rig is with them.
+        if let Some(copy) = self.unsaved_copy(name) {
+            return Ok(copy.now());
         }
         let path = signal_performance_store::profile_path_in(&self.home, name);
         signal_performance_store::load_profile(&path).map_err(|why| LiveError::BadProfile {
@@ -525,7 +556,7 @@ impl Desktop {
     /// A profile changed as `edit` says, saved to Signal's home (the file
     /// before kept beside it once this run), the rig loaded again when it
     /// plays it. Answers the profile.
-    fn edit_profile(&self, edit: &LiveAction) -> Result<Value, LiveError> {
+    pub(crate) fn edit_profile(&self, edit: &LiveAction) -> Result<Value, LiveError> {
         let bad = |why: String| LiveError::BadProfile { why };
         let (name, changed) = match edit {
             LiveAction::ProfilePutPatch {
@@ -538,7 +569,12 @@ impl Desktop {
                 simple,
                 bypass,
             } => {
-                let mut target = self.profile_named(profile).unwrap_or_else(|_| empty_profile(profile.trim()));
+                let mut target = match self.profile_named(profile.trim()) {
+                    Ok(target) => target,
+                    // One that's there and doesn't read isn't one to make.
+                    Err(why) if signal_performance_store::profile_path_in(&self.home, profile.trim()).exists() => return Err(why),
+                    Err(_) => empty_profile(&super::library::new_name(&self.home, profile).map_err(bad)?),
+                };
                 let source = if from.profile.trim().eq_ignore_ascii_case(profile.trim()) {
                     target.clone()
                 } else {
@@ -644,10 +680,7 @@ impl Desktop {
                 return Ok(json!({ "module": module.trim(), "deleted": preset.trim(), "kept_aside": kept.display().to_string() }));
             }
             LiveAction::ProfileNew { profile, from } => {
-                let name = profile.trim();
-                if signal_performance_store::profile_path_in(&self.home, name).exists() {
-                    return Err(bad(format!("there's a profile {name} already")));
-                }
+                let name = &super::library::new_name(&self.home, profile).map_err(bad)?;
                 let factory = signal_performance_store::starter_in(&self.home);
                 let (from, loaded) = match from {
                     signal_live::NewProfileFrom::Factory => (signal_live_view::NewProfile::Factory, factory.clone()),
@@ -702,14 +735,17 @@ impl Desktop {
                     .ok_or_else(|| bad(format!("no stack {stack}")))?;
                 match patch {
                     Some(patch) => {
-                        let patches = &mut target.stacks[at].patches;
-                        let before = patches.len();
-                        patches
-                            .retain(|each| !(each.name.eq_ignore_ascii_case(patch.trim()) || each.id.0.eq_ignore_ascii_case(patch.trim())));
-                        if patches.len() == before {
-                            return Err(bad(format!("stack {stack} has no patch {patch}")));
-                        }
-                        target.stacks[at].playing_patch = 0;
+                        let own = &target.stacks[at];
+                        let found = own
+                            .patches
+                            .iter()
+                            .find(|each| each.name.eq_ignore_ascii_case(patch.trim()) || each.id.0.eq_ignore_ascii_case(patch.trim()))
+                            .ok_or_else(|| bad(format!("stack {stack} has no patch {patch}")))?;
+                        let edit = signal_performance::ProfileEdit::DeletePatch {
+                            stack: own.id.clone(),
+                            patch: found.id.clone(),
+                        };
+                        target.edit(edit).map_err(|why| bad(why.to_string()))?;
                     }
                     // Its switches with it: a switch on a stack that's gone
                     // is a rig that doesn't open again.
@@ -725,6 +761,16 @@ impl Desktop {
             LiveAction::ProfileEdit { profile, edit } => {
                 let mut target = self.profile_named(profile)?;
                 let edit = stack_edit(&target, edit).map_err(bad)?;
+                // The rig's file, its changes and the songs that name it
+                // go with its name, as from the library.
+                if let signal_performance::ProfileEdit::RenameProfile { name: to } = &edit {
+                    let to = to.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if to != target.name {
+                        self.move_rig(&target.name, &to).map_err(bad)?;
+                    }
+                    let now = self.profile_named(&to)?;
+                    return Ok(self.profile_answer(&now, &named(&now)));
+                }
                 target.edit(edit).map_err(|why| bad(why.to_string()))?;
                 (target.name.clone(), target)
             }
@@ -732,26 +778,26 @@ impl Desktop {
         };
         let mut changed = changed;
         settle(&mut changed);
-        let was = match edit {
-            LiveAction::ProfileEdit { profile, .. } => profile.trim(),
-            _ => name.as_str(),
-        };
-        let renamed = !was.eq_ignore_ascii_case(&name);
-        let open = self.state.borrow().tabs.named(was).map(|open| (open.id, open.copy.clone()));
+        // One that wouldn't open again isn't saved.
+        changed.validate().map_err(|why| bad(why.to_string()))?;
+        let open = self.state.borrow().tabs.named(&name).map(|open| (open.id, open.copy.clone()));
         match &open {
             // Open, with changes the player hasn't saved: theirs to save,
             // this one with them.
-            Some((_, copy)) if copy.has_changes() && !renamed => {
-                copy.edit(&changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?
-            }
-            _ => self.write_profile(&changed, renamed.then_some(was))?,
+            Some((_, copy)) if copy.has_changes() => copy.edit(&changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?,
+            Some(_) => self.write_profile(&changed)?,
+            None => match self.unsaved_copy(&name) {
+                Some(copy) => {
+                    copy.edit(&changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
+                    copy.flush();
+                }
+                None => self.write_profile(&changed)?,
+            },
         }
         tracing::info!(profile = %name, "signal: a profile edited by an agent");
         if let Some((id, copy)) = open {
             let mut state = self.state.borrow_mut();
-            if renamed {
-                state.tabs.renamed(id, &name);
-            } else if !copy.has_changes() {
+            if !copy.has_changes() {
                 copy.saved_as(&changed);
             }
             state.tabs.make_again(id);
@@ -762,7 +808,7 @@ impl Desktop {
 
     /// `changed` over the library's file of its name, the one before kept
     /// beside it; `was`: the name it had, whose file is put aside.
-    fn write_profile(&self, changed: &Profile, was: Option<&str>) -> Result<(), LiveError> {
+    fn write_profile(&self, changed: &Profile) -> Result<(), LiveError> {
         let path = signal_performance_store::profile_path_in(&self.home, &changed.name);
         if path.is_file() {
             let kept = path.with_extension(format!(
@@ -774,20 +820,6 @@ impl Desktop {
             let _ = std::fs::copy(&path, kept);
         }
         signal_performance_store::save_profile(&path, changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
-        // Renamed: the file under the old name is kept aside, not left as a
-        // second profile.
-        if let Some(was) = was {
-            let old = signal_performance_store::profile_path_in(&self.home, was);
-            let aside = old.with_extension(format!(
-                "json.renamed-{}",
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |at| at.as_secs())
-            ));
-            if let Err(why) = std::fs::rename(&old, &aside) {
-                tracing::warn!(%why, old = %old.display(), "signal: the profile's old file stays");
-            }
-        }
         Ok(())
     }
 

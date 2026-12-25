@@ -230,6 +230,11 @@ pub trait FootController: Send + Sync {
     fn take_actions(&self) -> Vec<crate::PerformAction> {
         Vec::new()
     }
+    /// What a followed show's own changes play since the last take, in
+    /// order: nobody's press, so nothing a press puts away goes.
+    fn take_programmed(&self) -> Vec<crate::PerformAction> {
+        Vec::new()
+    }
     /// The presses and the actions since the last take, in the order they
     /// came, each with how long ago that was: a tapped tempo is as steady as
     /// the foot, whenever it is looked at.

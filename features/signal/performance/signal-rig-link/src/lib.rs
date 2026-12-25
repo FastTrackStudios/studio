@@ -54,6 +54,8 @@ pub enum Command {
     },
     /// Bypass a block, or put it back.
     Bypass { patch: String, block: String, bypass: bool },
+    /// A tempo tapped, for the delays that keep to it.
+    Tempo(f64),
     /// Mute the instrument into the chain (the tuner's), tails ringing on.
     Mute(bool),
     /// Patch `id` built again as `chain`, swapped in with the fade.
@@ -273,6 +275,10 @@ impl LiveRig for LinkedRig {
         let mut mirror = lock(&self.mirror);
         mirror.outgoing.push(Command::State);
         std::mem::take(&mut mirror.peak)
+    }
+
+    fn follow_tempo(&self, bpm: f64) {
+        lock(&self.mirror).outgoing.push(Command::Tempo(bpm));
     }
 
     fn mute_input(&self, muted: bool) {

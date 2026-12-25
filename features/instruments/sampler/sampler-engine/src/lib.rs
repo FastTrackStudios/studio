@@ -149,6 +149,61 @@ impl Loaded {
     }
 }
 
+/// Where a controller nobody moved is said to be.
+const UNMOVED: u8 = 0xff;
+
+/// The controllers and the pitch wheel, by channel, where they were last put:
+/// what a bank handed in later is told.
+struct Moved {
+    controllers: [[u8; 120]; 16],
+    /// `(lsb, msb)`.
+    wheels: [Option<(u8, u8)>; 16],
+}
+
+impl Default for Moved {
+    fn default() -> Self {
+        Self {
+            controllers: [[UNMOVED; 120]; 16],
+            wheels: [None; 16],
+        }
+    }
+}
+
+impl Moved {
+    fn hear(&mut self, [status, data1, data2]: [u8; 3]) {
+        let channel = usize::from(status & 0x0f);
+        match status & 0xf0 {
+            // Reset all controllers.
+            0xb0 if data1 == 121 => {
+                self.wheels[channel] = None;
+                for at in [1, 2, 64, 65, 66, 67] {
+                    self.controllers[channel][at] = UNMOVED;
+                }
+                self.controllers[channel][11] = UNMOVED;
+            }
+            0xb0 => {
+                if let Some(at) = self.controllers[channel].get_mut(usize::from(data1)) {
+                    *at = data2 & 0x7f;
+                }
+            }
+            0xe0 => self.wheels[channel] = Some((data1, data2)),
+            _ => {}
+        }
+    }
+
+    /// Told to `loaded`, in order.
+    fn tell(&self, loaded: &mut Loaded) {
+        for (channel, controllers) in (0u8..).zip(&self.controllers) {
+            for (controller, value) in (0u8..).zip(controllers).filter(|(_, value)| **value != UNMOVED) {
+                loaded.message([0xb0 | channel, controller, *value]);
+            }
+            if let Some((lsb, msb)) = self.wheels[usize::from(channel)] {
+                loaded.message([0xe0 | channel, lsb, msb]);
+            }
+        }
+    }
+}
+
 /// The sampler: one bank, played from MIDI.
 #[architect::processor(name = "sampler")]
 pub struct Sampler {
@@ -165,6 +220,9 @@ pub struct Sampler {
     /// The bank being played.
     #[init(None)]
     playing: Option<Box<Loaded>>,
+    /// Where the pedals and wheels are, for a bank that comes in later.
+    #[init(Moved::default())]
+    moved: Moved,
     /// Replaced banks, back to the control side to be freed.
     returns: GiveBack<Option<Box<Loaded>>>,
     /// The control side's end of `returns`.
@@ -227,10 +285,16 @@ impl Processor for SamplerProcessor {
             && let Some(loaded) = self.playing.as_deref_mut()
         {
             loaded.bank.set_playback(&playback(self.values.read()));
+            if swaps > 0 {
+                self.moved.tell(loaded);
+            }
         }
         let (Some(midi), Some(out)) = (inputs.get::<Midi>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
+        for event in midi.iter() {
+            self.moved.hear(event.bytes);
+        }
         let Some(loaded) = self.playing.as_deref_mut() else { return };
         let frames = (block.frames as usize).min(self.scratch.len() / 2);
         let mut at = 0;

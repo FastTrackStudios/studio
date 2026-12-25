@@ -390,3 +390,97 @@ fn a_set_edited_while_its_played_stays_on_its_song() {
     assert_eq!(still(&[1, 3]), signal_cues::Place { song: 1, cue: 0 }, "gone: what took its place");
     assert_eq!(still(&[1]), signal_cues::Place { song: 0, cue: 0 });
 }
+
+/// An agent's edit of a rig closed with changes never saved: they stay, with
+/// the edit in them. A patch it adds has an id of its own whatever its name.
+#[test]
+fn an_agents_edit_of_a_closed_rig_keeps_its_unsaved_changes() {
+    use signal_live::{LiveAction, PatchFrom};
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, _, bass) = both(home.path());
+    slower(&desktop);
+    let first = desktop.live().document.profile().expect("a profile");
+    let from = first.playing_patch().name.clone();
+    desktop.close_rig(bass);
+    desktop.tick();
+    for name in ["Lead 1", "Lead-1"] {
+        desktop
+            .edit_profile(&LiveAction::ProfilePutPatch {
+                profile: BASS.into(),
+                stack: "Agent".into(),
+                patch: name.into(),
+                from: PatchFrom {
+                    profile: BASS.into(),
+                    patch: from.clone(),
+                },
+                modules: Vec::new(),
+                colour: None,
+                simple: false,
+                bypass: Vec::new(),
+            })
+            .expect("added");
+    }
+    desktop.load_rig(BASS);
+    until(&desktop, "the bass again", || plays(&desktop, BASS));
+    let now = desktop.live().document.profile().expect("a profile");
+    assert_eq!(now.tempo_bpm, 61.0, "the change nobody saved");
+    let ids: Vec<&str> = now
+        .stacks
+        .iter()
+        .find(|stack| stack.name == "Agent")
+        .expect("its stack")
+        .patches
+        .iter()
+        .map(|patch| patch.id.0.as_str())
+        .collect();
+    assert_eq!(ids, ["lead-1", "lead-1-2"]);
+}
+
+/// An agent renames a rig as the library does: never over another, never to a
+/// name that isn't a file's.
+#[test]
+fn an_agent_renames_no_rig_over_another() {
+    use signal_live::{LiveAction, NewProfileFrom, StackEdit};
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, _, _) = both(home.path());
+    let rename = |to: &str| {
+        desktop.edit_profile(&LiveAction::ProfileEdit {
+            profile: BASS.into(),
+            edit: StackEdit::RenameProfile { name: to.into() },
+        })
+    };
+    assert!(rename(GUITAR).is_err(), "never over another");
+    assert!(rename("a/b").is_err(), "nor out of its folder");
+    rename("Low end").expect("renamed");
+    desktop.tick();
+    assert!(plays(&desktop, "Low end"));
+    let new = LiveAction::ProfileNew {
+        profile: "../x".into(),
+        from: NewProfileFrom::Factory,
+    };
+    assert!(desktop.edit_profile(&new).is_err());
+}
+
+/// A knob dragged over a song keeps one backup of the sheet, not ten of the
+/// drag.
+#[test]
+fn a_knob_dragged_leaves_the_cue_sheets_backups() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench) = open(home.path(), false);
+    let folder = home.path().join("signal-home");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let old: Vec<_> = (1..=9).map(|n| folder.join(format!("cues.json.bak-{n}"))).collect();
+    for path in &old {
+        std::fs::write(path, "{}").expect("written");
+    }
+    for n in 0..30 {
+        let edit = signal_cues::OverrideEdit::Set {
+            scope: signal_cues::Scope::Song,
+            block: "delay".into(),
+            param: "mix".into(),
+            value: f64::from(n) / 30.0,
+        };
+        desktop.edit_song_overrides("Washed", &edit).expect("kept");
+    }
+    assert!(old.iter().all(|path| path.exists()));
+}

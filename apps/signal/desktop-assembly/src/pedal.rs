@@ -26,6 +26,8 @@ pub(crate) struct Pedal {
     /// The presses and what the songs' sections play, in the order they
     /// came, each with when it did.
     actions: Mutex<Vec<(PerformAction, Instant)>>,
+    /// What the followed show's changes play.
+    programmed: Mutex<Vec<PerformAction>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -51,6 +53,7 @@ impl Pedal {
             edges: Mutex::new(edges),
             connected,
             actions: Mutex::new(Vec::new()),
+            programmed: Mutex::new(Vec::new()),
         }
     }
 
@@ -67,6 +70,11 @@ impl Pedal {
         lock(&self.actions).push((PerformAction::Press { switch, hold }, at));
     }
 
+    /// A followed show's change for the rig's pages.
+    pub(crate) fn program(&self, action: PerformAction) {
+        lock(&self.programmed).push(action);
+    }
+
     /// An action for the rig's pages.
     pub(crate) fn act(&self, action: PerformAction) {
         lock(&self.actions).push((action, Instant::now()));
@@ -79,6 +87,9 @@ impl signal_performance::FootController for Pedal {
     }
     fn connected(&self) -> Option<String> {
         lock(&self.connected).clone()
+    }
+    fn take_programmed(&self) -> Vec<PerformAction> {
+        std::mem::take(&mut *lock(&self.programmed))
     }
     fn take_actions(&self) -> Vec<PerformAction> {
         self.take_aged().into_iter().map(|(action, _)| action).collect()

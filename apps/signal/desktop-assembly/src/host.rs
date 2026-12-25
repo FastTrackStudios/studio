@@ -455,6 +455,17 @@ impl Desktop {
         let overrides = song.as_ref().and_then(|title| state.sheet.overrides.get(title)).cloned();
         let Some(tempo) = &state.tempo else { return };
         for open in state.tabs.heard_mut() {
+            // A tapped tempo is this song's: it stands until another is on.
+            if open.tempo_song != song {
+                open.tempo_song.clone_from(&song);
+                if let Some((_, live)) = open.live.as_ref().filter(|(_, live)| live.is_tapped()) {
+                    live.forget_tap();
+                    open.tempo_applied = None;
+                }
+            }
+            if open.is_tapped() {
+                continue;
+            }
             let Some(playing) = &open.playing else { continue };
             let id = playing.rig.playing();
             let key = (id.clone(), (tempo.bpm * 10.0).round() as i64);
@@ -558,16 +569,20 @@ impl Desktop {
             patch: id,
             ..point.clone()
         };
+        let change = state.auto.at(entry.0, &at, seconds, playing, now_ms);
+        // The place goes with the show from one change to the next: between
+        // them it's where the pedal put it, or a step is undone at once and
+        // the next one goes to the same section again.
         let place = Place { song, cue: point.cue };
-        if state.place != Some(place) {
+        if change != Change::Nothing && state.place != Some(place) {
             state.place = Some(place);
             state.unplayed = false;
             self.mark(state);
         }
-        match state.auto.at(entry.0, &at, seconds, playing, now_ms) {
+        match change {
             Change::Fire(_) => {
                 tracing::info!(song = %title, section = %spot.section, nth = spot.nth, bar = spot.bar, patch = %point.patch, "signal: a patch change");
-                self.pedal.act(action);
+                self.pedal.program(action);
             }
             Change::Held => {
                 tracing::info!(song = %title, section = %spot.section, held = ?state.auto.held(), "signal: a patch change held by hand")
@@ -982,9 +997,13 @@ fn sheet_to_edit(home: &Path) -> Result<CueSheet, String> {
 /// How many backups of the cue sheet are kept.
 const SHEET_BACKUPS: usize = 10;
 
+/// The seconds between two backups: a knob dragged saves the sheet over and
+/// over, and would leave ten backups of the same drag.
+const SHEET_BACKUP_EVERY: u64 = 300;
+
 /// `sheet` saved as the cue sheet in Signal's home `home`: the one it
 /// replaces kept as `cues.json.bak-<unix-secs>` (the last
-/// [`SHEET_BACKUPS`] of them), written through a temporary file so a crash
+/// [`SHEET_BACKUPS`] of them, [`SHEET_BACKUP_EVERY`] apart), written through a temporary file so a crash
 /// never leaves half a sheet. The one way the sheet is written.
 fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
     let path = home.join(CUE_SHEET);
@@ -993,8 +1012,12 @@ fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
-        std::fs::copy(&path, home.join(format!("{CUE_SHEET}.bak-{secs}"))).map_err(|why| format!("the cue sheet's backup: {why}"))?;
-        prune_backups(home);
+        let last = backups(home).last().map_or(0, |(at, _)| *at);
+        // A clock put back makes one too.
+        if secs.abs_diff(last) >= SHEET_BACKUP_EVERY {
+            std::fs::copy(&path, home.join(format!("{CUE_SHEET}.bak-{secs}"))).map_err(|why| format!("the cue sheet's backup: {why}"))?;
+            prune_backups(home);
+        }
     }
     let text = serde_json::to_string_pretty(sheet).map_err(|why| why.to_string())?;
     let temporary = home.join(format!("{CUE_SHEET}.tmp"));
@@ -1004,11 +1027,12 @@ fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
     Ok(())
 }
 
-/// The cue sheet's backups in `home` past the last [`SHEET_BACKUPS`],
-/// oldest first, removed.
-fn prune_backups(home: &Path) {
+/// The cue sheet's backups in `home`, oldest first, each with its time.
+fn backups(home: &Path) -> Vec<(u64, PathBuf)> {
     let prefix = format!("{CUE_SHEET}.bak-");
-    let Ok(entries) = std::fs::read_dir(home) else { return };
+    let Ok(entries) = std::fs::read_dir(home) else {
+        return Vec::new();
+    };
     let mut backups: Vec<(u64, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
@@ -1018,6 +1042,13 @@ fn prune_backups(home: &Path) {
         })
         .collect();
     backups.sort();
+    backups
+}
+
+/// The cue sheet's backups in `home` past the last [`SHEET_BACKUPS`],
+/// oldest first, removed.
+fn prune_backups(home: &Path) {
+    let backups = backups(home);
     let extra = backups.len().saturating_sub(SHEET_BACKUPS);
     for (_, path) in backups.into_iter().take(extra) {
         if let Err(why) = std::fs::remove_file(&path) {
@@ -1143,6 +1174,7 @@ impl SignalHost for Desktop {
                 live.footswitch = Some(self.pedal.clone());
                 // What was stepped with no rig there doesn't all play now.
                 let _ = self.pedal.take_actions();
+                let _ = self.pedal.take_programmed();
                 live
             });
             return Rc::new(held.unwrap_or_else(|| Live::unplugged(self.library_profile())));

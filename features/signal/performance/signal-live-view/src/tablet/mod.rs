@@ -349,8 +349,25 @@ pub fn SignalBrowser(live: LiveRef) -> Element {
 /// The rig with no page of it up (Home, a phone's setlist): the pedal and
 /// the songs' patch changes still play it. Draws nothing.
 #[component]
-pub fn SignalKept(live: LiveRef) -> Element {
+pub fn SignalKept(
+    live: LiveRef,
+    /// The set's song, for a Song switch pressed with the foot.
+    #[props(default)]
+    song: Option<SongSwitch>,
+    /// The song on's overrides: what a Boost flips and a Panic keeps.
+    #[props(default)]
+    overrides: Option<crate::adapter::SongOverridesNow>,
+) -> Element {
     let rig = use_hook(|| Rig::new(live.0.clone()));
+    let mut next = use_context_provider(|| SongNow(Signal::new(None))).0;
+    if *next.peek() != song {
+        next.set(song);
+    }
+    let mut on = rig.song;
+    let said = |song: &Option<crate::adapter::SongOverridesNow>| song.as_ref().map(|song| (song.title.clone(), song.overrides.clone()));
+    if said(&on.peek()) != said(&overrides) {
+        on.set(overrides);
+    }
     use_future(move || {
         let rig = rig.clone();
         async move {

@@ -311,7 +311,10 @@ impl SampleEngine {
         // Stealing a sounding line: clear its bookkeeping so the new note
         // owns it (the old note's voices release via the global fallback).
         let l = &mut self.lines[li];
-        l.note = None;
+        if let Some(note) = l.note.take() {
+            // No line owns it now: its key-up looks for it on every one.
+            self.stolen[usize::from(note & 127)] = true;
+        }
         l.order.clear();
         l.state = LegatoState::Idle;
         li
@@ -590,6 +593,23 @@ impl SampleEngine {
         }
         if self.patch.is_zoned() {
             let cur_line = self.cur_line as u8;
+            if std::mem::take(&mut self.stolen[usize::from(note & 127)]) {
+                // Its line was taken by a later note (a chord of more keys
+                // than lines): what it left there ends with the key, on
+                // whichever line it is. Struck again since, the line it has
+                // now ends as any other.
+                let ms = self.patch.spec.performance.sustain_noteoff_ms;
+                let release = ms_to_frames(ms, self.sample_rate).max(release_frames);
+                let owner = self.line_owning(note);
+                for line in (0..self.lines.len()).filter(|line| Some(*line) != owner) {
+                    self.voices.note_off_line(line as u8, note, Some(release));
+                }
+                if owner.is_none() {
+                    self.release_sample_notes[usize::from(note & 127)].clear();
+                    self.divisi_note_off(note);
+                    return;
+                }
+            }
             if self.script_legato_note_off(note) {
                 self.line_mut().order.retain(|&n| n != note);
                 return;
@@ -3553,10 +3573,10 @@ impl SampleEngine {
         if groups.is_empty() {
             if record_empty_miss {
                 self.sample_misses.set(self.sample_misses.get().saturating_add(1));
-                self.record_sample_miss(format!(
-                    "zone note={} velocity={velocity}",
-                    event_note.map_or_else(|| "event".to_string(), |note| note.to_string())
-                ));
+                match event_note {
+                    Some(note) => self.record_sample_miss(format_args!("zone note={note} velocity={velocity}")),
+                    None => self.record_sample_miss(format_args!("zone note=event velocity={velocity}")),
+                }
                 tracing::debug!(note = ?event_note, velocity, trigger = ?trigger, "zone miss");
             }
             return;
@@ -3580,6 +3600,11 @@ impl SampleEngine {
             self.forced_rr,
             &mut self.rr_slots_scratch,
         );
+        // Never grown here, on the audio thread: full, it starts over (the
+        // next take of a key may be the one it had last).
+        if self.zone_rr_last_slots.len() == RR_SLOTS_KEPT && last_slot.is_none() {
+            self.zone_rr_last_slots.clear();
+        }
         self.zone_rr_last_slots.insert(rr_key, selected_rr_slot);
 
         let mut choked_groups = std::mem::take(&mut self.zone_choked_scratch);
@@ -3917,7 +3942,10 @@ impl SampleEngine {
                     // when the pack ships no pedal-noise samples.
                     self.trigger_pedal_noise(true);
                 } else if was_held && !self.cc64_held {
-                    if let Some(orig) = self.no_pedal_articulation.take() {
+                    // One picked by a keyswitch under the pedal stays.
+                    if let Some(orig) = self.no_pedal_articulation.take()
+                        && self.find_pedal_pair(&orig) == Some(self.articulation)
+                    {
                         self.articulation = orig;
                     }
                     if self.patch.is_zoned() {

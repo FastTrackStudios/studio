@@ -275,13 +275,13 @@ fn cc1_layer_selection() {
 fn recent_miss_ring_keeps_bounded_latest_values() {
     let mut recent = VecDeque::new();
     for idx in 0..10 {
-        push_recent(&mut recent, format!("miss-{idx}"), 4);
+        push_recent(&mut recent, format_args!("miss-{idx}"), 4);
     }
-    push_recent(&mut recent, "miss-9".to_string(), 4);
+    push_recent(&mut recent, format_args!("miss-9"), 4);
 
     assert_eq!(recent.len(), 4);
-    assert_eq!(recent.front().map(String::as_str), Some("miss-6"));
-    assert_eq!(recent.back().map(String::as_str), Some("miss-9"));
+    assert_eq!(recent.front().map(|miss| miss.as_str()), Some("miss-6"));
+    assert_eq!(recent.back().map(|miss| miss.as_str()), Some("miss-9"));
 }
 
 #[test]
@@ -1642,4 +1642,25 @@ fn a_flex_envelope_beside_the_ahdsr_multiplies_its_steps() {
         n += 1;
     }
     assert!(n < 2_000, "{n}");
+}
+
+/// A chord of more keys than lines: the key whose line was taken still ends
+/// what it sounds when it comes up.
+#[test]
+fn a_key_whose_line_was_taken_still_lets_go() {
+    let mut eng = mono_legato_engine(&[60, 62]);
+    for n in 0..MAX_LINES {
+        let line = eng.alloc_free_line();
+        eng.lines[line].note = Some(60 + n as u8);
+        eng.lines[line].last_activity = 1 + n as u64;
+    }
+    let line = eng.alloc_free_line();
+    eng.lines[line].note = Some(90);
+    assert_eq!(eng.line_owning(60), None, "the first one's was taken");
+    let sound = Arc::new(crate::engine::cache::SampleData::from_f32(vec![0.5; 480_000], 1, 48_000, 480_000));
+    eng.voices
+        .spawn(Voice::new(sound, 60, VoiceKind::SustainLo, 0, 1.0, 48_000).with_line(line as u8));
+    eng.note_off(60);
+    render_ms(&mut eng, 3000);
+    assert_eq!(eng.voices.active_count(), 0, "its key is up");
 }

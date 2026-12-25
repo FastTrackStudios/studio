@@ -63,6 +63,8 @@ pub(super) struct Open {
     pub edited: bool,
     /// The patch and tempo (in tenths) its delays were last given.
     pub tempo_applied: Option<(String, i64)>,
+    /// The song that tempo was for.
+    pub tempo_song: Option<String>,
     /// It's to be made (Load), not only open.
     wanted: bool,
     /// Made once more: its profile changed under it.
@@ -86,6 +88,7 @@ impl Open {
             laid: Laid::default(),
             edited: false,
             tempo_applied: None,
+            tempo_song: None,
             wanted: false,
             again: false,
             lost: None,

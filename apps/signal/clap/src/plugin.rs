@@ -564,8 +564,12 @@ pub struct SignalClap {
     /// Where the last block ended while playing: a block that starts
     /// elsewhere is a seek.
     next_pos: Option<i64>,
-    /// A program change played live this block.
+    /// A program change played live, till the rig is there to take it.
     live_program: Option<u8>,
+    /// Where the host's controllers and wheel were last put, for the next
+    /// patch's player (`DocumentPlayer::meet`).
+    controllers: [u8; 128],
+    wheel: u16,
     /// The engine renders offline (CLAP's `render`): a seek waits for its
     /// replay.
     offline: bool,
@@ -615,6 +619,8 @@ impl Default for SignalClap {
             switches: Arc::new(Switches::new()),
             next_pos: None,
             live_program: None,
+            controllers: [sampler_bank::UNMOVED; 128],
+            wheel: 8192,
         }
     }
 }
@@ -763,7 +769,20 @@ impl Plugin for SignalClap {
         if frames == 0 || output.len() < 2 {
             return ProcessStatus::Normal;
         }
-        self.live_program = collect_events(context, &mut self.events, &mut self.marked, frames);
+        if let Some(program) = collect_events(context, &mut self.events, &mut self.marked, frames) {
+            self.live_program = Some(program);
+        }
+        // As they were before this block's, which the player hears itself. A
+        // block it doesn't hear is in the next one's.
+        let before = (self.controllers, self.wheel);
+        for (_, event) in &self.events {
+            match *event {
+                // Not the channel's mode messages (all notes off…).
+                LiveEvent::Cc { cc, value } if cc < 120 => self.controllers[usize::from(cc)] = value,
+                LiveEvent::Bend { raw } => self.wheel = raw,
+                _ => {}
+            }
+        }
         self.check_timeline(context, frames);
         self.check_patch(context, frames);
         // Live input came: the keyboard is warmed off this thread.
@@ -798,6 +817,7 @@ impl Plugin for SignalClap {
             silence(output, frames);
             return ProcessStatus::Normal;
         };
+        player.meet(&before.0, before.1);
         let transport = context.transport();
         let t = BlockTransport {
             playing: transport.playing,
@@ -927,7 +947,7 @@ impl SignalClap {
             rig.switch(asked);
         }
         status.playing.store(rig.playing(), Ordering::Relaxed);
-        if let Some(program) = self.live_program {
+        if let Some(program) = self.live_program.take() {
             rig.switch(rig.patch_of_program(program));
         }
         if !t.playing {

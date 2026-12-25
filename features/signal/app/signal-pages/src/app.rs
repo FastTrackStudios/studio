@@ -462,6 +462,50 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             choosing.set(false);
         }
     });
+    // The song on, for a Song switch, and its overrides: the rig's screen has
+    // them, and the rig played with no page of it up.
+    let song_switch = {
+        let host = host.clone();
+        move || {
+            order.read().is_some().then(|| SongSwitch {
+                title: up().map(|(_, row)| row.title),
+                next: EventHandler::new({
+                    let host = host.clone();
+                    move |()| {
+                        let order = order.peek();
+                        let Some(songs) = order.as_ref().map(RunningOrder::songs) else {
+                            return;
+                        };
+                        let next = up.peek().as_ref().map_or(0, |(at, _)| at + 1);
+                        if let Some(row) = songs.get(next) {
+                            host.0.choose(row.entry);
+                        }
+                    }
+                }),
+            })
+        }
+    };
+    let song_overrides = {
+        let host = host.clone();
+        move || {
+            edits();
+            up().and_then(|(_, row)| {
+                let (title, overrides) = host.0.song_overrides(row.entry)?;
+                let host = host.clone();
+                Some(signal_live_view::SongOverridesNow {
+                    title,
+                    overrides,
+                    on_edit: Callback::new(move |edit: signal_cues::OverrideEdit| {
+                        let done = host.0.edit_overrides(row.entry, edit);
+                        if done.is_ok() {
+                            edits += 1;
+                        }
+                        done
+                    }),
+                })
+            })
+        }
+    };
     // The rig's whole screen: the mode, the link and the song Session plays
     // in its top bar, the way back to the Overview at the foot bar's left.
     let screen = screen.map(|page| {
@@ -540,24 +584,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             }),
             // The song on's overrides of the profile's sounds (kept with
             // the song, in the cue sheet), and their edits.
-            overrides: {
-                edits();
-                up().and_then(|(_, row)| {
-                    let (title, overrides) = host.0.song_overrides(row.entry)?;
-                    let host = host.clone();
-                    Some(signal_live_view::SongOverridesNow {
-                        title,
-                        overrides,
-                        on_edit: Callback::new(move |edit: signal_cues::OverrideEdit| {
-                            let done = host.0.edit_overrides(row.entry, edit);
-                            if done.is_ok() {
-                                edits += 1;
-                            }
-                            done
-                        }),
-                    })
-                })
-            },
+            overrides: song_overrides(),
             // The player's own keys over Signal's.
             keys: Some(host.0.own_keys()).filter(|keys| !keys.trim().is_empty()),
             // A profile made in Build, loaded as the rig chooser loads one.
@@ -580,20 +607,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 }),
             }),
             // A Song switch, while a set is open: the next song, as ⏭.
-            song: order.read().is_some().then(|| SongSwitch {
-                title: up().map(|(_, row)| row.title),
-                next: EventHandler::new({
-                    let host = host.clone();
-                    move |()| {
-                        let order = order.peek();
-                        let Some(songs) = order.as_ref().map(RunningOrder::songs) else { return };
-                        let next = up.peek().as_ref().map_or(0, |(at, _)| at + 1);
-                        if let Some(row) = songs.get(next) {
-                            host.0.choose(row.entry);
-                        }
-                    }
-                }),
-            }),
+            song: song_switch(),
             engine: Some(EngineStatus {
                 mode: mode.name().to_owned(),
                 mode_words: mode.words(),
@@ -687,7 +701,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let splash = rsx! {
         {splash}
         if kept {
-            RigKept { key: "kept {made}", host: host.clone() }
+            RigKept { key: "kept {made}", host: host.clone(), song: song_switch(), overrides: song_overrides() }
         }
     };
     let title = tabs.read().active_rig().map_or_else(|| "Signal".to_owned(), |rig| rig.name.clone());
@@ -990,9 +1004,9 @@ fn ModeBar(
 
 /// The rig playing while none of its pages is up.
 #[component]
-fn RigKept(host: HostRef) -> Element {
+fn RigKept(host: HostRef, song: Option<SongSwitch>, overrides: Option<signal_live_view::SongOverridesNow>) -> Element {
     let live = use_hook(|| LiveRef(host.0.live()));
-    rsx! { signal_live_view::SignalKept { live } }
+    rsx! { signal_live_view::SignalKept { live, song, overrides } }
 }
 
 /// A rig page as the rig is now: the host's `live` (the rig playing, else

@@ -163,3 +163,36 @@ fn a_replaced_bank_comes_back_to_be_freed_and_the_queue_never_overfills() {
     assert_eq!(controller.collect(), 4, "the empty start and three replaced banks came back");
     controller.play(fixture.bank()).expect("room again");
 }
+
+/// The pedal pressed before the pack is in: a key let go of rings on.
+#[test]
+fn a_pedal_pressed_before_the_bank_came_is_down() {
+    let fixture = Fixture::new();
+    let mut last = [0.0f32; 2];
+    for (down, last) in last.iter_mut().enumerate() {
+        let (controller, mut processor) = Sampler::new(FRAMES);
+        let mut rig = Rig::new(&processor, &FORMAT);
+        let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
+        for n in 0..BLOCKS * 2 {
+            if n == 2 {
+                controller.play(fixture.bank()).expect("room for a bank");
+            }
+            rig.clear_inputs(FRAMES);
+            let input = rig.input::<Midi>(0).expect("a midi input");
+            match n {
+                0 => input.push(MidiEvent {
+                    offset: 0,
+                    bytes: [0xb0, 64, if down == 1 { 127 } else { 0 }],
+                }),
+                3 => input.push(MidiEvent::note_on(0, 0, 60, 100)),
+                8 => input.push(MidiEvent::note_off(0, 0, 60)),
+                _ => {}
+            }
+            rig.run(&mut processor, &block);
+            let out = rig.output::<Audio>(0).expect("an audio output");
+            *last = out.channel(0).iter().fold(0.0, |most, s| most.max(s.abs()));
+            block = block.next();
+        }
+    }
+    assert!(last[1] > 1e-3 && last[0] < last[1] / 10.0, "without the pedal, with it: {last:?}");
+}

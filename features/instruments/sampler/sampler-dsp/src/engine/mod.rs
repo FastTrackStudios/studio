@@ -400,6 +400,10 @@ pub type LineId = usize;
 /// more simultaneous lines than a section has players.
 pub const MAX_LINES: usize = 16;
 
+/// The takes last played that are remembered, one a trigger, key and
+/// velocity.
+const RR_SLOTS_KEPT: usize = 1792;
+
 /// Per-line monophonic legato state: the sounding note, key press order for
 /// last-note-priority fallback, the pending reactive transition countdown,
 /// and the line's CC1/CC2 dynamics (CC1 is per-channel in MIDI; a divisi
@@ -838,6 +842,9 @@ pub struct SampleEngine {
     /// Keys a trill pair absorbed without sounding them (their key-up is a
     /// no-op; the trill note is the lower key's).
     pub(crate) trill_silent: [bool; 128],
+    /// Keys whose line a later note took while they sounded: their voices
+    /// are on a line that isn't theirs.
+    pub(crate) stolen: [bool; 128],
     /// The marcato overlay switch (CC58 "with overlay" / "no overlay"; the
     /// shipped default is on), and whether the last marcato transition was
     /// hard (`$kbqnb`, which picks the overlay type).
@@ -1139,8 +1146,8 @@ pub struct SampleEngine {
     // Miss telemetry — interior-mutable so `make_voice`/`record_*` are `&self`.
     cache_misses: Cell<usize>,
     sample_misses: Cell<usize>,
-    recent_cache_misses: RefCell<VecDeque<String>>,
-    recent_sample_misses: RefCell<VecDeque<String>>,
+    recent_cache_misses: RefCell<VecDeque<Miss>>,
+    recent_sample_misses: RefCell<VecDeque<Miss>>,
 }
 
 impl SampleEngine {
@@ -1335,6 +1342,7 @@ impl SampleEngine {
             phrase_last_first: 0,
             phrase_rr: None,
             trill_silent: [false; 128],
+            stolen: [false; 128],
             marcato_overlay: true,
             marcato_kbqnb: false,
             suppress_random_tune: false,
@@ -1431,7 +1439,7 @@ impl SampleEngine {
             release_sample_notes: vec![ReleaseRecords::new(); 128],
             release_body_strike: vec![None; 128],
             zone_rr_random_state: TUNE_RNG_SEED,
-            zone_rr_last_slots: HashMap::with_capacity(128),
+            zone_rr_last_slots: HashMap::with_capacity(RR_SLOTS_KEPT),
             forced_rr: None,
             spawn_align_lead: None,
             spawn_extra_hold: 0,
@@ -3280,7 +3288,15 @@ pub fn velocity_gain(velocity: u8) -> f32 {
     v * v
 }
 
-fn push_recent(recent: &mut VecDeque<String>, value: String, limit: usize) {
+/// A miss in words, cut short to a length kept in place.
+type Miss = arrayvec::ArrayString<160>;
+
+/// `value` last in `recent`, of at most `limit`. Allocates nothing in a ring
+/// made with that room: a miss is told on the audio thread.
+fn push_recent(recent: &mut VecDeque<Miss>, value: std::fmt::Arguments<'_>, limit: usize) {
+    let mut words = Cut(Miss::new());
+    let _ = std::fmt::Write::write_fmt(&mut words, value);
+    let value = words.0;
     if recent.back() == Some(&value) {
         return;
     }
@@ -3669,5 +3685,17 @@ mod hole_detector_tests {
         assert_eq!(d.feed(0.0), None);
         d.reset();
         assert_eq!(d.feed(0.5), None, "the silence across a reset is not a hole");
+    }
+}
+
+/// What fits of what is written.
+struct Cut(Miss);
+
+impl std::fmt::Write for Cut {
+    fn write_str(&mut self, more: &str) -> std::fmt::Result {
+        for c in more.chars() {
+            self.0.try_push(c).map_err(|_| std::fmt::Error)?;
+        }
+        Ok(())
     }
 }
