@@ -235,9 +235,7 @@ keyflow-drive = { path = "features/music/chord-charts/keyflow-drive" }
 keyflow-export = { path = "features/music/chord-charts/keyflow-export" }
 keyflow-import = { path = "features/music/chord-charts/keyflow-import" }
 keyflow-pages = { path = "features/music/chord-charts/keyflow-pages" }
-keyflow-playback = { path = "features/music/chord-charts/keyflow-playback" }
 keyflow-web-assembly = { path = "apps/keyflow/web-assembly" }
-keyflow-web-engine-assembly = { path = "apps/keyflow/web-engine-assembly" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
 launcher-home = { path = "features/places/launcher/launcher-home" }
 launcher-model = { path = "features/places/launcher/launcher-model" }
@@ -344,6 +342,7 @@ media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
 media-store = { path = "features/project/media/media-store" }
 media-finding = { path = "features/project/media/media-finding" }
+media-pieces = { path = "features/project/media/media-pieces" }
 media-streaming = { path = "features/project/media/media-streaming" }
 media-streaming-conformance = { path = "features/project/media/media-streaming-conformance" }
 media-streaming-fake = { path = "features/project/media/media-streaming-fake" }

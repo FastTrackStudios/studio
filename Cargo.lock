@@ -12054,6 +12054,7 @@ dependencies = [
  "audio-item",
  "audio-session",
  "block2 0.6.2",
+ "chart-playback",
  "crash-report",
  "deterministic",
  "dioxus",
@@ -12068,9 +12069,7 @@ dependencies = [
  "item",
  "keyflow-desktop-assembly",
  "keyflow-pages",
- "keyflow-playback",
  "keyflow-web-assembly",
- "keyflow-web-engine-assembly",
  "launcher-home",
  "launcher-model",
  "launcher-view",
@@ -12250,7 +12249,6 @@ dependencies = [
  "setlist",
  "setlist-fake",
  "song",
- "song-base",
  "song-chart",
  "song-key",
  "telemetry-view",
@@ -12263,18 +12261,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "keyflow-playback"
-version = "26.12.3"
-dependencies = [
- "audio-item",
- "item",
- "serde",
- "serde_json",
- "tempo-map",
- "track",
-]
-
-[[package]]
 name = "keyflow-web-assembly"
 version = "26.12.3"
 dependencies = [
@@ -12282,6 +12268,7 @@ dependencies = [
  "architect",
  "audio-item",
  "chart",
+ "chart-playback",
  "chord-chart-view",
  "dioxus",
  "drive-access",
@@ -12295,13 +12282,14 @@ dependencies = [
  "keyflow-export",
  "keyflow-import",
  "keyflow-pages",
- "keyflow-playback",
  "launcher-model",
  "launcher-view",
  "library-bundle",
+ "midi-item",
  "pollster",
  "project",
  "project-document",
+ "serde",
  "serde_json",
  "session",
  "session-chart",
@@ -12311,43 +12299,18 @@ dependencies = [
  "setlist-drive",
  "setlist-files",
  "song-chart",
+ "studio-web-engine",
  "tempo-map",
  "text-files",
  "tracing",
  "track",
+ "transport",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-drive-access",
  "web-page",
  "web-sys",
  "web-time",
-]
-
-[[package]]
-name = "keyflow-web-engine-assembly"
-version = "26.12.3"
-dependencies = [
- "audio",
- "audio-item-player",
- "item",
- "keyflow-pages",
- "keyflow-playback",
- "media",
- "metronome",
- "midi",
- "midi-item",
- "midi-item-player",
- "processor",
- "sampler-bank",
- "sampler-dsp",
- "sampler-engine",
- "serde_json",
- "tempo-map",
- "thiserror 2.0.21",
- "time 26.12.3",
- "timebase",
- "transport",
- "transport-engine",
 ]
 
 [[package]]
@@ -13990,6 +13953,16 @@ version = "26.12.3"
 dependencies = [
  "schemars",
  "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "media-pieces"
+version = "26.12.3"
+dependencies = [
+ "hound",
+ "symphonia",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

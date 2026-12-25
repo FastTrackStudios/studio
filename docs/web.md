@@ -486,53 +486,52 @@ The site's `config.json` for Keyflow is `{ "drive": "/studio/api", "callback": "
 
 ### Keyflow's sound (`apps/keyflow`)
 
-Keyflow's Play is a small module of its own, not Studio's engine: Studio's has
-no MIDI items and its graph and sampler stack would come with it.
+Keyflow's Play is the browser's one engine (`studio-web-engine`, the graph
+Session runs), told the song with its chart's piano as one more track.
 
 ```
 page (keyflow_web_assembly::playback::WebPiano, a `Playback`)
    │  Play pressed: AudioContext made and resumed there (UNLOCK), then
    ▼
 /engine/keyflow-engine.js ── sound.json → the module and the piano, hashed, in /assets
-   │  follow(json), media landed a second at a time, play/stop/mix
+   │  follow(json): the song whole once, then the edits that bring it to the next
+   ▼
+/engine/studio-engine.js ── decoder-worker.js: recordings, a piece at a time
+   │
    ▼  (a MessagePort)
-/engine/keyflow-processor.js (AudioWorklet) ── keyflow-web-engine.<hash>.wasm
-      apps/keyflow/web-engine-assembly: chain.rs:
-      transport-engine → midi-item-player → sampler-engine (the piano)
-                       + audio-item-player (the recording), mixed
+/engine/engine-processor.js (AudioWorklet) ── studio-web-engine.<hash>.wasm
 ```
 
-- **Crates.** `keyflow-playback` (library): `Follow`, the wire form of what is
-  heard. `keyflow-web-engine-assembly` (assembly): `KeyflowEngine`, which the
-  worklet drives through a plain C ABI (`abi.rs`, no wasm-bindgen glue: text
-  is the page's to encode, the report a pointer to 7 numbers). The desktop
-  plays through Session's engine instead: a native test there renders the same
-  chart on both and compares samples.
-- **Build.** `web/engine/build.sh --module keyflow` makes
-  `dist/keyflow-web-engine.wasm` (3.9 MB; Studio's module is unchanged and
-  still the default). `just keyflow-engine-into <dir> [<hashed dir>]` puts it,
-  the two JS files and the piano beside an app; `just web-app-keyflow` runs it
-  with the module and the piano in the bundle's `assets/`: the server marks
-  those immutable and everything of `/engine` `no-store`.
+- **What is told.** `playback::Telling` makes each `Told` from what the window
+  hears: the song as it's played (`chart_playback::played_only`), its recordings
+  named by their id on Drive, and the piano (`chart_playback::with_piano`),
+  whose level and mute are its own track's. What changed since is told as the
+  project's own edits (`session_text::changes`), so the notes sounding carry on.
+- **Build.** `web/engine/build.sh` makes `dist/studio-web-engine.wasm` (11.8 MB,
+  3.7 MB gzipped) and `dist/media-decoder.wasm`. `just keyflow-engine-into <dir>
+  [<hashed dir>]` puts them, the scripts and the piano beside an app; `just
+  web-app-keyflow` runs it with the module and the piano in the bundle's
+  `assets/`: the server marks those immutable and everything of `/engine`
+  `no-store`.
 - **The piano** is Salamander Grand, CC-BY 3.0 (`THIRD_PARTY.md`), a
   `.signalpack` from `$KEYFLOW_PIANO` or the content folder, copied under its
   hash, never committed. It stays compressed in the worklet (14 MB): decoded
-  whole it was 300 MB, enough for a phone to close the page. `follow` decodes
-  the samples the chart's notes play before they are played, `strike` the one
-  it strikes, and the keys often played (C2 to C6) follow one at a time while
-  nothing sounds; all held as 16-bit, at most about 60 MB over many songs. Some
-  milliseconds each, on the audio thread, so the page holds a press of Play
-  until the chart is in and the clock steady. A two-page chart: 28 samples,
-  30 MB; the module's memory 65 to 76 MB, where it was 337.
-- **Recordings** are fetched by signed URL, decoded by the page
-  (`decodeAudioData`) and landed whole in the worklet's memory; the module's
-  imports are only what wasm-bindgen's glue declares (the sampler's graph names
-  `web-sys` through `studio-utils`) and are stubbed to throw if reached.
+  whole it was 300 MB, enough for a phone to close the page. The samples the
+  chart's notes play are decoded before they are played, the one a press
+  strikes as it's struck, and the keys often played (C2 to C6) follow a little
+  with each block; all held as 16-bit, at most about 60 MB. The page holds a
+  press of Play until the chart is in and the clock steady.
+- **Recordings** are read by signed URL, by range, in a worker, and never held
+  whole: a WAV where its samples are, MP3, M4A, FLAC and Ogg Vorbis by
+  `media-decoder.wasm` (`media-pieces`, `web/engine/decoder-module`), fetched
+  for the first such file. A server that takes no ranges sends the file once,
+  kept as it came.
 - **Check:** `tests/web/keyflow-check.mjs` (playback at a phone's and a desktop's
   size on the examples; with a Drive node, a song with an mp3 beside it, heard at
   its own level, and a song whose recording is missing). Native:
-  `cargo test -p keyflow-web-engine-assembly` (needs the pack: `KEYFLOW_PIANO`
-  or the content folder; skipped without).
+  `cargo test -p keyflow-web-assembly pitches` (needs the pack: `KEYFLOW_PIANO`
+  or the content folder; skipped without), and `studio-web-engine`'s own against
+  the desktop's engine.
 
 **What every implementation promises** is `drive-access-conformance`: a
 folder lists its files and folders with their sizes; a file reads back

@@ -4,9 +4,11 @@
 // The page hands it the compiled module (processorOptions.module), then
 // talks over the port:
 //   {type: 'describe', id, channels, frames, sourceRate}  a media file
+//   {type: 'forget', id}                                  nothing plays it any more
 //   {type: 'land', id, chunk, samples}                    a decoded chunk
 //   {type: 'command', ref, json}                          a Command, as JSON
 //   {type: 'instrument', ref, name, pack}                 an instrument's `.signalpack`, bytes
+//   {type: 'ping', ref}                                   answered once what came before is done
 //   {type: 'tap', ref, frames}                            send back the next frames played
 // and hears back {type: 'wants', list}, {type: 'instruments', list} (those the
 // project's tracks play and it hasn't, each named once), {type: 'report', report},
@@ -105,6 +107,15 @@ class StudioEngineProcessor extends AudioWorkletProcessor {
         this.write(utf8(m.id));
         this.wasm.describe(m.channels, m.frames, m.sourceRate);
         this.flushWants();
+        break;
+      case 'forget':
+        this.write(utf8(m.id));
+        this.wasm.forget();
+        break;
+      // Everything asked before it has been done.
+      case 'ping':
+        this.flushWants();
+        this.port.postMessage({ type: 'done', ref: m.ref, refused: null });
         break;
       case 'land': {
         const id = utf8(m.id);
