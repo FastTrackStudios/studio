@@ -9,14 +9,13 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, OrgId, SignIn};
 use drive_access_fake::{FakeDrive, Network};
-use kept_drive_access::memory::Memory;
 use keyflow_desktop_assembly::live::{Between, Person};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow, Opener};
 use keyflow_pages::supply::{MarksKept, Offer, Reader, Supply};
 
 use crate::desktop;
-use keyflow_web_assembly::account::{ASIDE, Later, Place, Signs, Theirs, is_theirs};
+use keyflow_web_assembly::account::{ASIDE, InMemory as Memory, Later, Place, Signs, Theirs, is_theirs};
 
 const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
 const HARBOR: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";

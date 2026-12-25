@@ -122,7 +122,6 @@ fontique.workspace = true
 [dev-dependencies]
 # src/account_tests.rs: signing in, sending and signing out, on a Drive in memory.
 drive-access.workspace = true
-kept-drive-access.workspace = true
 keyflow-drive.workspace = true
 drive-access-fake.workspace = true
 chart.workspace = true

@@ -50,6 +50,9 @@ pub fn is_theirs(from: &str) -> bool {
     from.starts_with("Studio/") && !Path::new(from).is_absolute()
 }
 
+/// A device that keeps its things in memory, for the tests of an app over this.
+pub type InMemory = kept_drive_access::memory::Memory;
+
 /// Something answered later.
 pub type Later<T> = Pin<Box<dyn Future<Output = T>>>;
 
