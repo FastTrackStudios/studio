@@ -382,7 +382,7 @@ async function walk(origin, size) {
         check(at(`${name}: its tab is the one lit`), (await litTab()) === name, await litTab());
         const footNow = (await rect(".as-foot"))?.y ?? ih;
         check(at(`${name}: the sheet stands on the foot, the foot stays in sight`), Math.abs(sheet.bottom - footNow) <= 2 && footNow < ih - 40, `sheet ends ${Math.round(sheet.bottom)}, foot at ${Math.round(footNow)}`);
-        check(at(`${name}: the sheet has the shell's handle and a title`), (await present("[data-sheet-handle]")) && /\S/.test(await evaluate(`document.querySelector("[data-sheet-handle]").innerText`)));
+        check(at(`${name}: the sheet has the shell's handle, named`), (await present("[data-sheet-handle]")) && /\S/.test(await evaluate(`document.querySelector("[data-sheet-handle]").getAttribute("aria-label")`)));
         check(at(`${name}: one sheet at a time`), (await evaluate(`document.querySelectorAll("[data-sheet]").length`)) === 1);
         const room = await chartAt();
         check(at(`${name}: the chart keeps room above it`), !!room.view && room.view.bottom <= sheet.y + 1 && room.view.h >= 100, room.view && `${Math.round(room.view.h)}`);
@@ -495,7 +495,7 @@ async function walk(origin, size) {
         await page("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
         const tall = size.height > size.width ? 520 : 300;
         await resize(size.width, tall);
-        const line = await evaluate(`(() => { const s = getSelection(); if (!s || !s.rangeCount) return null; const rects = s.getRangeAt(0).getClientRects(); const r = rects[0] ?? s.getRangeAt(0).startContainer.parentElement?.getBoundingClientRect(); return r ? { y: r.y, bottom: r.bottom } : null; })()`);
+        const line = await evaluate(`(() => { const s = getSelection(); if (!s || !s.rangeCount) return null; const at = s.getRangeAt(0).startContainer, e = at.nodeType === 1 ? at : at.parentElement; const r = s.getRangeAt(0).getClientRects()[0] ?? (e?.closest(".cm-line") ?? e)?.getBoundingClientRect(); return r ? { y: r.y, bottom: r.bottom } : null; })()`);
         const shorter = await rect('[data-sheet="text"]');
         const footShort = Math.min(...(await tabs()).map((t) => t.y));
         check(at("with a keyboard's height gone, the sheet fits what's left"), !!shorter && shorter.bottom <= tall + 1 && shorter.y >= 0 && shorter.bottom <= footShort + 2, shorter && `${Math.round(shorter.y)}–${Math.round(shorter.bottom)} of ${tall}`);
