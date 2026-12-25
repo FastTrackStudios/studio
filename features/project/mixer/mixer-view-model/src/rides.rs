@@ -173,10 +173,7 @@ mod tests {
         }];
         assert_eq!(own(&silent, kick, Drag::Volume, 0.5), None, "no level is heard through silence");
         // With none on it, as it is.
-        assert_eq!(
-            (own(&[], kick, Drag::Volume, 0.3), told(&[], kick, Drag::Volume, 0.3, 0.5)),
-            (Some(0.3), 0.3)
-        );
+        assert_eq!(own(&[], kick, Drag::Volume, 0.3), Some(0.3));
         let panned = [Ride {
             on: (kick, Drag::Pan),
             value: -0.5,

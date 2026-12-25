@@ -1005,7 +1005,11 @@ pub fn EngravedPage(
             #[cfg(target_arch = "wasm32")]
             let _ = document::eval(&touch::glide(to, was as f64 / 1000.0, near)).await;
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some((x, y)) = to {
+            {
+                let (x, y) = to.unwrap_or_else(|| {
+                    let back = |at, view| touch::gone_back(at, view, was as f64 / 1000.0, near);
+                    (back(offset.x, view.size.width), back(offset.y, view.size.height))
+                });
                 let to = dioxus::html::geometry::PixelsVector2D::new(x, y);
                 let _ = data.scroll(to, ScrollBehavior::Instant).await;
             }

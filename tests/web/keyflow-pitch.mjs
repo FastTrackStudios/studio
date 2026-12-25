@@ -18,11 +18,13 @@ export async function pitches({ rate, keys, dist = '/engine/' }) {
   try {
     context.resume();
     const engine = await KeyflowEngine.open({ context, dist: new URL(dist, location.href) });
+    // A song with a piano: the page's.
+    engine.follow(JSON.stringify({ ...own.told, song: own.song, edits: [], media: [] }));
     for (const end = performance.now() + 30000; engine.piano !== 'ready' && performance.now() < end; ) await wait(50);
     if (engine.piano !== 'ready') throw new Error(`the piano: ${engine.piano} ${engine.pianoWhy ?? ''}`);
     await wait(500);
     const analyser = new AnalyserNode(context, { fftSize: 16384 });
-    engine.node.connect(analyser);
+    engine.studio.node.connect(analyser);
     const sound = new Float32Array(analyser.fftSize);
     const hz = (key) => 440 * 2 ** ((key - 69) / 12);
     const strength = (at) => {

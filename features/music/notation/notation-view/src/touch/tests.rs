@@ -295,3 +295,14 @@ fn the_page_held_near_goes_along_only_when_the_place_leaves_the_middle() {
     let to = brought_across(570.0, 200.0, 390.0, false, 190.0);
     assert!((570.0 - to - 190.0).abs() < 0.01, "{to}");
 }
+
+#[test]
+fn a_page_let_go_of_is_seen_from_its_top_again() {
+    // Near, scrolled past its title: the whole line back, and the title.
+    assert!(gone_back(60.0, 500.0, 2.0, 1.0).abs() < 0.01);
+    assert!(gone_back(300.0, 390.0, 2.0, 1.0) >= 0.0);
+    // Far down a long one: about the middle of what was seen.
+    assert!((gone_back(4000.0, 500.0, 2.0, 1.0) - 1875.0).abs() < 0.01);
+    // Nearer: from the corner it was at.
+    assert!((gone_back(60.0, 500.0, 1.0, 2.0) - 60.0).abs() < 0.01);
+}
