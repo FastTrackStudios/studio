@@ -19,8 +19,10 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 
+use crate::here::Here;
 use crate::library::{self, Keeper, Unsaved};
 use crate::rooms::Rooms;
+use crate::sets::{Reads, Whose, use_whose};
 use crate::unwritten::Unwritten;
 use annotations::Annotations;
 use dioxus::prelude::*;
@@ -31,6 +33,7 @@ use keyflow_drive::{Account, Listed, Waiting, session_path};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::live::Live;
 use keyflow_pages::naming::filed;
+use keyflow_pages::setlists::Setlists;
 use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_pages::supply::{Banner, MarksKept, Offer, Reader, Reading, Shelf};
 use project::{Project as _, ProjectState};
@@ -90,6 +93,27 @@ pub struct Place<D, S> {
     pub entry: fn(&Path) -> Option<Entry>,
     /// Resolves once every write to this device's charts has ended.
     pub settled: fn() -> Later<()>,
+    /// The pages of the account's setlists: nobody's until someone signs in.
+    pub sets: AccountSets,
+}
+
+/// The account's setlists in the window, and whether its page shows them.
+#[derive(Clone)]
+pub struct AccountSets {
+    whose: Whose,
+    shown: Signal<bool>,
+}
+
+/// The pages the account's setlists have in this window, whoever signs in to
+/// it. `looked`: the setlists' page is up; `said` tells what couldn't be done.
+pub fn use_account_sets(looked: ReadSignal<bool>, said: Callback<String>) -> AccountSets {
+    let shown = use_signal(|| false);
+    let today = use_hook(crate::sets::today);
+    let seen = use_memo(move || looked() && shown());
+    AccountSets {
+        whose: use_whose(|| None, None, seen.into(), today, said),
+        shown,
+    }
 }
 
 /// The account, open in this window.
@@ -104,6 +128,7 @@ struct Open<D, S> {
     keeper: Rc<Keeper<Kept<D, S>, S>>,
     marks: MarksKept,
     rooms: Option<Rooms>,
+    sets: Reads,
 }
 
 /// The window's account: nobody's until someone signs in.
@@ -359,6 +384,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         let rooms = (self.place.rooms)(&drive, &org, &who, &account);
         let keeper = Keeper::new(account.clone(), self.keyflow, unsaved.clone(), unwritten.clone(), rooms.clone());
         let marks = self.marks(&account, &who);
+        let device = self.place.unsent.clone();
+        let sets = crate::sets::reads(kept.clone(), org.clone(), device.clone(), Some(&who), Here::new(device));
         let open = Open {
             drive,
             kept,
@@ -370,6 +397,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             keeper,
             marks,
             rooms,
+            sets,
         };
         (Rc::new(open), resumed)
     }
@@ -400,8 +428,19 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
             Some(read) => (read.0)(entry),
             None => Box::pin(async { Err("nothing here can read it".to_owned()) }) as Reading,
         };
+        let AccountSets { whose, shown } = &self.place.sets;
+        whose.read_from(Some(open.sets.clone()));
         let mut supply = self.keyflow.supply;
         if let Some(supply) = &mut *supply.write() {
+            supply.account_sets = Some(keyflow_pages::setlists::AccountSets {
+                name: "Your account".to_owned(),
+                sets: Setlists {
+                    // The account's charts are songs of its library already.
+                    add_chart: None,
+                    ..whose.sets.clone()
+                },
+                shown: *shown,
+            });
             supply.read = Some(Reader(Rc::new(read)));
             supply.marks = Some(MarksKept(Rc::new(marks)));
             supply.shelf = Some(Shelf {
@@ -651,10 +690,19 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         unsent
     }
 
+    /// Whether every change to the setlists is on Drive, those an earlier
+    /// window left too.
+    async fn sets_sent(&self, open: &Open<D, S>) -> bool {
+        let sent = self.place.sets.whose.sent(WRITING_STEP_MS * 100).await;
+        let key = setlist_drive::on_device::key(&open.org, Some(&open.who));
+        sent && !setlist_drive::on_device::left_something(&self.place.unsent, &key).await
+    }
+
     /// Sign out, once what was changed is on Drive (or, asked to, here).
     pub async fn sign_out(self: Rc<Self>, unsendable: Unsendable) {
         let open = self.open.borrow().clone();
         let mut marks_left = Vec::new();
+        let mut sets_left = false;
         if let Some(open) = &open {
             self.say("Sending what you changed…", None, Vec::new());
             let unsent = self.unsent(open).await;
@@ -665,6 +713,10 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
                 if !names.contains(&name) {
                     names.push(name);
                 }
+            }
+            sets_left = !self.sets_sent(open).await;
+            if sets_left {
+                names.push("your setlists".to_owned());
             }
             match unsendable {
                 _ if names.is_empty() => {}
@@ -695,7 +747,11 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         }
         self.begin();
         self.leave(open.as_deref(), &marks_left).await;
-        self.nobody(Some("You're signed out."));
+        self.nobody(Some(match sets_left {
+            false => "You're signed out.",
+            // As its marks do: a set is of the account's songs, and nothing without them.
+            true => "You're signed out. What you changed in your setlists waits here, and is sent when you sign in again.",
+        }));
     }
 
     /// Each of `songs` made a chart of this device, by a name nothing there has.
@@ -731,8 +787,12 @@ impl<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static> Theirs<D, S>
         if let Some(supply) = &mut *supply.write() {
             supply.read.clone_from(&self.own_read);
             supply.shelf = None;
+            supply.account_sets = None;
             supply.marks.clone_from(&self.own_marks);
         }
+        let AccountSets { whose, mut shown } = self.place.sets.clone();
+        shown.set(false);
+        whose.read_from(None);
         self.changed.borrow_mut().clear();
         *self.open.borrow_mut() = None;
     }
