@@ -232,6 +232,14 @@ fn another_song_s_recording_of_the_same_name_is_its_own() {
         let loud = loudest(&listen(&desk.engine, RATE, 2.0));
         assert_eq!(loud > 0.05, sounds, "{}: {loud}", file.display());
     }
+    // What the first was undone by is let go: a phone runs out of memory of it.
+    let undo = || {
+        desk.engine
+            .project
+            .execute(project::ProjectAction::History(project::HistoryAction::Undo))
+    };
+    assert!(undo().is_ok(), "the second's coming is one step");
+    assert!(undo().is_err(), "and there's nothing before it");
 }
 
 #[test]
