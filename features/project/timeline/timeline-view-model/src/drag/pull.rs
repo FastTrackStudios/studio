@@ -127,8 +127,8 @@ pub fn marker_near(items: &[&Item], at: f64, near: f64) -> Option<f64> {
         .iter()
         .filter(|item| !item.reversed)
         .flat_map(|item| {
-            let inside = |place: &f64| (item.position..item.end()).contains(place);
-            item.stretch_markers.iter().map(|marker| place(item, marker)).filter(inside)
+            let inside = move |place: &f64| (item.position..item.end()).contains(place);
+            item.stretch_markers.iter().map(move |marker| place(item, marker)).filter(inside)
         })
         .filter(|place| (place - at).abs() <= near)
         .filter(|place| !items.iter().any(|item| is(*place, item.position) || is(*place, item.end())))
@@ -141,11 +141,12 @@ pub fn marker_near(items: &[&Item], at: f64, near: f64) -> Option<f64> {
 #[must_use]
 pub fn pulled<'a>(items: &[&'a Item], note: f64, to: f64) -> Vec<(&'a Item, Vec<ItemAction>)> {
     let recordings: Vec<&'a Item> = items.iter().copied().filter(|item| item.kind == audio_item::KIND).collect();
-    let has = |item: &&&'a Item| (item.position..item.end()).contains(&note);
+    let has = |item: &&'a Item| (item.position..item.end()).contains(&note);
     let Some(parts) = recordings
         .iter()
+        .copied()
         .filter(has)
-        .map(|item| Part::of(item))
+        .map(Part::of)
         .collect::<Option<Vec<Part<'a>>>>()
     else {
         return Vec::new();
