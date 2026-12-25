@@ -74,6 +74,8 @@ pub struct Touch {
     pub extends: bool,
     /// The next root is the bass.
     pub bass: bool,
+    /// The bass was just chosen: a sign is put on it.
+    pub under: bool,
     /// How far on the next chord goes.
     pub pace: Pace,
     /// The chord just written, while it's the one being shaped.
@@ -169,6 +171,10 @@ pub fn quality(now: &str, pressed: &str) -> String {
         .into_iter()
         .find(|number| plain.contains(number) && !plain.contains("add"));
     match pressed {
+        // The added ninth made a ninth chord.
+        "9" | "11" | "13" if number.is_none() && plain.ends_with("add9") => format!("{}{pressed}", plain.trim_end_matches("add9")),
+        // Down to the seventh of the minor chord there is.
+        "7" if matches!(plain.as_str(), "m9" | "m11" | "m13") => "m7".to_owned(),
         "9" | "11" | "13" => match number {
             // The same again: the seventh it was over.
             Some(had) if had == pressed => now.replacen(had, "7", 1),
@@ -314,11 +320,12 @@ impl Keyflow {
     /// Chords, marks and words stand off the staff: for them, and as a chart
     /// opens, the whole line is across the view.
     #[must_use]
-    pub fn touch_aim(&self) -> Aim {
+    pub fn touch_aim(&self, written: Option<Selected>) -> Aim {
         let (pane, typing) = (self.touch_pane(), self.page.read().typing.is_some());
         Aim {
             space: self.note_space().filter(|_| (self.touch)().placed),
             handles: pane.is_none() || (pane == Some(Pane::Select) && !typing),
+            section: written,
         }
     }
 
@@ -350,6 +357,8 @@ impl Keyflow {
 
     /// `pane` chosen: in or out of note input with it.
     pub fn choose_pane(mut self, pane: Pane) {
+        // Text just typed is the chart the next keys write in.
+        self.flush_typed();
         let (mode, by_degree) = {
             let input = &self.page.peek().input;
             (input.mode, input.by_degree.is_some())
@@ -362,6 +371,7 @@ impl Keyflow {
                 qualities: None,
                 choices: None,
                 bass: false,
+                under: false,
                 extends: false,
                 rest: false,
                 wrote: None,
@@ -380,6 +390,9 @@ impl Keyflow {
         }
         match pane {
             Pane::Duration => self.touch_lengths(),
+            // A phone's text is the chart's own, all of it ([`crate::text_mode`]).
+            Pane::Text if self.phone() && mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
+            Pane::Text if self.phone() => {}
             Pane::Text if mode != Mode::Syntax => self.touch_does(ChartViewAction::NoteInputViaSyntax),
             Pane::Notes if mode != Mode::NoteName || by_degree => self.touch_does(ChartViewAction::NoteInputByName),
             Pane::Select | Pane::Chords | Pane::Marks if mode.is_input() => self.touch_does(ChartViewAction::LeaveChartInput),
@@ -409,6 +422,7 @@ impl Keyflow {
 
     /// Done editing: a phone's chart is alone again, a tablet's bar goes.
     pub fn touch_done(mut self) {
+        self.flush_typed();
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }
@@ -503,6 +517,11 @@ mod tests {
         assert_eq!(presses(&["7", "b9", "b9"]), "7");
         assert_eq!(presses(&["7", "b9", "13"]), "13b9");
         assert_eq!(presses(&["sus4", "9"]), "9sus4");
+        assert_eq!(
+            [presses(&["add9", "9"]), presses(&["m", "add9", "11"])],
+            ["9", "m11"].map(str::to_owned)
+        );
+        assert_eq!([presses(&["m7", "9", "7"]), presses(&["9", "7"])], ["m7", "7"].map(str::to_owned));
         assert_eq!([presses(&["m", "6"]), presses(&["m", "6", "6"])], ["m6", "m"].map(str::to_owned));
         let on = |now: &str| {
             crate::chord_pad::MORE

@@ -39,6 +39,8 @@ pub struct Aim {
     pub space: Option<f64>,
     /// Whether what's selected has its two handles.
     pub handles: bool,
+    /// The section this is in, shown as large as goes whole.
+    pub section: Option<Selected>,
 }
 
 /// What the fingers just said.
@@ -968,6 +970,46 @@ pub fn two_bars_near(geometry: &Geometry, bar: u32, width: f64) -> Option<f64> {
         .collect();
     let widest = line.windows(2).map(|pair| pair[1].x + pair[1].w - pair[0].x).fold(on.w, f64::max);
     Some((((width - 2.0 * BESIDE) / widest * 4.0).floor() / 4.0).max(ZOOM.0))
+}
+
+/// How near a section is shown: from all of a long one, to a short one large.
+const SECTION: (f64, f64) = (0.75, 2.0);
+/// The room kept over and under a section shown, on screen: its chord
+/// symbols are over its bars.
+const ROUND: f64 = 24.0;
+
+/// The section `selected` is in: its name and its bars, together.
+#[must_use]
+pub fn section_of(geometry: &Geometry, selected: Selected) -> Option<Rect> {
+    let bars = || geometry.of_kind("bar");
+    let section = match selected {
+        Selected::Section(section) => section,
+        other => {
+            let bar = other.bar()?;
+            bars().find(|anchor| anchor.num("number") as u32 == bar)?.num("section") as u32
+        }
+    };
+    bars()
+        .filter(|anchor| anchor.num("section") as u32 == section)
+        .map(|anchor| anchor.rect)
+        .chain(gesture::rect_of(geometry, Selected::Section(section)))
+        .reduce(|a, b| {
+            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+            Rect {
+                x,
+                y,
+                w: (a.x + a.w).max(b.x + b.w) - x,
+                h: (a.y + a.h).max(b.y + b.h) - y,
+            }
+        })
+}
+
+/// How near `section` is shown to be seen whole in a view of `view`, in
+/// quarters: it doesn't stir with every letter typed.
+#[must_use]
+pub fn section_near(section: Rect, view: (f64, f64)) -> f64 {
+    let fits = (view.0 / section.w.max(1.0)).min((view.1 - 2.0 * ROUND) / section.h.max(1.0));
+    ((fits * 4.0).floor() / 4.0).clamp(SECTION.0, SECTION.1)
 }
 
 /// The room kept beside the bars being written, on screen.
