@@ -26,6 +26,7 @@ mod playback_cursor;
 mod push_action;
 mod push_chords;
 mod rhythm_chart_layout;
+mod stays_whole;
 #[path = "tests/027_stop_signs.rs"]
 mod stop_signs;
 #[path = "tests/018_visual_rhythm.rs"]

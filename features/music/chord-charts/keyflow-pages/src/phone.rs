@@ -458,14 +458,14 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
 #[component]
 fn InputModes() -> Element {
     let keyflow: Keyflow = use_context();
-    let mode = keyflow.page.read().input.mode;
+    let page = keyflow.page.read().clone();
     rsx! {
         div {
             "data-phone": "input-modes",
             style: "flex:none; display:flex; padding:2px; border-radius:12px; background:var(--as-bg); border:1px solid var(--as-border);",
-            for each in InputMode::ALL {
+            for each in InputMode::SHOWN {
                 {
-                    let lit = mode == each.mode();
+                    let lit = crate::palette::lit(Action::Input(each), &page, &[]);
                     let (bg, ink) = if lit { ("var(--as-accent)", "#ffffff") } else { ("transparent", "var(--as-muted)") };
                     let action = Action::Input(each);
                     rsx! {

@@ -567,6 +567,8 @@ fn alt_on_an_edge_stretches_the_same_content_about_the_other() {
     assert_eq!(fades(&longer, A), (1.0, 0.0));
     let shorter = after(&song, &none, (at(2.0, VOX), at(3.0, VOX)), Held::ALT);
     assert_eq!((span(&shorter, A), shorter.items.get(A).unwrap().rate), ((3.0, 4.0), 2.0));
+    let snaps = [&longer, &shorter].map(|song| song.items.get(A).unwrap().snap_offset);
+    assert_eq!(snaps, [3.8, 0.95], "still on its place in the content");
 }
 
 // ── snapping to neighbours ───────────────────────────────────────────

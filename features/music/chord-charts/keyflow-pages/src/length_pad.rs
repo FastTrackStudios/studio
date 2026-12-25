@@ -13,7 +13,7 @@ use crate::actions::{Action, NOTE_VALUES, value_name};
 use crate::chord_pad::{MORE, QUALITIES};
 use crate::parts::Glyph;
 use crate::state::Keyflow;
-use crate::touch_bar::{BACK, DOWN, Does, Key, Line, SIDE, UP};
+use crate::touch_bar::{BACK, DOWN, Does, Key, Line, NextRow, SIDE, UP};
 use crate::touch_edit::{Pane, is_on, quality};
 
 /// What duration mode is remembered as.
@@ -149,6 +149,36 @@ impl Keyflow {
         self.touch_does(length(value));
     }
 
+    /// Into duration mode, or out of it.
+    pub(crate) fn toggle_lengths(self) {
+        if self.page.peek().input.by_degree.is_some() {
+            self.remember_lengths(false);
+            self.touch_does(V::LeaveChartInput);
+        } else {
+            self.choose_pane(Pane::Duration);
+        }
+    }
+
+    /// Shift and a digit in duration mode, where the digit alone is a degree:
+    /// the length that digit is in note input. By the key's place (`Digit5`):
+    /// what Shift types there is another character on each keyboard.
+    pub(crate) fn length_key(self, code: &str, held: Held) -> bool {
+        let shifted = held.shift && !held.ctrl && !held.alt;
+        if !shifted || *self.text_focused.peek() || self.space() != crate::actions::SpaceId::Chart {
+            return false;
+        }
+        let (entering, typing) = {
+            let page = self.page.peek();
+            (page.input.by_degree.is_some(), page.typing.is_some())
+        };
+        let digit = code.strip_prefix("Digit").and_then(|digit| digit.parse().ok());
+        let Some(value) = digit.and_then(Value::from_key).filter(|_| entering && !typing) else {
+            return false;
+        };
+        self.press_length(value);
+        true
+    }
+
     fn press_degree(mut self, degree: u8, octave: i8) {
         self.in_lengths();
         self.touch_does(V::EnterDegree { degree, octave });
@@ -201,9 +231,9 @@ fn Switch(
     onchoose: EventHandler<usize>,
 ) -> Element {
     let keyflow: Keyflow = use_context();
-    let least = if keyflow.sideways() { SIDE * 3.6 } else { 0.0 };
+    let (grows, least) = if keyflow.sideways() { (3.6, SIDE * 3.2) } else { (1.0, 0.0) };
     rsx! {
-        div { role: "radiogroup", style: "flex:1 1 {least}px; min-width:0; height:{SIDE}px; display:flex; align-items:center; padding:0 2.5px; box-sizing:border-box;",
+        div { role: "radiogroup", style: "flex:{grows} 1 {least}px; min-width:0; height:{SIDE}px; display:flex; align-items:center; padding:0 2.5px; box-sizing:border-box;",
             for (n, name) in names.into_iter().enumerate() {
                 div {
                     key: "{name}",
@@ -301,24 +331,34 @@ pub fn LengthPad() -> Element {
     drop(page);
     let (up, down) = if now.octave { ("8va", "8vb") } else { ("Up", "Down") };
     let arrow = |icon: Icon| (!now.octave).then_some(icon);
-    rsx! {
+    let sideways = keyflow.sideways();
+    let tall = rhythms && !sideways;
+    let choices = rsx! {
         if let Some(qualities) = now.qualities.filter(|_| chord) {
             QualityRow { page: qualities }
         } else {
             Switches {}
         }
-        div { style: if keyflow.sideways() { "display:contents;" } else if rhythms { "display:flex; width:100%; height:{2.0 * SIDE}px;" } else { "display:flex; width:100%; height:{SIDE}px;" },
+    };
+    rsx! {
+        // A phone on its side: the lengths beside the line that tells the
+        // place, the degrees and what shapes them, then the switches.
+        if !sideways {
+            {choices.clone()}
+        }
+        div { style: if sideways { "display:contents;" } else if tall { "display:flex; width:100%; height:{2.0 * SIDE}px;" } else { "display:flex; width:100%; height:{SIDE}px;" },
             for value in NOTE_VALUES {
                 {
                     let lit = crate::palette::lit(Action::Note(value), &keyflow.page.read(), &[]);
                     rsx! {
-                        Key { key: "{value_name(value).0}", mark: "length-{value_name(value).0}", says: value_name(value).0, lit, tall: rhythms, glyph: Glyph::Note(value), onpress: move |()| keyflow.press_length(value) }
+                        Key { key: "{value_name(value).0}", mark: "length-{value_name(value).0}", says: value_name(value).0, lit, tall, glyph: Glyph::Note(value), onpress: move |()| keyflow.press_length(value) }
                     }
                 }
             }
-            Key { mark: "double", says: "×2", lit: false, tall: rhythms, onpress: move |()| keyflow.touch_does(V::DoubleDuration) }
-            Key { mark: "halve", says: "÷2", lit: false, tall: rhythms, onpress: move |()| keyflow.touch_does(V::HalveDuration) }
+            Key { mark: "double", says: "×2", lit: false, tall, onpress: move |()| keyflow.touch_does(V::DoubleDuration) }
+            Key { mark: "halve", says: "÷2", lit: false, tall, onpress: move |()| keyflow.touch_does(V::HalveDuration) }
         }
+        NextRow {}
         if !rhythms {
             Line {
                 for degree in 1..=7_u8 {
@@ -347,6 +387,10 @@ pub fn LengthPad() -> Element {
             Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest }
             Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot }
             Does { action: Action::Tie, says: "Tie", glyph: Glyph::Tie }
+        }
+        NextRow {}
+        if sideways {
+            {choices}
         }
     }
 }

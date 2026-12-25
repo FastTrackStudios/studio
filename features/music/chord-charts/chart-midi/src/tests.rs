@@ -601,3 +601,46 @@ fn a_tempo_inside_a_bar_of_eighths_comes_back_in_it() {
     let (chart, back, text) = round_trip("Song - Band\n#C 90bpm 6/8\n\nVS 2\nC_4. ->120bpm G_4.\nF\n");
     assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
 }
+
+#[test]
+fn what_a_chart_says_comes_back_as_said() {
+    for (text, said) in [
+        ("Song - Band\n#C 100bpm 4/4\n\nVS 2\nC//// G////\n", "VS 2\nC ////\nG ////\n"),
+        ("Song - Band\n#C 100bpm 6/8\n\nVS 2\nC //////\nr8 r8*5\n", "VS 2\n"),
+        ("Song - Band\n#C 100bpm 5/4\n\nVS 2\nC\nr\n", "VS 2\n"),
+        ("Song - Band\n#C 100bpm 4/4\n\nVS 2 #G\n1\n5\n", "VS 2 #G\n"),
+        (
+            "Song - Band\n#C 100bpm 4/4\n\nVS 2\n!T1/4 pickup G_4\nC\nF\n",
+            "VS 2\n!T1/4 pickup G",
+        ),
+        (
+            "Song - Band\n#C 100bpm 4/4\n\nVS 2\nC\nF\n[lyrics]\nAmazing grace\n",
+            "\nAmazing grace\n",
+        ),
+        (
+            "Song - Band\n#C 100bpm 4/4\n\nVS 2\n<< !T1/4 pickup G ; m{ G:44 } >>\nC\nF\n",
+            "<< !T1/4 pickup G",
+        ),
+        (
+            "Song - Band\n#C 100bpm 4/4\n\nVS 2\nC\n<< !T3/4 G ; m{ G:42. } >>\n\nCH 1\nC\n",
+            "<< !T3/4 G",
+        ),
+        ("Song - Band\n#C 100bpm 4/4\n\nVS 1\nC // /. G_8\n", "VS 1\n"),
+        ("X\n#G 90bpm 3/4\n\\title \"Intro\"\n\nVS 1\nG\n", "\\title \"Intro\"\n"),
+    ] {
+        let (chart, back, out) = round_trip(text);
+        assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{out}");
+        assert!(out.contains(said), "{out}");
+        assert_eq!(chart.metadata.title, back.metadata.title, "{out}");
+        assert_eq!(chart.initial_key, back.initial_key, "{out}");
+        let changes = |chart: &Chart| chart.key_changes.iter().map(|change| change.to_key.clone()).collect::<Vec<_>>();
+        assert_eq!(changes(&chart), changes(&back), "{out}");
+        let heard = |chart: &Chart| {
+            let bars = written_bars(chart);
+            (0..bars.len())
+                .flat_map(|k| sounds(chart, &bars, k).into_iter().map(move |sound| (k, sound.start, sound.end)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(heard(&chart), heard(&back), "{out}");
+    }
+}
