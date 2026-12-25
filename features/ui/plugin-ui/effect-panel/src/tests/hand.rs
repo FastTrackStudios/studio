@@ -215,7 +215,10 @@ fn a_press_and_its_release_are_said() {
     assert_eq!(bench.move_to((x, y - 40.0), NONE).held, None);
     assert_eq!(bench.up((x, y - 40.0), Button::Left).held, Some(false));
     assert_eq!(bench.up((x, y), Button::Left).held, None, "let go once");
+    // Later, so neither press is a double click's second.
+    bench.t += 1000.0;
     assert_eq!(bench.click((x, y), NONE).held, Some(false));
+    bench.t += 1000.0;
     bench.down((x, y), Button::Left, NONE);
     let gone = bench.hand.cancel(&mut bench.panel, bench.t);
     assert_eq!(gone.held, Some(false), "taken away");

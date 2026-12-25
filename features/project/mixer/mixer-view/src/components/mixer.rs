@@ -230,6 +230,10 @@ pub fn MixerPanel(
     // drawn again as it moves.
     let mut scrolled = use_signal(|| 0.0f64);
     let view_w = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
+    // The hit areas reach as far as the strips are seen: laid out again as
+    // that changes, or a panel made wider had strips that took no press.
+    let mut measured_w = use_signal(|| 0.0f64);
+    let _ = measured_w();
     let length = canvas_strips.length();
     {
         let at = scroll.get().clamp(0.0, (length - view_w.get()).max(0.0));
@@ -717,6 +721,9 @@ pub fn MixerPanel(
                         let view_w = view_w.clone();
                         move |(width, height): (f64, f64)| {
                             view_w.set(width);
+                            if *measured_w.peek() != width {
+                                measured_w.set(width);
+                            }
                             if *measured_h.peek() != Some(height as f32) {
                                 measured_h.set(Some(height as f32));
                             }

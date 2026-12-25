@@ -1910,10 +1910,10 @@ mod tests {
 
         let theirs = pressed.apply_all(&[area(30.0, 32.0)]).expect("theirs");
         let edits = let_go(&theirs);
-        let [Edit::Project(action)] = &edits[..] else {
-            panic!("the seam alone: {edits:?}")
+        let [Edit::Together(actions)] = &edits[..] else {
+            panic!("the seam, in one step: {edits:?}")
         };
-        let done = areas(&theirs.apply(action).expect("applies")).expect("the comp");
+        let done = areas(&theirs.apply_all(actions).expect("applies")).expect("the comp");
         let ours = done.iter().find(|area| area.start == 40.0).expect("ours");
         assert_eq!(ours.end, 46.0, "{done:?}");
         assert!(done.contains(&Area::new(30.0, 32.0, TAKE_2)), "theirs as it was: {done:?}");

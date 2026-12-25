@@ -683,6 +683,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `note_input_by_name` | Note input by note name (N; MuseScore's): a duration, then a letter. | changes |  | 1.0 |
 | `note_input_by_duration` | Note input by duration (M, Shift+N): the pitch, then the duration. | changes |  | 1.0 |
 | `note_input_via_syntax` | Keyflow's syntax typed at the cursor (Ctrl+T). | changes |  | 1.0 |
+| `note_input_by_degree` | Duration mode (Shift+M): a length chosen, then the key's degrees, 1 to 7, entered as notes or chords; or the lengths alone, as rhythms. | changes | `enters` | 1.0 |
+| `enter_degree` | In duration mode a degree of the key, 1 to 7, in the octave closest to the note before, or `octave` octaves from it. | changes | `degree`, `octave`? | 1.0 |
+| `choose_length` | The duration by its digit (1 a 64th, 5 a quarter, 7 a whole), in every mode: in duration mode too, where a digit alone is a degree. | changes | `digit` | 1.0 |
 | `leave_chart_input` | Out of note input; in Normal mode, nothing selected (Escape). | changes |  | 1.0 |
 | `step_chart` | The input's cursor `by` notes on (back below zero); in Normal mode the selection by beat, bar or section (→, ←). | changes | `by` | 1.0 |
 | `step_chart_bar` | By bar (Ctrl+→, Ctrl+←). | changes | `by` | 1.0 |
