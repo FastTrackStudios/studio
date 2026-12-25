@@ -208,7 +208,7 @@ impl Event {
     }
 
     /// This event, found where `was` was found before: what a hand wrote on
-    /// that (its velocity, a note, what it rides) is kept.
+    /// that (its velocity, a note) is kept.
     #[must_use]
     pub fn heard_again(&self, was: &Event) -> Event {
         Event {
@@ -218,7 +218,6 @@ impl Event {
             } else {
                 self.note.clone()
             },
-            ride: self.ride.clone().or_else(|| was.ride.clone()),
             ..self.clone()
         }
     }

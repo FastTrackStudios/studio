@@ -12,7 +12,7 @@ use track::TrackId;
 
 use super::{
     Grab, ItemEdge, SHORTEST,
-    along::{along, along_alone},
+    along::{along, along_alone, along_off, of_one_kit},
     fades, gain,
     joins::{self, Join, Part},
     next_item_id,
@@ -128,15 +128,16 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             offset,
             copy,
         } => {
-            let to = ((at.seconds - offset).max(0.0), at.track.unwrap_or(track));
+            // Over another mic of its own kit it stays on its track.
+            let onto = at.track.filter(|onto| !of_one_kit(project, track, *onto));
+            let to = ((at.seconds - offset).max(0.0), onto.unwrap_or(track));
             if to == (position, track) {
                 Vec::new()
             } else {
-                // Taken off to another track, a slice leaves its kit alone.
                 let going = if to.1 == track {
                     with(item)
                 } else {
-                    along_alone(project, timeline, item)
+                    along_off(project, timeline, item)
                 };
                 moved(project, &going, to, copy || bindings.copies(held))
             }

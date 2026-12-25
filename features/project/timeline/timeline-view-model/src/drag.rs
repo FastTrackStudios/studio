@@ -835,23 +835,25 @@ fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: Po
     along::with_groups(project, &items)
 }
 
-/// `areas`, and the same stretch of the other mics of their kits.
+/// `areas`, and the same stretches of the other mics of their kits: every
+/// mic all of what any of them has.
 fn over_kits(project: &ProjectState, areas: &[RazorArea]) -> Vec<RazorArea> {
-    let mut over = areas.to_vec();
+    let mut over: Vec<RazorArea> = Vec::new();
     for area in areas {
         let kit = project.editing.group_of(area.track);
-        for member in kit.iter().flat_map(|kit| &kit.tracks) {
-            let there = RazorArea {
-                track: member.track,
-                ..*area
-            };
-            let Range { start, end } = area.range;
-            if !over
-                .iter()
-                .any(|one| one.track == there.track && one.range.start < end && one.range.end > start)
-            {
-                over.push(there);
-            }
+        let mics = kit.iter().flat_map(|kit| kit.tracks.iter().map(|member| member.track));
+        for track in mics.filter(|track| *track != area.track).chain([area.track]) {
+            // What it touches there becomes one with it.
+            let mut range = area.range;
+            over.retain(|one| {
+                let apart = one.track != track || one.range.start > range.end || one.range.end < range.start;
+                if !apart {
+                    range.start = range.start.min(one.range.start);
+                    range.end = range.end.max(one.range.end);
+                }
+                apart
+            });
+            over.push(RazorArea { track, range });
         }
     }
     over

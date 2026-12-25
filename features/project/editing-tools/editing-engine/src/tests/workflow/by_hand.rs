@@ -410,6 +410,62 @@ fn a_quantize_leaves_what_is_locked_and_what_a_hand_placed() {
     let (picked, ..) = run(&engine, &by_hand, picked);
     assert!((plays(&picked, &locked) - there[0]).abs() < 1e-6);
     assert!((plays(&picked, &placed) - 5.0).abs() < 0.002);
+    let g = super::group(&picked);
+    assert_eq!(g.event(&placed).unwrap().placed, None, "the line's now, not the hand's");
+}
+
+#[test]
+fn a_locked_stroke_does_not_give_way_to_a_louder_one_beside_it() {
+    let (song, engine) = on_the_grid();
+    let id = stroke(&song, 3.0);
+    let moved = moved(&engine, &song, &id, 8.0);
+    let there = plays(&moved, &id);
+    // Played with a louder one of another class, 6 ms before.
+    let mut louder = group(&moved).event(&id).unwrap().clone();
+    louder.id = editing::EventId("Snare@with".into());
+    louder.class = ClassLabel::new("Snare");
+    louder.placed = None;
+    louder.at -= 0.020;
+    louder.peak_db += 6.0;
+    let mut with = edited(&moved, EditingAction::AddEvent { id: GROUP, event: louder });
+    with = edited(
+        &with,
+        EditingAction::MarkEvents {
+            id: GROUP,
+            ids: vec![id.clone()],
+            mark: editing::EventMark {
+                approve: Some(true),
+                ..editing::EventMark::default()
+            },
+        },
+    );
+    let (after, ..) = run(&engine, &with, quantize(16));
+    assert!(
+        (plays(&after, &id) - there).abs() < 1e-6,
+        "locked at {there}, plays at {}",
+        plays(&after, &id)
+    );
+}
+
+#[test]
+fn a_deleted_stroke_whose_marker_was_moved_later_stays_deleted() {
+    let (song, engine) = on_the_grid();
+    let id = stroke(&song, 3.0);
+    let moved = edited(
+        &song,
+        EditingAction::MoveEvent {
+            id: GROUP,
+            event: id.clone(),
+            to: editing::Shift::By { ms: 12.0 },
+        },
+    );
+    let delete = EditRequest::Delete {
+        group: GROUP,
+        ids: vec![id.clone()],
+    };
+    let (deleted, ..) = run(&engine, &moved, delete);
+    let g = group(&deleted);
+    assert_eq!(deleted.plays(&g, g.event(&id).unwrap()), None);
 }
 
 #[test]
@@ -426,6 +482,11 @@ fn a_protect_zone_holds_inside_a_longer_one() {
 fn a_stroke_that_cant_be_placed_says_so_and_is_not_marked_placed() {
     let (song, engine) = on_the_grid();
     let (leader, rider) = (stroke(&song, 3.0), stroke(&song, 3.5));
+    let mut song = song;
+    let mut louder = group(&song);
+    louder.events.iter_mut().filter(|e| e.id == leader).for_each(|e| e.peak_db += 12.0);
+    song = edited(&song, EditingAction::RemoveEditGroup { id: GROUP });
+    song = edited(&song, EditingAction::AddEditGroup { group: louder });
     let riding = edited(
         &song,
         EditingAction::MarkEvents {

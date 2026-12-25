@@ -154,10 +154,17 @@ const AS_PLAYED: f64 = 0.003;
 /// `edit` with what can't be done for the pairs it asks too much of
 /// settled: two strokes sent to one place, or past each other, or pulled
 /// apart where no cut fits between them, keep the distance they were
-/// played at, the lesser of the two riding the other. With what was
-/// settled, to say.
+/// played at, the lesser of the two riding the other; one of `staying` is
+/// never the one that gives way. With what was settled, to say.
 #[must_use]
-pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Edit, base: Base) -> (Edit, Vec<String>) {
+pub fn settled(
+    song: &Song,
+    group: &EditGroup,
+    settings: &Settings,
+    mut edit: Edit,
+    base: Base,
+    staying: &BTreeSet<String>,
+) -> (Edit, Vec<String>) {
     let strokes = strokes(song, group, base);
     let of = |id: &str| strokes.iter().find(|s| s.id == id);
     let mut notes = Vec::new();
@@ -174,13 +181,24 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
             if (a.now - b.now).abs() > LOOSE {
                 continue;
             }
-            // The lead class leads, then the louder.
-            let rank = |s: &Stroke| (settings.lead.as_ref().is_some_and(|c| c.0 == s.class), s.peak_db);
-            let (lead, rider) = if rank(b) > rank(a) { (b, a) } else { (a, b) };
             // Whole groups are joined, first stroke to first, so a chain
             // never comes back round on itself.
-            let (first, second) = (led_by(&strokes, &edit, &lead.id), led_by(&strokes, &edit, &rider.id));
-            if first == second {
+            let heads = [a, b].map(|s| led_by(&strokes, &edit, &s.id));
+            // One that stays leads, then the lead class, then the louder.
+            let rank = |s: &Stroke, head: &String| {
+                (
+                    staying.contains(head),
+                    settings.lead.as_ref().is_some_and(|c| c.0 == s.class),
+                    s.peak_db,
+                )
+            };
+            let [of_a, of_b] = heads;
+            let (lead, first, rider, second) = if rank(b, &of_b) > rank(a, &of_a) {
+                (b, of_b, a, of_a)
+            } else {
+                (a, of_a, b, of_b)
+            };
+            if first == second || staying.contains(&second) {
                 continue;
             }
             edit.targets.remove(&second);

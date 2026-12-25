@@ -5,6 +5,7 @@
 use item::{Item, ItemId};
 use project::ProjectState;
 use timeline::Timeline;
+use track::TrackId;
 
 pub use item_editing::with_followers as with_groups;
 
@@ -33,6 +34,25 @@ pub fn along_alone<'a>(project: &'a ProjectState, timeline: &Timeline, grabbed: 
     let mut all = along(project, timeline, grabbed);
     all.retain(|item| !other_mic(item));
     all
+}
+
+/// What goes with `grabbed` to another track: a slice leaves its kit alone;
+/// a selection of more than its one moment goes row by row, whole.
+#[must_use]
+pub fn along_off<'a>(project: &'a ProjectState, timeline: &Timeline, grabbed: ItemId) -> Vec<&'a Item> {
+    let moment = with_groups(project, &[grabbed]);
+    let selected = &timeline.presence.items;
+    if selected.contains(&grabbed) && selected.iter().any(|id| !moment.contains(id)) {
+        along(project, timeline, grabbed)
+    } else {
+        along_alone(project, timeline, grabbed)
+    }
+}
+
+/// Whether both are mics of one kit, whose slices stay each on its own.
+#[must_use]
+pub fn of_one_kit(project: &ProjectState, one: TrackId, other: TrackId) -> bool {
+    project.editing.group_of(one).is_some_and(|kit| kit.has(other))
 }
 
 fn unlocked<'a>(project: &'a ProjectState, grabbed: ItemId, picked: &[ItemId]) -> Vec<&'a Item> {

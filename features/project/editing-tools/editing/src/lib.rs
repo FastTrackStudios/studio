@@ -1057,8 +1057,13 @@ impl Editing {
                 let group = next.group_mut(*id)?;
                 for event in ids {
                     let gone = group.event_mut(event)?;
-                    // One a detector heard stays gone when it hears it again.
-                    let heard = gone.found_at.or((gone.origin != Origin::Manual).then_some(gone.at));
+                    // One a detector heard stays gone when it hears it again;
+                    // one a hand added was never heard.
+                    let heard = if gone.origin == Origin::Manual {
+                        gone.found_at.filter(|_| gone.heard != Heard::Unknown)
+                    } else {
+                        Some(gone.found_at.unwrap_or(gone.at))
+                    };
                     let refused = heard.map(|at| Refused {
                         class: gone.class.clone(),
                         at,

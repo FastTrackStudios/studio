@@ -72,17 +72,23 @@ fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<Eng
         .collect();
     let of_folder =
         |id, preset, holds: &dyn Fn(TrackId) -> bool| edit_classes_dsp::kit::group_of_folder(id, preset, &project.tracks, folder, holds);
-    let Some(first) = found.first() else {
+    if found.is_empty() {
         let id = EditGroupId(all.iter().map(|group| group.id.0).max().unwrap_or(0) + 1);
         let holds = |track| project.items.on(track).next().is_some();
         let made = of_folder(id, edit_classes_dsp::presets::drums(), &holds);
         return (vec![id], vec![EngineAsk::Editing(EditingAction::AddEditGroup { group: made })]);
-    };
+    }
     let parent = |track| project.tracks.get(track).and_then(|track| track.parent);
+    // Beside one of its mics: what else is in the folder is not the kit's.
     let beside = |group: &EditGroup, track| group.tracks.iter().any(|member| parent(member.track) == parent(track));
     let new = |track| all.iter().all(|group| !group.has(track)) && project.items.on(track).any(|item| item.kind == audio_item::KIND);
     let joined = found.iter().filter_map(|group| {
-        let theirs = |track| found.iter().find(|group| beside(group, track)).unwrap_or(first).id == group.id;
+        let theirs = |track| {
+            found
+                .iter()
+                .find(|group| beside(group, track))
+                .is_some_and(|theirs| theirs.id == group.id)
+        };
         let joining = of_folder(group.id, group.preset.clone(), &|track| new(track) && theirs(track)).tracks;
         (!joining.is_empty()).then(|| {
             EngineAsk::Editing(EditingAction::SetGroupTracks {
@@ -262,9 +268,16 @@ mod tests {
                 item: Item::new(ItemId(id), TrackId(id), "audio", 0.0, 8.0),
             })
         };
-        let more = [folder(5, 1, "Percussion"), folder(6, 5, "Shaker"), folder(7, 5, "Tambourine")];
+        let more = [
+            folder(5, 1, "Percussion"),
+            folder(6, 5, "Shaker"),
+            folder(7, 5, "Tambourine"),
+            // Neither's: beside no mic of them.
+            folder(8, 1, "Loops"),
+            folder(9, 8, "Loop"),
+        ];
         let mut actions = more.to_vec();
-        actions.extend([audio(6), audio(7), group(1, 2), group(2, 6)]);
+        actions.extend([audio(6), audio(7), audio(9), group(1, 2), group(2, 6)]);
         let project = kit().apply_all(&actions).unwrap();
         let Edit::Engine(asks) = quantise(&project, TrackId(1)) else {
             panic!("the engine's")

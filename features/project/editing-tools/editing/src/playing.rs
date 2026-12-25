@@ -138,13 +138,14 @@ impl Playing {
     /// (the same take may be laid out twice); over a crossfade, as the item
     /// it is deeper inside plays it. None when its sound has gone.
     ///
-    /// A marker a hand moved after the cut can stand where no slice plays
-    /// (just before its own, say): its stroke plays all the same, so it is
-    /// as far from where the stroke was first marked as it was moved.
+    /// A marker a hand moved earlier after the cut can stand in what the cut
+    /// left out before its slice: its stroke plays all the same, so it is as
+    /// far from where the stroke was first marked as it was moved. (One moved
+    /// later is inside its slice; where it isn't, its sound has gone.)
     #[must_use]
     pub fn plays(&self, event: &Event) -> Option<f64> {
         let first_marked = || {
-            let first = event.found_at?;
+            let first = event.found_at.filter(|first| *first > event.at)?;
             Some(self.nearest(first, &event.class)? + (event.at - first))
         };
         self.nearest(event.at, &event.class).or_else(first_marked)

@@ -224,8 +224,21 @@ impl EditingEngine {
                 .filter(|(rider, lead)| ours(rider) && edit.targets.contains_key(lead))
                 .collect();
         }
-        let (edit, kept) = cut::settled(song, group, &settings, edit, base);
+        let (edit, kept) = cut::settled(song, group, &settings, edit, base, &targets.staying);
         let mut outcome = cut::cut_with(song, group, &settings, &edit, base, stretching, ids)?;
+        // On its line now (or, started again without them, where the
+        // recording has it), it is no longer where a hand put it.
+        let let_go = |e: &&editing::Event| base == Base::Recorded || edit.targets.contains_key(&e.id.0);
+        let placed: BTreeMap<EventId, Option<f64>> = group
+            .events
+            .iter()
+            .filter(|e| e.placed.is_some() && !asked.keep_manual)
+            .filter(let_go)
+            .map(|e| (e.id.clone(), None))
+            .collect();
+        if !placed.is_empty() {
+            outcome.editing.push(EditingAction::SetPlaced { id: group.id, placed });
+        }
         outcome.report.notes.extend(targets.notes);
         outcome.report.notes.extend(kept);
         Ok(outcome)
@@ -588,7 +601,14 @@ impl EditingEngine {
                 let (request, plan) = written::plan(song, &group, place, settings, Base::Now)?;
                 work.step()?;
                 let mut outcome = if *apply {
-                    let (edit, kept) = cut::settled(song, &group, &group.settings, written::decisions(&plan), Base::Now);
+                    let (edit, kept) = cut::settled(
+                        song,
+                        &group,
+                        &group.settings,
+                        written::decisions(&plan),
+                        Base::Now,
+                        &BTreeSet::new(),
+                    );
                     let mut made = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
                     made.report.notes.extend(kept);
                     made
@@ -647,10 +667,13 @@ impl EditingEngine {
 /// Says on a MIDI item which edit group's hits it was written from.
 const WRITTEN_FROM: &str = "written_from";
 
-/// What `event` rides, when that plays: it moves with that alone.
+/// What `event` rides, when that plays and is no quieter: it moves with that
+/// alone (the solve's rule).
 fn rides<'e>(group: &EditGroup, playing: &editing::Playing, event: &'e editing::Event) -> Option<&'e EventId> {
     let leader = &event.ride.as_ref()?.leader;
-    group.event(leader).filter(|leads| playing.plays(leads).is_some())?;
+    group
+        .event(leader)
+        .filter(|leads| leads.peak_db >= event.peak_db && playing.plays(leads).is_some())?;
     Some(leader)
 }
 

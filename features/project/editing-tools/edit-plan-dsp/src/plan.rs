@@ -198,7 +198,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
             }
             let over = || request.zones.iter().filter(|z| h.time >= z.start - 0.010 && h.time < z.end);
             // A protect zone before any other over it.
-            if let Some(z) = over().find(|z| z.kind == ZoneKind::Protect).or_else(|| over().next()) {
+            if let Some(z) = over().find(|z| z.kind == ZoneKind::Exception).or_else(|| over().next()) {
                 fate[i] = match (z.kind, z.grid) {
                     (ZoneKind::Fill, Some(g)) => Fate::FillGrid(g),
                     (ZoneKind::Fill, None) if request.settings.plan_fills => Fate::Lead,

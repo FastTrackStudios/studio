@@ -2,6 +2,7 @@
 
 use alloc::{
     collections::{BTreeMap, BTreeSet},
+    string::String,
     vec::Vec,
 };
 
@@ -95,7 +96,7 @@ enum Role {
     Loose,
     Source,
     Edit,
-    /// A take's.
+    /// A take's: which of them is [`same_take`]'s to say.
     Take,
 }
 
@@ -106,6 +107,23 @@ fn role(member: &GroupTrack, lane: Option<LaneId>) -> Role {
         (Some(lane), Some(lanes)) if lane == lanes.edit => Role::Edit,
         _ => Role::Take,
     }
+}
+
+/// `mic`'s lane holding the take that `item` is one of on `member`: the one
+/// of its name (a pass has one name on every mic), else of its number.
+fn same_take(project: &ProjectState, member: &GroupTrack, item: &Item, mic: &GroupTrack) -> Option<LaneId> {
+    let takes = |of: &GroupTrack| -> Vec<(LaneId, String)> {
+        let comping = project.compings.get(Owner::Track(of.track));
+        let lanes = comping.into_iter().flat_map(|comping| comping.lanes());
+        lanes
+            .filter(|lane| role(of, Some(lane.id)) == Role::Take)
+            .map(|lane| (lane.id, lane.name.clone()))
+            .collect()
+    };
+    let (own, theirs) = (takes(member), takes(mic));
+    let number = own.iter().position(|(id, _)| Some(*id) == item.lane)?;
+    let named = theirs.iter().find(|(_, name)| *name == own[number].1);
+    named.or_else(|| theirs.get(number)).map(|(id, _)| *id)
 }
 
 /// The items of each lane of some tracks, in time order.
@@ -160,7 +178,9 @@ fn on_the_other_mics(project: &ProjectState, kit: &EditGroup, rows: &Rows<'_>, i
         let lanes = rows
             .range((other.track, None)..)
             .take_while(|((track, _), _)| *track == other.track);
-        for (_, row) in lanes.filter(|((_, lane), _)| role(other, *lane) == part) {
+        let take = (part == Role::Take).then(|| same_take(project, member, item, other)).flatten();
+        let alike = |lane: Option<LaneId>| role(other, lane) == part && (part != Role::Take || lane == take);
+        for (_, row) in lanes.filter(|((_, lane), _)| alike(*lane)) {
             let whole = part != Role::Take;
             let same = |there: &&&Item| {
                 let starts = near(there.position, item.position) || (whole && first && is(row.first(), there));

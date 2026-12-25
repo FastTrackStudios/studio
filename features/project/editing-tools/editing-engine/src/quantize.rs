@@ -8,7 +8,7 @@
 //! A class to lock runs its events each to the line after the last
 //! (`quantize-dsp`'s `lock_in_order`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use editing::{
     ClassLabel, EditGroup, Event, Fills, Origin, PlanStep, RequestError, Settings, Song, Span, Target, Where, ZoneKind, settings::Patch,
@@ -40,10 +40,15 @@ pub struct Asked<'a> {
 impl Asked<'_> {
     /// Whether `event` stays where it plays: locked, or put there by a hand
     /// and only reached because the whole song or a section is (a stretch
-    /// picked out is quantized with what a hand placed in it).
+    /// picked out, by a step of the plan too, is quantized with what a hand
+    /// placed in it).
     #[must_use]
     pub fn leaves(&self, event: &Event) -> bool {
-        self.base == Base::Now && (event.origin == Origin::Approved || (event.placed.is_some() && self.place.spans.is_empty()))
+        let picked = || {
+            let steps = self.plan.iter().map(|step| &step.place);
+            steps.chain([self.place]).any(|place| inside(&place.spans, event.at))
+        };
+        self.base == Base::Now && (event.origin == Origin::Approved || (event.placed.is_some() && !picked()))
     }
 }
 
@@ -51,6 +56,8 @@ impl Asked<'_> {
 /// person should know.
 pub struct Targets {
     pub targets: BTreeMap<String, f64>,
+    /// What isn't to move for anything ([`Asked::leaves`]).
+    pub staying: BTreeSet<String>,
     pub notes: Vec<String>,
 }
 
@@ -102,6 +109,15 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
     let lock_lines = locked(song, group, strokes, asked, &steps, &base);
     let mut out = Targets {
         targets: BTreeMap::new(),
+        // One that stays keeps what it rides where it is, or it would go along.
+        staying: group
+            .events
+            .iter()
+            .filter(|e| asked.leaves(e))
+            .flat_map(|e| [Some(&e.id), e.ride.as_ref().map(|ride| &ride.leader)])
+            .flatten()
+            .map(|id| id.0.clone())
+            .collect(),
         notes: Vec::new(),
     };
     let by_id: BTreeMap<&str, &Event> = group.events.iter().map(|e| (e.id.0.as_str(), e)).collect();
@@ -145,7 +161,7 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
             (_, Fills::Only) if !in_fill => continue,
             _ => {}
         }
-        if moment.iter().filter_map(|s| event(&s.id)).any(|e| asked.leaves(e)) {
+        if moment.iter().any(|s| out.staying.contains(&s.id)) {
             left += moment.len();
             continue;
         }
