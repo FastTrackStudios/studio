@@ -298,7 +298,11 @@ impl<'a> ChartParser<'a> {
             // A long rest's cell (`"Drums" R1*4`) is the text of all its bars.
             // One with more in it (`C R1*4`) says no bar's own.
             let mut cells = Vec::new();
-            for (start, len) in crate::text::chart::parser::bar_cells(line) {
+            // `x2` after them is no bar of its own.
+            let written = Self::extract_repeat_syntax(line).0;
+            let from = (written.as_ptr() as usize).saturating_sub(line.as_ptr() as usize);
+            for (start, len) in crate::text::chart::parser::bar_cells(written) {
+                let start = from + start;
                 let cell = &line[start..start + len];
                 let bars = match cell.split_whitespace().next_back().and_then(Self::bars_of_token) {
                     Some(_) if cell.split_whitespace().count() > 1 + crate::edit::commit::lead(cell).split_whitespace().count() => return,
@@ -314,18 +318,11 @@ impl<'a> ChartParser<'a> {
                 .skip(cells.len())
                 .all(|m| m.source_span.is_none() && m.plays_back.is_some());
             if cells.len() <= measures.len() && copies {
-                let repeated = cells.len() < measures.len();
+                // `| A | B | x2`: the copies have no text of their own.
                 for (i, m) in measures.iter_mut().enumerate() {
                     m.source_span = cells
                         .get(i)
-                        .filter(|_| !repeated || i < cells.len())
                         .map(|&(start, len)| crate::text::parsing::TextSpan::with_location(start, len, 0, 0));
-                }
-                if repeated {
-                    // `| A | B | x2`: the copies have no text of their own.
-                    for m in measures.iter_mut().skip(cells.len()) {
-                        m.source_span = None;
-                    }
                 }
             }
         }

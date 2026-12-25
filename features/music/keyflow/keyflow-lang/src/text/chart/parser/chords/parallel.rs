@@ -86,8 +86,6 @@ impl<'a> ChartParser<'a> {
         default_melody_duration: Option<String>,
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
-        let meter = self.time_signature.unwrap_or(TimeSignature::common_time());
-        let meter = (meter, f64::from(meter.numerator));
         let separated = Self::separate_parallel_blocks(line);
         let rewritten = separated != line;
         let line = separated.as_str();
@@ -102,6 +100,7 @@ impl<'a> ChartParser<'a> {
                 default_melody_duration.clone(),
                 default_melody_octave,
             )?;
+            let meter = self.last_meter(&measures);
             return self.played_again(measures, repeat_count, meter, section_type, section_measure_count);
         }
 
@@ -193,6 +192,7 @@ impl<'a> ChartParser<'a> {
             }
         }
 
+        let meter = self.last_meter(&measures);
         self.played_again(measures, repeat_count, meter, section_type, section_measure_count)
     }
 

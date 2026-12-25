@@ -6,7 +6,7 @@ use crate::text::chart::parser::helpers::RepeatCount;
 use crate::text::chart::types::Measure;
 use crate::text::chord::ChordRhythm;
 use crate::text::sections::SectionType;
-use crate::text::time::{MusicalDuration, TimeSignature};
+use crate::text::time::{MusicalDuration, TimeSignature, TimeSignatureExt};
 
 impl<'a> ChartParser<'a> {
     /// Resolve a phrase's repeat count (explicit `xN` or auto `x^`) and expand
@@ -145,6 +145,16 @@ impl<'a> ChartParser<'a> {
                 Some("it is a repeat of its line made by `x2` (or `x3`, `x4`…): edit the line's first time through".to_owned());
         }
         Ok(measures)
+    }
+
+    /// The meter of the last of `bars`, which `x^` counts the section in: the
+    /// line may have set its own.
+    pub(super) fn last_meter(&self, bars: &[Measure]) -> (TimeSignature, f64) {
+        let meter = bars.last().map_or_else(
+            || self.time_signature.unwrap_or(TimeSignature::common_time()),
+            |bar| TimeSignature::new(u32::from(bar.time_signature.0), u32::from(bar.time_signature.1)),
+        );
+        (meter, f64::from(meter.numerator))
     }
 
     pub(super) fn parse_barred_line_with_default_chord_length(

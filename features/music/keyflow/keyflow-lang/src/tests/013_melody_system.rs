@@ -460,6 +460,18 @@ fn a_cell_of_two_bars_gives_each_its_own_text() {
     // Text at a bar's end is that bar's: it opens no other.
     assert_eq!(texts("C \"hey\" | G"), ["C \"hey\"", "G"]);
     assert_eq!(texts("C \"hey\" | G %"), ["C \"hey\"", "G", "%"]);
+    assert_eq!(texts("C \"a\" | \"b\" | G %")[0], "C \"a\"");
+    // What a line's `x2` plays again has no text, and `x2` is no bar's.
+    let block = "<< C ; m{ D:51 } >>";
+    assert_eq!(texts(&format!("{block} x2")), [block, ""]);
+    assert_eq!(texts(&format!("\"Hit\" {block} x2")), [&format!("\"Hit\" {block}"), ""]);
+    assert_eq!(texts(&format!("{block} | G | x2")), [block, "G", "", ""]);
+    assert_eq!(texts("| C | G | x2"), ["C", "G", "", ""]);
+    assert_eq!(texts("\\duration /\nC // F // | G | x2"), ["C // F //", "G", "", ""]);
+    assert_eq!(texts("C | x2"), ["C", ""]);
+    // A line that sets something is no bar either.
+    assert_eq!(texts(&format!("\\octave 4\n\"Hit\" {block} | D % | G")), ["", "", "", ""]);
+    assert_eq!(texts("\\duration /\n|: C // F // | G :|"), ["C // F //", "G"]);
     // Rewritten to be read, a line's bars have no text rather than another's.
     assert_eq!(texts(&format!("\"Hit\" {block} | D % | G")), ["", "", "", ""]);
     assert_eq!(texts("|: C % | G :|"), ["", "", ""]);
@@ -487,4 +499,8 @@ fn a_line_with_a_block_or_a_default_length_is_played_again() {
     assert_eq!(bars("<< C ; m{ D:51 } >> | G x2"), twice);
     assert_eq!(bars("<< C ; m{ D:51 } >> x2"), [twice[0].clone(), twice[2].clone()]);
     assert_eq!(bars("\\duration /\nC // G // | G x2").len(), 4);
+    // The meter a line sets is the one its `x^` counts in.
+    let filled = "T\n#D 72bpm 4/4 treble\n\nVS 8\n<< T3/4 C ; m{ D_2. } >> x^\n";
+    let chart = crate::text::chart::parse_chart(filled).expect("it reads");
+    assert_eq!(chart.sections[0].measures().len(), 8);
 }

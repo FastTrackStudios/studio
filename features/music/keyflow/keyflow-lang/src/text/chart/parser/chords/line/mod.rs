@@ -97,7 +97,8 @@ impl<'a> ChartParser<'a> {
             // but when a cell holds more bars than one.
             let written = line_to_parse == as_written;
             let own = |bars: Vec<Measure>| {
-                let more = written && crate::text::chart::parser::bar_cells(as_written).len() < bars.len();
+                let once = bars.iter().filter(|bar| bar.plays_back.is_none()).count();
+                let more = written && crate::text::chart::parser::bar_cells(as_written).len() < once;
                 if more { bars } else { without_spans(bars) }
             };
             return self
@@ -124,7 +125,7 @@ impl<'a> ChartParser<'a> {
                 default_melody_duration,
                 default_melody_octave,
             )?;
-            let meter = (time_sig, beats_per_measure);
+            let meter = self.last_meter(&bars);
             return self.played_again(without_spans(bars), repeat_count, meter, section_type, section_measure_count);
         }
 
@@ -961,6 +962,7 @@ fn bar_spans(
     let is_barline = |token: &str| !token.is_empty() && token.chars().all(|c| matches!(c, '|' | ':'));
     for (index, ((mark, token), span)) in marks.iter().zip(tokens).zip(spans).enumerate() {
         if is_barline(token) {
+            carried = None;
             continue;
         }
         let (s, e) = (span.start, span.start + span.len);
