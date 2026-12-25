@@ -25,6 +25,7 @@ use song_base::SongBase;
 use timeline_lanes::bands::Marker;
 
 pub use self::view::{COLOURS, SignalArrangement};
+pub use song_arrangement::Ask;
 
 /// A song as its session on disk has it: its base (sections, tempo, the
 /// reference's clips), its markers, and the reference's peaks by source.

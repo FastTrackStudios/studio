@@ -113,7 +113,11 @@ pub(super) fn run(rig: &Rig, id: &str, act: Act) {
     let edit = match act {
         Act::Bypass => return rig.set_bypass(id, None),
         Act::Replace => return rig.replace(id),
-        Act::Copy => return copy(),
+        Act::Copy => {
+            copy();
+            let name = found.as_ref().map(crate::rig::block_name).unwrap_or_default();
+            return rig.say(format!("Copied {name}"));
+        }
         Act::Cut => {
             copy();
             Some(BlockEdit::Delete { block })

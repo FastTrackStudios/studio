@@ -1147,6 +1147,18 @@ fn ArrangementNow(
                 let host = host.clone();
                 move |cue: usize| host.0.go_to(entry, cue)
             },
+            on_transport: {
+                let host = host.clone();
+                move |(ask, here): (signal_arrangement_view::Ask, f64)| {
+                    use signal_arrangement_view::Ask;
+                    host.0.transport(match ask {
+                        Ask::Play => Transport::Play { from: here },
+                        Ask::Pause => Transport::Stop,
+                        Ask::Seek(seconds) => Transport::Seek(seconds),
+                        _ => return false,
+                    })
+                }
+            },
             on_edit: move |made: Vec<CueEdit>| {
                 let mut refused = None;
                 for edit in made {
