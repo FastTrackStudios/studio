@@ -156,7 +156,7 @@ fn another_person_signing_in_finds_nothing_of_the_last_ones() {
         .replace("someone", "another");
     device.things.borrow_mut().insert("session".to_owned(), theirs.into_bytes());
     block_on(page.session()).expect("signed in");
-    assert_eq!(device.things.borrow().keys().collect::<Vec<_>>(), ["session"]);
+    assert_eq!(device.things.borrow().keys().collect::<Vec<_>>(), ["session", "sign-in"]);
 }
 
 #[test]
@@ -219,7 +219,8 @@ fn what_is_kept_is_shown_to_whom_it_was_kept_for_alone() {
     *device.sign_in.borrow_mut() = "bob".into();
     for page in [anns, Kept::new(drive.clone(), device.clone())] {
         assert!(block_on(page.session()).is_err());
-        assert!(open(&page).1.is_err());
+        assert!(block_on(page.list(&band(), Some(&path("Studio/Songs/Paper Boats")))).is_err());
+        assert!(block_on(page.read(&band(), &song())).is_err());
     }
     // And hers are hers again when it's she who is signed in.
     *device.sign_in.borrow_mut() = "ann".into();
