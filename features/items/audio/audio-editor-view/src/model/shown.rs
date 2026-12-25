@@ -62,17 +62,30 @@ fn name_of(project: &ProjectState, track: TrackId) -> &str {
 
 /// The kit `track` is in, or is: the nearest folder named as one, or as one
 /// percussion instrument (its mics are one performance; a whole percussion
-/// folder is many, recorded one after another).
+/// folder is many, recorded one after another). What was played over a kit
+/// isn't in it, wherever its track is.
 #[must_use]
 pub fn kit_of(project: &ProjectState, track: TrackId) -> Option<TrackId> {
     let (drums, percussion) = (classes::presets::drums(), classes::presets::percussion());
-    let near = || {
-        std::iter::once(track)
-            .chain(folders(project, track))
-            .filter(|at| project.tracks.all().iter().any(|track| track.parent == Some(*at)))
-    };
-    let kit = near().find(|at| classes::is_group_folder(&drums, name_of(project, *at)));
-    kit.or_else(|| near().find(|at| classes::class_of_name(&percussion, name_of(project, *at)).is_some()))
+    let is_folder = |at: TrackId| project.tracks.all().iter().any(|track| track.parent == Some(at));
+    let (mut instrument, mut played_over) = (None, false);
+    for at in std::iter::once(track).chain(folders(project, track)) {
+        let name = name_of(project, at);
+        if classes::kit::is_percussion_folder(name) {
+            break;
+        }
+        played_over |= classes::kit::is_overdubbed(name);
+        if !is_folder(at) {
+            continue;
+        }
+        if classes::is_group_folder(&drums, name) && !played_over {
+            return Some(at);
+        }
+        if classes::class_of_name(&percussion, name).is_some() {
+            instrument = instrument.or(Some(at));
+        }
+    }
+    instrument
 }
 
 /// The tracks inside `folder` that hold audio, in the project's order.
@@ -197,7 +210,11 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
         tracks.extend(track);
     }
     let first = *tracks.first()?;
-    let preset = group.map_or_else(classes::presets::drums, |group| group.preset.clone());
+    let preset = match (group, folder) {
+        (Some(group), _) => group.preset.clone(),
+        (None, Some(folder)) => classes::kit::preset_of(&project.tracks, folder),
+        (None, None) => classes::presets::drums(),
+    };
     let name = match (group.filter(|group| opened.is_none() && !group.name.is_empty()), folder) {
         (Some(group), _) => group.name.clone(),
         (None, Some(folder)) => name_of(project, folder).to_owned(),

@@ -83,6 +83,47 @@ fn an_item_in_a_kit_opens_every_mic_of_it_each_with_its_drum() {
     );
 }
 
+/// Percussion under the drums' own folder, a part beside the kit's mics,
+/// and one instrument's two mics.
+fn played_over() -> ProjectState {
+    ProjectState::from_parts(
+        [
+            Track::new(TrackId(1), "Drums"),
+            inside(2, "Kick", 1),
+            inside(3, "Tambourine", 1),
+            inside(4, "Percussion", 1),
+            inside(5, "Shaker", 4),
+            inside(6, "Congas", 4),
+            inside(7, "Close", 6),
+            inside(8, "Far", 6),
+        ],
+        [2, 3, 5, 7, 8].map(|track| audio(track * 10, track, 0.0, 10.0)),
+    )
+}
+
+#[test]
+fn percussion_opens_apart_from_the_kit_whose_folder_its_in() {
+    let project = played_over();
+    let opens = |item| {
+        let open = shown(&project, &[ItemId(item)], &AudioView::default()).expect("something");
+        (open.name.clone(), open.folder.map(|folder| folder.0), open.mics.len())
+    };
+    assert_eq!(opens(20).1, Some(1), "the kick, the kit");
+    assert_eq!(opens(30), ("Tambourine".to_owned(), None, 1));
+    assert_eq!(opens(50), ("Shaker".to_owned(), None, 1));
+    assert_eq!(opens(70), ("Congas".to_owned(), Some(6), 2), "its mics together");
+}
+
+#[test]
+fn a_percussion_track_on_its_own_is_heard_as_percussion() {
+    let project = played_over();
+    let open = shown(&project, &[ItemId(50)], &AudioView::default()).expect("the shaker");
+    let made = hits::group(&project, &open);
+    assert_eq!(made.preset.name, "percussion");
+    assert_eq!(made.tracks[0].classes, [ClassLabel::new("Shaker")]);
+    assert_eq!(made.settings.target, editing::Target::Planned);
+}
+
 #[test]
 fn an_item_in_no_kit_opens_its_own_track_and_nothing_selected_opens_nothing() {
     let project = song();

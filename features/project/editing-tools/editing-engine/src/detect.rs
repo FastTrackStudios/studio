@@ -68,6 +68,7 @@ pub(crate) fn kit_settings(preset: &Preset, settings: &DetectSettings) -> KitSet
             retrig_secs,
         }),
         crest_db: settings.crest_db,
+        mic_retrig_secs: (settings.retrig_ms != DetectSettings::default().retrig_ms).then_some(retrig_secs),
         trust: trust(settings.trust),
         // Percussion is played over: what sounds with it is no bleed.
         alone: preset.name == "percussion",
@@ -148,17 +149,30 @@ pub fn detect(
         let mut heaviest = |key: bool| {
             let mut sources: Vec<&GroupTrack> = group.sources(class).filter(|t| t.key == key).collect();
             sources.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-            sources.into_iter().find_map(|t| Some((t, hear(t)?)))
-        };
-        let (heard_on, mic, trigger) = match (heaviest(false), heaviest(true)) {
-            (Some((on, mic)), key) => (on, mic, key.map(|(_, heard)| heard)),
-            (None, Some((on, key))) => (on, key, None),
-            (None, None) => {
-                silent |= wanted(class);
-                continue;
+            let mut heard: Vec<(&GroupTrack, audio::Heard)> = Vec::new();
+            for source in sources {
+                // Two shakers are two parts, or one played on in the chorus:
+                // each says what it plays, where a kit's drum has one mic
+                // that says it best.
+                let more = group.preset.name == "percussion" && heard.first().is_none_or(|(first, _)| first.weight == source.weight);
+                if heard.is_empty() || (more && !key) {
+                    heard.extend(hear(source).map(|heard| (source, heard)));
+                }
             }
+            heard
         };
-        signals.push((class, heard_on, mic, trigger));
+        let (mics, mut keys) = (heaviest(false), heaviest(true));
+        let trigger = (!keys.is_empty()).then(|| keys.remove(0));
+        if mics.is_empty() {
+            match trigger {
+                Some((on, key)) => signals.push((class, on, key, None)),
+                None => silent |= wanted(class),
+            }
+            continue;
+        }
+        // The first is heard with the trigger; it is that one's.
+        let mut trigger = trigger.map(|(_, heard)| heard);
+        signals.extend(mics.into_iter().map(|(on, mic)| (class, on, mic, trigger.take())));
     }
     let extra: Vec<audio::Heard> = group
         .tracks
@@ -244,16 +258,71 @@ pub fn detect(
                 }
                 event.flags.insert(Flag::Pair);
             }
-            events.push(event);
+            events.push((event, heard_on.track));
         }
     }
     let found = EditingAction::ReplaceFound {
         id: group.id,
         span,
         classes: found_of,
-        events,
+        events: one_a_stroke(events),
     };
     Ok((found, notes))
+}
+
+/// Two mics' attacks this close, seconds, are one stroke heard on both.
+const ON_BOTH: f64 = 0.015;
+
+/// `events`, each with the track it was heard on: a stroke of one class
+/// that several heard once, as the loudest heard it.
+fn one_a_stroke(mut events: Vec<(Event, track::TrackId)>) -> Vec<Event> {
+    events.sort_by(|(a, _), (b, _)| a.class.cmp(&b.class).then(a.at.total_cmp(&b.at)));
+    let mut out: Vec<(Event, track::TrackId)> = Vec::new();
+    let mut became: BTreeMap<EventId, EventId> = BTreeMap::new();
+    for (event, on) in events {
+        let Some((kept, _)) = out
+            .last_mut()
+            .filter(|(kept, heard_on)| *heard_on != on && kept.class == event.class && event.at - kept.at < ON_BOTH)
+        else {
+            out.push((event, on));
+            continue;
+        };
+        let louder = event.peak_db > kept.peak_db;
+        let (goes, stays) = if louder { (&kept.id, &event.id) } else { (&event.id, &kept.id) };
+        if goes != stays {
+            became.insert(goes.clone(), stays.clone());
+        }
+        if louder {
+            out.pop();
+            out.push((event, on));
+        }
+    }
+    let left = |id: &EventId| std::iter::successors(Some(id), |id| became.get(*id)).last().cloned();
+    out.into_iter()
+        .map(|(mut event, _)| {
+            if let Some(ride) = &mut event.ride {
+                ride.leader = left(&ride.leader).unwrap_or_else(|| ride.leader.clone());
+            }
+            if event.ride.as_ref().is_some_and(|ride| ride.leader == event.id) {
+                event.ride = None;
+                event.flags.remove(&Flag::Pair);
+            }
+            event
+        })
+        .collect()
+}
+
+/// The first track that is a source for `class` and has something recorded
+/// at `at`, else its first; a mic before a trigger.
+fn source_at<'a>(song: &Song, group: &'a EditGroup, class: &'a ClassLabel, at: f64) -> Option<&'a GroupTrack> {
+    let mics = || {
+        group
+            .sources(class)
+            .filter(|t| !t.key)
+            .chain(group.sources(class).filter(|t| t.key))
+    };
+    let there = |t: &&GroupTrack| song.source_items(t).iter().any(|item| item.position <= at && at < item.end());
+    mics().find(there).or_else(|| mics().next())
 }
 
 /// How far either side of a hand's time its attack is looked for, s.
@@ -263,9 +332,9 @@ const SNAP_REACH: f64 = 0.030;
 /// source); `t` before any lanes, or where nothing plays.
 #[must_use]
 pub fn recorded_at(song: &Song, group: &EditGroup, class: &ClassLabel, t: f64) -> f64 {
-    let track = group.sources(class).chain(group.tracks.iter()).find(|t| t.lanes.is_some());
-    let Some(track) = track else { return t };
-    let Some(playing) = song.edit_items(track).into_iter().find(|i| i.position <= t && t < i.end()) else {
+    let mut laned = group.sources(class).chain(group.tracks.iter()).filter(|t| t.lanes.is_some());
+    let plays = |track| Some((track, song.edit_items(track).into_iter().find(|i| i.position <= t && t < i.end())?));
+    let Some((track, playing)) = laned.find_map(plays) else {
         return t;
     };
     let content = playing.content_time(t);
@@ -291,7 +360,7 @@ pub fn snapped(
     at: f64,
     snap: bool,
 ) -> Result<f64, RequestError> {
-    let Some(track) = group.sources(class).find(|t| !t.key).or_else(|| group.sources(class).next()) else {
+    let Some(track) = source_at(song, group, class, at) else {
         return Ok(at);
     };
     if !snap {
@@ -313,7 +382,7 @@ pub fn snapped(
 /// can be heard.
 #[must_use]
 pub fn peak_at(media: &MediaStoreRef, song: &Song, group: &EditGroup, class: &ClassLabel, at: f64) -> f64 {
-    let track = group.sources(class).find(|t| !t.key).or_else(|| group.sources(class).next());
+    let track = source_at(song, group, class, at);
     let heard = track.and_then(|track| audio::hear(media, &song.source_items(track), (at, at + SNAP_REACH)).ok());
     let peak = heard.map_or(0.0, |heard| heard.samples.iter().fold(0.0_f32, |peak, s| peak.max(s.abs())));
     if peak > 0.0 { 20.0 * f64::from(peak).log10() } else { 0.0 }

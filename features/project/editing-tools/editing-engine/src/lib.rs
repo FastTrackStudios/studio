@@ -145,18 +145,13 @@ fn set_up_kit(song: &Song, id: editing::EditGroupId, folder: Option<track::Track
         .ok_or(RequestError::NoKit)?;
     let preset = edit_classes_dsp::kit::preset_of(&song.tracks, folder);
     let holds = |track| song.items.on(track).any(|item| editing::service::source_of(item).is_some());
-    let mut made = edit_classes_dsp::kit::group_of_folder(id, preset, &song.tracks, folder, &holds);
-    // A kit is quantized as an editor would, on sixteenths where told a grid.
-    made.settings = made.settings.with(&editing::Patch {
-        target: Some(Target::Planned),
-        grid: Some(16),
-        ..editing::Patch::default()
-    });
+    let made = edit_classes_dsp::kit::group_of_folder(id, preset, &song.tracks, folder, &holds);
     if made.tracks.is_empty() {
         return Err(RequestError::EmptyFolder { folder });
     }
     let mut outcome = comps::set_up_lanes(song, &song.takes, &made, false, &mut Ids::of(song))?;
     outcome.report.notes.extend(who_is_in(song, &made, folder, &holds));
+    outcome.report.notes.extend(recorded_apart(song, &made));
     outcome.editing.insert(0, EditingAction::AddEditGroup { group: made });
     Ok(outcome)
 }
@@ -175,6 +170,29 @@ fn unheard_edits(song: &Song, group: &EditGroup) -> Vec<String> {
         Some(format!("{name} plays lane {}, not its edit: this isn't heard there", lane.name))
     };
     group.tracks.iter().filter_map(other).collect()
+}
+
+/// Percussion overdubbed a part at a time, made one group: said, as one that
+/// is late against another stays so when they're moved as one.
+fn recorded_apart(song: &Song, made: &EditGroup) -> Option<String> {
+    let spans = |track| song.items.on(track).map(|item| (item.position, item.end())).collect();
+    let parts = edit_classes_dsp::kit::performances(&made.tracks, &spans);
+    if made.preset.name != "percussion" || parts.len() < 2 {
+        return None;
+    }
+    let name = |t: &editing::GroupTrack| {
+        song.tracks
+            .get(t.track)
+            .map_or_else(String::new, |track| format!("{} (track {})", track.name, t.track.0))
+    };
+    let parts: Vec<String> = parts
+        .iter()
+        .map(|part| part.iter().map(name).collect::<Vec<_>>().join(" with "))
+        .collect();
+    Some(format!(
+        "recorded apart, and moved as one while they're one group: {} (set each up as a group of its own instead, folder: its track)",
+        parts.join(", ")
+    ))
 }
 
 /// Which tracks `made` has, each with its drum, and which of `folder` it
@@ -202,7 +220,7 @@ fn who_is_in(song: &Song, made: &EditGroup, folder: track::TrackId, holds: &dyn 
     let mut notes = vec![format!("cut together: {}", members.join(", "))];
     if !left.is_empty() {
         notes.push(format!(
-            "left out, not this kit's: {} (set their folder up as a group of its own)",
+            "left out, not this kit's: {} (set each part up as a group of its own)",
             left.join(", ")
         ));
     }

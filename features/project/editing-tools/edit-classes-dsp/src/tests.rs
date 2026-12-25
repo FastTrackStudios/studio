@@ -216,6 +216,49 @@ fn a_percussion_folder_is_percussion_whatever_is_in_it() {
     assert_eq!(kit::preset_of(&tracks, TrackId(4)).name, "percussion", "a stomp is no tom");
 }
 
+/// Percussion beside the kit's mics, in no folder of its own, or in one
+/// numbered; the kit's own claps and cowbell stay.
+#[test]
+fn what_was_played_over_a_kit_stays_out_of_it() {
+    let track = |id, name: &str, parent: Option<u64>| track::Track {
+        parent: parent.map(TrackId),
+        ..track::Track::new(TrackId(id), name)
+    };
+    let tracks = Tracks::from_tracks([
+        track(1, "Drums", None),
+        track(2, "Kick", Some(1)),
+        track(3, "Claps", Some(1)),
+        track(4, "Snare Clap", Some(1)),
+        track(5, "Shaker", Some(1)),
+        track(6, "Percussion 2", Some(1)),
+        track(7, "Tamb", Some(6)),
+        track(8, "Congas", Some(1)),
+        track(9, "Close", Some(8)),
+        track(10, "Overheads", Some(1)),
+    ]);
+    let made = kit::group_of_folder(editing::EditGroupId(1), presets::drums(), &tracks, TrackId(1), &|_| true);
+    assert_eq!(made.tracks.iter().map(|t| t.track.0).collect::<Vec<_>>(), [2, 4, 10]);
+    let percussion = |id| kit::is_percussion(&tracks, TrackId(id));
+    assert_eq!([2, 4, 5, 7, 9, 10].map(percussion), [false, false, true, true, true, false]);
+    assert_eq!(kit::preset_of(&tracks, TrackId(6)).name, "percussion");
+    assert!(!kit::is_percussion_folder("Drums and Percussion"));
+}
+
+#[test]
+fn tracks_recorded_in_one_pass_are_one_performance() {
+    let mic = |id| editing::GroupTrack::new(TrackId(id), None);
+    let spans = |track: TrackId| match track.0 {
+        1 => vec![(0.0, 8.0), (10.0, 12.0)],
+        2 => vec![(4.0, 9.0)],
+        3 => vec![(10.0, 12.004)],
+        4 => vec![(4.0, 8.0)],
+        _ => Vec::new(),
+    };
+    let parts = kit::performances(&[1, 2, 3, 4, 5].map(mic), &spans);
+    let parts: Vec<Vec<u64>> = parts.iter().map(|part| part.iter().map(|t| t.track.0).collect()).collect();
+    assert_eq!(parts, [vec![1, 3], vec![2], vec![4], vec![5]]);
+}
+
 #[test]
 fn a_second_kit_stays_out_unless_it_is_the_same_performance() {
     let track = |id, name: &str, parent: Option<u64>| track::Track {

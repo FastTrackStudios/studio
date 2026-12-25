@@ -209,14 +209,25 @@ fn next_id(project: &ProjectState) -> EditGroupId {
 }
 
 /// The edit group of what's shown: the one it has, or the one to make of
-/// its mics, each with its drum. A track in no kit has hits of one class.
+/// its mics, each with its drum. Percussion on its own is heard as what it
+/// is; another track in no kit has hits of one class.
 #[must_use]
 pub fn group(project: &ProjectState, shown: &Shown) -> EditGroup {
     if let Some(group) = shown.group.and_then(|id| project.editing.group(id)) {
         return group.clone();
     }
-    let preset = if shown.is_kit() {
-        classes::presets::drums()
+    let alone = |track| {
+        let percussion = classes::kit::is_percussion(&project.tracks, track).then(classes::presets::percussion)?;
+        let made = classes::kit::group_of_folder(next_id(project), percussion, &project.tracks, track, &|_| true);
+        made.tracks.iter().any(|t| !t.classes.is_empty()).then_some(made)
+    };
+    if let ([only], false) = (shown.mics.as_slice(), shown.is_kit())
+        && let Some(made) = alone(only.track)
+    {
+        return made;
+    }
+    let preset = if let Some(folder) = shown.folder {
+        classes::kit::preset_of(&project.tracks, folder)
     } else {
         Preset::plain()
     };
