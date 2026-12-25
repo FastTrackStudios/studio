@@ -58,7 +58,7 @@ impl Engine {
                 let chain = match preset.owner().map(chain_owner) {
                     // What each plug-in holds now: its own window's changes
                     // are in no block until then.
-                    Some(owner) => self.with_live_states(chain_of(&self.project.state(), owner)),
+                    Some(owner) => self.with_live_states(chain_of(&self.project.state().effects, owner)),
                     None => signal::Chain::serial("", Vec::new()),
                 };
                 library.apply(chain, preset.clone()).map_err(Refusal::Presets)?;
@@ -613,16 +613,26 @@ impl Engine {
         use signal::PresetLibrary as _;
         let owner = preset.owner().map(chain_owner).expect("a load is into someone's chain");
         let library = self.presets.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let changed = library.apply(chain_of(project, owner), preset.clone()).map_err(Refusal::Presets)?;
-        let mut after = project.clone();
-        after.effects = project
+        let now = chain_of(&project.effects, owner);
+        let changed = library.apply(now.clone(), preset.clone()).map_err(Refusal::Presets)?;
+        let after = project
             .effects
             .loaded(owner, changed, project.next_block())
             .map_err(Refusal::Effects)?;
-        Ok(crate::WorkedOut {
-            answer: serde_json::to_value(chain_of(&after, owner)).expect("our own values serialize"),
-            actions: session_text::changes(project, &after),
-        })
+        let chain = chain_of(&after, owner);
+        let answer = serde_json::to_value(&chain).expect("our own values serialize");
+        // The chain put in whole: what goes with an effect that goes, its
+        // envelopes, is the project's own rule, as is an owner that isn't
+        // there.
+        let actions = if chain == now {
+            Vec::new()
+        } else {
+            vec![ProjectAction::Effects(effect_chains::EffectsAction {
+                owner,
+                action: signal::ChainAction::ReplaceChain { chain },
+            })]
+        };
+        Ok(crate::WorkedOut { actions, answer })
     }
 
     /// How many effects the engine has made, ever: what a change that
@@ -640,8 +650,8 @@ impl Engine {
 }
 
 /// `owner`'s chain, or the one it starts with.
-fn chain_of(project: &project::ProjectState, owner: effect_chains::Owner) -> signal::Chain {
-    let there = project.effects.chain(owner).cloned();
+fn chain_of(effects: &effect_chains::EffectChains, owner: effect_chains::Owner) -> signal::Chain {
+    let there = effects.chain(owner).cloned();
     there.unwrap_or_else(|| effect_chains::new_chain(owner))
 }
 
