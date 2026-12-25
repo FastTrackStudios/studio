@@ -21,8 +21,9 @@ use symphonia::core::units::TimeBase;
 const RUN_UP: u64 = 16_384;
 
 /// The least that is kept of what was decoded before the last packet, frames:
-/// a piece resampled runs over the one before by a few.
-const KEPT: usize = 64;
+/// a piece resampled runs over the one before by its filter's length, 280 from
+/// 192 kHz to 44.1.
+const KEPT: usize = 512;
 
 /// The furthest ahead that is decoded to, not jumped to, frames.
 const NEAR: u64 = 65_536;
