@@ -595,7 +595,7 @@ pub struct PatchTable {
 /// (`r[files.venue.multipatch]`), not a spacing claim, so an equal
 /// address is skipped rather than reported as a gap of zero.
 fn address_gaps(venue: &Venue) -> Vec<Option<u16>> {
-    let at = |f: &FixtureRecord| -> Vec<DmxAddress> {
+    let at = |f: &FixtureRecord| -> Vec<patch::DmxAddress> {
         let Some(address) = f.dmx_address() else { return Vec::new() };
         std::iter::once(address).chain(f.mirrors.iter().copied()).collect()
     };
