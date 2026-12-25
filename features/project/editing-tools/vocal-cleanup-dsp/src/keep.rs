@@ -50,18 +50,19 @@ fn loud_and_quiet(levels: &[f64]) -> Option<(f64, f64)> {
 /// loudest of them, or well under it and never any louder than it ever is.
 #[must_use]
 pub fn played(parts: &[(&[f32], f64)]) -> Vec<bool> {
-    let measured: Vec<Option<(f64, f64)>> = parts
+    let measured: Vec<Option<(f64, f64, f64)>> = parts
         .iter()
         .map(|(samples, rate)| {
-            let readable = crate::readable(samples, *rate);
-            readable.then(|| loud_and_quiet(&levels(samples, *rate))).flatten()
+            let levels = crate::readable(samples, *rate).then(|| levels(samples, *rate))?;
+            let (loud, quiet) = loud_and_quiet(&levels)?;
+            Some((loud, quiet, levels.into_iter().fold(FLOOR_DB, f64::max)))
         })
         .collect();
-    let loudest = measured.iter().flatten().map(|(loud, _)| *loud).fold(f64::NEG_INFINITY, f64::max);
-    let heard = |(loud, quiet): (f64, f64)| {
-        let under = loudest - loud;
-        under < 20.0 || (under < 40.0 && loud - quiet > STEADY_DB)
-    };
+    let most = |of: fn(&(f64, f64, f64)) -> f64| measured.iter().flatten().map(of).fold(f64::NEG_INFINITY, f64::max);
+    let (loudest, highest) = (most(|part| part.0), most(|part| part.2));
+    // One stroke in a whole song is no part of how loud it is: its own
+    // loudest moment says it was hit.
+    let heard = |(loud, quiet, high): (f64, f64, f64)| loudest - loud < 20.0 || (highest - high < 40.0 && high - quiet > STEADY_DB);
     measured.into_iter().map(|part| part.is_some_and(heard)).collect()
 }
 

@@ -490,11 +490,11 @@ impl<'a> Recorded<'a> {
     }
 
     /// The first and the last moment between `from` and `to` that it has
-    /// something at.
+    /// something at: in the item that ends there, not in what follows it.
     fn within(&self, from: f64, to: f64) -> Option<(f64, f64)> {
         let over = self.was.0.iter().map(|(item, _)| item);
         over.filter(|item| item.position < to && item.end() > from)
-            .map(|item| (item.position.max(from), (item.end() - SHORTEST).min(to)))
+            .map(|item| (item.position.max(from), (item.end() - 2.0 * SHORTEST).min(to)))
             .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
     }
 }

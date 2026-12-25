@@ -258,5 +258,9 @@ fn a_microphone_nobody_hit_is_not_played() {
     let parts = [&song, &hiss, &louder, &quieter].map(|samples| (samples.as_slice(), RATE));
     assert_eq!(played(&parts), [true, false, false, true]);
     assert_eq!(played(&parts[1..2]), [true], "alone, it is all there is");
+    // Hit once in three minutes.
+    let mut once = Take::new(180.0);
+    once.vowel(90.0, 90.1, -20.0);
+    assert_eq!(played(&[(&song, RATE), (&once.samples, RATE)]), [true, true]);
     assert_eq!(played(&[(&[0.0; 48_000], RATE)]), [false]);
 }

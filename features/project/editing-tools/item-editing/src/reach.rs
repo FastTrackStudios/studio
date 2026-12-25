@@ -181,7 +181,9 @@ fn on_the_other_mics(project: &ProjectState, kit: &EditGroup, rows: &Rows<'_>, i
         let take = (part == Role::Take).then(|| same_take(project, member, item, other)).flatten();
         let alike = |lane: Option<LaneId>| role(other, lane) == part && (part != Role::Take || lane == take);
         for (_, row) in lanes.filter(|((_, lane), _)| alike(*lane)) {
-            let whole = part != Role::Take;
+            // A kit with no lanes of its own yet plays its recordings.
+            let recordings = playing && member.lanes.is_none() && other.lanes.is_none();
+            let whole = part != Role::Take || recordings;
             let same = |there: &&&Item| {
                 let starts = near(there.position, item.position) || (whole && first && is(row.first(), there));
                 let ends = near(there.end(), item.end()) || (whole && last && is(row.last(), there));

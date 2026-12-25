@@ -1290,6 +1290,21 @@ mod kits {
         let (moved, _) = after(&uncut(), &nudge);
         let zone = &moved.editing.group(KIT).unwrap().zones[0];
         assert!(close(zone.start, 7.0) && close(zone.end, 9.9), "{zone:?}");
+        // One that ends at a cut goes with the piece before it.
+        let mut group = uncut().editing.group(KIT).unwrap().clone();
+        group.zones[0].end = 7.5;
+        let actions = [
+            EditingAction::RemoveEditGroup { id: KIT }.into(),
+            EditingAction::AddEditGroup { group }.into(),
+        ];
+        let split = R::SplitItems {
+            on: on(&[3]),
+            at: vec![7.5],
+        };
+        let (cut, _) = after(&uncut().apply_all(&actions).unwrap(), &split);
+        let (moved, _) = after(&cut, &R::NudgeItems { on: on(&[3]), by: -0.5 });
+        let zone = &moved.editing.group(KIT).unwrap().zones[0];
+        assert!(close(zone.start, 6.0) && close(zone.end, 7.0), "{zone:?}");
     }
 
     #[test]
