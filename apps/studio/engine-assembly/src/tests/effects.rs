@@ -1879,6 +1879,78 @@ fn a_window_edit_is_in_the_history_without_a_save() {
     assert_eq!(reopened(&folder.path().join("Song"), gain), edited);
 }
 
+/// Something chosen in the window that's no parameter's (a preset): the
+/// plug-in says only that its state changed, and that's kept, unsaved.
+#[test]
+fn a_preset_chosen_in_a_window_is_in_the_history_without_a_save() {
+    let (engine, host, instance, gain, _, folder) = a_window_edit();
+    engine.writing_tick();
+    host.choose(instance, gain.clone(), parameters::Normalized::new(0.75)).unwrap();
+    engine.writing_tick();
+    assert_eq!(engine.writing.take_unkept(), [10], "to be kept once it's quiet");
+    // Left for another song before then: kept as it's left.
+    engine.new_session(&folder.path().join("Other")).unwrap();
+    let chosen = parameters::Normalized::new(0.75);
+    assert_eq!(reopened(&folder.path().join("Song"), gain), chosen);
+}
+
+/// Only looked at: a window opened and closed is no edit, though the
+/// document has no state for the plug-in yet.
+#[test]
+fn a_window_only_looked_at_makes_no_step() {
+    let folder = tempfile::tempdir().unwrap();
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    engine.new_session(&folder.path().join("Song")).unwrap();
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    let before = engine.project.state();
+    ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap();
+    engine.writing_tick();
+    ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})).unwrap();
+    assert_eq!(engine.project.state(), before);
+}
+
+/// Opened again, open already or closed by hand meanwhile: what was chosen
+/// in it before is kept, not taken for how the window opened.
+#[test]
+fn a_window_opened_again_keeps_what_was_chosen_in_it() {
+    let (engine, host, instance, gain, _, folder) = a_window_edit();
+    ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})).unwrap();
+    ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap();
+    // Nothing is said of it: the engine hasn't looked yet.
+    host.choose(instance, gain.clone(), parameters::Normalized::new(0.75)).unwrap();
+    ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap();
+    ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})).unwrap();
+    engine.finish();
+    drop(engine);
+    assert_eq!(reopened(&folder.path().join("Song"), gain), parameters::Normalized::new(0.75));
+}
+
+/// A plug-in whose parameter an envelope moves says its state changed: no
+/// step of its own while it plays, but it may be a preset chosen in its
+/// window, so it's kept as the song is left.
+#[test]
+fn a_state_changed_by_an_envelope_is_no_step_of_its_own() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    engine.writing_tick();
+    assert_eq!(engine.writing.take_unkept(), Vec::<u64>::new());
+    engine
+        .project
+        .execute(ProjectAction::Automation(automation::AutomationAction::AddEnvelope {
+            envelope: automation::Envelope::new(
+                automation::EnvelopeId(1),
+                parameters::Address::new(parameters::Holder::Slot(10), gain.clone()),
+            ),
+        }))
+        .unwrap();
+    let before = engine.project.state();
+    host.choose(instance, gain, parameters::Normalized::new(0.75)).unwrap();
+    engine.writing_tick();
+    assert_eq!(engine.project.state(), before);
+    assert_eq!(engine.writing.take_unkept(), [10], "asked for as it's left");
+}
+
 /// One gesture in the window is one undo step, and undo puts the running
 /// plug-in back where it was, not only the document.
 #[test]

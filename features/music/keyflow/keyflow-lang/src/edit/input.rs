@@ -1422,6 +1422,10 @@ impl InputState {
             if gone && pieces.len() > 1 {
                 line.untie(*start);
             }
+            // As it was read, its tie is known by the symbol it had.
+            if !gone && !line.tied_at.contains(start) && line.written.iter().any(|had| had.tied && had.at == *start) {
+                line.tied_at.push(*start);
+            }
         }
         let mut bars: Vec<usize> = pieces.iter().map(|(bar, ..)| *bar).collect();
         bars.dedup();
@@ -2330,7 +2334,12 @@ impl InputState {
                     Target::Notes => locked,
                     Target::Chords => refused(score.chords.get(self.cursor.bar).and_then(|b| b.locked.as_deref())),
                 };
-                format!("{locked}{kind} · {} · {at}{voice} · 1–7 enter · Esc: done", self.duration.name())
+                let enters = if self.by_degree == Some(Kind::Rhythms) {
+                    "a length enters"
+                } else {
+                    "1–7 enter"
+                };
+                format!("{locked}{kind} · {} · {at}{voice} · {enters} · Esc: done", self.duration.name())
             }
             Mode::NoteName if self.target == Target::Chords => format!(
                 "{}Chord symbols · {} {}{accidental} · {at} · A–G a root · Y: notes · Esc: done",
@@ -2353,7 +2362,7 @@ impl InputState {
                 self.armed(self.pitch).name()
             ),
             Mode::Syntax => {
-                format!("Keyflow text · from {at} · `C / / / | Am7 / F G` · Enter: write it · Esc: done")
+                format!("Keyflow text · from {at} · `C /// | Am7 // F //` · Enter: write it · Esc: done")
             }
         }
     }

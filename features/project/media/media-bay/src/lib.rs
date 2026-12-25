@@ -116,7 +116,7 @@ pub fn MediaBay(
                                 }
                             }
                         },
-                        if clearing() { "Delete {unused.len()} files from disk?" } else { "Delete unused ({unused.len()})…" }
+                        if clearing() { "Move {unused.len()} files to “{disk::ASIDE}”?" } else { "Clear unused ({unused.len()})…" }
                     }
                 }
             }
@@ -364,7 +364,7 @@ fn Tools(
                                 tool.set(Some(Tool::Delete));
                             }
                         },
-                        if now == Some(Tool::Delete) { "Delete from disk?" } else { "Delete from disk…" }
+                        if now == Some(Tool::Delete) { "Move to “{disk::ASIDE}”?" } else { "Put aside…" }
                     }
                 }
             }

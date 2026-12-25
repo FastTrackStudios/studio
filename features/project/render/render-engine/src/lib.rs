@@ -849,6 +849,7 @@ impl Listening for RenderEngine {
             .master
             .as_deref()
             .map(|name| std::path::Path::new(&folder).join(format!("{}.wav", render::safe_name(name))));
+        files::over_no_media(&song, paths.iter().chain(&master).map(std::path::PathBuf::as_path))?;
         let one_mix = master.is_none() || !self.mix.soloed();
         if one_mix
             && self.mix.rate() == rate

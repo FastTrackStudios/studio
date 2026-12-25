@@ -29,7 +29,7 @@ use alloc::{
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use signal::{Block, Chain, ChainAction, SignalError};
+use signal::{Block, Chain, ChainAction, Macro, SignalError};
 
 /// Who a chain belongs to. As JSON `{"track": 1}`, `{"input": 1}`,
 /// `{"item": 10}`, `"master"`, `"monitoring"` (what an old slot list's `Chain`
@@ -316,15 +316,31 @@ fn is_number(id: &str) -> bool {
     id.parse::<u64>().is_ok_and(|n| alloc::string::ToString::to_string(&n) == id)
 }
 
+/// `chain` without the macro targets that move a block it doesn't have (one
+/// person took the block out while another put it on a knob), and without a
+/// macro left with none: the chain's effects don't go with them.
+fn without_dangling_macros(mut chain: Chain) -> Chain {
+    let mut macros = core::mem::take(&mut chain.macros);
+    macros.retain_mut(|Macro { targets, .. }| {
+        let had = !targets.is_empty();
+        targets.retain(|target| chain.layer(&target.lane).is_some_and(|layer| layer.block(&target.block).is_some()));
+        !had || !targets.is_empty()
+    });
+    chain.macros = macros;
+    chain
+}
+
 impl EffectChains {
     /// The chains from whatever a merged document or an importer holds,
     /// kept as the actions would: an owner that's `there`, once (the first);
-    /// a chain that passes [`Chain::check`] and whose block ids are numbers
-    /// no earlier chain has; an owner left with its empty chain has none.
+    /// a macro's targets that are in its chain; a chain that passes
+    /// [`Chain::check`] and whose block ids are numbers no earlier chain
+    /// has; an owner left with its empty chain has none.
     pub fn from_parts(chains: impl IntoIterator<Item = OwnedChain>, there: impl Fn(Owner) -> bool) -> EffectChains {
         let mut out = EffectChains::default();
         let mut taken: BTreeSet<String> = BTreeSet::new();
-        for owned in chains {
+        for mut owned in chains {
+            owned.chain = without_dangling_macros(owned.chain);
             if !there(owned.owner) || out.chain(owned.owner).is_some() || owned.chain.check().is_err() {
                 continue;
             }

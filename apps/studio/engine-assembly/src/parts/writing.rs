@@ -37,6 +37,12 @@ pub(crate) struct Writing {
     /// Blocks whose plug-in's window set a value of its own, not yet kept
     /// in the document, and when it last did.
     unkept: Mutex<BTreeMap<u64, std::time::Instant>>,
+    /// Every block whose plug-in said its state changed while an envelope
+    /// moves it: the envelope's doing, or a preset chosen in its window.
+    /// Kept as the song is left or saved, not as it plays.
+    moved: Mutex<std::collections::BTreeSet<u64>>,
+    /// What each plug-in held as its window last opened.
+    as_opened: Mutex<BTreeMap<u64, AsOpened>>,
     settings: automation_writing::Writing,
     /// The envelopes a touch in a writing mode writes that the document
     /// hasn't: each added with its first pass, as one step.
@@ -80,6 +86,8 @@ impl Default for Writing {
             editors: Mutex::default(),
             open_editors: Mutex::default(),
             unkept: Mutex::default(),
+            moved: Mutex::default(),
+            as_opened: Mutex::default(),
             settings,
             made: Mutex::default(),
             heard: Mutex::default(),
@@ -91,17 +99,52 @@ impl Default for Writing {
     }
 }
 
+/// A plug-in as its window opened.
+pub(crate) struct AsOpened {
+    /// The plug-in itself: another song's block may have the same number.
+    pub(crate) instance: plugin_host::InstanceId,
+    /// Its block's state in the document.
+    pub(crate) written: Option<String>,
+    /// The state it held itself.
+    pub(crate) holds: String,
+}
+
 impl Writing {
+    /// `block`'s window opened on a plug-in that held `opened`.
+    pub(crate) fn window_opened(&self, block: u64, opened: AsOpened) {
+        self.as_opened.lock().unwrap_or_else(PoisonError::into_inner).insert(block, opened);
+    }
+
+    /// Whether a window of `instance`, `block`'s plug-in, was opened before.
+    pub(crate) fn window_seen(&self, block: u64, instance: plugin_host::InstanceId) -> bool {
+        self.as_opened
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&block)
+            .is_some_and(|opened| opened.instance == instance)
+    }
+
+    /// Whether `block`'s plug-in, holding `holds` now with `written` in the
+    /// document, is as it was when its window opened: nothing was done.
+    pub(crate) fn is_as_opened(&self, block: u64, written: Option<&str>, holds: &str) -> bool {
+        self.as_opened
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&block)
+            .is_some_and(|opened| opened.written.as_deref() == written && opened.holds == holds)
+    }
+
     /// The instances whose editors are open.
     pub(crate) fn open_editors(&self) -> std::collections::BTreeSet<plugin_host::InstanceId> {
         self.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Every block a window changed that isn't kept yet, forgotten here.
+    /// Every block a window changed, or may have, that isn't kept yet,
+    /// forgotten here.
     pub(crate) fn take_unkept(&self) -> Vec<u64> {
-        std::mem::take(&mut *self.unkept.lock().unwrap_or_else(PoisonError::into_inner))
-            .into_keys()
-            .collect()
+        let changed = std::mem::take(&mut *self.unkept.lock().unwrap_or_else(PoisonError::into_inner));
+        let moved = std::mem::take(&mut *self.moved.lock().unwrap_or_else(PoisonError::into_inner));
+        changed.into_keys().chain(moved).collect()
     }
 
     /// The blocks to keep now: each changed whose gesture `ended`, or
@@ -224,6 +267,8 @@ fn editor_changes(
                 Some(touch) => writer.end(touch, at),
                 None => Ok(()),
             },
+            // No parameter's: nothing to write.
+            ParameterChange::State => Ok(()),
         };
     }
     ended
@@ -355,13 +400,37 @@ impl Engine {
         // A value set in a window with no envelope written: the plug-in's
         // own, its state kept once its gesture ends (or it goes quiet).
         let now = std::time::Instant::now();
+        // Told by a plug-in whose parameters an envelope moves, a changed
+        // state may be the envelope's doing: kept as the song is left.
+        let told = |changes: &[plugin_host::ParameterChange]| changes.contains(&plugin_host::ParameterChange::State);
+        let automated: std::collections::BTreeSet<u64> = if changed.iter().any(|(_, changes)| told(changes)) {
+            let state = self.project.state();
+            let slots = state
+                .automation
+                .envelopes()
+                .iter()
+                .filter_map(|envelope| match envelope.target.holder {
+                    Holder::Slot(block) => Some(block),
+                    _ => None,
+                });
+            slots.collect()
+        } else {
+            std::collections::BTreeSet::new()
+        };
         for (block, changes) in &changed {
             let own = changes.iter().any(|change| match change {
                 plugin_host::ParameterChange::Value { parameter, .. } => {
                     !writer.records(&Address::new(Holder::Slot(*block), parameter.clone()))
                 }
+                // A preset or a sample chosen in it, or its window closed.
+                plugin_host::ParameterChange::State => {
+                    !automated.contains(block) && !written.iter().any(|address| address.holder == Holder::Slot(*block))
+                }
                 _ => false,
             });
+            if told(changes) && automated.contains(block) {
+                self.writing.moved.lock().unwrap_or_else(PoisonError::into_inner).insert(*block);
+            }
             if own {
                 self.writing
                     .unkept

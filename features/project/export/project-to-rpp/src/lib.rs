@@ -121,6 +121,8 @@ pub enum What {
     Kind { kind: String },
     /// An item's takes beyond the one playing.
     Takes { count: usize },
+    /// What was asked of a vocal's notes: REAPER plays it as recorded.
+    Tuning,
     /// An item's reversal, channel mode, timebase stretched at tempo
     /// changes, group, lane, stretch markers or fade curve.
     ItemSettings,
@@ -673,6 +675,9 @@ fn write_item(
         text.push_str(&envelopes::chunk(project, envelope, name, instances, bpm, "      "));
     }
     text.push_str("    >\n");
+    if vocal_tuning::Tuning::from_data(&item.data).is_some_and(|tuning| tuning.is_heard()) {
+        notes.add(&place, What::Tuning);
+    }
     let unusual = item.reversed
         || audio.channels != ChannelMode::Normal
         || item.timebase.is_some_and(|timebase| beat(timebase).is_none())
@@ -713,6 +718,7 @@ impl std::fmt::Display for What {
             What::Edits { hits } => write!(f, "the hits found ({hits}) and fills an edit is made from"),
             What::Kind { kind } => write!(f, "a {kind} item: only audio items are written"),
             What::Takes { count } => write!(f, "its takes ({count} besides the one playing)"),
+            What::Tuning => write!(f, "its tuning: it plays as it was sung"),
             What::ItemSettings => write!(
                 f,
                 "its reversal, channel mode, timebase stretched at tempo changes, group, lane, stretch markers or fade curve"

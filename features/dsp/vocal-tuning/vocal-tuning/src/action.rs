@@ -2,7 +2,9 @@
 
 use alloc::vec::Vec;
 
-use item::{ItemAction, ItemId, Items};
+use audio_item::comp;
+use comping::Comping;
+use item::{ItemAction, ItemId, Items, KindData};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -132,12 +134,8 @@ pub enum TuningError {
 }
 
 /// Its notes, or why it has none to change.
-fn tuning_of(items: &Items, id: ItemId) -> Result<Tuning, TuningError> {
-    let item = items.get(id).ok_or(TuningError::NoSuchItem { id })?;
-    if item.kind != audio_item::KIND {
-        return Err(TuningError::NotAudio { id });
-    }
-    Tuning::from_data(&item.data).ok_or(TuningError::NotAnalysed { id })
+fn tuning_of(data: &KindData, id: ItemId) -> Result<Tuning, TuningError> {
+    Tuning::from_data(data).ok_or(TuningError::NotAnalysed { id })
 }
 
 fn within(value: f64, most: f64) -> bool {
@@ -165,22 +163,21 @@ impl TuningAction {
         }
     }
 
-    /// What it comes to as an action on items, or why it's refused.
-    pub fn to_item_action(&self, items: &Items) -> Result<ItemAction, TuningError> {
+    /// What it comes to as an action on items, or why it's refused: on the
+    /// take heard in the item, by the comping of its takes (`takes`, the
+    /// item's own if it has one).
+    pub fn to_item_action<'c>(&self, items: &Items, takes: impl Fn(ItemId) -> Option<&'c Comping>) -> Result<ItemAction, TuningError> {
         let id = self.item();
+        let item = audio(items, id)?;
+        let takes = takes(id);
+        let was = comp::played_data(item, takes);
         let data = match self {
             // The two that don't need notes to be there.
-            TuningAction::SetTunedNotes { notes, .. } => {
-                let item = audio(items, id)?;
-                heard(notes)?.write_into(&item.data)
-            }
-            TuningAction::ClearTuning { .. } => clear(&audio(items, id)?.data),
-            _ => {
-                let tuning = self.apply(&tuning_of(items, id)?)?;
-                tuning.write_into(&audio(items, id)?.data)
-            }
+            TuningAction::SetTunedNotes { notes, .. } => heard(notes)?.write_into(was),
+            TuningAction::ClearTuning { .. } => clear(was),
+            _ => self.apply(&tuning_of(was, id)?)?.write_into(was),
         };
-        Ok(ItemAction::SetItemData { id, data })
+        Ok(comp::with_data(item, takes, data))
     }
 
     /// `tuning` with this done to it: the whole rule, for whoever holds a
@@ -336,7 +333,7 @@ fn split(tuning: &mut Tuning, id: NoteId, at: f64, sung: Option<(f64, f64)>) -> 
     let cut = from + (to - from) * (at - whole.start) / whole.seconds() - at;
     // Each half stays where it plays now, so a cut alone changes nothing.
     let right = Note {
-        id: tuning.free_id(),
+        id: tuning.split_off(whole.id),
         start: at,
         sung: second,
         edit: NoteEdit { start: cut, ..whole.edit },

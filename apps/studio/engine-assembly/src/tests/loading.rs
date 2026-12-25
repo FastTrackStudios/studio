@@ -13,6 +13,7 @@ use media::MediaStore as _;
 use project::{Project, ProjectAction};
 use signal::{Block, ChainAction, MAIN};
 use track::{Track, TrackAction, TrackId};
+use transport::Transport as _;
 
 fn engine() -> Engine {
     studio_parts::start(Config {
@@ -205,4 +206,57 @@ fn anyone_reads_the_load_as_an_action() {
     let progress: loading::Progress = serde_json::from_value(read(&engine)).expect("a loading::Progress");
     assert_eq!(progress, engine.loading.progress().unwrap());
     assert!(progress.finished() && progress.stage(Stage::Media).done == 2);
+}
+
+/// An item stretched by another file's sound (its guide, which no item
+/// plays) asks for it only once its own is here: a render waits for both,
+/// so it's the same just opened and opened long ago.
+#[test]
+fn a_render_waits_for_a_stretched_items_guide_too() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Guided");
+    std::fs::create_dir_all(folder.join("Media")).unwrap();
+    tone(&folder.join("Media/Close.wav"), 48_000);
+    tone(&folder.join("Media/Room.wav"), 47_000);
+    let making = engine();
+    making.new_session(&folder).unwrap();
+    let mut audio = AudioItem::new("Media/Close.wav");
+    audio.guide = Some(audio_item::Guide {
+        source: "Media/Room.wav".into(),
+        later: 0.0,
+    });
+    let mut item = audio.item(ItemId(1), TrackId(1), 0.0, 1.2);
+    (item.rate, item.preserve_pitch) = (0.8, true);
+    making
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Close"),
+            }
+            .into(),
+            ItemAction::AddItem { item }.into(),
+        ])
+        .unwrap();
+    making.save().unwrap();
+    drop(making);
+
+    let render = |settled: bool| {
+        let engine = engine();
+        engine.open(&folder).unwrap();
+        if settled {
+            engine.wait_for_media();
+        }
+        engine.transport.execute(transport::TransportAction::Play).unwrap();
+        engine.render_wav(24_000).unwrap()
+    };
+    let (cold, settled) = (render(false), render(true));
+    let sounds = |wav: &[u8]| {
+        let mut reader = hound::WavReader::new(wav).unwrap();
+        match reader.spec().sample_format {
+            hound::SampleFormat::Float => reader.samples::<f32>().any(|sample| sample.unwrap().abs() > 0.01),
+            hound::SampleFormat::Int => reader.samples::<i32>().any(|sample| sample.unwrap().abs() > 100),
+        }
+    };
+    assert!(sounds(&cold), "it isn't silent");
+    assert!(cold == settled, "and starts as it always does");
 }

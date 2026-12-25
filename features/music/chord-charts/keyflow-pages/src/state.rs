@@ -1596,7 +1596,7 @@ impl Keyflow {
         entry.title = chart.title;
         // A library whose charts are read when they're opened lists this one so too: opened
         // again it is read as kept, not as it began.
-        entry.unread = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
+        entry.unread = !on_disk && self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
         (entry.text, entry.song) = if entry.unread {
             (String::new(), None)
         } else {

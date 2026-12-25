@@ -421,3 +421,53 @@ fn a_presence_action_changes_only_presence_and_a_view_action_only_the_view() {
         }
     }
 }
+
+/// Counts how often two are compared.
+#[derive(Clone, Copy, Debug)]
+struct Counted(u32);
+
+std::thread_local! {
+    static COMPARED: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
+impl Ord for Counted {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        COMPARED.with(|n| n.set(n.get() + 1));
+        self.0.cmp(&other.0)
+    }
+}
+
+impl PartialOrd for Counted {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Counted {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Counted {}
+
+/// Everything in a big song picked, picked again and toggled off: each is
+/// looked up, not held against every other.
+#[test]
+fn picking_a_whole_song_doesnt_compare_each_with_every_other() {
+    let all: Vec<Counted> = (0..8_192).map(Counted).collect();
+    let mut picked = vec![all[9]];
+    for (how, left) in [
+        (Pick::Only, 8_192),
+        (Pick::Add, 8_192),
+        (Pick::Toggle, 0),
+        (Pick::Toggle, 8_192),
+        (Pick::Remove, 0),
+    ] {
+        COMPARED.with(|n| n.set(0));
+        crate::pick(&mut picked, &all, how);
+        assert_eq!(picked.len(), left, "{how:?}");
+        let compared = COMPARED.with(core::cell::Cell::get);
+        assert!(compared < 100 * 8_192, "{how:?}: {compared} comparisons");
+    }
+}

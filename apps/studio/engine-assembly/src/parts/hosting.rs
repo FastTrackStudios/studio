@@ -395,6 +395,14 @@ impl Engine {
                 // Its changes are asked for while it's shown (`writing_tick`).
                 if let Some(instance) = instances.get(slot) {
                     self.writing.editor_shown(*instance, open && done.is_ok());
+                    if open && done.is_ok() {
+                        // Open already, or closed by hand since: what was
+                        // done in it is kept before it's looked at anew.
+                        if self.writing.window_seen(*slot, *instance) {
+                            self.keep_plugin_states(&[*slot]);
+                        }
+                        self.note_opened_window(*slot, &host, *instance);
+                    }
                 }
                 // Closed: what was done in it is kept in the document.
                 if !open {
@@ -463,7 +471,7 @@ impl Engine {
             }) else {
                 continue;
             };
-            if was.as_deref() == Some(text.as_str()) {
+            if was.as_deref() == Some(text.as_str()) || self.writing.is_as_opened(block, was.as_deref(), &text) {
                 continue;
             }
             actions.push(project::ProjectAction::Effects(effect_chains::EffectsAction {
@@ -489,6 +497,28 @@ impl Engine {
         }
         if let Err(why) = self.project.execute_all(actions) {
             tracing::warn!(?why, "a plug-in's state not kept");
+        }
+    }
+
+    /// What `block`'s plug-in holds as its window opens: closed with nothing
+    /// done in it, that's no edit, though its state reads differently from
+    /// the document's (one never saved, a plug-in that writes it anew).
+    fn note_opened_window(&self, block: u64, host: &plugin_host::PluginHostRef, instance: InstanceId) {
+        use base64::Engine as _;
+        use plugin_host::PluginHost as _;
+        let Ok(state) = host.save_state(instance) else { return };
+        let holds = base64::engine::general_purpose::STANDARD.encode(state.0);
+        let id = block.to_string();
+        let written = self.project.state().effects.chains().iter().find_map(|owned| {
+            owned
+                .chain
+                .lanes
+                .iter()
+                .find_map(|layer| layer.blocks.iter().find(|b| b.id == id).map(|b| b.state.clone()))
+        });
+        if let Some(written) = written {
+            self.writing
+                .window_opened(block, crate::parts::writing::AsOpened { instance, written, holds });
         }
     }
 
