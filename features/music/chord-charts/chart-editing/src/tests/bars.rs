@@ -329,3 +329,11 @@ fn a_section_is_written_again_after_itself() {
     assert!(turns.contains("VS 2 #G\nG\n#A A\n\nCH 1\nE"), "{turns}");
     assert_eq!(again(song, 3), Err(ChartRefusal::NoSuchSection { section: 3 }));
 }
+
+#[test]
+fn two_chords_sharing_a_bar_still_do_when_it_is_the_last_left_on_its_line() {
+    assert_eq!(
+        done("CH 2\nD E | m{ D:44 E:44 F#:42 }\n", &ChartAction::RemoveBar { bar: 2 }).as_deref(),
+        Ok("CH 1\nD_2 E_2\n")
+    );
+}
