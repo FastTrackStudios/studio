@@ -241,3 +241,53 @@ fn a_very_long_title_leaves_the_page_number_alone() {
     let head = drawn.iter().find(|(_, words)| words.ends_with('…')).expect("it is cut short");
     assert!(head.1.chars().count() < 100, "{}", head.1);
 }
+
+#[test]
+fn a_bar_of_six_eight_is_as_long_as_its_chords() {
+    use crate::engraver::layout::chart::rhythm_builder::{RhythmBuildConfig, RhythmSource, build_rhythm};
+    let ticks = |bar: &str, meter: (u8, u8)| -> Vec<i32> {
+        let text = format!("S - B\n#C 100bpm {}/{}\n\nVS 1\n{bar}\n", meter.0, meter.1);
+        let chart = keyflow_lang::text::chart::parse_chart(&text).expect("parses");
+        let config = RhythmBuildConfig {
+            time_signature: meter,
+            ..RhythmBuildConfig::default()
+        };
+        let built = build_rhythm(
+            RhythmSource::SlashNotation {
+                chords: &chart.sections[0].measures()[0].chords,
+                spillbacks: None,
+            },
+            &config,
+        );
+        built.entries.iter().map(|entry| entry.duration().ticks()).collect()
+    };
+    assert_eq!(ticks("C // Dm7 / G7 ///", (6, 8)), [480, 240, 720]);
+    assert_eq!(ticks("C /// G7 ///", (6, 8)), [720, 720]);
+    assert_eq!(ticks("C ////// F //// G //", (12, 8)), [720, 720, 720, 240, 480]);
+}
+
+#[test]
+fn flat_keys_have_flats() {
+    use crate::engraver::layout::chart::prefix_renderer::key_to_fifths;
+    for (name, fifths) in [("bCb", -7), ("bAbm", -7), ("bGb", -6), ("bEbm", -6), ("#B", 5), ("#G#m", 5)] {
+        let chart = keyflow_lang::text::chart::parse_chart(&format!("S - B\n{name} 100bpm 4/4\n\nVS 1\nC\n")).expect("parses");
+        assert_eq!(key_to_fifths(chart.initial_key.as_ref().expect("a key")), fifths, "{name}");
+    }
+}
+
+#[test]
+fn a_voice_shows_what_another_altered() {
+    let signs = |upper: &str, lower: &str| {
+        let mut found = 0;
+        let text = format!("S - B\n#C 100bpm 4/4 treble\n\nVS\n<< G ; m{{ {upper} }} ; m{{ {lower} }} >>\n");
+        visit(&laid_out(&text).scene, Affine::IDENTITY, &mut |node, _| {
+            found += usize::from(node.get_element_type() == Some("accidental"));
+        });
+        found
+    };
+    let upper = "F#:54 E:54 D:52";
+    assert_eq!(signs(upper, "B:42 E:54 E:54"), 1);
+    assert_eq!(signs(upper, "B:42 F:54 E:54"), 2, "a natural for the lower F");
+    // The upper C# is the one above its A: the lower's own is another line's.
+    assert_eq!(signs("<A:4 C#>4 r:4 r:2", "r:4 C#:44 r:2"), 2);
+}
