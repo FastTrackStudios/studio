@@ -3,6 +3,7 @@
 "editing" = "patch"
 "event-dsp" = "patch"
 "editing-engine" = "patch"
+"vocal-cleanup-dsp" = "patch"
 "item-editing" = "patch"
 "timeline-view-model" = "patch"
 "studio-mcp" = "patch"
