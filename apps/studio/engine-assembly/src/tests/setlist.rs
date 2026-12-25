@@ -38,12 +38,21 @@ fn write_wav(path: &Path, value: f32, frames: u32) {
 }
 
 fn engine() -> Engine {
-    let engine = studio_parts::start(Config {
+    engine_hosting(None)
+}
+
+/// [`engine`], hosting plug-ins with `hosting`.
+fn engine_hosting(hosting: Option<effect_making::Hosting>) -> Engine {
+    let config = Config {
         output: Output::Offline,
         block_frames: 256,
         rate: SampleRate::constant(RATE),
         ..Config::default()
-    })
+    };
+    let engine = match hosting {
+        Some(hosting) => studio_parts::start_hosting(config, Some(hosting)),
+        None => studio_parts::start(config),
+    }
     .unwrap();
     engine
         .execute(EngineAction::Transport(TransportAction::SetMetronome { on: false }))
@@ -163,6 +172,104 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
 
     performer.perform(PerformAction::CloseSetlist).unwrap();
     assert_eq!(performer.performance(), None);
+}
+
+/// Two songs with the same plug-in in the same slot, its window open as a set
+/// goes from one to the other before the engine has looked: the preset
+/// chosen in it is the song's it was chosen in, and the next plays its own.
+#[test]
+fn a_preset_chosen_as_a_set_moves_on_is_kept_in_the_song_it_was_chosen_in() {
+    use plugin_host::PluginHost as _;
+    use project::Project as _;
+    use std::sync::Arc;
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let host = Arc::new(plugin_host_fake::FakeHost::new());
+    let sound = Arc::clone(&host);
+    let engine = engine_hosting(Some(effect_making::Hosting {
+        host: Arc::clone(&host) as plugin_host::PluginHostRef,
+        sound: Box::new(move |instance, rate, _| sound.processor(instance, rate)),
+        reloading: None,
+        feed: None,
+        catalog: None,
+        late_answers: None,
+    }));
+    for n in 1..=2 {
+        make_song(&engine, &folders.songs, n);
+        let mut block = signal::Block::new(
+            "10".to_string(),
+            signal::BlockKind::from_processor(&plugin_host_fake::gain(), String::new()),
+        );
+        block.name = "Gain".into();
+        engine
+            .project
+            .execute(project::ProjectAction::Effects(effect_chains::EffectsAction {
+                owner: effect_chains::Owner::Track(track::TrackId(1)),
+                action: signal::ChainAction::AddBlock {
+                    layer: signal::MAIN.into(),
+                    block,
+                    at: None,
+                },
+            }))
+            .unwrap();
+        engine.save().unwrap();
+    }
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Gig".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for n in 1..=2 {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
+    }
+    // The performer's own handle, as a set going on by itself moves: nothing
+    // of the engine's leaves the song first.
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    let playing = || {
+        let instance = (0..64)
+            .map(plugin_host::InstanceId)
+            .find(|instance| host.instance(*instance).is_ok())
+            .expect("the song's plug-in");
+        let gain = host.parameters(instance).unwrap().remove(0).id;
+        let value = host.value(instance, gain.clone()).unwrap();
+        (instance, gain, value)
+    };
+    let (instance, gain, own) = playing();
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::PluginQuery(plugin_host::PluginQuery::OpenEditor { slot: 10 }),
+        })
+        .unwrap();
+    let chosen = parameters::Normalized::new(0.75);
+    assert_ne!(own, chosen);
+    host.choose(instance, gain, chosen).unwrap();
+
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert!(engine.session_folder().unwrap().ends_with("Song 2"));
+    assert_eq!(playing().2, own, "the next song plays its own");
+    assert_eq!(
+        engine.project.state().effects.block(10).unwrap().2.state,
+        None,
+        "and nothing of it is written there"
+    );
+    performer.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
+    assert_eq!(playing().2, chosen, "kept in the song it was chosen in");
 }
 
 /// Run an action by name, as a front end sends it; the answer, or the refusal.

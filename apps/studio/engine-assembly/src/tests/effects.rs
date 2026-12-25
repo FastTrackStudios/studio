@@ -2079,3 +2079,50 @@ fn undoing_a_window_edit_puts_the_running_plug_in_back() {
     assert_eq!(state_of(&engine), was);
     assert_eq!(host.value(the_one_instance(&host), gain).unwrap(), before);
 }
+
+/// An envelope taken away leaves a hosted plug-in where its state has it (or
+/// its default), not where the envelope had got to; or at the value its slot
+/// sets.
+#[test]
+fn an_envelope_taken_away_puts_the_running_plug_in_back() {
+    use base64::Engine as _;
+    for (kept, set) in [(true, false), (false, false), (true, true)] {
+        let host = Arc::new(FakeHost::new());
+        let engine = engine(Some(&host));
+        click_track(&engine, 1, 0.0);
+        let apart = host.instantiate(plugin_host_fake::gain()).unwrap();
+        let gain = host.parameters(apart).unwrap().remove(0).id;
+        let mut block = slot(10, "clap:com.example.gain");
+        if kept {
+            host.set_value(apart, gain.clone(), parameters::Normalized::new(0.25)).unwrap();
+            block.state = Some(base64::engine::general_purpose::STANDARD.encode(host.save_state(apart).unwrap().0));
+        }
+        let starts = host.value(apart, gain.clone()).unwrap();
+        host.release(apart).unwrap();
+        add(&engine, 1, block);
+        let running = the_one_instance(&host);
+        if set {
+            set_value(&engine, 10, 0, 0.5);
+        }
+        let before = host.value(running, gain.clone()).unwrap();
+        assert_eq!(before == starts, !set);
+
+        let id = automation::EnvelopeId(1);
+        let address = parameters::Address::new(parameters::Holder::Slot(10), gain.clone());
+        let envelope = automation::Envelope {
+            points: vec![curve::Point::new(0.0, 0.1)],
+            ..automation::Envelope::new(id, address)
+        };
+        let automate = |action| engine.project.execute(ProjectAction::Automation(action)).unwrap();
+        automate(automation::AutomationAction::AddEnvelope { envelope });
+        // Where the envelope left it.
+        host.set_value(running, gain.clone(), parameters::Normalized::new(0.1)).unwrap();
+        automate(automation::AutomationAction::RemoveEnvelope { id });
+        assert_eq!(
+            host.value(the_one_instance(&host), gain).unwrap(),
+            before,
+            "with a state: {kept}, with a value: {set}"
+        );
+        assert_eq!(the_one_instance(&host), running, "never made again");
+    }
+}

@@ -15,6 +15,8 @@
 //!   wrapper makes it: LiquidSonics' Seventh Heaven): the component's
 //!   state is the wrapper's, `VstW` and then the chunk as a bank (`CcnK`,
 //!   `FBCh`), big-endian, as the VST3 saves it itself.
+//! - **What the VST3 saved itself**, its window having been used since: that,
+//!   as it is.
 //! - **Anything else:** the chunk as the component's state, as it is. A
 //!   plug-in that refuses it starts at its defaults.
 
@@ -73,8 +75,17 @@ fn squeezed(name: &str) -> String {
 }
 
 /// `chunk`, a VST2's, as the state of VST3 class `class` (its id's hex).
+/// What that VST3 saved itself is its state already, kept as it is.
 #[must_use]
 pub fn vst3_state(chunk: &[u8], class: &str) -> State {
+    let saved = State(chunk.to_vec());
+    // To the last byte: a chunk may begin with what reads as two lengths.
+    if saved
+        .vst3_parts()
+        .is_some_and(|(component, controller)| 8 + component.len() + controller.len() == chunk.len())
+    {
+        return saved;
+    }
     if let Some((values, preset)) = fabfilter_parts(chunk) {
         let mut component = Vec::with_capacity(values.len() + FFPR.len());
         component.extend_from_slice(values);
