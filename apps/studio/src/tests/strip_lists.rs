@@ -233,15 +233,15 @@ fn the_keys_are_the_windows_again_after_a_pick_from_a_menu() {
     );
 }
 
-/// The strip at the right edge of a small window, over thirty tracks beside
-/// each other: its lists open to the left and up, whole, and the last track
+/// The last strip shown in a small window, over thirty tracks beside each
+/// other, the master and its loudness at their right: its lists open to the left and up, whole, and the last track
 /// is picked there with the pointer.
 #[test]
 fn the_last_track_is_reached_from_the_rightmost_strip_of_a_small_window() {
     let tracks = (1..=30).map(|n| Track::new(TrackId(n), format!("T{n}")));
     let (_room, cody, mut window, screen) = mixing_over(ProjectState::from_parts(tracks, []), (900, 620));
-    // Strips are 86 wide: the tenth is the last wholly shown.
-    press(&mut window, &screen, "mixer.sends[track=T10]", 200.0);
+    // Strips are 86 wide: the eighth is the last beside the master.
+    press(&mut window, &screen, "mixer.sends[track=T8]", 200.0);
     hover(&mut window, "Send to", 300.0);
     hover(&mut window, "T22 … T30", 400.0);
     picture(&mut window, "at-the-edge.png");
@@ -263,7 +263,7 @@ fn the_last_track_is_reached_from_the_rightmost_strip_of_a_small_window() {
     let sends = cody.borrow().project().routing.sends().to_vec();
     assert_eq!(
         sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(),
-        [(TrackId(10), Some(TrackId(30)))]
+        [(TrackId(8), Some(TrackId(30)))]
     );
 }
 
