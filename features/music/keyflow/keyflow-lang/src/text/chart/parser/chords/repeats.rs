@@ -253,7 +253,8 @@ impl<'a> ChartParser<'a> {
         let mut i = 0usize;
         while i < bytes.len() {
             if bytes[i..].starts_with(b"|:") {
-                out.push_str("| @repeat-start ");
+                let words = crate::text::chart::parser::words_alone(&out);
+                out.push_str(if words { " @repeat-start " } else { "| @repeat-start " });
                 i += 2;
                 continue;
             }
