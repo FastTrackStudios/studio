@@ -97,7 +97,15 @@ impl Places {
         let title = folder
             .file_name()
             .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
-        let text = self.noted().note(&folder.display().to_string(), &title, at).text();
+        let mut noted = self.noted();
+        // No room: one that isn't there goes before one that is.
+        let is_gone = |recent: &&launcher_model::Recent| !Path::new(&recent.path).is_dir();
+        if noted.list().len() >= launcher_model::MAX_RECENT
+            && let Some(gone) = noted.list().iter().rfind(is_gone).map(|recent| recent.path.clone())
+        {
+            noted = noted.still_here(|path| path != gone);
+        }
+        let text = noted.note(&folder.display().to_string(), &title, at).text();
         let written = file
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)

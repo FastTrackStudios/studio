@@ -98,6 +98,7 @@ fn two_apps_open_on_one_device_keep_each_other_s_settings() {
     one.change(stay()).unwrap();
     other.change(depth(400)).unwrap();
     let both = open().settings();
+    assert_ne!(other.settings().transport, both.transport, "an open app goes on as it was");
     assert_eq!(both.render_ahead.depth_ms, 400);
     assert_eq!(both.transport, one.settings().transport);
 

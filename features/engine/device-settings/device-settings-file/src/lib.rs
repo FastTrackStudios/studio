@@ -47,8 +47,8 @@ struct Held {
     /// The file on disk holds something that didn't read: copy it aside
     /// before writing over it.
     set_aside: bool,
-    /// The last change isn't in the file: it couldn't be written.
-    unsaved: bool,
+    /// Done, and not in the file yet.
+    waiting: Vec<DeviceAction>,
 }
 
 impl SettingsFile {
@@ -57,7 +57,7 @@ impl SettingsFile {
     /// knows.
     pub fn open(path: Option<&Path>, is_action: fn(&str) -> bool) -> SettingsFile {
         let (settings, trouble) = match path {
-            Some(path) => read(path),
+            Some(path) => read(path, &DeviceSettings::default()),
             None => (DeviceSettings::default(), None),
         };
         SettingsFile {
@@ -65,7 +65,7 @@ impl SettingsFile {
             is_action,
             held: Mutex::new(Held {
                 set_aside: trouble.is_some(),
-                unsaved: false,
+                waiting: Vec::new(),
                 settings,
                 trouble,
             }),
@@ -102,10 +102,7 @@ fn free_aside(path: &Path, text: &[u8]) -> PathBuf {
         Ok(there) => there == text,
         Err(why) => why.kind() == std::io::ErrorKind::NotFound,
     };
-    std::iter::once(first.clone())
-        .chain(numbered.take(99))
-        .find(is_free)
-        .unwrap_or(first)
+    std::iter::once(first.clone()).chain(numbered).find(is_free).unwrap_or(first)
 }
 
 /// Held while the file is read, changed and written, by one app at a time.
@@ -114,7 +111,12 @@ fn claim(path: &Path) -> Option<fs::File> {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
     fs::create_dir_all(path.parent()?).ok()?;
-    let file = fs::File::options().create(true).append(true).open(PathBuf::from(name)).ok()?;
+    let file = fs::File::options()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(PathBuf::from(name))
+        .ok()?;
     file.lock().ok()?;
     Some(file)
 }
@@ -130,14 +132,14 @@ pub fn text(settings: &DeviceSettings) -> String {
     )
 }
 
-/// The settings at `path`, and what didn't read. No file is the defaults.
-fn read(path: &Path) -> (DeviceSettings, Option<String>) {
+/// The settings at `path`, and what didn't read: that is as `before` has it, all of it with no file.
+fn read(path: &Path, before: &DeviceSettings) -> (DeviceSettings, Option<String>) {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return (DeviceSettings::default(), None),
-        Err(why) => return (DeviceSettings::default(), Some(format!("{}: {why}", path.display()))),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return (before.clone(), None),
+        Err(why) => return (before.clone(), Some(format!("{}: {why}", path.display()))),
     };
-    let (settings, unread) = read_text(&text);
+    let (settings, unread) = read_text(&text, before);
     let trouble = (!unread.is_empty()).then(|| {
         format!(
             "{}: {}; those are their defaults now, and the file is kept as {} when next written",
@@ -149,9 +151,9 @@ fn read(path: &Path) -> (DeviceSettings, Option<String>) {
     (settings, trouble)
 }
 
-/// The settings a file's text holds, and each part that didn't read.
-fn read_text(text: &str) -> (DeviceSettings, Vec<String>) {
-    let mut settings = DeviceSettings::default();
+/// The settings a file's text holds on top of `before`, and each part that didn't read.
+fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String>) {
+    let mut settings = before.clone();
     let root = match styx_tree::parse(text) {
         Ok(root) => root,
         Err(why) => return (settings, vec![format!("it isn't Styx: {why}")]),
@@ -172,7 +174,7 @@ fn read_text(text: &str) -> (DeviceSettings, Vec<String>) {
                 seen_version = true;
                 match &value.payload {
                     Some(Payload::Scalar(scalar)) if scalar.text == VERSION => Ok(()),
-                    _ => return (DeviceSettings::default(), vec![format!("this build reads version {VERSION}")]),
+                    _ => return (before.clone(), vec![format!("this build reads version {VERSION}")]),
                 }
             }
             "key_bindings" => group(value).map(|v| settings.key_bindings = v),
@@ -198,7 +200,7 @@ fn group<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
 impl SettingsFile {
     /// Write `settings` to the file, whole, copying aside first what
     /// didn't read.
-    fn keep(&self, held: &mut Held) -> Result<(), String> {
+    fn keep(&self, held: &mut Held, settings: &DeviceSettings) -> Result<(), String> {
         let Some(path) = &self.path else { return Ok(()) };
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(|why| format!("{}: {why}", dir.display()))?;
@@ -212,22 +214,31 @@ impl SettingsFile {
         let mut part = path.as_os_str().to_owned();
         part.push(".part");
         let part = PathBuf::from(part);
-        fs::write(&part, text(&held.settings)).map_err(|why| format!("{}: {why}", part.display()))?;
+        fs::write(&part, text(settings)).map_err(|why| format!("{}: {why}", part.display()))?;
         fs::rename(&part, path).map_err(|why| format!("{}: {why}", path.display()))
     }
 }
 
 impl SettingsFile {
-    /// What another app has put in the file since this one read it. What
-    /// doesn't read there is kept aside, and ours stays.
-    fn catch_up(&self, held: &mut Held) {
-        let Some(path) = self.path.as_deref().filter(|path| !held.unsaved && path.exists()) else {
-            return;
+    /// What the file is to hold: what waits done on what it has by now, which
+    /// may be another app's. This app goes on with its own, `now`.
+    fn merged(&self, held: &mut Held, now: &DeviceSettings) -> DeviceSettings {
+        let Some(path) = self.path.as_deref().filter(|path| path.exists()) else {
+            return now.clone();
         };
-        match read(path) {
-            (settings, None) => held.settings = settings,
-            (_, Some(_)) => held.set_aside = true,
+        let (mut there, trouble) = read(path, &held.settings);
+        held.set_aside = trouble.is_some();
+        for action in &held.waiting {
+            match there.apply(action, &self.is_action) {
+                Ok(next) => there = next,
+                // The key profile it's about went there: ours, and that is kept aside.
+                Err(_) => {
+                    there.key_bindings = now.key_bindings.clone();
+                    held.set_aside = true;
+                }
+            }
         }
+        there
     }
 }
 
@@ -238,11 +249,15 @@ impl DeviceSettingsStore for SettingsFile {
 
     fn change(&self, action: DeviceAction) -> Result<DeviceSettings, KeyError> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = held.settings.apply(&action, &self.is_action)?;
+        held.waiting.push(action);
         let _claim = self.path.as_deref().and_then(claim);
-        self.catch_up(&mut held);
-        held.settings = held.settings.apply(&action, &self.is_action)?;
-        held.trouble = self.keep(&mut held).err();
-        held.unsaved = held.trouble.is_some();
+        let kept = self.merged(&mut held, &now);
+        held.settings = now;
+        held.trouble = self.keep(&mut held, &kept).err();
+        if held.trouble.is_none() {
+            held.waiting.clear();
+        }
         Ok(held.settings.clone())
     }
 
