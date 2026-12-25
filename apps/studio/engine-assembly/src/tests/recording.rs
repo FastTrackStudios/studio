@@ -427,6 +427,53 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
+/// Stop pressed on the set, or the set closed, stopped the playhead and left
+/// the recorder on: the next Play recorded over the next song.
+#[test]
+fn a_recording_ends_with_the_set_stopped_or_closed() {
+    use setlist::{PerformAction, SetlistAction, SetlistId, SetlistStore as _};
+    use song::SongId;
+    let root = tempfile::tempdir().unwrap();
+    let folders = setlist_files::Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine(&folders.songs.join("First"));
+    click_and_mic(&engine);
+    engine.save().unwrap();
+    engine.open_setlists(folders);
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Gig".into(),
+            details: setlist::Details::default(),
+        })
+        .unwrap();
+    store
+        .execute(SetlistAction::AddEntry {
+            setlist: id.clone(),
+            piece: setlist::Piece::song(SongId("first".into()), ""),
+            at: None,
+        })
+        .unwrap();
+    engine.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    for (takes, ends) in [(1, PerformAction::StopSetlist), (2, PerformAction::CloseSetlist)] {
+        run(&engine, "transport.seek", json!({ "seconds": 0.0 })).unwrap();
+        run(&engine, "recorder.start_recording", json!({})).unwrap();
+        engine.render_wav(8 * u64::from(BLOCK)).unwrap();
+        engine.perform(ends).unwrap();
+        assert!(!engine.recorder_state().recording());
+        let written = walk(root.path())
+            .into_iter()
+            .filter(|path| path.extension().is_some_and(|extension| extension == "wav"))
+            .count();
+        assert_eq!(written, takes, "its take is kept");
+        assert!(engine.project.state().items.on(TrackId(2)).count() > 0, "in the song");
+    }
+}
+
 /// Another song opened while it records: the takes are the song's they were
 /// recorded in, and the one opened has none of them.
 #[test]

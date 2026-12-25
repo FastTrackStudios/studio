@@ -299,6 +299,14 @@ impl Engine {
                 why: unkept.why,
             })?;
         }
+        // As the transport's Stop does: the recording ends with it, its takes
+        // in the song.
+        if matches!(action, Act::StopSetlist | Act::CloseSetlist)
+            && let Some(Err(why)) = self.stop_if_recording()
+        {
+            tracing::warn!(%why, "recording stopped with the set, not as it should");
+            self.tell(format!("Recording stopped with the set: {why}"));
+        }
         let done = {
             // Never while a recording's takes are being put in the song open.
             let _step = self.recording_step();
