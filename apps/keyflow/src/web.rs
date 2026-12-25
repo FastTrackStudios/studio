@@ -96,7 +96,7 @@ fn Window(ready: Ready) -> Element {
         || "top:0; height:100%;".to_owned(),
         |(height, top)| format!("top:{top}px; height:{height}px;"),
     );
-    let opener = use_hook(|| Opener(Rc::new(|entry| keyflow_web_assembly::live::live(entry))));
+    let opener = use_hook(|| Opener(Rc::new(keyflow_web_assembly::live::live)));
     // The piano: nothing of it is fetched or started until the first press of Play.
     let player = use_hook(|| Player(Rc::new(keyflow_web_assembly::playback::WebPiano::new(ready.media.clone()))));
     // The window's state, once it has told it: what keeping a chart needs.

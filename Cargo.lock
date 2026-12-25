@@ -1936,6 +1936,7 @@ name = "audio-session-ios"
 version = "26.12.3"
 dependencies = [
  "audio-session",
+ "block2 0.6.2",
  "objc2-avf-audio",
  "objc2-foundation 0.3.2",
  "tracing",

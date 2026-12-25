@@ -1950,11 +1950,12 @@ mod import {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
         let mut at = 20.0;
+        let began = std::time::Instant::now();
         while window.in_runtime(|| keyflow.page.peek().status.is_empty()) || !drawn(&window, "[data-opening=title]") {
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(5));
             at += 10.0;
             window.settle(at);
-            assert!(at < 60_000.0, "the page is drawn");
+            assert!(began.elapsed().as_secs() < 10, "the page is drawn");
         }
         assert!(drawn(&window, "[data-untitled]"), "a quiet Untitled where the title goes");
         assert!(drawn(&window, "[data-opening=tempo]") && drawn(&window, "[data-opening=meter]") && drawn(&window, "[data-opening=key]"));
@@ -2192,6 +2193,42 @@ mod import {
         window.in_runtime(|| keyflow.new_chart()).expect("made");
         let from = window.in_runtime(|| keyflow.chart.peek().from.clone());
         assert_eq!(from, "/charts/untitled.kf");
+    }
+
+    #[test]
+    fn a_chart_with_no_document_says_so_as_it_opens_and_while_its_shown() {
+        thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+        #[component]
+        fn Refused() -> Element {
+            let entry = Entry {
+                title: "Steady".into(),
+                from: "/charts/steady.kf".into(),
+                text: super::CHART.into(),
+                song: None,
+                snippet: false,
+                unread: false,
+            };
+            let opener = use_hook(|| crate::state::Opener(std::rc::Rc::new(|_: &Entry, _| Err("out of memory".to_owned()))));
+            let (width, height) = WIDTH.with(std::cell::Cell::get);
+            rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), opener, size: Some((f64::from(width), f64::from(height))), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        for size in [(402, 874), (1440, 900)] {
+            WIDTH.with(|width| width.set(size));
+            let mut window = Headless::new(VirtualDom::new(Refused), size, 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            let drawn = |window: &Headless| headless_window::find_in(&window.tree(), "[data-document-note]", size).is_some();
+            assert!(drawn(&window), "{size:?}: from the start");
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            for action in [crate::actions::Action::NewChart, crate::actions::Action::Undo] {
+                window.in_runtime(|| keyflow.run(action));
+                window.settle(30.0);
+                window.settle(40.0);
+                assert!(drawn(&window), "{size:?}: after {action:?}");
+            }
+            let said = window.in_runtime(|| keyflow.said.peek().clone()).expect("why it can't be undone");
+            assert!(said.contains("out of memory"), "{said}");
+        }
     }
 
     #[test]
