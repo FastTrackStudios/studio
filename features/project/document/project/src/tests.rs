@@ -3014,6 +3014,38 @@ fn a_tempo_edit_leaves_lighting_on_its_beats() {
     assert!(same(now.offset, 4.0), "four beats in, as before: {}", now.offset);
 }
 
+/// A trimmed lighting item moved to another tempo starts with the same beat of
+/// its clips.
+#[test]
+fn trimmed_lighting_moved_to_another_tempo_starts_on_its_beat() {
+    let mut lights = item(10, 1);
+    (lights.kind, lights.position, lights.length, lights.offset) = ("lighting".into(), 4.0, 4.0, 2.0);
+    let before = ProjectState::from_parts([track(1)], [])
+        .apply_all(&[
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(0.0, 120.0),
+            }
+            .into(),
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(20.0, 60.0),
+            }
+            .into(),
+            ItemAction::AddItem { item: lights }.into(),
+        ])
+        .unwrap();
+    let to = |position: f64| ItemAction::MoveItem { id: ItemId(10), position };
+    let moved = before.apply(&to(30.0).into()).unwrap();
+    let now = moved.items.get(ItemId(10)).unwrap();
+    assert!(same(now.offset, 4.0), "four beats in, as before: {}", now.offset);
+    let shown = before.in_beats().moved(before.items.get(ItemId(10)).unwrap(), 30.0);
+    assert_eq!(shown.offset, now.offset, "as the drag showed it");
+    // Its content starts before the tempo changes: two beats of each.
+    let over = before.apply(&to(22.0).into()).unwrap();
+    assert!(same(over.items.get(ItemId(10)).unwrap().offset, 3.0));
+    let back = moved.apply(&to(4.0).into()).unwrap();
+    assert!(same(back.items.get(ItemId(10)).unwrap().offset, 2.0));
+}
+
 /// The chart as written in the chart editor, without a text: it isn't left
 /// out where a project is built from another.
 #[test]

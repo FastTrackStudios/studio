@@ -27,10 +27,49 @@ pub(crate) struct Recounted {
 }
 
 fn counts_beats(item: &Item) -> bool {
-    item.ruler == Ruler::Project && !item.backwards()
+    item.ruler == Ruler::Project && !item.backwards() && !is_lighting(item)
+}
+
+/// Lighting's clips are in beats counted from where its content starts on
+/// the timeline, whatever its ruler says: a cut leaves that place where it
+/// was, a move takes it along.
+fn is_lighting(item: &Item) -> bool {
+    item.kind == "lighting"
 }
 
 impl InBeats<'_> {
+    /// The offset that starts lighting at `position` with the beat it starts
+    /// with where it is, `offset` into its content.
+    fn lighting_offset(&self, item: &Item, offset: f64, position: f64) -> f64 {
+        let first = self.0.tempo_at(Seconds(0.0));
+        let beats = |at: f64| {
+            if at < 0.0 {
+                at * first / 60.0
+            } else {
+                self.0.beats_at(Seconds(at)).0
+            }
+        };
+        let seconds = |at: f64| {
+            if at < 0.0 {
+                at * 60.0 / first
+            } else {
+                self.0.seconds_at(Beats(at)).0
+            }
+        };
+        let into = beats(item.position) - beats(item.position - offset / item.rate);
+        let moved = (position - seconds(beats(position) - into)) * item.rate;
+        if (moved - offset).abs() <= SAME { offset } else { moved.max(0.0) }
+    }
+
+    /// `item`, already at its new place, starting with the beat `was` does.
+    fn relit(&self, was: &Item, item: &mut Item) {
+        let position = item.position;
+        item.offset = self.lighting_offset(was, was.offset, position);
+        for (take, before) in item.takes.iter_mut().zip(&was.takes) {
+            take.offset = self.lighting_offset(was, before.offset, position);
+        }
+    }
+
     /// The tempo at `at` seconds.
     #[must_use]
     pub fn bpm_at(&self, at: f64) -> f64 {
@@ -73,7 +112,9 @@ impl InBeats<'_> {
     #[must_use]
     pub fn moved(&self, item: &Item, position: f64) -> Item {
         let mut moved = Item { position, ..item.clone() };
-        if counts_beats(item) {
+        if is_lighting(item) {
+            self.relit(item, &mut moved);
+        } else if counts_beats(item) {
             moved.on_the_same_beat(self.bpm_at(item.position), self.bpm_at(position));
         }
         moved
@@ -107,6 +148,15 @@ impl InBeats<'_> {
             ItemAction::MoveItem { id, .. } | ItemAction::TrimItem { id, .. } | ItemAction::SplitItem { id, .. } => items.get(*id),
             _ => None,
         };
+        if let (ItemAction::MoveItem { id, .. }, Some(was)) = (action, named.filter(|item| is_lighting(item)).cloned()) {
+            items.apply_in_place(action)?;
+            items.update_one(*id, |item| {
+                let mut item = item.clone();
+                self.relit(&was, &mut item);
+                Some(item)
+            });
+            return Ok(Vec::new());
+        }
         let Some(whole) = named.filter(|item| counts_beats(item)).cloned() else {
             return items.apply_in_place(action).map(|()| Vec::new());
         };
