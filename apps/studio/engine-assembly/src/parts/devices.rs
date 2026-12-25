@@ -133,7 +133,7 @@ impl Engine {
         };
         if let Err(why) = self.take_up_output(&saved) {
             tracing::warn!(%why, "the output chosen last time didn't open: the one opened plays on until it's there");
-            *self.absent_output.lock().unwrap_or_else(PoisonError::into_inner) = Some(saved);
+            *self.absent_output.lock().unwrap_or_else(PoisonError::into_inner) = Some((saved, None));
         }
     }
 
@@ -162,14 +162,21 @@ impl Engine {
         }
         let playing = self.transport.sent().playing;
         let idle = !playing && !self.recorder.state().recording();
-        let lost = {
+        let (lost, stands_in) = {
             let device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
             let Device::SoundCard(card) = &*device else { return };
-            card.lost().then(|| card.choice().clone())
+            (card.lost().then(|| card.choice().clone()), card.stands_in())
         };
         if let Some(choice) = lost {
+            // Silent since the engine started, it isn't to burst out in the
+            // middle of a song.
+            if stands_in && !idle {
+                return;
+            }
             self.bring_back(&choice);
-            self.take_up_absent();
+            if idle || self.device_status().lost {
+                self.take_up_absent();
+            }
             return;
         }
         self.device_lost_at.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -189,12 +196,14 @@ impl Engine {
     /// The output chosen last time taken up, if it has come.
     fn take_up_absent(&self) {
         let absent = self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if let Some(chosen) = absent
+        if let Some((chosen, refused)) = absent
             && SoundCard::is_there(&named_by(&chosen, &sound_card::Choice::default()))
             && let Err(why) = self.take_up_output(&chosen)
         {
             tracing::warn!(%why, "the output chosen last time is there and didn't open");
-            self.absent_output.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let since = refused.unwrap_or_else(std::time::Instant::now);
+            *self.absent_output.lock().unwrap_or_else(PoisonError::into_inner) =
+                (since.elapsed() < TRIED_EACH_SECOND).then_some((chosen, Some(since)));
         }
     }
 

@@ -34,6 +34,9 @@ const HEARTBEAT_EVERY_MS: f64 = 500.0;
 
 /// The engine, on the carrier.
 pub struct Hub {
+    /// Home turned listening by the references on: a set opened to be
+    /// performed turns it off.
+    pub(crate) listening: bool,
     engine: Arc<Engine>,
     host: Host,
     /// The thread taking in what arrives for the engine, when it's apart
@@ -148,6 +151,7 @@ impl Hub {
             stages: BTreeMap::new(),
             routed: Vec::new(),
             opening: None,
+            listening: false,
         }
     }
 

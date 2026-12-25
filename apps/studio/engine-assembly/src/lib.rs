@@ -491,7 +491,8 @@ pub struct Engine {
     /// The open song's tempo, meter and click, the transport's too.
     pub(crate) song_transport: Arc<song_transport::SongTransport>,
     /// The output chosen last time, while it isn't there ([`Engine::keep_device`]).
-    pub(crate) absent_output: Mutex<Option<audio_device::OutputChoice>>,
+    /// And since when it's been there and refused.
+    pub(crate) absent_output: Mutex<Option<(audio_device::OutputChoice, Option<std::time::Instant>)>>,
     /// When the sound card open went, while it's gone.
     pub(crate) device_lost_at: Mutex<Option<std::time::Instant>>,
     /// The device last looked at: how long the computer had been on and

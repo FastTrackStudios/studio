@@ -166,6 +166,9 @@ pub struct SoundCard {
     input_looked: Option<(Instant, bool)>,
     /// Opened again after its output was lost, its input not looked for since.
     woke_without: bool,
+    /// Not opened since [`open_or_wait`](SoundCard::open_or_wait): a thread
+    /// calls the engine in time meanwhile.
+    stands_in: bool,
 }
 
 /// How often an input that's away is looked for: listing the devices asks
@@ -230,8 +233,9 @@ impl SoundCard {
         Self { live: true, ..self }
     }
 
-    /// Open it, or, its device not there or refusing, keep the engine for it:
-    /// [lost](Self::lost) until [`wake`](Self::wake) opens it.
+    /// Open it, or, its device not there or refusing, wait for it:
+    /// [lost](Self::lost) until [`wake`](Self::wake) opens it, the engine
+    /// called in time meanwhile and heard nowhere.
     ///
     /// # Errors
     ///
@@ -241,9 +245,15 @@ impl SoundCard {
         if why == DeviceError::AlreadyOpen {
             return Err(why);
         }
-        self.rest_lost()?;
         self.config = Some(config);
-        Ok(())
+        self.stands_in = true;
+        self.rest_lost()
+    }
+
+    /// Whether it has yet to open since [`open_or_wait`](Self::open_or_wait).
+    #[must_use]
+    pub fn stands_in(&self) -> bool {
+        self.stands_in
     }
 
     /// The devices and buffer it opens.
@@ -340,9 +350,62 @@ impl SoundCard {
     /// Refused by its device: the engine's callback kept, and the card lost
     /// until it opens.
     fn rest_lost(&mut self) -> Result<(), DeviceError> {
-        self.resting = Some(self.take_back()?);
+        let interleaver = self.take_back()?;
         self.lost.output.store(true, Relaxed);
-        Ok(())
+        match self.config.filter(|_| self.stands_in) {
+            Some(config) => self.stand_in(config, interleaver),
+            None => {
+                self.resting = Some(interleaver);
+                Ok(())
+            }
+        }
+    }
+
+    /// `interleaver` filled in time on a thread of its own, heard nowhere,
+    /// until its streams are closed as a card's are.
+    fn stand_in(&mut self, config: Config, interleaver: Interleaver) -> Result<(), DeviceError> {
+        let (close, closed) = mpsc::channel::<()>();
+        let (back, from_thread) = mpsc::channel();
+        self.back = Some(from_thread);
+        let mut handback = Handback {
+            interleaver: Some(Interleaver {
+                inlet: None,
+                ..interleaver
+            }),
+            back,
+        };
+        let (block, rate) = (u64::from(config.block_frames.max(1)), u64::from(config.rate.hz().max(1)));
+        let every = std::time::Duration::from_nanos(block * 1_000_000_000 / rate);
+        let mut out = vec![0.0; usize::from(config.channels.max(1)) * block as usize];
+        let holder = thread::Builder::new().name("no sound card".into()).spawn(move || {
+            let started = Instant::now();
+            let mut played = 0;
+            while let Some(interleaver) = handback.interleaver.as_mut() {
+                let due = (started.elapsed().as_nanos() * u128::from(rate) / 1_000_000_000) as u64;
+                // The computer slept: what it slept through isn't played.
+                if due > played + rate {
+                    played = due;
+                }
+                while played + block <= due {
+                    let now = interleaver.due_nanos();
+                    interleaver.fill(&mut out, 0, now);
+                    played += block;
+                }
+                if closed.recv_timeout(every) != Err(mpsc::RecvTimeoutError::Timeout) {
+                    return;
+                }
+            }
+        });
+        match holder {
+            Ok(holder) => {
+                (self.holder, self.close) = (Some(holder), Some(close));
+                Ok(())
+            }
+            Err(why) => {
+                self.resting = Some(self.take_back()?);
+                Err(DeviceError::Driver(why.to_string()))
+            }
+        }
     }
 
     /// The engine's callback, the streams closed if they weren't.
@@ -496,6 +559,7 @@ impl SoundCard {
             .recv()
             .map_err(|_| DeviceError::Driver("the sound card's thread stopped".into()))??;
         self.close = Some(close);
+        self.stands_in = false;
         Ok(())
     }
 }
@@ -1018,11 +1082,28 @@ mod tests {
         assert_eq!(card.open(CONFIG, ramp(Arc::default())), Err(DeviceError::NoDevice));
         assert!(!card.lost(), "refused, and not waited for");
         let mut card = SoundCard::choosing(away.clone());
-        assert_eq!(card.open_or_wait(CONFIG, ramp(Arc::default())), Ok(()));
-        assert!(card.lost() && card.status().config == Some(CONFIG));
+        let seen = Arc::default();
+        assert_eq!(card.open_or_wait(CONFIG, ramp(Arc::clone(&seen))), Ok(()));
+        assert!(card.lost() && card.stands_in() && card.status().config == Some(CONFIG));
+        // Time goes on without it, and on from there each time it's tried.
+        let plays_on = || {
+            let had = seen.lock().unwrap().len();
+            let end = Instant::now() + std::time::Duration::from_secs(10);
+            while seen.lock().unwrap().len() < had + 8 {
+                assert!(Instant::now() < end, "no blocks");
+                thread::yield_now();
+            }
+        };
+        plays_on();
         assert_eq!(card.wake(), Err(DeviceError::NoDevice), "looked for as one that went");
+        plays_on();
         assert_eq!(card.reopen(away), Err(DeviceError::NoDevice), "another chosen meanwhile");
-        assert!(card.lost() && card.resting.is_some());
+        plays_on();
+        assert!(card.lost() && card.stands_in());
+        assert_eq!(card.rest(), Ok(()));
+        let seen = seen.lock().unwrap();
+        assert!(seen.windows(2).all(|pair| pair[1].0 == pair[0].0 + u64::from(pair[0].1)));
+        assert!(seen.iter().all(|(_, _, late)| *late == 0));
     }
 
     /// Plays frame `n` of the clock as `n` on the left and `-n` on the

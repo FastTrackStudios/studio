@@ -594,7 +594,10 @@ pub fn play_from(
 ///
 /// The performer's refusal (the words).
 pub fn open_as_it_says(hub: &mut Hub, setlist: &SetlistId, entry: EntryId, now_ms: f64) -> Result<(), String> {
-    hub.engine().hear_next(Hearing::Stems);
+    // Not when it's how every set is heard here (`--reference`).
+    if std::mem::take(&mut hub.listening) {
+        hub.engine().hear_next(Hearing::Stems);
+    }
     let opened = setlist.clone();
     hub.perform_apart_then(
         PerformAction::OpenSetlist {
@@ -625,6 +628,7 @@ fn open_heard_by_references(
     // Not kept by the set open now: it's played as it was next time.
     if !hub.engine().hearing().is_reference() {
         hub.engine().hear_next(Hearing::Reference);
+        hub.listening = true;
     }
     let opened = setlist.clone();
     let then: crate::opening::Then = Box::new(move |hub, now_ms| {
@@ -654,6 +658,7 @@ fn hear_references(hub: &mut Hub, now_ms: f64) -> Result<(), String> {
     if hub.engine().hearing().is_reference() {
         Ok(())
     } else {
+        hub.listening = true;
         hub.perform(PerformAction::Hear { by: Hearing::Reference }, now_ms)
     }
 }

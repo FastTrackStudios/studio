@@ -219,10 +219,25 @@ impl FileStore {
         if coded.contains(path) {
             return true;
         }
-        if self.loaded.lock().unwrap_or_else(PoisonError::into_inner).contains_key(path) {
+        let loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        if loaded.contains_key(path) {
             return false;
         }
-        let past = self.whole.lock().unwrap_or_else(PoisonError::into_inner).values().sum::<u64>() >= most_whole;
+        // One that doesn't say how long it is counts once it's decoded.
+        let bytes = |(path, expected): (&PathBuf, &u64)| {
+            let held = loaded
+                .get(path)
+                .map_or(0, |held| held.frames() * usize::from(held.info.channels) * size_of::<f32>());
+            (*expected).max(held as u64)
+        };
+        let past = self
+            .whole
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(bytes)
+            .sum::<u64>()
+            >= most_whole;
         if past {
             coded.insert(path.to_path_buf());
         }
