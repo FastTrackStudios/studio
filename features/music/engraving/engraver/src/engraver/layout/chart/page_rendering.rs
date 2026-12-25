@@ -606,11 +606,18 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let part_name_block_width = part_name_width.max(approx_text_width(&version_text, small_font_size));
     let mut tempo_end_x = left_x + part_name_block_width + 16.0;
 
+    let mut tempo_rect = None;
     if let Some(tempo_val) = tempo {
         let mark = super::tempo_mark::TempoMark::of(tempo_val.bpm(), time_signature);
         let (paints, width) = mark.paints(kurbo::Point::new(left_x, tempo_y), tempo_font_size);
         commands.extend(paints);
         tempo_end_x = left_x + width;
+        tempo_rect = Some(kurbo::Rect::new(
+            left_x,
+            tempo_y - tempo_font_size,
+            tempo_end_x,
+            tempo_y + under_tempo,
+        ));
     }
     if swings {
         let at = if tempo.is_some() { tempo_end_x + 8.0 } else { left_x };
@@ -629,7 +636,22 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
 
     // Add commands accumulated so far
     if !commands.is_empty() {
-        root.add_child(SceneNode::anonymous_leaf(commands));
+        // Where its title is (or would be: a chart with none yet) and its
+        // tempo, for a view that has them pressed.
+        let said = |rect: kurbo::Rect| format!("{},{},{},{}", rect.x0, rect.y0, rect.x1, rect.y1);
+        let half = title_half.max(title_font_size * 2.5);
+        let title_rect = kurbo::Rect::new(
+            center_x - half,
+            title_y - title_font_size * 0.85,
+            center_x + half,
+            title_y + title_font_size * 0.25,
+        );
+        let mut header =
+            SceneNode::anonymous_leaf(commands).with_metadata(crate::engraver::scene::metadata_keys::HEADER_TITLE, said(title_rect));
+        if let Some(rect) = tempo_rect {
+            header = header.with_metadata(crate::engraver::scene::metadata_keys::HEADER_TEMPO, said(rect));
+        }
+        root.add_child(header);
     }
 
     // Render count-in snippet next to tempo indicator
@@ -693,6 +715,12 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
                 // A compact header's snippet is under the part's name, not beside it.
                 (false, _) if compact => version_y + small_font_size * 0.3,
                 (false, _) => frame_top_y,
+            };
+            // Nor into the part's name, when that reaches over it.
+            let ceiling = if compact && snippet_x < version_x + approx_text_width(&version_text, small_font_size) {
+                ceiling.max(version_y + small_font_size * 0.3)
+            } else {
+                ceiling
             };
             let up = overflow.min((natural_y - ceiling).max(0.0));
             snippet_y = natural_y - up;

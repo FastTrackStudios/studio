@@ -104,7 +104,7 @@ impl Tab {
 #[must_use]
 pub fn lit(space: SpaceId, sheet: Option<Sheet>) -> Tab {
     match (space, sheet) {
-        (SpaceId::Home, _) => Tab::Home,
+        (SpaceId::Home | SpaceId::Setlists, _) => Tab::Home,
         (SpaceId::Chart, None) => Tab::Chart,
         (SpaceId::Chart, Some(Sheet::Palette)) => Tab::Palette,
         (SpaceId::Chart, Some(Sheet::Text)) => Tab::Text,
@@ -151,16 +151,22 @@ impl Round {
 pub fn round(space: SpaceId, playing: bool, has_sound: bool) -> Option<Round> {
     match space {
         SpaceId::Home => Some(Round::New),
+        SpaceId::Setlists => None,
         SpaceId::Chart if !has_sound => None,
         SpaceId::Chart if playing => Some(Round::Stop),
         SpaceId::Chart => Some(Round::Play),
     }
 }
 
-/// The top bar's back button: a chart goes back to Home; Home has none.
+/// The top bar's back button: a chart goes back to Home, or to the set it
+/// was opened from; Home has none.
 #[must_use]
-pub fn back(space: SpaceId) -> Option<Action> {
-    (space == SpaceId::Chart).then_some(Action::Space(SpaceId::Home))
+pub fn back(space: SpaceId, from_a_set: bool) -> Option<Action> {
+    match space {
+        SpaceId::Home => None,
+        SpaceId::Chart if from_a_set => Some(Action::Space(SpaceId::Setlists)),
+        SpaceId::Chart | SpaceId::Setlists => Some(Action::Space(SpaceId::Home)),
+    }
 }
 
 /// The top bar's actions (the shell's phone bar has room for two): a
@@ -169,7 +175,7 @@ pub fn back(space: SpaceId) -> Option<Action> {
 pub fn top_actions(space: SpaceId) -> &'static [Action] {
     match space {
         SpaceId::Chart => &[Action::Undo, Action::Redo],
-        SpaceId::Home => &[],
+        SpaceId::Home | SpaceId::Setlists => &[],
     }
 }
 
@@ -178,6 +184,7 @@ pub fn top_actions(space: SpaceId) -> &'static [Action] {
 pub fn title(space: SpaceId, chart: &str) -> String {
     match (space, chart.trim()) {
         (SpaceId::Home, _) => "Keyflow".to_owned(),
+        (SpaceId::Setlists, _) => "Setlists".to_owned(),
         (SpaceId::Chart, "") => "Chart".to_owned(),
         (SpaceId::Chart, title) => title.to_owned(),
     }
@@ -373,8 +380,14 @@ mod tests {
 
     #[test]
     fn the_top_bar_has_back_and_undo_on_a_chart_and_neither_on_home() {
-        assert_eq!(back(SpaceId::Chart), Some(Action::Space(SpaceId::Home)));
-        assert_eq!(back(SpaceId::Home), None);
+        assert_eq!(back(SpaceId::Chart, false), Some(Action::Space(SpaceId::Home)));
+        assert_eq!(
+            back(SpaceId::Chart, true),
+            Some(Action::Space(SpaceId::Setlists)),
+            "the set it came from"
+        );
+        assert_eq!(back(SpaceId::Setlists, false), Some(Action::Space(SpaceId::Home)));
+        assert_eq!(back(SpaceId::Home, false), None);
         assert_eq!(top_actions(SpaceId::Chart), [Action::Undo, Action::Redo]);
         assert!(top_actions(SpaceId::Home).is_empty());
         assert!(top_actions(SpaceId::Chart).len() <= 2, "the shell's phone bar has room for two");

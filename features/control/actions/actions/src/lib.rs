@@ -1986,6 +1986,7 @@ actions! {
         CreateSetlist "create_setlist" Changes,
         RenameSetlist "rename_setlist" Changes,
         SetDetails "set_details" Changes,
+        ChangeDetails "change_details" Changes,
         DeleteSetlist "delete_setlist" Destroys,
         DuplicateSetlist "duplicate_setlist" Changes,
         AddEntry "add_entry" Changes,

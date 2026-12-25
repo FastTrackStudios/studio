@@ -46,9 +46,11 @@ pub fn media_id(file: &Path) -> String {
     parts.join("/")
 }
 
-/// What the window hears, as the worklet is told it.
+/// What the window hears, as the worklet is told it: at the speed it's
+/// practised at, on the worklet's own seconds ([`Heard::retimed`]).
 #[must_use]
 pub fn follow_of(heard: &Heard) -> Follow {
+    let heard = &heard.clone().retimed();
     Follow {
         item: heard.item.clone(),
         tempo: heard.tempo.clone(),
@@ -105,12 +107,25 @@ mod bridge {
     #[derive(Default)]
     struct State {
         heard: Option<Heard>,
-        mix: Option<f32>,
+        level: Option<f32>,
         /// Where to play from once the engine is open (the last press).
         wanted: Option<f64>,
         engine: Option<JsValue>,
         opening: bool,
         failed: Option<String>,
+    }
+
+    impl State {
+        /// How many of the song's seconds pass in one of the engine's.
+        fn speed(&self) -> f64 {
+            self.heard.as_ref().map_or(1.0, |heard| heard.speed)
+        }
+    }
+
+    /// The engine's own mix for the piano at `level` with the recordings as
+    /// they are: 0 the recordings alone, a half both full.
+    fn mix_of(level: f32) -> JsValue {
+        f64::from(level.clamp(0.0, 1.0) / 2.0).into()
     }
 
     /// Keyflow's [`Playback`] in a browser.
@@ -164,12 +179,12 @@ mod bridge {
                     if let Some(heard) = &now.heard {
                         tell(&engine, heard);
                     }
-                    if let Some(mix) = now.mix {
-                        let _ = call(&engine, "mix", &[f64::from(mix).into()]);
+                    if let Some(level) = now.level {
+                        let _ = call(&engine, "mix", &[mix_of(level)]);
                     }
                     // Pressed again, or stopped, while it opened: the last press stands.
                     if let Some(seconds) = now.wanted {
-                        let _ = call(&engine, "play", &[seconds.into()]);
+                        let _ = call(&engine, "play", &[(seconds / now.speed()).into()]);
                     }
                     now.engine = Some(engine);
                 }
@@ -238,7 +253,7 @@ mod bridge {
             let mut state = self.state.borrow_mut();
             state.wanted = Some(seconds);
             if let Some(engine) = &state.engine {
-                let _ = call(engine, "play", &[seconds.into()]);
+                let _ = call(engine, "play", &[(seconds / state.speed()).into()]);
                 return;
             }
             if state.opening {
@@ -266,7 +281,10 @@ mod bridge {
         fn position(&self) -> Option<f64> {
             let state = self.state.borrow();
             match &state.engine {
-                Some(engine) => call(engine, "position", &[]).ok().and_then(|at| at.as_f64()),
+                Some(engine) => call(engine, "position", &[])
+                    .ok()
+                    .and_then(|at| at.as_f64())
+                    .map(|at| at * state.speed()),
                 // Pressed, the sound still on its way: the playhead is where it was pressed.
                 // (Where it didn't open, it doesn't play: said by `silent`.)
                 None => state.wanted.filter(|_| state.failed.is_none()),
@@ -293,11 +311,11 @@ mod bridge {
             }
         }
 
-        fn mix(&self, piano: f32) {
+        fn level(&self, piano: f32) {
             let mut state = self.state.borrow_mut();
-            state.mix = Some(piano);
+            state.level = Some(piano);
             if let Some(engine) = &state.engine {
-                let _ = call(engine, "mix", &[f64::from(piano).into()]);
+                let _ = call(engine, "mix", &[mix_of(piano)]);
             }
         }
     }

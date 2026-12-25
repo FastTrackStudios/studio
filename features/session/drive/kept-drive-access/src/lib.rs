@@ -23,7 +23,7 @@ use std::pin::pin;
 use std::rc::Rc;
 
 use drive_access::{
-    ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
+    ByteRange, Comment, DocPath, DriveAccess, DriveError, Entry, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
     ShareRequest, Shared, SignedUrl, Subscription,
 };
 use futures_util::future::{Either, select};
@@ -159,6 +159,44 @@ impl<D: DriveAccess, S: Device> Kept<D, S> {
         self.device.remove(&file_key(org, path)).await;
     }
 
+    /// `path`, just written, named in its folder as kept here, so it is
+    /// listed with no network too. The folders made for it are kept as well;
+    /// one that was there and never listed isn't, for what else is in it
+    /// isn't known.
+    async fn name_in_folder(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str) {
+        let mut child = Entry {
+            path: path.clone(),
+            dir: false,
+            size,
+            hash: Some(hash.to_owned()),
+        };
+        let mut made = Vec::new();
+        loop {
+            let folder = child.path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
+            let key = folder_key(org, folder.as_ref());
+            if let Some(mut listing) = self.kept::<Listing>(&key).await {
+                match listing.entries.iter_mut().find(|entry| entry.path == child.path) {
+                    Some(_) if child.dir => return,
+                    Some(entry) => *entry = child,
+                    None => listing.entries.push(child),
+                }
+                made.push((key, listing));
+                break;
+            }
+            made.push((key, Listing { entries: vec![child] }));
+            let Some(path) = folder else { return };
+            child = Entry {
+                path,
+                dir: true,
+                size: 0,
+                hash: None,
+            };
+        }
+        for (key, listing) in &made {
+            self.put(key, listing).await;
+        }
+    }
+
     /// What `path`'s folder said its version was when last listed.
     async fn listed(&self, org: &OrgId, path: &DocPath) -> Option<String> {
         let folder = path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
@@ -236,7 +274,8 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
                     for gone in before.entries.iter().filter(|old| !old.dir) {
                         self.forget_file(org, &gone.path).await;
                     }
-                    self.device.remove(&key).await;
+                    // Kept as empty: what's written there later is named in it.
+                    self.put(&key, &Listing::default()).await;
                 }
                 Err(why)
             }
@@ -270,7 +309,9 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
     async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
         let hash = self.drive.write(org, path, bytes.clone(), base).await?;
         self.away.set(false);
+        let size = bytes.len() as u64;
         self.keep_file(org, path, Some(&hash), bytes).await;
+        self.name_in_folder(org, path, size, &hash).await;
         Ok(hash)
     }
 

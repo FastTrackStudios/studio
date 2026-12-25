@@ -10,6 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use keyflow_pages::actions::SpaceId;
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::handout::HandsOut;
 use keyflow_pages::playback::Player;
@@ -21,8 +22,10 @@ use keyflow_web_assembly::site::{Ready, Start};
 /// The page's `main`.
 pub fn main() {
     keyflow_web_assembly::stopped::start_again();
+    keyflow_web_assembly::place::name_editor();
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&format!("keyflow panicked: {info}").into());
+        keyflow_web_assembly::stopped::panicked();
     }));
     dioxus::launch(Page);
 }
@@ -38,10 +41,10 @@ const VISUAL_VIEWPORT: &str = "
     tell();
 ";
 
-/// The app is the site's `/`: a sign-in comes back to the callback the deploy names.
+/// The app is on a domain of its own, at `/editor` (`/` is the landing page): a sign-in comes back to the callback the deploy names.
 const SITE_BASE: &str = "";
 /// Where a sign-in goes back to when its own address can't be read.
-const HOME: &str = "/";
+const HOME: &str = keyflow_web_assembly::place::EDITOR;
 
 #[component]
 fn Page() -> Element {
@@ -63,6 +66,9 @@ fn Page() -> Element {
         document::Meta { name: "apple-mobile-web-app-capable", content: "yes" }
         document::Meta { name: "mobile-web-app-capable", content: "yes" }
         document::Meta { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" }
+        // Installed, or on a Home Screen, it opens on the app, with its own icon.
+        document::Link { rel: "manifest", href: "/manifest.webmanifest" }
+        document::Link { rel: "apple-touch-icon", href: "/icon-192.png" }
         if let Some(ready) = ready {
             Window { ready }
         }
@@ -93,14 +99,26 @@ fn Window(ready: Ready) -> Element {
     let opener = use_hook(|| Opener(Rc::new(|entry| keyflow_web_assembly::live::live(entry))));
     // The piano: nothing of it is fetched or started until the first press of Play.
     let player = use_hook(|| Player(Rc::new(keyflow_web_assembly::playback::WebPiano::new(ready.media.clone()))));
-    // Printing and saving a file are the browser's.
-    let supply = use_hook(|| Supply {
-        hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))),
-        memory: Some(Memory(Rc::new(keyflow_web_assembly::memory::Browser))),
-        ..ready.supply.clone()
-    });
     // The window's state, once it has told it: what keeping a chart needs.
     let mut state = use_signal(|| None::<Keyflow>);
+    // The account's setlists, on Studio's own pages.
+    let refused = use_callback(move |why: String| {
+        let said = state.peek().as_ref().map(|keyflow| keyflow.said);
+        if let Some(mut said) = said {
+            said.set(Some(why));
+        }
+    });
+    let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == SpaceId::Setlists));
+    let today = use_hook(keyflow_web_assembly::sets::today);
+    let sets = keyflow_web_assembly::sets::use_setlists(ready.sets.clone(), looked.into(), today, refused);
+    // Printing and saving a file are the browser's.
+    let supply = use_hook(|| Supply {
+        sets,
+        hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))),
+        memory: Some(Memory(Rc::new(keyflow_web_assembly::memory::Browser))),
+        new_first: keyflow_web_assembly::place::takes_new(),
+        ..ready.supply.clone()
+    });
     let keep: Rc<RefCell<Option<Rc<dyn Fn(OpenChart)>>>> = use_hook(Rc::default);
     let saved = use_callback({
         let keep = keep.clone();

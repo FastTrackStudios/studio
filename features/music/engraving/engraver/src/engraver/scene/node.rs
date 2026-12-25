@@ -41,6 +41,10 @@ pub mod metadata_keys {
     /// Where a notehead is in its node, without its accidental, dots and
     /// ledger lines: `x,width,space`, a space high around its staff line.
     pub const HEAD: &str = "head";
+    /// Where a page's header has its title, or would: `x0,y0,x1,y1`.
+    pub const HEADER_TITLE: &str = "header_title";
+    /// Where a page's header has its tempo, likewise.
+    pub const HEADER_TEMPO: &str = "header_tempo";
     /// Voice number
     pub const VOICE: &str = "voice";
     /// Section type

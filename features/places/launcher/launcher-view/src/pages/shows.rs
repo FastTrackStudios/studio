@@ -14,9 +14,11 @@ use launcher_model::{Launcher, Press, SetlistCard, ShowCard, ShowNight, SlotCard
 use setlist::{Date, EventId};
 
 use crate::chrome::PlaceBar;
+use crate::editing::{Sheet, use_editing, use_sheets};
 use crate::icons::{I, Icon};
 use crate::look;
-use crate::pieces::{Bar, Cal, Cover, MON, Page, Picture};
+use crate::pages::every::EveryView;
+use crate::pieces::{Bar, Cal, Cover, Hair, Joined, MON, Page, Picture, Tool};
 use crate::songs_words;
 
 /// How far ahead a recurring show's meetings are listed, days.
@@ -136,9 +138,24 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
     let once: Vec<(usize, &ShowCard)> = here.iter().copied().filter(|(_, show)| show.recurs.is_none()).collect();
     let loose: Vec<(usize, &SetlistCard)> = home.loose().collect();
     let today = home.today;
+    let sheets = use_sheets();
+    let edits = use_editing().is_some();
+    let mut every = use_signal(|| false);
+    if every() {
+        return rsx! { EveryView { home, on_press, on_back: move |()| every.set(false) } };
+    }
+    let tools = rsx! {
+        Joined {
+            Tool { label: "Every setlist", press: "every-set", icon: I::Search, onclick: move |_| every.set(true) }
+            if edits {
+                Hair {}
+                Tool { label: "New setlist", press: "new-set", icon: I::Plus, onclick: move |_| sheets.open(Sheet::New { event: None, date: None }) }
+            }
+        }
+    };
     rsx! {
         Page {
-            PlaceBar { phone, on_press }
+            PlaceBar { phone, on_press, tools }
             div { class: "body",
                 div { class: "ln-page", "data-home-list": "all-setlists",
                     if home.shows.is_empty() && loose.is_empty() {
@@ -268,8 +285,14 @@ fn Meeting(
     home: Launcher,
     want: u32,
     today: Option<Date>,
+    /// The recurring event it's a meeting of: a day with no set is planned
+    /// by pressing it, where a set can be made.
+    #[props(default)]
+    of: Option<EventId>,
     on_press: EventHandler<Press>,
 ) -> Element {
+    let sheets = use_sheets();
+    let plans = of.filter(|_| at.is_none() && use_editing().is_some());
     let card = at.map(|at| home.setlists[at].clone());
     let have = card.as_ref().map_or(0, |card| card.songs);
     let title = match (date, today) {
@@ -290,9 +313,12 @@ fn Meeting(
         button {
             class: if at.is_some() { "ag" } else { "ag ln-unplanned" },
             "data-home-setlist": card.as_ref().map(|card| card.name.clone()).unwrap_or_default(),
+            "data-set-plan": plans.as_ref().and(date).map(|date| launcher_model::editing::date_text(Some(date))).unwrap_or_default(),
             onclick: move |_| {
                 if let Some(at) = at {
                     on_press.call(Press::Setlist(at));
+                } else if plans.is_some() {
+                    sheets.open(Sheet::New { event: plans.clone(), date });
                 }
             },
             if let Some(date) = date {
@@ -416,7 +442,7 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
                                 div { class: "ln-h", "Coming up" }
                                 div { class: "agenda",
                                     for (date , at) in coming {
-                                        Meeting { key: "{date:?}{at:?}", date, at, home: home.clone(), want: show.size, today, on_press }
+                                        Meeting { key: "{date:?}{at:?}", date, at, home: home.clone(), want: show.size, today, of: show.id.clone(), on_press }
                                     }
                                 }
                             }

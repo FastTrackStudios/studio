@@ -23,12 +23,24 @@ pub struct Supply {
     pub banner: Option<Banner>,
     /// Keeps a chart brought in from a file ([`crate::import`]) in the library.
     pub take: Option<Taker>,
+    /// Picks the files Import brings in, where the page's own file input
+    /// can't (a phone's app): they come back to [`crate::state::Keyflow::import_read`].
+    pub pick: Option<Picker>,
+    /// The system's own paste button, laid over the page's dialog where only
+    /// that may read the clipboard unasked (iOS): what it's pressed with
+    /// comes to [`crate::state::Keyflow::brought`].
+    pub paste_button: Option<PasteButton>,
+    /// Charts aren't shared with other programs here (a phone's app): Home doesn't speak of editing together.
+    pub alone: bool,
     /// Why Import can't keep a chart here, when it can't: said instead of
     /// opening the file picker (nobody is signed in, so there's no account to keep it in).
     pub import_blocked: Option<String>,
     /// The window opens on Home even when it has charts it could open (the
     /// examples shown to someone not signed in: Home is where Sign in is).
     pub home_first: bool,
+    /// The window opens on a new chart, over whatever it would open on
+    /// (the landing page's Open the editor).
+    pub new_first: bool,
     /// Prints the chart and saves it as a file ([`crate::handout`]); none:
     /// the window doesn't offer to.
     pub hand_out: Option<crate::handout::HandsOut>,
@@ -42,6 +54,8 @@ pub struct Supply {
     /// What the MIDI keyboards play ([`crate::keyboard_in`]); none: notes
     /// are entered with the computer's keys and the mouse alone.
     pub keyboard: Option<crate::keyboard_in::MidiKeys>,
+    /// The setlists ([`crate::setlists`]); none: the window has no page of them.
+    pub sets: Option<crate::setlists::Setlists>,
 }
 
 /// A person's own choices, kept on their device (the app's).
@@ -99,6 +113,27 @@ pub struct Reader(pub Rc<Reads>);
 
 impl PartialEq for Reader {
     fn eq(&self, other: &Reader) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Shows the system's file picker (the app's).
+#[derive(Clone)]
+pub struct Picker(pub Rc<dyn Fn()>);
+
+impl PartialEq for Picker {
+    fn eq(&self, other: &Picker) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Shows the system's paste button over this rectangle of the page (left, top,
+/// width and height, logical px), or takes it away (the app's).
+#[derive(Clone)]
+pub struct PasteButton(pub Rc<dyn Fn(Option<[f64; 4]>)>);
+
+impl PartialEq for PasteButton {
+    fn eq(&self, other: &PasteButton) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
 }

@@ -31,7 +31,6 @@
 
 #[cfg(target_arch = "wasm32")]
 mod abi;
-#[path = "../../desktop-assembly/src/chain.rs"]
 mod chain;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -43,9 +42,9 @@ use chain::{Chain, MAX_FRAMES, PIANO, Peaks, STRUCK_VELOCITY, Strikes};
 use item::Song;
 use keyflow_playback::{Follow, Recording};
 use media::Decoded;
-use midi_item_player::{MidiItemPlayer, MidiItemPlayerController};
+use midi_item_player::{MidiItemPlayer, MidiItemPlayerController, Schedule};
 use sampler_bank::SamplerBank;
-use sampler_dsp::engine::NoteSamples;
+use sampler_dsp::engine::{InSteps, NoteSamples};
 use sampler_engine::{Sampler, SamplerController};
 use time::{Block, SampleRate, Seconds};
 use timebase::Timebases;
@@ -69,6 +68,20 @@ const MOST_HELD: usize = 60_000_000;
 /// How long a struck note may ring before anything is decoded again, seconds:
 /// decoding holds the worklet's thread.
 const RINGS_FOR: u64 = 2;
+
+/// How much of a sample is decoded with each block while the chart plays.
+/// Whole, one takes longer than a render quantum lasts.
+const PACKETS_A_BLOCK: usize = 4;
+
+/// What was followed while the chart plays and needs samples that aren't in:
+/// it takes over once they are, and what was followed before plays on till then.
+struct Coming {
+    schedule: Schedule,
+    follow: Follow,
+    /// The notes still to be looked at.
+    left: Vec<(u8, u8)>,
+    decoding: Option<InSteps>,
+}
 
 /// Why the engine refused something the page asked.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -155,6 +168,7 @@ pub struct KeyflowEngine {
     samples: Option<NoteSamples>,
     /// The notes the followed chart plays, each a key and a velocity.
     notes: BTreeSet<(u8, u8)>,
+    coming: Option<Coming>,
     /// The keys of [`OFTEN`] still to be looked at.
     often: std::ops::RangeInclusive<u8>,
     decoded: usize,
@@ -204,6 +218,7 @@ impl KeyflowEngine {
             piano: PianoIs::Waiting,
             samples: None,
             notes: BTreeSet::new(),
+            coming: None,
             often: OFTEN,
             decoded: 0,
             quiet_from: 0,
@@ -222,8 +237,7 @@ impl KeyflowEngine {
     /// # Errors
     ///
     /// The bytes aren't a pack.
-    pub fn install_piano(&mut self, mut pack: Vec<u8>) -> Result<(), Refused> {
-        chain::in_tune(&mut pack);
+    pub fn install_piano(&mut self, pack: Vec<u8>) -> Result<(), Refused> {
         let failed = |why: String| Refused::Piano { why };
         let installed = sampler_dsp::pack_registry::install(PACK_KEY, pack).map_err(|why| failed(why.to_string()));
         let loaded = installed.and_then(|()| {
@@ -241,6 +255,21 @@ impl KeyflowEngine {
         self.piano = if loaded.is_ok() { PianoIs::Loaded } else { PianoIs::Failed };
         self.decode_the_charts_notes();
         loaded
+    }
+
+    /// The piano as a computer holds it, decoded whole: what another engine's
+    /// sound is compared with, the browser's 16 bits out of it.
+    ///
+    /// # Errors
+    ///
+    /// The pack isn't one.
+    pub fn install_whole_piano(&mut self, pack: &Path) -> Result<(), Refused> {
+        let failed = |why: String| Refused::Piano { why };
+        let mut bank = SamplerBank::new(self.rate.hz());
+        bank.open_pack(PIANO, pack).map_err(|why| failed(why.to_string()))?;
+        bank.set_default_instrument(PIANO);
+        bank.preload_instrument(PIANO).map_err(|why| failed(why.to_string()))?;
+        self.sampler.play(bank).map_err(|_busy| failed("the sampler was busy".to_owned()))
     }
 
     /// How much decoded sound the piano holds, bytes.
@@ -261,6 +290,12 @@ impl KeyflowEngine {
     fn decode_the_charts_notes(&mut self) {
         let Some(samples) = &self.samples else { return };
         self.decoded = self.notes.iter().map(|&(note, velocity)| samples.warm(note, velocity).loaded).sum();
+        self.let_go();
+    }
+
+    /// Past [`MOST_HELD`], only what the followed chart plays is kept.
+    fn let_go(&mut self) {
+        let Some(samples) = &self.samples else { return };
         if samples.bytes() > MOST_HELD {
             samples.keep_only(self.notes.iter().copied());
             self.often = OFTEN;
@@ -270,7 +305,12 @@ impl KeyflowEngine {
     /// One more sample of the keys often played decoded, while nothing sounds
     /// that it could hold up. Whether there may be more to do.
     pub fn decode_ahead(&mut self) -> bool {
-        if self.transport.state().playing || self.clock < self.quiet_from {
+        if self.transport.state().playing {
+            // Stopped, its last notes are let ring out too.
+            self.quiet_from = self.clock + RINGS_FOR * u64::from(self.rate.hz());
+            return true;
+        }
+        if self.clock < self.quiet_from || self.coming.is_some() {
             return true;
         }
         let Some(samples) = &self.samples else { return true };
@@ -285,23 +325,78 @@ impl KeyflowEngine {
     /// the page is to decode and hand over; what has is played already. A
     /// recording it doesn't name is let go: decoded, one is a hundred
     /// megabytes, and a page is left open over many songs.
+    ///
+    /// While it plays, one that needs samples not in yet is heard once they
+    /// are, a second or so on: decoded here, they would hold the sound up.
     pub fn follow(&mut self, follow: Follow) -> Vec<String> {
         let timebases = Timebases::default();
         let schedule = midi_item_player::schedule(&[&follow.item], &Song::new(&follow.tempo, &timebases), self.rate);
         self.notes = schedule.notes.iter().map(|note| (note.pitch, note.velocity)).collect();
         // Before they are played: a note whose sample isn't in is silent.
-        self.decode_the_charts_notes();
+        self.coming = None;
+        let wanting = self.transport.state().playing && self.wants_samples();
+        if wanting {
+            self.decoded = 0;
+            self.coming = Some(Coming {
+                schedule,
+                follow: follow.clone(),
+                left: self.notes.iter().copied().collect(),
+                decoding: None,
+            });
+        } else {
+            self.decode_the_charts_notes();
+            self.take_over(schedule, &follow);
+        }
+        let named: HashSet<&str> = follow.media().into_iter().collect();
+        self.media.retain(|id, _| named.contains(id.as_str()));
+        self.followed = Some(follow);
+        self.put_recordings_on_the_timeline();
+        self.missing()
+    }
+
+    /// Whether a note of the followed chart has a sample that isn't in.
+    fn wants_samples(&self) -> bool {
+        let samples = self.samples.as_ref();
+        samples.is_some_and(|samples| {
+            self.notes
+                .iter()
+                .any(|&(note, velocity)| samples.in_steps(note, velocity).is_some())
+        })
+    }
+
+    /// `schedule` played from now on, with the click and the loop of `follow`,
+    /// which it is of.
+    fn take_over(&mut self, schedule: Schedule, follow: &Follow) {
         self.items.play(schedule);
         chain::count_in(&self.metronome, &follow.tempo, follow.count_in);
         if follow.click {
             self.metronome.only_between(None);
         }
         chain::go_round(&self.transport, follow.looped);
-        let named: HashSet<&str> = follow.media().into_iter().collect();
-        self.media.retain(|id, _| named.contains(id.as_str()));
-        self.followed = Some(follow);
-        self.put_recordings_on_the_timeline();
-        self.missing()
+    }
+
+    /// A little more of what is coming decoded; with all of it in, it takes over.
+    fn bring_nearer(&mut self) {
+        let (Some(coming), Some(samples)) = (&mut self.coming, &self.samples) else {
+            return;
+        };
+        if let Some(decoding) = &mut coming.decoding {
+            // One that doesn't decode is silent, as it would be stopped.
+            if decoding.step(PACKETS_A_BLOCK).unwrap_or(true) {
+                coming.decoding = None;
+            }
+            return;
+        }
+        while let Some((note, velocity)) = coming.left.pop() {
+            coming.decoding = samples.in_steps(note, velocity);
+            if coming.decoding.is_some() {
+                return;
+            }
+        }
+        if let Some(Coming { schedule, follow, .. }) = self.coming.take() {
+            self.take_over(schedule, &follow);
+            self.let_go();
+        }
     }
 
     /// [`follow`](Self::follow), from its JSON.
@@ -435,6 +530,7 @@ impl KeyflowEngine {
         // What the real-time side handed back (finished voices, old
         // schedules), freed here between blocks.
         self.sampler.collect();
+        self.bring_nearer();
     }
 
     pub fn left(&self) -> &[f32] {

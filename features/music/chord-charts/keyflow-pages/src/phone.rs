@@ -279,8 +279,8 @@ fn Lead() -> Element {
     };
     rsx! {
         div { style: "display:flex; align-items:center; gap:2px; min-width:0;",
-            if let Some(back) = navigation::back(space) {
-                TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: "Back to Home" }
+            if let Some(back) = navigation::back(space, keyflow.in_set().is_some()) {
+                TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: format!("Back to {}", back.label()) }
             }
             span { "data-phone": "title", style: "min-width:0; padding:0 6px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{title}" }
         }
@@ -374,7 +374,10 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     let mut detent = use_signal(|| Detent::Medium);
     // Where the finger went down, and how far it's gone (down positive).
     let mut drag = use_signal(|| None::<(f64, f64)>);
+    // Typed in, with the keyboard up: the text has all the room there is.
+    let typing = sheet == Sheet::Text && (keyflow.text_focused)() && arrangement::is_short(area);
     let height = match drag() {
+        None if typing => area,
         Some((_, dy)) => arrangement::sheet_dragged(detent(), dy, area),
         None => arrangement::sheet_height(detent(), area),
     };
@@ -397,6 +400,7 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
         div {
             "data-sheet": "{sheet.part()}",
             "data-detent": "{detent_name(detent())}",
+            "data-typing": "{typing}",
             role: "dialog",
             style: "position:relative; z-index:2; flex:none; height:{height}px; box-sizing:border-box; display:flex; flex-direction:column; min-height:0; background:var(--as-surface); border-top:1px solid var(--as-border); \
                     border-radius:20px 20px 0 0; box-shadow:0 -16px 48px rgba(0, 0, 0, 0.5); transition:{transition}; overflow:hidden;",
@@ -418,7 +422,9 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
                         drag.set(Some((event.client_coordinates().y, 0.0)));
                     },
                     div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 8px;" }
+                    if !typing {
                     div { style: "display:flex; align-items:center; min-height:{title_room}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                    }
                 }
                 if sheet == Sheet::Palette {
                     div { style: "position:absolute; right:16px; bottom:8px;", InputModes {} }
@@ -499,16 +505,21 @@ pub fn PhoneColumn(children: Element) -> Element {
     let mut area = use_signal(|| 0.0_f64);
     let sheet = (keyflow.sheet)().filter(|_| keyflow.space() == SpaceId::Chart);
     let only = keyflow.chart_only();
+    // Told when it starts and stops, not at every tick of the playhead.
+    let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     // The room changed under the Text sheet (a keyboard came up): the
     // caret's line is brought into view, in a browser, where the editor's
     // text is the page's own to scroll.
     #[cfg(target_arch = "wasm32")]
     use_effect(move || {
-        let (_room, open) = (area(), (keyflow.sheet)());
+        let (_room, _typing, open) = (area(), (keyflow.text_focused)(), (keyflow.sheet)());
         if open == Some(Sheet::Text) {
+            // The sheet's height is animated: as it starts, and once it has settled.
             spawn(async move {
-                futures_timer::Delay::new(std::time::Duration::from_millis(80)).await;
-                let _ = document::eval(CARET_IN_VIEW).await;
+                for wait in [80, 280] {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(wait)).await;
+                    let _ = document::eval(CARET_IN_VIEW).await;
+                }
             });
         }
     });
@@ -569,13 +580,17 @@ pub fn PhoneColumn(children: Element) -> Element {
                             div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
                         }
                     }
-                    if keyflow.space() == SpaceId::Chart && sheet.is_none() {
+                    if keyflow.space() == SpaceId::Chart && sheet.is_none() && keyflow.touch_pane().is_none() {
                         crate::notes::PhoneSaveNote {}
                     }
                     if keyflow.touch_pane().is_none() {
                         Said {}
                     }
                 }
+            }
+            // The way through its set, while it isn't playing.
+            if only && !playing() && keyflow.in_set().is_some() {
+                div { style: "flex:none; padding:0 8px; background:var(--as-bg); border-top:1px solid var(--as-border);", crate::setlists::SetStrip { touch: true } }
             }
             if only {
                 Transport {}

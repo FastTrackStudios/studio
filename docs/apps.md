@@ -41,10 +41,21 @@ main UI with its demo content already loaded.
 
 "The full setlist integration part is going to be up to the main
 FastTrackStudio app and website. It opens everything else when needed, and
-is the central platform to manage all of these things." **Setlist planning
-and management live only in FastTrackStudio.** The other three load and
-show the set they are handed (or the last one), and follow it; they don't
-plan or manage sets.
+is the central platform to manage all of these things."
+
+**One library, the same screens in every app (owner, 2026-12-24).** "We want
+to organize songs and setlists and open that same data in any of our apps …
+so that UI can be the setlist management for all of them", and those screens
+are Studio's own ("make sure we use that instead of making a whole new one"):
+`features/places/launcher/launcher-view`. They show every set and song, make,
+rename, copy and reorder a set, and open a song from it; each app shows its
+own part of the song. An entry is a Session project (owner, 2026-12-24:
+"keyflow ignition and signal just should be open session projects and playing
+them back"): opening it opens that same `.session` in any app, Keyflow on its
+chart, Signal on its rig, Ignition on its lights. The screens are reached from an app's main UI, never a page in
+front of it. Lineups, people and sending a set to the band stay
+FastTrackStudio's. (This replaces "Setlist planning and management live only
+in FastTrackStudio".)
 
 This supersedes the Overview landing described below (FastTrackStudio's
 section, the phone navigation, the web builds); the tab sets of each app's
@@ -128,21 +139,20 @@ a client sees.
 | it holds | the others |
 |---|---|
 | teams and people, their roles and parts | read who is playing and what part |
-| events, lineups and setlist planning | pull the set and its songs; they don't edit the plan |
+| events, lineups and sending a set to the band | open, make and edit the same setlists and songs, on Studio's own screens (`launcher-view`, 2026-12-24) |
 | shares (a setlist, a song, a part) | open what was shared |
 | client work: mix reviews (listen, comment, approve) and anything else a client does | publish renders and versions for review |
 | gig prep: each song's reference audio played and synced with its chart and lyrics, and notes | Session plays the full multitracks; Ignition and Signal follow |
 
 Session, Signal and Ignition don't each carry the planning, teams and
-client UI. Each pulls the set from FastTrackStudio and opens straight into
+client UI. Each opens the set and goes straight into
 its own view (no Overview in front since 2026-12-15, see "No launchers") (Session · Mixer · FX · Editor,
 Signal · Switches · Macros · Browser, Ignition · Busk · Show · Looks · FX · Rig). The
 same sign-in (fts-auth) and storage (Drive, the VPS vault) cover all four.
 
 Follows from this:
-- Teams, events/lineups and setlist editing move out of Session (and the
-  combined Studio) into FastTrackStudio; the Overview in each app becomes a
-  read of the set it pulled.
+- Teams and lineups move out of Session (and the combined Studio) into
+  FastTrackStudio. Setlist editing stays in every app (2026-12-24, above).
 - FastTrackStudio is a fourth app in this repo (`apps/fasttrackstudio`),
   web first at **app.fasttrackstudio.app** (fasttrackstudio.app is its
   landing, a site apart), then desktop and iOS, built from the same
@@ -424,7 +434,8 @@ that is playing, and read along.
   it plays the song's reference and a click. It edits the same song
   document Session plays (one song document).
 - **Where:** phone, iPad, desktop, and the web at
-  `keyflow.fasttrackstudio.app`. Sign-in is fts-auth; setlists and songs
+  `keyflow.fasttrackstudio.app/editor` (`/` is its landing page, `web/site`;
+  `docs/web/landing.md`). Sign-in is fts-auth; setlists and songs
   come from the account (the VPS vault).
 - **Opens into:** Home (editing together, then the library and its
   snippets, New chart) and Charts; no
@@ -496,9 +507,9 @@ and endings, road signs, tempo and meter changes: `chart::BarMark`,
 written as Keyflow writes them); the Text panel coloured mark by mark;
 snippets (`<name>.snippet.kf` in the library, engraved their own size,
 kept from selected bars and dropped in from the palette: `chart::WriteBars`);
-the chart heard (`keyflow-desktop-assembly`: the transport, the chart's
-MIDI voiced for the piano by `chart_midi::piano`, the Salamander Grand
-pack, a reference recording, mixed); rhythm input that writes a bar back
+the chart heard (Session's engine, handed the song as a value; the chart's
+MIDI voiced by `chart_midi::piano` on a piano track of its own,
+`chart-playback`, with the Salamander Grand pack); rhythm input that writes a bar back
 as it was written (1523 of the owner's 1608 bars, `features/music/INPUT.md`).
 Every chart open in Keyflow is a copy of a Loro document
 (`keyflow-desktop-assembly::live`: `project-document`, `session-host` on
@@ -765,13 +776,14 @@ yet: its Session views as a chunk (as Studio's) would bring its first
 download near Studio's split one.
 
 **Deploying** (the owner's decisions, 2026-12-11: each app on a subdomain of
-its own, `session.`, `signal.` and `ignition.fasttrackstudio.app`; the app is at
-`/` and everywhere else, with no landing page in front). Each app is
+its own, `session.`, `signal.` and `ignition.fasttrackstudio.app`; 2026-12-24:
+`/` is always the app's landing page, `docs/web/landing.md`, and the app is at
+`/home`, Keyflow at `/editor`, and everywhere else). Each app is
 built with no `base_path` (the stage `/stage/`, Signal's rig `/signal/`, the
 engine `/engine/`), so a site is the output folder served as it is:
 
 1. **Every path** that isn't a file is the app's `index.html`, not a redirect
-   (`/`, `/home`, `/setlists/<id>`, `/auth/callback`,
+   (`/home`, `/editor`, `/setlists/<id>`, `/auth/callback`,
    a share link `/s/<org>/<token>`), except under `/assets/`, `/stage/`,
    `/engine/`, `/signal/` and `/_site/`, where a file that isn't there is a 404
    (a missing optional JSON must not come back as HTML). The headers Studio needs

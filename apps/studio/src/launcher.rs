@@ -423,7 +423,9 @@ fn act(screen: &Screen, does: Does) {
             PROJECT,
         ),
         Does::AddPeople => (Err("Not yet: adding people to a set's team".to_owned()), PROJECT),
-        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => return,
+        Does::Go(_) | Does::OpenSong { .. } | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => {
+            return;
+        }
     };
     match done {
         Ok(()) => recall(screen, on),
@@ -671,6 +673,7 @@ pub fn LauncherPanel() -> Element {
         }
     };
     let mut listed = use_signal(read.clone());
+    let listing = read.clone();
     // In this process's app (Ignition: the Overview and the lights' sets
     // alone), kept on every move (`go`).
     // As the app has it from the first frame: Ignition on its lighting view.
@@ -726,8 +729,18 @@ pub fn LauncherPanel() -> Element {
     crate::phone::link::use_lights_link(crate::phone::library_root());
     let loader = use_hook(|| std::rc::Rc::new(SongLoader::start(std::sync::Arc::new(launcher_home::files::Disk))));
     let mut reads = use_signal(std::collections::HashMap::<usize, SongRead>::new);
+    let editing = crate::set_editing::use_keeping(
+        &screen,
+        crate::set_editing::Shown {
+            order,
+            at,
+            reads,
+            chart,
+            song,
+        },
+    );
     let go = {
-        let (screen, loader) = (screen.clone(), loader.clone());
+        let (screen, loader, editing) = (screen.clone(), loader.clone(), editing.clone());
         move |next: Where| {
             let was = at.peek().clone();
             // As this app has it: a place, tab or Realtime of another's opens Home or the first tab.
@@ -800,6 +813,10 @@ pub fn LauncherPanel() -> Element {
             if next.top().is_none() {
                 listed.set(read());
             }
+            // The songs and setlists there are now, to change.
+            if was.top() != next.top() || editing.unread() {
+                editing.read();
+            }
             // A song's chart or lyrics: its set loaded there, as the session shows it.
             // Every Ignition tab plays the open song's show (its desk, rig
             // and addresses), so each loads it, not only the first.
@@ -817,16 +834,27 @@ pub fn LauncherPanel() -> Element {
     };
     // The songs as they're read: kept, their rows filled in, and the one
     // Chart, Lyrics or Ignition waits on shown.
+    // A change to the setlists, once it's kept: what shows is as it is now.
     use_future({
-        let loader = loader.clone();
+        let (loader, editing, go) = (loader.clone(), editing.clone(), go.clone());
+        let listing = listing.clone();
         move || {
-            let loader = loader.clone();
+            let (loader, editing, mut go, listing) = (loader.clone(), editing.clone(), go.clone(), listing.clone());
             async move {
                 loop {
                     for arrived in loader.arrived() {
                         take_song(arrived, order, reads, chart, song, &at.peek());
                     }
-                    let every = if loader.busy() { READ_EVERY } else { IDLE_READ_EVERY };
+                    if let Some(next) = editing.arrived(&loader) {
+                        go(next);
+                    } else if editing.wrote() && !matches!(at.peek().top(), Some(Opened::Setlist(_))) {
+                        listed.set(listing());
+                    }
+                    let every = if loader.busy() || editing.busy() {
+                        READ_EVERY
+                    } else {
+                        IDLE_READ_EVERY
+                    };
                     futures_timer::Delay::new(every).await;
                 }
             }
@@ -1083,6 +1111,15 @@ const IDLE_READ_EVERY: std::time::Duration = std::time::Duration::from_millis(25
 /// song's neighbours stay, the farthest go (read again when shown).
 const KEEP_READ: usize = 8;
 
+/// The place among `order`'s songs of the one read as `entry`; `read_at`
+/// when it wasn't said which that was.
+fn place_now(order: Option<&RunningOrder>, read_at: usize, entry: Option<setlist::EntryId>) -> Option<usize> {
+    match entry {
+        Some(entry) => order?.songs().iter().position(|row| row.entry == entry),
+        None => Some(read_at),
+    }
+}
+
 /// A song read (`launcher_home::loader`) taken in: its row given the key,
 /// tempo and length its `.song` didn't say, kept (the farthest from the
 /// song shown let go past [`KEEP_READ`], never it), and shown when Chart,
@@ -1098,7 +1135,12 @@ fn take_song(
     if order.peek().as_ref().is_none_or(|order| order.id != arrived.setlist) {
         return;
     }
-    let Arrived { song: n, read, .. } = arrived;
+    let Arrived { song: read_at, read, .. } = arrived;
+    // Where that song is now: the set may have been put in another order
+    // while it was read. Taken out: nothing to show.
+    let Some(n) = place_now(order.peek().as_ref(), read_at, read.entry) else {
+        return;
+    };
     let wanting = order.peek().as_ref().and_then(|order| {
         let row = order.rows.iter().position(|row| Some(row.entry) == read.entry)?;
         launcher_home::wants_chart(&order.rows[row]).then(|| (order.clone(), row))

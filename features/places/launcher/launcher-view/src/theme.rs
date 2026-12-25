@@ -127,6 +127,39 @@ pub const FASTTRACKSTUDIO: Palette = Palette {
     err_strong: "#f75c61",
 };
 
+/// Keyflow: its deep purple, filled; lighter where it is ink.
+pub const KEYFLOW: Palette = Palette {
+    desk: "#0b0a10",
+    sheet: "#100f16",
+    surface: "#16141d",
+    surface_2: "#201d29",
+    rule: "#302c3b",
+    rule_soft: "#25222e",
+    pill: "#1b1824",
+    ink: "#f1eff5",
+    ink_2: "#bfbac9",
+    ink_3: "#a19bad",
+    accent: "#a78bfa",
+    accent_hover: "#c0aafc",
+    accent_press: "#9475f2",
+    accent_soft: "rgba(109,40,217,.32)",
+    accent_ink: "#130a26",
+    ok: "#4ad496",
+    warn: "#f4c352",
+    err: "#fd7273",
+    err_soft: "#fcc0bc",
+    err_strong: "#f75c61",
+};
+
+/// The main button's fill, the ink on it and its hover: the accent, but
+/// Keyflow's deep purple is too dark to be ink on its ground.
+fn main_button(app: App, p: &Palette) -> (&'static str, &'static str, &'static str) {
+    match app {
+        App::Keyflow => ("#6d28d9", "#ffffff", "#7c3aed"),
+        _ => (p.accent, p.accent_ink, p.accent_hover),
+    }
+}
+
 /// `app`'s palette; Studio has none (it keeps the shell's own).
 #[must_use]
 pub fn palette(app: App) -> Option<&'static Palette> {
@@ -137,6 +170,7 @@ pub fn palette(app: App) -> Option<&'static Palette> {
         // Signal keeps old Signal's own colours (its frame's tokens), no tint.
         App::Signal => None,
         App::FastTrackStudio => Some(&FASTTRACKSTUDIO),
+        App::Keyflow => Some(&KEYFLOW),
     }
 }
 
@@ -151,6 +185,7 @@ const LEAD_TABS: &str = "
 #[must_use]
 pub fn css(app: App) -> String {
     let Some(p) = palette(app) else { return String::new() };
+    let (main, main_ink, main_hover) = main_button(app, p);
     format!(
         ":root {{
   --desk: {desk}; --sheet: {sheet}; --surface: {surface}; --surface-2: {surface_2};
@@ -160,7 +195,7 @@ pub fn css(app: App) -> String {
   --accent-soft: {accent_soft}; --accent-ink: {accent_ink}; --focus: {accent_hover};
   --ok: {ok}; --warn: {warn}; --err: {err}; --err-soft: {err_soft}; --err-strong: {err_strong};
   --tab-on-ink: {accent}; --tab-on-bg: {accent_soft};
-  --prim-bg: {accent}; --prim-ink: {accent_ink}; --prim-hover: {accent_hover};
+  --prim-bg: {main}; --prim-ink: {main_ink}; --prim-hover: {main_hover};
   --mode-on: {accent}; --mode-on-ink: {accent_ink};
 }}
 {LEAD_TABS}",
@@ -191,7 +226,7 @@ pub fn css(app: App) -> String {
 mod tests {
     use super::*;
 
-    const THEMED: [App; 3] = [App::Session, App::Ignition, App::FastTrackStudio];
+    const THEMED: [App; 4] = [App::Session, App::Ignition, App::FastTrackStudio, App::Keyflow];
 
     /// WCAG relative luminance of `#rrggbb`.
     fn luminance(hex: &str) -> f64 {
@@ -255,6 +290,13 @@ mod tests {
                 assert!(ratio >= 4.5, "{app:?}: {state} {fill} under {} is {ratio:.2}:1", p.accent_ink);
             }
         }
+    }
+
+    #[test]
+    fn keyflows_main_button_is_its_deep_purple_and_its_words_read() {
+        let (fill, ink, hover) = main_button(App::Keyflow, &KEYFLOW);
+        assert_eq!(fill, "#6d28d9");
+        assert!(contrast(ink, fill) >= 4.5 && contrast(ink, hover) >= 4.5);
     }
 
     #[test]

@@ -28,11 +28,90 @@ hardened_runtime = true
 # bundle/Info.plist.in with this build's version and number (macos.sh).
 info_plist_path = "../../target/bundle/Info.plist"
 
+# ── The iPhone and iPad app (the `phone` feature) ────────────────────────
+# `APP=keyflow just bundle-ios sim|device` (scripts/bundle/ios.sh) builds
+# `keyflow-ios` from this file, puts the piano beside it, and sets its
+# identifier to app.fasttrackstudio.keyflow after dx ([bundle]'s is the Mac
+# app's). It opens no input and no network device: no usage descriptions.
+
+[ios]
+deployment_target = "16.0"
+
+[ios.plist]
+# What iOS shows under the icon (the record's name is "Keyflow - by FastTrackStudio").
+CFBundleDisplayName = "Keyflow"
+CFBundlePackageType = "APPL"
+MinimumOSVersion = "16.0"
+UILaunchScreen = {}
+UIUserInterfaceStyle = "Dark"
+# iPhone and iPad, however it's held.
+UIDeviceFamily = [1, 2]
+UISupportedInterfaceOrientations = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
+"UISupportedInterfaceOrientations~ipad" = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
+ITSAppUsesNonExemptEncryption = false
+CADisableMinimumFrameDurationOnPhone = true
+# A chart playing plays on behind other apps and with the phone locked.
+UIBackgroundModes = ["audio"]
+# The charts in the Files app (Documents).
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+
+# The files Keyflow opens from the Files app and the share sheet
+# (keyflow-import's ACCEPT): its own first, the rest beside their own apps.
+[[ios.plist.CFBundleDocumentTypes]]
+CFBundleTypeName = "Keyflow chart"
+CFBundleTypeRole = "Editor"
+LSHandlerRank = "Owner"
+LSItemContentTypes = ["app.fasttrackstudio.keyflow.chart"]
+
+[[ios.plist.CFBundleDocumentTypes]]
+CFBundleTypeName = "Chart to import"
+CFBundleTypeRole = "Viewer"
+LSHandlerRank = "Alternate"
+LSItemContentTypes = ["com.recordare.musicxml.uncompressed", "com.recordare.musicxml", "app.fasttrackstudio.keyflow.chordpro", "app.fasttrackstudio.keyflow.ireal", "public.xml", "public.html", "public.plain-text", "public.midi-audio"]
+
+[[ios.plist.UTExportedTypeDeclarations]]
+UTTypeIdentifier = "app.fasttrackstudio.keyflow.chart"
+UTTypeDescription = "Keyflow chart"
+UTTypeConformsTo = ["public.utf8-plain-text"]
+UTTypeTagSpecification = { "public.filename-extension" = ["kf"] }
+
+[[ios.plist.UTImportedTypeDeclarations]]
+UTTypeIdentifier = "com.recordare.musicxml.uncompressed"
+UTTypeDescription = "MusicXML"
+UTTypeConformsTo = ["public.xml"]
+UTTypeTagSpecification = { "public.filename-extension" = ["musicxml"] }
+
+[[ios.plist.UTImportedTypeDeclarations]]
+UTTypeIdentifier = "com.recordare.musicxml"
+UTTypeDescription = "Compressed MusicXML"
+UTTypeConformsTo = ["public.data"]
+UTTypeTagSpecification = { "public.filename-extension" = ["mxl"] }
+
+[[ios.plist.UTImportedTypeDeclarations]]
+UTTypeIdentifier = "app.fasttrackstudio.keyflow.chordpro"
+UTTypeDescription = "ChordPro"
+UTTypeConformsTo = ["public.plain-text"]
+UTTypeTagSpecification = { "public.filename-extension" = ["cho", "crd", "chopro", "chordpro", "pro"] }
+
+[[ios.plist.UTImportedTypeDeclarations]]
+UTTypeIdentifier = "app.fasttrackstudio.keyflow.ireal"
+UTTypeDescription = "iReal Pro"
+UTTypeConformsTo = ["public.data"]
+UTTypeTagSpecification = { "public.filename-extension" = ["irealb", "irealbook"] }
+
+# The UIScene lifecycle, with the app's own scene delegate (src/phone/ios.rs).
+[ios.plist.UIApplicationSceneManifest]
+UIApplicationSupportsMultipleScenes = false
+[ios.plist.UIApplicationSceneManifest.UISceneConfigurations]
+UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", UISceneDelegateClassName = "KeyflowSceneDelegate" }]
+
 [web.app]
 title = "Keyflow"
 
 # The web build: `just web-app-keyflow`, or live with `just keyflow-serve`.
-# Served at the root of its own subdomain, `/` the app itself. Drive's API is
+# Served at the root of its own subdomain, the app at `/editor`; `/` is its
+# landing page (web/site, docs/web/landing.md). Drive's API is
 # proxied at /studio/api on that origin, named by config.json beside
 # index.html (docs/apps.md, "Web").
 [web]

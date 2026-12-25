@@ -46,6 +46,7 @@ mod product;
 #[cfg(feature = "session-pages")]
 mod session_touched;
 mod session_view;
+mod set_editing;
 #[cfg(feature = "chart-pages")]
 mod sheet;
 mod show;

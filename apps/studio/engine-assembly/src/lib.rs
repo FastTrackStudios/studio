@@ -49,6 +49,7 @@ mod song_analysis;
 mod song_transport;
 mod taps;
 
+pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
 pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
@@ -60,6 +61,7 @@ pub use parts::media_finding::relinked;
 pub(crate) use parts::midi::MidiHost;
 pub use parts::mix::SilentPlugin;
 pub(crate) use parts::mix::{Live, Mix, wire};
+pub use parts::playing::NotPlayed;
 pub use parts::project::WorkedOut;
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
@@ -229,6 +231,11 @@ pub struct Config {
     /// the song it plays, each loaded when it's gone to: a phone's, which
     /// iOS stops for its memory long before a set's worth of songs is in it.
     pub prepare_set: bool,
+    /// Whether what is worked out from a song's recordings is kept beside
+    /// them (`Media/Peaks`): their waveforms, for a window that draws them,
+    /// and what its tuned takes were heard to be. `false`: playing a song
+    /// writes nothing near it.
+    pub keep_beside_media: bool,
 }
 
 impl Default for Config {
@@ -251,6 +258,7 @@ impl Default for Config {
             sound_card: None,
             transport: None,
             prepare_set: true,
+            keep_beside_media: true,
         }
     }
 }
@@ -794,7 +802,14 @@ fn start_shared(
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
     let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
-    let tuner = tuner.unwrap_or_else(|| Arc::new(Traced(vocal_tuning_engine::TakeTuner::with_jobs(media.clone(), jobs.clone()))));
+    let tuner = tuner.unwrap_or_else(|| {
+        let made = if config.keep_beside_media {
+            vocal_tuning_engine::TakeTuner::with_jobs
+        } else {
+            vocal_tuning_engine::TakeTuner::writing_nothing
+        };
+        Arc::new(Traced(made(media.clone(), jobs.clone())))
+    });
     let hearing_now = Arc::new(Mutex::new(setlist::Hearing::Stems));
     let compared_now = Arc::new(Mutex::new(reference_compare::Compared::default()));
     let rendering = if matches!(config.output, Output::Offline) {
@@ -834,6 +849,7 @@ fn start_shared(
         compared: reference_compare::Compared::default(),
         compared_now: compared_now.clone(),
         heard: None,
+        chart_piano: None,
         checked: std::collections::HashMap::new(),
         ready: BTreeMap::new(),
         parked_lights: BTreeMap::new(),
@@ -965,7 +981,7 @@ fn start_shared(
         rate: config.rate.hz(),
     });
     let peaks: media::PeakStoreRef = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
-    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone()));
+    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone(), config.keep_beside_media));
     let streaming: media_streaming::StreamingRef =
         Arc::new(Traced(streaming_store::StreamingStore::new(".", media.clone(), peaks.clone())));
     {

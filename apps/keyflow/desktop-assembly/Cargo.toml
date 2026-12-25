@@ -4,42 +4,20 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Keyflow's sound on a computer: the chart played on a piano through the sound card"
+description = "What Keyflow has of a computer or a phone beside its window: keyboards, shared charts, files, paper"
 
 [package.metadata.style]
 kind = "assembly"
 
 [dependencies]
+# The setlists, in their folders.
+setlist.workspace = true
+setlist-files.workspace = true
 # The window's side: what it plays and how it asks.
 keyflow-pages.workspace = true
-# The transport, the chart's MIDI to the frame, the piano.
-transport.workspace = true
-transport-engine.workspace = true
-midi-item-player.workspace = true
-sampler-engine.workspace = true
-sampler-bank.workspace = true
-sampler-dsp.workspace = true
-# The reference recordings, decoded and played along.
-audio-item-player.workspace = true
-audio-files = { workspace = true, features = ["load", "decode-compressed"] }
-media.workspace = true
-# The count-in's click.
-metronome.workspace = true
-tempo-map.workspace = true
-# The device.
-sound-card.workspace = true
-audio-device.workspace = true
 # The MIDI keyboards notes are entered with.
 midi-ports.workspace = true
-# What is struck by itself, sent to the piano.
-midi.workspace = true
 midi-device.workspace = true
-# The values between them.
-audio.workspace = true
-processor.workspace = true
-time.workspace = true
-item.workspace = true
-timebase.workspace = true
 # The chart's shared document: its copy, its session host on the user's
 # own carrier between processes, who hosts a chart and who joins.
 architect = { workspace = true, features = ["tracing"] }
@@ -53,15 +31,16 @@ dirs = "7"
 # The chart as a PDF, and the system's save dialog (the one Import's file
 # picker opens, in the same version).
 engraver = { workspace = true, default-features = false, features = ["pdf"] }
-rfd = { version = "0.17.1", default-features = false, features = ["xdg-portal"] }
 futures-channel = "0.3"
 tracing.workspace = true
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+rfd = { version = "0.17.1", default-features = false, features = ["xdg-portal"] }
 
 [dev-dependencies]
 # A chart alone's document is its text.
 song-chart.workspace = true
-# The chart out loud, written for a listen (`KEYFLOW_WAV`).
-sample-stream = { workspace = true, features = ["write"] }
 tempfile = "3.8"
+futures-executor = "0.3"
 # A PDF made, read back.
 lopdf = "0.36"

@@ -14,6 +14,17 @@ fn every_made_up_chart_reads_and_has_its_document() {
     }
 }
 
+#[test]
+fn the_app_is_at_editor_and_a_sign_in_keeps_its_own_address() {
+    use super::place::named;
+    for old in ["/", "/index.html", "/home", "/home/", "/editor/"] {
+        assert_eq!(named(old), Some("/editor"), "{old}");
+    }
+    for stays in ["/editor", "/auth/callback", "/s/band/token"] {
+        assert_eq!(named(stays), None, "{stays}");
+    }
+}
+
 mod account {
     use drive_access::{DocPath, OrgId};
     use drive_access_fake::{FakeDrive, Network};
@@ -116,14 +127,51 @@ mod account {
             session_text::to_text(song).contains("chart-sections"),
             "the chart is the typed document"
         );
-        assert!(first.text.starts_with("Untitled\n"));
+        assert!(first.text.starts_with("#C 120bpm 4/4\n"), "nobody has named it: {}", first.text);
         library.push(first);
         let second = (place.0)(&library, "Untitled").expect("placed");
         assert_eq!(second.title, "Untitled 2", "a name taken gets a number");
-        // Named: filed under its name, or the nearest a folder can have.
-        let named = (place.0)(&library, "North/South").expect("placed");
-        assert_eq!(named.from, "Studio/Songs/North-South/North-South.session");
-        assert!(named.text.starts_with("North/South\n"), "{}", named.text);
+    }
+
+    #[test]
+    fn a_chart_filed_before_it_was_named_says_its_title_and_one_never_named_has_none() {
+        let (_drive, account, library) = account();
+        let place = super::super::library::supply(&account, &Unsaved::default(), banner())
+            .place
+            .expect("it says where a new chart goes");
+        let entry = (place.0)(&library, "Untitled").expect("placed");
+        let path = DocPath::new(&entry.from).expect("a path");
+        let mut chart = entry.opened();
+        let write = |chart: &keyflow_pages::chart::OpenChart| {
+            let song = *chart.song.clone().expect("a song");
+            pollster::block_on(account.write(&path, song, &mut |_| None)).expect("written");
+        };
+        let set = |chart: &mut keyflow_pages::chart::OpenChart, action| chart.apply(&action).expect("applied");
+        set(
+            &mut chart,
+            chart::ChartAction::SetChord {
+                bar: 1,
+                beat: 1,
+                chord: "G".into(),
+            },
+        );
+        assert!(chart.text.starts_with("#C 120bpm 4/4\n"), "{}", chart.text);
+        write(&chart);
+        assert_eq!(pollster::block_on(account.title(&path)), None);
+        set(
+            &mut chart,
+            chart::ChartAction::SetHeader {
+                field: chart::HeaderField::Title,
+                value: "Quiet Harbor".into(),
+            },
+        );
+        write(&chart);
+        assert_eq!(
+            pollster::block_on(account.title(&path)).as_deref(),
+            Some("Quiet Harbor"),
+            "{}",
+            chart.text
+        );
     }
 
     const FIXTURES: &str = concat!(
@@ -641,11 +689,9 @@ mod playback {
         let midi = audio_item::AudioItem::new("x").item(ItemId(1), TrackId(1), 0.0, 8.0);
         let heard = Heard {
             item: midi.clone(),
-            tempo: tempo_map::TempoMap::default(),
             references: vec![reference("Studio/Songs/A/./Media/take.mp3")],
             count_in: Some((0.0, 2.4)),
-            click: false,
-            looped: None,
+            ..Heard::nothing()
         };
         let told = follow_of(&heard);
         assert_eq!(told.item, midi);

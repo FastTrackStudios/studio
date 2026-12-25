@@ -249,6 +249,9 @@ pub struct PageState {
     pub typing: Option<gesture::Typing>,
     /// What the status line says.
     pub status: String,
+    /// Why the last input did nothing, or what it did: what the status line
+    /// says first, for a host whose page has none.
+    pub said: Option<String>,
     /// What the pointer is over on the chart.
     pub hovered: gesture::Selected,
     /// Whether the page was last pressed by a finger or a pencil.
@@ -430,6 +433,19 @@ pub fn EngravedPage(
     /// chords stay where they are.
     #[props(default)]
     onchord: Option<Callback<[(u32, u32); 2], Result<(), String>>>,
+    /// How near the page is held while it's edited by finger; none: only as
+    /// near as note input needs.
+    #[props(default)]
+    aim: Option<touch::Aim>,
+    /// Told what the chart opens with (its title, tempo, key, meter) as it's
+    /// pressed on the page, reading or selecting; none: a press there is any
+    /// other.
+    #[props(default)]
+    onopening: Option<EventHandler<engraving::Opening>>,
+    /// What stands where the title goes, given for a chart that has none: on
+    /// the screen only, never in what is printed or saved.
+    #[props(default)]
+    untitled: Option<String>,
 ) -> Element {
     let look = ::theme::current::use_look();
     // The selections' overlays, by what they were made for.
@@ -611,10 +627,16 @@ pub fn EngravedPage(
     // As near as it was pinched, else near enough to put notes by finger
     // where a phone's page is too small to aim at, and back after.
     let entering = input.is_input() && input != Mode::Syntax && touched();
-    let unpinched = Some(1.0)
-        .filter(|_| !entering)
-        .or_else(|| touch::near_enough(&geometry))
-        .unwrap_or(1.0);
+    let wanted = aim.map(|aim| aim.space).or(entering.then_some(touch::SPACE));
+    let unpinched = wanted.and_then(|space| touch::near_enough(&geometry, space)).unwrap_or(1.0);
+    // A pinch is for the editing it was made in: into it and out of it the
+    // page is as near as it's held.
+    let mut unpinch = pinched;
+    let editing_near = wanted.is_some();
+    use_effect(use_reactive!(|editing_near| {
+        let _ = editing_near;
+        unpinch.set(None);
+    }));
     let near = pinched().unwrap_or(unpinched);
     let showing = {
         let context = tools.context.borrow();
@@ -631,6 +653,7 @@ pub fn EngravedPage(
         notes: tools.context.borrow().in_common(),
         marked: tools.context.borrow().marked().cloned(),
         status: status.clone(),
+        said: refused.read().clone().or_else(|| tools.context.borrow().said.clone()),
         hovered: tools.context.borrow().hovered,
         touched: touched() && lifted(),
         typing: tools.context.borrow().editing.typing.clone(),
@@ -845,6 +868,16 @@ pub fn EngravedPage(
     let asked_over = (tools.clone(), geometry.clone());
     let marked_up = ink::placed(&annotations, &page, &geometry);
     let marking = (page.clone(), geometry.clone());
+    // What the chart opens with, pressed; not while notes are entered or the pen is out.
+    let openings = shown.as_ref().map(|shown| shown.engraved.openings.clone()).unwrap_or_default();
+    let title_at = openings
+        .iter()
+        .find(|(what, _)| *what == engraving::Opening::Title)
+        .map(|(_, rect)| *rect);
+    let untitled = untitled.zip(title_at);
+    let openings = onopening
+        .filter(|_| !input.is_input() && pen.is_none())
+        .map(|told| (told, openings));
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
     let now = playing::playing(&page, &geometry, playhead);
@@ -889,51 +922,79 @@ pub fn EngravedPage(
         });
     }));
     // Where the editing is (the note input's cursor, else the selection),
-    // kept in view as it moves: the page scrolls only when it's off it.
-    let editing_at: Option<(i64, i64, i64)> = {
+    // kept in view as it moves: the page goes only when it's off it, or
+    // when it has just come nearer or gone back.
+    let editing_at: Option<[i64; 3]> = {
         let context = tools.context.borrow();
         let target = if context.input.mode().is_input() {
-            let (bar, _) = modes::place(context.input.state.cursor);
-            gesture::rect_of(&geometry, gesture::Selected::Bar(bar))
+            let (bar, tick) = modes::place(context.input.state.cursor);
+            touch::tick_at(&geometry, bar, tick)
         } else {
             match selected {
                 gesture::Selected::Bars { from, .. } => gesture::rect_of(&geometry, gesture::Selected::Bar(from)),
+                gesture::Selected::Beat { bar, beat } => touch::beat_at(&geometry, bar, beat),
                 other => gesture::rect_of(&geometry, other),
             }
         };
-        target.map(|rect| ((rect.y * near) as i64, ((rect.y + rect.h) * near) as i64, (rect.x * near) as i64))
+        target.map(|rect| [rect.x, rect.y, rect.y + rect.h].map(|edge| (edge * near) as i64))
     };
-    // The view's own height too: a sheet that opens over the page's foot
+    // A chord written, the caret on the next bar: the chord stays in sight.
+    let behind = match selected {
+        gesture::Selected::Beat { bar, .. } if !input.is_input() => gesture::rect_of(&geometry, gesture::Selected::Bar(bar)),
+        _ => None,
+    }
+    .map_or(0, |bar| (bar.w * near * 1.12) as i64);
+    // The view's own size too: a sheet that opens over the page's foot
     // (a phone's palette) must not leave the selection under it.
-    let view_height = pane().map(|(_, height)| height.round() as i64);
+    let view_size = pane().map(|(width, height)| (width.round() as i64, height.round() as i64));
     let still = held_down.clone();
-    use_effect(use_reactive!(|(editing_at, view_height)| {
-        let _ = view_height;
-        let (Some((top, bottom, left)), Some(data)) = (editing_at.filter(|_| !still.get()), scroller.peek().clone()) else {
+    let nearness = (near * 1000.0).round() as i64;
+    let had_near = use_hook(|| Rc::new(std::cell::Cell::new(1000_i64)));
+    let pinching = hand.clone();
+    use_effect(use_reactive!(|(editing_at, view_size, nearness, behind)| {
+        let _ = view_size;
+        let was = had_near.replace(nearness);
+        // The fingers hold the page: it goes where they do.
+        if still.get() || pinching.pinch.get().is_some() {
             return;
-        };
+        }
+        let nearer = was != nearness;
+        if editing_at.is_none() && !nearer {
+            return;
+        }
+        let Some(data) = scroller.peek().clone() else { return };
         spawn(async move {
             let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else {
                 return;
             };
-            let span = (top as f64, bottom as f64);
-            // Nearer than the page is wide: across too.
-            let across = if near > 1.0 {
-                touch::brought_across(left as f64, offset.x, view.size.width)
-            } else {
-                offset.x
-            };
-            let seen = in_view(span, offset.y, view.size.height);
-            if seen && (across - offset.x).abs() < 1.0 {
+            let near = nearness as f64 / 1000.0;
+            let to = editing_at.map(|at| {
+                let [left, top, bottom] = at.map(|edge| edge as f64);
+                let across = if near > 1.0 {
+                    touch::brought_across(left, offset.x, view.size.width, nearer, behind as f64)
+                } else {
+                    0.0
+                };
+                let seen = !nearer && in_view((top, bottom), offset.y, view.size.height);
+                (
+                    across,
+                    if seen {
+                        offset.y
+                    } else {
+                        brought_in((top, bottom), view.size.height)
+                    },
+                )
+            });
+            if !nearer && to.is_some_and(|(x, y)| (x - offset.x).abs() < 1.0 && (y - offset.y).abs() < 1.0) {
                 return;
             }
-            let down = if seen { offset.y } else { brought_in(span, view.size.height) };
-            let _ = data
-                .scroll(
-                    dioxus::html::geometry::PixelsVector2D::new(if near > 1.0 { across } else { 0.0 }, down),
-                    ScrollBehavior::Instant,
-                )
-                .await;
+            #[cfg(target_arch = "wasm32")]
+            let _ = document::eval(&touch::glide(to, was as f64 / 1000.0, near)).await;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some((x, y)) = to {
+                let to = dioxus::html::geometry::PixelsVector2D::new(x, y);
+                let _ = data.scroll(to, ScrollBehavior::Instant).await;
+            }
         });
     }));
     // Once the page is drawn as near as it's to be: what was between the
@@ -949,7 +1010,8 @@ pub fn EngravedPage(
                 .await;
         });
     });
-    let handles = if touched() && !whole_pages && !reading && pen.is_none() {
+    let handled = aim.is_none_or(|aim| aim.handles);
+    let handles = if touched() && handled && !whole_pages && !reading && pen.is_none() {
         touch::handles(&tools.context.borrow(), &geometry)
     } else {
         None
@@ -1148,7 +1210,7 @@ pub fn EngravedPage(
     let scaled = if near == 1.0 {
         " transform:none;".to_owned()
     } else {
-        format!(" transform-origin:0 0; transform:scale({near:.4});")
+        format!(" transform:scale({near:.4});")
     };
     let (finger_corner, finger_down, finger_moved, finger_up, finger_gone) =
         (hand.clone(), hand.clone(), hand.clone(), hand.clone(), hand.clone());
@@ -1255,13 +1317,15 @@ pub fn EngravedPage(
                 }
             }
             div {
+                "data-engraved-scroll": "",
                 style: "flex:1 1 0; min-width:0; min-height:0; overflow:auto; overflow-x:{sideways}; scroll-snap-type:{snaps}; position:relative;",
                 onmounted: move |event: MountedEvent| scroller.set(Some(event.data())),
                 if shown.is_none() {
                     div { "data-engraved-page-none": "", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
                 }
                 div {
-                    style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;{scaled}",
+                    "data-engraved-sheets": "",
+                    style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px; transform-origin:0 0;{scaled}",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
                             Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), page: sheet.clone(), n }
@@ -1553,6 +1617,14 @@ pub fn EngravedPage(
                             apply(effects.commit);
                         },
                     }
+                    if let Some((words, rect)) = untitled {
+                        Untitled { words, rect }
+                    }
+                    if let Some((told, openings)) = openings {
+                        for (what, rect) in openings.iter().copied() {
+                            OpeningPress { key: "{what.name()}", what, rect, told }
+                        }
+                    }
                     ink::InkLayer {
                         marks: marked_up,
                         size: (geometry.size.0, geometry.size.1),
@@ -1563,6 +1635,7 @@ pub fn EngravedPage(
                                 onannotate.call(annotations::AnnotationAction::Draw { mark });
                             }
                         },
+                        onleft: move |()| focus(),
                         onact: move |action| {
                             if let Some(onannotate) = onannotate {
                                 onannotate.call(action);
@@ -2189,6 +2262,42 @@ fn Ring(rect: Rect, colour: String) -> Element {
             "data-overlay": "notation-ring",
             style: "position:absolute; left:{rect.x - 3.0}px; top:{rect.y - 3.0}px; width:{rect.w + 6.0}px; height:{rect.h + 6.0}px; \
                     border:2px solid {colour}; border-radius:7px; pointer-events:none;",
+        }
+    }
+}
+
+/// What stands in for the title of a chart with none, where it goes.
+#[component]
+fn Untitled(words: String, rect: Rect) -> Element {
+    rsx! {
+        div {
+            "data-untitled": "",
+            style: "position:absolute; left:{rect.x}px; top:{rect.y}px; width:{rect.w}px; height:{rect.h}px; display:flex; align-items:center; justify-content:center; \
+                    font-size:{rect.h * 0.8}px; font-weight:700; line-height:1; color:rgba(0, 0, 0, 0.32); white-space:nowrap; pointer-events:none;",
+            "{words}"
+        }
+    }
+}
+
+/// Something the chart opens with, pressed to be changed.
+#[component]
+fn OpeningPress(what: engraving::Opening, rect: Rect, told: EventHandler<engraving::Opening>) -> Element {
+    // A little over its ink, for a finger.
+    const ROUND: f64 = 4.0;
+    rsx! {
+        div {
+            "data-opening": "{what.name()}",
+            role: "button",
+            aria_label: "Change the {what.name()}",
+            style: "position:absolute; left:{rect.x - ROUND}px; top:{rect.y - ROUND}px; width:{rect.w + 2.0 * ROUND}px; height:{rect.h + 2.0 * ROUND}px; \
+                    border-radius:4px; cursor:pointer; touch-action:pan-x pan-y;",
+            // Its press is its own, and leaves what's selected alone.
+            onmousedown: move |event: MouseEvent| event.stop_propagation(),
+            onmouseup: move |event: MouseEvent| event.stop_propagation(),
+            onclick: move |event: MouseEvent| {
+                event.stop_propagation();
+                told.call(what);
+            },
         }
     }
 }

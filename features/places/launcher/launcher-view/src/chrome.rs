@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use launcher_model::navigation::{App, More, Opened, Place, Round, Tab, TabSet, Where};
 use launcher_model::{Launcher, Press};
 
+use crate::editing::{Sheet, use_editing, use_sheets};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pieces::Bar;
@@ -683,21 +684,22 @@ pub struct SetChoice {
 }
 
 /// The sets to load, up from the foot over a scrim that closes it: each
-/// setlist, and Realtime (no set). Loading only: planning sets is
-/// FastTrackStudio's.
+/// setlist, Realtime (no set), and a new set where one can be made.
 #[component]
 pub fn SetsSheet(choices: Vec<SetChoice>, realtime: bool, on_press: EventHandler<Press>, on_close: EventHandler<()>) -> Element {
     let press = move |press: Press| {
         on_close.call(());
         on_press.call(press);
     };
+    let sheets = use_sheets();
+    let edits = use_editing().is_some();
     rsx! {
         div { class: "scrim ln-scrim", onclick: move |_| on_close.call(()) }
         div { class: "bsheet ln-sheet ln-sets", "data-home-sets-sheet": "",
             div { class: "grab" }
             div { class: "bhead", b { "Load a setlist" } }
             if choices.is_empty() {
-                p { class: "ln-sets-none", "No setlists here yet. Plan one in FastTrackStudio; it shows here." }
+                p { class: "ln-sets-none", "No setlists here yet." }
             }
             for choice in choices {
                 button {
@@ -710,6 +712,18 @@ pub fn SetsSheet(choices: Vec<SetChoice>, realtime: bool, on_press: EventHandler
                     span { class: "ic", Icon { name: if choice.open { I::Check } else { I::Setlist }, size: 19 } }
                     span { class: "ln-sets-name", "{choice.name}" }
                     span { class: "nt", "{choice.detail}" }
+                }
+            }
+            if edits {
+                button {
+                    class: "mi big",
+                    "data-home-set": "new",
+                    onclick: move |_| {
+                        on_close.call(());
+                        sheets.open(Sheet::New { event: None, date: None });
+                    },
+                    span { class: "ic", Icon { name: I::Plus, size: 19 } }
+                    span { class: "ln-sets-name", "New set" }
                 }
             }
             button {

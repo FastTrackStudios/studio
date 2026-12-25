@@ -1,0 +1,198 @@
+//! The marks by thumb: what goes on the bar, the beat or the notes selected,
+//! in pages swiped along, what's used most on the first. The rest is found by
+//! name in the palette.
+
+use chart::{Articulation, Barline, Feel, Gradual, Navigation, NoteMark, Starts, Swell};
+use dioxus::prelude::*;
+
+use crate::actions::{Action, Mark};
+use crate::palette::{Face, sections};
+use crate::state::Keyflow;
+use crate::touch_bar::{Key, SIDE};
+
+/// Keys in a row, and rows in a page.
+const ACROSS: usize = 7;
+const DOWN: usize = 3;
+/// How much of the next page shows at a page's side, pixels: there is more.
+const PEEKS: f64 = 14.0;
+
+/// A dynamic's mark by its name.
+fn dynamic(level: &str) -> Action {
+    let n = chart::DYNAMICS.iter().position(|had| *had == level).unwrap_or_default();
+    Action::Mark(Mark::Dynamic(n as u8))
+}
+
+/// The pages, a page's rows one after another.
+fn pages() -> [[Action; ACROSS * DOWN]; 3] {
+    use Action::{Articulate, GraceNote, Mark as Put, NoteMark as Note, Slur, Tenuto, Tie};
+    [
+        [
+            // Loud and soft.
+            dynamic("p"),
+            dynamic("mp"),
+            dynamic("mf"),
+            dynamic("f"),
+            dynamic("ff"),
+            Put(Mark::Hairpin(Swell::Crescendo)),
+            Put(Mark::Hairpin(Swell::Diminuendo)),
+            // On a note or a chord.
+            Articulate(Articulation::Accent),
+            Articulate(Articulation::Staccato),
+            Tenuto,
+            Articulate(Articulation::Marcato),
+            Articulate(Articulation::Fermata),
+            Slur,
+            Tie,
+            // The way through.
+            Put(Mark::RepeatStart),
+            Put(Mark::RepeatEnd(2)),
+            Put(Mark::Ending(1)),
+            Put(Mark::Ending(2)),
+            Put(Mark::RepeatBar),
+            Action::Cue,
+            Action::KeyChange,
+        ],
+        [
+            Put(Mark::Sign(Navigation::Segno)),
+            Put(Mark::Sign(Navigation::Coda)),
+            Put(Mark::Sign(Navigation::ToCoda)),
+            Put(Mark::Sign(Navigation::DalSegno)),
+            Put(Mark::Sign(Navigation::DalSegnoAlCoda)),
+            Put(Mark::Sign(Navigation::DaCapo)),
+            Put(Mark::Sign(Navigation::Fine)),
+            Articulate(Articulation::Stop),
+            Note(NoteMark::Staccatissimo),
+            Note(NoteMark::Fall),
+            Note(NoteMark::Tremolo),
+            Note(NoteMark::Ghost),
+            Note(NoteMark::Cross),
+            GraceNote,
+            Put(Mark::Tempo),
+            Put(Mark::Gradual(Gradual::Rit)),
+            Put(Mark::Gradual(Gradual::Accel)),
+            Put(Mark::ATempo),
+            Put(Mark::Feel(Feel::Swing)),
+            Put(Mark::Feel(Feel::Straight)),
+            Put(Mark::RepeatEnd(3)),
+        ],
+        [
+            Put(Mark::Meter(2, 4)),
+            Put(Mark::Meter(3, 4)),
+            Put(Mark::Meter(4, 4)),
+            Put(Mark::Meter(5, 4)),
+            Put(Mark::Meter(6, 8)),
+            Put(Mark::Meter(7, 8)),
+            Put(Mark::Meter(12, 8)),
+            Put(Mark::Barline(Barline::Double)),
+            Put(Mark::Barline(Barline::Final)),
+            Put(Mark::Break(Starts::Line)),
+            Put(Mark::Break(Starts::Page)),
+            Put(Mark::RepeatBars(2)),
+            Action::LongRest,
+            Action::Frets,
+            dynamic("ppp"),
+            dynamic("pp"),
+            dynamic("fff"),
+            dynamic("sfz"),
+            Note(NoteMark::Flam),
+            Note(NoteMark::Drag),
+            Note(NoteMark::LetRing),
+        ],
+    ]
+}
+
+/// What a key says, when the palette's cell says it longer.
+fn said(action: Action) -> Option<&'static str> {
+    Some(match action {
+        Action::Mark(Mark::Sign(Navigation::ToCoda)) => "To Coda",
+        Action::Mark(Mark::Sign(Navigation::Segno)) => "Segno",
+        Action::Mark(Mark::Sign(Navigation::Coda)) => "Coda",
+        Action::Mark(Mark::Sign(Navigation::DalSegnoAlCoda)) => "DS/C",
+        Action::Mark(Mark::Break(Starts::Line)) => "Line",
+        Action::Mark(Mark::Break(Starts::Page)) => "Page",
+        Action::Mark(Mark::RepeatEnd(3)) => ":|\u{d7}3",
+        Action::Mark(Mark::ATempo) => "a tem.",
+        Action::Mark(Mark::Feel(Feel::Straight)) => "Even",
+        Action::LongRest => "Rests",
+        Action::Articulate(Articulation::Staccato) => "\u{2022}",
+        _ => return None,
+    })
+}
+
+/// The marks, in the keys' place.
+#[component]
+pub(crate) fn MarkPad() -> Element {
+    let keyflow: Keyflow = use_context();
+    let page = keyflow.page.read().clone();
+    let marks = crate::palette::marks_selected(&keyflow.chart.read().text, &page);
+    let tempo = keyflow.last_page.read().bars().find_map(|bar| bar.tempo).unwrap_or(120.0).round() as u32;
+    let cells = use_memo(use_reactive!(|tempo| sections(None, false, tempo, &[])
+        .into_iter()
+        .flat_map(|section| section.cells)
+        .collect::<Vec<_>>()));
+    let cells = cells.read();
+    let key = |action: Action| {
+        let lit = crate::palette::lit(action, &page, &marks);
+        let cell = cells.iter().find(|cell| cell.action == action);
+        let (says, glyph) = match (said(action), cell.map(|cell| &cell.face)) {
+            (Some(says), _) => (says.to_owned(), None),
+            (_, Some(Face::Glyph(glyph))) => (action.label(), Some(*glyph)),
+            (_, Some(Face::Text(words))) => (words.clone(), None),
+            _ => (action.label(), None),
+        };
+        rsx! {
+            Key { key: "{action.id()}", mark: action.id(), says, glyph, lit, onpress: move |()| keyflow.run(action) }
+        }
+    };
+    let sideways = keyflow.sideways();
+    // On its side, two rows as long as they need to be.
+    let across = if sideways { (ACROSS * DOWN).div_ceil(2) } else { ACROSS };
+    let tall = SIDE * if sideways { 2.0 } else { DOWN as f64 };
+    rsx! {
+        div {
+            "data-touch-marks": "",
+            class: "kf-marks",
+            style: "flex:1 1 100%; width:100%; height:{tall}px; display:flex; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; touch-action:pan-x; scrollbar-width:none; overscroll-behavior-x:contain;",
+            for (n, keys) in pages().into_iter().enumerate() {
+                div { key: "{n}", style: "flex:0 0 calc(100% - {PEEKS}px); height:{tall}px; scroll-snap-align:start; display:grid; grid-template-columns:repeat({across}, minmax(0, 1fr)); grid-auto-rows:{SIDE}px;",
+                    for action in keys {
+                        {key(action)}
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_mark_is_there_once_and_drawn_as_the_palette_draws_it() {
+        let cells: Vec<_> = sections(None, false, 120, &[])
+            .into_iter()
+            .flat_map(|section| section.cells)
+            .collect();
+        let all: Vec<Action> = pages().into_iter().flatten().collect();
+        for (n, action) in all.iter().enumerate() {
+            assert!(cells.iter().any(|cell| cell.action == *action), "{action:?} is in the palette too");
+            assert!(!all[..n].contains(action), "{action:?} once");
+        }
+    }
+
+    #[test]
+    fn the_first_page_is_what_a_chart_is_marked_with_most() {
+        let first = pages()[0];
+        for action in [
+            dynamic("mf"),
+            Action::Articulate(Articulation::Accent),
+            Action::Slur,
+            Action::Mark(Mark::RepeatStart),
+            Action::Mark(Mark::Ending(1)),
+        ] {
+            assert!(first.contains(&action), "{action:?}");
+        }
+        assert_ne!(dynamic("mf"), dynamic("f"));
+    }
+}

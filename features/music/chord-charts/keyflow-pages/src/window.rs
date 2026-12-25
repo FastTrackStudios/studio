@@ -56,6 +56,7 @@ pub fn KeyflowWindow(
 ) -> Element {
     let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone(), supply.clone()));
     crate::keyboard_in::use_keyboard(keyflow);
+    crate::setlists::use_leaving(keyflow);
     // The shared document, read at the screen's pace: someone else's edit
     // (or the song arriving) followed, who's here heard, a typing burst
     // ended by a pause.
@@ -154,7 +155,10 @@ pub fn KeyflowWindow(
                 said = now;
             }
             match player.0.position() {
-                Some(at) => playhead.set(keyflow.practice_now().from_player(at)),
+                Some(at) => {
+                    playhead.set(at);
+                    keyflow.stop_at_the_end(at);
+                }
                 // Stopped by itself (the end): where it stopped is kept.
                 None => {
                     let mut resume = keyflow.resume;
@@ -195,6 +199,16 @@ pub fn KeyflowWindow(
         }
     });
     crate::tabs::use_chart_after_reload(keyflow);
+    // Asked to open on a new chart: once it's known whether this is a phone,
+    // which has gone Home by then, and the chart of before a reload is back.
+    let mut new_first = use_signal(|| keyflow.supply.peek().as_ref().is_some_and(|supply| supply.new_first));
+    use_effect(move || {
+        let measured = keyflow.viewport.read().is_some();
+        if measured && *new_first.peek() {
+            new_first.set(false);
+            keyflow.run(Action::NewChart);
+        }
+    });
     use_hook(move || {
         if let Some(ready) = ready {
             ready.call(keyflow);
@@ -210,6 +224,14 @@ pub fn KeyflowWindow(
     let only = keyflow.chart_only();
     // Edited by finger, its own bar is at the foot.
     let editing = keyflow.touch_pane().is_some();
+    use_keyboard_kept(keyflow, editing);
+    // Over the pill: the playing, else the set's next and previous song.
+    let accessory = if playing() {
+        Some(rsx! { Playing {} })
+    } else {
+        (space == SpaceId::Chart && keyflow.in_set().is_some())
+            .then(|| rsx! { div { style: "padding:4px 8px;", crate::setlists::SetStrip { touch: true } } })
+    };
     let foot = (phone && !only && !editing).then(|| Foot::of(keyflow, space, playing()));
     // A phone on its side: clear of the notch beside it.
     let sides = if phone {
@@ -254,7 +276,8 @@ pub fn KeyflowWindow(
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
-                phone_top_bar: phone.then(|| if only || (editing && keyflow.sideways()) { rsx! {} } else { rsx! { PhoneTop {} } }),
+                // The setlists' pages have their own bar.
+                phone_top_bar: phone.then(|| if only || editing || space == SpaceId::Setlists { rsx! {} } else { rsx! { PhoneTop {} } }),
                 theme: phone.then(phone_theme),
                 destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
                 destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),
@@ -264,7 +287,7 @@ pub fn KeyflowWindow(
                     }
                 })),
                 action: foot.and_then(|foot| foot.round),
-                accessory: playing().then(|| rsx! { Playing {} }).filter(|_| phone && !only),
+                accessory: accessory.filter(|_| phone && !only),
                 inside: rsx! { SpaceTabs {} },
                 control_bar: rsx! { ControlBar {} },
                 layout,
@@ -274,12 +297,14 @@ pub fn KeyflowWindow(
                     PhoneColumn {
                         match space {
                             SpaceId::Home => rsx! { PhoneHome {} },
+                            SpaceId::Setlists => rsx! { crate::setlists::SetlistsPage {} },
                             SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
                         }
                     }
                 } else {
                     match space {
                         SpaceId::Home => rsx! { Home {} },
+                        SpaceId::Setlists => rsx! { crate::setlists::SetlistsPage {} },
                         SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
                     }
                 }
@@ -402,9 +427,13 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     let keyflow = keyflow.0;
     let on = keyflow.space();
     let charts = keyflow.open_tabs();
+    let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
             TabFace { title: "Home", colour: None, open: on == SpaceId::Home, onpress: move |()| keyflow.run(Action::Space(SpaceId::Home)) }
+            if has_sets {
+                TabFace { title: "Setlists", colour: None, open: on == SpaceId::Setlists, onpress: move |()| keyflow.run(Action::Space(SpaceId::Setlists)) }
+            }
             // As many charts as are open: the strip scrolls when they don't fit.
             div { "data-tabs": "", style: "flex:0 1 auto; min-width:0; height:100%; display:flex; align-items:center; gap:2px; overflow-x:scroll; overflow-y:hidden; scrollbar-width:none;",
                 for tab in charts {
@@ -420,6 +449,9 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
             }
             NewTab { title: "New chart", onpress: move |_| keyflow.run(Action::NewChart) }
             TitleSpace {}
+            if on == SpaceId::Chart {
+                crate::setlists::SetStrip {}
+            }
             telemetry_view::SettingsButton {}
             span { style: "flex:none; padding:0 12px; font-size:12px; font-weight:700; letter-spacing:0.04em; color:{ACCENT_TEXT};", "Keyflow" }
         }
@@ -508,6 +540,7 @@ fn ControlBar() -> Element {
                     tempo: EventHandler::new(move |bpm: f64| keyflow.set_header(Some(bpm), None)),
                     meter: EventHandler::new(move |meter: (u16, u16)| keyflow.set_header(None, Some(meter))),
                     key: EventHandler::new(move |key: String| keyflow.set_key(key)),
+                    typed: Some(EventHandler::new(move |()| keyflow.page_takes_keys())),
                 },
             }
             // With nothing to mix, an upright tablet has the room for its buttons.
@@ -556,11 +589,66 @@ fn People() -> Element {
     }
 }
 
+/// What stands over or beside the page, and how the window is arranged: when
+/// any of it changes, what had the keyboard may be gone.
+#[derive(Clone, Copy, PartialEq)]
+struct Around {
+    space: SpaceId,
+    arrangement: crate::arrangement::Arrangement,
+    sideways: bool,
+    only: bool,
+    editing: bool,
+    sheet: Option<crate::arrangement::Sheet>,
+    text: bool,
+    help: bool,
+    menu: bool,
+    /// A field of its own has the keyboard while it's open.
+    field: bool,
+}
+
+/// The keyboard given back to the page when what had it closes, or is laid
+/// out anew: nothing tells of an element that went with the focus in it.
+fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
+    let around = Around {
+        space: keyflow.space(),
+        arrangement: keyflow.arrangement(),
+        sideways: keyflow.sideways(),
+        only: keyflow.chart_only(),
+        editing,
+        sheet: (keyflow.sheet)(),
+        text: keyflow.shown_layout().right.showing() == Some(parts::TEXT),
+        help: (keyflow.help)(),
+        menu: (keyflow.menu)().is_some(),
+        field: (keyflow.naming)().is_some() || (keyflow.transposing)() || (keyflow.pasting)() || (keyflow.going_to)(),
+    };
+    let mut was = use_signal(|| around);
+    use_effect(use_reactive!(|around| {
+        let before = was.replace(around);
+        if before == around || around.field {
+            return;
+        }
+        let laid_out_anew = (before.arrangement, before.sideways) != (around.arrangement, around.sideways);
+        // The text keeps it while its panel is there.
+        if *keyflow.text_focused.peek() && around.text && !laid_out_anew {
+            return;
+        }
+        keyflow.page_takes_keys();
+    }));
+}
+
 /// The chart engraved and edited on the page; every edit goes through the
 /// chart's rule.
 #[component]
 fn ChartCentre() -> Element {
     let keyflow: Keyflow = use_context();
+    // Selected before the page was here to be told (a new chart's first beat,
+    // from Home): told once it is.
+    let selected_first = use_hook(|| *keyflow.selecting.peek());
+    use_effect(move || {
+        if let Some(selected) = selected_first {
+            let _ = keyflow.keys().select(selected);
+        }
+    });
     let chart = keyflow.chart.read().clone();
     // The last page that read: a chart typed into a state that doesn't
     // read keeps its last engraving up while the text panel says why.
@@ -635,7 +723,7 @@ fn ChartCentre() -> Element {
                 whole_pages: only,
                 // The window's status bar says it all: a strip over the page
                 // only to name the part the chart is shown for.
-                quiet: only || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),
+                quiet: only || (keyflow.phone() && keyflow.touch_pane().is_some()) || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),
                 ontap: taps.then(|| EventHandler::new(move |()| keyflow.run(Action::ChartOnly))),
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
@@ -650,7 +738,10 @@ fn ChartCentre() -> Element {
                 onstrike: move |struck: notation_view::heard::Struck| keyflow.strike(&struck),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 extending: (keyflow.touch)().extends,
+                onopening: (!only && !chart.snippet).then(|| EventHandler::new(move |part| keyflow.set_up_at(part))),
+                untitled: (!chart.snippet && crate::naming::title_in(&chart.text).is_none()).then(|| crate::naming::UNNAMED.to_owned()),
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
+                aim: keyflow.touch_aim(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),
@@ -706,48 +797,56 @@ fn ChartCentre() -> Element {
     }
 }
 
-/// The mix between the piano and the reference recording: a track with
-/// the piano at its left and the reference at its right, pressed where it
-/// should sit (the keys `[` and `]` step it).
+/// The chart's piano beside the song's own tracks: PIANO mutes it, and the
+/// track sets its level, pressed where it should sit (the keys `[` and `]`
+/// step it).
 #[component]
 fn MixPill() -> Element {
     const TRACK: f64 = 64.0;
     let keyflow: Keyflow = use_context();
-    let mix = f64::from((keyflow.mix)());
-    let has = (keyflow.has_reference)();
-    // On a tablet held upright the bar has no room for it: gone with nothing to mix, else without its words.
+    let level = f64::from((keyflow.mix)());
+    let muted = (keyflow.piano_muted)();
+    // On a tablet held upright the bar has no room for it: gone with nothing to mix, else without its word.
     let narrow = keyflow
         .viewport
         .read()
         .is_some_and(|(width, _)| width < crate::arrangement::LANDSCAPE_UNDER);
-    if narrow && !has {
+    if narrow && !(keyflow.has_reference)() {
         return rsx! {};
     }
-    let knob = (1.0 - mix) * TRACK;
-    let title = if has {
-        format!(
-            "Mix: piano {:.0}%, reference {:.0}% (press where it sits; [ and ] step it)",
-            mix * 100.0,
-            (1.0 - mix) * 100.0
-        )
+    let knob = level * TRACK;
+    let percent = (level * 100.0).round();
+    let title = format!("The piano, {percent}%: press where it sits; [ and ] step it");
+    let (ink, fill, mute) = if muted {
+        (app_frame::look::FAINT, app_frame::look::RIM, "The piano is muted: hear it again")
     } else {
-        "No reference recording to mix with: a session's reference track, or the chart's \\media".to_owned()
+        (INK, ACCENT, "Mute the piano")
     };
-    let opacity = if has { "1" } else { "0.45" };
     rsx! {
-        div { "data-mix": "{mix:.2}", title: "{title}", style: "flex:none; display:flex; align-items:center; gap:6px; height:30px; padding:0 10px; border-radius:15px; border:1px solid {app_frame::look::RIM}; background:{app_frame::look::PILL}; opacity:{opacity}; font-size:10px; font-weight:700; letter-spacing:0.06em; color:{app_frame::look::DIM};",
-            if !narrow { span { "PIANO" } }
+        div { "data-mix": "{level:.2}", "data-muted": "{muted}", style: "flex:none; display:flex; align-items:center; gap:6px; height:30px; padding:0 10px; border-radius:15px; border:1px solid {app_frame::look::RIM}; background:{app_frame::look::PILL}; font-size:10px; font-weight:700; letter-spacing:0.06em; color:{ink};",
+            if !narrow {
+                div {
+                    "data-mute": "piano",
+                    role: "button",
+                    title: "{mute}",
+                    "aria-label": "{mute}",
+                    "aria-pressed": "{muted}",
+                    style: "height:28px; display:flex; align-items:center; cursor:pointer; user-select:none; -webkit-user-select:none;",
+                    onclick: move |_| keyflow.mute_piano(),
+                    "PIANO"
+                }
+            }
             div {
-                style: "position:relative; width:{TRACK}px; height:14px; cursor:pointer;",
+                title: "{title}",
+                style: "position:relative; width:{TRACK}px; height:28px; cursor:pointer;",
                 onclick: move |event: MouseEvent| {
                     let at = event.element_coordinates().x;
-                    keyflow.set_mix((1.0 - at / TRACK) as f32);
+                    keyflow.set_mix((at / TRACK) as f32);
                 },
-                div { style: "position:absolute; left:0; right:0; top:6px; height:2px; border-radius:1px; background:{app_frame::look::RIM};" }
-                div { style: "position:absolute; left:{TRACK / 2.0 - 0.5}px; top:3px; width:1px; height:8px; background:{app_frame::look::FAINT};" }
-                div { style: "position:absolute; left:{knob - 5.0}px; top:2px; width:10px; height:10px; border-radius:5px; background:{ACCENT};" }
+                div { style: "position:absolute; left:0; right:0; top:13px; height:2px; border-radius:1px; background:{app_frame::look::RIM};" }
+                div { style: "position:absolute; left:0; width:{knob}px; top:13px; height:2px; border-radius:1px; background:{fill};" }
+                div { style: "position:absolute; left:{knob - 5.0}px; top:9px; width:10px; height:10px; border-radius:5px; background:{fill};" }
             }
-            if !narrow { span { "REF" } }
         }
     }
 }
@@ -760,6 +859,7 @@ fn Home() -> Element {
     let (snippets, library, all) = crate::home::listed(&keyflow.library.read(), &query.read());
     let empty = crate::home::nothing(all, &query.read(), "No charts yet");
     let first = library.first().cloned();
+    let alone = keyflow.supply.read().as_ref().is_some_and(|supply| supply.alone);
     rsx! {
         div { "data-home": "", style: "position:absolute; inset:0; overflow-y:scroll; padding:32px 40px; background:#0D0E10; color:{INK};",
             // Files dropped here are Import's.
@@ -768,10 +868,12 @@ fn Home() -> Element {
             div { style: "max-width:720px; display:flex; flex-direction:column; gap:24px;",
                 crate::notes::LibraryNotes {}
                 crate::import::ImportReport {}
-                div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#1D1E22;",
-                    div { style: "font-size:16px; font-weight:700;", "Edit together" }
-                    div { style: "margin-top:4px; color:{DIM};",
-                        "Open a song Session has open, or a chart open in another Keyflow: you edit the same chart, each with your own undo, and see where everyone is."
+                if !alone {
+                    div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#1D1E22;",
+                        div { style: "font-size:16px; font-weight:700;", "Edit together" }
+                        div { style: "margin-top:4px; color:{DIM};",
+                            "Open a song Session has open, or a chart open in another Keyflow: you edit the same chart, each with your own undo, and see where everyone is."
+                        }
                     }
                 }
                 div {

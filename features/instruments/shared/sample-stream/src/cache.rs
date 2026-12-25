@@ -314,6 +314,10 @@ impl PcmFmt {
 const WARM_HEAD_FRAMES: usize = 24_000;
 
 const I16_SCALE: f32 = 1.0 / 32768.0;
+
+fn to_16_bit(sample: f32) -> i16 {
+    (sample / I16_SCALE).round() as i16
+}
 const I24_SCALE: f32 = 1.0 / 8_388_608.0;
 
 impl Pcm {
@@ -494,7 +498,7 @@ impl SampleData {
     #[must_use]
     pub fn into_16_bit(self) -> Self {
         let pcm = match self.pcm {
-            Pcm::F32(samples) => Pcm::I16(Arc::new(samples.iter().map(|sample| (sample / I16_SCALE).round() as i16).collect())),
+            Pcm::F32(samples) => Pcm::I16(Arc::new(samples.iter().map(|sample| to_16_bit(*sample)).collect())),
             pcm => pcm,
         };
         Self { pcm, ..self }
@@ -1295,6 +1299,19 @@ impl SampleCache {
         let bytes = data.decoded_bytes();
         self.insert_loaded(path.to_owned(), Arc::new(data), true);
         Ok(Some(bytes))
+    }
+
+    /// [`hold_16_bit`](Self::hold_16_bit) a little at a time, for a thread a
+    /// block is due on. `None`: `path` is in already, or isn't a sample of the
+    /// pack's.
+    #[must_use]
+    pub fn hold_16_bit_in_steps(&self, path: &Path) -> Option<InSteps> {
+        let known = self.inner.pcm_pack.as_ref()?.entry_for_path(path).is_some();
+        (known && self.get_loaded(path).is_none()).then(|| InSteps {
+            cache: self.clone(),
+            path: path.to_owned(),
+            begun: None,
+        })
     }
 
     /// Decode many paths in parallel via rayon, **inserting each sample
@@ -2412,6 +2429,66 @@ fn load_pack_sample(map: &PackBytes, entry: &PackEntry) -> Result<SampleData, Sa
     // frames long/short at the tail; coerce to the authoritative length so
     // frame-indexed zone metadata (loop points, sample_start/end) stays exact.
     Ok(coerce_to_index_len(data, entry))
+}
+
+/// A sample of a pack being decoded a little at a time, to be held as 16-bit
+/// PCM ([`SampleCache::hold_16_bit_in_steps`]). Nothing plays it before all of
+/// it is in.
+pub struct InSteps {
+    cache: SampleCache,
+    path: PathBuf,
+    begun: Option<(crate::ogg_stream::OggStream, Vec<i16>)>,
+}
+
+impl InSteps {
+    /// Opened, by the first call; then its next `packets` packets decoded (an
+    /// Ogg Vorbis entry; one stored any other way is decoded whole, at once).
+    /// Whether all of it is in.
+    ///
+    /// # Errors
+    ///
+    /// The sample doesn't decode.
+    pub fn step(&mut self, packets: usize) -> Result<bool, SamplerError> {
+        let Self { cache, path, begun } = self;
+        let pack = cache.inner.pcm_pack.as_ref().ok_or_else(|| invalid_data("no pack"))?;
+        let entry = pack.entry_for_path(path).ok_or_else(|| invalid_data("not in the pack"))?;
+        let Some((stream, pcm)) = begun else {
+            let bytes = pack
+                .mmap
+                .read_range(entry.offset, entry.bytes as usize)
+                .map_err(|_| invalid_data("signal pack entry out of bounds"))?;
+            if !bytes.starts_with(b"OggS") {
+                return cache.hold_16_bit(path).map(|_| true);
+            }
+            let stream = crate::ogg_stream::OggStream::open(Arc::from(bytes.as_ref()))?;
+            if stream.channels() != entry.channels || stream.sample_rate() != entry.sample_rate {
+                return Err(invalid_data("signal pack entry metadata does not match index"));
+            }
+            *begun = Some((stream, Vec::with_capacity(entry.samples)));
+            return Ok(false);
+        };
+        let mut packet = Vec::new();
+        for _ in 0..packets {
+            packet.clear();
+            if stream.decode(&mut packet)?.is_some() {
+                pcm.extend(packet.iter().map(|sample| to_16_bit(*sample)));
+                continue;
+            }
+            pcm.resize(entry.samples, 0);
+            let data = SampleData {
+                pcm: Pcm::I16(Arc::new(std::mem::take(pcm))),
+                channels: entry.channels,
+                sample_rate: entry.sample_rate,
+                num_frames: entry.num_frames,
+            };
+            // Decoded some other way meanwhile: that is what plays.
+            if cache.get_loaded(path).is_none() {
+                cache.insert_loaded(path.clone(), Arc::new(data), true);
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
 }
 
 /// Trim or silence-pad decoded audio to the index's authoritative

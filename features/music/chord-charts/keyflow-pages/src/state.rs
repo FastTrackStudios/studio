@@ -86,6 +86,9 @@ pub struct Keyflow {
     pub going_to: Signal<bool>,
     /// The chart whose name is being asked for ([`crate::naming`]), if one is.
     pub naming: Signal<Option<crate::naming::Naming>>,
+    /// A new chart with nothing entered in it yet: open, but neither listed
+    /// nor kept until something is ([`Keyflow::new_chart`]).
+    pub(crate) untouched: Signal<Option<Entry>>,
     /// Whether the key to transpose to is being asked ([`crate::transposing`]).
     pub transposing: Signal<bool>,
     /// Whether Home's Paste is open ([`crate::paste`]).
@@ -124,8 +127,10 @@ pub struct Keyflow {
     pub resume: Signal<f64>,
     /// Whether a note entered, changed or pressed is heard ([`crate::strike`]).
     pub hear_notes: Signal<bool>,
-    /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
+    /// How loud the chart's piano is beside the song's own tracks: 0 to 1.
     pub mix: Signal<f32>,
+    /// Whether the piano is muted, its level kept.
+    pub piano_muted: Signal<bool>,
     /// The chart's own marks of the person here ([`crate::annotate`]).
     pub marking: Signal<crate::annotate::Marking>,
     /// What marks are being made with; none: the page is pressed as ever.
@@ -138,6 +143,8 @@ pub struct Keyflow {
     pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
+    /// Where the song the player has ends, seconds.
+    ends: Signal<f64>,
     /// Whether the chart has a melody to play beside its chords.
     pub has_melody: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
@@ -324,6 +331,7 @@ impl Keyflow {
             help: Signal::new(false),
             going_to: Signal::new(false),
             naming: Signal::new(None),
+            untouched: Signal::new(None),
             transposing: Signal::new(false),
             pasting: Signal::new(false),
             menu: Signal::new(None),
@@ -342,13 +350,15 @@ impl Keyflow {
             follows: Signal::default(),
             resume: Signal::new(0.0),
             hear_notes: Signal::new(true),
-            mix: Signal::new(0.5),
+            mix: Signal::new(1.0),
+            piano_muted: Signal::new(false),
             marking: Signal::default(),
             pen: Signal::default(),
             last_pen: Signal::default(),
             practising: Signal::default(),
             practices: Signal::default(),
             has_reference: Signal::new(false),
+            ends: Signal::new(f64::INFINITY),
             has_melody: Signal::new(false),
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
@@ -400,10 +410,10 @@ impl Keyflow {
     /// The space on show.
     #[must_use]
     pub fn space(&self) -> SpaceId {
-        if self.spaces.read().current().id == SpaceId::Home.id() {
-            SpaceId::Home
-        } else {
-            SpaceId::Chart
+        match self.spaces.read().current().id {
+            id if id == SpaceId::Home.id() => SpaceId::Home,
+            id if id == SpaceId::Setlists.id() => SpaceId::Setlists,
+            _ => SpaceId::Chart,
         }
     }
 
@@ -411,6 +421,19 @@ impl Keyflow {
     pub fn run(mut self, action: Action) {
         self.flush_typed();
         self.note.set(None);
+        // The sheet a chart is pasted in gives way to what's done next.
+        if *self.pasting.peek() {
+            self.pasting.set(false);
+        }
+        // One sheet asks at a time: another left under it would have no keyboard.
+        if matches!(action, Action::TransposeTo | Action::NewChart | Action::CopyChart) {
+            if self.naming.peek().is_some() {
+                self.naming.set(None);
+            }
+            if *self.transposing.peek() {
+                self.transposing.set(false);
+            }
+        }
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);
@@ -441,6 +464,7 @@ impl Keyflow {
             }
             Does::Slots(slots) => self.show_panel(action, slots),
             Does::Own => match action {
+                Action::Space(SpaceId::Setlists) if self.setlists().is_none() => Some("No setlists here".to_owned()),
                 Action::Space(space) => {
                     self.go(space);
                     let open = *self.sheet.peek();
@@ -577,9 +601,9 @@ impl Keyflow {
                 }
                 Action::Play => self.play(),
                 Action::Stop => self.stop(),
-                // Made once it has a name ([`Keyflow::new_chart`]).
-                Action::NewChart => {
-                    self.naming.set(Some(crate::naming::Naming::New));
+                Action::NewChart => self.new_chart().err(),
+                Action::ChartSetup => {
+                    self.set_up_at(notation_view::engraving::Opening::Title);
                     None
                 }
                 // Kept once it has a name ([`Keyflow::copy_chart`]).
@@ -615,6 +639,8 @@ impl Keyflow {
                     self.step_tab(-1);
                     None
                 }
+                Action::NextSong => self.step_song(1),
+                Action::PreviousSong => self.step_song(-1),
                 // With the pen out they're the marks' steps.
                 Action::Undo | Action::Redo if self.pen.peek().is_some() => {
                     self.step_marks(action == Action::Undo);
@@ -1106,7 +1132,9 @@ impl Keyflow {
             .unwrap_or(*self.resume.peek());
         let from = self.practice_now().starting(&self.last_page.peek(), from);
         self.tell_player();
-        player.0.play(self.practice_now().to_player(from));
+        // Where it ended, it's over: from the top again.
+        let from = if from >= *self.ends.peek() { 0.0 } else { from };
+        player.0.play(from);
         let (mut playhead, mut note) = (self.playhead, self.note);
         playhead.set(from);
         // Playing all the same (the page follows): news, not a refusal.
@@ -1168,13 +1196,15 @@ impl Keyflow {
         match crate::playback::heard(&self.chart.peek()) {
             Ok(heard) => {
                 let mut has_reference = self.has_reference;
-                if *has_reference.peek() == heard.references.is_empty() {
-                    has_reference.set(!heard.references.is_empty());
+                if *has_reference.peek() != heard.has_tracks() {
+                    has_reference.set(heard.has_tracks());
                 }
                 let mut has_melody = self.has_melody;
                 if *has_melody.peek() != heard.has_melody() {
                     has_melody.set(heard.has_melody());
                 }
+                let mut ends = self.ends;
+                ends.set(heard.ends);
                 let practice = self.practice_now();
                 let at = self.playhead.peek().max(*self.resume.peek());
                 let looped = practice
@@ -1182,8 +1212,26 @@ impl Keyflow {
                     .and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
                 player.0.follow(&heard.practised(practice, looped));
             }
-            Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
+            Err(why) => {
+                tracing::debug!(%why, "keyflow: nothing to hear");
+                // Playing, it plays on as it last read; stopped, Play never
+                // plays another chart's song.
+                if *self.playhead.peek() < 0.0 {
+                    player.0.follow(&crate::playback::Heard::nothing());
+                }
+            }
         }
+    }
+
+    /// Stopped once `at` is past the last bar and its sound, to play from the
+    /// start again; not in a loop, nor under a recording, which may go on.
+    pub(crate) fn stop_at_the_end(self, at: f64) {
+        if self.practice_now().looped.is_some() || *self.has_reference.peek() || !crate::playback::is_over(&self.last_page.peek(), at) {
+            return;
+        }
+        self.stop();
+        let mut resume = self.resume;
+        resume.set(0.0);
     }
 
     /// Stop; the playhead stays where it stopped, to play on from there.
@@ -1203,13 +1251,28 @@ impl Keyflow {
         None
     }
 
-    /// The mix set (held to 0..=1) and heard from the next block.
+    /// The piano's level set (held to 0..=1) and heard from the next block;
+    /// muted, it's heard again.
     pub fn set_mix(self, piano: f32) {
         let piano = (piano.clamp(0.0, 1.0) * 100.0).round() / 100.0;
-        let mut mix = self.mix;
+        let (mut mix, mut muted) = (self.mix, self.piano_muted);
         mix.set(piano);
+        muted.set(false);
+        self.tell_level();
+    }
+
+    /// The piano muted, or heard again at its level.
+    pub fn mute_piano(self) {
+        let mut muted = self.piano_muted;
+        let now = *muted.peek();
+        muted.set(!now);
+        self.tell_level();
+    }
+
+    fn tell_level(self) {
+        let level = if *self.piano_muted.peek() { 0.0 } else { *self.mix.peek() };
         if let Some(player) = self.player.peek().clone() {
-            player.0.mix(piano);
+            player.0.level(level);
         }
     }
 
@@ -1229,7 +1292,7 @@ impl Keyflow {
             && *self.follows.peek() != crate::live::Follows::Theirs
             && let Some(player) = self.player.peek().clone()
         {
-            player.0.play(self.practice_now().to_player(seconds));
+            player.0.play(seconds);
         }
     }
 
@@ -1263,7 +1326,7 @@ impl Keyflow {
         self.tell_player();
         let to = now.starting(&self.last_page.peek(), at);
         if now.speed != was.speed || to != at {
-            player.0.play(now.to_player(to));
+            player.0.play(to);
         }
     }
 
@@ -1388,59 +1451,124 @@ impl Keyflow {
         Ok(format!("Kept as a snippet: {name}"))
     }
 
-    /// A new chart called `name`, opened, with its bars to write in. Where it
-    /// goes is the app's ([`Supply::place`]), else beside the library's charts.
+    /// An empty chart opened at once, its first beat selected, to be named
+    /// and set up whenever that's wanted ([`Keyflow::set_up_at`]). It has a
+    /// place no other chart has, but is kept there, and listed, only once
+    /// something is entered ([`Keyflow::entered`]): until then New chart
+    /// shows this one again. Where it goes is the app's ([`Supply::place`]),
+    /// else beside the library's charts.
     ///
     /// # Errors
     ///
     /// There is nowhere to keep it, in words.
-    pub fn new_chart(self, name: &str) -> Result<(), String> {
-        self.start_chart(&crate::naming::Fresh::named(name))
-    }
-
-    /// [`Keyflow::new_chart`], with its artist, tempo, key and meter as the
-    /// New chart window was given them: written before it's first kept, so
-    /// one refused leaves nothing made.
-    ///
-    /// # Errors
-    ///
-    /// There is nowhere to keep it, or its header can't be written, in words.
-    pub fn start_chart(self, fresh: &crate::naming::Fresh) -> Result<(), String> {
-        let place = self.supply.peek().as_ref().and_then(|supply| supply.place.clone());
-        let mut entry = match place {
-            Some(place) => (place.0)(&self.library.peek(), &fresh.name)?,
-            None => self.place_beside(&fresh.name, &new_chart_text)?,
-        };
-        fresh.write_on(&mut entry)?;
-        let title = entry.title.clone();
-        if let Some(saved) = self.saved {
-            saved.call(OpenChart {
-                revision: 1,
-                ..entry.opened()
-            });
-        }
-        // A library whose charts are read when they're opened lists this one so too: opened
-        // again it is read as kept, not as it began.
-        let reads = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
-        let listed = if reads {
-            Entry {
-                text: String::new(),
-                song: None,
-                unread: true,
-                ..entry.clone()
+    pub fn new_chart(self) -> Result<(), String> {
+        // What was typed in the last one and isn't the chart's yet makes it one.
+        self.flush_typed();
+        let waiting = self.untouched.peek().clone().filter(|entry| self.is_open(&entry.from));
+        let entry = match waiting {
+            Some(entry) => entry,
+            None => {
+                let place = self.supply.peek().as_ref().and_then(|supply| supply.place.clone());
+                match place {
+                    Some(place) => (place.0)(&self.library.peek(), crate::naming::UNNAMED)?,
+                    None => self.place_beside(crate::naming::UNNAMED, &|_| new_chart_text())?,
+                }
             }
-        } else {
-            entry.clone()
         };
-        let mut library = self.library;
-        library.write().push(listed);
+        let mut untouched = self.untouched;
+        untouched.set(Some(entry.clone()));
         self.open(&entry);
         let (mut bare, mut note) = (self.bare, self.note);
         bare.set(false);
         // Its first beat selected: a letter is its first chord, N its notes.
         self.select(notation_view::gesture::Selected::Beat { bar: 1, beat: 1 });
-        note.set(Some(format!("New chart: {title}")));
+        note.set(Some("New chart".to_owned()));
+        // By thumb, its chords are written first.
+        if self.phone() {
+            self.choose_pane(crate::touch_edit::Pane::Chords);
+        }
         Ok(())
+    }
+
+    /// The chart shown, new until now, has something entered in it: listed
+    /// from here on, and its place its own.
+    fn entered(self) {
+        let from = self.chart.peek().from.clone();
+        let mut untouched = self.untouched;
+        let Some(mut entry) = untouched.peek().clone().filter(|entry| entry.from == from) else {
+            return;
+        };
+        untouched.set(None);
+        // A file made there since it was opened is someone's: never written over.
+        let on_disk = self.supply.peek().as_ref().is_none_or(|supply| supply.place.is_none());
+        if on_disk
+            && std::path::Path::new(&from).exists()
+            && let Ok(free) = self.place_beside(crate::naming::UNNAMED, &|_| String::new())
+        {
+            self.moved(&from, &free.from);
+            entry.from = free.from;
+        }
+        let chart = self.chart.peek().clone();
+        entry.title = chart.title;
+        // A library whose charts are read when they're opened lists this one so too: opened
+        // again it is read as kept, not as it began.
+        entry.unread = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
+        (entry.text, entry.song) = if entry.unread {
+            (String::new(), None)
+        } else {
+            (chart.text, chart.song)
+        };
+        let mut library = self.library;
+        library.write().push(entry);
+    }
+
+    /// The chart kept at `from` closed: one nothing was entered in is gone.
+    pub(crate) fn left_untouched(self, from: &str) {
+        let mut untouched = self.untouched;
+        if untouched.peek().as_ref().is_some_and(|entry| entry.from == from) {
+            untouched.set(None);
+        }
+    }
+
+    /// Something of the chart shown that isn't its text (a mark of the pen)
+    /// made: a new chart is kept for it.
+    pub(crate) fn keep_if_new(self) {
+        let new = self
+            .untouched
+            .peek()
+            .as_ref()
+            .is_some_and(|entry| entry.from == self.chart.peek().from);
+        if new {
+            self.save();
+        }
+    }
+
+    /// Chart setup opened at `part` of the chart shown.
+    pub fn set_up_at(self, part: notation_view::engraving::Opening) {
+        let (mut spaces, mut sheet, mut naming) = (self, self.sheet, self.naming);
+        spaces.go(SpaceId::Chart);
+        sheet.set(None);
+        naming.set(Some(crate::naming::Naming::Setup(part)));
+    }
+
+    /// The chart shown set up as `now` where it differs from `was`: one step.
+    ///
+    /// # Errors
+    ///
+    /// Why it can't be, in words: then nothing is changed.
+    pub(crate) fn set_up(self, was: &crate::naming::Setup, now: &crate::naming::Setup) -> Result<(), String> {
+        if was == now {
+            return Ok(());
+        }
+        let mut refused = None;
+        self.change(|chart| {
+            let mut set = chart.clone();
+            match now.write_on(was, &mut set) {
+                Ok(()) => *chart = set,
+                Err(why) => refused = Some(why),
+            }
+        });
+        refused.map_or(Ok(()), Err)
     }
 
     /// A new chart's entry in the folder of the open chart or the library's
@@ -1452,7 +1580,8 @@ impl Keyflow {
             let library = self.library.peek();
             std::iter::once(open)
                 .chain(library.iter().map(|entry| entry.from.clone()))
-                .filter(|from| !from.is_empty())
+                // Never inside a song's Session project.
+                .filter(|from| !from.is_empty() && !from.ends_with(".session"))
                 .find_map(|from| std::path::Path::new(&from).parent().map(std::path::Path::to_path_buf))
                 .or_else(|| self.supply.peek().as_ref().and_then(|supply| supply.folder.clone()))
                 .ok_or("Open a chart from a folder first: a new chart is kept beside it")?
@@ -1675,7 +1804,10 @@ impl Keyflow {
         if matches!(*opening.peek(), Opening::Reading { .. }) {
             return;
         }
-        let reader = self.supply.peek().as_ref().and_then(|supply| supply.read.clone());
+        let reader = self.supply.peek().as_ref().and_then(|supply| {
+            let sets = || supply.sets.as_ref().and_then(|sets| sets.read.clone());
+            supply.read.clone().or_else(sets)
+        });
         let Some(reader) = reader else {
             opening.set(Opening::Failed {
                 title,
@@ -1968,6 +2100,7 @@ impl Keyflow {
 
     /// The chart told to `saved`, when this copy writes its file.
     fn save(self) {
+        self.entered();
         let writes = self.live.peek().as_ref().is_none_or(|live| live.keeper.is_here());
         if writes && let Some(saved) = self.saved {
             saved.call(self.chart.peek().clone());
@@ -2102,11 +2235,11 @@ impl Keyflow {
     }
 }
 
-/// A new chart's text: its title, C major at 120 in 4/4, and a verse of
-/// four empty bars (a bar's rest) to write over.
+/// A new chart's text: C major at 120 in 4/4, and a verse of four empty bars
+/// (a bar's rest) to write over. No title: nobody has named it.
 #[must_use]
-pub fn new_chart_text(title: &str) -> String {
-    format!("{title}\n#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n")
+pub fn new_chart_text() -> String {
+    "#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n".to_owned()
 }
 
 /// A snippet's file name: its name in lower case, words joined by `-`

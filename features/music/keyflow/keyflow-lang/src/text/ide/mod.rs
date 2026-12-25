@@ -31,6 +31,7 @@ mod diagnostic;
 mod hover;
 mod recovery;
 mod unread;
+pub(crate) use unread::run_together;
 
 pub use completion::{Completion, CompletionContext, CompletionKind, complete};
 pub use diagnostic::{CodeAction, Diagnostic, Severity};

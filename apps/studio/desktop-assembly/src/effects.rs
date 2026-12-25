@@ -76,13 +76,35 @@ pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 pub const TAKE_A_KEY: &[&str] = &["gate", "eq", "comp", "de-esser", "saturation"];
 
 /// Studio's built-in effects and instruments, and CLAP hosting.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct StudioEffects<const OFFLINE: bool = false>;
+#[derive(Default, Clone)]
+pub struct StudioEffects<const OFFLINE: bool = false> {
+    /// Told how each instrument's loading goes.
+    loading: Option<TellLoading>,
+}
+
+/// How a sampled instrument's loading goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Loading {
+    Started,
+    /// It's in, and sounds.
+    Done,
+    Failed(String),
+}
+
+/// Told how the instrument in that file's loading goes, from the thread that
+/// loads it.
+pub type TellLoading = Arc<dyn Fn(&Path, Loading) + Send + Sync>;
 
 /// Studio's built-ins, as the engine is given them.
 #[must_use]
 pub fn all() -> Arc<dyn BuiltIns> {
-    Arc::new(StudioEffects::<false>)
+    Arc::new(StudioEffects::<false>::default())
+}
+
+/// [`all`], `loading` told how each instrument's loading goes.
+#[must_use]
+pub fn telling(loading: TellLoading) -> Arc<dyn BuiltIns> {
+    Arc::new(StudioEffects::<false> { loading: Some(loading) })
 }
 
 /// The built-ins' parameter lists, by name: `None` for a name that has none.
@@ -121,7 +143,9 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
 
 impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
     fn offline(&self) -> Option<effect_making::BuiltInsRef> {
-        Some(Arc::new(StudioEffects::<true>))
+        Some(Arc::new(StudioEffects::<true> {
+            loading: self.loading.clone(),
+        }))
     }
 
     fn names(&self) -> Vec<&'static str> {
@@ -173,7 +197,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
         if OFFLINE && name == "saturation" {
             return offline_saturation(making);
         }
-        built_in(name, block, making)
+        built_in(name, block, making, self.loading.as_ref())
     }
 
     fn chain(&self, chain: &signal::Chain, making: Making) -> Result<Made, String> {
@@ -609,7 +633,7 @@ fn pitch_correction_made(making: Making) -> Made {
     }
 }
 
-fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, Unmade> {
+fn built_in(name: &str, block: &signal::Block, making: Making, loading: Option<&TellLoading>) -> Result<Made, Unmade> {
     let failed = |why: String| Unmade::Failed {
         id: block.kind.processor().to_string(),
         why,
@@ -731,19 +755,66 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
                 .state
                 .as_deref()
                 .ok_or_else(|| failed("its state names no instrument".into()))?;
-            let spec = Path::new(spec);
-            let mut bank = sampler_bank::SamplerBank::new(making.rate.hz());
-            bank.load_instrument("slot", spec, spec.parent(), "", "")
-                .map_err(|why| failed(why.to_string()))?;
-            bank.preload_instrument("slot").map_err(|why| failed(why.to_string()))?;
+            let spec = Path::new(spec).to_owned();
             let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
-            controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
+            let controller = std::sync::Arc::new(controller);
+            let rate = making.rate.hz();
+            let loading = loading.cloned();
+            let tell = move |spec: &Path, how: Loading| {
+                if let Some(tell) = &loading {
+                    tell(spec, how);
+                }
+            };
+            if spec.extension().is_some_and(|kind| kind == "signalpack") && making.rendering == effect_making::Rendering::Live {
+                if !spec.is_file() {
+                    return Err(failed(format!("there's no instrument at {}", spec.display())));
+                }
+                // A pack is large: decoded beside the engine, silent until
+                // it's in, so the song plays and the window answers meanwhile.
+                let into = std::sync::Arc::clone(&controller);
+                tell(&spec, Loading::Started);
+                std::thread::Builder::new()
+                    .name("sampler-pack".into())
+                    .spawn(move || {
+                        let taken = |bank| into.play(bank).map_err(|_| "its bank wasn't taken".to_owned());
+                        match instrument(&spec, rate).and_then(taken) {
+                            Ok(()) => {
+                                tracing::info!(sampler.instrument = %spec.display(), "sampler: the instrument is in");
+                                tell(&spec, Loading::Done);
+                            }
+                            Err(why) => {
+                                tracing::warn!(sampler.instrument = %spec.display(), %why, "sampler: the instrument didn't load");
+                                tell(&spec, Loading::Failed(why));
+                            }
+                        }
+                    })
+                    .map_err(|why| failed(why.to_string()))?;
+            } else {
+                let bank = instrument(&spec, rate).map_err(failed)?;
+                controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
+            }
             made!((controller, processor), collect)
         }
         other => Err(Unmade::NoSuchBuiltIn {
             id: format!("fts:{other}"),
         }),
     }
+}
+
+/// The instrument at `spec`, decoded, for every channel: a `.signalpack`, or
+/// a library's own description beside its samples.
+fn instrument(spec: &Path, rate: u32) -> Result<sampler_bank::SamplerBank, String> {
+    const SLOT: &str = "slot";
+    let mut bank = sampler_bank::SamplerBank::new(rate);
+    if spec.extension().is_some_and(|kind| kind == "signalpack") {
+        bank.open_pack(SLOT, spec).map_err(|why| why.to_string())?;
+        bank.set_default_instrument(SLOT);
+    } else {
+        bank.load_instrument(SLOT, spec, spec.parent(), "", "")
+            .map_err(|why| why.to_string())?;
+    }
+    bank.preload_instrument(SLOT).map_err(|why| why.to_string())?;
+    Ok(bank)
 }
 
 #[cfg(test)]

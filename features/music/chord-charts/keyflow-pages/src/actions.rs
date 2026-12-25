@@ -199,6 +199,8 @@ pub enum Action {
     /// A new chart in the library, opened: a title, a key, a tempo and a
     /// meter, and one section of empty bars to write in.
     NewChart,
+    /// The open chart's title, artist, key, meter, tempo, clef and pickup.
+    ChartSetup,
     /// The chart printed as this window shows it, or kept as a PDF by the
     /// print dialog ([`crate::handout`]).
     Print,
@@ -223,6 +225,10 @@ pub enum Action {
     NextTab,
     /// The chart in the tab before.
     PreviousTab,
+    /// The set's next song: its project opened, in place of the one shown.
+    NextSong,
+    /// The set's song before.
+    PreviousSong,
     /// Our last step taken back (each person's own: someone else's edits stay).
     Undo,
     /// The last step taken back done again.
@@ -553,6 +559,8 @@ pub const PICKUPS: [(u8, u8); 6] = [(1, 8), (1, 4), (3, 8), (2, 4), (3, 4), (0, 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpaceId {
     Home,
+    /// The setlists, Studio's own pages ([`crate::setlists`]).
+    Setlists,
     Chart,
 }
 
@@ -561,6 +569,7 @@ impl SpaceId {
     pub fn id(self) -> &'static str {
         match self {
             SpaceId::Home => "home",
+            SpaceId::Setlists => "setlists",
             SpaceId::Chart => "chart",
         }
     }
@@ -595,7 +604,11 @@ impl Action {
     /// Every action, in the `?` sheet's order.
     #[must_use]
     pub fn all() -> Vec<Action> {
-        let mut all = vec![Action::Space(SpaceId::Home), Action::Space(SpaceId::Chart)];
+        let mut all = vec![
+            Action::Space(SpaceId::Home),
+            Action::Space(SpaceId::Setlists),
+            Action::Space(SpaceId::Chart),
+        ];
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
@@ -678,6 +691,7 @@ impl Action {
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
             Action::NewChart,
+            Action::ChartSetup,
             Action::Print,
             Action::PrintParts,
             Action::SaveFile,
@@ -687,6 +701,8 @@ impl Action {
             Action::CloseTab,
             Action::NextTab,
             Action::PreviousTab,
+            Action::NextSong,
+            Action::PreviousSong,
             Action::Undo,
             Action::Redo,
             Action::Palette,
@@ -785,6 +801,7 @@ impl Action {
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::NewChart => "chart.new".into(),
+            Action::ChartSetup => "chart.setup".into(),
             Action::Print => "chart.print".into(),
             Action::PrintParts => "chart.print-parts".into(),
             Action::ShowLyrics => "chart.show-lyrics".into(),
@@ -796,6 +813,8 @@ impl Action {
             Action::CloseTab => "tab.close".into(),
             Action::NextTab => "tab.next".into(),
             Action::PreviousTab => "tab.previous".into(),
+            Action::NextSong => "set.next".into(),
+            Action::PreviousSong => "set.previous".into(),
             Action::Undo => "edit.undo".into(),
             Action::Redo => "edit.redo".into(),
             Action::Palette => "panel.palette".into(),
@@ -825,6 +844,7 @@ impl Action {
     pub fn label(self) -> String {
         match self {
             Action::Space(SpaceId::Home) => "Home".into(),
+            Action::Space(SpaceId::Setlists) => "Setlists".into(),
             Action::Space(SpaceId::Chart) => "Chart".into(),
             Action::Input(mode) => format!("{} input", mode.name()),
             Action::Leave => "Leave input".into(),
@@ -892,8 +912,8 @@ impl Action {
             Action::UnlinkSection => "Unlink the section".into(),
             Action::Clef(clef) => format!("The section in the {} clef", clef_word(clef)),
             Action::Mark(mark) => mark.label(),
-            Action::Mix(step) if step > 0 => "More piano, less reference".into(),
-            Action::Mix(_) => "More reference, less piano".into(),
+            Action::Mix(step) if step > 0 => "Piano louder".into(),
+            Action::Mix(_) => "Piano quieter".into(),
             Action::Speed(step) if step > 0 => "Play faster".into(),
             Action::Speed(_) => "Play slower".into(),
             Action::Loop => "Loop the bars or the section".into(),
@@ -903,6 +923,7 @@ impl Action {
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::NewChart => "New chart".into(),
+            Action::ChartSetup => "Chart setup".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::PrintParts => "Print every part".into(),
             Action::ShowLyrics => "Show or hide the lyrics".into(),
@@ -920,6 +941,8 @@ impl Action {
             Action::CloseTab => "Close the chart".into(),
             Action::NextTab => "Next open chart".into(),
             Action::PreviousTab => "Previous open chart".into(),
+            Action::NextSong => "Next song in the set".into(),
+            Action::PreviousSong => "Previous song in the set".into(),
             Action::Undo => "Undo".into(),
             Action::Redo => "Redo".into(),
             Action::Palette => "Palette".into(),
@@ -944,6 +967,7 @@ impl Action {
     pub fn key(self) -> &'static str {
         match self {
             Action::Space(SpaceId::Home) => "Ctrl+1",
+            Action::Space(SpaceId::Setlists) => "Ctrl+Alt+O",
             Action::Space(SpaceId::Chart) => "Ctrl+2",
             Action::Input(InputMode::Text) => "Ctrl+T",
             Action::Input(InputMode::Note) => "N",
@@ -979,8 +1003,8 @@ impl Action {
             | Action::CopyChords
             | Action::Frets => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
-            Action::Mix(step) if step > 0 => "[",
-            Action::Mix(_) => "]",
+            Action::Mix(step) if step > 0 => "]",
+            Action::Mix(_) => "[",
             Action::Speed(step) if step > 0 => "Ctrl+Alt+=",
             Action::Speed(_) => "Ctrl+Alt+-",
             Action::Loop => "Ctrl+Alt+L",
@@ -1020,6 +1044,7 @@ impl Action {
             Action::SectionLater => "Ctrl+Alt+↓",
             Action::UnlinkSection => "Ctrl+U",
             Action::NewChart => "Ctrl+N",
+            Action::ChartSetup => "Ctrl+Alt+N",
             Action::Print => "Ctrl+P",
             Action::SaveFile => "Ctrl+Alt+S",
             Action::SaveAs(keyflow_export::Format::MusicXml) => "Ctrl+Alt+X",
@@ -1028,6 +1053,8 @@ impl Action {
             Action::CloseTab => "Ctrl+W",
             Action::NextTab => "Ctrl+Tab",
             Action::PreviousTab => "Ctrl+Shift+Tab",
+            Action::NextSong => "Ctrl+Alt+PageDown",
+            Action::PreviousSong => "Ctrl+Alt+PageUp",
             Action::Undo => "Ctrl+Z",
             Action::Redo => "Ctrl+Shift+Z",
             Action::Palette => "Ctrl+B",
@@ -1179,6 +1206,7 @@ impl Action {
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
             | Action::NewChart
+            | Action::ChartSetup
             | Action::Print
             | Action::PrintParts
             | Action::ShowLyrics
@@ -1190,6 +1218,8 @@ impl Action {
             | Action::CloseTab
             | Action::NextTab
             | Action::PreviousTab
+            | Action::NextSong
+            | Action::PreviousSong
             | Action::CloseSheet
             | Action::Articulate(_)
             | Action::AddSection(_)
@@ -1222,8 +1252,12 @@ impl Action {
         match (lower.as_str(), ctrl, alt, shift) {
             ("1", true, false, _) => Some(Action::Space(SpaceId::Home)),
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
+            ("o", true, true, _) => Some(Action::Space(SpaceId::Setlists)),
+            ("pagedown", true, true, _) => Some(Action::NextSong),
+            ("pageup", true, true, _) => Some(Action::PreviousSong),
             ("b", true, false, false) => Some(Action::Palette),
             ("n", true, false, false) => Some(Action::NewChart),
+            ("n", true, true, _) => Some(Action::ChartSetup),
             ("w", true, false, false) => Some(Action::CloseTab),
             ("tab", true, false, false) => Some(Action::NextTab),
             ("tab", true, false, true) => Some(Action::PreviousTab),

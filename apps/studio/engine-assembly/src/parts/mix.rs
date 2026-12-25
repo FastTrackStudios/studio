@@ -54,6 +54,9 @@ pub(crate) struct Mix {
     /// The project last followed in reference mode, and what was heard of
     /// it: made again only when the project changes.
     pub(crate) heard: Option<(ProjectState, Option<Arc<ProjectState>>)>,
+    /// The piano the song's chart is played on, if it is: a track of its
+    /// own in what's heard, never in the project.
+    pub(crate) chart_piano: Option<chart_playback::ChartPiano>,
     /// On while the transport follows an outside player (any source): its
     /// play rate is a correction, so the audio players keep pitch at it.
     /// A person's varispeed, not following, moves pitch with speed.
@@ -638,14 +641,16 @@ impl Mix {
     }
 
     /// What's heard of `project`: in reference mode a playback session, its
-    /// references alone and no effect anywhere (kept while the project is
-    /// the same); `None` when it's heard as it is (not reference mode).
+    /// references alone and no effect anywhere; with its chart played
+    /// ([`Mix::chart_piano`]), the piano's track beside its own (each kept
+    /// while the project is the same); `None` when it's heard as it is.
     fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
         let compared = reference_compare::following(self.compared, project);
         if compared != self.compared {
             self.set_compared(compared);
         }
-        if !self.hearing.is_reference() && !self.compared.on {
+        let against = self.hearing.is_reference() || self.compared.on;
+        if !against && self.chart_piano.is_none() {
             self.heard = None;
             return None;
         }
@@ -653,6 +658,11 @@ impl Mix {
             && from == project
         {
             return heard.clone();
+        }
+        if !against {
+            let heard = self.with_chart(project).map(Arc::new);
+            self.heard = Some((project.clone(), heard.clone()));
+            return heard;
         }
         if !self.hearing.is_reference() {
             let heard = reference_compare::heard(project, &self.compared).map(Arc::new);
@@ -663,6 +673,7 @@ impl Mix {
                     ..self.compared
                 });
             }
+            let heard = heard.or_else(|| self.with_chart(project).map(Arc::new));
             self.heard = Some((project.clone(), heard.clone()));
             return heard;
         }
@@ -681,6 +692,29 @@ impl Mix {
         let heard = Some(Arc::new(playback));
         self.heard = Some((project.clone(), heard.clone()));
         heard
+    }
+
+    /// `project` with its chart's piano beside its own tracks, when it's
+    /// played and there's a chart.
+    fn with_chart(&self, project: &ProjectState) -> Option<ProjectState> {
+        chart_playback::with_piano(project, self.chart_piano.as_ref()?)
+    }
+
+    /// Play the song's chart by `piano` from now, or not at all.
+    pub(crate) fn play_chart(&mut self, piano: Option<chart_playback::ChartPiano>, project: &ProjectState) {
+        if self.chart_piano == piano {
+            return;
+        }
+        // Its level is its fader's. Anything else is in the players of the
+        // songs made ready, made as the chart was played then.
+        let but_level =
+            |piano: &Option<chart_playback::ChartPiano>| piano.clone().map(|piano| chart_playback::ChartPiano { gain: 1.0, ..piano });
+        if but_level(&self.chart_piano) != but_level(&piano) {
+            self.forget_players();
+        }
+        self.chart_piano = piano;
+        self.heard = None;
+        self.follow(project);
     }
 
     /// The reference monitor as `monitor` says, `project` followed again
@@ -721,6 +755,7 @@ impl Mix {
         }
         self.hearing = by;
         *self.hearing_now.lock().unwrap_or_else(PoisonError::into_inner) = by;
+        self.heard = None;
         self.forget_players();
         self.follow(project);
     }
@@ -1140,12 +1175,18 @@ impl Mix {
         if self.open_song.as_ref() == Some(&song) || self.ready.contains_key(&song) {
             return;
         }
-        // Made ready as it will be heard: in reference mode, its references alone.
+        // Made ready as it will be heard: in reference mode, its references
+        // alone; otherwise with its chart, when charts are played.
         let kinds = &self.kinds;
-        let heard = self
-            .hearing
-            .is_reference()
-            .then(|| set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind), self.hearing.guide()));
+        let heard = if self.hearing.is_reference() {
+            Some(set_performance::reference_playback(
+                project,
+                |kind| Self::sounds(kinds, kind),
+                self.hearing.guide(),
+            ))
+        } else {
+            self.with_chart(project)
+        };
         let project = heard.as_ref().unwrap_or(project);
         let plays: Vec<Plays> = self
             .kinds
