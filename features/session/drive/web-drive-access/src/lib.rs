@@ -571,7 +571,7 @@ impl DriveAccess for WebDrive {
                 url,
                 Some((body.into_bytes(), "application/json")),
                 None,
-                self.token().await,
+                self.token().await?,
                 hash.to_owned(),
             )
             .await?,
