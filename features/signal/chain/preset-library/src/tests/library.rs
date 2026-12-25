@@ -130,3 +130,52 @@ fn old_studio_s_block_presets_read_where_they_lie_and_a_bad_file_is_named() {
     assert_eq!(unread.len(), 1, "{unread:?}");
     assert!(unread[0].contains("broken.styx") && unread[0].contains("`name` is missing"));
 }
+
+/// One of old Studio's files holds several presets: deleting or renaming
+/// one leaves the others on disk.
+#[test]
+fn deleting_one_of_an_old_file_s_presets_keeps_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let snap = |id: &str, name: &str| {
+        signal_model::Snapshot::new(
+            signal_model::SnapshotId::from_uuid(signal_model::seed_id(id)),
+            name,
+            signal_model::Block::from_parameters(Vec::new()),
+        )
+    };
+    let old = signal_model::Preset::new(
+        signal_model::PresetId::from_uuid(signal_model::seed_id("comp")),
+        "Glue",
+        signal_model::BlockType::Compressor,
+        snap("glue-default", "Default"),
+        vec![snap("glue-hard", "Hard"), snap("glue-soft", "Soft")],
+    );
+    std::fs::write(dir.path().join("glue.json"), serde_json::to_string(&old).unwrap()).unwrap();
+    let names = |library: &PresetFiles| -> Vec<String> {
+        let mut names: Vec<String> = library.presets().blocks.iter().map(|p| p.name.clone()).collect();
+        names.sort();
+        names
+    };
+    let library = PresetFiles::open(Some(dir.path()), None);
+    let id_of = |name: &str| {
+        let presets = library.presets();
+        let found = presets.blocks.iter().find(|p| p.name == name).expect("a preset");
+        found.id.clone()
+    };
+    library
+        .apply(
+            Chain::serial("Rig", Vec::new()),
+            PresetAction::DeletePreset { id: id_of("Glue / Hard") },
+        )
+        .unwrap();
+    let rename = PresetAction::RenamePreset {
+        id: id_of("Glue / Soft"),
+        name: "Gentle".into(),
+    };
+    library.apply(Chain::serial("Rig", Vec::new()), rename).unwrap();
+    assert_eq!(names(&library), ["Gentle", "Glue"]);
+    let again = PresetFiles::open(Some(dir.path()), None);
+    assert_eq!(names(&again), ["Gentle", "Glue"], "at the next launch too");
+    assert!(again.unread().is_empty(), "{:?}", again.unread());
+    assert!(dir.path().join("glue.json.old").exists(), "nothing is thrown away");
+}

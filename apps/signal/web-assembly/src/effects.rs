@@ -235,6 +235,23 @@ fn one_block(name: &str) -> signal::Chain {
     }
 }
 
+/// Whether an engine took the values it was sent.
+trait Taken {
+    fn taken(self) -> bool;
+}
+
+impl Taken for () {
+    fn taken(self) -> bool {
+        true
+    }
+}
+
+impl<E> Taken for Result<(), E> {
+    fn taken(self) -> bool {
+        self.is_ok()
+    }
+}
+
 /// An engine's `(controller, processor)` pair as a block: every value set
 /// through the controller at once; `collect` frees what came back.
 macro_rules! made {
@@ -253,15 +270,25 @@ macro_rules! made {
         let (controller, processor) = $pair;
         let controller = Arc::new(controller);
         let kept = Arc::clone(&controller);
+        // Values it had no room for (it isn't played, so nothing it was sent
+        // before comes back): sent again once there is, the last ones only.
+        let refused = Arc::new(Mutex::new(None::<Vec<(u32, Normalized)>>));
+        let again = Arc::clone(&refused);
         return Ok(MadeBlock {
             processor: Box::new(processor),
             parameters: Box::new(move |values: &Values| {
-                #[allow(clippy::let_unit_value)]
-                let _ = controller.set_all(slot_values(values));
                 controller.collect();
+                let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
+                let values: Vec<(u32, Normalized)> = slot_values(values).collect();
+                *refused = (!controller.set_all(values.iter().copied()).taken()).then_some(values);
             }),
             collect: Box::new(move || {
                 kept.collect();
+                let mut refused = again.lock().unwrap_or_else(PoisonError::into_inner);
+                let taken = refused.as_ref().is_some_and(|values| kept.set_all(values.iter().copied()).taken());
+                if taken {
+                    *refused = None;
+                }
             }),
         });
     }};

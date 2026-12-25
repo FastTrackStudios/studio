@@ -33,7 +33,7 @@
 use std::{
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
     thread,
@@ -139,6 +139,8 @@ pub struct SoundCard {
     config: Option<Config>,
     frames: Arc<AtomicU64>,
     xruns: Arc<AtomicU64>,
+    /// The device is gone (unplugged): the streams open on it play nothing.
+    lost: Arc<AtomicBool>,
     measured: Arc<Measured>,
     /// The input device's name and how many channels it has, once open
     /// (after the output: see [`SoundCard::open`]).
@@ -255,6 +257,8 @@ impl SoundCard {
         };
         let xruns = self.xruns.clone();
         let input_xruns = self.xruns.clone();
+        self.lost.store(false, Relaxed);
+        let (lost, input_lost) = (self.lost.clone(), self.lost.clone());
         let choice = self.choice.clone();
         let output_at = usize::from(choice.output_at);
         let input_opened = self.input.clone();
@@ -288,8 +292,9 @@ impl SoundCard {
                         let (started, from) = *started.get_or_insert_with(|| (Instant::now(), interleaver.due_nanos()));
                         interleaver.fill(out, output_at, from + started.elapsed().as_nanos() as u64);
                     };
-                    let error = move |_: cpal::Error| {
+                    let error = move |why: cpal::Error| {
                         xruns.fetch_add(1, Relaxed);
+                        lost.fetch_or(is_gone(&why), Relaxed);
                     };
                     let stream = device
                         .build_output_stream(wanted, data, error, None)
@@ -316,7 +321,7 @@ impl SoundCard {
                         // the output's rate, leaves them silent (no names).
                         let input = match config.inputs {
                             0 => None,
-                            _ => open_input(config, buffer, &choice, into_ring, measured, input_xruns).ok(),
+                            _ => open_input(config, buffer, &choice, into_ring, measured, (input_xruns, input_lost)).ok(),
                         };
                         if let Some((_, name, channels)) = &input {
                             *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
@@ -392,6 +397,15 @@ pub fn device_names() -> (Vec<String>, Vec<String>) {
     )
 }
 
+impl SoundCard {
+    /// Whether the device has gone since it was opened (unplugged): it has
+    /// to be opened again once it's back.
+    #[must_use]
+    pub fn lost(&self) -> Arc<AtomicBool> {
+        self.lost.clone()
+    }
+}
+
 impl AudioDevice for SoundCard {
     fn name(&self) -> String {
         let device = output_device(&self.choice);
@@ -447,6 +461,14 @@ fn frames_in(duration: std::time::Duration, rate: u32) -> u32 {
     u32::try_from(duration.as_nanos() * u128::from(rate) / 1_000_000_000).unwrap_or(u32::MAX)
 }
 
+/// Whether `why` ends the stream it came from: its device is gone.
+fn is_gone(why: &cpal::Error) -> bool {
+    matches!(
+        why.kind(),
+        cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated | cpal::ErrorKind::HostUnavailable
+    )
+}
+
 /// The default input device opened at the output's rate, pushing into
 /// `ring`; the stream, its name and its channel count.
 fn open_input(
@@ -455,7 +477,7 @@ fn open_input(
     choice: &Choice,
     mut ring: rtrb::Producer<f32>,
     measured: Arc<Measured>,
-    xruns: Arc<AtomicU64>,
+    (xruns, lost): (Arc<AtomicU64>, Arc<AtomicBool>),
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
     let device = input_device(choice).ok_or(DeviceError::NoInput)?;
     let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
@@ -487,8 +509,9 @@ fn open_input(
             },
         );
     };
-    let error = move |_: cpal::Error| {
+    let error = move |why: cpal::Error| {
         xruns.fetch_add(1, Relaxed);
+        lost.fetch_or(is_gone(&why), Relaxed);
     };
     // The output's buffer when the device's range holds it, so the input
     // waits no longer than the output's own buffer; else the driver's.

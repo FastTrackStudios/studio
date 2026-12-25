@@ -15,6 +15,10 @@ const TAP_RESET: Duration = Duration::from_secs(2);
 
 /// How many taps the tempo averages over.
 const TAPS: usize = 4;
+/// Two presses nearer than this are one, bounced: 300 bpm.
+const TAP_BOUNCE: Duration = Duration::from_millis(200);
+/// A beat this much longer or shorter than the ones before is a new tempo.
+const TAP_ANOTHER: f64 = 0.35;
 
 /// Whether a press held for `held` is a hold (else a tap).
 #[must_use]
@@ -48,6 +52,19 @@ impl TapTempo {
         if self.taps.last().is_some_and(|last| at.saturating_duration_since(*last) > TAP_RESET) {
             self.taps.clear();
         }
+        if let (Some(first), Some(last)) = (self.taps.first(), self.taps.last()) {
+            let gap = at.saturating_duration_since(*last);
+            if gap < TAP_BOUNCE {
+                return None;
+            }
+            let gaps = self.taps.len() - 1;
+            if gaps > 0 {
+                let beat = last.saturating_duration_since(*first).as_secs_f64() / gaps as f64;
+                if (gap.as_secs_f64() / beat - 1.0).abs() > TAP_ANOTHER {
+                    self.taps.drain(..gaps);
+                }
+            }
+        }
         self.taps.push(at);
         if self.taps.len() > TAPS {
             self.taps.remove(0);
@@ -71,6 +88,21 @@ mod tests {
         assert!(!is_hold(Duration::from_millis(499)));
         assert!(is_hold(Duration::from_millis(500)));
         assert!(is_hold(Duration::from_secs(2)));
+    }
+
+    /// A switch that bounces doesn't make 1500 bpm, and a new tempo is there
+    /// at its first beat.
+    #[test]
+    fn a_bounce_is_no_tap_and_another_tempo_starts_anew() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut tempo = TapTempo::default();
+        tempo.tap(at(0));
+        assert_eq!(tempo.tap(at(40)), None);
+        assert_eq!(tempo.tap(at(500)), Some(120.0));
+        assert_eq!(tempo.tap(at(1000)), Some(120.0));
+        assert_eq!(tempo.tap(at(2000)), Some(60.0));
+        assert_eq!(tempo.tap(at(3000)), Some(60.0));
     }
 
     #[test]

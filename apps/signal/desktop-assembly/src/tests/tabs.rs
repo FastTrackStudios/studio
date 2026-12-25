@@ -22,6 +22,8 @@ const BASS: &str = "Worship Bass";
 struct Bench {
     made: Mutex<Vec<(String, Arc<FakeRig>)>>,
     shut: Mutex<bool>,
+    /// The interface unplugged: no rig can be made.
+    gone: std::sync::atomic::AtomicBool,
     opened: Condvar,
 }
 
@@ -64,6 +66,11 @@ fn open(home: &Path, load: bool) -> (Desktop, Arc<Bench>) {
         make_rig: Arc::new(move |profile: &Profile| {
             let shut = kept.shut.lock().expect("the gate");
             drop(kept.opened.wait_while(shut, |shut| *shut).expect("the gate"));
+            if kept.gone.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(signal_performance::RigError::NotStarted {
+                    why: "the interface isn't plugged in".to_owned(),
+                });
+            }
             let rig = Arc::new(FakeRig::new(&profile.rig_patches()));
             kept.made.lock().expect("the rigs").push((profile.name.clone(), rig.clone()));
             Ok(Made {
@@ -322,4 +329,159 @@ fn a_patch_added_plays_once_the_rig_is_made_again_and_a_knob_makes_nothing() {
     let ids: Vec<String> = profile.rig_patches().patches.into_iter().map(|(id, _)| id).collect();
     until(&desktop, "the rig has the patch", || bench.rig(GUITAR).patches() == ids);
     assert_eq!(bench.count(), made + 1, "made once more");
+}
+
+/// The interface unplugged in the middle of a song: the screen says so, and
+/// once it's plugged in again the rig plays, on the patch it was on.
+#[test]
+fn a_rig_whose_interface_comes_back_plays_again_by_itself() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench) = open(home.path(), true);
+    until(&desktop, "the rig plays", || plays(&desktop, GUITAR));
+    let rig = bench.rig(GUITAR);
+    let made = bench.count();
+    bench.gone.store(true, Relaxed);
+    rig.unplug();
+    let says_so = |now: RigNow| matches!(now, RigNow::None { failed: Some(why) } if why.contains("isn't plugged in"));
+    until(&desktop, "it's said", || says_so(desktop.rig()));
+    let end = Instant::now() + Duration::from_millis(100);
+    while Instant::now() < end {
+        let before = desktop.tick();
+        assert!(says_so(desktop.rig()), "said until it's back");
+        drop(before);
+    }
+    bench.gone.store(false, Relaxed);
+    until(&desktop, "it plays again", || plays(&desktop, GUITAR));
+    assert_eq!(bench.count(), made + 1);
+    assert!(bench.sounds(GUITAR));
+}
+
+/// A cue sheet that doesn't read (a comma too many, by hand) is left as it
+/// is by an edit, which says why.
+#[test]
+fn a_cue_sheet_that_doesnt_read_is_never_saved_over() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench) = open(home.path(), false);
+    let sheet = home.path().join("signal-home").join("cues.json");
+    std::fs::create_dir_all(sheet.parent().expect("its folder")).expect("a folder");
+    std::fs::write(&sheet, "{\"songs\":{,}}").expect("written");
+    let edit = signal_cues::OverrideEdit::Set {
+        scope: signal_cues::Scope::Song,
+        block: "delay".into(),
+        param: "mix".into(),
+        value: 0.4,
+    };
+    let why = desktop.edit_song_overrides("Washed", &edit).expect_err("refused");
+    assert!(why.contains("doesn't read"), "{why}");
+    assert_eq!(std::fs::read_to_string(&sheet).expect("there"), "{\"songs\":{,}}");
+}
+
+/// The set edited while song 2 is on: it stays on wherever it goes.
+#[test]
+fn a_set_edited_while_its_played_stays_on_its_song() {
+    use setlist::EntryId;
+    let entry = EntryId;
+    let songs = |of: &[u64]| of.iter().map(|n| (entry(*n), format!("Song {n}"))).collect::<Vec<_>>();
+    let at = signal_cues::Place { song: 1, cue: 2 };
+    let on = Some(entry(2));
+    let still = |of: &[u64]| crate::host::still_at(at, on, &songs(of));
+    assert_eq!(still(&[2, 1, 3]), signal_cues::Place { song: 0, cue: 2 });
+    assert_eq!(still(&[4, 1, 2, 3]), signal_cues::Place { song: 2, cue: 2 });
+    assert_eq!(still(&[1, 3]), signal_cues::Place { song: 1, cue: 0 }, "gone: what took its place");
+    assert_eq!(still(&[1]), signal_cues::Place { song: 0, cue: 0 });
+}
+
+/// An agent's edit of a rig closed with changes never saved: they stay, with
+/// the edit in them. A patch it adds has an id of its own whatever its name.
+#[test]
+fn an_agents_edit_of_a_closed_rig_keeps_its_unsaved_changes() {
+    use signal_live::{LiveAction, PatchFrom};
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, _, bass) = both(home.path());
+    slower(&desktop);
+    let first = desktop.live().document.profile().expect("a profile");
+    let from = first.playing_patch().name.clone();
+    desktop.close_rig(bass);
+    desktop.tick();
+    for name in ["Lead 1", "Lead-1"] {
+        desktop
+            .edit_profile(&LiveAction::ProfilePutPatch {
+                profile: BASS.into(),
+                stack: "Agent".into(),
+                patch: name.into(),
+                from: PatchFrom {
+                    profile: BASS.into(),
+                    patch: from.clone(),
+                },
+                modules: Vec::new(),
+                colour: None,
+                simple: false,
+                bypass: Vec::new(),
+            })
+            .expect("added");
+    }
+    desktop.load_rig(BASS);
+    until(&desktop, "the bass again", || plays(&desktop, BASS));
+    let now = desktop.live().document.profile().expect("a profile");
+    assert_eq!(now.tempo_bpm, 61.0, "the change nobody saved");
+    let ids: Vec<&str> = now
+        .stacks
+        .iter()
+        .find(|stack| stack.name == "Agent")
+        .expect("its stack")
+        .patches
+        .iter()
+        .map(|patch| patch.id.0.as_str())
+        .collect();
+    assert_eq!(ids, ["lead-1", "lead-1-2"]);
+}
+
+/// An agent renames a rig as the library does: never over another, never to a
+/// name that isn't a file's.
+#[test]
+fn an_agent_renames_no_rig_over_another() {
+    use signal_live::{LiveAction, NewProfileFrom, StackEdit};
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, _, _) = both(home.path());
+    let rename = |to: &str| {
+        desktop.edit_profile(&LiveAction::ProfileEdit {
+            profile: BASS.into(),
+            edit: StackEdit::RenameProfile { name: to.into() },
+        })
+    };
+    assert!(rename(GUITAR).is_err(), "never over another");
+    assert!(rename("a/b").is_err(), "nor out of its folder");
+    rename("Low end").expect("renamed");
+    desktop.tick();
+    assert!(plays(&desktop, "Low end"));
+    let new = LiveAction::ProfileNew {
+        profile: "../x".into(),
+        from: NewProfileFrom::Factory,
+    };
+    assert!(desktop.edit_profile(&new).is_err());
+}
+
+/// A knob dragged over a song keeps one backup of the sheet, not ten of the
+/// drag.
+#[test]
+fn a_knob_dragged_leaves_the_cue_sheets_backups() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench) = open(home.path(), false);
+    let folder = home.path().join("signal-home");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let old: Vec<_> = (1..=9).map(|n| folder.join(format!("cues.json.bak-{n}"))).collect();
+    for path in &old {
+        std::fs::write(path, "{}").expect("written");
+    }
+    for n in 0..30 {
+        let edit = signal_cues::OverrideEdit::Set {
+            scope: signal_cues::Scope::Song,
+            block: "delay".into(),
+            param: "mix".into(),
+            value: f64::from(n) / 30.0,
+        };
+        desktop.edit_song_overrides("Washed", &edit).expect("kept");
+    }
+    assert!(old.iter().all(|path| path.exists()));
 }

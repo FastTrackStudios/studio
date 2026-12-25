@@ -117,6 +117,24 @@ impl DelayStyle {
             _ => (60.0, 2500.0),
         }
     }
+
+    /// A note's time `ms` as this machine can play it: halved or doubled
+    /// into its range, so a synced repeat always lands on a beat's
+    /// division. A clamped one drifts against the song.
+    #[must_use]
+    pub fn note_in_range_ms(self, mut ms: f64) -> f64 {
+        let (least, longest) = self.time_range_ms();
+        if !(ms > 0.0 && ms.is_finite()) {
+            return least;
+        }
+        while ms > longest {
+            ms /= 2.0;
+        }
+        while ms < least {
+            ms *= 2.0;
+        }
+        ms
+    }
 }
 
 /// The six families the fourteen styles fall into.

@@ -1,7 +1,8 @@
 //! The NAM on the engine: a Neural Amp Modeler capture
 //! (`amp-sim-dsp`'s [`NamProcessor`]) as a [`processor::Processor`], ports
 //! `in` and `out` (stereo sound: the capture hears their mono sum and plays
-//! the same on both sides), latency none (a capture is causal).
+//! the same on both sides), latency none (a capture is causal) at the capture's
+//! own rate; at another, the way to it and back.
 //!
 //! A controller/processor pair. Its parameters are the `nam` contract's
 //! (`nam::parameters()`: the input and output trims; a parameter's place
@@ -98,6 +99,9 @@ pub struct NeuralAmp {
     /// The rate and longest block captures are prepared for.
     #[control]
     format: (SampleRate, u32),
+    /// How late the capture last handed over plays.
+    #[control]
+    late: u32,
     /// The capture being played.
     #[init(None)]
     playing: Option<Box<NamProcessor>>,
@@ -129,6 +133,7 @@ impl NeuralAmp {
         NeuralAmp::pair(
             (Values::default(), nam::parameters()),
             (rate, max_frames),
+            0,
             returns,
             collector,
             vec![0.0; max_frames as usize],
@@ -153,6 +158,7 @@ impl NeuralAmpController {
         sync(&mut capture, &self.held.lock().0);
         let mut collector = self.collector.lock();
         collector.reserve()?;
+        *self.late.lock() = capture.latency_frames();
         // `reserve` keeps the captures in flight within the queue's capacity.
         let _ = self.send_captures(Box::new(capture));
         Ok(())
@@ -232,6 +238,19 @@ impl NeuralAmpController {
         self.set_values(all);
     }
 
+    /// How many frames late the capture last handed over plays: from the
+    /// moment it's sent, before the processor has it.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        *self.late.lock()
+    }
+
+    /// The most latency it can have with that capture: just that.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        self.latency()
+    }
+
     /// The parameters as last set.
     #[must_use]
     pub fn values(&self) -> Values {
@@ -259,6 +278,10 @@ impl Processor for NeuralAmpProcessor {
 
     fn release_automation(&mut self) {
         self.automated.release();
+    }
+
+    fn latency(&self) -> u32 {
+        self.playing.as_ref().map_or(0, |capture| capture.latency_frames())
     }
 
     /// One block. Real-time safe.
