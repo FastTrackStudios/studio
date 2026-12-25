@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use launcher_model::editing::{self, Open, Playing, Shelf};
 use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::{Does, Launcher, RunningOrder};
-use launcher_view::editing::{Change, Chart, Charts, Editing};
+use launcher_view::editing::{Change, Chart, Charts, Editing, SignIn};
 use launcher_view::{I, Icon, LauncherPage};
 use setlist::SetlistId;
 
@@ -78,6 +78,8 @@ pub struct Setlists {
     pub projects: Projects,
     /// Reads a project it found, when the library's own reader doesn't.
     pub read: Option<crate::supply::Reader>,
+    /// Nobody is signed in: signs in, so there are setlists.
+    pub sign_in: Option<Callback<()>>,
 }
 
 /// Where Keyflow's setlists start: all of them.
@@ -248,6 +250,9 @@ fn Pages(sets: Setlists) -> Element {
     let width = use_memo(move || keyflow.viewport.read().map_or(1280.0, |(width, _)| width));
     let mut said = keyflow.said;
     use_hook(|| {
+        if let Some(sign_in) = sets.sign_in {
+            provide_context(SignIn(sign_in));
+        }
         if let Some(act) = sets.act {
             provide_context(Editing {
                 shelf: sets.shelf.into(),
