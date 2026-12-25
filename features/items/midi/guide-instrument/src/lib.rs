@@ -219,13 +219,23 @@ impl GuideInstrument {
         }
     }
 
-    fn start(&mut self, event: &MidiEvent) {
+    /// Start what `event`, of the block's `events`, sounds.
+    fn start(&mut self, event: &MidiEvent, events: &[MidiEvent]) {
         let [status, note, velocity] = event.bytes;
         if status & 0xf0 != 0x90 || velocity == 0 {
             return;
         }
         if count::number(note).is_some() && velocity == count::UNDER_CUE_VELOCITY {
-            return; // the cue says it
+            // The cue says it, if it has a voice.
+            let said = |other: &MidiEvent| {
+                other.offset.abs_diff(event.offset) <= 1
+                    && other.bytes[0] & 0xf0 == 0x90
+                    && other.bytes[2] > 0
+                    && slot_of(other.bytes[1]).is_some_and(|slot| slot >= CLICKS + 8 && self.sounds[slot].is_some())
+            };
+            if events.iter().any(said) || self.speaks() {
+                return;
+            }
         }
         let Some(slot) = slot_of(note) else { return };
         if slot >= CLICKS + 8 {
@@ -238,6 +248,12 @@ impl GuideInstrument {
         // frame in, as if it had begun then.
         let early = status & 0x0f == midi_conventions::EARLY_CHANNEL;
         self.playing[slot] = Some(usize::from(early));
+    }
+
+    /// Whether a cue is being said.
+    fn speaks(&self) -> bool {
+        self.cue
+            .is_some_and(|cue| self.playing[cue].is_some() && self.sounds[cue].is_some())
     }
 
     /// One frame of the slots `range`, each at `gain`, summed in slot order.
@@ -280,7 +296,7 @@ impl Processor for GuideInstrument {
             if let Some(events) = events {
                 let list = events.as_slice();
                 while let Some(event) = list.get(next).filter(|event| event.offset <= frame) {
-                    self.start(event);
+                    self.start(event, list);
                     next += 1;
                 }
             }

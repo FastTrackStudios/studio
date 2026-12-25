@@ -14,6 +14,9 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// How often a song an outside player is in, not here, is asked for again.
+const ENTRY_ASKED_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl Engine {
     /// [`run`](Self::run)'s transport actions (its arms, as they were).
     pub(crate) fn run_transport(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -29,6 +32,10 @@ impl Engine {
                 // on; or one that couldn't be stopped as it should.
                 if self.transport.sent().playing {
                     self.move_transport(TransportAction::Stop).map_err(Refusal::from)?;
+                }
+                // Studio a remote: the outside player with it.
+                if let Some(sent) = route(&self.link, &self.project, &self.transport, &TransportAction::Stop) {
+                    sent.map_err(Refusal::from)?;
                 }
                 stopped.map_err(Refusal::Recording)
             }
@@ -398,10 +405,11 @@ impl Engine {
         let gone = osc && heard.lock == transport_link::Lock::Lost;
         // Detached: heard (so attaching again is at once), never followed.
         let follows = link.follows() && !gone;
+        let mut elsewhere = false;
         let target = match place {
             Some(Place::Song { entry, seconds }) => {
                 if link.arrangement.is_some() && follows {
-                    self.follow_entry(entry, seconds);
+                    elsewhere = !self.follow_entry(entry, seconds);
                 }
                 Some(seconds)
             }
@@ -512,6 +520,12 @@ impl Engine {
         // there; the next song is gone to where the player reaches it.
         let playing_between = heard.playing && matches!(place, Some(Place::Between)) && link.arrangement.is_some();
         let actions = if playing_between { Vec::new() } else { actions };
+        // In a song that isn't here: silence, not the song before at that place.
+        let actions = match (elsewhere, sent.playing) {
+            (true, true) => vec![transport::TransportAction::Stop],
+            (true, false) => Vec::new(),
+            (false, _) => actions,
+        };
         for action in actions {
             // A move refused (the queue full) is asked again next tick.
             let _ = match action {
@@ -575,6 +589,9 @@ impl Engine {
         }
         let Some(set) = self.set() else { return };
         let state = self.transport.sent();
+        if !state.playing && set.performer.is_edited() {
+            self.set_edited();
+        }
         let Some(end) = set.performer.rolls_on_at().filter(|_| state.playing) else {
             return;
         };
@@ -599,10 +616,13 @@ impl Engine {
         // Not made ready, opening it takes away what plays: this song is
         // left to its end first.
         if left > 0.0 {
+            // Nor is the session open moved to another key under its ending.
             let ready = || {
-                set.performer
-                    .next_folder()
-                    .is_none_or(|folder| self.mix.lock().unwrap_or_else(PoisonError::into_inner).is_ready(&folder))
+                !set.performer.next_moves_the_key()
+                    && set
+                        .performer
+                        .next_folder()
+                        .is_none_or(|folder| self.mix.lock().unwrap_or_else(PoisonError::into_inner).is_ready(&folder))
             };
             if self.roll_waits.load(Ordering::Relaxed) || !ready() {
                 self.roll_waits.store(true, Ordering::Relaxed);
@@ -818,16 +838,30 @@ impl Engine {
     /// The setlist open goes to `entry` when it's another song: its
     /// session (made ready) swapped in, landing on `seconds` of it (where
     /// the outside player is), its graph and the playhead on one block.
-    fn follow_entry(&self, entry: u64, seconds: f64) {
+    /// Whether it's the song open now: one that isn't here, or doesn't open,
+    /// is asked for again every few seconds.
+    fn follow_entry(&self, entry: u64, seconds: f64) -> bool {
         use setlist::{EntryId, PerformAction, SetPerformer as _};
-        let Some(performer) = self.performer() else { return };
-        let Some(performance) = performer.performance() else { return };
-        if performance.current != EntryId(entry) {
+        let Some(performer) = self.performer() else { return true };
+        let Some(performance) = performer.performance() else { return true };
+        let mut refused = self.entry_refused.lock().unwrap_or_else(PoisonError::into_inner);
+        if performance.current == EntryId(entry) {
+            *refused = None;
+            return true;
+        }
+        if refused.is_some_and(|(which, at)| which == entry && at.elapsed() < ENTRY_ASKED_EVERY) {
+            return false;
+        }
+        {
             *self.switch_to.lock().unwrap_or_else(PoisonError::into_inner) = Some(seconds);
-            // Refused (not a song here): the place still follows within
-            // what's loaded; the state shows the entry asked for.
-            let _ = self.perform(PerformAction::GoToSong { entry: EntryId(entry) });
+            // The state shows the entry asked for.
+            let gone = self.perform(PerformAction::GoToSong { entry: EntryId(entry) });
             self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
+            *refused = gone.is_err().then(|| (entry, std::time::Instant::now()));
+            if let Err(why) = &gone {
+                tracing::warn!(entry, %why, "the outside player is in a song that isn't here");
+            }
+            gone.is_ok()
         }
     }
 
@@ -878,6 +912,11 @@ impl Engine {
         }
         // During a pre-roll the transport is as good as playing.
         let playing = before.playing || rolling;
+        // A loop asked for as the next song comes in was for this one's end:
+        // it doesn't go round the other's bars.
+        if matches!(action, transport::TransportAction::SetLooping { on: true }) && self.comes_in(&before) {
+            return Ok(());
+        }
         let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
         let next = transport::play_started(*started, &action, here, playing);
         // A locate while playing: what is streamed from disk where it lands
@@ -1298,6 +1337,10 @@ pub(crate) fn route(
     let mut host = link.lock().unwrap_or_else(PoisonError::into_inner);
     host.commands_to()?;
     let command = match action {
+        // Sent where Studio is, it would jump under the band.
+        TransportAction::Play if host.following.playing && host.following.lock != Some(transport_link::Lock::Lost) => {
+            return Some(Err(transport::TransportError::AlreadyPlaying));
+        }
         TransportAction::Play => {
             let state = local.sent();
             let seconds = state.rate.seconds(state.position_at(local.now())).0;

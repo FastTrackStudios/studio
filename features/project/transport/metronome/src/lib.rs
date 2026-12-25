@@ -23,7 +23,7 @@ use audio::Audio;
 use processor::{Inputs, Outputs, Port, Processor};
 use tempo_map::TempoMap;
 use time::{Block, SampleRate, Seconds};
-use transport::{Follow, Timeline};
+use transport::{DECLICK_FRAMES, Follow, Timeline};
 
 pub use grid::{Click, Grid, Place, Steady};
 
@@ -88,6 +88,10 @@ pub struct Metronome {
     sounding: Option<Sounding>,
     #[init(Follow::default())]
     follow: Follow,
+    /// The timeline frame the next run starts on if the playhead moves on
+    /// without a jump; `None` while stopped.
+    #[init(None)]
+    runs_on: Option<i64>,
 }
 
 /// A metronome for an engine running at `rate`, following no project yet.
@@ -162,6 +166,7 @@ impl Processor for MetronomeProcessor {
             return;
         };
         let (rate, beat, accent, sounding) = (self.rate, &self.beat, &self.accent, &mut self.sounding);
+        let runs_on = &mut self.runs_on;
         let published = self.grid.read();
         let silent = *self.silent.read();
         let (only, count_in) = (*self.only.read(), *self.count_in.read());
@@ -183,8 +188,18 @@ impl Processor for MetronomeProcessor {
             };
             let (from, to) = span.unwrap_or((0, 0));
             let clicks = |place: &Place| grid.click(*place).frame < to;
+            // Jumped to while playing, it's a fade past where it was sent
+            // ([`DECLICK_FRAMES`]): the beat it was sent to clicks here.
+            let start = run.reach(0);
+            let jumped = runs_on.is_some_and(|expected| expected != start);
+            *runs_on = run.playing.then(|| run.reach(run.frames));
+            let start = if jumped {
+                start - (DECLICK_FRAMES as f64 * run.rate) as i64 - 1
+            } else {
+                start
+            };
             let mut next = if run.playing && span.is_some() && !silent {
-                grid.first_at_or_after(run.reach(0).max(from)).filter(clicks)
+                grid.first_at_or_after(start.max(from)).filter(clicks)
             } else {
                 None
             };

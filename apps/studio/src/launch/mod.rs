@@ -604,6 +604,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         _ => (None, args.to_vec()),
     };
     let mut options = Options::parse(&args)?;
+    // Whether what opens was chosen here, not asked for.
+    let mut chosen_here = false;
     // Session opens straight into its arrangement (docs/apps.md, "Session
     // opens into the DAW"): handed nothing, the latest session still here,
     // else a new empty one.
@@ -612,7 +614,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             .map_err(|why| format!("the configuration: {why}"))?;
         let places = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
         let latest = places.recents().list().first().map(|recent| PathBuf::from(&recent.path));
-        std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
+        if let Err(why) = std::fs::create_dir_all(&config.songs) {
+            eprintln!("session: the songs' folder isn't there ({}: {why})", config.songs.display());
+        }
+        chosen_here = true;
         options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
     }
     // A split app opens Home on the set's Overview (docs/apps.md: no swipe
@@ -784,12 +789,23 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     {
         let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env), !follows_live);
         match hosted {
-            // Session's is its job; anyone else's is for Signal, and the
-            // lights never wait on it (another app may hold the port).
-            Err(why) if product() != Product::Session => {
-                eprintln!("{}: no show link for Signal ({why}); carrying on", product().name().to_lowercase())
+            // The show never waits on it: another app may hold the port.
+            Err(why) => {
+                eprintln!("{}: no show link ({why}); carrying on", product().name().to_lowercase());
+                // Session's is its job: taken once it's free.
+                if product() == Product::Session {
+                    let (engine, port) = (engine.clone(), crate::show_follow::port(env));
+                    std::thread::Builder::new()
+                        .name("show host waits".into())
+                        .spawn(move || {
+                            while crate::show_follow::host(engine.clone(), &file, port, !follows_live).is_err() {
+                                std::thread::sleep(std::time::Duration::from_secs(2));
+                            }
+                        })
+                        .map_err(|why| format!("a thread for the show link: {why}"))?;
+                }
             }
-            hosted => hosted?,
+            Ok(()) => {}
         }
     }
     // This process's own numbers: nobody else's person, device or engine
@@ -802,7 +818,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(invite) => ConnectionAction::Connect { invite: invite.clone() },
         None => {
             if let Some(path) = &options.path {
-                open(&engine, path, options.import_to.as_deref())?;
+                match open(&engine, path, options.import_to.as_deref()) {
+                    // Nobody asked for this one: the app is there all the same.
+                    Err(why) if chosen_here => eprintln!("session: the latest session didn't open ({why}): started with none"),
+                    opened => opened?,
+                }
             }
             ConnectionAction::Share
         }
@@ -852,7 +872,14 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             last_set::keep_folders(config.songs.clone(), config.setlists.clone());
         }
         for setlist in &options.setlists {
-            open_setlist(&mut hub.borrow_mut(), setlist)?;
+            match open_setlist(&mut hub.borrow_mut(), setlist) {
+                // The set it last had, gone since: the app is there all the same.
+                Err(why) if product() == Product::Ignition && !options.headless && !options.drive => {
+                    eprintln!("ignition: {why}");
+                    continue;
+                }
+                opened => opened?,
+            }
             last_set::remember(setlist);
             // Its outside player's table, when one was written beside it.
             if crate::follow_table::load(&engine, &config, setlist)? {

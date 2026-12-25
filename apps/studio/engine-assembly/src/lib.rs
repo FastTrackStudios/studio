@@ -478,6 +478,8 @@ pub struct Engine {
     /// The frame the next song lands on, the set having gone to it by
     /// itself ([`Engine::roll_on`]); `u64::MAX` while it's being opened.
     pub(crate) rolls_in_at: std::sync::atomic::AtomicU64,
+    /// The entry an outside player went to that isn't here, and when it was asked for.
+    pub(crate) entry_refused: Mutex<Option<(u64, std::time::Instant)>>,
     /// The last time the set went on by itself ([`Engine::rolled`]).
     pub(crate) rolled: Mutex<Option<Rolled>>,
     /// Whether that song's levels wait for it ([`Engine::roll_on`]).
@@ -1108,6 +1110,7 @@ fn start_shared(
         roll_refused: Default::default(),
         roll_waits: Default::default(),
         rolls_in_at: Default::default(),
+        entry_refused: Mutex::default(),
         rolled: Mutex::default(),
         levels_wait: Default::default(),
         song_transport,

@@ -205,8 +205,11 @@ impl Run {
     }
 }
 
-/// The least whole number at or past `x` (`no_std` has no `f64::ceil`).
+/// The least whole number at or past `x` (`no_std` has no `f64::ceil`). One
+/// `x` is a rounding error past is that one: worked out from one run and from
+/// the next, the same sample is the same.
 fn ceil(x: f64) -> i64 {
+    let x = x - 1e-6;
     let whole = x as i64;
     whole + i64::from((whole as f64) < x)
 }
@@ -337,6 +340,25 @@ mod tests {
     fn events_on_one_frame_leave_the_last_one_standing() {
         let mut follow = Follow::default();
         assert_eq!(runs(&mut follow, &[at(0, 0, false), at(0, 7, true)], 8), [(0, 8, 7, true)]);
+    }
+
+    /// As the transport says each block's start: worked out from the anchor,
+    /// not from the block before.
+    #[test]
+    fn a_run_ends_on_the_sample_the_next_block_starts_on_at_any_speed() {
+        for rate in [0.9, 1.01, 1.05, 1.1] {
+            let run = |block: u64| {
+                let exact = (block * 512) as f64 * rate;
+                Run::from(&TimelineEvent {
+                    rate,
+                    fraction: exact - (exact as i64) as f64,
+                    ..at(0, exact as i64, true)
+                })
+            };
+            for block in 0..20_000 {
+                assert_eq!(run(block).reach(512), run(block + 1).reach(0), "block {block} at {rate}");
+            }
+        }
     }
 
     #[test]

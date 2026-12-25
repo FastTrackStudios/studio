@@ -312,6 +312,21 @@ fn a_meter_change_inside_a_bar_starts_a_bar_there() {
     );
 }
 
+/// A jump while playing lands a fade past where it was sent: the beat it was
+/// sent to still clicks.
+#[test]
+fn a_jump_to_a_beat_clicks_it() {
+    let left = render(3, |n| {
+        let position = if n == 0 {
+            1_000
+        } else {
+            96_000 + 256 + i64::from((n - 1) * FRAMES)
+        };
+        vec![playing(0, position, 120.0)]
+    });
+    assert_eq!(onsets(&left), [(FRAMES as usize, true)]);
+}
+
 #[test]
 fn a_seek_across_a_tempo_change_clicks_on_the_beats_after_it() {
     // 120, then 60 from 1 s (beat 2): beat 3 is on 96,000. Playing from 0

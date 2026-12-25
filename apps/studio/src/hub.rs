@@ -334,8 +334,9 @@ impl Hub {
         let started = std::time::Instant::now();
         self.sets.leave(self.position());
         let seek = match self.sets.before(action.clone()) {
-            crate::sets::Before::Perform(action) => {
-                self.engine.perform(action.clone()).map_err(actions::Refusal::Perform)?;
+            crate::sets::Before::Perform(step) => {
+                crate::sets::perform(&step, &action, |step| self.engine.perform(step)).map_err(actions::Refusal::Perform)?;
+                let action = step;
                 self.sets.after(&action, performer.performance().as_ref())
             }
             crate::sets::Before::CloseThenOpen(open) => {
@@ -343,7 +344,7 @@ impl Hub {
                     .perform(PerformAction::CloseSetlist)
                     .map_err(actions::Refusal::Perform)?;
                 self.sets.after(&PerformAction::CloseSetlist, None);
-                self.engine.perform(open.clone()).map_err(actions::Refusal::Perform)?;
+                crate::sets::perform(&open, &action, |step| self.engine.perform(step)).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&open, performer.performance().as_ref())
             }
         };
@@ -404,11 +405,11 @@ impl Hub {
             crate::sets::Before::CloseThenOpen(open) => vec![PerformAction::CloseSetlist, open],
         };
         let work = {
-            let steps = steps.clone();
+            let (steps, asked) = (steps.clone(), action.clone());
             move |engine: &Engine| {
                 steps
-                    .into_iter()
-                    .try_for_each(|step| engine.perform(step).map_err(|why| why.to_string()))
+                    .iter()
+                    .try_for_each(|step| crate::sets::perform(step, &asked, |step| engine.perform(step)).map_err(|why| why.to_string()))
             }
         };
         let then: crate::opening::Then = Box::new(move |hub: &mut Hub, now_ms: f64| {

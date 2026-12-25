@@ -509,6 +509,20 @@ fn prepare(
     media.0.forget_prepared();
     lighting.forget();
     mix.lock().unwrap_or_else(PoisonError::into_inner).forget_players();
+    make_ready(session, media, lighting, mix, ready, folders, opening);
+}
+
+/// `folders` made ready on a thread, while `opening` is the setlist open.
+fn make_ready(
+    session: &SessionHistory,
+    media: &Arc<Traced<media_store::FileStore>>,
+    lighting: &Cooking,
+    mix: &Arc<Mutex<Mix>>,
+    ready: &Arc<Ready>,
+    folders: Vec<std::path::PathBuf>,
+    opening: u64,
+) {
+    use std::sync::atomic::Ordering;
     let (session, media, lighting, mix, ready) = (session.clone(), media.clone(), lighting.clone(), mix.clone(), ready.clone());
     let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
         for folder in folders {
@@ -534,7 +548,8 @@ fn prepare(
             state.loaded += loaded;
             state.streamed += streamed;
         }
-        ready.state.lock().unwrap_or_else(PoisonError::into_inner).done = true;
+        let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.done = state.ready >= state.songs;
     });
     if let Err(why) = spawned {
         tracing::warn!(%why, "no thread to make the setlist ready: each song loads when it's gone to");
@@ -1024,6 +1039,28 @@ impl set_performance::Engine for SetStage {
         // Not ahead: what the set before made ready dropped all the same.
         let folders = if self.prepare_set { folders } else { &[] };
         prepare(&self.session, &self.streamed, &self.lighting, &self.mix, &self.ready, folders);
+    }
+
+    fn prepare_more(&self, folders: &[std::path::PathBuf]) {
+        if !self.prepare_set {
+            return;
+        }
+        {
+            let mut state = self.ready.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.songs += folders.len();
+            state.done = false;
+        }
+        let opening = self.ready.opening.load(std::sync::atomic::Ordering::Acquire);
+        let folders = folders.to_vec();
+        make_ready(
+            &self.session,
+            &self.streamed,
+            &self.lighting,
+            &self.mix,
+            &self.ready,
+            folders,
+            opening,
+        );
     }
 
     fn hear(&self, by: setlist::Hearing) {

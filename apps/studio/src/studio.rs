@@ -806,7 +806,10 @@ impl Studio {
             // Stopping while recording ends the recording, its takes in (the
             // engine's rule for its own stop, kept for the window's).
             Action::Transport(transport::TransportAction::Stop) if self.recording() => {
-                self.record(recording::RecorderAction::StopRecording, by)
+                let stopped = self.record(recording::RecorderAction::StopRecording, by);
+                // What still plays: a song gone on to, an outside player.
+                let _ = self.transport.execute(transport::TransportAction::Stop);
+                stopped
             }
             Action::Transport(action) => {
                 // A range given here is this song's, the same seconds or not.

@@ -1647,16 +1647,20 @@ impl Performance {
 
     /// The same performance once `resolved` (its setlist, changed or
     /// looked for again) is what's played: the current entry kept if it's
-    /// still playable, else the next playable one after where it was, else
-    /// the last. None when nothing is playable any more.
+    /// still playable, else the one now after the nearest song that came
+    /// before it, else the last. None when nothing is playable any more.
     pub fn follow(&self, resolved: &Resolved) -> Option<Performance> {
         let playable = resolved.playable();
         let current = if playable.contains(&self.current) {
             self.current
         } else {
             let was = self.playable.iter().position(|id| *id == self.current).unwrap_or(0);
-            let later = self.playable[was..].iter().find(|id| playable.contains(id)).copied();
-            later.or_else(|| playable.last().copied())?
+            let before = self.playable[..was]
+                .iter()
+                .rev()
+                .find_map(|id| playable.iter().position(|now| now == id));
+            let after = before.map_or(0, |before| before + 1);
+            playable.get(after).or_else(|| playable.last()).copied()?
         };
         Some(Performance {
             current,

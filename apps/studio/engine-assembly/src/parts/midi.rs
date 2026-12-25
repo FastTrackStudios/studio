@@ -213,12 +213,11 @@ impl Engine {
                 .output
                 .as_ref()
                 .and_then(|output| ports.plugged_as(&midi_device::PortId(output.clone())));
-            if let Some(plugged) = plugged
-                && hosted
-                    .plugged
-                    .insert(surface.id.clone(), plugged.clone())
-                    .is_some_and(|was| was != plugged)
-            {
+            if plugged != hosted.plugged.get(&surface.id).cloned() {
+                match plugged {
+                    Some(plugged) => hosted.plugged.insert(surface.id.clone(), plugged),
+                    None => hosted.plugged.remove(&surface.id),
+                };
                 hosted.host.refresh(&surface.id);
             }
             let Some(input) = &surface.input else { continue };

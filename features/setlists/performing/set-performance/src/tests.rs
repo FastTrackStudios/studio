@@ -120,6 +120,11 @@ impl Engine for FakeEngine {
         self.room().log.push(format!("prepare {}", folders.join(" ")));
     }
 
+    fn prepare_more(&self, folders: &[std::path::PathBuf]) {
+        let folders: Vec<String> = folders.iter().map(|folder| folder.display().to_string()).collect();
+        self.room().log.push(format!("prepare more {}", folders.join(" ")));
+    }
+
     fn hear(&self, by: Hearing) {
         let mut room = self.room();
         room.hearing = by;
@@ -518,8 +523,78 @@ fn a_key_changed_in_the_set_reaches_the_song_open_unless_it_plays() {
     name(Some(Key::major(7)));
     assert_eq!(key(), 4, "never while the band plays");
     performer.perform(PerformAction::StopSetlist).unwrap();
+    assert!(performer.is_edited());
     performer.take_edits().unwrap();
-    assert_eq!(key(), 7);
+    assert_eq!((key(), performer.is_edited()), (7, false));
+}
+
+#[test]
+fn a_set_deleted_while_it_plays_plays_on() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    performer.store.execute(SetlistAction::DeleteSetlist { setlist: id() }).unwrap();
+    assert_eq!(performer.next_folder(), Some("/Two".into()));
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/Two");
+}
+
+#[test]
+fn a_song_put_in_the_place_of_the_one_playing_is_next_and_made_ready() {
+    let (performer, engine) = sunday();
+    let song = Song::titled("New");
+    performer
+        .store
+        .change_library(LibraryAction::PutSong { song, folder: None })
+        .unwrap();
+    engine.room().sessions.insert("/New".into(), session(1.0, None));
+    open(&performer);
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    let playing = performer.performance().unwrap().current;
+    let edit = |action| {
+        performer.store.execute(action).unwrap();
+        performer.take_edits().unwrap();
+    };
+    edit(SetlistAction::RemoveEntry {
+        setlist: id(),
+        entry: playing,
+    });
+    edit(SetlistAction::AddEntry {
+        setlist: id(),
+        piece: Piece::song(SongId("new".into()), ""),
+        at: Some(1),
+    });
+    assert!(engine.room().log.iter().any(|line| line == "prepare more /New"));
+    assert_eq!(performer.next_folder(), Some("/New".into()));
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(loaded(&engine), "/New");
+}
+
+#[test]
+fn a_song_twice_in_two_keys_says_the_second_moves_it() {
+    let (performer, _) = sunday();
+    let again = |key| SetlistAction::AddEntry {
+        setlist: id(),
+        piece: Piece::Song {
+            song: SongId("three".into()),
+            title: String::new(),
+            artist: None,
+            arrangement: None,
+            key,
+            tempo: None,
+            part: None,
+            plan: setlist::SongPlan::default(),
+        },
+        at: None,
+    };
+    performer.store.execute(again(Some(Key::major(7)))).unwrap();
+    open(&performer);
+    assert!(!performer.next_moves_the_key(), "another session");
+    let three = performer.performance().unwrap().playable[2];
+    performer.perform(PerformAction::GoToSong { entry: three }).unwrap();
+    assert!(performer.next_moves_the_key());
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert!(!performer.next_moves_the_key(), "the last");
 }
 
 #[test]

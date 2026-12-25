@@ -294,11 +294,14 @@ impl SurfaceHost {
         out
     }
 
-    /// Send surface `id` everything again (after it's plugged in again).
+    /// Send surface `id` everything again (it's plugged in again, or out:
+    /// no hand is on it any more).
     pub fn refresh(&mut self, id: &str) {
         if let Some(live) = self.live.get_mut(id) {
             live.shadow.invalidate();
             live.faders = [None; 9];
+            live.touched = [false; 9];
+            live.held.clear();
         }
     }
 }

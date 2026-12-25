@@ -108,6 +108,9 @@ struct Engine {
     #[cfg(target_arch = "wasm32")]
     brought: f64,
     opening: bool,
+    /// What was asked is being done ([`web::drain`]).
+    #[cfg(target_arch = "wasm32")]
+    draining: bool,
     /// The song whose session the engine holds.
     loaded: Option<SongOf>,
     /// What to do once open and loaded, latest last.
@@ -660,36 +663,31 @@ mod web {
         ask(js, "command", &[command.into()]).await
     }
 
-    /// What was asked while it opened or loaded, done in order.
+    /// What was asked while it opened or loaded, done in order; one at a
+    /// time, so a song loaded late never plays over the one gone on to.
     pub fn drain(player: EnginePlayer) {
+        if std::mem::replace(&mut player.engine.borrow_mut().draining, true) {
+            return;
+        }
         wasm_bindgen_futures::spawn_local(async move {
-            loop {
-                let (js, next) = {
-                    let mut engine = player.engine.borrow_mut();
-                    let Some(js) = engine.js.clone() else { return };
-                    if engine.queued.is_empty() {
-                        return;
-                    }
-                    (js, engine.queued.remove(0))
-                };
-                let wanted = player.clock.position();
+            while !player.engine.borrow().closed {
+                let Some(js) = player.engine.borrow().js.clone() else { break };
                 // The song the set is on now, its session loaded first.
-                if let Some(song) = wanted.song.clone()
+                let song = player.clock.position().song;
+                if let Some(song) = song
+                    && !player.engine.borrow().queued.is_empty()
                     && player.engine.borrow().loaded.as_ref() != Some(&song)
-                    && let Some(json) = player.project_json(&song)
-                    && let Ok(project) = js_sys::JSON::parse(&json)
                 {
-                    if ask(&js, "load", &[project]).await.is_ok() {
-                        player.engine.borrow_mut().loaded = Some(song);
-                        let inputs = player.engine.borrow().inputs.clone();
-                        inputs.iter().for_each(|action| act(&js, action));
-                        let _ = ask(&js, "seek", &[wanted.seconds.into()]).await;
-                        if wanted.playing {
-                            let _ = ask(&js, "play", &[]).await;
-                        }
-                    }
+                    load(&player, &js, song).await;
                     continue;
                 }
+                let next = {
+                    let mut engine = player.engine.borrow_mut();
+                    if engine.queued.is_empty() {
+                        break;
+                    }
+                    engine.queued.remove(0)
+                };
                 let _ = match next {
                     ShowAction::PlayFrom { seconds, .. } => {
                         let _ = ask(&js, "seek", &[seconds.into()]).await;
@@ -702,7 +700,38 @@ mod web {
                     ShowAction::Ended { .. } => Ok(JsValue::NULL),
                 };
             }
+            player.engine.borrow_mut().draining = false;
         });
+    }
+
+    /// `song`'s session in the engine, as the set stands once it's there:
+    /// what was asked for until then is in that.
+    async fn load(player: &EnginePlayer, js: &JsValue, song: SongOf) {
+        let project = player.project_json(&song).and_then(|json| js_sys::JSON::parse(&json).ok());
+        // The song before is over, however long this one takes to come.
+        let _ = ask(js, "stop", &[]).await;
+        player.engine.borrow_mut().loaded = None;
+        let loaded = match project {
+            Some(project) => ask(js, "load", &[project]).await.is_ok(),
+            None => false,
+        };
+        let now = player.clock.position();
+        if now.song.as_ref() != Some(&song) {
+            return;
+        }
+        player.engine.borrow_mut().queued.clear();
+        if !loaded {
+            return;
+        }
+        player.engine.borrow_mut().loaded = Some(song);
+        let inputs = player.engine.borrow().inputs.clone();
+        inputs.iter().for_each(|action| act(js, action));
+        let _ = metronome(js, now.guide).await;
+        let _ = ask(js, "seek", &[now.seconds.into()]).await;
+        // Paused, or gone on, meanwhile: that is queued.
+        if now.playing {
+            let _ = ask(js, "play", &[]).await;
+        }
     }
 
     /// The engine stopped and its context closed.
