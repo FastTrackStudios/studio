@@ -112,7 +112,7 @@ impl Together {
             room: Arc::new(room),
             host,
             changes,
-            keeper: Keeper::default(),
+            keeper: Keeper::told(),
             me,
             pace: Arc::new(Mutex::new(Pace {
                 announced,

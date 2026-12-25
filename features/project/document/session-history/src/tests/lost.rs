@@ -523,3 +523,80 @@ fn a_save_elsewhere_never_goes_over_another_song() {
     ));
     assert!(!copy.exists());
 }
+
+/// Another show picked with changes to the lighting not saved: the one
+/// played till then has them, and is as it was when it's picked again.
+#[test]
+fn another_show_picked_leaves_the_one_before_with_what_was_changed_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    let named = |name: &str| -> [ProjectAction; 1] { [show::ShowAction::RenameShow { name: name.into() }.into()] };
+    session.choose_light_show("Club").unwrap();
+    session.choose_light_show("Theatre").unwrap();
+    session.execute_all(&named("Dark")).unwrap();
+    session.choose_light_show("Club").unwrap();
+    session.execute_all(&named("Warm")).unwrap();
+    session.choose_light_show("Theatre").unwrap();
+    assert_eq!(session.state().show.name, "Dark");
+    let club = fs::read_to_string(folder.join("Ignition/Club.ignition")).unwrap();
+    assert!(club.contains("Warm"), "{club}");
+    session.choose_light_show("Club").unwrap();
+    assert_eq!(session.state().show.name, "Warm");
+}
+
+/// Saved by a newer app with something this one doesn't know: said, and left
+/// as it is. This version's own songs open as ever.
+#[test]
+fn a_newer_apps_song_is_never_saved_without_what_it_has_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    let file = folder.join("Song.session");
+    let text = fs::read_to_string(&file).unwrap();
+    let newer = text.replace("name Bass", "sparkle 3, name Bass");
+    assert_ne!(newer, text);
+    let written = crate::store::Written {
+        song: crate::hash_of(&newer),
+        text: newer.clone(),
+        show: None,
+        after: None,
+    };
+    noted_as(&session, &[&written], Some((1, &newer)));
+    session
+        .inner()
+        .folder
+        .as_ref()
+        .unwrap()
+        .store
+        .store()
+        .set_saved_by("99.1.0")
+        .unwrap();
+    drop(session);
+    fs::write(&file, &newer).unwrap();
+    assert!(matches!(
+        SessionHistory::new(1).open(&folder),
+        Err(crate::SessionError::Text { .. })
+    ));
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+
+    let other = dir.path().join("Other");
+    let session = saved(&other);
+    session
+        .inner()
+        .folder
+        .as_ref()
+        .unwrap()
+        .store
+        .store()
+        .set_saved_by("99.1.0")
+        .unwrap();
+    drop(session);
+    assert_eq!(SessionHistory::new(1).open(&other).unwrap(), Opened::History);
+}
+
+#[test]
+fn a_later_version_is_newer() {
+    assert!(crate::newer("26.12.10", "26.12.9") && crate::newer("27.1.0", "26.12.9"));
+    assert!(!crate::newer("26.12.9", "26.12.9") && !crate::newer("26.11.5", "26.12.0"));
+}

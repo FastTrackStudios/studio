@@ -241,6 +241,26 @@ pub(crate) fn take_in(doc: &mut LoroProject, folder: &mut Folder, disk: &OnDisk)
         folder.show = disk.show_name().map(str::to_owned);
     }
     if let Some((seq, written)) = writes.iter().rev().find(|(_, written)| disk.is(written)) {
+        // A newer version's save: what this one doesn't know in it is said
+        // here, never dropped at the next save.
+        let saved_by = folder.store.store().saved_by().map_err(history_error(&history))?;
+        if saved_by.is_some_and(|version| crate::newer(&version, crate::VERSION)) {
+            use session_text::Problem::{NotKept, Refused, Repeated};
+            match session_text::import(&written.text, &doc.state()) {
+                // Words this version has too, about things that are gone.
+                Ok(_)
+                | Err(session_text::TextError {
+                    problem: NotKept { .. } | Refused { .. } | Repeated { .. },
+                    ..
+                }) => {}
+                Err(error) => {
+                    return Err(SessionError::Text {
+                        path: shown(&folder.text_file()),
+                        error,
+                    });
+                }
+            }
+        }
         // Whole as that write left them: the last that finished, whether or
         // not that was noted, and any after it never began.
         if writes.len() > 1 {
