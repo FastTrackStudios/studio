@@ -154,10 +154,8 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             shaped(&with(item), edge, fades::next(shape))
         }
         Grab::Slip { item, from } => slipped(&with(item), at.seconds - from),
-        Grab::Pull { item, from } => with(item)
+        Grab::Pull { item, from, note } => pull::pulled(&with(item), note, note + at.seconds - from)
             .into_iter()
-            .map(|item| (item, pull::pulled(item, from, at.seconds)))
-            .filter(|(_, actions)| !actions.is_empty())
             .map(|(item, actions)| Landing::staying(item, Reshape::Slip, actions))
             .collect(),
         Grab::Gain { item, from, line } => {
