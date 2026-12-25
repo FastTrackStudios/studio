@@ -26,6 +26,54 @@ pub enum Enters {
     Rhythms,
 }
 
+/// What kind of chord stands on a root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChordShape {
+    #[default]
+    Major,
+    Minor,
+    Seventh,
+    MajorSeventh,
+    MinorSeventh,
+    Sus4,
+    Sus2,
+    AddNine,
+    MinorAddNine,
+    Sixth,
+    MinorSixth,
+    Diminished,
+    HalfDiminished,
+    Augmented,
+    Ninth,
+    MinorNinth,
+}
+
+impl ChordShape {
+    /// It after the root, as a chart writes it.
+    #[must_use]
+    pub const fn quality(self) -> &'static str {
+        match self {
+            Self::Major => "",
+            Self::Minor => "m",
+            Self::Seventh => "7",
+            Self::MajorSeventh => "maj7",
+            Self::MinorSeventh => "m7",
+            Self::Sus4 => "sus4",
+            Self::Sus2 => "sus2",
+            Self::AddNine => "add9",
+            Self::MinorAddNine => "madd9",
+            Self::Sixth => "6",
+            Self::MinorSixth => "m6",
+            Self::Diminished => "dim",
+            Self::HalfDiminished => "m7b5",
+            Self::Augmented => "aug",
+            Self::Ninth => "9",
+            Self::MinorNinth => "m9",
+        }
+    }
+}
+
 /// A chart view's action, as JSON `{"action": "step_chart", "by": 1}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -48,6 +96,15 @@ pub enum ChartViewAction {
         degree: u8,
         #[serde(default)]
         octave: i8,
+    },
+    /// In duration mode, for chords: the chord on a degree of the key in a
+    /// shape of its own (none: the key's), its root `sign` half steps off.
+    EnterShape {
+        degree: u8,
+        #[serde(default)]
+        shape: Option<ChordShape>,
+        #[serde(default)]
+        sign: i8,
     },
     /// The duration by its digit (1 a 64th, 5 a quarter, 7 a whole), in every
     /// mode: in duration mode too, where a digit alone is a degree.
