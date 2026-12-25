@@ -37,11 +37,11 @@ struct Subscribers {
     next: u64,
 }
 
-/// Someone listening to who else is in an org's tree, and what they say of
+/// Someone listening to who else is in a document, and what they say of
 /// themselves (presence: never stored, seen live).
 struct Listener {
-    org: OrgId,
-    told: Box<dyn FnMut(crate::Heard)>,
+    doc: String,
+    told: Box<dyn FnMut(crate::Met)>,
 }
 
 #[derive(Default)]
@@ -78,7 +78,11 @@ impl Live {
             while let Some(event) = events.next().await {
                 match event {
                     drive_client::Event::Changed(doc) => telling.tell(&doc),
-                    drive_client::Event::Presence { doc, peer, json, .. } => telling.hear(&doc, peer, json),
+                    drive_client::Event::Presence { doc, peer, json, .. } => {
+                        telling.hear(Some(&doc), &crate::Met::Heard(crate::Heard { peer, json }));
+                    }
+                    drive_client::Event::Status(drive_client::Status::Online) => telling.hear(None, &crate::Met::There),
+                    drive_client::Event::Status(drive_client::Status::Offline) => telling.hear(None, &crate::Met::Cut),
                     _ => {}
                 }
             }
@@ -86,15 +90,14 @@ impl Live {
         live
     }
 
-    /// Someone in `doc` (an org's tree) said something of themselves, or left.
-    fn hear(&self, doc: &str, peer: u64, json: Option<String>) {
-        let Some(org) = doc.strip_suffix("/drive:files") else { return };
+    /// Whoever listens to `doc` (none: to any document) told `met`.
+    fn hear(&self, doc: Option<&str>, met: &crate::Met) {
         let numbers: Vec<u64> = self
             .listeners
             .borrow()
             .each
             .iter()
-            .filter(|(_, each)| each.org.0 == org)
+            .filter(|(_, each)| doc.is_none_or(|doc| each.doc == doc))
             .map(|(number, _)| *number)
             .collect();
         for number in numbers {
@@ -102,21 +105,26 @@ impl Live {
             let Some(mut each) = self.listeners.borrow_mut().each.remove(&number) else {
                 continue;
             };
-            (each.told)(crate::Heard { peer, json: json.clone() });
+            (each.told)(met.clone());
             self.listeners.borrow_mut().each.insert(number, each);
         }
     }
 
-    /// Everyone else in `org`'s tree as they say or leave, until dropped.
-    pub fn listen(&self, org: &OrgId, told: Box<dyn FnMut(crate::Heard)>) -> Subscription {
-        let doc_id = tree::files_doc(&org.0);
+    /// Everyone else in the document `doc_id` as they say or leave, and our
+    /// own connection to it, until dropped.
+    pub fn listen(&self, doc_id: &str, mut told: Box<dyn FnMut(crate::Met)>) -> Subscription {
+        let doc_id = doc_id.to_owned();
         self.drive.open(&doc_id);
         self.drive.hold(&doc_id);
+        if self.drive.status() == drive_client::Status::Online {
+            told(crate::Met::There);
+        }
         let number = {
             let mut listeners = self.listeners.borrow_mut();
             listeners.next += 1;
             let number = listeners.next;
-            listeners.each.insert(number, Listener { org: org.clone(), told });
+            let doc = doc_id.clone();
+            listeners.each.insert(number, Listener { doc, told });
             number
         };
         let (listeners, drive) = (Rc::downgrade(&self.listeners), self.drive.clone());
@@ -128,11 +136,10 @@ impl Live {
         })
     }
 
-    /// Say `json` of yourself to everyone in `org`'s tree (never stored).
-    pub fn say(&self, org: &OrgId, json: String) {
-        let doc_id = tree::files_doc(&org.0);
-        self.drive.open(&doc_id);
-        self.drive.set_presence(&doc_id, json);
+    /// Say `json` of yourself to everyone in the document `doc_id` (never stored).
+    pub fn say(&self, doc_id: &str, json: String) {
+        self.drive.open(doc_id);
+        self.drive.set_presence(doc_id, json);
     }
 
     /// A fresh token, from the next handshake on.

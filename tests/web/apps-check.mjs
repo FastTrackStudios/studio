@@ -70,7 +70,7 @@ const APPS = [
     name: "signal", package: "signal",
     places: ["Home", "Setlists", "Rig"], own: "Rig", foreign: "/sessions",
     // Its home is the rig, at once: no library, no sign-in (apps/studio-web,
-    // `Opening::wants_rig_first`). A set's address is the Launcher's, and
+    // `Opening::wants_rig_first`); its setlists open over it. A set's address is the Launcher's, and
     // asks a signed-out visitor to sign in.
     rigFirst: true,
     signIn: "/setlists/Sunday%20Morning",
@@ -489,6 +489,14 @@ async function run() {
       await page("Page.navigate", { url: origin + "/home" });
       const rig = await until(`!!document.querySelector("[data-signal-rig-first]") && !document.querySelector("[data-sign-in]")`, 60000);
       check(`${tag}: signed out, /home is the rig (no Sign in)`, rig === true, rig ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
+      // Its setlists open over it, and say how to keep them; Home is the rig again.
+      const way = await until(`!!document.querySelector("[data-foot=way-out]")`, 60000);
+      await js(`document.querySelector("[data-foot=way-out]")?.click()`);
+      const asks = way && await until(`document.querySelector("[data-over-rig=true] [data-sign-in] button")?.innerText`, 60000);
+      check(`${tag}: signed out, the rig's Setlists shows Sign in`, asks === "Sign in", asks || "none");
+      await js(`document.querySelector("[data-over-rig=true] [data-home-place=Home]")?.click()`);
+      const again = await until(`!!document.querySelector("[data-over-rig=false]") && !!document.querySelector("[data-signal-rig-first]")`, 10000);
+      check(`${tag}: Home is the rig again`, again === true, "");
     }
     await page("Page.navigate", { url: origin + (app.signIn ?? "/home") });
     const button = await until(`document.querySelector("[data-sign-in] button")?.innerText`, 60000);

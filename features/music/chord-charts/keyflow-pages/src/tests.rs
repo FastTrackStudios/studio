@@ -82,11 +82,11 @@ fn the_toolbars_buttons_are_the_pages_own_actions() {
     assert_eq!(Action::Input(InputMode::Note).does(), Does::Page(ChartViewAction::NoteInputByName));
     assert_eq!(
         Action::Note(keyflow_lang::edit::Value::Quarter).does(),
-        Does::Page(ChartViewAction::ChartDigit { digit: 5 })
+        Does::Page(ChartViewAction::ChooseLength { digit: 5 })
     );
     assert_eq!(
         Action::Note(keyflow_lang::edit::Value::ThirtySecond).does(),
-        Does::Page(ChartViewAction::ChartDigit { digit: 2 })
+        Does::Page(ChartViewAction::ChooseLength { digit: 2 })
     );
     assert_eq!(Action::Accidental(-1).does(), Does::Page(ChartViewAction::SetAccidental { by: -1 }));
     assert_eq!(
@@ -2278,7 +2278,7 @@ mod import {
     }
 
     #[test]
-    fn a_chart_opens_with_its_whole_first_line_and_comes_near_when_something_is_placed() {
+    fn a_chart_opens_with_its_whole_first_line_and_comes_near_when_a_note_is_placed() {
         BLOCKED.with(|cell| *cell.borrow_mut() = None);
         for size in [(375, 667), (393, 852), (430, 932), (852, 393), (820, 1180), (1024, 768)] {
             let mut window = Headless::new(VirtualDom::new(Root), size, 0.0);
@@ -2311,17 +2311,30 @@ mod import {
                     window.in_runtime(|| keyflow.touch_pane() == Some(crate::touch_edit::Pane::Notes))
                 });
                 assert!(!near_now(&mut window), "{size:?}: nor for the notes' keys alone");
+                // Chords stand over the staff: the whole line for them.
                 window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Chords));
                 window.in_runtime(|| keyflow.put_chord("C".into()));
-                until(&mut window, "near for what's placed", &near_now);
+                for frame in 1..=20 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    window.settle(70_000.0 + f64::from(frame));
+                    assert!(!near_now(&mut window), "{size:?}: nor for a chord");
+                }
+                let notes = |window: &mut Headless| {
+                    window.in_runtime(|| {
+                        keyflow.touch_pane() == Some(crate::touch_edit::Pane::Notes) && keyflow.page.peek().input.mode.is_input()
+                    })
+                };
+                let note = |window: &mut Headless, until: &mut dyn FnMut(&mut Headless, &str, &dyn Fn(&mut Headless) -> bool)| {
+                    window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Notes));
+                    until(window, "the notes' keys", &notes);
+                    window.in_runtime(|| keyflow.keys().play_key(52, false).expect("a note put"));
+                    until(window, "near for a note", &near_now);
+                };
+                note(&mut window, &mut until);
                 window.in_runtime(|| keyflow.touch_done());
                 until(&mut window, "the whole line again", &|window| !near_now(window));
-                // Placed in one chart, another opens whole.
-                window.in_runtime(|| {
-                    keyflow.choose_pane(crate::touch_edit::Pane::Chords);
-                    keyflow.put_chord("F".into());
-                });
-                until(&mut window, "near again", &near_now);
+                // A note put in one chart, another opens whole.
+                note(&mut window, &mut until);
                 window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
                 until(&mut window, "another chart, whole", &|window| !near_now(window));
             }
@@ -2355,6 +2368,9 @@ mod import {
                 assert!(at < 60_000.0, "it comes");
             }
         };
+        // A phone opens on Home once it is measured.
+        until(&mut window, &|window| window.in_runtime(|| keyflow.phone()));
+        window.settle_until_quiet(25.0, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
         until(&mut window, &|window| {
             window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
@@ -2377,6 +2393,55 @@ mod import {
         assert!(drawn(&window, "[data-touch-typing] input"), "and it is still there to mend");
         press(&mut window, "Backspace");
         until(&mut window, &|window| !drawn(window, "[data-phone-said]"));
+    }
+
+    #[test]
+    fn duration_mode_s_keys_write_by_degree_and_a_chord_takes_its_quality() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut until = |window: &mut Headless, what: &str, done: &dyn Fn(&mut Headless) -> bool| {
+            while !done(window) {
+                at += 10.0;
+                window.settle_until_quiet(at, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
+                assert!(at < 1_000.0, "{what}");
+            }
+        };
+        // A phone opens on Home once it is measured.
+        until(&mut window, "measured", &|window| window.in_runtime(|| keyflow.phone()));
+        window.settle_until_quiet(25.0, std::time::Duration::from_millis(20), std::time::Duration::from_secs(10));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        until(&mut window, "a chart", &|window| {
+            window.in_runtime(|| keyflow.touch_pane().is_some() && !keyflow.page.peek().status.is_empty())
+        });
+        window.in_runtime(|| keyflow.choose_pane(crate::touch_edit::Pane::Duration));
+        until(&mut window, "the mode", &|window| {
+            window.in_runtime(|| keyflow.page.peek().input.by_degree.is_some()) && drawn(window, "[data-touch-key=degree-1]")
+        });
+        let mut press = |window: &mut Headless, key: &str, hand: &str| {
+            let spot = window
+                .middle(&format!("[data-touch-key=\"{key}\"]"))
+                .unwrap_or_else(|| panic!("{key} is drawn"));
+            window.down(spot, 0.0);
+            window.up(spot, 0.0);
+            until(window, &format!("{key}: {hand}"), &|window| {
+                window.in_runtime(|| keyflow.page.peek().hand.clone().unwrap_or_default()) == hand
+            });
+        };
+        press(&mut window, "degree-1", "C3");
+        press(&mut window, "degree-3", "E3");
+        press(&mut window, "kind-Chords", "");
+        press(&mut window, "degree-7", "Bdim");
+        press(&mut window, "flat", "Bbdim");
+        press(&mut window, "qualities", "Bbdim");
+        press(&mut window, "quality-maj7", "Bbmaj7");
+        press(&mut window, "qualities", "Bbmaj7");
+        assert!(
+            drawn(&window, "[data-touch-key=kind-Rhythms]"),
+            "the same key gives the switches back"
+        );
     }
 
     #[test]

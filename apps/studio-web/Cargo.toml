@@ -126,4 +126,6 @@ js-sys = "0.3.104"
 web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MediaQueryList", "MessageEvent", "HtmlIFrameElement", "console", "Document", "Element", "Node", "HtmlElement", "Storage", "Navigator", "History", "Clipboard"] }
 
 [dev-dependencies]
+# The rig's page and the setlists over it, pressed with no screen.
+headless-window.workspace = true
 pollster.workspace = true

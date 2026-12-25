@@ -64,8 +64,10 @@ item.workspace = true
 track.workspace = true
 # Lanes and comps: a track's lanes drawn, and swiped on.
 comping.workspace = true
-# An audio item's waveform: its media's peaks, from the host's peak store.
+# An audio item's waveform: its media's peaks, from the host's peak store;
+# its stretch markers, drawn on it.
 media.workspace = true
+audio-item.workspace = true
 
 [dev-dependencies]
 tool.workspace = true
@@ -74,7 +76,6 @@ curve.workspace = true
 media = { workspace = true, features = ["fake"] }
 dioxus-ssr.workspace = true
 item.workspace = true
-audio-item.workspace = true
 marker.workspace = true
 track.workspace = true
 comping.workspace = true

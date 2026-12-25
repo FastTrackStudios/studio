@@ -761,6 +761,16 @@ is a thin `main` naming its app and the pages it has.
 made-up library's missing `config.json` and the venue's optional
 `areas.json` are expected 404s), screenshots of each.
 
+**With no network** each opens as it last was. Its page, wasm, engine, rig
+and stage are kept by a service worker (`apps/studio-web/web/service-worker.js`,
+copied beside `index.html` by the recipes; Keyflow has its own), always asked
+of the network first. The signed-in account's setlists and songs are kept by
+the page (`kept-drive-access`), the songs never opened here too, a few seconds
+after it opens; with a connection again it reads what changed meanwhile
+(`setlist_drive::catch_up`) and writes what was done here. A share link and
+the demo keep nothing. Recordings aren't kept. **Check**: `just
+web-offline-check`, no bundle needed.
+
 **Sizes** (2026-12-11, `dx bundle --release`, wasm-opt `z`; brotli as dx
 wrote it):
 
