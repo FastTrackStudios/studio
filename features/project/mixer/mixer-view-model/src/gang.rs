@@ -45,8 +45,10 @@ pub struct Moved {
     pub seen: f64,
     /// Its own value there: none where only its envelope can say it.
     pub own: Option<f64>,
-    /// What's written to its envelope, on one being written.
-    pub told: f64,
+    /// What's written to its envelope, on one being written. None where the
+    /// strip's own level is silent: no envelope is heard through that, so
+    /// its own is what the hand moves.
+    pub told: Option<f64>,
 }
 
 /// [`held`] where `rides` played as it was taken hold of: `drag` on strip
@@ -63,7 +65,7 @@ pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Dr
         id,
         seen: value,
         own: Some(value),
-        told: value,
+        told: Some(value),
     };
     match (drag, envelope(id)) {
         (Drag::Volume, lead) => {
@@ -77,7 +79,7 @@ pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Dr
                         id,
                         seen,
                         own: Some(own.min(mixer::MAX_GAIN)),
-                        told: if level > 0.0 { seen / level } else { seen },
+                        told: (level > 0.0).then(|| seen / level),
                     }
                 }
                 None => plain(id, own),
@@ -90,7 +92,7 @@ pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Dr
                     id,
                     seen,
                     own: None,
-                    told: if level > 0.0 { seen / level } else { seen },
+                    told: (level > 0.0).then(|| seen / level),
                 }];
             };
             // A ride may be lifted past where the strip's own level ends.
@@ -104,8 +106,8 @@ pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Dr
         }
         (Drag::Pan, lead) => {
             // As far as the hand moved it, from wherever each is.
-            let from = lead.unwrap_or(strip(id).pan);
-            let asked = (strip(id).pan + seen - from).clamp(-1.0, 1.0);
+            // The rest go all of it, whatever's left of the way for its own.
+            let asked = lead.map_or(seen, |from| strip(id).pan + seen - from);
             let all = held(project, id, drag, asked, alone).into_iter();
             all.map(|(each, own)| match envelope(each) {
                 Some(envelope) => {
@@ -116,10 +118,10 @@ pub fn held_riding(project: &ProjectState, rides: &[Ride], id: StripId, drag: Dr
                         id: each,
                         seen: to,
                         own: None,
-                        told: to,
+                        told: Some(to),
                     }
                 }
-                None => plain(each, own),
+                None => plain(each, own.clamp(-1.0, 1.0)),
             })
             .collect()
         }

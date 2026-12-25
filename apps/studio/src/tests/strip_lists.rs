@@ -349,19 +349,21 @@ fn the_faders_are_the_sends_to_a_reverb() {
     let sent = mixer_view_model::sends::add(&cody.borrow().project(), KICK, VERB);
     window.in_runtime(|| screen.run(sent.into()));
     settle(&mut window, 100.0);
-    press(&mut window, &screen, "mixer.sends[track=Kick]", 200.0);
-    hover(&mut window, "On the faders", 300.0);
-    pick(&mut window, "On the faders", "Sends to Verb", 400.0);
-    settle(&mut window, 500.0);
-    picture(&mut window, "sends-on-the-faders.png");
     let bar = "[data-sends-on-faders=Verb]";
-    assert!(window.find(bar).is_some(), "said over the strips");
+    let to_verb = |window: &mut Headless, at_ms: f64| {
+        press(window, &screen, "mixer.sends[track=Kick]", at_ms);
+        hover(window, "On the faders", at_ms + 100.0);
+        pick(window, "On the faders", "Sends to Verb", at_ms + 200.0);
+        settle(window, at_ms + 300.0);
+        assert!(window.find(bar).is_some(), "said over the strips");
+    };
     let drag = |window: &mut Headless, track: &str, by: f64, at_ms: f64| {
-        let (at, held) = (Target::parse(&format!("mixer.fader[track={track}]")).expect("a target"), Held::NONE);
+        let at = Target::parse(&format!("mixer.fader[track={track}]")).expect("a target");
+        let (held, button) = (Held::NONE, Button::Left);
         let input = PointerInput::Press {
             at,
             held,
-            button: Button::Left,
+            button,
             clicks: 1,
         };
         let pressed = window.in_runtime(|| crate::control::point_in(&screen, input)).expect("pressed");
@@ -375,24 +377,30 @@ fn the_faders_are_the_sends_to_a_reverb() {
         }
         settle(window, at_ms);
     };
+    let level = |from| mixer_view_model::faders::send(&cody.borrow().project(), VERB, from).map(|send| send.gain);
+    let own = |track| cody.borrow().project().mixer.strip(track).gain;
+
+    to_verb(&mut window, 200.0);
     drag(&mut window, "Kick", 20.0, 600.0);
-    drag(&mut window, "Snare", -20.0, 700.0);
-    let project = cody.borrow().project();
-    let level = |from| mixer_view_model::faders::send(&project, VERB, from).map(|send| send.gain);
-    assert!(level(KICK).is_some_and(|gain| gain < 1.0), "turned down: {:?}", level(KICK));
-    assert!(level(SNARE).is_some_and(|gain| gain > 0.0), "sent there now: {:?}", level(SNARE));
-    assert_eq!(
-        [KICK, SNARE].map(|track| project.mixer.strip(track).gain),
-        [1.0; 2],
-        "the tracks as they were"
-    );
-    room.pump();
-    assert_eq!(room.engine.project.state().routing, project.routing, "and in the engine");
-    click(&mut window, bar, 800.0);
-    settle(&mut window, 900.0);
+    picture(&mut window, "sends-on-the-faders.png");
+    let down = level(KICK).expect("a send");
+    assert!(down < 1.0 && own(KICK) == 1.0, "the send turned down, not the track: {down}");
+    // Back to the tracks: the kick's fader is where its own level is.
+    click(&mut window, bar, 700.0);
+    settle(&mut window, 800.0);
     assert!(window.find(bar).is_none());
-    drag(&mut window, "Kick", 20.0, 1000.0);
-    let after = cody.borrow().project();
-    assert!(after.mixer.strip(KICK).gain < 1.0, "the track's own again");
-    assert_eq!(after.routing, project.routing);
+    drag(&mut window, "Kick", 20.0, 900.0);
+    assert_eq!((own(KICK), level(KICK)), (down, Some(down)), "as far down, from the same place");
+
+    to_verb(&mut window, 1000.0);
+    assert_eq!(level(SNARE), None);
+    drag(&mut window, "Snare", -20.0, 1400.0);
+    assert!(level(SNARE).is_some_and(|gain| gain > 0.0), "sent there now: {:?}", level(SNARE));
+    assert_eq!(own(SNARE), 1.0);
+    room.pump();
+    assert_eq!(
+        room.engine.project.state().routing,
+        cody.borrow().project().routing,
+        "and in the engine"
+    );
 }

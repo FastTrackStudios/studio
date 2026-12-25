@@ -83,6 +83,39 @@ pub fn song(project: &ProjectState, to: TrackId) -> ProjectState {
     }
 }
 
+/// Whether `edit` is of what a strip shows of its send: a level, a pan, a
+/// mute. Its solo, its width and the rest stay the track's.
+#[must_use]
+pub fn is_of_a_send(edit: &Edit) -> bool {
+    use MixerAction::{SetMute, SetPan, SetVolume};
+    matches!(
+        edit,
+        Edit::Project(ProjectAction::Mixer(SetVolume { .. } | SetPan { .. } | SetMute { .. }))
+    )
+}
+
+/// Whether strip `id` has a send to `to` to press on: a click or a double
+/// click where there's none makes none.
+#[must_use]
+pub fn sends_there(project: &ProjectState, to: TrackId, id: StripId) -> bool {
+    sending(to, id).is_none_or(|from| send(project, to, from).is_some())
+}
+
+/// Whether `drag` moves something on strip `id`: a level can be raised where
+/// a send would be allowed, a pan where there is one.
+#[must_use]
+pub fn moves(project: &ProjectState, to: TrackId, id: StripId, drag: Drag) -> bool {
+    let Some(from) = sending(to, id) else { return true };
+    let new = || RoutingAction::AddSend {
+        send: Send::to_track(sends::fresh(project), from, to),
+    };
+    match drag {
+        Drag::Volume => sends_there(project, to, id) || project.routing.apply(&project.tracks, &new()).is_ok(),
+        Drag::Pan => sends_there(project, to, id),
+        Drag::Width | Drag::Trim => true,
+    }
+}
+
 /// `edit`, made on the faders of the sends to `to`, as what it does to them.
 /// Any other edit is as it was.
 #[must_use]
@@ -232,6 +265,18 @@ mod tests {
         assert_eq!((muted.routing.sends()[0].muted, muted.mixer.strip(KICK).muted), (true, false));
         let soloed = done(&project, MixerAction::SetSolo { id: KICK, soloed: true });
         assert!(soloed.mixer.strip(KICK).soloed, "the track's, as ever");
+    }
+
+    /// The reverb raised to itself through what it feeds is no fader to
+    /// raise, a pan of no send no pan to move.
+    #[test]
+    fn a_strip_that_cant_send_there_doesnt_move() {
+        let project = project();
+        let moves = |to, id: TrackId, drag| super::moves(&project, to, id.into(), drag);
+        assert!(moves(VERB, KICK, Drag::Volume) && moves(VERB, KICK, Drag::Pan));
+        assert!(moves(VERB, SNARE, Drag::Volume) && !moves(VERB, SNARE, Drag::Pan));
+        assert!(!moves(KICK, VERB, Drag::Volume), "it would feed back");
+        assert!(moves(KICK, VERB, Drag::Width) && moves(VERB, VERB, Drag::Pan));
     }
 
     #[test]

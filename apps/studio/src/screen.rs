@@ -5869,6 +5869,7 @@ pub fn MixerPanelHere() -> Element {
             effects: project.effects.clone(),
             groups: project.groups.clone(),
             automation: project.automation.modes_alone(),
+            snapshots: project.snapshots.clone(),
             ..project::ProjectState::default()
         }
     });
@@ -5882,6 +5883,7 @@ pub fn MixerPanelHere() -> Element {
     let (project, timeline) = (project.read().clone(), timeline.read().clone());
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
+        let edit = mixer_view_model::modes::armed(&running.project.peek(), edit);
         running.run(edit.into());
         Ok(())
     });

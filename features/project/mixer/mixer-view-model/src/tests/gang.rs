@@ -103,8 +103,8 @@ fn of_a_group_half_written_the_rest_keep_their_new_levels() {
     let moved = held(before[0] * 0.25);
     let halved = before.map(|gain| gain * 0.5);
     assert_eq!(moved.iter().map(|moved| moved.own).collect::<Vec<_>>(), halved.map(Some));
-    assert_eq!((moved[0].seen, moved[0].told), (before[0] * 0.25, 0.25));
-    assert_eq!((moved[1].seen, moved[1].told), (halved[1], halved[1]));
+    assert_eq!((moved[0].seen, moved[0].told), (before[0] * 0.25, Some(0.25)));
+    assert_eq!((moved[1].seen, moved[1].told), (halved[1], Some(halved[1])));
 
     let edit = gang::let_go(&project, &moved, Drag::Volume, &[KICK.into()], false).expect("the others");
     let Edit::Together(actions) = edit else {
@@ -132,12 +132,31 @@ fn a_ride_is_lifted_as_far_as_the_hand_goes() {
         envelope: 0.01,
     };
     let moved = gang::held_riding(&project, &[ride], KICK.into(), Drag::Volume, level, true);
-    assert_eq!((moved[0].seen, moved[0].told), (level, 1.0));
+    assert_eq!((moved[0].seen, moved[0].told), (level, Some(1.0)));
     assert_eq!(
         moved[0].own,
         Some(mixer::MAX_GAIN),
         "let go unwritten, no further than a fader goes"
     );
+}
+
+/// A fader pulled down to silence under a ride comes up again as its own
+/// level: what's written to the envelope isn't heard through silence.
+#[test]
+fn a_silent_fader_under_a_ride_is_raised_as_its_own() {
+    use crate::rides::Ride;
+    let silent = MixerAction::SetVolume {
+        id: KICK.into(),
+        gain: 0.0,
+    };
+    let project = grouped().apply(&silent.into()).expect("down");
+    let ride = Ride {
+        on: (KICK.into(), Drag::Volume),
+        value: 0.0,
+        envelope: 0.5,
+    };
+    let moved = gang::held_riding(&project, &[ride], KICK.into(), Drag::Volume, 0.25, true);
+    assert_eq!((moved[0].seen, moved[0].own, moved[0].told), (0.25, Some(0.5), None));
 }
 
 /// A ridden pan takes its group along by as much as it's moved, and is
@@ -153,7 +172,14 @@ fn a_ridden_pan_takes_its_group_along() {
     };
     let moved = gang::held_riding(&project, &[ride], KICK.into(), Drag::Pan, -0.25, false);
     let seen: Vec<_> = moved.iter().map(|moved| (moved.seen, moved.own, moved.told)).collect();
-    assert_eq!(seen, [(-0.25, None, -0.25), (0.25, Some(0.25), 0.25), (0.25, Some(0.25), 0.25)]);
+    assert_eq!(
+        seen,
+        [
+            (-0.25, None, Some(-0.25)),
+            (0.25, Some(0.25), Some(0.25)),
+            (0.25, Some(0.25), Some(0.25))
+        ]
+    );
     let edit = gang::let_go(&project, &moved, Drag::Pan, &[], false).expect("the others");
     let Edit::Together(actions) = edit else {
         panic!("one step: {edit:?}")
