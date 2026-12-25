@@ -259,7 +259,9 @@ pub fn change_sources(data: &mut KindData, change: impl Fn(&str) -> Option<Strin
 
 /// `items`, each source `change` gives another for playing that instead:
 /// their own and their takes', whatever kind names its media as an audio
-/// item does ([`SOURCE`]), and a stretched one's guide.
+/// item does ([`SOURCE`]), and a stretched one's guide. A locked item's
+/// too, which stays locked: where its media is isn't what a lock holds
+/// still, and refusing one would refuse the whole song's.
 pub fn sources_changed<'a>(items: impl IntoIterator<Item = &'a Item>, change: impl Fn(&str) -> Option<String>) -> Vec<ItemAction> {
     let changed = |data: &KindData| {
         let mut data = data.clone();
@@ -273,7 +275,10 @@ pub fn sources_changed<'a>(items: impl IntoIterator<Item = &'a Item>, change: im
                 take: item::Take { data, ..take.clone() },
             })
         });
-        own.into_iter().chain(takes).collect::<Vec<_>>()
+        let changes: Vec<ItemAction> = own.into_iter().chain(takes).collect();
+        let locks = item.locked && changes.iter().any(|change| change.moves_or_reshapes().is_some());
+        let lock = |locked| locks.then_some(ItemAction::SetItemLock { id: item.id, locked });
+        lock(false).into_iter().chain(changes).chain(lock(true)).collect::<Vec<_>>()
     };
     items.into_iter().flat_map(of_item).collect()
 }
@@ -488,6 +493,25 @@ mod tests {
                 later: 0.25
             })
         );
+    }
+
+    /// A lock keeps an item where it is and as it plays, wherever its files
+    /// are: one refused would leave the whole song's as they were named.
+    #[test]
+    fn a_locked_items_takes_are_found_and_it_stays_locked() {
+        let mut locked = AudioItem::new("Media/One.wav").item(ItemId(1), TrackId(1), 0.0, 1.0);
+        let take = serde_json::json!({ "lane": 1, "data": AudioItem::new("Media/Two.wav").to_data() });
+        locked.takes = alloc::vec![serde_json::from_value(take).unwrap()];
+        locked.locked = true;
+        let mut items = Items::from_items([locked]);
+        for change in sources_changed(items.all(), |source| Some(alloc::format!("/Away/{source}"))) {
+            items.apply_in_place(&change).unwrap();
+        }
+        assert_eq!(
+            sources(items.all()).collect::<alloc::vec::Vec<_>>(),
+            ["/Away/Media/One.wav", "/Away/Media/Two.wav"]
+        );
+        assert!(items.get(ItemId(1)).unwrap().locked);
     }
 
     #[test]

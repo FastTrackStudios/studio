@@ -50,3 +50,7 @@ tempfile = "3"
 # The two stores' promises (tests/kept.rs).
 history-conformance.workspace = true
 project-file-conformance.workspace = true
+# A light show in its own file, saved beside the song (tests/lost.rs).
+show.workspace = true
+# A chart's text, changed outside twice (tests/lost.rs).
+song-chart.workspace = true

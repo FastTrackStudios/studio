@@ -52,7 +52,8 @@ pub(crate) struct Notices {
     pub tail: AtomicBool,
     /// `params.rescan`: the parameters' descriptions changed.
     pub rescan: AtomicBool,
-    /// `state.mark_dirty`.
+    /// `state.mark_dirty`, or its window closed: its state is worth
+    /// keeping again (`ParameterChange::State`).
     pub dirty: AtomicBool,
     /// The editor closed itself (`gui.closed`).
     pub editor_closed: AtomicBool,

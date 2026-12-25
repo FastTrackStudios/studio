@@ -11,6 +11,7 @@
 //! `6985ad98f`: "nothing to dither"); its one dither was an Airwindows
 //! float dither (`dsp-core/src/audio/dither.rs`), for float output.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use render::{Channels, FileType, Format, Hears, ListenError, Mixdown, PlannedFile, RenderRequest, RenderedFile, Sample, TAIL_QUIET_MS};
@@ -282,16 +283,48 @@ pub fn tapped(
     written.map(|()| true)
 }
 
+/// The first of `paths` that would take the place of a sound file the song
+/// plays: a render named as a track, in the folder its takes are in. The
+/// same file under another name (a link, other capitals where the disk
+/// makes no difference) is that file.
+///
+/// # Errors
+///
+/// [`render::RenderError::OverMedia`], with that path.
+pub(crate) fn over_no_media<'a>(song: &render::SongNow, paths: impl IntoIterator<Item = &'a Path>) -> Result<(), ListenError> {
+    let there: Vec<(&Path, PathBuf)> = paths
+        .into_iter()
+        .filter_map(|path| Some((path, path.canonicalize().ok()?)))
+        .collect();
+    if there.is_empty() {
+        return Ok(());
+    }
+    let played: BTreeSet<PathBuf> = song
+        .media
+        .iter()
+        .filter_map(|source| on_disk(&song.folder, source).canonicalize().ok())
+        .collect();
+    match there.into_iter().find(|(_, real)| played.contains(real)) {
+        Some((path, _)) => Err(ListenError::Render(render::RenderError::OverMedia {
+            path: path.display().to_string(),
+        })),
+        None => Ok(()),
+    }
+}
+
 /// Every file `request` makes of the song as it is, in order.
 ///
 /// # Errors
 ///
-/// The plan's refusals; a file type not written yet; the mix or the disk
+/// The plan's refusals; a file the song plays in the way; a file type not
+/// written yet; the mix or the disk
 /// failing; [`ListenError::Cancelled`] when the job was asked to stop (the
 /// file being written is left unwritten).
 pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -> Result<Vec<RenderedFile>, ListenError> {
     let song = mix.song();
     let files = render::plan(request, song.song()).map_err(ListenError::Render)?;
+    let paths: Vec<PathBuf> = files.iter().map(|file| on_disk(&song.folder, &file.path)).collect();
+    over_no_media(&song, paths.iter().map(PathBuf::as_path))?;
     if request.format.file_type != FileType::Wav {
         return write(Path::new(""), &[], request.format).map(|()| Vec::new());
     }

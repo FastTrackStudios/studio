@@ -153,6 +153,68 @@ fn a_note_dragged_is_one_step_and_undone_as_one() {
 }
 
 #[test]
+fn takes_that_werent_heard_are_said() {
+    let said = |answer| crate::screen::unheard(&answer);
+    assert_eq!(said(serde_json::json!({ "analysed": [], "silent": [3] })), None);
+    let gone = serde_json::json!({ "item": 3, "why": "there's no file at a.wav" });
+    assert_eq!(
+        said(serde_json::json!({ "unreadable": [gone] })).unwrap(),
+        "One take couldn't be heard: there's no file at a.wav"
+    );
+    assert!(
+        said(serde_json::json!({ "changed_meanwhile": [3, 4] }))
+            .unwrap()
+            .starts_with("2 takes changed")
+    );
+}
+
+/// An item with a second take playing: its notes are the ones shown, and an
+/// edit is written to it, never over the item's first take.
+#[test]
+fn a_second_take_playing_is_the_one_edited() {
+    use comping::{CompingAction, Lane, LaneId};
+    use item::{ItemAction, Take};
+    use project::{ProjectAction, lanes};
+
+    let mut room = room();
+    let engine = room.engine.clone();
+    let first = AudioItem::new("Media/first.wav").to_data();
+    let second = engine.project.state().items.get(LEAD).unwrap().data.clone();
+    let lanes = |action| {
+        ProjectAction::Lanes(lanes::LaneAction {
+            owner: lanes::Owner::Item(LEAD),
+            action,
+        })
+    };
+    let lane = |n, name: &str| CompingAction::AddLane {
+        lane: Lane::new(LaneId(n), name),
+        at: None,
+    };
+    let actions = vec![
+        lanes(lane(1, "1")),
+        lanes(lane(2, "2")),
+        ProjectAction::Item(ItemAction::SetTake {
+            id: LEAD,
+            take: Take::new(LaneId(2), 0.0, second),
+        }),
+        ProjectAction::Item(ItemAction::SetItemData {
+            id: LEAD,
+            data: first.clone(),
+        }),
+        lanes(CompingAction::PlayLane { lane: LaneId(2) }),
+    ];
+    engine.project.execute_all(actions).expect("two takes");
+    let mut window = opened(&mut room, LEAD);
+    key(&mut window, "<right>");
+    key(&mut window, "<up>");
+    let item = window.does(|screen| screen.project.peek().items.get(LEAD).unwrap().clone());
+    assert_eq!(item.data, first, "the first take is as it was");
+    let take = &item.take(LaneId(2)).unwrap().data;
+    assert_eq!(AudioItem::from_data(take).unwrap().source.0, "Media/lead.wav");
+    assert!((Tuning::from_data(take).unwrap().notes[0].pitch() - 59.0).abs() < 1e-9);
+}
+
+#[test]
 fn its_keys_pick_snap_split_and_put_back() {
     let mut room = room();
     let mut window = opened(&mut room, LEAD);
