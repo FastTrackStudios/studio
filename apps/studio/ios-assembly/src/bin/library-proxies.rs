@@ -1,6 +1,6 @@
 //! The bundled show's reference audio, made small enough to ship in the
 //! app (`scripts/bundle/ios.sh` with LIBRARY): each song's reference
-//! tracks found by the engine's own rule (`set_performance::reference_tracks`,
+//! tracks found by the engine's own rule (`reference_playback::reference_tracks`,
 //! what reference mode plays), each source they play listed, and the
 //! bundled copy's `.session` pointed at its proxy, `Proxies/<n>.m4a` in the
 //! song's folder, which the script encodes (AAC, which the engine decodes).
@@ -79,7 +79,7 @@ fn point(folder: &Path) -> Result<BTreeMap<String, String>, String> {
 /// Each source an audio item on a reference track plays (its takes' too),
 /// and the proxy it becomes: `Proxies/<n>.m4a`, numbered in source order.
 fn proxies_of(project: &ProjectState) -> BTreeMap<String, String> {
-    let reference = set_performance::reference_tracks(project);
+    let reference = reference_playback::reference_tracks(project);
     let mut sources: Vec<String> = Vec::new();
     for item in project
         .items

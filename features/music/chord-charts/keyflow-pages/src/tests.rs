@@ -2125,7 +2125,7 @@ mod import {
         assert_ne!(came.from, again.from, "never an overwrite");
         let before = window.in_runtime(|| keyflow.library.peek().len());
         let why = window
-            .in_runtime(|| keyflow.import_bytes("notes.cho", &[0xFF, 0xFE, 0x00, 0x01]))
+            .in_runtime(|| keyflow.import_bytes("notes.cho", &[0xFF, 0xFE, 0x00]))
             .expect_err("not a chart");
         assert!(!why.is_empty(), "it says why");
         assert_eq!(
@@ -3098,6 +3098,21 @@ mod live {
         assert_eq!(carried(had.len(), had, now), now.len());
         assert_eq!(carried(3, had, ""), 0);
         assert_eq!(carried(2, "♭♭\n", "♯\n"), 0, "never inside a letter");
+    }
+
+    #[test]
+    fn a_bar_is_followed_to_its_number_after_someone_elses_edit() {
+        let moved = |now: &str| crate::link::Moved::between("#G 92bpm 4/4\n\nVS 3\nG\nC\nD\n\nCH 2\nEm\nAm\n", now);
+        assert_eq!(
+            moved("#A 92bpm 4/4\n\nVS 3\nA\nD\nE\n\nCH 2\nF#m\nBm\n"),
+            None,
+            "every chord another, no bar moved"
+        );
+        let added = moved("#G 92bpm 4/4\n\nIN 1\nD\n\nVS 3\nG\nC\nD\n\nCH 2\nEm\nAm\n").expect("moved");
+        assert_eq!([1, 3, 5].map(|bar| added.bar(bar)), [Some(2), Some(4), Some(6)]);
+        assert_eq!([1, 2].map(|section| added.section(section)), [Some(2), Some(3)]);
+        let taken = moved("#G 92bpm 4/4\n\nVS 2\nG\nD\n\nCH 2\nEm\nAm\n").expect("moved");
+        assert_eq!([1, 2, 3, 4].map(|bar| taken.bar(bar)), [Some(1), None, Some(2), Some(3)]);
     }
 }
 

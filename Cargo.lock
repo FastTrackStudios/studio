@@ -12308,6 +12308,7 @@ dependencies = [
  "audio-item",
  "carrier",
  "chart",
+ "chart-document-text",
  "chart-playback",
  "chord-chart-view",
  "dioxus",
@@ -12328,6 +12329,7 @@ dependencies = [
  "launcher-view",
  "library-bundle",
  "midi-item",
+ "notation-view",
  "pollster",
  "project",
  "project-document",
@@ -18833,6 +18835,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "reference-playback"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "mixer",
+ "project",
+ "serde_json",
+ "song-base",
+ "track",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -20469,8 +20483,6 @@ dependencies = [
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
- "item",
- "mixer",
  "project",
  "serde_json",
  "set-playback",
@@ -20479,10 +20491,8 @@ dependencies = [
  "setlist-conformance",
  "setlist-fake",
  "song",
- "song-base",
  "song-key",
  "thiserror 2.0.21",
- "track",
 ]
 
 [[package]]
@@ -23036,6 +23046,7 @@ dependencies = [
  "recorder",
  "recording",
  "reference-compare",
+ "reference-playback",
  "render",
  "render-ahead",
  "render-ahead-player",
@@ -23148,8 +23159,8 @@ dependencies = [
  "lan-carrier",
  "launcher-model",
  "project",
+ "reference-playback",
  "session-text",
- "set-performance",
  "setlist",
  "setlist-files",
  "track",
@@ -23234,6 +23245,7 @@ dependencies = [
  "pollster",
  "progress-view",
  "project",
+ "reference-playback",
  "serde",
  "serde_json",
  "session-text",

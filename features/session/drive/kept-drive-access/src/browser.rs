@@ -1,12 +1,12 @@
 //! What a browser keeps: its Cache storage, for this origin alone, under a
 //! name of ours. (It may let it go when the device is short of room.)
 
-/// This browser. `left` says whether whoever was signed in signed out.
+/// This browser. `signed_in` says which sign-in is here.
 #[derive(Debug, Clone, Copy)]
 pub struct Browser {
     /// What the browser calls this store of its: what one keeps isn't in another.
     pub name: &'static str,
-    pub left: fn() -> bool,
+    pub signed_in: fn() -> Option<String>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -79,8 +79,8 @@ mod page {
             let _ = JsFuture::from(waited).await;
         }
 
-        fn left(&self) -> bool {
-            (self.left)()
+        fn signed_in(&self) -> Option<String> {
+            (self.signed_in)()
         }
 
         /// A Web Lock (typed by web-sys only behind a flag, so asked by name);
@@ -145,8 +145,8 @@ impl crate::Device for Browser {
         std::future::pending().await
     }
 
-    fn left(&self) -> bool {
-        (self.left)()
+    fn signed_in(&self) -> Option<String> {
+        (self.signed_in)()
     }
 
     async fn claim(&self, _key: &str) -> Option<crate::Claim> {
