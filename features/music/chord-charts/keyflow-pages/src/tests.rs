@@ -2384,6 +2384,62 @@ mod import {
         }
     }
 
+    /// The chart view: where the song is and the pencil, the progress, the
+    /// chart, the transport. The pencil swaps the transport for the palette
+    /// and back, and the bars over the chart stay.
+    #[test]
+    fn a_phone_s_pencil_brings_the_palette_in_the_transport_s_place_and_takes_it_away() {
+        BLOCKED.with(|cell| *cell.borrow_mut() = None);
+        let mut window = Headless::new(VirtualDom::new(Root), (402, 874), 0.0);
+        for frame in 1..=20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            window.settle(f64::from(frame));
+        }
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        let mut at = 20.0;
+        let mut until = |window: &mut Headless, what: &str, done: &dyn Fn(&mut Headless) -> bool| {
+            while !done(window) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                at += 10.0;
+                window.settle(at);
+                assert!(at < 60_000.0, "{what}");
+            }
+            at
+        };
+        until(&mut window, "a phone", &|window| window.in_runtime(|| keyflow.phone()));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        until(&mut window, "the new chart", &|window| drawn(window, "[data-kind=bar]"));
+        window.in_runtime(|| keyflow.touch_done());
+        let (transport, palette) = ("[data-phone=transport-row]", "[data-touch-bar]");
+        let reading = |window: &mut Headless| drawn(window, transport) && !drawn(window, palette);
+        let pencil = |window: &mut Headless, at: f64| {
+            let spot = window
+                .middle("[data-phone=chart-top] [data-phone=edit]")
+                .expect("the pencil over the chart");
+            window.down(spot, at);
+            window.up(spot, at + 10.0);
+        };
+        let now = until(&mut window, "the chart view", &reading);
+        assert!(
+            drawn(&window, "[data-phone=chart-top] [data-phone=practising]"),
+            "where the song is"
+        );
+        let progress = window.middle("[data-phone=progress]").expect("its progress");
+        pencil(&mut window, now);
+        let now = until(&mut window, "the palette", &|window| {
+            drawn(window, palette) && !drawn(window, transport)
+        });
+        assert!(drawn(&window, "[data-phone=edit][data-lit=true]"), "the pencil is lit");
+        assert_eq!(
+            window.middle("[data-phone=progress]"),
+            Some(progress),
+            "the bars over the chart stay"
+        );
+        pencil(&mut window, now);
+        until(&mut window, "the chart view again", &reading);
+        assert!(drawn(&window, "[data-phone=edit][data-lit=false]"));
+    }
+
     /// Whether the page is drawn nearer than it's read.
     fn near_now(window: &mut Headless) -> bool {
         let tree = window.tree();
