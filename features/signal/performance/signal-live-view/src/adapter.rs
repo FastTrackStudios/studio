@@ -2482,7 +2482,7 @@ mod tests {
             overrides.edit(edit).expect("an edit");
         }
         let (mut song, mut scope) = (rig.song, rig.scope);
-        scope.set(EditScope::Song);
+        scope.set(super::EditScope::Song);
         song.set(Some(SongOverridesNow {
             title: "Washed".into(),
             overrides,
@@ -2553,9 +2553,9 @@ mod tests {
                 patch: to.patch,
             };
             rig.show_tuner(true);
-            rig.perform_at(play.clone(), Instant::now(), true);
+            rig.perform_at(play.clone(), super::Instant::now(), true);
             assert!(rig.tuner.peek().shown);
-            rig.perform_at(play, Instant::now(), false);
+            rig.perform_at(play, super::Instant::now(), false);
             assert!(!rig.tuner.peek().shown);
         });
     }
