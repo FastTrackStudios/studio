@@ -29,8 +29,8 @@ pub struct Here<S> {
     changed: Rc<RefCell<BTreeMap<String, Entry>>>,
     /// Each place as this page last read or wrote it: anything else in it is another tab's.
     seen: Rc<RefCell<BTreeMap<String, Vec<u8>>>>,
-    /// Where this page's charts go whose place another tab changed, and as what.
-    beside: Rc<RefCell<BTreeMap<String, (String, String)>>>,
+    /// Where this page's charts go whose place another tab changed, and the number after their names.
+    beside: Rc<RefCell<BTreeMap<String, (String, usize)>>>,
 }
 
 impl<S: Device> Here<S> {
@@ -53,8 +53,7 @@ impl<S: Device> Here<S> {
     /// tab's chart in its place stays, and this goes beside it.
     pub async fn put(&self, chart: &OpenChart) -> bool {
         let (from, json) = loop {
-            let beside = self.beside.borrow().get(&chart.from).cloned();
-            let (from, title) = beside.unwrap_or_else(|| (chart.from.clone(), chart.title.clone()));
+            let (from, title) = self.place(&chart.from, &chart.title);
             let Ok(json) = serde_json::to_vec(&(&title, &chart.text)) else {
                 return false;
             };
@@ -62,7 +61,7 @@ impl<S: Device> Here<S> {
             if there.is_none_or(|there| there == json || self.seen.borrow().get(&from) == Some(&there)) {
                 break (from, json);
             }
-            let beside = self.free_beside(chart).await;
+            let beside = self.free_beside(&chart.from).await;
             self.beside.borrow_mut().insert(chart.from.clone(), beside);
         };
         let key = format!("{LIST}{from}");
@@ -85,23 +84,32 @@ impl<S: Device> Here<S> {
         false
     }
 
-    /// A place beside `chart`'s that nothing is in, and what it is called there.
-    async fn free_beside(&self, chart: &OpenChart) -> (String, String) {
-        let stem = chart.from.strip_suffix(".kf").unwrap_or(&chart.from);
+    /// Where the chart this page has at `from` is here, and what `title` is there.
+    fn place(&self, from: &str, title: &str) -> (String, String) {
+        match self.beside.borrow().get(from) {
+            Some((beside, number)) => (beside.clone(), format!("{title} {number}")),
+            None => (from.to_owned(), title.to_owned()),
+        }
+    }
+
+    /// A place beside `from` that nothing is in, and its number.
+    async fn free_beside(&self, from: &str) -> (String, usize) {
+        let stem = from.strip_suffix(".kf").unwrap_or(from);
         let mut number = 2;
         loop {
             let from = format!("{stem} {number}.kf");
             let is_ours = self.changed.borrow().contains_key(&from);
             if !is_ours && self.device.get(&format!("{LIST}{from}")).await.is_none() {
-                return (from, format!("{} {number}", chart.title));
+                return (from, number);
             }
             number += 1;
         }
     }
 
-    /// What the chart this page has at `from` is called here, when it was put beside another tab's.
-    fn kept_as(&self, from: &str) -> Option<String> {
-        self.beside.borrow().get(from).map(|(_, title)| title.clone())
+    /// What `chart` is called here, when it was put beside another tab's.
+    fn kept_as(&self, chart: &OpenChart) -> Option<String> {
+        let (from, title) = self.place(&chart.from, &chart.title);
+        (from != chart.from).then_some(title)
     }
 
     /// The charts here that don't read, as they are.
@@ -128,40 +136,64 @@ impl<S: Device> Here<S> {
         self.changed.borrow_mut().insert(chart.from.clone(), entry);
     }
 
-    /// What's here, and what this page has that couldn't be put here.
+    /// What's here, and what this page has that isn't: it couldn't be put
+    /// here, or another tab has written in its place since.
     pub async fn all(&self) -> Vec<Entry> {
-        let mut charts = self.charts().await;
-        for changed in self.changed.borrow().values() {
-            let mut changed = changed.clone();
-            if let Some((from, title)) = self.beside.borrow().get(&changed.from).cloned() {
-                (changed.from, changed.title) = (from, title);
-            }
-            match charts.iter_mut().find(|chart| chart.from == changed.from) {
-                Some(chart) => *chart = changed,
-                None => charts.push(changed),
+        let there = self.read().await;
+        let seen = self.seen.borrow().clone();
+        let mut charts: Vec<Entry> = there.iter().map(|(chart, _)| chart.clone()).collect();
+        let changed: Vec<Entry> = self.changed.borrow().values().cloned().collect();
+        for mut changed in changed {
+            (changed.from, changed.title) = self.place(&changed.from, &changed.title);
+            let Some(at) = there.iter().position(|(chart, _)| chart.from == changed.from) else {
+                charts.push(changed);
+                continue;
+            };
+            let (chart, json) = &there[at];
+            if seen.get(&changed.from) == Some(json) {
+                charts[at] = changed;
+            } else if chart.text != changed.text {
+                let (from, number) = self.free_beside(&changed.from).await;
+                changed.title = format!("{} {number}", changed.title);
+                changed.from = from;
+                charts.push(changed);
             }
         }
         charts
     }
 
-    /// What's here, oldest first.
+    /// What's here, oldest first: what the page shows of each place, from now on.
     pub async fn charts(&self) -> Vec<Entry> {
+        let there = self.read().await;
+        let mut seen = self.seen.borrow_mut();
+        there
+            .into_iter()
+            .map(|(chart, json)| {
+                seen.insert(chart.from.clone(), json);
+                chart
+            })
+            .collect()
+    }
+
+    /// Each chart here that reads, and as it is kept.
+    async fn read(&self) -> Vec<(Entry, Vec<u8>)> {
         let mut charts = Vec::new();
         for from in self.list().await {
-            let kept = self.device.get(&format!("{LIST}{from}")).await;
-            let Some(json) = kept else { continue };
+            let Some(json) = self.device.get(&format!("{LIST}{from}")).await else {
+                continue;
+            };
             let Ok((title, text)) = serde_json::from_slice(&json) else {
                 continue;
             };
-            self.seen.borrow_mut().insert(from.clone(), json);
-            charts.push(Entry {
+            let chart = Entry {
                 title,
                 from,
                 text,
                 song: None,
                 snippet: false,
                 unread: false,
-            });
+            };
+            charts.push((chart, json));
         }
         charts
     }
@@ -209,7 +241,7 @@ pub fn keeps<S: Device + Clone + 'static>(here: Here<S>, own: Own, was: String, 
             let mut beside = None;
             while let Some((_, chart)) = next {
                 kept &= here.put(&chart).await;
-                beside = here.kept_as(&chart.from);
+                beside = here.kept_as(&chart);
                 next = waiting.done();
             }
             if !kept {

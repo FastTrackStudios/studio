@@ -1228,6 +1228,15 @@ mod here {
             for text in ["VS 4\nC", "VS 4\nD"] {
                 assert!(second.put(&chart("tide.kf", "Tide", text)).await);
             }
+            // A copy taken in a tab has both, and the other's place isn't its own by that.
+            let stale = Here::new(device.clone());
+            stale.charts().await;
+            stale.had(&chart("tide.kf", "Tide", "VS 4\nH"));
+            assert!(first.put(&chart("tide.kf", "Tide", "VS 4\nB7")).await);
+            let copied = stale.all().await;
+            assert!(["B7", "H"].iter().all(|text| copied.iter().any(|chart| chart.text[5..] == **text)));
+            assert!(stale.put(&chart("tide.kf", "Harbor", "VS 4\nH")).await);
+            assert!(first.put(&chart("tide.kf", "Tide", "VS 4\nB")).await, "its own still");
             // Both press New chart.
             assert!(first.put(&chart("untitled.kf", "Untitled", "VS 4\nF")).await);
             assert!(second.put(&chart("untitled.kf", "Untitled", "VS 4\nG")).await);
@@ -1237,6 +1246,7 @@ mod here {
                 ("Tide", "B"),
                 ("Tide 2", "E"),
                 ("Tide 3", "D"),
+                ("Harbor 4", "H"),
                 ("Untitled", "F"),
                 ("Untitled 2", "G"),
             ];
