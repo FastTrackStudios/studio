@@ -691,18 +691,20 @@ web-app-session:
     just engine-into target/dx/session/release/web/public/engine
     just landing-into session target/dx/session/release/web/public
 
-# Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
-# track audio, so no engine.
+# Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain), and the
+# engine, for the song's reference.
 web-app-ignition:
     rm -rf target/dx/ignition/release/web/public
     cd apps/ignition && dx bundle --platform web -p ignition --release
     just stage-into target/dx/ignition/release/web/public/stage stage
+    just engine-into target/dx/ignition/release/web/public/engine
     just landing-into ignition target/dx/ignition/release/web/public
 
 # Ignition's web page while working on it, hot-reloaded, on every interface
 # (port 8082): the stage's page beside it in apps/ignition/public/stage.
 web-serve-ignition port="8082":
     test -d apps/ignition/public/stage || just stage-into apps/ignition/public/stage stage
+    test -d apps/ignition/public/engine || just engine-into apps/ignition/public/engine
     # No Rust hot-patching (RSX and CSS still reload in place): its fat binary
     # links all of wasi-libc, which wants compiler-rt's soft-float builtins.
     cd apps/ignition && dx serve --platform web -p ignition --addr 0.0.0.0 --port {{port}} --hot-patch false
