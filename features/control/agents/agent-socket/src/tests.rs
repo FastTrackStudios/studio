@@ -31,10 +31,6 @@ impl Host for Fake {
         }
     }
     fn run_on(&self, song: &str, request: Request) -> Result<Option<Value>, Refusal> {
-        self.asked
-            .lock()
-            .unwrap()
-            .push((None, request.action.name().to_string(), request.by));
         Ok(Some(json!({ "ran": request.action.name().to_string(), "on": song })))
     }
     fn windows(&self) -> Value {
