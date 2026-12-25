@@ -1514,16 +1514,7 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
             run(&engine, "perform.next_song", json!({})).unwrap();
             let after = current(&engine);
             // The song coming in edited (as its key is, from the setlist).
-            engine
-                .project
-                .execute(
-                    audio_item::AudioItemAction::SetItemGain {
-                        id: item::ItemId(1),
-                        gain: 1.5,
-                    }
-                    .into(),
-                )
-                .unwrap();
+            run(&engine, "audio_item.set_item_gain", json!({"id": 1, "gain": 1.5})).unwrap();
             (engine.transport.now() < landing.at).then(|| {
                 assert_eq!(after, second, "the song coming in, not the one after it");
                 (second, landing)
