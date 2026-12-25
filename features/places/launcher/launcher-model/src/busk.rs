@@ -460,6 +460,9 @@ pub struct Busk {
     pub talking: bool,
     /// The stage held (walk-in, blue or black out), over everything.
     pub hold: Option<Hold>,
+    /// It was pressed (else an ending brought it).
+    #[serde(default)]
+    pub hold_pressed: bool,
     /// The energy fader, 0 to 1 (a look's steps are read at it).
     pub energy: f32,
     /// The focus fader, 0 (dark) to 1 (all).
@@ -549,6 +552,7 @@ impl Default for Busk {
             auto: false,
             talking: false,
             hold: None,
+            hold_pressed: false,
             energy: 1.0 / 3.0,
             focus: 1.0,
             leads: Vec::new(),
@@ -790,21 +794,27 @@ fn hit(item: &FxItem, down: bool) -> Drive {
 }
 
 impl Busk {
+    /// AUTO's planner picks no more: the fill it holds let go.
+    fn planner_off(&mut self) -> Vec<Drive> {
+        match self.planner.let_go() {
+            Some(item) if self.fill.as_ref() == Some(&item) => self.press(BuskPress::Fill(None)),
+            _ => Vec::new(),
+        }
+    }
+
     /// What `press` does to the controls, and what it asks of the desk.
     pub fn press(&mut self, press: BuskPress) -> Vec<Drive> {
         let mut out = Vec::new();
         match press {
             BuskPress::Auto => {
                 self.auto = !self.auto;
-                if !self.auto
-                    && let Some(item) = self.planner.let_go()
-                    && self.fill.as_ref() == Some(&item)
-                {
-                    out.extend(self.press(BuskPress::Fill(None)));
+                if !self.auto {
+                    out.extend(self.planner_off());
                 }
             }
             BuskPress::PlanMode => {
                 self.plan_mode = !self.plan_mode;
+                out.extend(self.planner_off());
                 self.plan.follow();
                 self.taken = Taken::default();
             }
@@ -836,6 +846,7 @@ impl Busk {
                 if let Some(was) = self.hold.replace(hold) {
                     out.push(Drive::HoldOff { hold: was });
                 }
+                self.hold_pressed = true;
                 out.push(Drive::Hold { hold, fade: 0.0 });
             }
             BuskPress::Change { change, at } => match (self.took(&change), self.go, self.next_downbeat(at)) {
@@ -1162,6 +1173,7 @@ impl Busk {
         while self.due.first().is_some_and(|(at, _)| *at <= now) {
             let (_, drive) = self.due.remove(0);
             if let Drive::Hold { hold, .. } = drive {
+                self.hold_pressed = false;
                 // One hold at a time: the one before let go first.
                 if let Some(was) = self.hold.replace(hold).filter(|was| *was != hold) {
                     out.push(Drive::HoldOff { hold: was });

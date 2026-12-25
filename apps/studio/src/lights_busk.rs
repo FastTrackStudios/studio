@@ -980,11 +980,11 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                     }
                 }
                 let planned = busk.peek().auto && busk.peek().plan_mode;
-                if busk.peek().plan.holds() && !(planned && playing) {
+                if busk.peek().plan.at_work() && !(planned && playing) {
                     // The song stopped, or the plan is off: nothing it holds
                     // (a black out, a fill) stays on without it.
                     let mut plan = busk.peek().plan.clone();
-                    let acts = if planned { plan.stopped() } else { plan.let_go() };
+                    let acts = plan.let_go();
                     busk.write().plan = plan;
                     plan_acts(&screen, busk, acts, &launcher_model::plan_player::Clock::default());
                 }

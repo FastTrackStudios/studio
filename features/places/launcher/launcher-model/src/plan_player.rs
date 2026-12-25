@@ -83,11 +83,11 @@ impl Clock {
 const EDGE: f64 = 1e-6;
 
 /// How far past the place a playhead was put a tick may be, in beats.
-const LANDED: f64 = 0.25;
+const LANDED: f64 = 0.5;
 
 /// The furthest a song plays on between two ticks, in beats: past it, the
 /// playhead was moved.
-const FURTHEST: f64 = 4.0;
+const FURTHEST: f64 = 2.0;
 
 /// What the plan presses.
 #[derive(Debug, Clone, PartialEq)]
@@ -158,6 +158,12 @@ pub struct PlanPlayer {
     /// overlay, or an older plan's `talking` focus): its next section
     /// takes it off. A person's own Talking stays theirs.
     talking: bool,
+    /// Talking was on as this tick began: a person's, when the plan's isn't.
+    talked: bool,
+    /// What the busk plays for a held action of the plan's, as pressed.
+    pressed: Vec<(String, Option<crate::live_fx::FxItem>)>,
+    /// Let go, and not played since.
+    stopped: bool,
 }
 
 /// Energy moves the plan doesn't send (a ramp's step under it).
@@ -214,34 +220,72 @@ impl PlanPlayer {
     /// laid the plan waits: only what it holds is let go, when it's due, and
     /// the section playing when the hold ends is pressed then.
     pub fn play(&mut self, clock: &Clock, busk: &crate::busk::Busk) -> Vec<PlanAct> {
+        self.keep_own(busk);
         let laid = |hold| self.releases.iter().any(|(_, act)| *act == PlanAct::Unhold(hold));
-        if busk.hold.is_none_or(laid) {
+        if !busk.hold_pressed || busk.hold.is_none_or(laid) {
             return self.tick(clock, busk.energy);
         }
-        self.last_beat = Some(clock.beat);
-        self.due(clock)
+        let mut out = self.moved(clock).1;
+        out.extend(self.due(clock));
+        out
     }
 
-    /// Whether anything it pressed is still held.
+    /// What a person put up in place of the plan's (a fill, a hit, a black
+    /// out), or had up before it (Talking), isn't the plan's to let go.
+    fn keep_own(&mut self, busk: &crate::busk::Busk) {
+        self.talked = busk.talking;
+        self.releases
+            .retain(|(_, act)| !matches!(act, PlanAct::Unhold(hold) if busk.hold != Some(*hold)));
+        for (action, now) in [("fill", &busk.fill), ("hit", &busk.hit)] {
+            let due = |(_, act): &(f64, PlanAct)| matches!(act, PlanAct::Release { action: held, .. } if held == action);
+            if !self.releases.iter().any(due) {
+                continue;
+            }
+            match self.pressed.iter().find(|(held, _)| held == action) {
+                None => self.pressed.push((action.to_owned(), now.clone())),
+                Some((_, item)) if item.is_none() || item != now => self.releases.retain(|release| !due(release)),
+                Some(_) => {}
+            }
+        }
+    }
+
+    /// Whether it has played since it was last let go: something of it may
+    /// still be up.
     #[must_use]
-    pub fn holds(&self) -> bool {
-        self.talking || !self.releases.is_empty()
+    pub fn at_work(&self) -> bool {
+        self.last_beat.is_some() && !self.stopped
     }
 
-    /// The song stopped: what the plan holds, let go.
-    pub fn stopped(&mut self) -> Vec<PlanAct> {
-        self.releases.drain(..).map(|(_, act)| act).collect()
-    }
-
-    /// The plan is over (AUTO off, another song): what it holds let go, its
-    /// talking light with it.
+    /// The song stopped or changed, or the plan is off: what it holds let
+    /// go, its talking light with it.
     pub fn let_go(&mut self) -> Vec<PlanAct> {
-        let mut out = self.stopped();
+        self.stopped = true;
+        let mut out: Vec<PlanAct> = self.releases.drain(..).map(|(_, act)| act).collect();
         if std::mem::take(&mut self.talking) {
+            self.section = None;
             out.push(PlanAct::Talking(false));
         }
-        self.section = None;
         out
+    }
+
+    /// The clock is at `clock` now: the beat played from (not included), and
+    /// what's let go. Moved back (a seek, a loop), it's played again from
+    /// here; moved on, or started, what was skipped isn't pressed.
+    fn moved(&mut self, clock: &Clock) -> (f64, Vec<PlanAct>) {
+        let last = self.last_beat.replace(clock.beat);
+        let stopped = std::mem::take(&mut self.stopped);
+        let mut out = Vec::new();
+        let back = last.is_some_and(|last| clock.beat + 0.25 < last);
+        if back {
+            self.fired.clear();
+            self.section = None;
+            out.extend(self.releases.drain(..).map(|(_, act)| act));
+        }
+        let from = match last {
+            Some(last) if !back && !stopped && clock.beat - last <= FURTHEST => last,
+            _ => clock.landed(),
+        };
+        (from, out)
     }
 
     /// What it holds that's due to be let go.
@@ -265,19 +309,7 @@ impl PlanPlayer {
     /// What to press at `clock`, the busk showing `look`, `energy` and
     /// `focus` now.
     pub fn tick(&mut self, clock: &Clock, energy: f32) -> Vec<PlanAct> {
-        let mut out = Vec::new();
-        // Moved back (a seek, a loop): played again from here. Moved on: what
-        // was skipped isn't pressed.
-        let back = self.last_beat.is_some_and(|last| clock.beat + 0.25 < last);
-        if back {
-            self.fired.clear();
-            self.section = None;
-            out.extend(self.stopped());
-        }
-        let from = match self.last_beat {
-            Some(last) if !back && clock.beat - last <= FURTHEST => last,
-            _ => clock.landed(),
-        };
+        let (from, mut out) = self.moved(clock);
         // A person's energy: theirs until the next section.
         if self.sent.is_some_and(|sent| (sent - energy).abs() > 0.01) {
             self.taken = true;
@@ -306,7 +338,6 @@ impl PlanPlayer {
         }
         out.extend(self.cued(clock, from));
         out.extend(self.due(clock));
-        self.last_beat = Some(clock.beat);
         out
     }
 
@@ -318,7 +349,7 @@ impl PlanPlayer {
         let look = library.looks.get(&section.look);
         if look.is_some_and(|l| l.kind == "overlay") {
             // Talking over the look before it, which plays on.
-            self.talking = true;
+            self.talking |= !self.talked;
             return vec![PlanAct::Talking(true)];
         }
         let name = look.map_or_else(|| section.look.clone(), |l| l.name.clone());
@@ -337,7 +368,7 @@ impl PlanPlayer {
         }];
         if talking || self.talking {
             out.push(PlanAct::Talking(talking));
-            self.talking = talking;
+            self.talking = talking && (self.talking || !self.talked);
         }
         let preset = section.preset.clone().unwrap_or_else(|| plan.preset.clone());
         // A section's preset that isn't a preset is a variant of the song's.
@@ -421,7 +452,7 @@ impl PlanPlayer {
 
     /// One press, and its letting go when it holds.
     #[allow(clippy::too_many_arguments, reason = "a press is these, as the plan writes them")]
-    fn press(
+    pub(crate) fn press(
         &mut self,
         id: String,
         action: &str,
@@ -431,6 +462,10 @@ impl PlanPlayer {
         target: Option<Target>,
         clock: &Clock,
     ) -> Vec<PlanAct> {
+        // In place of the one before, which has nothing left to let go.
+        self.releases
+            .retain(|(_, act)| !matches!(act, PlanAct::Release { action: held, .. } if held == action));
+        self.pressed.retain(|(held, _)| held != action);
         let held = matches!(action, "fill" | "stop" | "stop-groove" | "ending");
         if held {
             let long = f64::from(beats.unwrap_or(clock.beats_per_bar as f32));
@@ -496,10 +531,11 @@ fn energy_at(energy: &Energy, clock: &Clock, start: f64, end: f64) -> Option<f32
         } => {
             let long = (end - start).max(1e-6);
             let mut through = ((clock.beat - start) / long).clamp(0.0, 1.0);
-            if let Some(bars) = steps_every_bars.filter(|b| *b > 0) {
-                let step = f64::from(bars) * clock.beats_per_bar.max(1.0);
-                let steps = (long / step).ceil().max(1.0);
-                through = (((clock.beat - start) / step).floor() / (steps - 1.0).max(1.0)).clamp(0.0, 1.0);
+            if let Some(every) = steps_every_bars.filter(|b| *b > 0) {
+                // Counted in bars, whatever their meters.
+                let steps_to = |beat: f64| (clock.bar_of(beat) - clock.bar_of(start)) / f64::from(every);
+                let steps = (steps_to(end) - EDGE).ceil().max(1.0);
+                through = ((steps_to(clock.beat) + EDGE).floor() / (steps - 1.0).max(1.0)).clamp(0.0, 1.0);
             }
             Some((from + (to - from) * through as f32).clamp(0.0, 1.0))
         }

@@ -226,18 +226,15 @@ fn a_controller_gone_lets_go_of_what_it_held() {
     };
     apply(&mut host, &mut busk, 0.0);
     phone.poll(1.0);
-    phone.press(BuskPress::Fill(Some(white.item.clone())), 2.0).unwrap();
-    phone.press(BuskPress::Fill(None), 2.0).unwrap();
+    phone.press(BuskPress::Fill(Some(white.item.clone()))).unwrap();
+    phone.press(BuskPress::Fill(None)).unwrap();
     phone
-        .press(
-            BuskPress::Hit {
-                item: Some(white),
-                at: 2.0,
-            },
-            2.0,
-        )
+        .press(BuskPress::Hit {
+            item: Some(white),
+            at: 2.0,
+        })
         .unwrap();
-    phone.press(BuskPress::Groove { down: true, at: 2.0 }, 2.0).unwrap();
+    phone.press(BuskPress::Groove { down: true, at: 2.0 }).unwrap();
     apply(&mut host, &mut busk, 3.0);
     assert!(busk.hit.is_some() && busk.groove.is_some());
     drop(phone);
@@ -265,19 +262,19 @@ fn letting_go_of_a_hit_another_took_leaves_it_held() {
     apply(&mut host, &mut busk, 0.0);
     first.poll(1.0);
     second.poll(1.0);
-    first.press(hit("white"), 2.0).unwrap();
+    first.press(hit("white")).unwrap();
     apply(&mut host, &mut busk, 2.0);
-    second.press(hit("red"), 2.0).unwrap();
+    second.press(hit("red")).unwrap();
     apply(&mut host, &mut busk, 2.0);
-    first.press(BuskPress::Hit { item: None, at: 3.0 }, 3.0).unwrap();
+    first.press(BuskPress::Hit { item: None, at: 3.0 }).unwrap();
     assert!(apply(&mut host, &mut busk, 3.0).is_empty());
     assert!(busk.hit.is_some(), "the second finger is still down");
-    second.press(BuskPress::Hit { item: None, at: 4.0 }, 4.0).unwrap();
+    second.press(BuskPress::Hit { item: None, at: 4.0 }).unwrap();
     apply(&mut host, &mut busk, 4.0);
     assert!(busk.hit.is_none());
     // Latched on the first, tapped off on the second, which never held it.
-    first.press(hit("white"), 5.0).unwrap();
-    second.press(BuskPress::Hit { item: None, at: 6.0 }, 6.0).unwrap();
+    first.press(hit("white")).unwrap();
+    second.press(BuskPress::Hit { item: None, at: 6.0 }).unwrap();
     apply(&mut host, &mut busk, 6.0);
     assert!(busk.hit.is_none());
 }

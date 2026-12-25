@@ -625,10 +625,10 @@ mod plan {
     }
 
     /// Cues on 2.1, 3.1 and 20.1.
-    const CUES: &str = r#"{"version": 1, "cues": [
-        {"id": "two", "what": "hit", "at": "2.1"},
-        {"id": "three", "what": "hit", "at": "3.1"},
-        {"id": "late", "what": "hit", "at": "20.1"}
+    const CUES: &str = r#"{"song": "t", "about": "t", "cues": [
+        {"id": "two", "what": "hit", "when": {"at": "2.1"}},
+        {"id": "three", "what": "hit", "when": {"at": "3.1"}},
+        {"id": "late", "what": "hit", "when": {"at": "20.1"}}
     ]}"#;
 
     /// Moved on, only what falls where it lands is pressed; in a loop, the
@@ -684,7 +684,8 @@ mod plan {
     fn a_plans_black_out_goes_with_it_and_a_persons_stays() {
         use crate::busk::{Busk, BuskPress};
         use crate::plan_player::as_presses;
-        let dark = r#"{"version": 1, "cues": [{"id": "dark", "what": "blackout", "at": "2.1", "duration_beats": 8}]}"#;
+        let dark =
+            r#"{"song": "t", "about": "t", "cues": [{"id": "dark", "what": "blackout", "when": {"at": "2.1"}, "duration_beats": 8}]}"#;
         let mut player = PlanPlayer::new(&template(), dark);
         let mut busk = Busk::default();
         busk.hold = None;
@@ -699,8 +700,8 @@ mod plan {
             let acts = player.play(&clock(beat), &busk);
             press(&mut busk, acts);
         }
-        assert!(busk.hold == Some(Hold::BlackOut) && player.holds());
-        let acts = player.stopped();
+        assert!(busk.hold == Some(Hold::BlackOut) && player.at_work());
+        let acts = player.let_go();
         press(&mut busk, acts);
         assert_eq!(busk.hold, None, "the song stopped in it");
 
@@ -715,6 +716,57 @@ mod plan {
         assert!(
             acts.iter().any(|act| matches!(act, PlanAct::Look { .. })),
             "the verse's look: {acts:?}"
+        );
+    }
+
+    /// A person's fill put up over the plan's isn't let go with it, nor a
+    /// black out laid after its own; its own ending's walk-in is no hold of a
+    /// person's: the plan plays on after it.
+    #[test]
+    fn a_plan_lets_go_only_of_its_own() {
+        use crate::busk::{Busk, BuskPress};
+        use crate::live_fx::FxItem;
+        let cues =
+            r#"{"song": "t", "about": "t", "cues": [{"id": "dark", "what": "blackout", "when": {"at": "2.1"}, "duration_beats": 8}]}"#;
+        let effect = |name: &str| Some(FxItem::Effect(name.to_owned()));
+        let mut player = PlanPlayer::new("", cues);
+        let mut busk = Busk::default();
+        assert!(player.play(&clock(4.0), &busk).contains(&PlanAct::Hold {
+            hold: Hold::BlackOut,
+            beats: 8.0
+        }));
+        let _ = busk.press(BuskPress::Hold(Hold::BlackOut));
+        assert!(player.play(&clock(5.0), &busk).is_empty());
+        let _ = busk.press(BuskPress::Hold(Hold::BlackOut));
+        assert!(player.play(&clock(6.0), &busk).is_empty());
+        let _ = busk.press(BuskPress::Hold(Hold::BlackOut));
+        for beat in [8.0, 10.0, 12.0, 13.0] {
+            assert!(player.play(&clock(beat), &busk).is_empty(), "a person's, at {beat}");
+        }
+
+        for (theirs, let_go) in [(effect("theirs"), false), (effect("plans"), true)] {
+            let mut player = PlanPlayer::new("", "");
+            let mut busk = Busk::default();
+            player.play(&clock(0.0), &busk);
+            player.press("f".into(), "fill", None, Some(4.0), None, None, &clock(0.0));
+            busk.fill = effect("plans");
+            player.play(&clock(1.0), &busk);
+            busk.fill = theirs;
+            let acts: Vec<PlanAct> = [2.0, 3.0, 4.0].iter().flat_map(|beat| player.play(&clock(*beat), &busk)).collect();
+            assert_eq!(!acts.is_empty(), let_go, "{acts:?}");
+        }
+
+        let mut player = PlanPlayer::new(&template(), "");
+        let busk = Busk {
+            hold: Some(Hold::WalkIn),
+            hold_pressed: false,
+            ..Busk::default()
+        };
+        assert!(
+            player
+                .play(&clock(0.0), &busk)
+                .iter()
+                .any(|act| matches!(act, PlanAct::Look { .. }))
         );
     }
 
