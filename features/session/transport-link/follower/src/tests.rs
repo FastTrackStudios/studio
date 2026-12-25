@@ -27,6 +27,7 @@ fn cue(entry: u64, seconds: f64, stamp: f64, section: Option<&str>) -> Cue {
         },
         section: section.map(str::to_owned),
         looping: None,
+        nth: None,
     }
 }
 
@@ -161,6 +162,7 @@ fn show(entry: u64, seconds: f64, playing: bool, rate: f64) -> Followed {
         seconds,
         playing,
         section: None,
+        nth: 1,
         rate,
         looping: None,
     }
@@ -362,4 +364,16 @@ fn a_show_stopped_in_another_song_stops_what_plays_here() {
         chaser.moves(&show(2, 10.0, false, 1.0), here(1, 60.0, true), 0.0),
         vec![Move::GoToSong { entry: 2 }, Move::Stop]
     );
+}
+
+#[test]
+fn the_second_chorus_is_the_second() {
+    let span = |name: &str, start: f64| Span {
+        start,
+        end: start + 10.0,
+        name: name.into(),
+    };
+    let spans = [span("Chorus", 0.0), span("Verse", 10.0), span("chorus ", 20.0)];
+    let nth = |seconds| crate::nth_at(&spans, seconds);
+    assert_eq!((nth(1.0), nth(11.0), nth(21.0), nth(31.0)), (Some(1), Some(1), Some(2), None));
 }

@@ -613,6 +613,11 @@ impl SamplerBlock {
         self.engine.set_release_frames(sampler_dsp::engine::ms_to_frames(ms, sr));
     }
 
+    /// Whether the release set is the player's own, over the pack's.
+    pub fn set_own_release(&mut self, own: bool) {
+        self.engine.set_own_release(own);
+    }
+
     /// Test/render override: pin RR-bearing triggers to a specific round-robin
     /// slot (`None` restores normal CC59 / cycle / random). See
     /// [`SampleEngine::set_forced_rr`].

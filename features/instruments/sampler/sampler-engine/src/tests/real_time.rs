@@ -117,8 +117,9 @@ fn fixed_render() -> (u64, f32) {
 }
 
 /// What the fixed render is, since a voice that makes room for another fades
-/// out from where it is and the volume controller glides.
-const RECORDED: u64 = 0x8dc7_364c_fefd_3e8c;
+/// out from where it is, the volume controller glides and the release set is
+/// taken as it is, however short.
+const RECORDED: u64 = 0xce0d_0892_1d21_0f88;
 
 #[test]
 fn the_fixed_render_is_what_it_was_to_the_bit() {

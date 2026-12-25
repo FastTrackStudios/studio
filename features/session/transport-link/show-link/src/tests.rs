@@ -33,6 +33,7 @@ fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
         },
         section: None,
         looping: None,
+        nth: None,
     }
 }
 
@@ -111,31 +112,6 @@ fn a_follower_that_loses_the_host_reads_lost_and_follows_on_from_the_last_cue() 
     assert!(matches!(link.status(3_000.0), Status::Lost { .. }), "{:?}", link.status(3_000.0));
     let wanted = link.wanted(3_000.0).expect("the last cue kept");
     assert!(wanted.playing && (wanted.seconds - 63.0).abs() < 0.1, "playing on: {wanted:?}");
-}
-
-/// Session started again mid-set: its clock starts over, so the old
-/// clock's offset and cue say nothing of where the new one is.
-#[test]
-fn a_host_started_again_is_followed_on_its_own_clock_only() {
-    let network = FakeNetwork::new();
-    let (mut host, mut link) = pair(&network);
-    link.poll(0.0);
-    host.poll(900_000.0);
-    host.publish(cue(3, 60.0, true, 900_000.0), 900_000.0);
-    link.poll(0.0);
-    assert!((link.wanted(0.0).expect("up").seconds - 60.0).abs() < 1e-6);
-    drop(host);
-    link.poll(1_000.0);
-    let again: CarrierRef = Arc::new(network.join(HOST));
-    let mut host = ShowHost::new(again);
-    // Its cue is here before a ping has been answered.
-    host.publish(cue(3, 5.0, true, 200.0), 200.0);
-    link.poll(2_000.0);
-    assert_eq!(link.wanted(2_000.0), None, "its clock isn't known yet");
-    host.poll(200.0);
-    link.poll(2_000.0);
-    let wanted = link.wanted(2_000.0).expect("known");
-    assert!((wanted.seconds - 5.0).abs() < 1e-6, "{wanted:?}");
 }
 
 #[test]
@@ -253,4 +229,32 @@ fn a_loop_turns_back_on_time_on_the_follower() {
     assert!((at(400.0) - 19.9).abs() < 1e-9);
     assert!((at(600.0) - 10.1).abs() < 1e-9, "{}", at(600.0));
     assert_eq!(link.looping(), Some((10.0, 20.0)));
+}
+
+/// The host's app started again: its clock starts over. Its first cue waits
+/// for the clocks' new offset instead of being read hours out.
+#[test]
+fn a_host_started_again_is_read_on_its_new_clock() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    // The host has run for an hour, the follower for none.
+    link.poll(0.0);
+    host.poll(3_600_000.0);
+    link.poll(0.0);
+    host.publish(cue(2, 10.0, true, 3_600_000.0), 3_600_000.0);
+    link.poll(0.0);
+    assert!((link.wanted(0.0).expect("a cue").seconds - 10.0).abs() < 0.01);
+    drop(host);
+    link.poll(1_000.0);
+    // Again, from zero, on the next song.
+    let mut host = ShowHost::new(Arc::new(network.join(HOST)));
+    host.poll(0.0);
+    host.publish(cue(3, 5.0, true, 0.0), 0.0);
+    link.poll(2_000.0);
+    assert_eq!(link.wanted(2_000.0).expect("a cue").entry, Some(2), "not placed yet");
+    host.poll(0.0);
+    assert!(link.poll(2_000.0), "news once it's placed");
+    let wanted = link.wanted(2_000.0).expect("a cue");
+    assert_eq!(wanted.entry, Some(3));
+    assert!((wanted.seconds - 5.0).abs() < 0.01, "{wanted:?}");
 }

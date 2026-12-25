@@ -3550,7 +3550,7 @@ impl Screen {
             .chain(value_unapplied.into_iter().map(|u| (u.change, u.why)))
             .chain(midi_unapplied.into_iter().map(|u| (u.change, u.why)));
         for (change, why) in unapplied {
-            tracing::warn!(place = %change.place, does = %change.does, why, "keys: a mouse binding of yours didn't apply");
+            tracing::warn!(place = %change.place, asked = %change.does, why, "keys: a mouse binding of yours didn't apply");
         }
         {
             let mut map = self.mouse.0.borrow_mut();
@@ -4001,6 +4001,7 @@ pub fn App() -> Element {
             }
             KeyLine {}
             PerfLine {}
+            SignalPedalHere {}
             // An open inside the window, over everything while it runs.
             crate::opening::OpeningOver {}
             // The lights link's menu, as the mode selector's.
@@ -4735,10 +4736,47 @@ pub(crate) fn signal_load(screen: &Screen, load: bool, mut pressed: Signal<u32>)
     pressed += 1;
 }
 
+/// This component is a rig's page: while it's up it hears the pedal.
+pub(crate) fn use_signal_page_up(screen: &Screen) {
+    use_hook(|| screen.platform.hub.as_ref().map(|hub| Rc::new(hub.borrow().signal_page_up())));
+}
+
+/// The rig loaded here with none of its pages up (the arrangement, the
+/// mixer): the pedal plays it all the same, rather than all its presses at
+/// once when a page is next put up.
+#[component]
+fn SignalPedalHere() -> Element {
+    let screen: Screen = use_context();
+    let mut unseen = use_signal(|| None::<signal_live_view::LiveRef>);
+    use_future(move || {
+        let screen = screen.clone();
+        async move {
+            loop {
+                futures_timer::Delay::new(std::time::Duration::from_millis(250)).await;
+                let Some(hub) = &screen.platform.hub else { return };
+                let Ok(started) = hub.try_borrow().map(|hub| hub.signal_live_unseen()) else {
+                    continue;
+                };
+                if started.is_some() != unseen.peek().is_some() {
+                    let live = |started: crate::signal_live::Started| {
+                        Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms))
+                    };
+                    unseen.set(started.map(|started| signal_live_view::LiveRef(live(started))));
+                }
+            }
+        }
+    });
+    match unseen() {
+        Some(live) => rsx! { signal_live_view::SignalKept { live } },
+        None => rsx! {},
+    }
+}
+
 #[component]
 fn SignalLiveOn(track: Option<track::TrackId>, pressed: Signal<u32>) -> Element {
     let screen: Screen = use_context();
     let shown = use_hook(|| Rc::new(signal_shown(&screen, track)));
+    use_signal_page_up(&screen);
     // Load and Unload are the sidebar's, under the profile.
     if let Some(state) = shown.state() {
         let screen = screen.clone();

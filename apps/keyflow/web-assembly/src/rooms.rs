@@ -269,6 +269,8 @@ impl Rooms {
 
     /// `entry` as it's shared, in no room yet, and where it's kept.
     pub fn opened(&self, entry: &Entry, now: f64) -> Option<(Together, Rc<RefCell<String>>)> {
+        // Shared or not this time: what it was when last open is never written again.
+        self.open.borrow_mut().retain(|before| *before.at.borrow() != entry.from);
         let song = entry.song.as_deref()?;
         let base = self.files.base(&DocPath::new(&entry.from)?)?;
         let person = Person {
@@ -303,9 +305,7 @@ impl Rooms {
             }
         };
         let at = Rc::new(RefCell::new(entry.from.clone()));
-        let mut open = self.open.borrow_mut();
-        open.retain(|before| *before.at.borrow() != entry.from);
-        open.push(Open {
+        self.open.borrow_mut().push(Open {
             at: at.clone(),
             together: together.clone(),
         });

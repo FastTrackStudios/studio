@@ -31,3 +31,22 @@ fn a_render_is_followed_and_its_checkboxes_say_what_happens_after() {
         "opened again, its boxes as they were"
     );
 }
+
+/// A report kept in a song's folder may be somebody else's: what it names
+/// is played, never started.
+#[test]
+fn a_reports_file_is_played_never_started() {
+    use std::path::Path;
+
+    use crate::render_window::{is_played, is_program};
+    assert!(is_played(Path::new("/songs/Fire/Renders/Fire.WAV")));
+    for path in [
+        "/songs/Fire/run.command",
+        "/songs/Fire/setup.exe",
+        "/songs/Fire/Fire.app",
+        "/songs/Fire/run",
+    ] {
+        assert!(!is_played(Path::new(path)), "{path}");
+    }
+    assert!(is_program(Path::new("/songs/Fire/Fire.app")) && !is_program(Path::new("/songs/Fire/Renders")));
+}

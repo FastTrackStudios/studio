@@ -13,3 +13,7 @@ kind = "library"
 midi.workspace = true
 processor.workspace = true
 time.workspace = true
+
+[dev-dependencies]
+# The processor contract's promises.
+processor-conformance.workspace = true

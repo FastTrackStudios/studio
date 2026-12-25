@@ -135,10 +135,7 @@ const MODULES: [(&str, &str, bool, &[SlotDef]); 9] = [
         "Master",
         "#6b7280",
         false,
-        &[
-            ("Master EQ", "eq", &["mastereq"], false),
-            ("Limiter", "compressor", &["limit"], false),
-        ],
+        &[("Master EQ", "eq", &["mastereq"], false), ("Limiter", "limiter", &["limit"], false)],
     ),
 ];
 

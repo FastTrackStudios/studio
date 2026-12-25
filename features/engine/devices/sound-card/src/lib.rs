@@ -72,11 +72,10 @@ impl Choice {
 }
 
 /// The first device of the default host whose name holds `part`, any case,
-/// spaces aside (a setup's "Galaxy32" is PipeWire's "Galaxy 32"). An input
-/// is a capturing device first: PipeWire also offers each output as an
-/// input (what it plays), under the same name as the interface's inputs.
+/// spaces aside (a setup's "Galaxy32" is PipeWire's "Galaxy 32").
 fn named(part: &str, input: bool) -> Option<cpal::Device> {
     let host = cpal::default_host();
+    let monitors = host.id().name().eq_ignore_ascii_case("pipewire");
     let devices = if input {
         host.input_devices().ok()?.collect::<Vec<_>>()
     } else {
@@ -93,16 +92,28 @@ fn named(part: &str, input: bool) -> Option<cpal::Device> {
     // The one called just that (as `device_names` lists it, with how it's
     // connected) before one whose name only holds it.
     matching.sort_by_key(|(_, whole, _)| !whole);
-    let capturing = matching
-        .iter()
-        .position(|(direction, ..)| input && *direction == cpal::DeviceDirection::Input);
-    matching.into_iter().nth(capturing.unwrap_or(0)).map(|(.., device)| device)
+    let at = if input {
+        capturing(&matching.iter().map(|(direction, ..)| *direction).collect::<Vec<_>>(), monitors)?
+    } else {
+        0
+    };
+    matching.into_iter().nth(at).map(|(.., device)| device)
 }
 
 /// Whether `listed`, a device as [`device_names`] lists it, is what `part`
 /// says in full.
 fn is_whole(listed: &str, part: &str) -> bool {
     loose(listed) == loose(part)
+}
+
+/// Which of the inputs an interface's name matched is its inputs: one that
+/// only captures first. `monitors`: the host offers each output as an input
+/// as well (what it plays), under the interface's name and both ways, which
+/// is never the inputs: they come a moment after the outputs when it's
+/// plugged in, and the rig would play back into itself meanwhile.
+fn capturing(directions: &[cpal::DeviceDirection], monitors: bool) -> Option<usize> {
+    let only = directions.iter().position(|each| *each == cpal::DeviceDirection::Input);
+    only.or_else(|| (!monitors && !directions.is_empty()).then_some(0))
 }
 
 /// Whether device `name` is the one `part` names, as a [`Choice`] matches:
@@ -126,13 +137,14 @@ fn output_device(choice: &Choice) -> Option<cpal::Device> {
 }
 
 /// The input device `choice` names: its own, else the output's, else the
-/// default input.
-fn input_device(choice: &Choice) -> Option<cpal::Device> {
+/// default input. Asked for `again`, an output with no inputs of its own
+/// takes the default: a while after it opened, they'd be there.
+fn input_device(choice: &Choice, again: bool) -> Option<cpal::Device> {
     if !choice.input.trim().is_empty() {
         return named(&choice.input, true);
     }
     if !choice.output.trim().is_empty() {
-        return named(&choice.output, true).or_else(|| cpal::default_host().default_input_device());
+        return named(&choice.output, true).or_else(|| cpal::default_host().default_input_device().filter(|_| again));
     }
     cpal::default_host().default_input_device()
 }
@@ -527,7 +539,8 @@ impl SoundCard {
                                 back: ring_back.clone(),
                             };
                             let error = on_error(input_lost.clone(), input_xruns.clone());
-                            input = open_input(config, buffer, &choice, lent, measured.clone(), error).ok();
+                            let again = waits.len() + 1 < INPUT_WAITS.len();
+                            input = open_input(config, buffer, (&choice, again), lent, measured.clone(), error).ok();
                             if let Some((_, name, channels)) = &input {
                                 *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
                                 break;
@@ -681,12 +694,12 @@ fn frames_in(duration: std::time::Duration, rate: u32) -> u32 {
 fn open_input(
     config: Config,
     buffer: u32,
-    choice: &Choice,
+    (choice, again): (&Choice, bool),
     mut lent: Lent,
     measured: Arc<Measured>,
     error: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
-    let device = input_device(choice).ok_or(DeviceError::NoInput)?;
+    let device = input_device(choice, again).ok_or(DeviceError::NoInput)?;
     let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
     let channels = device
         .default_input_config()
@@ -1032,6 +1045,17 @@ mod tests {
         channels: 2,
         inputs: 1,
     };
+
+    /// The interface plugged in, its outputs there before its inputs:
+    /// PipeWire's monitor of the outputs isn't the guitar.
+    #[test]
+    fn what_an_output_plays_is_never_an_interfaces_input() {
+        use cpal::DeviceDirection::{Duplex, Input};
+        assert_eq!(capturing(&[Duplex], true), None, "wait for the inputs");
+        assert_eq!(capturing(&[Duplex, Input], true), Some(1));
+        assert_eq!(capturing(&[Duplex], false), Some(0), "one device both ways");
+        assert_eq!(capturing(&[], false), None);
+    }
 
     #[test]
     fn a_setups_name_finds_the_device_any_case_spaces_aside() {

@@ -42,6 +42,13 @@ impl Held {
         match status & 0xf0 {
             0x90 if second > 0 => self.notes[channel] |= bit,
             0x80 | 0x90 => self.notes[channel] &= !bit,
+            // All sound off, all notes off.
+            0xb0 if first == 120 || first == 123 => self.notes[channel] = 0,
+            // Every controller reset.
+            0xb0 if first == 121 => {
+                self.leaned.iter_mut().for_each(|channels| *channels &= !on);
+                self.bent &= !on;
+            }
             0xb0 => {
                 if let Some(at) = LEANED_ON.iter().position(|controller| *controller == first) {
                     set(&mut self.leaned[at], second > 0);

@@ -11,6 +11,7 @@ fn show(setlist: Option<&str>, entry: u64) -> follower::Followed {
         seconds: 1.0,
         playing: true,
         section: None,
+        nth: 1,
         rate: 1.0,
         looping: None,
     }

@@ -130,7 +130,13 @@ impl Engine {
         if let Some((file, table)) = saving
             && let Err(why) = serde_json::to_string_pretty(&table)
                 .map_err(std::io::Error::other)
-                .and_then(|json| std::fs::write(&file, json))
+                .and_then(|json| {
+                    // Beside it first: a full disk must not leave the table empty.
+                    let part = file.with_extension("part");
+                    std::fs::write(&part, json)
+                        .and_then(|()| std::fs::rename(&part, &file))
+                        .inspect_err(|_| _ = std::fs::remove_file(&part))
+                })
         {
             tracing::warn!(file = %file.display(), %why, "the follow offset wasn't saved with the follow table");
         }

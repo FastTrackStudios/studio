@@ -48,6 +48,10 @@ pub struct Cue {
     /// optional on the wire as the section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looping: Option<(f64, f64)>,
+    /// Which of the song's sections of that name it is, from 1 (its second
+    /// Chorus: 2), when the coordinator says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nth: Option<u32>,
 }
 
 impl Cue {

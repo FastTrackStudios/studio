@@ -20,7 +20,7 @@ use clap_extensions::timeline::{Control, Tempo, TempoShape};
 use clap_extensions::timeline_notes::{
     HostTimelineNotesClient, NotesTimeline, PluginTimelineNotes, PluginTimelineNotesLookup, ReadRange, seconds_at,
 };
-use nice_plug::wrapper::clap::{clap_extension_state, clap_plugin};
+use nice_plug::wrapper::clap::{clap_extension_state, clap_host, clap_plugin};
 use sampler_bank::{DocCc, DocNote, TempoPoint, TrackDocument};
 
 use crate::plugin::{Shared, SignalClap};
@@ -129,7 +129,32 @@ pub fn document_of(timeline: &NotesTimeline, seed: u64) -> TrackDocument {
     }
 }
 
+/// The host's half of CLAP's `clap.state` (`clap/ext/state.h`).
+#[repr(C)]
+struct HostState {
+    mark_dirty: Option<unsafe extern "C" fn(*const clap_host)>,
+}
+
 impl Shared {
+    /// What the project saves of this plug-in changed (main thread): a host
+    /// not told closes the project without asking, the change gone.
+    pub(crate) fn tell_state_changed(&self) {
+        let host = self.host();
+        if host.is_null() {
+            return;
+        }
+        // SAFETY: the host's own pointer, valid while the plug-in is, on its
+        // main thread; `clap.state` is this struct of one function in every
+        // CLAP 1.x.
+        unsafe {
+            let Some(extension) = (*host).get_extension else { return };
+            let state = extension(host, c"clap.state".as_ptr()).cast::<HostState>();
+            if let Some(mark_dirty) = state.as_ref().and_then(|state| state.mark_dirty) {
+                mark_dirty(host);
+            }
+        }
+    }
+
     /// Activation (main thread): find the host's side, read, claim.
     pub(crate) fn activate_timeline(self: &Arc<Self>) {
         let host = self.host();

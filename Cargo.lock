@@ -10771,6 +10771,7 @@ version = "26.12.3"
 dependencies = [
  "midi",
  "processor",
+ "processor-conformance",
  "time 26.12.3",
 ]
 
@@ -21045,6 +21046,7 @@ dependencies = [
  "app-frame",
  "app-shell",
  "audio-item",
+ "audio-session",
  "block-faces",
  "bytemuck",
  "chart-playback",
@@ -22942,6 +22944,7 @@ dependencies = [
  "synth-engine",
  "system-video-decoder",
  "system-video-writer",
+ "tempfile",
  "test-plugins",
  "time 26.12.3",
  "tracing",

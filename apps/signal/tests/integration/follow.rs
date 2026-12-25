@@ -52,6 +52,7 @@ fn cue(entry: setlist::EntryId, seconds: f64, now: f64) -> Cue {
         },
         section: None,
         looping: None,
+        nth: None,
     }
 }
 

@@ -133,6 +133,7 @@ fn moved(last: &Cue, next: &Cue, now: f64) -> bool {
     last.entry != next.entry
         || last.section != next.section
         || last.looping != next.looping
+        || last.nth != next.nth
         || a.song != b.song
         || a.playing != b.playing
         || (a.rate - b.rate).abs() > 1e-6
@@ -157,6 +158,12 @@ pub struct ShowLink {
     samples: Vec<(f64, f64)>,
     heard_at: Option<f64>,
     pinged_at: f64,
+    /// The host joined again: its clock may be another by now (its app
+    /// started again), so the round trips measured on the last one go with
+    /// the first new one.
+    rejoined: bool,
+    /// A cue in that clock, taken once it's measured.
+    held: Option<Cue>,
 }
 
 impl ShowLink {
@@ -169,6 +176,8 @@ impl ShowLink {
             samples: Vec::new(),
             heard_at: None,
             pinged_at: f64::NEG_INFINITY,
+            rejoined: false,
+            held: None,
         }
     }
 
@@ -185,11 +194,19 @@ impl ShowLink {
                 Event::Received { from, bytes } if from == HOST => {
                     self.heard_at = Some(now);
                     match serde_json::from_slice::<ToFollower>(&bytes) {
+                        Ok(ToFollower::Cue(cue)) if self.rejoined => self.held = Some(cue),
                         Ok(ToFollower::Cue(cue)) => {
                             came = true;
                             self.cue = Some(cue);
                         }
                         Ok(ToFollower::Pong { sent, host }) if sent <= now => {
+                            if std::mem::take(&mut self.rejoined) {
+                                self.samples.clear();
+                            }
+                            if let Some(cue) = self.held.take() {
+                                came = true;
+                                self.cue = Some(cue);
+                            }
                             self.samples.push((now - sent, host - (sent + now) / 2.0));
                             if self.samples.len() > SAMPLES {
                                 self.samples.remove(0);
@@ -199,12 +216,8 @@ impl ShowLink {
                     }
                 }
                 Event::Joined { peer } if peer == HOST => {
-                    // Perhaps a Session started again, its clock with it:
-                    // nothing measured or stamped by the old one says
-                    // where this one is.
                     self.pinged_at = f64::NEG_INFINITY;
-                    self.samples.clear();
-                    self.cue = None;
+                    self.rejoined = !self.samples.is_empty();
                 }
                 Event::Received { .. } | Event::Joined { .. } | Event::Left { .. } => {}
             }
@@ -287,7 +300,8 @@ impl ShowLink {
     pub fn status(&self, now: f64) -> Status {
         let Some(heard) = self.heard_at else { return Status::Waiting };
         let quiet = (now - heard).max(0.0);
-        if !self.there() || quiet >= LOST_MS {
+        // A cue not placed yet leaves the last one from before the loss.
+        if !self.there() || quiet >= LOST_MS || self.held.is_some() {
             return Status::Lost { quiet_ms: quiet };
         }
         Status::Up {

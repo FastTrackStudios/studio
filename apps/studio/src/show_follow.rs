@@ -108,12 +108,14 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
             stamp: now,
             playing,
             // Practised at 80 %, what follows runs at 80 % between two
-            // cues, not ahead and put back at each.
-            rate: state.play_rate,
+            // cues, not ahead and put back at each. To the thousandth: a
+            // nudge smaller than that isn't sent.
+            rate: (state.play_rate * 1_000.0).round() / 1_000.0,
             ..ShowPosition::default()
         },
         section: follower::section_at(spans, seconds).map(str::to_owned),
         looping,
+        nth: follower::nth_at(spans, seconds),
     }
 }
 
@@ -599,6 +601,7 @@ mod tests {
             seconds: 0.0,
             playing: true,
             section: None,
+            nth: 1,
             rate: 1.0,
             looping: None,
         }

@@ -606,7 +606,17 @@ impl Hub {
     /// Signal Live when it's playing already: asking never starts it (Home's
     /// switches show the rig that plays, else the profile unplugged).
     pub fn signal_live_playing(&self) -> Option<crate::signal_live::Started> {
-        self.signal_live.playing()
+        self.signal_live.playing(&self.engine)
+    }
+
+    /// A page of a rig put up, till what's given back is dropped.
+    pub fn signal_page_up(&self) -> crate::signal_live::PageUp {
+        self.signal_live.page_up()
+    }
+
+    /// The rig playing with none of its pages up.
+    pub fn signal_live_unseen(&self) -> Option<crate::signal_live::Started> {
+        self.signal_live.unseen(&self.engine)
     }
 
     /// Signal's Load: the rig on this engine, started now if it isn't

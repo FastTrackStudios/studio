@@ -29,6 +29,10 @@ const TAILS: f64 = 3.0;
 const AT_THE_END: f64 = 0.05;
 /// How long the card is kept open with nothing playing.
 const IDLE: Duration = Duration::from_secs(30);
+/// How often a card that went away under a song is tried again.
+const AGAIN: Duration = Duration::from_secs(1);
+/// How long it's tried for before the song is stopped.
+const GIVE_UP: Duration = Duration::from_secs(60);
 /// How often the engine frees what it's done with.
 const TIDY: Duration = Duration::from_secs(2);
 
@@ -100,11 +104,13 @@ impl Feed {
             turn: turn.clone(),
             held: None,
             filler: None,
+            passed: None,
             engine: None,
             song: None,
             samples: Vec::new(),
             answered: 0,
             ringing: 0.0,
+            away: None,
         };
         let started = std::thread::Builder::new()
             .name("signal song".into())
@@ -174,6 +180,9 @@ impl SongPlayer for EngineSong {
 struct OnDesk {
     entry: EntryId,
     ends: f64,
+    /// How long past its end what sounds there may last: nothing for a part,
+    /// after which the session's next song starts.
+    rings: f64,
     /// Rendered up to here, seconds; `None`: stopped.
     at: Option<f64>,
 }
@@ -185,6 +194,8 @@ struct Desk {
     turn: Arc<Mutex<u64>>,
     held: Option<Held>,
     filler: Option<Filler>,
+    /// A song whose Play was pressed past by a Seek still to come.
+    passed: Option<Asked>,
     /// The engine, at the card's rate.
     engine: Option<(u32, Engine)>,
     song: Option<OnDesk>,
@@ -193,6 +204,9 @@ struct Desk {
     answered: u64,
     /// Seconds still to render of what rings on after a stop.
     ringing: f64,
+    /// The card went away under the song: since when, and when it was last
+    /// tried.
+    away: Option<(Instant, Instant)>,
 }
 
 impl Desk {
@@ -203,6 +217,7 @@ impl Desk {
                 Filled::More => Duration::ZERO,
                 Filled::Full => FULL,
                 Filled::Nothing => IDLE,
+                Filled::Away => AGAIN,
             };
             match asked.recv_timeout(wait) {
                 Ok((turn, ask)) => self.answer(turn, ask),
@@ -227,16 +242,26 @@ impl Desk {
         self.answered = turn;
         let done = match ask {
             // Pressed past already: the press that's wanted comes next.
-            Ask::Play(_) | Ask::Seek(..) if self.outdated(turn) => {
+            Ask::Play(song) if self.outdated(turn) => {
+                self.stop();
+                self.passed = Some(song);
+                Ok(())
+            }
+            Ask::Seek(..) if self.outdated(turn) => {
                 self.stop();
                 Ok(())
             }
             Ask::Play(song) => self.play(turn, &song),
             Ask::Stop => {
+                self.passed = None;
                 self.stop();
                 Ok(())
             }
-            Ask::Seek(seconds, true) => self.go(turn, seconds),
+            // Of the song pressed last, which may not be the one here yet.
+            Ask::Seek(seconds, true) => match self.passed.take() {
+                Some(song) => self.play(turn, &Asked { from: seconds, ..song }),
+                None => self.go(turn, seconds),
+            },
             // Stopped: Play says where from.
             Ask::Seek(_, false) => Ok(()),
         };
@@ -269,6 +294,7 @@ impl Desk {
     }
 
     fn play(&mut self, turn: u64, asked: &Asked) -> Result<(), String> {
+        self.passed = None;
         self.open_card()?;
         self.make_engine()?;
         let text = std::fs::read_to_string(&asked.session).map_err(|why| format!("{}: {why}", asked.session.display()))?;
@@ -291,6 +317,7 @@ impl Desk {
         self.song = Some(OnDesk {
             entry: asked.entry,
             ends,
+            rings: if end.is_some() { 0.0 } else { RING_OUT },
             at: None,
         });
         if self.outdated(turn) {
@@ -309,7 +336,7 @@ impl Desk {
         told(engine, TransportAction::Play);
         filler.cut();
         song.at = Some(seconds);
-        self.ringing = 0.0;
+        (self.ringing, self.away) = (0.0, None);
         let (entry, ends) = (song.entry, song.ends);
         let since = Some((filler.played(), filler.next(), *rate));
         self.say(turn, |place| {
@@ -324,6 +351,7 @@ impl Desk {
     }
 
     fn stop(&mut self) {
+        self.away = None;
         if let Some(song) = &mut self.song
             && song.at.take().is_some()
         {
@@ -340,7 +368,9 @@ impl Desk {
     /// The card open, with a ring to it.
     fn open_card(&mut self) -> Result<(), String> {
         let open = |filler: &Option<Filler>| filler.as_ref().is_some_and(|filler| !filler.is_closed());
-        if self.held.is_none() || !open(&self.filler) {
+        // One whose interface went away still has its ring, which nothing takes from.
+        let gone = self.held.as_ref().is_none_or(Held::is_closed);
+        if gone || !open(&self.filler) {
             // Held first: it may be what opens it.
             let held = (self.hold)().map_err(|why| why.to_string())?;
             self.held = Some(held);
@@ -366,21 +396,38 @@ impl Desk {
     /// One block more rendered into the ring, if there's a song on and room.
     fn fill(&mut self) -> Filled {
         let at = self.song.as_ref().and_then(|song| song.at);
-        let closed = self.filler.as_ref().is_some_and(Filler::is_closed);
+        let closed = self.filler.as_ref().is_some_and(Filler::is_closed) || self.held.as_ref().is_some_and(Held::is_closed);
         if at.is_none() && (closed || self.ringing <= 0.0) {
             return Filled::Nothing;
         }
         if closed && let Some(at) = at {
-            // Another interface was chosen: on from there on the new card.
+            // Another interface was chosen, or it's on its way back: on from
+            // there on the new card.
+            let now = Instant::now();
+            if self.away.is_some_and(|(_, tried)| now.duration_since(tried) < AGAIN) {
+                return Filled::Away;
+            }
+            if let Err(why) = self.open_card() {
+                let since = self.away.map_or(now, |(since, _)| since);
+                if now.duration_since(since) < GIVE_UP {
+                    if self.away.is_none() {
+                        tracing::warn!(%why, "signal: the song waits for its card");
+                    }
+                    self.away = Some((since, Instant::now()));
+                    return Filled::Away;
+                }
+                tracing::warn!(%why, "signal: the song stopped with its card");
+                self.stop();
+                self.say_stopped();
+                return Filled::Nothing;
+            }
             let turn = self.answered;
             let here = lock(&self.shared.place).as_ref().map_or(at, |place| place.now().seconds);
-            let on = self.open_card().and_then(|()| {
-                let rate = self.filler.as_ref().map(Filler::rate);
-                match self.engine.as_ref().map(|(at, _)| *at) == rate {
-                    true => self.go(turn, here),
-                    false => Err("the card's rate changed: press Play".to_owned()),
-                }
-            });
+            let rate = self.filler.as_ref().map(Filler::rate);
+            let on = match self.engine.as_ref().map(|(at, _)| *at) == rate {
+                true => self.go(turn, here),
+                false => Err("the card's rate changed: press Play".to_owned()),
+            };
             if let Err(why) = on {
                 tracing::warn!(%why, "signal: the song stopped with its card");
                 self.stop();
@@ -404,7 +451,7 @@ impl Desk {
         filler.put(&self.samples);
         let block = f64::from(BLOCK) / f64::from(*rate);
         match at {
-            Some(at) if at + block < song.ends + RING_OUT => song.at = Some(at + block),
+            Some(at) if at + block < song.ends + song.rings => song.at = Some(at + block),
             Some(_) => {
                 told(engine, TransportAction::Stop);
                 (song.at, self.ringing) = (None, TAILS);
@@ -419,6 +466,8 @@ impl Desk {
 enum Filled {
     More,
     Full,
+    /// The card isn't there: it's tried again soon.
+    Away,
     Nothing,
 }
 

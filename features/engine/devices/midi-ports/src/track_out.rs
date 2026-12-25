@@ -9,8 +9,6 @@ use processor::{Inputs, Outputs, Port, Processor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 
-use crate::live::ToPort;
-
 /// Where a track's MIDI goes: an output slot (none while its port isn't
 /// open: dropped), and the channel (1 to 16) its channel messages are
 /// moved to, or none.
@@ -37,7 +35,8 @@ pub struct TrackOut {
     to: Producer<ToPort>,
     changes: Consumer<Sending>,
     sending: Sending,
-    /// What it has sounding there, as it left.
+    /// What is down on the synth it goes to: let go of when it goes to
+    /// another, or on another channel.
     held: Held,
 }
 
@@ -68,8 +67,10 @@ impl Processor for TrackOut {
     /// One block. Real-time safe.
     fn process(&mut self, _: &Block, inputs: &Inputs<'_>, _: &mut Outputs<'_>) {
         while let Ok(sending) = self.changes.pop() {
-            // What sounds there ends there: its note-offs go elsewhere now.
-            if let (true, Some(slot)) = (self.sending != sending, self.sending.slot) {
+            if sending == self.sending {
+                continue;
+            }
+            if let Some(slot) = self.sending.slot {
                 let to = &mut self.to;
                 self.held.let_go(0, |event| to.push(ToPort { slot, event }).is_ok());
             }
@@ -161,5 +162,22 @@ mod tests {
         play(&mut rig, &mut node);
         let left: Vec<_> = std::iter::from_fn(|| sent.pop().ok()).map(|out| (out.slot, out.event)).collect();
         assert_eq!(left, [(3, MidiEvent::note_off(0, 1, 60)), (3, MidiEvent::note_on(12, 4, 60, 100))]);
+        // To another synth with the key down: it comes up on the first.
+        let elsewhere = Sending {
+            slot: Some(4),
+            channel: None,
+        };
+        assert!(tell.push(elsewhere).is_ok());
+        play(&mut rig, &mut node);
+        let left: Vec<_> = std::iter::from_fn(|| sent.pop().ok()).collect();
+        let up = ToPort {
+            slot: 3,
+            event: MidiEvent::note_off(0, 4, 60),
+        };
+        let on = ToPort {
+            slot: 4,
+            event: MidiEvent::note_on(12, 0, 60, 100),
+        };
+        assert_eq!(left, [up, on]);
     }
 }
