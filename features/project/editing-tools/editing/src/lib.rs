@@ -1122,7 +1122,16 @@ impl Editing {
                 for event in ids {
                     let e = group.event_mut(event)?;
                     if let Some(approve) = mark.approve {
-                        e.origin = if approve { Origin::Approved } else { Origin::Auto };
+                        // One a hand added or moved is the hand's again
+                        // after: the next detection would take a found one.
+                        if approve && e.origin == Origin::Manual {
+                            e.found_at.get_or_insert(e.at);
+                        }
+                        e.origin = match (approve, e.origin, e.found_at) {
+                            (true, ..) => Origin::Approved,
+                            (false, Origin::Manual, _) | (false, _, Some(_)) => Origin::Manual,
+                            (false, ..) => Origin::Auto,
+                        };
                     }
                     set_flag(&mut e.flags, Flag::Ghost, mark.ghost);
                     set_flag(&mut e.flags, Flag::Bleed, mark.bleed);

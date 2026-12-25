@@ -555,6 +555,45 @@ fn marking_sets_what_it_names() {
     assert!(!g(&back).event(&id("c")).expect("c").has(Flag::Ghost));
 }
 
+/// Locked and unlocked, a hit added or moved by hand is still the hand's: the
+/// next detection hears neither there and keeps both.
+#[test]
+fn a_hit_of_a_hands_is_the_hands_again_when_its_unlocked() {
+    let added = Event {
+        origin: Origin::Manual,
+        ..ev("added", "A", 1.0)
+    };
+    let marked = |e: &Editing, approve| {
+        let mark = EventMark {
+            approve: Some(approve),
+            ..EventMark::default()
+        };
+        let ids = ["added", "moved", "found"].map(id).to_vec();
+        e.apply(&EditingAction::MarkEvents { id: G, ids, mark }).expect("marked")
+    };
+    let moved = with_events(vec![added, ev("moved", "A", 2.0), ev("found", "A", 3.0)])
+        .apply(&EditingAction::MoveEvent {
+            id: G,
+            event: id("moved"),
+            to: Shift::To { seconds: 2.1 },
+        })
+        .expect("moved");
+    for unlocked in [marked(&moved, false), marked(&marked(&moved, true), false)] {
+        let origins = ["added", "moved", "found"].map(|hit| g(&unlocked).event(&id(hit)).expect("there").origin);
+        assert_eq!(origins, [Origin::Manual, Origin::Manual, Origin::Auto]);
+        let heard = unlocked
+            .apply(&EditingAction::ReplaceFound {
+                id: G,
+                span: None,
+                classes: Vec::new(),
+                events: Vec::new(),
+            })
+            .expect("heard");
+        let left: Vec<EventId> = g(&heard).events.iter().map(|event| event.id.clone()).collect();
+        assert_eq!(left, [id("added"), id("moved")]);
+    }
+}
+
 #[test]
 fn marking_refuses_a_ride_on_itself_or_on_nothing() {
     let e = with_events(vec![ev("a", "A", 1.0)]);
