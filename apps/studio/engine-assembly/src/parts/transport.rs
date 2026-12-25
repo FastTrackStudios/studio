@@ -185,6 +185,7 @@ impl Engine {
         self.link.lock().unwrap_or_else(PoisonError::into_inner).addresses.found(host, live);
         let lives: Vec<std::net::SocketAddr> = ports.iter().map(|port| std::net::SocketAddr::new(live.ip(), *port)).collect();
         self.transport_link(&change)?;
+        let made = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.clone();
         let heard = || {
             let following = self.following();
             following.role != Role::Local && following.lock == Some(Lock::Locked)
@@ -216,8 +217,13 @@ impl Engine {
             Ok(done)
         });
         connected.inspect_err(|_| {
-            self.link.lock().unwrap_or_else(PoisonError::into_inner).link = before;
-            self.relink();
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            // Chosen otherwise while Live was waited for: that stays.
+            if host.link == made {
+                host.link = before;
+                drop(host);
+                self.relink();
+            }
         })
     }
 
@@ -235,6 +241,7 @@ impl Engine {
             } => Some(midi_device::PortId(port.clone())),
             _ => None,
         };
+        let mut newly_followed = false;
         {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             if host.listening != follow {
@@ -249,6 +256,7 @@ impl Engine {
                     if ports.listen(port, to).is_ok() {
                         host.heard = Some(heard);
                         host.listening = Some(port.clone());
+                        newly_followed = true;
                     }
                 }
             }
@@ -264,7 +272,7 @@ impl Engine {
             offset: link.offset,
             ..midi_ports::lead::Leading::NOWHERE
         };
-        let mut clock_port = None;
+        let (mut clock_port, mut clock_to) = (None, None);
         if let (Mode::Lead { outputs }, Some(ports)) = (&link.mode, &ports) {
             let slot_of = |port: &str| {
                 let port = midi_device::PortId(port.to_string());
@@ -279,6 +287,7 @@ impl Engine {
                     Output::MidiClock { port } => {
                         leading.clock = slot_of(port);
                         clock_port = ports.plugged_as(&midi_device::PortId(port.clone()));
+                        clock_to = Some(midi_device::PortId(port.clone()));
                     }
                     Output::Mtc { port } => leading.mtc = slot_of(port),
                     Output::Link { .. } | Output::Studio | Output::ArtNet | Output::Ltc { .. } => {}
@@ -286,12 +295,36 @@ impl Engine {
             }
         }
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        // The gear left behind stops: the node that told it goes below, maybe
+        // before another block.
+        let left = std::mem::replace(&mut mix.lead.clock_to, clock_to.clone());
+        if let (Some(left), Some(ports), true) = (
+            left.filter(|left| Some(left) != clock_to.as_ref()),
+            &ports,
+            transport::Transport::sent(&*self.transport).playing,
+        ) {
+            let _ = ports.send(left, vec![0xfc]);
+        }
         mix.lead.set(leading, clock_port);
-        mix.following = follow.is_some();
+        // Detached, Studio plays by itself and is heard.
+        mix.following = follow.is_some() && link.follows();
         // Following any clock (OSC included), the play rate is drift
         // correction: never heard as pitch.
         mix.keep_pitch.set(link.follows() || mix.chasing);
         mix.follow(&self.project.state());
+        drop(mix);
+        // Practised slower before: a clock's place is only kept with at the
+        // song's own speed.
+        if newly_followed && transport::Transport::sent(&*self.transport).play_rate != 1.0 {
+            let _ = self.move_transport(transport::TransportAction::SetPlayRate { rate: 1.0 });
+        }
+    }
+
+    /// Whether an outside player moves the transport now, a press here
+    /// undone by its next word: not one gone quiet, or not heard yet.
+    pub fn is_led(&self) -> bool {
+        let host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        host.leads_here() && host.link.role() == Role::Follow
     }
 
     /// Whether the clock followed isn't heard though it could be: its MIDI
@@ -610,7 +643,9 @@ impl Engine {
         if !state.playing && set.performer.is_edited() {
             self.set_edited();
         }
-        if self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows() || matches!(self.config.output, Output::Offline) {
+        // One gone quiet, or never heard, takes the set nowhere: it goes on
+        // by itself.
+        if self.link.lock().unwrap_or_else(PoisonError::into_inner).leads_here() || matches!(self.config.output, Output::Offline) {
             return;
         }
         let Some(end) = set.performer.rolls_on_at().filter(|_| state.playing) else {
@@ -1129,6 +1164,8 @@ pub(crate) struct Lead {
     pub(crate) node: Option<(midi_ports::live::OutId, rtrb::Producer<midi_ports::lead::Leading>)>,
     /// Which plugging-in of the clock's port was last led to.
     pub(crate) clock_port: Option<String>,
+    /// The port the clock is led to.
+    pub(crate) clock_to: Option<midi_device::PortId>,
 }
 
 impl Lead {
@@ -1144,6 +1181,21 @@ impl Lead {
         if let Some((_, tell)) = &mut self.node {
             let _ = tell.push(leading);
         }
+    }
+}
+
+impl LinkHost {
+    /// Whether what's followed moves the transport: an outside player only
+    /// while it's heard (a MIDI clock that stops, stops what follows it).
+    fn leads_here(&self) -> bool {
+        use transport_link::{Mode, Source};
+        let player = matches!(
+            self.link.mode,
+            Mode::Follow {
+                source: Source::Osc { .. }
+            }
+        );
+        self.link.follows() && (!player || matches!(self.following.lock, Some(Lock::Locked | Lock::Riding)))
     }
 }
 

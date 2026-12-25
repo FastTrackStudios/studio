@@ -100,8 +100,15 @@ impl PeakFiles {
             && path.starts_with(&folder)
     }
 
-    fn hold(&self, id: MediaId, peaks: MediaPeaks) {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner).insert(id, Arc::new(peaks));
+    /// `peaks` of the file at `path` kept as `id`'s, unless another song's
+    /// folder is open by now, where `id` is another file.
+    fn hold(&self, id: MediaId, path: &Path, peaks: MediaPeaks) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.path(&id) != path {
+            return;
+        }
+        held.insert(id, Arc::new(peaks));
+        drop(held);
         self.version.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -176,20 +183,20 @@ impl media::PeakStore for PeakFiles {
             let Some((at, peaks)) = read else {
                 return Err(MediaError::NotFound { id });
             };
-            self.hold(id, peaks_of(&peaks));
+            self.hold(id, &path, peaks_of(&peaks));
             return Ok(Built::Cache {
                 path: at.display().to_string(),
             });
         }
         if let Some((cache, peaks)) = current_cache(&path, carried.as_deref()) {
-            self.hold(id, peaks_of(&peaks));
+            self.hold(id, &path, peaks_of(&peaks));
             return Ok(Built::Cache {
                 path: cache.display().to_string(),
             });
         }
         let peaks = self.compute(&id, &path)?;
         let written = self.cache(&id, &path, &peaks);
-        self.hold(id, peaks_of(&peaks));
+        self.hold(id, &path, peaks_of(&peaks));
         Ok(Built::File {
             path: written.map(|path| path.display().to_string()),
         })
@@ -223,13 +230,23 @@ impl media::PeakStore for PeakFiles {
             }
         };
         if self.peaks(id.clone()).is_none() {
-            self.hold(id, peaks_of(&peaks));
+            self.hold(id, &path, peaks_of(&peaks));
         }
         Ok(built)
     }
 
     fn set_folder(&self, folder: String) {
-        *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = PathBuf::from(folder);
+        let folder = PathBuf::from(folder);
+        let before = std::mem::replace(&mut *self.folder.lock().unwrap_or_else(PoisonError::into_inner), folder.clone());
+        if before == folder {
+            return;
+        }
+        // Another song's names are other files.
+        self.held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|id, _| Path::new(&id.0).is_absolute());
+        self.version.fetch_add(1, Ordering::Relaxed);
     }
 
     fn version(&self) -> u64 {

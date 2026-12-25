@@ -120,13 +120,13 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
 /// The coordinator's side: the link opened on `port` behind the pass kept
 /// at `pass_file` (minted there the first time), and a thread sending
 /// where the engine's set is for as long as the app runs. The Session app
-/// hosts it, its followers' presses done here (`obey`); Ignition following
-/// Live hosts it too, for Signal, and does none (Live leads: a press
-/// there would only be undone by Live's next word).
+/// hosts it, its followers' presses done here; Ignition hosts it too, for
+/// Signal. While Live leads none are done: a press would only be undone by
+/// Live's next word.
 ///
 /// # Errors
 /// The pass can't be kept or the port can't be had.
-pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16, obey: bool) -> Result<(), String> {
+pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16) -> Result<(), String> {
     let link =
         studio_assembly::lights_link(pass_file, port, show_link::HOST).map_err(|why| format!("the show link on port {port}: {why}"))?;
     eprintln!(
@@ -146,7 +146,7 @@ pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16, obey: bool) -> Res
             loop {
                 let now = clock();
                 for ask in host.poll(now) {
-                    if obey {
+                    if !engine.is_led() {
                         do_asked(&engine, ask);
                     } else {
                         tracing::info!(?ask, "show host: a follower's press, not done (Live leads)");

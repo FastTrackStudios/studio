@@ -322,3 +322,23 @@ fn peaks_asked_for_beside_a_file_with_reaper_s_alone_are_written_from_them() {
         assert_eq!(std::fs::read(&ours).unwrap(), made);
     }
 }
+
+/// Two songs of a set, each with a `Media/Tone.wav`: the second shows its own.
+#[test]
+fn the_next_song_s_recording_of_the_same_name_shows_as_itself() {
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let reads = Arc::new(AtomicU32::new(0));
+    file(one.path());
+    let store = store(one.path(), &reads);
+    store.build("Media/Tone.wav".into()).unwrap();
+    let version = store.version();
+    store.set_folder(one.path().display().to_string());
+    assert!(store.peaks("Media/Tone.wav".into()).is_some(), "the same song");
+    store.set_folder(two.path().display().to_string());
+    assert!(store.peaks("Media/Tone.wav".into()).is_none(), "not here");
+    assert!(store.version() > version, "drawn again");
+    assert!(store.build("Media/Tone.wav".into()).is_err());
+    file(two.path());
+    store.build("Media/Tone.wav".into()).unwrap();
+    assert_eq!(reads.load(Ordering::Relaxed), 2, "its own file read");
+}

@@ -7,6 +7,7 @@
 use crate::*;
 #[allow(unused_imports)]
 use account::Accounts as _;
+use plugin_host::TimelineFeed as _;
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]

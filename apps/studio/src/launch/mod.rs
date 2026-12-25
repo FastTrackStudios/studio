@@ -774,9 +774,6 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The show link: where this app's set plays, for the apps that follow
     // it (Signal, on this machine or a phone). Session hosts it; so do
     // Ignition and Studio unless they follow another's (`--follow-session`).
-    // Following Live, Live leads: the followers' presses aren't done here.
-    // On its own clock this app leads, and does them.
-    let follows_live = options.follow_ableton.is_some() && options.follow_session.is_none();
     let hosts = match product() {
         Product::Session => true,
         Product::Ignition | Product::Studio => options.follow_session.is_none(),
@@ -787,7 +784,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         && env("STUDIO_SHOW_LINK").as_deref() != Some("0")
         && let Some(file) = crate::show_follow::pass_file(crate::library::platform().data_dir)
     {
-        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env), !follows_live);
+        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env));
         match hosted {
             // The show never waits on it: another app may hold the port.
             Err(why) => {
@@ -798,7 +795,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     std::thread::Builder::new()
                         .name("show host waits".into())
                         .spawn(move || {
-                            while crate::show_follow::host(engine.clone(), &file, port, !follows_live).is_err() {
+                            while crate::show_follow::host(engine.clone(), &file, port).is_err() {
                                 std::thread::sleep(std::time::Duration::from_secs(2));
                             }
                         })
@@ -1201,9 +1198,15 @@ fn follow_ableton(engine: Arc<Engine>, host: String) {
     let spawned = std::thread::Builder::new().name("follow ableton".into()).spawn(move || {
         let mut said = false;
         let mut told = None;
+        let at_first = engine.followed_source();
         loop {
             // Another source followed since, by hand, is left alone.
-            let live = matches!(engine.followed_source(), Some(transport_link::Source::Osc { .. }));
+            let source = engine.followed_source();
+            let live = matches!(source, Some(transport_link::Source::Osc { .. }));
+            if source.is_some() && !live && source != at_first {
+                std::thread::sleep(FOLLOW_AGAIN);
+                continue;
+            }
             if told.is_some() && !(live && hello_again(&engine.following(), told, || toward(&host))) {
                 std::thread::sleep(FOLLOW_AGAIN);
                 continue;
