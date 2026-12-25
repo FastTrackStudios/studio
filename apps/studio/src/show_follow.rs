@@ -188,6 +188,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
             };
             engine.chase(true);
             let mut chaser = Chaser::new(rules);
+            let mut set = SessionSet::default();
             let mut was = "waiting";
             let mut trouble = None;
             loop {
@@ -202,7 +203,19 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     trouble = now_trouble;
                 }
                 let status = link.sync(now, None);
-                leader.stands(matches!(status, SyncStatus::Up { .. }));
+                let followed = link.followed(now);
+                let led = match &followed {
+                    Some(followed) if !leader.by_hand() || matches!(status, SyncStatus::Up { .. }) => {
+                        STEERING.with(|on| on.set(true));
+                        let led = set.led(open_set(&engine).as_deref(), followed, now, |setlist, from| {
+                            open_as_led(&engine, setlist, from)
+                        });
+                        STEERING.with(|on| on.set(false));
+                        led
+                    }
+                    _ => true,
+                };
+                leader.stands(matches!(status, SyncStatus::Up { .. }) && led);
                 for ask in asked.try_iter() {
                     if !link.ask(ask) {
                         tracing::info!(?ask, "following the session: not joined, the press is nobody's");
@@ -213,7 +226,7 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     eprintln!("ignition: the session link: {status:?} (following {})", link.source().label());
                     was = status.kind();
                 }
-                if let Some(followed) = link.followed(now).filter(|_| !leader.by_hand()) {
+                if let Some(followed) = followed.filter(|_| led && !leader.by_hand()) {
                     STEERING.with(|on| on.set(true));
                     steer(&engine, &mut chaser, &followed, now);
                     STEERING.with(|on| on.set(false));
@@ -237,6 +250,68 @@ pub fn pass(given: Option<String>, pass_file: Option<&Path>) -> Result<String, S
     }
     let file = pass_file.ok_or("no pass given (--session-pass) and no data folder to find this machine's")?;
     studio_assembly::link_pass(file).map_err(|why| format!("the show link's pass in {}: {why}", file.display()))
+}
+
+/// The setlist open in `engine`, by its id.
+fn open_set(engine: &Engine) -> Option<String> {
+    let performance = engine.performer()?.performance()?;
+    Some(performance.setlist.0)
+}
+
+/// Session's setlist opened here at its song. Whether it did.
+fn open_as_led(engine: &Engine, setlist: &str, from: u64) -> bool {
+    let action = Action::Perform(PerformAction::OpenSetlist {
+        setlist: setlist::SetlistId(setlist.to_owned()),
+        from: Some(setlist::EntryId(from)),
+    });
+    match engine.run(Request { by: Author::LOCAL, action }) {
+        Ok(_) => true,
+        Err(why) => {
+            tracing::warn!(setlist, from, ?why, "following the session: its setlist won't open here");
+            false
+        }
+    }
+}
+
+/// How long until a setlist that wouldn't open is tried again (its files
+/// may still be on their way), ms.
+const SET_AGAIN_MS: f64 = 10_000.0;
+
+/// Which setlist Session leads this device in: an entry is numbered within
+/// its set, so the same number in another set is another song.
+#[derive(Default)]
+struct SessionSet {
+    /// Session's setlist that wouldn't open here, and when.
+    refused: Option<(String, f64)>,
+}
+
+impl SessionSet {
+    /// Whether what Session says is a place in what's open here (`ours`).
+    /// Its setlist is opened (`open`, whether it did) when another is, or
+    /// none. Not led, this device keeps what it's playing and its presses
+    /// are its own: Session has no setlist open (started again in the
+    /// middle of the show), or one that isn't here.
+    fn led(&mut self, ours: Option<&str>, followed: &Followed, now: f64, open: impl FnOnce(&str, u64) -> bool) -> bool {
+        let (theirs, entry) = match (followed.setlist.as_deref(), followed.entry) {
+            (Some(theirs), Some(entry)) if ours != Some(theirs) => (theirs, entry),
+            // A project alone on both, or nothing said of the set.
+            (_, None) => return ours.is_none(),
+            _ => {
+                self.refused = None;
+                return true;
+            }
+        };
+        if self
+            .refused
+            .as_ref()
+            .is_some_and(|(set, at)| set == theirs && now - at < SET_AGAIN_MS)
+        {
+            return false;
+        }
+        let opened = open(theirs, entry);
+        self.refused = (!opened).then(|| (theirs.to_owned(), now));
+        opened
+    }
 }
 
 /// `engine` moved to where `followed` is, by `chaser`'s moves.
@@ -369,6 +444,41 @@ fn do_asked(engine: &Engine, ask: Ask) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(setlist: Option<&str>, entry: Option<u64>) -> Followed {
+        Followed {
+            entry,
+            setlist: setlist.map(str::to_owned),
+            seconds: 0.0,
+            playing: true,
+            section: None,
+            rate: 1.0,
+        }
+    }
+
+    /// Entry 3 of another set is another song: Session's set is opened, and
+    /// until it can be, nothing here is steered by its numbers.
+    #[test]
+    fn session_leads_only_in_its_own_setlist() {
+        let mut set = SessionSet::default();
+        let never = |_: &str, _: u64| -> bool { panic!("nothing to open") };
+        assert!(set.led(Some("sunday"), &at(Some("sunday"), Some(3)), 0.0, never));
+        let mut asked = None;
+        let monday = at(Some("monday"), Some(3));
+        assert!(set.led(Some("sunday"), &monday, 0.0, |setlist, entry| {
+            asked = Some((setlist.to_owned(), entry));
+            true
+        }));
+        assert_eq!(asked, Some(("monday".to_owned(), 3)));
+        // Not here: this device goes on as it was, and it's tried again later.
+        assert!(!set.led(Some("sunday"), &monday, 0.0, |_, _| false));
+        assert!(!set.led(Some("sunday"), &monday, 100.0, never));
+        assert!(set.led(Some("sunday"), &monday, SET_AGAIN_MS, |_, _| true));
+        // Session started again with nothing open: the set here is this device's.
+        assert!(!set.led(Some("sunday"), &at(None, None), 0.0, never));
+        // A project alone on both: followed by its place.
+        assert!(set.led(None, &at(None, None), 0.0, never));
+    }
 
     /// Session gone, a press here is done here and stays done: what was
     /// last heard steers no more until Session is back.

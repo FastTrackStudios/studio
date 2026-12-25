@@ -67,6 +67,8 @@ impl SyncStatus {
 pub struct Followed {
     /// The setlist entry of the song playing (the set file's id).
     pub entry: Option<u64>,
+    /// The setlist that entry is of (an entry is numbered within its set).
+    pub setlist: Option<String>,
     /// Seconds into that song's own timeline.
     pub seconds: f64,
     pub playing: bool,
@@ -134,6 +136,7 @@ impl Follower {
         let wanted = self.show.wanted(now)?;
         Some(Followed {
             entry: wanted.entry,
+            setlist: self.show.setlist().map(str::to_owned),
             seconds: wanted.seconds,
             playing: wanted.playing,
             section: self.show.section().map(str::to_owned),

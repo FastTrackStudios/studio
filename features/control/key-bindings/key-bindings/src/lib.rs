@@ -319,6 +319,17 @@ impl Binding {
         self.release.is_some()
     }
 
+    /// Whether its key held down runs it again and again (a step, a nudge,
+    /// a zoom). Not what starts, stops, turns over or opens something: Space
+    /// held a moment too long would play and stop thirty times a second, and
+    /// the next song's key run through the set.
+    #[must_use]
+    pub fn repeats(&self) -> bool {
+        let name = self.run.name.rsplit('.').next().unwrap_or_default();
+        let once = ["toggle_", "play", "stop", "record", "open_", "close_", "new_", "create_"];
+        !(once.iter().any(|start| name.starts_with(start)) || name.ends_with("_song"))
+    }
+
     /// Whether, laid over `other`, it takes `other`'s place: the same keys
     /// in the same context, both held or neither, or it's an unbinding
     /// ([`UNBOUND`]), which takes both away.

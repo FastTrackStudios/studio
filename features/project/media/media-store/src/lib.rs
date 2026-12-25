@@ -27,6 +27,7 @@ use time::SampleRate;
 pub mod finding;
 mod loads;
 pub mod resampled;
+mod seen;
 pub mod stream;
 
 /// Which files a store reads while they play, and how.
@@ -88,7 +89,7 @@ pub struct FileStore {
     loads: Arc<loads::Loads>,
     /// Streamed files made ready ([`FileStore::prepare`]): each one's
     /// window opened at its start, handed to whoever streams it from there.
-    ready: Mutex<HashMap<PathBuf, Arc<Window>>>,
+    ready: Arc<Mutex<HashMap<PathBuf, Arc<Window>>>>,
     streaming: Option<Streaming>,
     /// Started with the first window.
     reader: Mutex<Option<stream::Reader>>,
@@ -96,13 +97,13 @@ pub struct FileStore {
     /// too short): played whole, never opened again to ask. A player asks
     /// for every item each time it follows an edit, and opening a file on
     /// a network or FUSE drive took seconds.
-    whole: Mutex<std::collections::HashSet<PathBuf>>,
+    whole: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
     /// Each file asked about, whether it's here ([`media::MediaStore::availability`]):
     /// looked at once, then kept fresh by a thread of its own every
     /// [`LOOK_AGAIN`], so asking never touches the disk again (a window
     /// asks for every item as it draws, and a look on a network or FUSE
     /// drive took seconds).
-    seen: Arc<Mutex<HashMap<PathBuf, bool>>>,
+    seen: Arc<Mutex<HashMap<PathBuf, seen::Seen>>>,
     /// Whether the thread keeping `seen` fresh has started.
     watching: std::sync::Once,
 }
@@ -119,11 +120,11 @@ impl FileStore {
             folder: Mutex::new(PathBuf::from(".")),
             loaded: Arc::new(Mutex::new(HashMap::new())),
             loads: Arc::new(loads::Loads::default()),
-            ready: Mutex::new(HashMap::new()),
+            ready: Arc::default(),
             streaming: None,
             reader: Mutex::new(None),
-            whole: Mutex::new(std::collections::HashSet::new()),
-            seen: Arc::new(Mutex::new(HashMap::new())),
+            whole: Arc::default(),
+            seen: Arc::default(),
             watching: std::sync::Once::new(),
         }
     }
@@ -251,23 +252,41 @@ impl FileStore {
     /// looked at now only the first time it's asked about.
     fn here(&self, path: &Path) -> bool {
         if let Some(here) = self.seen.lock().unwrap_or_else(PoisonError::into_inner).get(path) {
-            return *here;
+            return here.here();
         }
-        let here = path.is_file();
+        let first = seen::Seen::first(path);
+        let here = first.here();
         self.seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(path.to_path_buf(), here);
+            .insert(path.to_path_buf(), first);
         self.watching.call_once(|| {
-            let seen = Arc::downgrade(&self.seen);
-            let started = std::thread::Builder::new()
-                .name("media-seen".into())
-                .spawn(move || look_again(&seen));
+            let watch = self.watch();
+            let started = std::thread::Builder::new().name("media-seen".into()).spawn(move || {
+                loop {
+                    std::thread::sleep(LOOK_AGAIN);
+                    if !watch.look() {
+                        return;
+                    }
+                }
+            });
             if let Err(why) = started {
                 tracing::warn!(%why, "no thread to look at media again: what's here is as first seen");
             }
         });
         here
+    }
+
+    /// What looks at the files asked about again.
+    fn watch(&self) -> seen::Watch {
+        seen::Watch {
+            seen: Arc::downgrade(&self.seen),
+            loaded: Arc::downgrade(&self.loaded),
+            ready: Arc::downgrade(&self.ready),
+            whole: Arc::downgrade(&self.whole),
+            loads: Arc::downgrade(&self.loads),
+            rate: self.rate,
+        }
     }
 
     /// The windows its reader fills, and the memory they hold, bytes.
@@ -392,24 +411,6 @@ fn read(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
 }
 
 /// Whether the file starts as a WAV file does: `RIFF`, a length, `WAVE`.
-/// Every [`LOOK_AGAIN`], each file in `seen` looked at again, off the
-/// lock; until the store is gone.
-fn look_again(seen: &std::sync::Weak<Mutex<HashMap<PathBuf, bool>>>) {
-    loop {
-        std::thread::sleep(LOOK_AGAIN);
-        let Some(seen) = seen.upgrade() else { return };
-        let paths: Vec<PathBuf> = seen.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
-        let looked: Vec<(PathBuf, bool)> = paths
-            .into_iter()
-            .map(|path| {
-                let here = path.is_file();
-                (path, here)
-            })
-            .collect();
-        seen.lock().unwrap_or_else(PoisonError::into_inner).extend(looked);
-    }
-}
-
 fn is_riff_wave(path: &Path) -> bool {
     use std::io::Read;
     let mut head = [0; 12];

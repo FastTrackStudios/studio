@@ -1037,7 +1037,7 @@ struct Follower {
     /// tried again for every item that plays it at every edit (a session
     /// whose audio isn't on this machine asked for 25,000 files an edit,
     /// each failure told), only after [`RETRY_MISSING`].
-    missing: Mutex<HashMap<MediaId, std::time::Instant>>,
+    missing: Mutex<HashMap<MediaId, Missing>>,
     tuner: TunerRef,
     /// Each tuned item's take, and the fields it was made of: kept while
     /// they're the same, so an edit elsewhere works nothing out again.
@@ -1087,6 +1087,13 @@ impl Follower {
 /// (a file copied in afterwards plays from then).
 const RETRY_MISSING: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Media that couldn't be had, when it was asked for, and whether that's
+/// because it isn't here (not that it doesn't read).
+struct Missing {
+    tried: std::time::Instant,
+    not_here: bool,
+}
+
 impl ItemPlayer for Follower {
     /// Each streamed window's landing read for where a locate to `seconds`
     /// lands: of its clips, the one under that point, else the next to
@@ -1130,7 +1137,12 @@ impl ItemPlayer for Follower {
             .borrow_mut()
             // Nothing to play: another song may be next, with a recording of
             // the same name that is there.
-            .retain(|_, tried: &mut std::time::Instant| !items.is_empty() && tried.elapsed() < RETRY_MISSING);
+            .retain(|source, missing: &mut Missing| {
+                !items.is_empty()
+                    && missing.tried.elapsed() < RETRY_MISSING
+                    // Come since: what this follow was called for.
+                    && !(missing.not_here && self.media.availability(source.clone()) != media::Availability::Offline)
+            });
         let clips: Vec<Clip> = items
             .iter()
             .filter_map(|item| {
@@ -1196,8 +1208,10 @@ impl ItemPlayer for Follower {
                     match self.media.load_later(source.clone()) {
                         media::Loading::Ready => self.media.audio(source).map(Source::Resident),
                         media::Loading::Pending => None,
-                        media::Loading::Failed { .. } => {
-                            missing.borrow_mut().insert(source, std::time::Instant::now());
+                        media::Loading::Failed { why } => {
+                            let not_here = matches!(why, media::MediaError::NotFound { .. });
+                            let tried = std::time::Instant::now();
+                            missing.borrow_mut().insert(source, Missing { tried, not_here });
                             None
                         }
                     }

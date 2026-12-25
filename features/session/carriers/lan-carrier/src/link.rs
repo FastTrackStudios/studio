@@ -153,6 +153,10 @@ fn keep(shared: &Arc<(Mutex<Shared>, Condvar)>, address: &str, me: PeerId, pass:
                     why: Some("the connection ended".into()),
                 };
             }
+            if now.carrier.is_some() {
+                // Joined: nothing to try again.
+                now.retry = false;
+            }
             match (&now.state, now.carrier.is_some(), now.retry) {
                 (_, true, _) => Some(WATCH),
                 (LinkState::Refused(_), false, false) => Some(Duration::from_secs(3600)),

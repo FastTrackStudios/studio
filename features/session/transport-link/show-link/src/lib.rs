@@ -197,7 +197,14 @@ impl ShowLink {
                         Ok(ToFollower::Pong { .. }) | Err(_) => {}
                     }
                 }
-                Event::Joined { peer } if peer == HOST => self.pinged_at = f64::NEG_INFINITY,
+                Event::Joined { peer } if peer == HOST => {
+                    // Perhaps a Session started again, its clock with it:
+                    // nothing measured or stamped by the old one says
+                    // where this one is.
+                    self.pinged_at = f64::NEG_INFINITY;
+                    self.samples.clear();
+                    self.cue = None;
+                }
                 Event::Received { .. } | Event::Joined { .. } | Event::Left { .. } => {}
             }
         }
@@ -232,10 +239,14 @@ impl ShowLink {
 
     /// Where the coordinator's set is at `now` (this device's clock): the
     /// entry, the seconds into its song, and whether it plays. None until
-    /// a cue is heard.
+    /// a cue is heard, and, playing, until a ping is answered: a place
+    /// stamped on a clock not yet compared with ours is any place.
     #[must_use]
     pub fn wanted(&self, now: f64) -> Option<Wanted> {
         let cue = self.cue.as_ref()?;
+        if cue.position.playing && self.samples.is_empty() {
+            return None;
+        }
         Some(Wanted {
             entry: cue.entry,
             seconds: cue.position.at(now + self.offset()),
@@ -249,6 +260,12 @@ impl ShowLink {
     #[must_use]
     pub fn section(&self) -> Option<&str> {
         self.cue.as_ref()?.section.as_deref()
+    }
+
+    /// The setlist the coordinator's entry is of (none: it has none open).
+    #[must_use]
+    pub fn setlist(&self) -> Option<&str> {
+        Some(self.cue.as_ref()?.position.song.as_ref()?.setlist.as_str())
     }
 
     /// The playback rate the coordinator last said (1: as recorded).

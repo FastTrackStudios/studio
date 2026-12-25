@@ -39,11 +39,13 @@ fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
 fn a_follower_hears_where_the_set_is_and_projects_it_on_its_own_clock() {
     let network = FakeNetwork::new();
     let (mut host, mut link) = pair(&network);
-    host.poll(0.0);
     assert_eq!(link.wanted(0.0), None, "nothing heard yet");
     assert_eq!(link.status(0.0), Status::Waiting);
+    link.poll(1_000.0);
+    host.poll(1_000.0);
     host.publish(cue(2, 10.0, true, 1_000.0), 1_000.0);
     assert!(link.poll(1_000.0), "the cue came");
+    assert_eq!(link.setlist(), Some("recital"));
     let wanted = link.wanted(1_500.0).expect("a cue");
     assert_eq!((wanted.entry, wanted.playing), (Some(2), true));
     assert!((wanted.seconds - 10.5).abs() < 1e-9, "half a second on: {wanted:?}");
@@ -98,6 +100,7 @@ fn the_host_sends_on_a_change_a_heartbeat_and_to_a_follower_that_came() {
 fn a_follower_that_loses_the_host_reads_lost_and_follows_on_from_the_last_cue() {
     let network = FakeNetwork::new();
     let (mut host, mut link) = pair(&network);
+    link.poll(0.0);
     host.poll(0.0);
     host.publish(cue(3, 60.0, true, 0.0), 0.0);
     link.poll(0.0);
@@ -107,6 +110,31 @@ fn a_follower_that_loses_the_host_reads_lost_and_follows_on_from_the_last_cue() 
     assert!(matches!(link.status(3_000.0), Status::Lost { .. }), "{:?}", link.status(3_000.0));
     let wanted = link.wanted(3_000.0).expect("the last cue kept");
     assert!(wanted.playing && (wanted.seconds - 63.0).abs() < 0.1, "playing on: {wanted:?}");
+}
+
+/// Session started again mid-set: its clock starts over, so the old
+/// clock's offset and cue say nothing of where the new one is.
+#[test]
+fn a_host_started_again_is_followed_on_its_own_clock_only() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    link.poll(0.0);
+    host.poll(900_000.0);
+    host.publish(cue(3, 60.0, true, 900_000.0), 900_000.0);
+    link.poll(0.0);
+    assert!((link.wanted(0.0).expect("up").seconds - 60.0).abs() < 1e-6);
+    drop(host);
+    link.poll(1_000.0);
+    let again: CarrierRef = Arc::new(network.join(HOST));
+    let mut host = ShowHost::new(again);
+    // Its cue is here before a ping has been answered.
+    host.publish(cue(3, 5.0, true, 200.0), 200.0);
+    link.poll(2_000.0);
+    assert_eq!(link.wanted(2_000.0), None, "its clock isn't known yet");
+    host.poll(200.0);
+    link.poll(2_000.0);
+    let wanted = link.wanted(2_000.0).expect("known");
+    assert!((wanted.seconds - 5.0).abs() < 1e-6, "{wanted:?}");
 }
 
 #[test]

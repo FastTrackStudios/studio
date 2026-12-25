@@ -156,6 +156,7 @@ fn a_hosts_sections_are_read_again_on_another_song_and_after_a_while() {
 fn show(entry: u64, seconds: f64, playing: bool, rate: f64) -> Followed {
     Followed {
         entry: Some(entry),
+        setlist: None,
         seconds,
         playing,
         section: None,

@@ -431,6 +431,13 @@ impl Engine {
             };
         }
         if !follows {
+            // Let go of while pulled along: at the rate it had, not the pull.
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            if link.detached && host.by_rate.rate() != 1.0 {
+                host.by_rate = midi_sync::ByRate::default();
+                drop(host);
+                let _ = self.move_transport(transport::TransportAction::SetPlayRate { rate: 1.0 });
+            }
             return;
         }
         // Where our playhead is at `now_us`: the engine's clock moved on to
@@ -555,8 +562,11 @@ impl Engine {
         let Some(set) = self.set() else { return };
         let state = self.transport.sent();
         // Going round a part of the song (vamping its last section), it
-        // never ends.
-        if state.active_loop().is_some() {
+        // never ends; sent out past the loop, it does.
+        if state
+            .active_loop()
+            .is_some_and(|range| self.heading() < state.rate.seconds(range.end).0)
+        {
             return;
         }
         let Some(end) = set.performer.rolls_on_at().filter(|_| state.playing) else {

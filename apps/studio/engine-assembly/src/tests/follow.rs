@@ -1975,6 +1975,7 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
         heading(&rig.engine)
     );
     assert_eq!(rig.engine.following().health(), transport_link::Health::Off);
+    assert_eq!(rig.engine.transport.sent().play_rate, 1.0, "at its own rate, not the pull's");
 
     // Attached again: where Live is, nothing pushed.
     run(&rig.engine, "transport_link.attach", json!({})).unwrap();

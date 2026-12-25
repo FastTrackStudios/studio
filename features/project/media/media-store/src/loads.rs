@@ -147,6 +147,22 @@ impl Loads {
         lock(&self.wakes).push(wake);
     }
 
+    /// `keys`' files came, or changed: a failure of theirs is forgotten,
+    /// and whoever follows what loads follows again.
+    pub(crate) fn came(&self, keys: &[PathBuf]) {
+        {
+            let mut state = lock(&self.state);
+            for key in keys {
+                state.failed.remove(key);
+            }
+            self.ended_count.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+        let wakes = lock(&self.wakes).clone();
+        for wake in wakes {
+            wake();
+        }
+    }
+
     /// `key`'s load ended: its failure kept to say, the waiting woken.
     fn ended(&self, key: &PathBuf, failed: Option<MediaError>) {
         {

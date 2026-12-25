@@ -13,7 +13,8 @@
 //!   `g` twice instead and `g g` runs once: the first `g` went up between.
 //! - **Auto-repeat is ignored inside a sequence**, so a held `z` doesn't
 //!   enter its group again thirty times a second or run `z z`. Outside one
-//!   a repeat runs again (a held arrow keeps moving).
+//!   a repeat runs again (a held arrow keeps moving), but for what runs
+//!   once a press (play, the next song: [`key_bindings::Binding::repeats`]).
 //! - **Escape cancels** a pending sequence ([`Pressed::Cancelled`]); with
 //!   nothing pending it's a key like any other (the profile's "clear
 //!   selection").
@@ -32,7 +33,8 @@ pub enum Pressed<'a> {
     Pending,
     /// Escape dropped the sequence pending.
     Cancelled,
-    /// An auto-repeat inside a sequence: nothing happens.
+    /// An auto-repeat inside a sequence, or of what runs once a press
+    /// ([`Binding::repeats`](key_bindings::Binding::repeats)): nothing happens.
     Ignored,
     /// No binding has it: the key is the window's.
     Unhandled,
@@ -86,6 +88,10 @@ impl Sequence {
         }
         self.pending.push(chord);
         match bindings.lookup(context, &Keys(self.pending.clone())) {
+            Lookup::Run(binding) if repeat && !binding.repeats() => {
+                self.cancel();
+                Pressed::Ignored
+            }
             Lookup::Run(binding) => {
                 self.settle();
                 Pressed::Run(binding)
