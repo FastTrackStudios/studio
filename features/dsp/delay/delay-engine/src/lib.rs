@@ -329,6 +329,10 @@ pub fn sync_at(chain: &mut DelayChain, values: &Values, config: AudioConfig, tem
         engine.feedback = v[FEEDBACK];
         // Tone is the feedback loop's high cut.
         engine.hicut_freq = tone_hz(v[TONE]);
+        // These two have a tone of their own: at half, where it's always been.
+        let turned = engine.hicut_freq / tone_hz(0.5);
+        engine.bbd_tone = 4000.0 * turned;
+        engine.oilcan_tone = 2500.0 * turned;
         engine.drive = v[DRIVE];
         // Wobble: the rates stay at the engine's own.
         engine.wow_depth = v[WOW];
@@ -711,6 +715,20 @@ impl Processor for DelayProcessor {
             }
             self.playing = values;
             arrived = true;
+        }
+        if arrived && self.tempo.is_some() {
+            // One just made starts at its synced time, not gliding to it
+            // from the free one. (Its lines are empty: clearing them all
+            // again would take longer than a block has.)
+            for engine in [&mut self.chain.delay_l, &mut self.chain.delay_r] {
+                if !engine.can_jump() {
+                    engine.reset();
+                }
+            }
+            sync_at(&mut self.chain, &self.playing, self.config, self.tempo);
+            for engine in [&mut self.chain.delay_l, &mut self.chain.delay_r] {
+                engine.jump(engine.time_ms);
+            }
         }
         if self.values.updated() | self.automated.moved() | arrived {
             let set = *self.values.read();

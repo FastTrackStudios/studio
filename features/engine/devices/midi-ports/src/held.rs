@@ -1,17 +1,21 @@
-//! What is down on a keyboard as it's heard: the keys and the sustain
-//! pedals, so they can be let go of when it goes.
+//! What is down on a keyboard as it's heard: the keys, the sustain pedals
+//! and the pitch wheels off centre, so they can be let go of when it goes.
 
 use midi::MidiEvent;
 
 const SUSTAIN: u8 = 64;
+/// A pitch wheel's centre, its low and high seven bits.
+const CENTRE: [u8; 2] = [0, 64];
 
-/// Keys and sustain pedals down, on every channel.
+/// Keys and sustain pedals down and pitch wheels turned, on every channel.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Held {
     /// A bit per pitch, by channel.
     keys: [u128; 16],
     /// A bit per channel.
     pedals: u16,
+    /// A bit per channel.
+    wheels: u16,
 }
 
 impl Held {
@@ -27,8 +31,20 @@ impl Held {
             0xb0 if data == SUSTAIN => self.pedals &= !(1 << channel),
             // All sound off, all notes off.
             0xb0 if data == 120 || data == 123 => *keys = 0,
+            // Every controller reset.
+            0xb0 if data == 121 => {
+                self.pedals &= !(1 << channel);
+                self.wheels &= !(1 << channel);
+            }
+            0xe0 if [data, value] == CENTRE => self.wheels &= !(1 << channel),
+            0xe0 => self.wheels |= 1 << channel,
             _ => {}
         }
+    }
+
+    /// Whether nothing is.
+    pub(crate) fn is_clear(&self) -> bool {
+        self.keys == [0; 16] && self.pedals == 0 && self.wheels == 0
     }
 
     /// Let go of everything down, each at frame `offset`: what `each` takes
@@ -42,16 +58,16 @@ impl Held {
                 }
                 *keys &= *keys - 1;
             }
-            let pedal = 1 << channel;
-            if self.pedals & pedal != 0 {
-                let up = MidiEvent {
-                    offset,
-                    bytes: [0xb0 | channel, SUSTAIN, 0],
-                };
-                if !each(up) {
-                    return;
+            let bit = 1 << channel;
+            let pedal_up = [0xb0 | channel, SUSTAIN, 0];
+            let centred = [0xe0 | channel, CENTRE[0], CENTRE[1]];
+            for (down, bytes) in [(&mut self.pedals, pedal_up), (&mut self.wheels, centred)] {
+                if *down & bit != 0 {
+                    if !each(MidiEvent { offset, bytes }) {
+                        return;
+                    }
+                    *down &= !bit;
                 }
-                self.pedals &= !pedal;
             }
         }
     }

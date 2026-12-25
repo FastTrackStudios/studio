@@ -4,9 +4,11 @@
 
 use audio::Audio;
 use delay::{id, numbered};
+use dsp_core::time::{Flavour, MusicalTime, NoteValue};
 use parameters::Normalized;
 use processor::{Format, Rig};
-use time::{Block, SampleRate};
+use time::{Block, SampleRate, Samples};
+use transport::{Timeline, TimelineEvent};
 
 use crate::{Delay, DelayController, DelayProcessor, Values};
 
@@ -44,6 +46,8 @@ struct Player {
     played: usize,
     /// How many samples ahead the right side hears the sound.
     skew: usize,
+    /// The song's tempo, when one plays.
+    bpm: Option<f64>,
     /// When the sound began to fade out (over 20 ms), if it has.
     hushed: Option<usize>,
 }
@@ -72,6 +76,7 @@ impl Player {
             block: Block::new(0, FRAMES, RATE),
             played: 0,
             skew: 0,
+            bpm: None,
             hushed: None,
         }
     }
@@ -95,6 +100,19 @@ impl Player {
                     let gone = self.hushed.map_or(0, |from| self.played + k - from) as f64 / 960.0;
                     *x = (sound(self.played + k + channel * self.skew) * (1.0 - gone).max(0.0)) as f32;
                 }
+            }
+            if let Some(bpm) = self.bpm {
+                self.rig.input::<Timeline>(1).unwrap().push(TimelineEvent {
+                    offset: 0,
+                    position: Samples(self.played as i64),
+                    playing: true,
+                    bpm,
+                    metronome: false,
+                    rate: 1.0,
+                    fraction: 0.0,
+                    looping: Default::default(),
+                    meter: Default::default(),
+                });
             }
             self.rig.run(&mut self.delay, &self.block);
             for (channel, out) in out.iter_mut().enumerate() {
@@ -547,6 +565,76 @@ fn a_coloured_loop_never_climbs_at_80() {
 #[test]
 fn a_coloured_loop_never_climbs_at_95() {
     never_climbs(0.95);
+}
+
+/// Reversed, a note dies away below full feedback as on any machine.
+#[test]
+fn a_reversed_loop_dies_away_at_70() {
+    let mut player = Player::new(set(at("reverse"), &[(id::FEEDBACK, 0.7), (id::TONE, 1.0)]));
+    let note = |n: usize| if n < 9_600 { hum(n) / 6.0 } else { 0.0 };
+    let loud = loudness(&player.play(1.0, note)[0]);
+    player.play(14.0, |_| 0.0);
+    let left = loudness(&player.play(1.0, |_| 0.0)[0]);
+    assert!(loud > 0.01 && left < loud / 100.0, "{loud} at first, {left} after 15 s");
+}
+
+/// A dark tone's resonance doesn't make the loop howl. (The filter machine is
+/// left out: its own resonance howls from about half the feedback up,
+/// wherever the tone is, which is still to be put right.)
+#[test]
+fn a_dark_loop_dies_away() {
+    let found = each_machine(|machine, name| {
+        let mut player = Player::new(set(machine, &[(id::FEEDBACK, 0.55), (id::TONE, 0.0)]));
+        let note = |n: usize| if n < 9_600 { hum(n) / 6.0 } else { 0.0 };
+        let loud = loudness(&player.play(1.0, note)[0]);
+        player.play(14.0, |_| 0.0);
+        (name, loud, loudness(&player.play(1.0, |_| 0.0)[0]))
+    });
+    let howling: Vec<_> = found
+        .into_iter()
+        .filter(|(name, loud, left)| *name != "filter" && *left > loud / 5.0)
+        .collect();
+    assert!(howling.is_empty(), "{howling:?}");
+}
+
+/// The tone is heard on every machine that has one.
+#[test]
+fn the_tone_turns_every_machine() {
+    let found = each_machine(|at, name| {
+        let noise = |n: usize| (n.wrapping_mul(7_919) % 1_009) as f64 / 1_009.0 * 0.4 - 0.2;
+        let played = |tone: f64| {
+            let mut player = Player::new(set(at, &[(id::TONE, tone)]));
+            player.play(2.0, noise)[0].clone()
+        };
+        (name, played(0.1) == played(0.9))
+    });
+    let dead: Vec<_> = found.into_iter().filter(|(_, same)| *same).map(|(name, _)| name).collect();
+    assert_eq!(dead, ["filter", "pitch"], "machines the tone does nothing on");
+}
+
+/// Another machine chosen while the song plays starts on the song's time,
+/// not bending there from the time it would have with no song.
+#[test]
+fn a_machine_changed_in_the_song_starts_on_its_time() {
+    let eighth = MusicalTime::new(NoteValue::Eighth, Flavour::Straight).index() as f64;
+    let synced = [
+        (id::TIME_SYNC, 1.0),
+        (id::LINK, 1.0),
+        (id::NOTE_LEFT, eighth),
+        (id::TIME_LEFT, 1_000.0),
+        (id::TONE, 1.0),
+        (id::FEEDBACK, 0.0),
+    ];
+    let mut player = Player::new(set(at("tape"), &synced));
+    player.bpm = Some(120.0);
+    player.play(1.0, |_| 0.0);
+    player.turn(id::PROFILE, at("digital") as f64);
+    let from = player.played;
+    let heard = player.play(1.5, |n| if n == from + 600 { 1.0 } else { 0.0 });
+    let first = (0..heard[0].len())
+        .max_by(|a, b| heard[0][*a].abs().total_cmp(&heard[0][*b].abs()))
+        .expect("a sound");
+    assert!(first.abs_diff(12_600) < 100, "the repeat at {first}, not 12,600");
 }
 
 /// A quiet note, then nothing: at 40 % feedback it's gone, however smeared.

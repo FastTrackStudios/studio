@@ -14,7 +14,15 @@
 //! profile) whose Signal fx holds the profile's patches: a session's tracks
 //! are left as they are.
 
-use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+};
 
 use actions::Request;
 use signal_live_view::Live;
@@ -127,9 +135,21 @@ pub struct Started {
     /// Whether loading it added its track (Unload takes it out again), or
     /// put it on a track the session had.
     added: bool,
+    /// The session it was put in.
+    folder: Option<PathBuf>,
 }
 
 impl Started {
+    /// Whether its track is still the one Load added: another song's track
+    /// may have its number, and a rig of its own on it.
+    fn is_on(&self, engine: &Engine) -> bool {
+        // Sooner leave a rig on than take another song's off.
+        engine.session_folder() == self.folder
+            && engine
+                .profile_on(self.track)
+                .is_some_and(|now| self.folder.is_some() || now.name == self.loaded.name)
+    }
+
     /// The screen for the window whose person is `studio`: its edits go
     /// into the session through that window (each undone by them).
     #[must_use]
@@ -241,6 +261,7 @@ pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
         loaded: profile,
         autosaves: plan.autosaves,
         added: !before.contains(&track),
+        folder: engine.session_folder(),
     })
 }
 
@@ -251,13 +272,37 @@ pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
 pub struct Rig {
     plan: Plan,
     started: Option<Result<Started, String>>,
+    /// How many pages of a rig are up, each hearing the pedal itself.
+    pages: Arc<AtomicU32>,
+}
+
+/// A page of a rig, while it's up.
+pub struct PageUp(Arc<AtomicU32>);
+
+impl Drop for PageUp {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Rig {
     /// The rig to start as `plan` says, when it's first asked for.
     #[must_use]
     pub fn planned(plan: Plan) -> Rig {
-        Rig { plan, started: None }
+        Rig { plan, ..Rig::default() }
+    }
+
+    /// A rig's page put up, till what's given back is dropped.
+    #[must_use]
+    pub fn page_up(&self) -> PageUp {
+        self.pages.fetch_add(1, Ordering::AcqRel);
+        PageUp(self.pages.clone())
+    }
+
+    /// The rig playing with no page of it up: the pedal is heard all the same.
+    #[must_use]
+    pub fn unseen(&self, engine: &Engine) -> Option<Started> {
+        (self.pages.load(Ordering::Acquire) == 0).then(|| self.playing(engine)).flatten()
     }
 
     /// Load pressed: the rig on `engine`, started now if it isn't playing
@@ -267,8 +312,9 @@ impl Rig {
     ///
     /// Why it didn't start.
     pub fn load(&mut self, engine: &Arc<Engine>) -> Result<Started, String> {
-        if let Some(Ok(started)) = &self.started {
-            return Ok(started.clone());
+        // Another song opened since took its track away: started again there.
+        if let Some(started) = self.playing(engine) {
+            return Ok(started);
         }
         let started = start(engine, &self.plan);
         self.started = Some(started.clone());
@@ -284,10 +330,13 @@ impl Rig {
     /// The project refused the track's removal (the words).
     pub fn unload(&mut self, engine: &Arc<Engine>) -> Result<(), String> {
         match self.started.take() {
-            Some(Ok(started)) if started.added => {
+            Some(Ok(started)) if started.added && started.is_on(engine) => {
                 project::Project::execute(&*engine.project, track::TrackAction::RemoveTrack { id: started.track }.into())
                     .map(drop)
                     .map_err(|why| format!("the rig's track stayed: {why:?}"))
+            }
+            Some(Ok(started)) if started.added && engine.rig_on(started.track).is_some() => {
+                Err("the rig's track stayed: this is another session than it was loaded in".to_owned())
             }
             Some(_) | None => Ok(()),
         }
@@ -341,14 +390,16 @@ impl Rig {
             loaded,
             autosaves: false,
             added: false,
+            folder: engine.session_folder(),
         })
     }
 
-    /// The rig when it's playing already; never starts it.
+    /// The rig when it's playing already; never starts it. None once another
+    /// song is open that doesn't have its track.
     #[must_use]
-    pub fn playing(&self) -> Option<Started> {
+    pub fn playing(&self, engine: &Engine) -> Option<Started> {
         match &self.started {
-            Some(Ok(started)) => Some(started.clone()),
+            Some(Ok(started)) if engine.rig_on(started.track).is_some() => Some(started.clone()),
             _ => None,
         }
     }
@@ -363,6 +414,18 @@ impl Rig {
 #[cfg(test)]
 mod tests {
     use super::Options;
+
+    #[test]
+    fn a_rigs_pages_are_counted_while_they_are_up() {
+        let rig = super::Rig::default();
+        let up = || rig.pages.load(super::Ordering::Acquire);
+        let (one, two) = (rig.page_up(), rig.page_up());
+        assert_eq!(up(), 2);
+        drop(one);
+        assert_eq!(up(), 1);
+        drop(two);
+        assert_eq!(up(), 0);
+    }
 
     #[test]
     fn the_flags_parse_and_the_rest_go_back() {

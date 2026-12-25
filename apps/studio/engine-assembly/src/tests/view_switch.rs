@@ -151,3 +151,25 @@ fn a_rigs_patch_runs_on_and_one_given_a_block_is_built_again() {
     assert!(crate::rig::follow_state(&rig, Some(&now), Some(&more)));
     assert_eq!(*rig.0.lock().expect("one thread"), ["clean"]);
 }
+
+/// A knob turned and then undone: its value is unsaid again, and the patch is
+/// built again at its default rather than left where the knob was.
+#[test]
+fn a_value_taken_back_is_heard() {
+    let state = |block: Block| {
+        let patches = Patches {
+            patches: vec![("clean".into(), Chain::serial("clean", vec![block]))],
+            playing: "clean".into(),
+        };
+        serde_json::to_string(&patches).expect("plain data")
+    };
+    let (was, turned) = (
+        state(Block::signal("gain", "gain")),
+        state(Block::signal("gain", "gain").param("gain", 12.0)),
+    );
+    let rig = Rebuilt::default();
+    assert!(crate::rig::follow_state(&rig, Some(&was), Some(&turned)));
+    assert!(rig.0.lock().expect("one thread").is_empty(), "set as it plays");
+    assert!(crate::rig::follow_state(&rig, Some(&turned), Some(&was)));
+    assert_eq!(*rig.0.lock().expect("one thread"), ["clean"]);
+}

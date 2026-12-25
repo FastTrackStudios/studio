@@ -333,10 +333,11 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     let on_input = EventHandler::new(move |(device, channel): (String, u32)| {
         let Some(now) = started() else { return };
         spawn(async move {
-            if let Err(why) = use_input(&now, &device, channel).await {
-                practice.write().note = Some(why);
-            }
+            let refused = use_input(&now, &device, channel).await.err();
             refresh_practice(&now, practice).await;
+            if refused.is_some() {
+                practice.write().note = refused;
+            }
         });
     });
     let on_output = EventHandler::new(move |device: String| {
@@ -574,8 +575,7 @@ fn unload(started: &Started) {
     }
     #[cfg(target_arch = "wasm32")]
     if let Some(rig) = &started.rig {
-        // An unload the worklet refuses leaves nothing playing anyway: the link has stopped.
-        let _ = web::call(rig, "unload", &[]);
+        web::close(rig);
     }
 }
 
@@ -945,6 +945,20 @@ mod web {
         let rig = ask(&class, "create", &[options.into()])
             .await
             .map_err(|why| format!("No instrument: {why}"))?;
+        let rate = made(&rig, profile, library, engine).await;
+        if rate.is_err() {
+            close(&rig);
+        }
+        Ok((rig, rate?))
+    }
+
+    /// `rig` ended: its input, its module and its context let go of.
+    pub fn close(rig: &JsValue) {
+        // A close that fails leaves nothing playing: the input stops first.
+        let _ = call(rig, "close", &[]);
+    }
+
+    async fn made(rig: &JsValue, profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<u32, String> {
         if let Some(engine) = engine {
             call(engine, "mountSignal", &[rig.clone(), super::SIGNAL_INPUT.into()])?;
             if let Some(root) = web_sys::window()
@@ -955,7 +969,7 @@ mod web {
             }
         }
         // The input remembered here, else the default one.
-        ask(&rig, "useInput", &[])
+        ask(rig, "useInput", &[])
             .await
             .map_err(|why| format!("no instrument input. Plug one in and let this page use the microphone ({why})"))?;
         let library = library.cloned();
@@ -978,16 +992,16 @@ mod web {
                 })
             })
         });
-        let loaded = ask(&rig, "load", &[json(profile)?, fetch_bytes.as_ref().clone()]).await;
+        let loaded = ask(rig, "load", &[json(profile)?, fetch_bytes.as_ref().clone()]).await;
         // Kept for the rig's later loads of the same files.
         fetch_bytes.forget();
         loaded.map_err(|why| format!("The rig refused the profile: {why}"))?;
-        let context = Reflect::get(&rig, &"ctx".into()).map_err(said)?;
+        let context = Reflect::get(rig, &"ctx".into()).map_err(said)?;
         let rate = Reflect::get(&context, &"sampleRate".into())
             .map_err(said)?
             .as_f64()
             .unwrap_or(48_000.0);
-        Ok((rig, rate as u32))
+        Ok(rate as u32)
     }
 
     /// A device as `SignalRig.devices()` lists it.

@@ -201,8 +201,21 @@ fn import(args: &Args) -> Result<String, String> {
     } = old_signal_import::import(&old, &captures.display().to_string()).map_err(|why| why.to_string())?;
     let mut w = Writer::new(&args.home);
     for profile in &profiles {
-        profile.validate().map_err(|why| format!("profile {}: {why}", profile.name))?;
-        w.json(&format!("profiles/{}.json", profile.name), profile)?;
+        if let Err(why) = profile.validate() {
+            // The rest of the old rigs are worth having.
+            report.add(
+                format!("profile {}", profile.name),
+                why.to_string(),
+                "not a rig that opens: left out",
+            );
+            continue;
+        }
+        let name = old_signal_import::convert::folder_name(&profile.name);
+        let named = signal_performance::Profile {
+            name: name.clone(),
+            ..profile.clone()
+        };
+        w.json(&format!("profiles/{name}.json"), &named)?;
     }
     for p in &presets {
         w.json(&format!("presets/blocks/{}/{}.json", p.kind, p.name), &p.preset)?;

@@ -567,6 +567,11 @@ impl SampleEngine {
 
     pub(crate) fn note_off_with_velocity_on_line(&mut self, note: u8, release_velocity: u8) {
         self.keys_down[usize::from(note & 127)] = false;
+        // A pair let go of before its trill began: it doesn't begin.
+        if self.trill_due.as_ref().is_some_and(|due| due.1 == note) {
+            self.trill_due = None;
+            return;
+        }
         // A key a trill pair absorbed sounds nothing, so its key-up neither.
         if std::mem::take(&mut self.trill_silent[usize::from(note & 127)]) {
             return;
@@ -601,8 +606,12 @@ impl SampleEngine {
                 // than lines): what it left there ends with the key, on
                 // whichever line it is. Struck again since, the line it has
                 // now ends as any other.
-                let ms = self.patch.spec.performance.sustain_noteoff_ms;
-                let release = ms_to_frames(ms, self.sample_rate).max(release_frames);
+                let release = if self.own_release {
+                    release_frames
+                } else {
+                    let ms = self.patch.spec.performance.sustain_noteoff_ms;
+                    ms_to_frames(ms, self.sample_rate).max(release_frames)
+                };
                 let owner = self.line_owning(note);
                 for line in (0..self.lines.len()).filter(|line| Some(*line) != owner) {
                     self.voices.note_off_line(line as u8, note, Some(release));
@@ -630,14 +639,20 @@ impl SampleEngine {
                 return;
             }
             self.divisi_note_off(note);
+            let of_line = self.line().order.contains(&note);
             self.line_mut().order.retain(|&n| n != note);
+            let sounding = self.line().note == Some(note);
             // Monophonic legato: releasing the SOUNDING note falls back to the
             // most-recent still-held note via a legato transition; releasing the
             // line's last note ends it. Lifting a held-but-silent key is a no-op.
-            if self.legato_enabled && self.line().note.is_some() {
-                if self.line().note != Some(note) {
-                    return;
-                }
+            // (A key struck with legato off is on no line, and ends as any;
+            // a keyswitch's sounded nothing to end.)
+            let another = !sounding && self.line().note.is_some();
+            let silent = of_line || self.keyswitch_notes.contains_key(&note);
+            if self.legato_enabled && another && silent {
+                return;
+            }
+            if sounding {
                 // Live mono legato: releasing the SOUNDING note falls back to
                 // the most-recent still-held note via a transition. In LOOKAHEAD
                 // (document) mode the annotator schedules every transition, so a
@@ -645,7 +660,8 @@ impl SampleEngine {
                 // prefire and DOUBLES the arrived voice (seen when a fast
                 // passage's legato lead-in outruns the note length). Document
                 // note-offs only end phrases.
-                if self.play_mode != PlayMode::Lookahead {
+                // (Nor does one whose legato was turned off under it.)
+                if self.legato_enabled && self.play_mode != PlayMode::Lookahead {
                     // A transition away from this note is already counting
                     // down (the overlap delay outlasts the key-up): Kontakt
                     // fires that ONE transition on schedule and leaves the old
@@ -669,7 +685,9 @@ impl SampleEngine {
                 l.released_note = Some(note);
                 l.last_release_frame = now;
             }
-            let marcato_phrase = self.marcato_transition().zip(self.line_mut().marcato_ioi.take());
+            // The line's, not a key's beside it.
+            let ioi = if another { None } else { self.line_mut().marcato_ioi.take() };
+            let marcato_phrase = self.marcato_transition().zip(ioi);
             // Recorded release tail (CSS Vsusrel/NVrel) — default OFF
             // (`$4p5kj=0`, spec §6). Only fires when "Releases" is enabled.
             if !self.spawn_piano_release(note) {
@@ -683,21 +701,7 @@ impl SampleEngine {
             // Held-sustain note-off (spec §6): immediate note_off + overlapping
             // fade (~`$tukcw=200` ms). This line's voices only, so a unison
             // note held by another divisi line keeps sounding.
-            let held_ms = self
-                .note_on_frame
-                .get(&note)
-                .map_or(1000.0, |&f| frames_to_ms(self.frames_rendered.saturating_sub(f), self.sample_rate));
-            let by_held = self
-                .patch
-                .spec
-                .articulation(&self.articulation)
-                .map(|a| a.release_ms_by_held.clone())
-                .unwrap_or_default();
-            let sus_off = if by_held.is_empty() {
-                ms_to_frames(self.patch.spec.performance.sustain_noteoff_ms, self.sample_rate).max(release_frames)
-            } else {
-                ms_to_frames_f(crate::spec::lerp_table(&by_held, held_ms), self.sample_rate)
-            };
+            let sus_off = self.key_up_frames(note, release_frames);
             self.voices.note_off_line(cur_line, note, Some(sus_off));
             // the script's own fade over that release (CSB / CSW `fade_out`)
             let cut = self.patch.spec.performance.sustain_noteoff_cut_ms;
@@ -715,6 +719,40 @@ impl SampleEngine {
             return;
         }
         self.do_note_off_with_release_frames(note, release_velocity, release_frames);
+    }
+
+    /// How long a zoned pack's `note` fades once it's let go of, by its key
+    /// or by the pedal after it: the player's own release, else what the
+    /// articulation says for how long it was held, else the pack's
+    /// (`release_frames`, no shorter than its held-sustain note-off).
+    pub(crate) fn key_up_frames(&self, note: u8, release_frames: usize) -> usize {
+        if self.own_release {
+            return release_frames;
+        }
+        let by_held = self
+            .patch
+            .spec
+            .articulation(&self.articulation)
+            .map(|a| a.release_ms_by_held.as_slice())
+            .unwrap_or_default();
+        if by_held.is_empty() {
+            return ms_to_frames(self.patch.spec.performance.sustain_noteoff_ms, self.sample_rate).max(release_frames);
+        }
+        let held_ms = self
+            .note_on_frame
+            .get(&note)
+            .map_or(1000.0, |&f| frames_to_ms(self.frames_rendered.saturating_sub(f), self.sample_rate));
+        ms_to_frames_f(crate::spec::lerp_table(by_held, held_ms), self.sample_rate)
+    }
+
+    /// The release of a note the sustain pedal lets go of, where it is now.
+    fn pedal_release_length(&self) -> f32 {
+        let floor = if self.own_release {
+            1
+        } else {
+            ms_to_frames(self.patch.spec.performance.sustain_noteoff_ms, self.sample_rate)
+        };
+        self.pedal_release_frames().max(floor).max(1) as f32
     }
 
     /// A tempo-synced length's take and stretch (`TimedLengthSpec`).
@@ -955,6 +993,7 @@ impl SampleEngine {
         self.script_leg = Default::default();
         self.live_last_onset = None;
         self.stolen = [false; 128];
+        self.trill_due = None;
     }
 
     pub fn panic(&mut self) {
@@ -3672,6 +3711,9 @@ impl SampleEngine {
                 self.cache_misses.set(self.cache_misses.get().saturating_add(1));
                 self.record_cache_miss(&path);
                 tracing::trace!("zone sample not yet loaded: {}", path.display());
+                // Off this thread, so the next hit of it sounds (a pack past
+                // the preload's budget never had it).
+                self.cache.warm_async(&path);
                 continue;
             };
 
@@ -3947,7 +3989,7 @@ impl SampleEngine {
             }
             64 => {
                 let was_held = self.cc64_held;
-                self.cc64_value = value;
+                let was_at = std::mem::replace(&mut self.cc64_value, value);
                 self.cc64_held = value >= 64;
 
                 // Sustain-pedal articulation swap: some libraries ship a full
@@ -3989,8 +4031,22 @@ impl SampleEngine {
                     self.trigger_pedal_noise(false);
                 }
 
+                // On its way up past the middle: what it let go of on the way
+                // is damped as much as it is now.
+                if !was_held && value < was_at {
+                    self.voices.quicken_pedal_releases(self.pedal_release_length());
+                }
+
                 if was_held && !self.cc64_held {
                     let release_frames = self.pedal_release_frames();
+                    // Lengths by how long a key was held are the pack's own,
+                    // wherever the pedal is.
+                    let by_held = !self.own_release
+                        && self
+                            .patch
+                            .spec
+                            .articulation(&self.articulation)
+                            .is_some_and(|a| !a.release_ms_by_held.is_empty());
                     // Pedal released — release only notes that received note-off
                     // while the pedal was down. Notes still physically held have
                     // no deferred note-off entry and must keep sounding.
@@ -4014,7 +4070,7 @@ impl SampleEngine {
                     }
                     for (note, velocity) in notes {
                         let mut ended = false;
-                        if self.legato_enabled && self.patch.is_zoned() {
+                        if self.patch.is_zoned() {
                             // Every line on it: two may play in unison.
                             for line in 0..self.lines.len() {
                                 if self.lines[line].note == Some(note) {
@@ -4026,6 +4082,9 @@ impl SampleEngine {
                             }
                         }
                         if ended {
+                            if !by_held {
+                                self.voices.released_by_pedal(note, self.pedal_release_length());
+                            }
                             continue;
                         }
                         self.held_notes.remove(&note);
@@ -4035,9 +4094,14 @@ impl SampleEngine {
                                 self.trigger_zoned(note, struck, ZoneTrigger::Release, false);
                             }
                             self.spawn_piano_release(note);
-                            self.voices.note_off_with_release_frames(note, Some(release_frames));
+                            // As long as the key alone let go of it.
+                            let release = self.key_up_frames(note, release_frames);
+                            self.voices.note_off_with_release_frames(note, Some(release));
                         } else {
                             self.do_note_off_with_release_frames(note, velocity, release_frames);
+                        }
+                        if !by_held {
+                            self.voices.released_by_pedal(note, self.pedal_release_length());
                         }
                     }
                 }
