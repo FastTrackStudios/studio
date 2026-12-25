@@ -1287,7 +1287,7 @@ impl SessionHistory {
         self.shared
             .inner
             .try_lock()
-            .map_or(std::task::Poll::Pending, |inner| std::task::Poll::Ready(inner.doc.has(&version.0)))
+            .map_or(std::task::Poll::Pending, |inner| std::task::Poll::Ready(inner.doc.includes(&version.0)))
     }
 
     /// [`trouble`](Self::trouble) of this one song.
