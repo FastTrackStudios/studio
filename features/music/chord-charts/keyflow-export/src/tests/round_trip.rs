@@ -172,6 +172,14 @@ fn swing_comes_back_as_it_was() {
 }
 
 #[test]
+fn a_tie_between_slashes_and_a_note_left_to_ring_come_back() {
+    let (text, _) = back(&chart("VS 1\n<< C ; m{ C:44 s4 /4~ /4 } >>\n"));
+    assert!(text.contains("/4~"), "{text}");
+    let (text, _) = back(&chart("VS 1\n<< C ; m{ C:44-lv C:44 D:42 } >>\n"));
+    assert!(text.contains("-lv") && !text.contains('~'), "{text}");
+}
+
+#[test]
 fn a_pulled_chord_is_struck_once() {
     let text = back(&chart("Song - Nobody\n#C 100bpm 4/4 treble\n\nVS\nC // G' //\n")).0;
     let chart = chart(&text);

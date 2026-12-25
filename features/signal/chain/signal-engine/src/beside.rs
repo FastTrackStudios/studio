@@ -143,6 +143,12 @@ impl Beside {
         self.counts.taken.store(self.taken, Release);
     }
 
+    /// How many frames are there to be added.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        self.ring.slots()
+    }
+
     /// What was cut and is still there, passed over at once.
     fn drop_cut(&mut self) {
         let unwanted = self.counts.cut.load(Acquire).saturating_sub(self.taken);

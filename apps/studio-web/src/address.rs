@@ -189,14 +189,25 @@ pub mod bar {
         }
     }
 
-    /// `then` with the step gone to, each time the browser goes back or on,
-    /// for the page's life.
-    pub fn on_gone(then: impl Fn(usize) + 'static) {
+    /// The browser listened to until this is dropped.
+    pub struct Gone(Closure<dyn FnMut()>);
+
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            if let Some(window) = web_sys::window() {
+                let _ = window.remove_event_listener_with_callback("popstate", self.0.as_ref().unchecked_ref());
+            }
+        }
+    }
+
+    /// `then` with the step gone to, each time the browser goes back or on.
+    #[must_use = "dropped, it listens no more"]
+    pub fn on_gone(then: impl Fn(usize) + 'static) -> Gone {
         let gone = Closure::<dyn FnMut()>::new(move || then(step()));
         if let Some(window) = web_sys::window() {
             let _ = window.add_event_listener_with_callback("popstate", gone.as_ref().unchecked_ref());
         }
-        gone.forget();
+        Gone(gone)
     }
 }
 

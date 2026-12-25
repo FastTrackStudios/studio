@@ -5,7 +5,7 @@ use chart_document::{
     Bar, BarId, ChartDocument, ChartDocumentAction, Chord, ChordId, Event, Header, Length, Marks, Push, Section, SectionId,
 };
 use marker::MarkId;
-use project::{ProjectAction, ProjectState};
+use project::{HistoryAction, ProjectAction, ProjectState};
 use song_chart::SongChartAction;
 
 use crate::LoroProject;
@@ -296,11 +296,9 @@ fn undo_takes_back_your_own_typing_and_leaves_theirs() {
     let yours = theirs.execute_all(&[text("VS 2\nG\nC Em\n")]).expect("theirs");
     ours.import_all(&[yours]).expect("theirs");
     theirs.import_all(&[mine]).expect("ours");
-    ours.execute_all(&[ProjectAction::History(project::HistoryAction::Undo)])
-        .expect("our step");
+    ours.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).expect("our step");
     assert_eq!(text_of(&ours).as_deref(), Some("VS 2\nG\nC Em\n"));
-    ours.execute_all(&[ProjectAction::History(project::HistoryAction::Redo)])
-        .expect("back");
+    ours.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).expect("back");
     assert_eq!(text_of(&ours).as_deref(), Some("VS 2\nG D\nC Em\n"));
 }
 
@@ -313,4 +311,139 @@ fn a_chart_with_no_text_reads_as_none_and_cleared_text_goes() {
     copy.execute_all(&[ProjectAction::SongChart(SongChartAction::ClearChart)])
         .expect("cleared");
     assert_eq!(text_of(&copy), None);
+}
+
+/// Any chart put over another is undone to what it was and redone to what
+/// it became: its bars in their order, with their own chords.
+#[test]
+fn any_change_of_the_typed_chart_is_undone_and_redone_whole() {
+    let mut wrong = Vec::new();
+    for seed in 1..=150u64 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut pick = move |of: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % of as u64) as usize
+        };
+        let mut project = LoroProject::new(1);
+        let mut now = chart();
+        project
+            .execute_all(&[ProjectAction::SongChart(SongChartAction::SetDocument { document: now.clone() })])
+            .expect("the chart");
+        for step in 0..8 {
+            let was = now.clone();
+            let mut did = Vec::new();
+            // The numbers of what's gone are given again.
+            let bars = now.sections.iter().flat_map(|section| &section.bars);
+            let chords = now.chords().map(|(_, chord)| chord.id.0);
+            let mut next = chords
+                .chain(bars.map(|bar| bar.id.0))
+                .chain(now.sections.iter().map(|section| section.id.0))
+                .max()
+                .unwrap_or(0);
+            for _ in 0..=pick(4) {
+                did.push(change(&mut now, &mut pick, &mut next));
+            }
+            if now == was {
+                continue;
+            }
+            project
+                .execute_all(&[ProjectAction::SongChart(SongChartAction::SetDocument { document: now.clone() })])
+                .expect("a chart");
+            let put = typed(&project) == now;
+            project.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).expect("undone");
+            let undone = typed(&project) == was;
+            project.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).expect("redone");
+            let redone = typed(&project) == now;
+            if !(put && undone && redone) {
+                wrong.push(format!(
+                    "{seed}.{step} {did:?}: put {put}, undone {undone}, redone {redone}\n  was {}\n  now {}\n  got {}",
+                    outline(&was),
+                    outline(&now),
+                    outline(&typed(&project))
+                ));
+                break;
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of 150 charts:\n{}",
+        wrong.len(),
+        wrong.iter().take(6).cloned().collect::<Vec<_>>().join("\n")
+    );
+}
+
+/// Each section's bars and what's in them, by number.
+fn outline(chart: &ChartDocument) -> String {
+    let event = |event: &Event| match event {
+        Event::Chord(chord) => format!("{}{}", chord.symbol, chord.id.0),
+        Event::Rest { .. } => "rest".into(),
+        Event::Raw { text } => text.clone(),
+    };
+    let bar = |bar: &Bar| format!("{}({})", bar.id.0, bar.events.iter().map(event).collect::<Vec<_>>().join(" "));
+    let section = |section: &Section| format!("{}[{}]", section.id.0, section.bars.iter().map(bar).collect::<Vec<_>>().join(" "));
+    chart.sections.iter().map(section).collect::<Vec<_>>().join(" ")
+}
+
+/// One change of `chart`, as `pick` has it: what it was.
+fn change(chart: &mut ChartDocument, pick: &mut impl FnMut(usize) -> usize, next: &mut u64) -> &'static str {
+    let mut id = || {
+        *next += 1;
+        *next
+    };
+    let mut bar = |symbol: &str| Bar {
+        id: BarId(id()),
+        events: vec![Event::Chord(Chord {
+            id: ChordId(id()),
+            symbol: symbol.into(),
+            length: Length::default(),
+            push: None,
+            marks: Marks::default(),
+            cue: None,
+        })],
+        meter: None,
+        before: vec![],
+    };
+    let at = pick(chart.sections.len());
+    let bars = chart.sections[at].bars.len();
+    match pick(7) {
+        0 => {
+            let new = Section {
+                bars: vec![bar("A"), bar("B")],
+                id: SectionId(id()),
+                ..chart.sections[at].clone()
+            };
+            chart.sections.insert(pick(chart.sections.len() + 1), new);
+            "section added"
+        }
+        1 if chart.sections.len() > 1 => {
+            chart.sections.remove(at);
+            "section removed"
+        }
+        2 if chart.sections.len() > 1 => {
+            let moved = chart.sections.remove(at);
+            chart.sections.insert(pick(chart.sections.len() + 1), moved);
+            "section moved"
+        }
+        3 => {
+            chart.sections[at].bars.insert(pick(bars + 1), bar("E"));
+            "bar added"
+        }
+        4 if bars > 1 => {
+            chart.sections[at].bars.remove(pick(bars));
+            "bar removed"
+        }
+        5 if bars > 0 => {
+            chart.sections[at].bars[pick(bars)].events = vec![Event::Raw { text: "r2".into() }];
+            "bar's chords gone"
+        }
+        _ if bars > 0 => {
+            let events = bar("F#m").events;
+            chart.sections[at].bars[pick(bars)].events.extend(events);
+            "chord added"
+        }
+        _ => "nothing",
+    }
 }

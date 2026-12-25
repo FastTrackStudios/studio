@@ -41,6 +41,8 @@
 //! the event as it delays the audio, so the splice is where the jump is
 //! heard, latency and all.
 
+pub mod strips;
+
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::{Audio, AudioBuffer};
 use curve::Point;

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use editing::{ClassLabel, EditGroup, Event, PlanStep, RequestError, STRAIGHT, Settings, Song, Target, Where};
 use media::MediaStoreRef;
+use tempo_map::BarPosition;
 use time::{Beats, Seconds};
 use track::TrackId;
 
@@ -42,6 +43,53 @@ pub fn step(grid: u32) -> f64 {
     4.0 / f64::from(grid.max(1))
 }
 
+/// Where the bar over `beats` starts, and the next one, in beats: a bar cut
+/// short by a meter change ends there.
+fn bar_over(song: &Song, beats: f64) -> (f64, f64) {
+    let bar = song.tempo.bar_at_beats(Beats(beats)).bar;
+    let start = |bar| {
+        let at = BarPosition {
+            bar,
+            beat: 1,
+            fraction: 0.0,
+        };
+        song.tempo.beats_at_bar(at).0
+    };
+    (start(bar), start(bar + 1))
+}
+
+/// The bars over `beats` (sorted) that start off the lines, `step` apart, of
+/// the bar before: after one of 7/8, or where the meter changes off a beat.
+pub(crate) fn counted_anew(song: &Song, step: f64, beats: &[f64]) -> Vec<f64> {
+    let (Some(first), Some(last)) = (beats.first(), beats.last()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let (mut start, mut next) = bar_over(song, *first);
+    // The last hit may be ahead of the bar it's in.
+    while next > start && next <= last + step {
+        let steps = (next - start) / step;
+        if (steps - steps.round()).abs() > 1e-6 {
+            out.push(next);
+        }
+        (start, next) = bar_over(song, next + 1e-6);
+    }
+    out
+}
+
+/// The line nearest `beats` of a grid whose lines are `step` apart from each
+/// bar's start: 7/8 has an eighth less, and the bar after it starts on one.
+pub(crate) fn line_in_bar(song: &Song, step: f64, beats: f64) -> f64 {
+    let (start, next) = bar_over(song, beats);
+    let line = start + ((beats - start) / step).round() * step;
+    let nearer = |other: f64| (other - beats).abs() < (line - beats).abs();
+    if line > next || (next > start && nearer(next)) {
+        next
+    } else {
+        line
+    }
+}
+
 /// The grid line nearest `at`, the second of each two put at `swing`
 /// percent of the two; with how far the lines are apart there, s.
 pub(crate) fn grid_line(song: &Song, grid: u32, swing: f64, at: f64) -> (f64, f64) {
@@ -51,11 +99,13 @@ pub(crate) fn grid_line(song: &Song, grid: u32, swing: f64, at: f64) -> (f64, f6
     let apart = seconds(beats + step) - at;
     // A triplet grid has no pairs to swing.
     if swing <= STRAIGHT || !grid.is_power_of_two() {
-        return (seconds((beats / step).round() * step), apart);
+        return (seconds(line_in_bar(song, step, beats)), apart);
     }
-    let pair = (beats / (2.0 * step)).floor() * 2.0 * step;
-    let line = [pair, pair + 2.0 * step * swing / 100.0, pair + 2.0 * step]
+    let (start, next) = bar_over(song, beats);
+    let pair = start + ((beats - start) / (2.0 * step)).floor() * 2.0 * step;
+    let line = [pair, pair + 2.0 * step * swing / 100.0, pair + 2.0 * step, next]
         .into_iter()
+        .filter(|line| *line <= next.max(start))
         .min_by(|a, b| (a - beats).abs().total_cmp(&(b - beats).abs()))
         .unwrap_or(beats);
     (seconds(line), apart)
@@ -71,7 +121,8 @@ fn swung(song: &Song, grid: u32, swing: f64, line: f64) -> f64 {
     let pair = 2.0 * step(grid);
     // A hair on: a line on the pair's start is that pair's.
     let beats = song.tempo.beats_at(Seconds(line)).0 + 1e-6;
-    let start = (beats / pair).floor() * pair;
+    let (bar, _) = bar_over(song, beats);
+    let start = bar + ((beats - bar) / pair).floor() * pair;
     if (0.5..=0.751).contains(&((beats - start) / pair)) {
         song.tempo.seconds_at(Beats(start + pair * swing / 100.0)).0
     } else {

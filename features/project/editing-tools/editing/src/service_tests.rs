@@ -5,8 +5,8 @@ extern crate std;
 
 use alloc::{format, string::ToString, vec, vec::Vec};
 
-use comping::LaneId;
-use item::{Item, ItemId, Items, KindData, KindValue};
+use comping::{Area, CompId, Comping, CompingAction, Lane, LaneId};
+use item::{Item, ItemAction, ItemId, Items, KindData, KindValue};
 use track::TrackId;
 
 use crate::{
@@ -61,6 +61,30 @@ fn an_event_plays_where_the_edit_lane_plays_its_recorded_moment() {
 }
 
 #[test]
+fn an_event_is_heard_at_every_copy_of_its_slice_and_not_where_it_is_muted() {
+    let (mut song, group) = song();
+    let copy = ItemAction::AddItem {
+        item: audio(4, 2, 5.0, 1.0, 1.0),
+    };
+    song.items = song.items.apply(&copy).unwrap();
+    let heard = |song: &Song, at: f64| song.playing(&group).heard(&hit(at));
+    let places = heard(&song, 1.5);
+    assert!(
+        places.len() == 2 && (places[0] - 1.51).abs() < 1e-9 && (places[1] - 5.5).abs() < 1e-9,
+        "{places:?}"
+    );
+    // Under a cut that plays it twice, a few ms apart, it is one stroke.
+    assert_eq!(heard(&song, 0.995).len(), 1);
+    let mute = ItemAction::SetItemMute {
+        id: ItemId(3),
+        muted: true,
+    };
+    song.items = song.items.apply(&mute).unwrap();
+    assert_eq!(heard(&song, 1.5).len(), 1);
+    assert!(heard(&song, 2.5).is_empty());
+}
+
+#[test]
 fn an_event_whose_sound_has_gone_plays_nowhere() {
     let (mut song, group) = song();
     song.items = song.items.apply(&item::ItemAction::RemoveItem { id: ItemId(3) }).unwrap();
@@ -108,4 +132,43 @@ fn slices_are_the_edit_lanes_items_and_the_change_list_says_where_each_plays() {
         band_hz: Some((40.0, 100.0)),
     };
     assert!(read_document(&song, &heard).is_none(), "a fundamental is heard, not read");
+}
+
+/// Nothing cut yet: the lane that plays is what hits are looked for on, or
+/// each part of a comp of them once.
+#[test]
+fn a_kit_not_cut_yet_is_heard_on_the_lanes_that_play() {
+    let (mut song, mut group) = song();
+    group.tracks[0].lanes = None;
+    let lanes = [1, 2].map(|n| CompingAction::AddLane {
+        lane: Lane::new(LaneId(n), format!("Take {n}")),
+        at: None,
+    });
+    let play = |then: &[CompingAction]| {
+        let all = lanes.iter().chain(then);
+        all.fold(Comping::default(), |comping, action| comping.apply(action).unwrap())
+    };
+    let heard = |song: &Song| -> Vec<(u64, f64, f64, f64)> {
+        let items = song.source_items(&group.tracks[0]);
+        items
+            .iter()
+            .map(|i| (i.id.0, i.position, i.end(), (i.offset * 1e6).round() / 1e6))
+            .collect()
+    };
+    song.lanes.insert(TrackId(1), play(&[CompingAction::PlayLane { lane: LaneId(2) }]));
+    assert_eq!(heard(&song), [(2, 0.0, 1.0, 0.0), (3, 1.0, 4.0, 0.99)]);
+    let area = |start, end, lane| CompingAction::AddCompArea {
+        comp: CompId(1),
+        area: Area::new(start, end, LaneId(lane)),
+    };
+    let comp = [
+        CompingAction::CreateComp {
+            id: CompId(1),
+            name: "Comp".to_string(),
+        },
+        area(0.0, 2.0, 1),
+        area(2.0, 4.0, 2),
+    ];
+    song.lanes.insert(TrackId(1), play(&comp));
+    assert_eq!(heard(&song), [(1, 0.0, 2.0, 0.0), (3, 2.0, 4.0, 1.99)]);
 }

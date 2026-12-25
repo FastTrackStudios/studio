@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use audio_editor::{Camera, EditTool, Extent};
 use audio_editor_canvas::{Aim, HIT_ROW, Marquee, RULER};
-use editing::{ClassLabel, EventId};
+use editing::{ClassLabel, EditGroupId, EventId};
 use item::{Item, ItemAction, ItemId, Items};
 use tool::{Anchor, Button, Geometry, Input, Out, Pick, Profile, Rect, Tool, Trigger};
 use track::TrackId;
@@ -44,6 +44,8 @@ pub struct Row {
     pub alone: bool,
     /// The drum it's on.
     pub class: Option<ClassLabel>,
+    /// The kit it's of: what's edited together with it.
+    pub kit: Option<EditGroupId>,
     /// In time order.
     pub slices: Vec<Slice>,
 }
@@ -190,10 +192,11 @@ impl Scene {
     /// edited together.
     #[must_use]
     pub fn together(&self, row: usize) -> Vec<usize> {
-        if self.rows.get(row).is_none_or(|row| row.alone) {
+        let Some(own) = self.rows.get(row).filter(|row| !row.alone) else {
             return vec![row];
-        }
-        self.rows.iter().enumerate().filter(|(_, row)| !row.alone).map(|(n, _)| n).collect()
+        };
+        let with_it = |(_, row): &(usize, &Row)| !row.alone && row.kit == own.kit;
+        self.rows.iter().enumerate().filter(with_it).map(|(n, _)| n).collect()
     }
 
     /// The drum under `y`: its hit row's, or its mic's.
@@ -728,7 +731,11 @@ impl Hand {
                         if actions.is_empty() {
                             Vec::new()
                         } else {
-                            vec![Act::Edit(Edit::Items(actions))]
+                            vec![Act::Edit(if cutting.does == Does::Slip {
+                                Edit::Slipped(actions)
+                            } else {
+                                Edit::Items(actions)
+                            })]
                         }
                     }
                     Some(Holding::Cut(_)) => clicked(&scene, &camera, *at, Picked::new()),

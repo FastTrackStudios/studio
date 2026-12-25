@@ -1197,7 +1197,7 @@ impl Writer<'_, '_> {
             let (name, silent) = match &note.head {
                 Head::Rest => ("r".to_owned(), true),
                 Head::Space => ("s".to_owned(), true),
-                Head::Slash => ("/".to_owned(), true),
+                Head::Slash => ("/".to_owned(), false),
                 Head::Pitches(pitches) => {
                     let names: Vec<String> = pitches.iter().map(|(name, octave)| format!("{name}:{octave}")).collect();
                     (
@@ -1226,10 +1226,10 @@ impl Writer<'_, '_> {
                     ties(nth > 0 || note.tied_from),
                     ties(nth < last || note.tied)
                 );
-                if !silent && nth == last && note.slur_stops {
+                if !silent && note.head != Head::Slash && nth == last && note.slur_stops {
                     out.push(')');
                 }
-                if !silent && nth == 0 && note.slur_starts {
+                if !silent && note.head != Head::Slash && nth == 0 && note.slur_starts {
                     out.push('(');
                 }
                 if nth == 0 && by_hand.iter().any(|&(first, _)| first == at) {
@@ -1313,6 +1313,7 @@ fn melody_mark(mark: &str) -> &'static str {
         "staccatissimo" => "-!",
         "fermata" => "-fermata",
         "fall" => "-fall",
+        "let-ring" => "-lv",
         _ => "",
     }
 }
