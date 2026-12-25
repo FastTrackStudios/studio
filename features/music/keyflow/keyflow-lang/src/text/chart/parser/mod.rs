@@ -902,6 +902,10 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
+        if i < cue_ends {
+            i += 1;
+            continue;
+        }
         match c {
             b'{' => depth += 1,
             b'}' => depth = (depth - 1).max(0),
@@ -913,11 +917,11 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
                 depth = (depth - 1).max(0);
                 i += 1;
             }
-            b'"' if i >= cue_ends => {
+            b'"' => {
                 let line = body[i + 1..].split('\n').next().unwrap_or_default();
                 cue_ends = line.find('"').map_or(i, |close| i + 2 + close);
             }
-            b';' if depth == 0 && i >= cue_ends => {
+            b';' if depth == 0 => {
                 push(start, i, &mut cells);
                 while i < bytes.len() && bytes[i] != b'\n' {
                     i += 1;

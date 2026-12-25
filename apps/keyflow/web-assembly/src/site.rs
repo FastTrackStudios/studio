@@ -40,8 +40,11 @@ pub struct Ready {
     /// Where a recording beside a song is streamed from: its account's Drive.
     /// None with no account: the examples have no recordings.
     pub media: Option<Resolver>,
-    /// The account's setlists, read when they're first looked at; none with nobody signed in.
+    /// The setlists, read when they're first looked at: the account's, or
+    /// with nobody signed in those kept on this device. None: no Drive here.
     pub sets: Option<crate::sets::Reads>,
+    /// Nobody is signed in: how to.
+    pub sign_in: Option<Offer>,
 }
 
 impl PartialEq for Ready {
@@ -51,6 +54,7 @@ impl PartialEq for Ready {
             && self.library == other.library
             && self.media == other.media
             && self.sets == other.sets
+            && self.sign_in == other.sign_in
     }
 }
 
@@ -121,14 +125,15 @@ pub async fn start(base: &str, home: &str) -> Start {
             label: "Sign in".to_owned(),
             press: Rc::new(move || sign_in::begin(&issuer, &callback, &home)),
         });
-        return Start::Ready(
-            kept_here(examples(
-                "These are examples. What you make here is kept in this browser only. Sign in to open your own charts.",
-                offer,
-                true,
-            ))
-            .await,
-        );
+        let mut ready = kept_here(examples(
+            "These are examples. What you make here is kept in this browser only. Sign in to open your own charts.",
+            offer.clone(),
+            true,
+        ))
+        .await;
+        ready.sign_in = offer;
+        ready.sets = Some(crate::sets::reads_here(drive, unwritten_device()));
+        return Start::Ready(ready);
     }
     let Some(org) = session.default.clone().or_else(|| session.orgs.first().cloned()) else {
         return Start::Ready(
@@ -140,13 +145,8 @@ pub async fn start(base: &str, home: &str) -> Start {
             .await,
         );
     };
-    // A store of its own: what isn't written outlasts a sign-in.
-    let device = Browser {
-        name: "keyflow-unwritten",
-        left: || false,
-    };
-    let unwritten = Unwritten::new(device, &org, session.who.as_deref());
-    let mut ready = account(drive, unwritten, org, session.who).await;
+    let unwritten = Unwritten::new(unwritten_device(), &org, session.who.as_deref());
+    let mut ready = account(drive, unwritten, Here::new(here_device()), org, session.who).await;
     // What was made here before signing in is listed too, and stays here.
     let here = Here::new(here_device());
     let charts = here.charts().await;
@@ -156,6 +156,15 @@ pub async fn start(base: &str, home: &str) -> Start {
         ready.keeps = apart(made, ready.keeps, here);
     }
     Start::Ready(Box::new(ready))
+}
+
+/// Where what isn't written is put away: a store of its own, that outlasts
+/// a sign-in. Sets made with nobody signed in are here too.
+fn unwritten_device() -> Browser {
+    Browser {
+        name: "keyflow-unwritten",
+        left: || false,
+    }
 }
 
 /// Where charts made with nobody signed in are put away: a store of its own, that outlasts a sign-in.
@@ -215,6 +224,7 @@ fn examples(why: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
         keeps,
         media: None,
         sets: None,
+        sign_in: None,
     })
 }
 
@@ -242,11 +252,12 @@ async fn keep_ahead<D: DriveAccess, S: Device>(drive: Kept<D, S>, org: OrgId, so
 async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     drive: Kept<D, S>,
     unwritten: Unwritten<S>,
+    here: Here<S>,
     org: OrgId,
     who: Option<String>,
 ) -> Ready {
     let account = Account::new(drive.clone(), org.clone());
-    let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref());
+    let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref(), here);
     let person = who.clone().unwrap_or_default();
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
@@ -313,5 +324,6 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         keeps,
         media: Some(media),
         sets: Some(sets),
+        sign_in: None,
     }
 }

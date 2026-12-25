@@ -152,7 +152,7 @@ impl Key {
         let (root_str, is_minor) = if let Some(root) = after_prefix.strip_suffix("min") {
             (root, true)
         } else if after_prefix.ends_with('m') && after_prefix.len() > 1 {
-            // Minor, when the part before the "m" is a note.
+            // Minor when the part before "m" is a note.
             let candidate = &after_prefix[..after_prefix.len() - 1];
             if MusicalNote::from_string(candidate).is_some() {
                 (candidate, true)
@@ -179,6 +179,18 @@ impl fmt::Display for Key {
 #[cfg(test)]
 mod spelling_tests {
     use super::*;
+
+    #[test]
+    fn every_minor_key_is_minor() {
+        for key in ["Abm", "bAbm", "Bbm", "F#m", "#C#m", "Am"] {
+            let read = Key::parse(key).unwrap();
+            assert_eq!(
+                read.name(),
+                format!("{} Aeolian", key.trim_start_matches(['#', 'b']).trim_end_matches('m')),
+                "{key}"
+            );
+        }
+    }
 
     /// Sharps or flats is decided by the circle of fifths, not by whether
     /// the key's own root is spelled with a `#`. Under the old rule every

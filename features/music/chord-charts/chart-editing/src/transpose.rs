@@ -522,12 +522,14 @@ pub(crate) fn chords(text: &str, chart: &Chart, is: impl Fn(&str) -> bool) -> Ve
     let bars = headers.iter().next().copied().unwrap_or(text.len());
     let mut out = Vec::new();
     for (at, line) in music_lines(text) {
-        // A break or a barline in front of a bar is not a line of its own.
+        // A break, a barline or an ending (`[1] G`) in front of a bar is not
+        // a line of its own.
+        let ending = |word: &str| matches!(crate::marks::read_prefix(word), Some(chart::BarMark::Ending { .. }));
         let mut music = line.trim_start();
         while let Some(word) = music
             .split_whitespace()
             .next()
-            .filter(|word| parse_break(word).is_some() || parse_barline(word).is_some())
+            .filter(|word| parse_break(word).is_some() || parse_barline(word).is_some() || ending(word))
         {
             music = music[word.len()..].trim_start();
         }

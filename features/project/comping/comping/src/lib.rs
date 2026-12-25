@@ -921,9 +921,11 @@ pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(CompingAction)
 }
 
+mod along;
 mod analysis;
 mod holds;
 
+pub use self::along::{How, Went};
 pub use self::analysis::{
     AUTO_COMP, BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, SeamTrim, Stretch,
     StretchRanking, TRIM_BEFORE_MS, TakeRank, analysis_action_schema,

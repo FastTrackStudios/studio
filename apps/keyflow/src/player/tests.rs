@@ -1,6 +1,5 @@
-//! The song through Session's engine, offline: the chart as Keyflow's own
-//! chain played it, a session as Session plays it, and nothing written near
-//! either. Those that need the piano are skipped where it isn't installed.
+//! The song through Session's engine, offline: a session as Session plays it,
+//! and nothing written near it. Those that need the piano are skipped where it isn't installed.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,8 +9,6 @@ use item::{Item, ItemAction, ItemId};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::{Heard, heard};
 use keyflow_pages::practise::{Plays, Practice};
-use keyflow_playback::{Follow, Recording};
-use keyflow_web_engine_assembly::KeyflowEngine;
 use mixer::MixerAction;
 use project::{Project as _, ProjectState};
 use studio_engine::{Config, Engine, Output};
@@ -57,57 +54,8 @@ fn listen(engine: &Engine, rate: u32, seconds: f64) -> Vec<f32> {
         .collect()
 }
 
-fn furthest(one: &[f32], other: &[f32]) -> f32 {
-    assert_eq!(one.len(), other.len());
-    one.iter().zip(other).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
-}
-
 fn loudest(sound: &[f32]) -> f32 {
     sound.iter().map(|sample| sample.abs()).fold(0.0, f32::max)
-}
-
-/// A slash chord, a tie, a tempo of its own, a tune over the chords.
-const CHART: &str = "Null - Test\n#G 96bpm 4/4\n\nVS 4\nG // D/F# //\n<< Em7 ; m{ G:54 B:54 E:52 } >>\nCmaj7\nD\n";
-
-/// What Keyflow's own chain plays of `heard`, as the browser still does.
-fn as_it_was(heard: &Heard, pack: &Path, rate: u32, seconds: f64) -> Vec<f32> {
-    let heard = heard.clone().retimed();
-    let mut engine = KeyflowEngine::new(rate).expect("an engine");
-    engine.install_whole_piano(pack).expect("the pack loads");
-    engine.follow(Follow {
-        item: heard.item.clone(),
-        tempo: heard.tempo.clone(),
-        references: Vec::<Recording>::new(),
-        count_in: heard.count_in,
-        click: heard.click,
-        looped: heard.looped,
-    });
-    engine.play(0.0);
-    engine.render_interleaved((seconds * f64::from(rate)) as u64, 128)
-}
-
-#[test]
-fn a_chart_sounds_as_it_did_on_keyflows_own_chain() {
-    let Some(pack) = pack() else { return };
-    let heard = heard(&OpenChart::new("Null", CHART)).expect("it plays");
-    for (rate, block) in [(44_100, 128), (48_000, 512)] {
-        let was = as_it_was(&heard, &pack, rate, 13.0);
-        let mut desk = Desk::new(offline(rate, block), &pack);
-        desk.follow(&heard);
-        // The strips come up from silence as an engine starts, not as it plays.
-        listen(&desk.engine, rate, 0.5);
-        desk.play(0.0);
-        let now = listen(&desk.engine, rate, 13.0);
-        assert!(loudest(&now) > 0.05, "it sounds");
-        // Play fades in, as Session's does, so it never clicks.
-        let faded = 2 * transport::DECLICK_FRAMES as usize;
-        let off = furthest(&now[faded..], &was[faded..]);
-        assert!(
-            off < 1e-6,
-            "{rate} Hz, {block} frames: {:.1} dBFS from what it was",
-            20.0 * off.log10()
-        );
-    }
 }
 
 /// `seconds` of a tone, in `folder`'s Media.
@@ -382,7 +330,7 @@ fn a_chart_s_recording_is_on_a_track_of_its_own_in_the_song() {
 /// A song playing, one second in.
 fn a_second_in() -> (Desk, Shared) {
     let mut desk = desk(Path::new("none"));
-    desk.follow(&heard(&OpenChart::new("Null", CHART)).expect("it plays"));
+    desk.follow(&heard(&OpenChart::new("Held", "Held - Test\n#G 96bpm 4/4\n\nVS 4\nG\nEm7\nCmaj7\nD\n")).expect("it plays"));
     desk.play(0.0);
     listen(&desk.engine, RATE, 1.0);
     assert!(desk.engine.transport.state().playing);

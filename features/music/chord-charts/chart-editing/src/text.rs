@@ -37,6 +37,9 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
     if let Some(edited) = inside_a_long_rest(text, &chart, action)? {
         return Ok(edited);
     }
+    if let Some(apart) = on_a_line_played_again(text, &chart, action)? {
+        return edit_text(&apart, action);
+    }
     let edited = match action {
         ChartAction::SetChord { bar, beat, chord } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let end = next_written(line, at);
@@ -109,8 +112,21 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         }
         ChartAction::RemoveBars { from, to } => crate::bars::remove(text, *from, *to)?,
         ChartAction::SetPickup { numerator, denominator } => crate::pickup::set_pickup(text, &chart, (*numerator, *denominator))?,
-        ChartAction::NameSection { section, name } => name_section(text, &chart, *section, name)?,
-        ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
+        ChartAction::NameSection { section, name } => crate::bars::in_order(
+            text,
+            |order| order,
+            |text| name_section(text, &*crate::bars::read(text)?, *section, name),
+        )?,
+        ChartAction::MoveSection { section, to } => {
+            let moved = |mut order: Vec<usize>| {
+                if *section > 0 && *section as usize <= order.len() && *to > 0 && *to as usize <= order.len() {
+                    let one = order.remove(*section as usize - 1);
+                    order.insert(*to as usize - 1, one);
+                }
+                order
+            };
+            crate::bars::in_order(text, moved, |text| move_section(text, &*crate::bars::read(text)?, *section, *to))?
+        }
         ChartAction::TransposeChart { semitones, bars } => crate::transpose::transpose_chart(text, *semitones, *bars)?,
         ChartAction::TransposeChartTo { key, way, bars } => crate::transpose::transpose_to(text, key, *way, *bars)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
@@ -262,6 +278,31 @@ fn inside_a_long_rest(text: &str, chart: &Chart, action: &ChartAction) -> Result
     };
     let edited = edit_text(&apart, action)?;
     long_rests::joined(&edited, rest).map(Some).map_err(why)
+}
+
+/// `text` with the line of `action`'s bar written as often as it's played
+/// (`C | G x2`), when that bar alone is to change; none when it's on no
+/// such line.
+fn on_a_line_played_again(text: &str, chart: &Chart, action: &ChartAction) -> Result<Option<String>, ChartRefusal> {
+    let bars = match action {
+        // On its section's header: the bars are left as they are.
+        ChartAction::SetKey { bar, .. } if place_of(chart, *bar)?.1 == 0 => return Ok(None),
+        ChartAction::SetChord { bar, .. }
+        | ChartAction::SetRest { bar, .. }
+        | ChartAction::CarryOver { bar, .. }
+        | ChartAction::SetPush { bar, .. }
+        | ChartAction::SetArticulation { bar, .. }
+        | ChartAction::SetCue { bar, .. }
+        | ChartAction::SetKey { bar, .. }
+        | ChartAction::SetBarMark { bar, .. } => *bar..*bar + 1,
+        ChartAction::WriteBars { bar, bars } => *bar..*bar + crate::bars_put(bars).max(1),
+        _ => return Ok(None),
+    };
+    crate::bars::line_apart(
+        text,
+        chart,
+        bars.start.saturating_sub(1) as usize..bars.end.saturating_sub(1) as usize,
+    )
 }
 
 /// The articulations the chord written on `beat` of `bar` has (none when
@@ -816,16 +857,28 @@ pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<
     }
     let (start, end) = crate::marks::span(text, chart, bar)?;
     let mut own = text[start..end].to_owned();
-    // The key it had out, wherever among its marks.
-    for ((from, to), _) in crate::marks::leading(&text[start..end])
+    // A bar of notes has its key inside its `<<`, where its chords are.
+    let opens = crate::marks::block_opens(&own);
+    let inside = crate::marks::leading(&own[opens..])
         .into_iter()
-        .filter(|(_, word)| is_key_token(word))
-        .rev()
-    {
+        .map(|((from, to), word)| (from + opens, to + opens, word));
+    let had: Vec<(usize, usize)> = crate::marks::leading(&own[..opens])
+        .into_iter()
+        .map(|((from, to), word)| (from, to, word))
+        .chain(inside)
+        .filter(|(.., word)| is_key_token(word))
+        .map(|(from, to, _)| (from, to))
+        .collect();
+    // The key it had out, wherever among its marks.
+    for (from, to) in had.into_iter().rev() {
         let gap = own[to..].len() - own[to..].trim_start().len();
         own.replace_range(from..to + gap, "");
     }
-    Ok(splice(text, vec![((start, end), format!("{token} {own}").trim_start().to_owned())]))
+    let (before, chords) = own.split_at(crate::marks::block_opens(&own));
+    let chords = format!("{token} {}", chords.trim_start());
+    let gap = if before.is_empty() { "" } else { " " };
+    let own = format!("{before}{gap}{}", chords.trim_start());
+    Ok(splice(text, vec![((start, end), own)]))
 }
 
 /// Drawn bar `bar`'s section (its index in `chart.sections`) and its place

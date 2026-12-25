@@ -34,6 +34,8 @@ script and given to curl on its stdin: never an argument, never printed.
 
 - Spans (and a crash is a span) are in the traces stream `default`: `-t traces`.
   A crash is the span `crash`; an error is a span whose status is ERROR.
+- Text in spans is `<withheld>` unless it is the code's own (`telemetry::withheld`): a log line is
+  its `file:line`, an action its name; read the words in the code at the span's commit.
 - Resource fields on every span: `service_name` (the app), `service_version`,
   `fts_commit`, `os_type`, `host_arch`, `fts_install_id` (random, per install),
   and `fts_machine` on our own machines only (`FTS_MACHINE_LABEL`, e.g. voyager).

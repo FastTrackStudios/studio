@@ -3,7 +3,6 @@
 "studio-assembly" = "minor"
 "chart-playback" = "minor"
 "sampler-dsp" = "patch"
-"keyflow-web-engine-assembly" = "patch"
 "keyflow-desktop-assembly" = "patch"
 ---
 

@@ -1082,6 +1082,7 @@ pub fn expand_melodies_across_measures(
     let mut result = expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| {
         own_voice(measure, melody) == Some(0)
     });
+    slashes_under_ties(section_measures, beats_per_measure, &mut result);
     // Voices 2 to 4 sound with the first, each its own line through the
     // bar (and on over the barline, as the first does).
     for voice in 1..=3u8 {
@@ -1104,6 +1105,83 @@ pub fn expand_melodies_across_measures(
     }
     center_melody_octaves(section_measures, &mut result);
     result
+}
+
+/// A chord held over a barline is struck where the line rests: a slash is
+/// drawn there for the tie to leave from, and to arrive at. Where the line
+/// has notes while it sounds, they are what is read, and its rests stay.
+fn slashes_under_ties(
+    section_measures: &[crate::chart::types::Measure],
+    beats_per_measure: f64,
+    result: &mut HashMap<usize, MeasureMelodyData>,
+) {
+    use crate::time::MusicalPositionExt as _;
+    let mut held = false;
+    for (m, measure) in section_measures.iter().enumerate() {
+        let meter = measure.time_signature;
+        let time = crate::time::TimeSignature::new(meter.0.into(), meter.1.into());
+        let unit = beats_per_measure / f64::from(meter.0.max(1));
+        for (i, chord) in measure.chords.iter().enumerate() {
+            let tied = chord.rhythm.is_tied();
+            let arrives = std::mem::replace(&mut held, tied) && i == 0;
+            if !tied && !arrives {
+                continue;
+            }
+            let from = super::symbol_spacing::chord_onset_beat(measure, i, meter) * unit;
+            let to = from + chord.duration.to_beats(time) * unit;
+            if let Some(data) = result.get_mut(&m) {
+                slash_over(data, from, to);
+            }
+        }
+        held &= measure.chords.last().is_some_and(|chord| chord.rhythm.is_tied());
+    }
+}
+
+/// `data`'s silence from beat `from` to `to` drawn as a slash, when it is
+/// silent there and has notes elsewhere.
+fn slash_over(data: &mut MeasureMelodyData, from: f64, to: f64) {
+    const NEAR: f64 = 0.001;
+    if data.segments.iter().all(|seg| seg.is_rest) {
+        return;
+    }
+    let mut at = 0.0;
+    let mut segments = Vec::with_capacity(data.segments.len() + 2);
+    for seg in &data.segments {
+        let (start, end) = (at, at + seg.beats);
+        at = end;
+        let (first, last) = (start.max(from), end.min(to));
+        if last - first < NEAR {
+            segments.push(seg.clone());
+            continue;
+        }
+        if !seg.is_rest || seg.tuplet.is_some() {
+            return;
+        }
+        for (beats, silent) in [(first - start, true), (last - first, false), (end - last, true)] {
+            if beats < NEAR {
+                continue;
+            }
+            let Some(dotted) = one_value(beats) else { return };
+            segments.push(MelodyNoteSegment {
+                pitch: if silent { seg.pitch.clone() } else { "s".to_owned() },
+                beats,
+                dotted,
+                is_rest: silent,
+                ..seg.clone()
+            });
+        }
+    }
+    data.segments = segments;
+}
+
+/// Whether `beats` is one written value: plain (`false`) or dotted.
+fn one_value(beats: f64) -> Option<bool> {
+    let value = |beats: f64| (beats.log2() - beats.log2().round()).abs() < 0.001;
+    if value(beats) {
+        Some(false)
+    } else {
+        value(beats / 1.5).then_some(true)
+    }
 }
 
 /// Which voice of `measure` `melody` is, from 0, its cue notes not counted
