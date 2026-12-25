@@ -419,8 +419,9 @@ impl Chaser {
                 .steering
                 .song_asked
                 .is_some_and(|(asked, at)| Some(asked) == show.entry && now - at >= SONG_REFUSED_MS);
-            // Not here: the song before never plays on in its place.
-            let stop = (refused && here.playing).then_some(Move::Stop);
+            // Not here: the song before never plays on in its place, nor
+            // once the show has stopped.
+            let stop = ((refused || (show.entry.is_some() && !show.playing)) && here.playing).then_some(Move::Stop);
             return self
                 .steering
                 .steps(here, show.wanted(), now)

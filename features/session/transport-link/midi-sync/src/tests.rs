@@ -681,3 +681,45 @@ fn a_tempo_change_and_a_slower_play_speed_keep_the_clock_going() {
     // Two seconds at 60 a minute, two at 45: 3.5 beats.
     assert_eq!(sent.len(), 84);
 }
+
+/// Parked ten seconds, then played: the pause was no part of it running.
+#[test]
+fn timecode_started_after_a_pause_plays_from_there_not_the_pause_on() {
+    let mut follower = MtcFollower::new();
+    follower.message(0, &[0xf0, 0x7f, 0x7f, 0x01, 0x01, 1 << 5, 0, 5, 0, 0xf7]);
+    let parked = follower.heard(1_000).position.unwrap();
+    for (at, bytes) in quarters((parked * 25.0).round() as u64, 8, 10_000_000) {
+        follower.message(at, &bytes[..2]);
+        let heard = follower.heard(at);
+        if heard.playing {
+            let sent = parked + (at - 10_000_000) as f64 / 1e6;
+            assert!((heard.position.unwrap() - sent).abs() < 0.1, "{heard:?}, sent {sent}");
+        }
+    }
+    assert!(follower.heard(10_320_000).playing);
+}
+
+/// Timecode rolling five seconds ahead of the song: it waits at its start.
+#[test]
+fn timecode_ahead_of_the_song_s_start_is_waited_for_there() {
+    let rolling = Heard {
+        lock: Lock::Locked,
+        playing: true,
+        position: Some(-5.0),
+        rate: Some(1.0),
+        wrapped: false,
+        note: None,
+        quiet_us: Some(0),
+        late_us: None,
+    };
+    let ours = |playing, seconds| Ours { playing, seconds };
+    let follow = |to, ours| follow(&rolling, Some(to), ours, 0.04);
+    assert_eq!(follow(-5.0, ours(false, 0.0)), vec![]);
+    assert_eq!(
+        follow(-5.0, ours(true, 30.0)),
+        vec![TransportAction::Stop, TransportAction::Seek { seconds: 0.0 }]
+    );
+    assert_eq!(follow(0.01, ours(false, 0.0)), vec![TransportAction::Play]);
+    // Playing already, a hair ahead of it: no stop.
+    assert_eq!(follow(-0.01, ours(true, 0.0)), vec![]);
+}

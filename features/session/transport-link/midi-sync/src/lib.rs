@@ -298,6 +298,13 @@ impl MtcFollower {
         // Parked by a full frame, the timecode is stopped.
         self.notes.message(bytes, !self.parked);
         if bytes.first() == Some(&0xf1) {
+            let quiet = self.heard_us.is_some_and(|heard| at_us.saturating_sub(heard) > LOST_AFTER_US);
+            if self.parked || quiet {
+                // Starting again: the pause was no part of it running.
+                self.last = None;
+                self.run = 0;
+                self.speed = None;
+            }
             self.heard_us = Some(at_us);
             self.parked = false;
         }
@@ -364,7 +371,8 @@ pub struct Ours {
 /// is `target` seconds (`None`: between songs, or not known). Seeking,
 /// nothing. Playing (riding a dropout too): a playhead off by more than
 /// `tolerance` seconds is moved and play starts; with no place, it stops
-/// and holds. Stopped or lost: it stops, at the place it stopped.
+/// and holds. Stopped or lost: it stops, at the place it stopped. Playing
+/// before our session's start: it waits there.
 pub fn follow(outside: &Heard, target: Option<f64>, ours: Ours, tolerance: f64) -> Vec<TransportAction> {
     let mut actions = Vec::new();
     if outside.lock == Lock::Seeking {
@@ -372,6 +380,14 @@ pub fn follow(outside: &Heard, target: Option<f64>, ours: Ours, tolerance: f64) 
     }
     let off = |to: f64| (to - ours.seconds).abs() > tolerance;
     match (outside.playing, target) {
+        (true, Some(to)) if to < 0.0 && (!ours.playing || off(to)) => {
+            if ours.playing {
+                actions.push(TransportAction::Stop);
+            }
+            if off(0.0) {
+                actions.push(TransportAction::Seek { seconds: 0.0 });
+            }
+        }
         (true, Some(to)) => {
             if off(to) {
                 actions.push(TransportAction::Seek { seconds: to });
@@ -414,6 +430,7 @@ pub fn follow_by_rate(outside: &Heard, target: Option<f64>, ours: Ours, drift: &
     match (outside.lock, outside.playing, target) {
         (Lock::Seeking, ..) => Vec::new(),
         (_, true, Some(to)) if ours.playing => match drift.pull(ours.seconds - to, now_us, 1.0) {
+            Pull::Seek if to < 0.0 => follow(outside, target, ours, STOPPED_TOLERANCE_SECONDS),
             Pull::Seek => vec![TransportAction::Seek { seconds: to }],
             Pull::Rate(rate) => vec![TransportAction::SetPlayRate { rate }],
             Pull::Hold => Vec::new(),

@@ -341,3 +341,13 @@ fn going_round_a_section_neither_jumps_as_the_other_turns_back() {
     assert_eq!(clock.chase(&round(10.01), here(2, 19.99, true)), Chase::Play { rate: 1.0 });
     assert!(matches!(clock.chase(&round(12.0), here(2, 19.0, true)), Chase::Jump { .. }));
 }
+
+/// Session stopped in a song that isn't here: the one before stops too.
+#[test]
+fn a_show_stopped_in_another_song_stops_what_plays_here() {
+    let mut chaser = Chaser::new(ChaseRules::LIGHTS);
+    assert_eq!(
+        chaser.moves(&show(2, 10.0, false, 1.0), here(1, 60.0, true), 0.0),
+        vec![Move::GoToSong { entry: 2 }, Move::Stop]
+    );
+}
