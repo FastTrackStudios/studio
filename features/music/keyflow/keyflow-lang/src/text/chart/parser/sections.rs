@@ -38,7 +38,7 @@ pub(super) fn marks_outside_notes(line: &str, mark: char) -> impl Iterator<Item 
 /// A line's section heading, and the music written on the line with it:
 /// `VS 8: Cm | Fm`, `VS 8, Cm | Fm`. A repeat sign's colon isn't one: the
 /// `C` of `C :|` is a chord, not a chorus.
-fn split_heading(line: &str) -> (&str, Option<&str>) {
+pub(super) fn split_heading(line: &str) -> (&str, Option<&str>) {
     let colon = marks_outside_notes(line, ':').find(|at| !line[..*at].ends_with('|') && !line[at + 1..].starts_with('|'));
     match colon.map(|at| (&line[..at], &line[at + 1..])) {
         Some((_, content)) if content.trim().is_empty() => (line.trim(), None),
