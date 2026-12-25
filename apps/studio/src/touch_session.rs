@@ -106,8 +106,15 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             }
         }
     });
-    // The document's history makes a drag one step itself.
-    let held = use_callback(|_: bool| {});
+    let held = use_callback({
+        let screen = screen.clone();
+        move |on: bool| screen.platform.studio.borrow_mut().drag(on)
+    });
+    // Left for another page with a finger still down: that drag is over.
+    use_drop({
+        let screen = screen.clone();
+        move || screen.platform.studio.borrow_mut().drag(false)
+    });
     let now_ms = screen.platform.now_ms;
     use_context_provider(|| Touch {
         project: screen.project.into(),

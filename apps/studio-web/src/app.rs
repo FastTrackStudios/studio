@@ -52,6 +52,9 @@ const WEB_CSS: &str = "
 [data-studio-web] .ln-songbody > .ln-page:has([data-home-chart]) { flex: 1 1 0; min-height: 0; }
 [data-studio-web] .content .ln-chart[data-home-sheet-page]:has([data-home-chart]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 [data-studio-web] [data-home-chart] { flex: 1 1 0; min-height: 0; }
+/* A note is read, then out of the way of the page's name. */
+[data-note-passes=true] { animation: note-passes .4s 5s forwards; }
+@keyframes note-passes { to { opacity: 0; visibility: hidden; } }
 ";
 
 /// Whether `tab` shows the song: Chart, Lyrics, and the Session set's views.
@@ -865,6 +868,7 @@ pub fn Studio(ready: Ready) -> Element {
     } else {
         "top:8px; padding:4px 10px; font:11px system-ui, sans-serif;"
     };
+    let note_passes = session_touched(width());
     rsx! {
         div {
             "data-studio-web": "",
@@ -879,7 +883,7 @@ pub fn Studio(ready: Ready) -> Element {
                 div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:var(--surface-2, #24262c); color:var(--ink, #dfe2e8); font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
             }
             if let Some(note) = note {
-                div { "data-note": "", style: "position:absolute; right:12px; {note_at} border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); pointer-events:none;", "{note}" }
+                div { "data-note": "", "data-note-passes": "{note_passes}", style: "position:absolute; right:12px; {note_at} border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); pointer-events:none;", "{note}" }
             }
         }
     }

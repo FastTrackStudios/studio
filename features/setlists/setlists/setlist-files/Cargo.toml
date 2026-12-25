@@ -16,6 +16,8 @@ people.workspace = true
 people-text.workspace = true
 song.workspace = true
 song-key.workspace = true
+# The reads and writes the store makes, and files in memory.
+text-files.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 # Styx's parser into a tree with spans (the version session-text uses):
 # every refusal says where.

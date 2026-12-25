@@ -165,8 +165,12 @@ fn a_key_no_chart_plays_is_heard_when_struck_and_ahead_waits_for_quiet() {
     engine.strike(&[22]);
     assert!(engine.decode_ahead());
     assert_eq!(engine.piano_bytes(), held);
+    // Nor in what rings on after Stop.
     engine.stop();
     engine.render_interleaved(u64::from(RATE), QUANTUM);
+    assert!(engine.decode_ahead());
+    assert_eq!(engine.piano_bytes(), held);
+    engine.render_interleaved(2 * u64::from(RATE), QUANTUM);
     while engine.decode_ahead() {}
     let often = engine.samples.as_ref().expect("a piano");
     assert!((36..=84).all(|key| often.warm(key, crate::STRUCK_VELOCITY).loaded == 0));
