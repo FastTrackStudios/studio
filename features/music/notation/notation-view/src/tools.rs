@@ -887,6 +887,9 @@ pub(crate) fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32
 fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput, full: bool) -> Option<Rect> {
     if input.mode().is_input() {
         let (bar, tick) = modes::place(input.state.cursor);
+        // Text is written from its bar's start, wherever in it the cursor is.
+        let text = input.mode() == keyflow_lang::edit::Mode::Syntax;
+        let (tick, full) = if text { (0, false) } else { (tick, full) };
         let rect = slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6)?;
         // The chart's last bar full: after its last note, not on it.
         let end = geometry

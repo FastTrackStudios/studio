@@ -934,7 +934,7 @@ fn Status() -> Element {
             crate::notes::SaveMark {}
             // Always written: a colour left out would stay as it was.
             span { style: "color:{error_ink};", "{errors}" }
-            span { style: "color:{FAINT};", "? for keys" }
+            span { class: "kf-by-key", style: "color:{FAINT};", "? for keys" }
         }
     }
 }

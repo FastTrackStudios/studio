@@ -2121,6 +2121,16 @@ mod import {
     }
 
     #[test]
+    fn a_phones_new_chart_leaves_nothing_said_at_its_foot() {
+        let mut window = Headless::new(VirtualDom::new(Root), (393, 740), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        window.settle(20.0);
+        assert_eq!(window.in_runtime(|| keyflow.note.peek().clone()), None);
+    }
+
+    #[test]
     fn chart_setup_writes_what_was_changed_in_it_on_the_open_chart() {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| {
