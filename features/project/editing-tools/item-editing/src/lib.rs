@@ -40,6 +40,7 @@ mod reach;
 mod tests;
 
 pub use comped::{Landed, areas_as, go_along};
+pub use copied::hangs_on;
 pub use edited::{Edited, Groups, from_db, gain_of};
 pub use plan::{cut, landing_lane, paste, pieces, plan};
 pub use reach::{plays, reached};

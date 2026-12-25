@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use comping::LaneId;
 use item::{Item, ItemAction, ItemId, MAX_RATE, MIN_RATE};
-use item_editing::{Landed, go_along, landing_lane, plays};
+use item_editing::{Landed, go_along, hangs_on, landing_lane, plays};
 use project::{ProjectAction, ProjectState, lanes::Owner};
 use timeline::{Gesture, Reshape, Timeline};
 use track::TrackId;
@@ -231,12 +231,17 @@ pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, T
             position: to,
             copy,
         };
-        return vec![Landing {
+        let mut landing = Landing {
             track: onto,
             start: to,
             end: to + first.length,
             ..Landing::staying(first, how, [place])
-        }];
+        };
+        if let Some(id) = copy {
+            let made = Item { id, ..(*first).clone() };
+            landing.actions.extend(hangs_on(project, &[(made, first.id)]));
+        }
+        return vec![landing];
     }
     let by = (to - first.position).max(-least(items, |item| item.position));
     let order: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
@@ -306,11 +311,18 @@ pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, T
         })
         .collect();
     let faded = crossfades(project, &landed);
+    let made: Vec<(Item, ItemId)> = items
+        .iter()
+        .zip(&landed)
+        .filter(|_| copy)
+        .map(|(item, landed)| (landed.clone(), item.id))
+        .collect();
     let went = if copy { Landed::copied } else { Landed::moved };
     let landed: Vec<Landed> = items.iter().zip(&landed).map(|(was, now)| went(was, now)).collect();
     if let Some(last) = landings.last_mut() {
         last.actions.extend(faded.into_iter().map(ProjectAction::from));
         last.actions.extend(go_along(project, &landed));
+        last.actions.extend(hangs_on(project, &made));
     }
     landings
 }

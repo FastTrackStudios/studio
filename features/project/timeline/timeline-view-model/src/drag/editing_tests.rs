@@ -702,3 +702,29 @@ fn a_razored_piece_of_a_punch_is_heard_where_it_is_put() {
     let after = song.apply_all(actions).unwrap();
     assert!(heard_areas(&after).contains(&(14.5, 15.5, 2)), "{:?}", heard_areas(&after));
 }
+
+#[test]
+fn an_item_dragged_along_as_a_copy_keeps_its_volume_ride() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let ridden = |song: &ProjectState| {
+        let mut ride = Envelope::new(EnvelopeId(5), Target::ItemVolume(A));
+        ride.points = vec![curve::Point::new(0.0, 0.25), curve::Point::new(2.0, 0.75)];
+        song.apply(&AutomationAction::AddEnvelope { envelope: ride }.into()).unwrap()
+    };
+    let copied = |song: &ProjectState, picked: &[ItemId]| {
+        let song = ridden(song);
+        let after = after(&song, &selecting(picked), (at(1.0, VOX), at(11.0, VOX)), Held::ALT);
+        let new = after.items.on(VOX).find(|item| item.position == 10.0).expect("a copy").id;
+        let ride = |id| {
+            after
+                .automation
+                .on(&Target::ItemVolume(id).address())
+                .map(|ride| ride.points.clone())
+        };
+        assert_eq!(ride(new), ride(A));
+        assert!(ride(A).is_some());
+    };
+    let alone = song([audio(A, VOX, 0.0, 4.0), audio(B, GTR, 0.0, 4.0)]);
+    copied(&alone, &[]);
+    copied(&alone, &[A, B]);
+}

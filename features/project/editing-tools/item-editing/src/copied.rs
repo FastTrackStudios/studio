@@ -61,6 +61,22 @@ impl Fresh {
     }
 }
 
+/// What the whole copies of items get of what hangs on them: `made` are the
+/// copies, each with the item it is one of.
+#[must_use]
+pub fn hangs_on(project: &ProjectState, made: &[(Item, ItemId)]) -> Vec<ProjectAction> {
+    let whole = |(item, from): &(Item, ItemId)| {
+        let origin = Origin {
+            from: *from,
+            starts: 0.0,
+            added: true,
+        };
+        (item.clone(), origin)
+    };
+    let made: Vec<(Item, Origin)> = made.iter().map(whole).collect();
+    copies(project, project, &made)
+}
+
 /// What each of `made` gets of what hangs on the item it was made of, as
 /// that stands in `source`, with ids new to `project`.
 pub(crate) fn copies(project: &ProjectState, source: &ProjectState, made: &[(Item, Origin)]) -> Vec<ProjectAction> {
