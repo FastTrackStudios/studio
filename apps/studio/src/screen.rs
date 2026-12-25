@@ -1228,6 +1228,11 @@ impl Screen {
         if let Action::Arrangement(timeline::ArrangementAction::ArmTool { tool }) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            // Its key held or let go of with no arrangement to arm it in (the
+            // mixer shown meanwhile): nothing to say.
+            if source == crate::studio::Source::Key && !self.agent_pointer.is_drawn() {
+                return Ok(None);
+            }
             return self.agent_pointer.arm(tool).map(|()| None).map_err(|why| {
                 actions::Refusal::Action(actions::ActionError::BadArguments {
                     name: action.name().to_string(),

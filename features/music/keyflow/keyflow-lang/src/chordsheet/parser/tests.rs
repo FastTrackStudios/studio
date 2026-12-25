@@ -36,6 +36,14 @@ fn symbols(bar: &Bar) -> Vec<Option<&str>> {
 }
 
 #[test]
+fn a_line_may_start_with_any_letter() {
+    for line in ["é", "Ünü A B", "サビ", "  ♯ C", "C♯", "/A xxxxxé", "255.-255.C", "1.-3.C"] {
+        let _ = parse(line);
+    }
+    let _ = parse(&"%".repeat(300));
+}
+
+#[test]
 fn one_chord_makes_a_bar() {
     let items = bars("A B C D");
     assert_eq!(items.len(), 4);

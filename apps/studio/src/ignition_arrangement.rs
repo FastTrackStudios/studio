@@ -97,7 +97,9 @@ pub fn IgnitionArrangement() -> Element {
             nudged: words,
             on_ask: move |ask: Ask| {
                 if let Ask::Nudge { ms } = ask {
-                    match nudged(ms, following, *asking.link_offset.peek(), f64::from(*asking.playhead.peek())) {
+                    // The offset let go of before it's set.
+                    let to = nudged(ms, following, *asking.link_offset.peek(), f64::from(*asking.playhead.peek()));
+                    match to {
                         Nudged::Offset(ms) => asking.set_follow_offset(ms),
                         Nudged::Seek(seconds) => asking.run_action(TransportAction::Seek { seconds }.into()),
                     }
