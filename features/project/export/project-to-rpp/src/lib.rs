@@ -145,13 +145,16 @@ impl Notes {
     }
 }
 
+/// How a file written here begins; saved by REAPER, it begins with REAPER's own version.
+pub const WRITTEN_HERE: &str = "<REAPER_PROJECT 0.1 \"7.0/studio\"";
+
 /// The project as a REAPER project's text, and what it can't hold.
 pub fn write(project: &ProjectState) -> Written {
     let mut notes = Notes::default();
     takes_notes(project, &mut notes);
     let kept = &*envelopes::in_seconds(project);
     let project = &*lanes::laid_out(kept);
-    let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
+    let mut text = format!("{WRITTEN_HERE} 0\n  SAMPLERATE 48000 0 0\n");
     // The mixer's pan law and mode. REAPER reads a pan mode only with its
     // law's flags (`PANLAWFLAGS`), which the import doesn't keep: 3, what
     // REAPER gives a new project. Without the pair a REAPER render of the

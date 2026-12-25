@@ -32,7 +32,7 @@
 //! kept in memory: what the engine starts with until the app opens its library.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
@@ -340,6 +340,35 @@ impl PresetFiles {
             .expect("a free name")
     }
 
+    /// The presets that are still in old Studio's files (JSON, one of them
+    /// several presets) given files of their own in `folder`, and those files
+    /// kept beside as `<name>.json.old`: one preset is then changed or
+    /// deleted without the others.
+    fn out_of_old_files(&self, folder: &Path, kept: &mut Kept) -> Result<(), SignalError> {
+        let is_old = |path: &Path| path.extension().is_some_and(|extension| extension == "json");
+        let old: Vec<(PresetId, PathBuf)> = kept
+            .files
+            .iter()
+            .filter(|(_, path)| is_old(path))
+            .map(|(id, path)| (id.clone(), path.clone()))
+            .collect();
+        for (id, _) in &old {
+            if let Some(one) = One::find(&kept.user, id) {
+                let path = self.new_path(folder, &one, &kept.files);
+                Self::write(&path, &one)?;
+                kept.files.insert(id.clone(), path);
+            }
+        }
+        for path in old.into_iter().map(|(_, path)| path).collect::<BTreeSet<_>>() {
+            let aside = (1..)
+                .map(|n| path.with_extension(if n == 1 { "json.old".to_owned() } else { format!("json.{n}.old") }))
+                .find(|aside| !aside.exists())
+                .expect("a free name");
+            fs::rename(&path, &aside).map_err(|why| files_error(format!("{}: {why}", path.display())))?;
+        }
+        Ok(())
+    }
+
     /// Write `one` to `path`, whole or not at all.
     fn write(path: &Path, one: &One) -> Result<(), SignalError> {
         if let Some(dir) = path.parent() {
@@ -363,6 +392,14 @@ impl PresetLibrary for PresetFiles {
         let (all, chain) = kept.factory.with(&kept.user).apply(&chain, &action)?;
         let user = all.without(&kept.factory);
         if let Some(folder) = self.user.clone() {
+            if let PresetAction::RenamePreset { id, .. } | PresetAction::DeletePreset { id } = &action
+                && kept
+                    .files
+                    .get(id)
+                    .is_some_and(|path| path.extension().is_some_and(|extension| extension == "json"))
+            {
+                self.out_of_old_files(&folder, &mut kept)?;
+            }
             match &action {
                 PresetAction::SaveBlockPreset { id, .. }
                 | PresetAction::SaveModulePreset { id, .. }

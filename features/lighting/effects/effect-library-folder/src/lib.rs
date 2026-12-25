@@ -175,6 +175,19 @@ impl FolderLibrary {
         std::fs::create_dir_all(&self.folder).map_err(storage)?;
         // Beside it first: a full disk must not leave the effect empty.
         let file = self.folder.join(file_of(name));
+        // One here that doesn't load, edited by hand, is someone's work: kept beside.
+        let is_loaded = |there: &[u8]| Some(there) == library.source(name).map(str::as_bytes);
+        match std::fs::read(&file) {
+            Ok(there) if !is_loaded(&there) => {
+                let aside = (1..)
+                    .map(|n| self.folder.join(format!("{}.unread-{n}", file_of(name))))
+                    .find(|aside| !aside.exists())
+                    .expect("a free name");
+                std::fs::write(aside, there).map_err(storage)?;
+            }
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(storage(why)),
+            _ => {}
+        }
         let part = file.with_extension("part");
         std::fs::write(&part, source)
             .and_then(|()| std::fs::rename(&part, &file))

@@ -147,7 +147,12 @@ pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result
                 continue;
             }
         };
-        let result = match (now, record.print_of(relative)) {
+        // As the last build printed a large text.
+        let had = match record.print_of(relative) {
+            Some(had) if had != *print && sampled(from).is_ok_and(|print| print == had) => Some(*print),
+            had => had,
+        };
+        let result = match (now, had) {
             (Some(now), _) if now == *print => Ok(()),
             (None, _) => place(from, &to).map(|()| done.copied += 1),
             (Some(now), Some(had)) if now == had => place(from, &to).map(|()| done.updated += 1),
@@ -275,9 +280,25 @@ fn bundled_files(bundled: &Path) -> std::io::Result<Vec<(String, PathBuf, u64)>>
 }
 
 /// A file's fingerprint, the same from build to build (FNV-1a): its length
-/// and its bytes; of a large file (a proxy), its first 256 KiB and last
-/// 64 KiB, so a launch doesn't read every proxy whole.
+/// and its bytes; of a large recording (a proxy), what [`sampled`] takes, so
+/// a launch doesn't read every proxy whole. A text is read whole: a value
+/// changed in the middle of a song is a change.
 fn fingerprint(file: &Path) -> std::io::Result<u64> {
+    use std::io::Read as _;
+    let mut head = Vec::new();
+    std::fs::File::open(file)?.take(64 * 1024).read_to_end(&mut head)?;
+    if head.contains(&0) {
+        return sampled(file);
+    }
+    let bytes = std::fs::read(file)?;
+    let mut print = Fnv::new();
+    print.write(&(bytes.len() as u64).to_le_bytes());
+    print.write(&bytes);
+    Ok(print.0)
+}
+
+/// The fingerprint of a file's length, its first 256 KiB and its last 64 KiB.
+fn sampled(file: &Path) -> std::io::Result<u64> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     const HEAD: u64 = 256 * 1024;
     const TAIL: u64 = 64 * 1024;
@@ -593,6 +614,20 @@ mod bundled_tests {
         }
         assert_eq!(read(beside(&song, &format!(".user-{STAMP}"))), "mine");
         assert_eq!(read(song), "v2");
+    }
+
+    /// A value changed deep in a long song, its length the same.
+    #[test]
+    fn an_edit_in_the_middle_of_a_long_song_is_an_edit() {
+        let (built, _root, folders) = phone();
+        let long = |level: &str| format!("{}{level}{}", "a".repeat(400_000), "b".repeat(400_000));
+        bundle(built.path(), &[("Fire", &long("0.50"))], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        let song = folders.songs.join("Fire/Fire.session");
+        std::fs::write(&song, long("0.75")).expect("edited");
+        bundle(built.path(), &[("Fire", "v2")], None);
+        assert_eq!(refresh_bundled(&folders, built.path(), STAMP).expect("given").kept_user, 1);
+        assert_eq!(read(beside(&song, &format!(".user-{STAMP}"))), long("0.75"));
     }
 
     #[test]

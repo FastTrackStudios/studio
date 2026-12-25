@@ -73,6 +73,12 @@ fn a_song_open_from_a_reaper_project_is_written_beside_it() {
         .expect("an answer");
     assert_eq!(exported["file"], dir.path().join("Song (Studio).RPP").display().to_string());
     run(&engine, serde_json::json!({"action": "project_export.export_project"})).expect("written over the last export");
+    // Saved by REAPER since: that one is kept beside the new one.
+    let saved = "<REAPER_PROJECT 0.1 \"7.22/linux-x86_64\" 1766600000\n>\n";
+    std::fs::write(dir.path().join("Song (Studio).RPP"), saved).expect("saved by REAPER");
+    run(&engine, serde_json::json!({"action": "project_export.export_project"})).expect("exported again");
+    let kept = dir.path().join("Song (Studio) changed in REAPER 1.RPP");
+    assert_eq!(std::fs::read_to_string(kept).expect("kept"), saved);
     let another = dir.path().join("Song v2.RPP");
     std::fs::write(&another, "somebody's").expect("another project beside it");
     let refused = run(

@@ -124,3 +124,25 @@ fn an_effect_that_cant_be_written_stays_as_it_was() {
     assert_eq!(std::fs::read_to_string(folder.join("own-pulse.luau")).ok(), Some(source("1")));
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// One written by hand with a slip in it doesn't load, so its name looks
+/// free: what is made by that name doesn't take its text away.
+#[test]
+fn an_effect_that_doesnt_load_is_kept_when_its_name_is_used() {
+    let folder = scratch("kept-aside");
+    let library = FolderLibrary::new(&folder);
+    std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+    let slip = "return { family = 'beam', my long evening's work";
+    std::fs::write(folder.join("own-beam.luau"), slip).unwrap_or_else(|e| panic!("{e}"));
+    library
+        .execute(&A::CreateEffectFile {
+            name: "own-beam".into(),
+            source: "return { family = 'beam', about = 'new — tests', frame = function() return { Zoom = 1 } end }".into(),
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        std::fs::read_to_string(folder.join("own-beam.luau.unread-1")).ok().as_deref(),
+        Some(slip)
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}

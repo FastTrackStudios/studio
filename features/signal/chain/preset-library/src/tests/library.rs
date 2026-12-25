@@ -129,4 +129,14 @@ fn old_studio_s_block_presets_read_where_they_lie_and_a_bad_file_is_named() {
     let unread = library.unread();
     assert_eq!(unread.len(), 1, "{unread:?}");
     assert!(unread[0].contains("broken.styx") && unread[0].contains("`name` is missing"));
+
+    // Deleting one of an old file's presets leaves the others, and the file.
+    let hard = library.presets().blocks[1].id.clone();
+    let chain = library.apply(Chain::default(), PresetAction::DeletePreset { id: hard });
+    chain.expect("deleted");
+    let next = PresetFiles::open(Some(dir.path()), None);
+    let names: Vec<String> = next.presets().blocks.iter().map(|p| p.name.clone()).collect();
+    assert_eq!(names, ["Glue"]);
+    assert_eq!(next.presets().blocks[0].block.params["threshold"], -18.0);
+    assert!(dir.path().join("glue.json.old").is_file());
 }
