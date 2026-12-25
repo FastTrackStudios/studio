@@ -146,7 +146,7 @@ pub struct Keyflow {
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
     /// Where the song the player has ends, seconds.
-    ends: Signal<f64>,
+    pub(crate) ends: Signal<f64>,
     /// Whether the chart has a melody to play beside its chords.
     pub has_melody: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
@@ -1055,12 +1055,7 @@ impl Keyflow {
             .ok_or("Select the bars to rest for: two or more")?;
         let mut done = Ok(());
         self.change(|chart| {
-            // All of them or none: a refusal leaves the chart as it was.
-            let mut rested = chart.clone();
-            done = chart_editing::rests_over(&chart.text, from, to).and_then(|rests| rests.iter().try_for_each(|rest| rested.apply(rest)));
-            if done.is_ok() {
-                *chart = rested;
-            }
+            done = chart_editing::rests_over(&chart.text, from, to).and_then(|rests| chart.apply_all(&rests));
         });
         done.map_err(|why| why.to_string())
     }
@@ -1153,7 +1148,7 @@ impl Keyflow {
             }
         }
         let mut refused = None;
-        self.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
+        self.change(|chart| refused = chart.apply_all(&actions).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
@@ -1164,9 +1159,6 @@ impl Keyflow {
         if *self.playhead.peek() >= 0.0 {
             return self.stop();
         }
-        let Some(player) = self.player.peek().clone() else {
-            return Some("No sound here: Keyflow's piano plays in the desktop app".to_owned());
-        };
         let from = self
             .selected_bars()
             // The chart alone shows no selection: it plays from its progress bar's place.
@@ -1178,6 +1170,14 @@ impl Keyflow {
                     .and_then(|bar| bar.plays.first().map(|(start, _)| *start))
             })
             .unwrap_or(*self.resume.peek());
+        self.play_from(from)
+    }
+
+    /// Play from `from` seconds, or from its loop's start. As [`play`](Self::play).
+    pub(crate) fn play_from(self, from: f64) -> Option<String> {
+        let Some(player) = self.player.peek().clone() else {
+            return Some("No sound here: Keyflow's piano plays in the desktop app".to_owned());
+        };
         let from = self.practice_now().starting(&self.last_page.peek(), from);
         self.tell_player();
         // Where it ended, it's over: from the top again.
@@ -1912,6 +1912,7 @@ impl Keyflow {
             let read = reading.await;
             if let Some(next) = wanted.take().filter(|next| next.from != entry.from) {
                 opening.set(Opening::Idle);
+                self.only_coming(&next.from);
                 self.open(&next);
                 return;
             }
@@ -1956,23 +1957,16 @@ impl Keyflow {
         };
         let have = numbers.len() as u32;
         let bars = bars.clamp(1, 64);
+        let actions: Vec<chart::ChartAction> = if bars > have {
+            (0..bars - have).map(|n| chart::ChartAction::AddBar { after: last + n }).collect()
+        } else {
+            (bars..have)
+                .rev()
+                .map(|n| chart::ChartAction::RemoveBar { bar: first + n })
+                .collect()
+        };
         let mut refused = None;
-        self.change(|chart| {
-            let mut apply = |action: chart::ChartAction| {
-                if refused.is_none() {
-                    refused = chart.apply(&action).err();
-                }
-            };
-            if bars > have {
-                for n in 0..bars - have {
-                    apply(chart::ChartAction::AddBar { after: last + n });
-                }
-            } else {
-                for n in (bars..have).rev() {
-                    apply(chart::ChartAction::RemoveBar { bar: first + n });
-                }
-            }
-        });
+        self.change(|chart| refused = chart.apply_all(&actions).err());
         let mut told = self.said;
         told.set(refused.map(|why| why.to_string()));
     }

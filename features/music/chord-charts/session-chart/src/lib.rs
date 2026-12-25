@@ -11,6 +11,8 @@
 //! - [`text_of`]: the chart as Keyflow text, each section headed with its
 //!   region's name (`VS 1` is headed `VS`; a name of its own `[Tag]`).
 //!
+//! - [`together`]: a chart two people write at once.
+//!
 //! The section's name is never stored in the chart: it's the region's.
 
 use chart::{ChartAction, ChartRefusal};
@@ -20,6 +22,7 @@ use project::{ProjectAction, ProjectState};
 use song_chart::SongChartAction;
 
 pub mod structure;
+pub mod together;
 
 #[cfg(test)]
 mod tests;

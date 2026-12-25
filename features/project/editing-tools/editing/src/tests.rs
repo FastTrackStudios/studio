@@ -1981,3 +1981,69 @@ fn what_a_group_keeps_goes_with_the_songs_time() {
     assert_eq!(now.plan, [step(&[]), step(&[(0.0, 2.0), (3.0, 4.0)])]);
     assert_eq!(kept.retimed(Moment::At, Moment::At), kept);
 }
+
+#[test]
+fn what_a_hand_did_to_a_found_event_or_zone_outlives_the_next_search() {
+    let mut e = with_events(vec![ev("a@1000.0", "A", 1.0)]);
+    e.groups[0].events[0].velocity = Some(90);
+    e.groups[0].events[0].note = "rim".into();
+    e.groups[0].zones = vec![Zone {
+        origin: ZoneOrigin::Auto,
+        ..zone(1, 2.0, 3.0, ZoneKind::Fill)
+    }];
+    let found = e
+        .apply(&EditingAction::ReplaceFound {
+            id: G,
+            span: None,
+            classes: Vec::new(),
+            events: vec![ev("a@1001.0", "A", 1.001), ev("a@5000.0", "A", 5.0)],
+        })
+        .expect("found");
+    let of = |id: usize| (g(&found).events[id].velocity, g(&found).events[id].note.as_str());
+    assert_eq!((of(0), of(1)), ((Some(90), "rim"), (None, "")));
+    let longer = ZoneChange {
+        end: Some(3.5),
+        ..ZoneChange::default()
+    };
+    let searched = found
+        .apply(&EditingAction::EditZone {
+            id: G,
+            zone: ZoneId(1),
+            change: longer,
+        })
+        .and_then(|e| {
+            e.apply(&EditingAction::ReplaceFoundZones {
+                id: G,
+                kind: ZoneKind::Fill,
+                span: None,
+                zones: vec![zone(2, 2.0, 3.0, ZoneKind::Fill)],
+            })
+        })
+        .expect("searched");
+    let zones: Vec<(u64, f64)> = g(&searched).zones.iter().map(|z| (z.id.0, z.end)).collect();
+    assert_eq!(zones, [(1, 3.5)], "the one a hand drew out");
+}
+
+#[test]
+fn a_hand_s_own_event_moved_is_found_there_once() {
+    let mine = Event {
+        origin: Origin::Manual,
+        ..ev("a@1000.0", "A", 1.0)
+    };
+    let e = with_events(vec![mine])
+        .apply(&EditingAction::MoveEvent {
+            id: G,
+            event: id("a@1000.0"),
+            to: Shift::By { ms: 40.0 },
+        })
+        .expect("moved");
+    let found = e
+        .apply(&EditingAction::ReplaceFound {
+            id: G,
+            span: None,
+            classes: Vec::new(),
+            events: vec![ev("a@1000.0", "A", 1.0)],
+        })
+        .expect("found again");
+    assert_eq!(g(&found).events.iter().map(|e| e.at).collect::<Vec<_>>(), [1.04]);
+}

@@ -147,8 +147,9 @@ pub struct Event {
     /// a requantize that keeps hand placements), project seconds.
     #[serde(default)]
     pub placed: Option<f64>,
-    /// Where the detector heard it, when a hand has moved its marker since:
-    /// the same stroke, heard there again, is this event and no new one.
+    /// Where it was first marked (heard by a detector, or added by hand),
+    /// when a hand has moved its marker since: the same stroke, heard there
+    /// again, is this event and no new one, and a slice cut there plays it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_at: Option<f64>,
     /// A velocity set by hand, winning over the one its peak gives when it
@@ -204,6 +205,21 @@ impl Event {
     #[must_use]
     pub fn replaceable(&self) -> bool {
         self.origin.replaceable() && self.placed.is_none()
+    }
+
+    /// This event, found where `was` was found before: what a hand wrote on
+    /// that (its velocity, a note) is kept.
+    #[must_use]
+    pub fn heard_again(&self, was: &Event) -> Event {
+        Event {
+            velocity: self.velocity.or(was.velocity),
+            note: if self.note.is_empty() {
+                was.note.clone()
+            } else {
+                self.note.clone()
+            },
+            ..self.clone()
+        }
     }
 
     #[must_use]

@@ -1,0 +1,295 @@
+//! The account's open charts, each shared with everyone else who has it open
+//! (`keyflow-live-assembly`): this person's other devices, and whoever else
+//! is in the org. They meet in a document on Drive named by the song, over
+//! the connection the page has to Drive already, with its sign-in.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Weak};
+
+use drive_access::{DocPath, DriveAccess, OrgId};
+use drive_carrier::DriveCarrier;
+use keyflow_drive::Account;
+use keyflow_live_assembly::{Person, Together};
+use keyflow_pages::live::Live;
+use keyflow_pages::state::Entry;
+use project::{Project as _, ProjectState};
+use web_drive_access::{Met, WebDrive};
+
+/// How often what arrived is taken in and what changed sent, ms: with someone
+/// else there, and alone.
+const TOGETHER_MS: u32 = 40;
+const ALONE_MS: u32 = 250;
+
+/// How long before the file is looked at again for a version someone here
+/// began from, ms.
+const LOOK_AGAIN_MS: f64 = 5_000.0;
+
+/// What a room asks of the account its song is kept in.
+trait Files {
+    /// The version of the song the page read or last wrote; none: it isn't this account's.
+    fn base(&self, at: &DocPath) -> Option<ProjectState>;
+    /// Whether the song is on Drive: until then its name isn't its own.
+    fn is_kept(&self, at: &DocPath) -> bool;
+    /// Read the song again, and take in what someone outside the room changed.
+    fn look(&self, at: DocPath, together: Together);
+}
+
+impl<D: DriveAccess + Clone + 'static> Files for Account<D> {
+    fn base(&self, at: &DocPath) -> Option<ProjectState> {
+        Account::base(self, at)
+    }
+
+    fn is_kept(&self, at: &DocPath) -> bool {
+        Account::is_kept(self, at)
+    }
+
+    fn look(&self, at: DocPath, together: Together) {
+        let account = self.clone();
+        dioxus::core::spawn_forever(async move {
+            let room = together.room().clone();
+            let mine = room.song().state();
+            let mut merged = taking_in(&together);
+            if let Err(why) = account.look(&at, &mine, &|text| room.includes(text), &mut merged).await {
+                tracing::debug!(%why, "keyflow: the chart's file can't be looked at now");
+            }
+        });
+    }
+}
+
+/// Does what someone outside the room changed on the room's copy, as that is
+/// by now: it was edited while the file was read.
+pub fn taking_in(together: &Together) -> impl FnMut(Vec<project::ProjectAction>, &ProjectState) -> Option<ProjectState> + 'static {
+    let (room, by) = (together.room().clone(), together.author().peer());
+    move |_, theirs| {
+        let text = session_text::to_text(theirs);
+        if !room.includes(&text) {
+            let (_, actions) = keyflow_drive::merge(&room.base(), &room.song().state(), &text)?;
+            if !actions.is_empty() {
+                room.song().execute_all(actions).ok()?;
+            }
+        }
+        room.took_in(theirs, by);
+        let now = room.song().state();
+        room.writes(&now);
+        Some(now)
+    }
+}
+
+/// A chart opened in this page.
+struct Open {
+    at: Rc<RefCell<String>>,
+    together: Together,
+}
+
+/// How a page says something to the others in a document; dropped, it has left.
+pub type Say = Box<dyn Fn(String)>;
+
+/// Comes into the document named so on Drive, telling what is heard there.
+type Meets = dyn Fn(&str, Box<dyn FnMut(Met)>) -> Say;
+
+/// Where a chart's pump is: the room it is in, and when the file was last looked at.
+#[derive(Default)]
+pub struct Place {
+    room: Option<(String, DriveCarrier, Say)>,
+    looked: Option<f64>,
+}
+
+/// The page's rooms.
+#[derive(Clone)]
+pub struct Rooms {
+    meets: Rc<Meets>,
+    org: OrgId,
+    who: String,
+    files: Rc<dyn Files>,
+    /// Each chart opened, by where it's kept: one closed is still here, for
+    /// what is written of it afterwards.
+    open: Rc<RefCell<Vec<Open>>>,
+}
+
+impl PartialEq for Rooms {
+    fn eq(&self, other: &Rooms) -> bool {
+        Rc::ptr_eq(&self.open, &other.open)
+    }
+}
+
+impl Rooms {
+    /// `account`'s songs, met over `drive` as `who`.
+    pub fn new<D: DriveAccess + Clone + 'static>(drive: WebDrive, org: OrgId, who: &str, account: Account<D>) -> Rooms {
+        let meets = move |doc: &str, met: Box<dyn FnMut(Met)>| -> Say {
+            let crowd = drive.meet(doc, met);
+            Box::new(move |said| crowd.say(said))
+        };
+        Rooms::met(Rc::new(meets), org, who, account)
+    }
+
+    /// As [`Rooms::new`], over whatever `meets`.
+    pub fn met<D: DriveAccess + Clone + 'static>(meets: Rc<Meets>, org: OrgId, who: &str, account: Account<D>) -> Rooms {
+        Rooms {
+            meets,
+            org,
+            who: who.to_owned(),
+            files: Rc::new(account),
+            open: Rc::default(),
+        }
+    }
+
+    /// The chart kept at `at`, as it's shared; none: it was never opened here.
+    #[must_use]
+    pub fn of(&self, at: &str) -> Option<Together> {
+        let open = self.open.borrow();
+        open.iter().find(|open| *open.at.borrow() == at).map(|open| open.together.clone())
+    }
+
+    /// The chart kept at `from` is kept at `to` from now on, a song of its own.
+    pub fn moved(&self, from: &str, to: &str) {
+        for open in self.open.borrow().iter() {
+            let mut at = open.at.borrow_mut();
+            if *at == from {
+                to.clone_into(&mut at);
+                // The next step comes into the new song's room.
+                open.together.leave();
+            }
+        }
+    }
+
+    /// `entry` open here, shared while its [`Live`] is kept. None: it isn't one
+    /// of the account's songs, or it has no document.
+    #[must_use]
+    pub fn live(&self, entry: &Entry) -> Option<Live> {
+        let (together, at) = self.opened(entry, now_ms())?;
+        let keep = Arc::new(());
+        let live = together.live(Arc::new(now_ms), keep.clone());
+        dioxus::core::spawn_forever(self.clone().share(together, at, Arc::downgrade(&keep)));
+        Some(live)
+    }
+
+    /// `entry` as it's shared, in no room yet, and where it's kept.
+    pub fn opened(&self, entry: &Entry, now: f64) -> Option<(Together, Rc<RefCell<String>>)> {
+        let song = entry.song.as_deref()?;
+        let base = self.files.base(&DocPath::new(&entry.from)?)?;
+        let person = Person {
+            name: shown(&self.who),
+            author: session::Author {
+                person: session::PersonId(hash(&self.who) & 0xFFFF_FFFF),
+                device: session::DeviceId(random()),
+            },
+            device: session::DeviceKind::Browser,
+            edits: true,
+        };
+        let opened = Together::open(&base, &person, now)
+            .map_err(|why| why.to_string())
+            .and_then(|together| {
+                // Changed here since that version, and not written yet.
+                let since = session_text::import(&session_text::to_text(song), &base).map_err(|why| why.to_string())?;
+                if !since.is_empty() {
+                    together.room().song().execute_all(since).map_err(|why| why.to_string())?;
+                    together.room().began_changed(random());
+                }
+                let holds = session_text::to_text(&together.room().song().state()) == session_text::to_text(song);
+                holds
+                    .then_some(together)
+                    .ok_or_else(|| "the document doesn't hold the whole song".to_owned())
+            });
+        let together = match opened {
+            Ok(together) => together,
+            Err(why) => {
+                tracing::warn!(%why, "keyflow: the chart isn't shared");
+                return None;
+            }
+        };
+        let at = Rc::new(RefCell::new(entry.from.clone()));
+        let mut open = self.open.borrow_mut();
+        open.retain(|before| *before.at.borrow() != entry.from);
+        open.push(Open {
+            at: at.clone(),
+            together: together.clone(),
+        });
+        Some((together, at))
+    }
+
+    /// The pump: `together` in the room of the song kept at `at`, until nobody
+    /// keeps it.
+    async fn share(self, together: Together, at: Rc<RefCell<String>>, kept: Weak<()>) {
+        let mut place = Place::default();
+        while kept.strong_count() > 0 {
+            let alone = self.turn(&together, &at.borrow().clone(), &mut place, now_ms());
+            web_page::sleep(if alone { ALONE_MS } else { TOGETHER_MS }).await;
+        }
+        // What was changed just before it was closed.
+        self.turn(&together, &at.borrow().clone(), &mut place, now_ms());
+        together.leave();
+    }
+
+    /// One turn of the pump, for the song kept at `at`: into its room when it
+    /// has one, what arrived taken in, what changed said. Whether nobody else
+    /// is there.
+    pub fn turn(&self, together: &Together, at: &str, place: &mut Place, now: f64) -> bool {
+        if place.room.as_ref().is_some_and(|(room, ..)| room != at) {
+            place.room = None;
+        }
+        let path = DocPath::new(at).filter(|path| self.files.is_kept(path));
+        if let (None, Some(path)) = (&place.room, &path) {
+            let carrier = DriveCarrier::new(carrier::PeerId(together.author().peer()));
+            let hears = carrier.clone();
+            let say = (self.meets)(
+                &drive_carrier::room(&self.org.0, path.as_str()),
+                Box::new(move |met| match met {
+                    Met::There => hears.online(),
+                    Met::Cut => hears.cut(),
+                    Met::Heard(heard) => match heard.json {
+                        Some(said) => hears.heard(heard.peer, &said),
+                        None => hears.left(heard.peer),
+                    },
+                }),
+            );
+            together.enter(Arc::new(carrier.clone()), now);
+            place.room = Some((at.to_owned(), carrier, say));
+        }
+        let tick = together.step(now);
+        let mut alone = true;
+        if let Some((_, carrier, say)) = &place.room {
+            carrier.take_outgoing().into_iter().for_each(say);
+            alone = carrier::Carrier::peers(carrier).is_empty();
+        }
+        if let (true, Some(path)) = (tick.look && place.looked.is_none_or(|looked| now - looked >= LOOK_AGAIN_MS), path) {
+            place.looked = Some(now);
+            self.files.look(path, together.clone());
+        }
+        alone
+    }
+}
+
+/// How `who` (an account's e-mail address, or its name) is shown to the others.
+fn shown(who: &str) -> String {
+    match who.split('@').next().unwrap_or_default().trim() {
+        "" => "Someone".to_owned(),
+        name => name.to_owned(),
+    }
+}
+
+/// FNV-1a, as the desktop numbers a person: one colour on every device.
+fn hash(text: &str) -> u64 {
+    text.bytes()
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// A number no other window has.
+fn random() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        (js_sys::Math::random().to_bits() << 12) ^ js_sys::Math::random().to_bits()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::hash::{BuildHasher as _, RandomState};
+        RandomState::new().hash_one(0)
+    }
+}
+
+/// Milliseconds since 1970.
+fn now_ms() -> f64 {
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+}

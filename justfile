@@ -690,6 +690,7 @@ web-app-session:
     cd apps/session && dx bundle --platform web -p session-app --bin session --release
     just engine-into target/dx/session/release/web/public/engine
     just landing-into session target/dx/session/release/web/public
+    cp apps/studio-web/web/* target/dx/session/release/web/public/
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.
@@ -698,6 +699,7 @@ web-app-ignition:
     cd apps/ignition && dx bundle --platform web -p ignition --release
     just stage-into target/dx/ignition/release/web/public/stage stage
     just landing-into ignition target/dx/ignition/release/web/public
+    cp apps/studio-web/web/* target/dx/ignition/release/web/public/
 
 # Ignition's web page while working on it, hot-reloaded, on every interface
 # (port 8082): the stage's page beside it in apps/ignition/public/stage.
@@ -715,6 +717,7 @@ web-app-signal:
     cd apps/signal && dx bundle --platform web -p signal-app --bin signal --release
     just signal-into target/dx/signal/release/web/public/signal
     just landing-into signal target/dx/signal/release/web/public
+    cp apps/studio-web/web/* target/dx/signal/release/web/public/
 
 # Signal's desktop window under dx serve, hot-patched (docs/dev/hot-patch.md,
 # "Signal"): `just serve signal`. Its web build live: `just signal-serve`.
@@ -756,6 +759,7 @@ web-app-fasttrackstudio:
     rm -rf target/dx/fasttrackstudio/release/web/public
     cd apps/fasttrackstudio && dx bundle --platform web -p fasttrackstudio --release
     just engine-into target/dx/fasttrackstudio/release/web/public/engine
+    cp apps/studio-web/web/* target/dx/fasttrackstudio/release/web/public/
 
 # Keyflow, the charts (keyflow.fasttrackstudio.app): the same crate as the desktop's,
 # its sound beside it (engine/): the worklet, and the piano as a static file (below).
@@ -842,6 +846,10 @@ web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudi
 # at a phone's and a desktop's width, no console errors.
 web-apps-check:
     node tests/web/apps-check.mjs target/dx
+
+# Those apps' service worker (apps/studio-web/web) in headless Chrome, on a made-up page: no bundle needed.
+web-offline-check:
+    node tests/web/offline-check.mjs
 
 # FastTrackStudio's bundle in headless Chrome: Home, a set, Lineup, Send, a
 # musician's page, a chart engraved, Play (`just web-app-fasttrackstudio` first).
