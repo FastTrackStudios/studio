@@ -51,7 +51,8 @@ fn hz(byte: u8) -> f32 {
 }
 
 /// The most flashes in any second of what a head was sent: its light coming
-/// up, and its shutter's own while it's lit.
+/// up, and its shutter's own while it's lit. Both in one frame are one flash:
+/// the light is seen when the shutter opens on it.
 fn most(sent: &[[u8; 3]]) -> usize {
     let (mut lit, mut turned) = (false, 0.0f32);
     let flashes: Vec<usize> = sent
@@ -67,7 +68,7 @@ fn most(sent: &[[u8; 3]]) -> usize {
             };
             let own = turned >= 1.0;
             turned = turned.fract();
-            usize::from(rise) + usize::from(own && lit)
+            usize::from(rise || (own && lit))
         })
         .collect();
     flashes.windows(HZ as usize).map(|second| second.iter().sum()).max().unwrap()
