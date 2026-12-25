@@ -23,8 +23,9 @@ pub use views::*;
 /// Where a project edit goes besides the page's copy: the engine's, if one plays.
 pub type Forward = Rc<dyn Fn(&ProjectAction)>;
 
-/// Where an edited session is kept: its file written and saved to Drive.
-pub type Keep = Rc<dyn Fn(&ProjectState)>;
+/// Where an edited session is kept: what was changed from the first to the
+/// second, made in its file and saved to Drive.
+pub type Keep = Rc<dyn Fn(&ProjectState, &ProjectState)>;
 
 /// Each strip's meter now.
 pub type Levels = Rc<dyn Fn() -> Vec<(mixer::StripId, mixer::Levels)>>;
@@ -114,12 +115,12 @@ mod views {
         }
 
         fn step(&mut self, next: ProjectState, actions: &[ProjectAction]) {
-            self.project = next;
+            let was = std::mem::replace(&mut self.project, next);
             if let Some(forward) = &self.forward {
                 actions.iter().for_each(|action| forward(action));
             }
             if let Some(keep) = &self.keep {
-                keep(&self.project);
+                keep(&was, &self.project);
             }
         }
     }
@@ -292,7 +293,7 @@ mod views {
             let forward: Forward = Rc::new(move |_| *counting.borrow_mut() += 1);
             let kept = Rc::new(RefCell::new(0));
             let keeping = kept.clone();
-            let keep: Keep = Rc::new(move |_| *keeping.borrow_mut() += 1);
+            let keep: Keep = Rc::new(move |_, _| *keeping.borrow_mut() += 1);
             let mut source = SessionSource::new(
                 ProjectState::default(),
                 song.clone(),

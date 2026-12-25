@@ -4,7 +4,7 @@
 //! app). The account itself is `keyflow-web-assembly`'s, over the same
 //! library as the web app's.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use keyflow_pages::state::Keyflow;
 use keyflow_web_assembly::account::AccountSets;
@@ -33,13 +33,18 @@ pub fn open(keyflow: Keyflow, sets: AccountSets) {
     };
     #[cfg(not(target_os = "ios"))]
     let page = Page::Browser(|page| webbrowser::open(page).map_err(|why| format!("the browser couldn't be opened: {why}")));
-    let settled = || -> keyflow_web_assembly::account::Later<()> {
+    let settled = |path: &Path| -> keyflow_web_assembly::account::Later<Result<(), String>> {
         let (tell, told) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
             let _ = tell.send(crate::desktop::SAVER.finish(std::time::Duration::from_secs(20)));
         });
+        let path = path.to_owned();
         Box::pin(async move {
-            let _ = told.await;
+            match told.await {
+                Ok(true) if !crate::desktop::SAVER.has_failed(&path) => Ok(()),
+                Ok(true) => Err("the last change to it couldn't be saved".to_owned()),
+                _ => Err("it is still being saved".to_owned()),
+            }
         })
     };
     let app = App {

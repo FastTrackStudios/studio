@@ -422,6 +422,15 @@ pub(crate) fn text_hover(
 /// in the text selects what it's in on the chart).
 #[component]
 fn TextPanel() -> Element {
+    rsx! {
+        TextEditor {}
+    }
+}
+
+/// The chart's text in its editor, and what doesn't read in it. `entry`: a
+/// phone's few lines over its keyboard ([`crate::text_mode`]).
+#[component]
+pub(crate) fn TextEditor(#[props(default)] entry: bool) -> Element {
     use chord_chart_view::view::editor_state::{Range, Selection, TransactionSpec};
     use chord_chart_view::view::editor_view::DecorationSource;
     let keyflow: Keyflow = use_context();
@@ -445,24 +454,18 @@ fn TextPanel() -> Element {
         }
     });
     // Chart → text: what's selected on the chart, selected in the text.
-    use_effect(move || {
-        let selected = keyflow.page.read().selected;
-        let text = keyflow.chart.read().text.clone();
-        // While someone types here the caret is theirs: the page picks
-        // another bar as the bars change under it, and selecting that here
-        // would put the next letter over it. It follows once they leave.
-        if *keyflow.text_focused.read() {
-            return;
-        }
+    let mut follow = move |selected: Selected, text: &str| {
         // The page answering the caret: the caret stays where it was put.
         if keyflow.text_picked.peek().contains(&selected) {
             return;
         }
         let page = keyflow.last_page.peek().clone();
-        let Some(places) = crate::link::places(&text) else { return };
+        let Some(places) = crate::link::places(text) else { return };
         let Some((start, end)) = crate::link::range_of(&places, &page, selected) else {
             return;
         };
+        // A phone's text is typed on in: selected, the next letter would take its place.
+        let start = if entry { end } else { start };
         let now = editor.peek().selection.primary();
         if (now.from(), now.to()) != (start, end) && end <= editor.peek().doc.len() {
             from_chart.set(Some((start, end)));
@@ -472,6 +475,49 @@ fn TextPanel() -> Element {
             let next = editor.peek().update(spec);
             let mut editor = editor;
             editor.set(next);
+        }
+    };
+    // What its editor is reached by, one of its own: two windows may each have one.
+    let id = use_hook(|| {
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        entry.then(|| format!("keyflow-text-{}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
+    });
+    let reached = id.clone();
+    let mut chosen = use_hook(|| CopyValue::new(None));
+    let mut presses = use_hook(|| CopyValue::new(0));
+    // The text as it was when the chart was pressed, until something is typed.
+    let mut pressed_at = use_hook(|| CopyValue::new(None::<String>));
+    use_effect(move || {
+        let selected = keyflow.page.read().selected;
+        let text = keyflow.chart.read().text.clone();
+        let anew = chosen.replace(Some(selected)) != Some(selected);
+        let count = (keyflow.text_pressed)();
+        let pressed = presses.replace(count) != count;
+        if pressed {
+            pressed_at.set(Some(editor.peek().doc.to_string()));
+        }
+        // What the press selects is told after it.
+        let answers = pressed_at.peek().as_ref().is_some_and(|had| *had == editor.peek().doc.to_string());
+        // While someone types here the caret is theirs: the page picks
+        // another bar as the bars change under it, and selecting that here
+        // would put the next letter over it. It follows once they leave.
+        let mut focused = keyflow.text_focused;
+        if focused() && !(anew && answers) {
+            return;
+        }
+        if anew || !pressed {
+            follow(selected, &text);
+        }
+        // A phone's lines have the keyboard as they open, and again when the
+        // chart is pressed, the caret there by then. Not when it's put away.
+        if let Some(id) = reached.as_ref().filter(|_| anew || pressed)
+            && chord_chart_view::view::focus(id).is_ok()
+            && !cfg!(target_arch = "wasm32")
+        {
+            // An app's window tells of a focus pressed, never of one asked
+            // for. Unknown, the caret would go to what the chart selects
+            // between two letters.
+            focused.set(true);
         }
     });
     // Text → chart: where the caret is, selected on the chart.
@@ -517,7 +563,9 @@ fn TextPanel() -> Element {
             let theirs = others.iter().flat_map(|other| {
                 let Some(caret) = other.chart.caret else { return Vec::new() };
                 let (from, to) = (caret.from as usize, caret.to as usize);
-                let (from, to) = (from.min(to).min(text.len()), from.max(to).min(text.len()));
+                // Theirs may be of another text by now: a place in the middle of a character is before it.
+                let at = |place: usize| (0..=place.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
+                let (from, to) = (at(from.min(to)), at(from.max(to)));
                 let hue = hue_class(other.hue);
                 let marked =
                     |range: std::ops::Range<usize>, class: String| chord_chart_view::view::editor_state::DecoratedRange::mark(range, class);
@@ -556,6 +604,7 @@ fn TextPanel() -> Element {
             div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:hidden;",
                 chord_chart_view::view::KeyflowEditor {
                     initial,
+                    id,
                     state: Some(editor),
                     on_change: move |text: String| keyflow.type_in(text),
                     extra_decorations: Some(marked.clone()),
@@ -567,7 +616,7 @@ fn TextPanel() -> Element {
                     note: if count == 0 { "Reads".to_owned() } else if count == 1 { "1 problem".to_owned() } else { format!("{count} problems") },
                 }
             }
-            div { "data-text-problems": "{count}", style: if count == 0 { "display:none;" } else { "flex:none; max-height:30%; overflow-y:scroll; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};" },
+            div { "data-text-problems": "{count}", style: if count == 0 || entry { "display:none;" } else { "flex:none; max-height:30%; overflow-y:scroll; padding:6px 10px 10px; font-size:12px; border-top:1px solid {RIM};" },
                 for (n, problem) in problems.into_iter().enumerate() {
                     div { key: "{n}", style: "display:flex; gap:8px; padding:2px 0;",
                         span { style: "flex:none; color:{FAINT}; font-variant-numeric:tabular-nums;", "Line {problem.line}" }
@@ -848,7 +897,7 @@ fn Inspector() -> Element {
             if let Selected::Section(n) = selected
                 && let Some(section) = page.sections.get(n.saturating_sub(1) as usize)
             {
-                SectionBars { section: n, bars: section.bars.len() as u32 }
+                SectionBars { section: n, bars: section.bars.iter().filter(|bar| !bar.pickup).count() as u32 }
             }
             for (n, (name, value)) in rows.into_iter().enumerate().filter(|_| !keyflow.phone() || !matches!(selected, Selected::Nothing)) {
                 div { key: "{n}", style: "display:flex; gap:10px; padding:4px 0; border-bottom:1px solid {RIM}; font-size:13px;",
@@ -899,7 +948,7 @@ fn Status() -> Element {
             crate::notes::SaveMark {}
             // Always written: a colour left out would stay as it was.
             span { style: "color:{error_ink};", "{errors}" }
-            span { style: "color:{FAINT};", "? for keys" }
+            span { class: "kf-by-key", style: "color:{FAINT};", "? for keys" }
         }
     }
 }

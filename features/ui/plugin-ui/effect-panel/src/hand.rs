@@ -19,13 +19,16 @@ pub struct Heard {
     pub entry: Option<String>,
     /// The control last touched, for the readout.
     pub touched: Option<String>,
+    /// The button went down on the face, or came up: what's held between
+    /// is one gesture, however still the hand is.
+    pub held: Option<bool>,
 }
 
 impl Heard {
     /// Whether there is anything to hand on.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.changes.is_empty() && self.entry.is_none() && self.touched.is_none()
+        self.changes.is_empty() && self.entry.is_none() && self.touched.is_none() && self.held.is_none()
     }
 
     /// What `more` heard, after this.
@@ -33,6 +36,7 @@ impl Heard {
         self.changes.extend(more.changes);
         self.entry = more.entry.or(self.entry.take());
         self.touched = more.touched.or(self.touched.take());
+        self.held = more.held.or(self.held);
     }
 }
 
@@ -104,6 +108,7 @@ impl Hand {
             return heard;
         }
         self.holds = true;
+        heard.held = Some(true);
         let button = Button::Left;
         heard.changes = if double && panel.takes_double_click(x, y) {
             panel.pointer(Pointer::DoubleClick { x, y, button }, t)
@@ -138,7 +143,11 @@ impl Hand {
                 self.holds = false;
                 let mut changes = panel.pointer(Pointer::Up { x, y, button }, t);
                 changes.extend(panel.poll(t));
-                changed(changes)
+                Heard {
+                    changes,
+                    held: Some(false),
+                    ..Heard::default()
+                }
             }
         }
     }
@@ -156,8 +165,12 @@ impl Hand {
     /// The gesture was taken away (a touch the system claimed): a drag puts
     /// back what it moved.
     pub fn cancel(&mut self, panel: &mut PanelSurface, t: f64) -> Heard {
-        self.holds = false;
-        changed(panel.pointer(Pointer::Leave, t))
+        let held = std::mem::take(&mut self.holds).then_some(false);
+        Heard {
+            changes: panel.pointer(Pointer::Leave, t),
+            held,
+            ..Heard::default()
+        }
     }
 
     /// The window lost the keyboard: the keys held on the face, the

@@ -236,8 +236,8 @@ impl ChartLayoutEngine {
             clef: self.section_proto_clef(chart, chart_section),
             ctx,
             id_base: *id_counter,
-            // A section's first bar needs room for the chords pushed into it.
-            is_boundary: measure_idx == 0,
+            // A line's first bar needs room for the chords pushed into it.
+            is_boundary: super::chord_renderer::is_at_boundary(measure_idx, local_measure_idx),
             opening_room,
         });
         *id_counter += 10;
@@ -277,6 +277,7 @@ impl ChartLayoutEngine {
 
         let bar_chords = self.render_bar_chords(
             &BarChordFrame {
+                chart,
                 measure,
                 section: chart_section,
                 measure_idx,

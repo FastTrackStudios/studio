@@ -409,24 +409,16 @@ fn an_agent_saves_a_chain_as_a_preset_puts_it_on_another_track_renames_and_delet
         "{one}"
     );
 
-    // Loaded: it answers the preset's chain and (today) puts it nowhere; put on
-    // another track with the blocks numbered afresh (a block's id is the project's).
-    let mut chain = mcp.must(
+    // Loaded onto another track, the one it was saved from as it was: its
+    // blocks numbered afresh (a block's id is the project's).
+    mcp.must(
         "presets_load_chain_preset",
         json!({ "owner": { "track": second }, "id": "acoustic-wide" }),
     );
-    assert!(
-        mcp.call("effects_read_get_chain", json!({ "owner": { "track": second } })).is_err(),
-        "a load alone changes no chain (today)"
-    );
-    for (number, block) in chain["lanes"][0]["blocks"].as_array_mut().expect("blocks").iter_mut().enumerate() {
-        block["id"] = json!((91_101 + number).to_string());
-    }
-    mcp.must("effects_replace_chain", json!({ "owner": { "track": second }, "chain": chain }));
     let there = blocks(&mut mcp, second);
     assert_eq!(
         there.iter().filter_map(|block| block["id"].as_str()).collect::<Vec<_>>(),
-        ["91101", "91102"],
+        ["91003", "91004"],
         "{there:?}"
     );
     let kinds = |blocks: &[Value]| {

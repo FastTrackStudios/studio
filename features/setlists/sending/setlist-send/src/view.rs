@@ -34,7 +34,7 @@ pub fn SendPage(
     rsx! {
         section { class: "fts-page", "data-fts-send": "",
             p { class: "fts-send-intro",
-                "Each musician gets their own link: their part, their charts in their key, and each song's reference to play along with. No account needed to open it."
+                "Each musician gets their own link: their part, their charts in their key, and each song's reference to play along with. No account needed to open it: whoever has a link can see and download the set and its songs whole, their recordings and everyone's marks on the charts too."
             }
             if lone {
                 div { class: "fts-empty",

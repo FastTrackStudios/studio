@@ -535,9 +535,10 @@ pub(crate) fn to_mixer(
         }
     };
     match input {
-        PointerInput::Press { at, held, clicks, .. } => Some(Mixer::Press {
+        PointerInput::Press { at, held, button, clicks } => Some(Mixer::Press {
             at: aimed(Some(at), false)??,
             held: *held,
+            button: *button,
             clicks: *clicks,
         }),
         // Where a move goes (the socket places its end first): it follows a press as the move does.

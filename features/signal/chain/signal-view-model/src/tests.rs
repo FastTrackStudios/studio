@@ -49,7 +49,7 @@ fn guitar() -> EffectChains {
             .chain(GUITAR)
             .and_then(|chain| chain.lanes.first())
             .map_or_else(|| "Main".to_owned(), |layer| layer.name.clone());
-        let added = edit::add_block(&chains, GUITAR, &layer, catalog.get(id).unwrap(), None);
+        let added = edit::add_block(next_block_id(&chains), GUITAR, &layer, catalog.get(id).unwrap(), None);
         chains = run(chains, added);
     }
     chains
@@ -165,8 +165,13 @@ fn every_gesture_is_its_named_action_and_the_chain_after_is_what_it_says() {
 fn a_new_block_takes_the_next_id_in_the_project_and_presets_name_their_level() {
     let chains = guitar();
     assert_eq!(next_block_id(&chains), "4");
-    let Some(SignalEdit::Effects(added)) = edit::add_block(&chains, Owner::Master, "Main", catalog().get("fts:reverb").unwrap(), Some(0))
-    else {
+    let Some(SignalEdit::Effects(added)) = edit::add_block(
+        next_block_id(&chains),
+        Owner::Master,
+        "Main",
+        catalog().get("fts:reverb").unwrap(),
+        Some(0),
+    ) else {
         panic!()
     };
     assert!(matches!(added.action, signal::ChainAction::AddBlock { ref block, at: Some(0), .. } if block.id == "4"));
@@ -195,7 +200,13 @@ fn a_new_block_takes_the_next_id_in_the_project_and_presets_name_their_level() {
 #[test]
 fn a_hosted_plug_ins_block_opens_its_editor_by_its_slot_and_a_built_in_has_none() {
     let mut chains = guitar();
-    let verb = edit::add_block(&chains, GUITAR, "Main", catalog().get("clap:com.example.verb").unwrap(), None);
+    let verb = edit::add_block(
+        next_block_id(&chains),
+        GUITAR,
+        "Main",
+        catalog().get("clap:com.example.verb").unwrap(),
+        None,
+    );
     chains = run(chains, verb);
     let shown = view(&chains, FormFactor::Pedal);
     let opens: Vec<(String, Option<SignalEdit>)> = shown.layers[0]
@@ -233,7 +244,23 @@ fn a_blocks_other_setting_is_put_back_whole() {
     );
     let block = |chains: &EffectChains| chains.block(1).expect("there").2.clone();
     assert_eq!(edit::restore(GUITAR, "Main", &block(&a), &block(&a)), None);
-    for (now, then) in [(&b, &a), (&a, &b)] {
+    let on = |action| effect_chains::EffectsAction { owner: GUITAR, action };
+    let c = [
+        signal::ChainAction::SetBlockAsset {
+            layer: "Main".into(),
+            block: "1".into(),
+            asset: Some(signal::AssetRef::path("ir.wav")),
+        },
+        signal::ChainAction::SetBlockAlgorithm {
+            layer: "Main".into(),
+            block: "1".into(),
+            algorithm: Some("ssl".into()),
+        },
+    ];
+    let c = c
+        .into_iter()
+        .fold(a.clone(), |chains, action| chains.apply(&on(action), |_| true).expect("allowed"));
+    for (now, then) in [(&b, &a), (&a, &b), (&a, &c), (&c, &a)] {
         let Some(SignalEdit::Together(actions)) = edit::restore(GUITAR, "Main", &block(now), &block(then)) else {
             panic!("a step")
         };

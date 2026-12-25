@@ -709,3 +709,40 @@ fn a_chord_struck_alone_has_its_own_bass() {
         assert_eq!(piano::chord_at(&midi, 0).first().map(|pitch| pitch % 12), Some(4), "{body}");
     }
 }
+
+#[test]
+fn a_melody_that_comes_back_after_a_gap_waits_for_it() {
+    let (_, back, text) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 1\nC_1 m{ C:44 } m{ cue G:44 } m{ E:42 }\n");
+    let midi = write(&back, &written_bars(&back));
+    let tune = midi.notes.values().filter(|note| note.channel >= MELODY_CHANNEL);
+    let mut notes: Vec<_> = tune.map(|note| (note.start, note.pitch)).collect();
+    notes.sort_unstable();
+    assert_eq!(notes, [(0, 60), (960, 67), (1920, 64)], "{text}");
+}
+
+#[test]
+fn a_key_change_inside_a_bar_starts_where_it_is_written() {
+    let (chart, back, out) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 2\n1 // #G 1 //\n1\n");
+    assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{out}");
+    for chart in [chart, back] {
+        let midi = write(&chart, &written_bars(&chart));
+        let root = |at| piano::chord_at(&midi, at).first().map(|pitch| pitch % 12);
+        assert_eq!([root(0), root(1920), root(3840)], [Some(0), Some(7), Some(7)], "{out}");
+    }
+}
+
+#[test]
+fn a_tune_in_numbers_changes_key_where_its_chords_do() {
+    let (chart, back, out) = round_trip("Song - Band\n#C 90bpm 4/4\n\nVS\n<< 1 // #G 1 // ; m{ 1:4_2 1:4_2 } >>\n");
+    for chart in [chart, back] {
+        let midi = write(&chart, &written_bars(&chart));
+        let mut tune: Vec<_> = midi
+            .notes
+            .values()
+            .filter(|note| note.channel >= MELODY_CHANNEL)
+            .map(|note| (note.start, note.pitch % 12))
+            .collect();
+        tune.sort_unstable();
+        assert_eq!(tune, [(0, 0), (1920, 7)], "{out}");
+    }
+}

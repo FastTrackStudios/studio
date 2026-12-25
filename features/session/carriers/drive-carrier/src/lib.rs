@@ -19,19 +19,23 @@
 //! never queued: the session asks again for what it lacks (`sync`'s version
 //! exchange).
 //!
+//! Someone let in by a share link is marked so by the node: what they may do
+//! ([`DriveCarrier::standing`]) is its word, and the one name they go by is
+//! never a member's.
+//!
 //! Only an assembly depends on it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use carrier::{Carrier, CarrierError, Event, PeerId, To};
+use carrier::{Carrier, CarrierError, Event, PeerId, Standing, To};
 
 mod wire;
 
 #[cfg(test)]
 mod tests;
 
-use wire::{Assembling, Piece};
+use wire::{Assembling, Guest, Level, Piece};
 
 /// The most one message holds.
 const MAX_MESSAGE: usize = 16 * 1024 * 1024;
@@ -42,6 +46,11 @@ pub fn room(org: &str, path: &str) -> String {
     format!("{org}/studio:room:{path}")
 }
 
+/// Whether some author's number is of both.
+fn overlap(a: PeerId, b: PeerId) -> bool {
+    a.is_author(b.0) || b.is_author(a.0)
+}
+
 #[derive(Default)]
 struct Shared {
     online: bool,
@@ -50,6 +59,11 @@ struct Shared {
     /// node, linked to ours; and one device may have two for a moment: its
     /// old one, not yet missed, and its new.
     connections: BTreeMap<u64, BTreeMap<PeerId, Assembling>>,
+    /// What those let in by a link may do, also once they have left: something
+    /// they said may not have been read yet.
+    guests: BTreeMap<PeerId, Standing>,
+    /// Every member there has been: their names stay theirs.
+    members: BTreeSet<PeerId>,
     events: Vec<Event>,
     outgoing: Vec<String>,
     messages: u64,
@@ -58,6 +72,46 @@ struct Shared {
 impl Shared {
     fn peers(&self) -> BTreeSet<PeerId> {
         self.connections.values().flat_map(BTreeMap::keys).copied().collect()
+    }
+
+    /// Whether whoever is behind `connection`, let in by a link, may go by
+    /// `peer`: one name each, and nobody else's, nor one whose authors' numbers
+    /// are a member's too.
+    fn may_be(&self, connection: u64, peer: PeerId) -> bool {
+        let is_a_members = self.members.iter().any(|member| overlap(*member, peer));
+        !is_a_members
+            && self.connections.iter().all(|(other, behind)| {
+                if *other == connection {
+                    behind.keys().all(|before| *before == peer)
+                } else {
+                    !behind.contains_key(&peer)
+                }
+            })
+    }
+
+    /// `peer` is a member's own: whoever let in by a link went by it goes, and
+    /// what they said with them.
+    fn is_a_member(&mut self, peer: PeerId) {
+        if !self.members.insert(peer) {
+            return;
+        }
+        let posing: Vec<PeerId> = self.guests.keys().filter(|guest| overlap(**guest, peer)).copied().collect();
+        for guest in posing {
+            self.put_out(guest);
+        }
+    }
+
+    fn put_out(&mut self, peer: PeerId) {
+        self.guests.remove(&peer);
+        let there = self.peers().contains(&peer);
+        self.connections.values_mut().for_each(|behind| {
+            behind.remove(&peer);
+        });
+        self.events
+            .retain(|event| !matches!(event, Event::Received { from, .. } if *from == peer));
+        if there {
+            self.events.push(Event::Left { peer });
+        }
     }
 
     /// `connection` is no longer there: a device behind it has left when it
@@ -91,6 +145,12 @@ impl DriveCarrier {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// What `peer` may do here, by the node's word.
+    #[must_use]
+    pub fn standing(&self, peer: PeerId) -> Standing {
+        self.shared().guests.get(&peer).copied().unwrap_or_default()
+    }
+
     /// The node has let us in (again): we say we are here.
     pub fn online(&self) {
         let mut shared = self.shared();
@@ -118,12 +178,29 @@ impl DriveCarrier {
     /// `said` by the node's `connection` in our document. What isn't a
     /// carrier's (an older or newer app's presence) is passed over.
     pub fn heard(&self, connection: u64, said: &str) {
-        let Some(piece) = Piece::decode(said) else { return };
+        let (standing, piece) = match Guest::decode(said) {
+            Some(guest) => {
+                let standing = match guest.link {
+                    Level::Edit => Standing::Edits,
+                    Level::View | Level::Comment => Standing::Looks,
+                };
+                (standing, Piece::decode(&guest.said))
+            }
+            None => (Standing::Member, Piece::decode(said)),
+        };
+        let Some(piece) = piece else { return };
         // Our own old connection, not yet missed by the node.
         if piece.from == self.me {
             return;
         }
         let mut shared = self.shared();
+        if standing == Standing::Member {
+            shared.is_a_member(piece.from);
+        } else if !overlap(self.me, piece.from) && shared.may_be(connection, piece.from) {
+            shared.guests.insert(piece.from, standing);
+        } else {
+            return;
+        }
         let known = shared.peers().contains(&piece.from);
         let from = piece.from;
         let ours = piece.to.is_none_or(|to| to == self.me);

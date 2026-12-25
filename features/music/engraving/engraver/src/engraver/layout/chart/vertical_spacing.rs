@@ -19,6 +19,41 @@ use crate::Chart;
 use crate::chart::types::{ChartSection, RhythmElement};
 use crate::engraver::layout::context::LayoutContext;
 
+/// How many rows the marks over a line's chords stack in, at most.
+pub(super) fn rows_above_staff(chart: &Chart, section_idx: usize, measure_indices: &[usize]) -> usize {
+    let above = |placement: &Placement| matches!(placement, Placement::Above);
+    let section = &chart.sections[section_idx];
+    let bars: Vec<&Measure> = chart.sections[..=section_idx]
+        .iter()
+        .flat_map(|section| section.measures())
+        .collect();
+    let before = bars.len() - section.measures().len();
+    let rows = |&idx: &usize| {
+        let Some(bar) = section.measures().get(idx) else { return 0 };
+        let here = before + idx;
+        let paces = bars[..=here]
+            .iter()
+            .enumerate()
+            .flat_map(|(at, bar)| bar.pace.iter().map(move |pace| (at, pace)))
+            .filter(|(at, pace)| match pace {
+                Pace::Gradual(gradual) => at + usize::from(gradual.end_measure_offset) >= here,
+                Pace::ATempo { .. } => *at == here,
+            });
+        // Words on different beats stand side by side.
+        let mut on_beat = HashMap::new();
+        for text in bar.staff_text.iter().filter(|text| above(&text.placement)) {
+            *on_beat.entry(text.beat).or_insert(0usize) += 1;
+        }
+        let words = on_beat.into_values().max().unwrap_or(0);
+        paces.count()
+            + words
+            + bar.classical_dynamics.iter().filter(|dynamic| above(&dynamic.placement)).count()
+            + usize::from(super::annotations::tempo_change_at(chart, section, idx).is_some())
+            + usize::from(super::annotations::volta_at(section.measures(), idx, true).is_some())
+    };
+    measure_indices.iter().map(rows).max().unwrap_or(0)
+}
+
 /// How tall a system's row is.
 pub(super) struct SystemRow {
     /// The section label's capsule height (the staff height when unfolded).
@@ -47,6 +82,15 @@ impl ChartLayoutEngine {
             }
         }
         (melody_extra_above, melody_extra_below)
+    }
+
+    /// How tall the section's label in the margin is; 0 where none is drawn.
+    pub(super) fn margin_label_height(&self, section: &ChartSection, letter: Option<char>, ctx: &LayoutContext) -> f64 {
+        if section.implicit || self.config.section_labels_over_staff || !section.section.section_type.should_show_header() {
+            return 0.0;
+        }
+        let staff_height = self.config.spatium * 4.0;
+        self.section_label_height(&section.section, 0.0, self.config.margins.left, 0.0, staff_height, letter, ctx)
     }
 
     /// The row a system draws on: a staff, or for a folded section the rule
@@ -609,6 +653,7 @@ impl ChartLayoutEngine {
         systems_with_ink_below: &std::collections::HashSet<usize>,
         systems_with_ink_above: &std::collections::HashSet<usize>,
         folded_systems: &std::collections::HashSet<usize>,
+        label_feet: &HashMap<usize, (usize, f64)>,
     ) {
         // Compaction should preserve ink clearance, not a second system-spacing
         // reserve. Larger north/south reserves are useful during initial system
@@ -639,7 +684,7 @@ impl ChartLayoutEngine {
                     }
                 }
                 let mut cumulative_shift = 0.0;
-                let mut shifts = Vec::new();
+                let mut shifts: Vec<(usize, f64)> = Vec::new();
 
                 for system_idx in 1..page.systems.len() {
                     let lower_system_index = page.systems[system_idx].index;
@@ -665,6 +710,15 @@ impl ChartLayoutEngine {
 
                     if removable > 0.5 {
                         cumulative_shift += removable;
+                    }
+                    // A long label keeps the next section off its foot.
+                    if let Some((first, foot)) = label_feet.get(&lower_system_index) {
+                        let up = shifts
+                            .iter()
+                            .rev()
+                            .find(|(index, _)| first >= index)
+                            .map_or(0.0, |(_, shift)| *shift);
+                        cumulative_shift = cumulative_shift.min(up + page.systems[system_idx].y - foot).max(up);
                     }
                     shifts.push((lower_system_index, cumulative_shift));
                 }

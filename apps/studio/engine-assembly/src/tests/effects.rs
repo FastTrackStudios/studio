@@ -221,6 +221,84 @@ fn a_hosted_plug_in_opens_with_the_state_its_block_keeps() {
     }
 }
 
+/// A value set on a hosted plug-in and undone goes back in the running
+/// plug-in to what its state had; and undone past a state loaded over it,
+/// it is there again.
+#[test]
+fn undoing_a_value_puts_the_running_plug_in_back() {
+    use base64::Engine as _;
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    let instance = host.instantiate(plugin_host_fake::gain()).unwrap();
+    let gain = host.parameters(instance).unwrap().remove(0).id;
+    let kept_at = |value: f64| {
+        host.set_value(instance, gain.clone(), parameters::Normalized::new(value)).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).unwrap().0)
+    };
+    let (quiet, loud) = (kept_at(0.25), kept_at(0.75));
+    host.release(instance).unwrap();
+    let mut block = slot(10, "clap:com.example.gain");
+    block.state = Some(quiet);
+    add(&engine, 1, block);
+    let running = the_one_instance(&host);
+    let now = || host.value(running, gain.clone()).unwrap().get();
+    let undo = || {
+        engine
+            .project
+            .execute(ProjectAction::History(project::HistoryAction::Undo))
+            .unwrap()
+    };
+    assert!((now() - 0.25).abs() < 1e-6);
+    set_value(&engine, 10, 0, 0.5);
+    assert!((now() - 0.5).abs() < 1e-6);
+    undo();
+    assert!((now() - 0.25).abs() < 1e-6, "what its state had");
+    set_value(&engine, 10, 0, 0.5);
+    change(&engine, 10, |layer, block| ChainAction::SetBlockState {
+        layer,
+        block,
+        state: Some(loud),
+    });
+    assert!((now() - 0.75).abs() < 1e-6, "a preset loaded");
+    undo();
+    assert!((now() - 0.5).abs() < 1e-6, "the value set over the state before it");
+    undo();
+    assert!((now() - 0.25).abs() < 1e-6);
+    assert_eq!(the_one_instance(&host), running, "never made again");
+}
+
+/// A chain made wide while it plays (its track given four channels): its
+/// effects run over all of them from there, and back over a pair again.
+#[test]
+fn a_chain_made_wider_under_its_effects_plays_on() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    let instance = host.instantiate(plugin_host_fake::gain()).unwrap();
+    let gain = host.parameters(instance).unwrap().remove(0);
+    host.release(instance).unwrap();
+    let quieter = [ParamValue {
+        index: 0,
+        value: gain.normalize(-6.0).get(),
+    }];
+    for id in [10, 11] {
+        add(&engine, 1, with_values(slot(id, "clap:com.example.gain"), &quieter));
+    }
+    let owner = Owner::Track(TrackId(1));
+    let dry = dry(48_000);
+    for width in [4, 6, 2] {
+        let mut chain = engine.project.state().effects.chain(owner).unwrap().clone();
+        (chain.inputs, chain.outputs) = (width, width);
+        run(&engine, owner, ChainAction::ReplaceChain { chain });
+        assert_eq!(engine.graph_fault(), None, "{width} channels");
+        let heard = from_the_start(&engine, 48_000);
+        let factor = 10f32.powf(-12.0 / 20.0);
+        let off = heard.iter().zip(&dry).position(|(heard, dry)| (heard - dry * factor).abs() > 1e-6);
+        assert_eq!(off, None, "{width} channels: both gains heard");
+    }
+}
+
 #[test]
 fn a_missing_plug_in_is_shown_unavailable_and_its_sound_passes_through_exactly() {
     let host = Arc::new(FakeHost::new());
@@ -567,6 +645,7 @@ fn the_eq_is_built_in_flat_at_first_and_follows_the_slots_values() {
     // `eq` contract's list, all the way down (-36 dB).
     let output = eq::position(eq::id::OUTPUT).expect("the EQ has an output") as u32;
     set_value(&engine, 10, output, 0.0);
+    settled(&engine);
     let quieter = from_the_start(&engine, 4_800);
     let peak = |sound: &[f32]| sound.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
     assert!(peak(&quieter) < peak(&dry) * 0.02, "{} against {}", peak(&quieter), peak(&dry));
@@ -613,6 +692,7 @@ fn an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain() {
     add(&engine, 1, slot(10, "fts:eq"));
     let before = peak(&from_the_start(&engine, 4_800));
     set_value(&engine, 10, output as u32, 0.0);
+    settled(&engine);
     let on_the_slot = peak(&from_the_start(&engine, 4_800)) / before;
 
     let lowest = contract[output].plain(parameters::Normalized::new(0.0));
@@ -635,6 +715,11 @@ fn an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain() {
             "slot {on_the_slot}, chain {in_the_chain}"
         );
     }
+}
+
+/// Played a moment: a value just set is glided to, not stepped to.
+fn settled(engine: &Engine) {
+    drop(from_the_start(engine, 9_600));
 }
 
 #[test]
@@ -666,6 +751,7 @@ fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
     // contract's list, at its lowest (-20 dB).
     let ceiling = limiter::position(limiter::id::CEILING).expect("the limiter has a ceiling") as u32;
     set_value(&engine, 12, ceiling, 0.0);
+    settled(&engine);
     let held = peak(&from_the_start(&engine, 24_000));
     assert!(held <= 0.1 + 1e-6 && held > 0.05, "held under -20 dB: {held}");
     // And the compressor's makeup, all the way down (-36 dB), is heard on
@@ -696,6 +782,7 @@ fn the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0() {
     // `saturation` contract's list, all dry: the click itself.
     let mix = saturation::position(saturation::id::MIX).expect("the saturator has a mix") as u32;
     set_value(&engine, 10, mix, 0.0);
+    settled(&engine);
     let later = from_the_start(&engine, 24_000);
     assert_eq!(later[..24_000], dry[..24_000]);
 }
@@ -1272,6 +1359,54 @@ fn two_tracks_stay_aligned_when_a_drum_triggers_sensitivity_changes_while_playin
     );
 }
 
+/// An envelope drawn on one of our effects is heard as that value set by
+/// hand, and taken off, the effect sounds as it's set again.
+#[test]
+fn an_envelope_on_our_own_effect_moves_it() {
+    for (effect, parameters, name, position) in [
+        ("fts:comp", comp::parameters(), "makeup", 0.1),
+        ("fts:gate", gate::parameters(), "threshold", 1.0),
+        ("fts:reverb", reverb::parameters(), "mix", 0.9),
+        ("fts:delay", delay::parameters(), "mix", 0.0),
+    ] {
+        let index = parameters
+            .iter()
+            .position(|parameter| parameter.id == parameters::ParameterId::name(name))
+            .expect("one of its parameters") as u32;
+        let engine = engine(None);
+        click_track(&engine, 1, 0.0);
+        add(&engine, 1, slot(10, effect));
+        let set = from_the_start(&engine, 24_000);
+        let envelope = automation::Envelope {
+            points: vec![curve::Point::new(0.0, position)],
+            ..automation::Envelope::new(
+                automation::EnvelopeId(1),
+                automation::Target::Parameter {
+                    slot: effect_chains::BlockId(10),
+                    index,
+                },
+            )
+        };
+        let execute = |action| engine.project.execute(ProjectAction::Automation(action)).unwrap();
+        execute(automation::AutomationAction::AddEnvelope { envelope });
+        let moved = from_the_start(&engine, 24_000);
+        let loudest = |heard: &[f32]| heard.iter().fold(0f32, |most, sample| most.max(sample.abs()));
+        let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).fold(0f32, |most, (a, b)| most.max((a - b).abs()));
+        assert!(loudest(&set) > 0.01, "{effect}: the click sounds");
+        assert!(apart(&moved, &set) > 0.01, "{effect}'s {name}: its envelope isn't heard");
+        execute(automation::AutomationAction::RemoveEnvelope {
+            id: automation::EnvelopeId(1),
+        });
+        // Past what was still ringing.
+        let _ = from_the_start(&engine, 96_000);
+        let again = from_the_start(&engine, 24_000);
+        assert!(
+            apart(&again, &set) < apart(&again, &moved),
+            "{effect}: as it's set again, but for what still rings"
+        );
+    }
+}
+
 /// REAPER's bypass envelope on an FX decides whether it's bypassed, over
 /// its bypass button (the Coco mix's Overheads: Saturn 2 switched off, its
 /// envelope playing it): a −6 dB gain switched off, its bypass envelope at
@@ -1766,6 +1901,71 @@ fn a_preset_chosen_in_a_window_is_in_the_history_without_a_save() {
     engine.new_session(&folder.path().join("Other")).unwrap();
     let chosen = parameters::Normalized::new(0.75);
     assert_eq!(reopened(&folder.path().join("Song"), gain), chosen);
+}
+
+/// Done in a plug-in's window by someone with a window of Studio's here:
+/// left for that one to write, once, so it's their undo that takes it back.
+#[test]
+fn a_window_edit_is_a_step_of_whoever_opened_it() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let by = session::Author::LOCAL;
+    let other = session::Author {
+        person: session::PersonId(8),
+        device: session::DeviceId(8),
+    };
+    assert!(engine.take_passes(by).is_empty() && engine.take_passes(other).is_empty());
+    let before = engine.project.state();
+    ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})).unwrap();
+    assert_eq!(engine.project.state(), before, "not the engine's to write");
+    assert!(engine.take_passes(other).is_empty(), "nor another person's");
+    let theirs = engine.take_passes(by);
+    let [step] = theirs.as_slice() else {
+        panic!("one step: {theirs:?}")
+    };
+    engine.project.execute_all(step.clone()).unwrap();
+    let edited = host.value(instance, gain.clone()).unwrap();
+    assert_ne!(engine.project.state(), before);
+    engine.writing_tick();
+    assert!(engine.take_passes(by).is_empty(), "handed over once");
+    assert_eq!(host.value(instance, gain).unwrap(), edited, "nothing put back in it");
+}
+
+/// The window that writes an edit does it on its own copy, which is here a
+/// little later: another edit made meanwhile waits, or the first one,
+/// arriving, would be put back into the plug-in under the hand.
+#[test]
+fn a_window_edit_waits_for_the_one_before_it() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let by = session::Author::LOCAL;
+    // Refused where it's shut already: what it holds is looked at all the same.
+    let shut = || drop(ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})));
+    engine.take_passes(by);
+    shut();
+    let first = engine.take_passes(by).concat();
+    assert!(!first.is_empty());
+    let later = parameters::Normalized::new(0.75);
+    host.touch(instance, gain.clone(), later).unwrap();
+    shut();
+    assert!(engine.take_passes(by).is_empty(), "the first isn't here yet");
+    engine.project.execute_all(first).unwrap();
+    assert_eq!(host.value(instance, gain.clone()).unwrap(), later, "and isn't put back in it");
+    shut();
+    let second = engine.take_passes(by).concat();
+    assert!(!second.is_empty(), "then the second is handed over");
+    engine.project.execute_all(second).unwrap();
+    assert_eq!(host.value(instance, gain).unwrap(), later);
+}
+
+/// Opened again and saved before its window has written what was done in it:
+/// it's in the save all the same.
+#[test]
+fn a_window_edit_not_written_yet_is_in_the_save() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    engine.take_passes(session::Author::LOCAL);
+    ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap();
+    let edited = host.value(instance, gain.clone()).unwrap();
+    let saved = engine.save().unwrap();
+    assert_eq!(reopened(&saved, gain), edited);
 }
 
 /// Only looked at: a window opened and closed is no edit, though the

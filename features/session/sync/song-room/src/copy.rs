@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
+use carrier::PeerId;
 use item::KindValue;
 use project::{Latest, Project, ProjectAction, ProjectError, ProjectRef, ProjectState};
 use session_chart::together;
@@ -18,6 +19,8 @@ pub struct Copy {
     pub shared: SharedDocumentRef,
     /// Whether it holds all that a copy at the version given does.
     pub includes: Arc<dyn Fn(&Version) -> bool + Send + Sync>,
+    /// Whether all an update adds to it is by authors of the device given.
+    pub adds_only: Arc<dyn Fn(&Update, PeerId) -> bool + Send + Sync>,
     /// All that was ever done on it, as text that is the same wherever the
     /// same was done.
     pub history: Arc<dyn Fn() -> String + Send + Sync>,
@@ -153,6 +156,13 @@ impl Song {
     #[must_use]
     pub fn includes(&self, version: &Version) -> bool {
         (self.copy().includes)(version)
+    }
+
+    /// Whether all that `update` adds to our copy was done by `peer`. An
+    /// update says itself who did what, so a guest could say it of anyone.
+    #[must_use]
+    pub fn adds_only(&self, update: &Update, peer: PeerId) -> bool {
+        (self.copy().adds_only)(update, peer)
     }
 
     /// The copy `whole` is put in place of ours, with what ours changed since

@@ -84,6 +84,13 @@ impl TextFontMetrics {
             '0'..='9' => 0.55,
             '/' => 0.35,
             ' ' => 0.28,
+            // Chinese, Japanese and Korean fill their square.
+            '\u{1100}'..='\u{115F}'
+            | '\u{2E80}'..='\u{A4CF}'
+            | '\u{AC00}'..='\u{D7A3}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FF00}'..='\u{FF60}' => 1.0,
+            '\u{1F300}'..='\u{1FAFF}' | '\u{20000}'..='\u{3FFFF}' => 1.0,
             _ => 0.55,
         };
         font_size * ratio

@@ -4,7 +4,7 @@
 //! the engine, in order, on its own copy of the project, as
 //! [`Edit::Engine`]; a proposal it answers with is applied as comp areas.
 
-use comping::{AUTO_COMP, Area, BestCompChoice, Choice, CompId, CompingAction};
+use comping::{AUTO_COMP, BestCompChoice, Choice, CompId, CompingAction};
 use editing::{EditGroup, EditGroupId, EditRequest, EditingAction};
 use project::{
     ProjectAction, ProjectState,
@@ -216,7 +216,7 @@ pub fn apply_best_comp(project: &ProjectState, folder: TrackId, choices: &[BestC
             };
             actions.push(lane_comp(CompingAction::AddCompArea {
                 comp,
-                area: Area::new(choice.stretch.start, choice.stretch.end, lane),
+                area: crate::drag::seamed(choice.stretch.start, choice.stretch.end, lane),
             }));
         }
     }

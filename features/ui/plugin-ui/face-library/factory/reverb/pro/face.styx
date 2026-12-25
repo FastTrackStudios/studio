@@ -42,6 +42,13 @@ controls {
         unit "%"
         writes ({param width, law @linear{slope 0.01, at 0}})
     }
+    "reverb/wet_gain" {
+        label "Wet Level"
+        range (-36 36)
+        default 0
+        unit "dB"
+        writes ({param wet_gain})
+    }
     "reverb/decay_mode" {
         label "Decay Mode"
         range (0 2)

@@ -150,13 +150,20 @@ impl<'a> ChartParser<'a> {
     }
 
     /// The words and dynamics of `from`, put on `to`.
-    fn move_marks(from: &mut Measure, to: &mut Measure) {
+    pub(in crate::text::chart::parser) fn move_marks(from: &mut Measure, to: &mut Measure) {
         to.staff_text.append(&mut from.staff_text);
         to.text_cues.append(&mut from.text_cues);
         to.dynamics.append(&mut from.dynamics);
         to.classical_dynamics.append(&mut from.classical_dynamics);
         to.hairpins.append(&mut from.hairpins);
         to.pace.append(&mut from.pace);
+    }
+
+    /// The marks of a section with no line of music, on its first bar.
+    pub(in crate::text::chart::parser) fn put_loose_marks(&mut self, measures: &mut [Measure]) {
+        if let (Some(mut marks), Some(first)) = (self.loose_marks.take(), measures.first_mut()) {
+            Self::move_marks(&mut marks, first);
+        }
     }
 
     /// Dynamics and tempo words with no music after them before the barline
@@ -217,7 +224,7 @@ impl<'a> ChartParser<'a> {
     }
 
     /// The bar being written closed, before a sign that opens the next.
-    fn close_bar(st: &mut LineState) {
+    pub(super) fn close_bar(st: &mut LineState) {
         if Self::has_music(&st.current_measure) {
             st.measures.push(st.current_measure.clone());
             st.current_measure = Self::fresh_measure(st.time_sig);
@@ -411,9 +418,8 @@ impl<'a> ChartParser<'a> {
         }
     }
 
-    /// `@repeat-end[:N]`: the bar it closes gets the backward repeat and its
-    /// pass count, and a fresh bar starts.
-    pub(super) fn close_repeat(st: &mut LineState, passes: &str) {
+    /// `measure` closed as a repeat, played `passes` times (`:4`).
+    pub(in crate::text::chart::parser::chords) fn close_repeat_on(measure: &mut Measure, passes: &str) {
         // A repeat with no count on it plays twice — that is what the
         // sign means — so the count is always known and can always be
         // printed.
@@ -424,6 +430,13 @@ impl<'a> ChartParser<'a> {
             .unwrap_or(2)
             // Every pass is written out to play it, as a line's `x256` is.
             .min(crate::text::rests::MOST_BARS);
+        measure.end_repeat = RepeatMark::Backward;
+        measure.repeat_count = passes;
+    }
+
+    /// `@repeat-end[:N]`: the bar it closes gets the backward repeat and its
+    /// pass count, and a fresh bar starts.
+    pub(super) fn close_repeat(st: &mut LineState, passes: &str) {
         if st.current_measure.chords.is_empty()
             && st.current_measure.rhythm_elements.is_empty()
             && st.current_measure.figured_bass.is_empty()
@@ -431,12 +444,10 @@ impl<'a> ChartParser<'a> {
             && st.current_measure.volta_start.is_none()
         {
             if let Some(measure) = st.measures.last_mut() {
-                measure.end_repeat = RepeatMark::Backward;
-                measure.repeat_count = passes;
+                Self::close_repeat_on(measure, passes);
             }
         } else {
-            st.current_measure.end_repeat = RepeatMark::Backward;
-            st.current_measure.repeat_count = passes;
+            Self::close_repeat_on(&mut st.current_measure, passes);
             Self::finalize_measure_for_separator(&mut st.measures, &st.current_measure, st.measure_was_created_by_separator);
         }
         st.current_measure = Self::fresh_measure(st.time_sig);

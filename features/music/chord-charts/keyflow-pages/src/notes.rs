@@ -29,6 +29,7 @@ pub fn LibraryNotes() -> Element {
         "padding:6px 14px; font:700 12px system-ui, sans-serif;".to_owned()
     };
     rsx! {
+        crate::made_here::MadeHereNote { later: false }
         if let Some(banner) = banner {
             div {
                 "data-library-banner": "",

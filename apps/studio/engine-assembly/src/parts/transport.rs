@@ -14,6 +14,12 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// Where `transport` is, seconds, once what was sent is applied.
+pub(crate) fn playhead_of(transport: &(impl Transport + ?Sized)) -> f64 {
+    let state = transport.sent();
+    state.rate.seconds(state.position_at(transport.now())).0
+}
+
 impl Engine {
     /// [`run`](Self::run)'s transport actions (its arms, as they were).
     pub(crate) fn run_transport(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -69,9 +75,7 @@ impl Engine {
 
     /// Where the transport is, seconds, once what was sent is applied.
     pub(crate) fn playhead(&self) -> f64 {
-        use transport::Transport as _;
-        let state = self.transport.sent();
-        state.rate.seconds(state.position_at(self.transport.now())).0
+        playhead_of(&*self.transport)
     }
 
     /// The setlist's follow table was read from `file` (`studio`'s
