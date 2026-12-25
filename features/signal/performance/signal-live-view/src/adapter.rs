@@ -1114,10 +1114,7 @@ impl Rig {
     pub fn fill_slot(&self, module: &str, slot: &Slot) {
         let id = slot.blocks.first().map_or(slot.kind.as_str(), String::as_str);
         if let Some(block) = starting(&slot.kind, id, &slot.name) {
-            self.add_block(signal::Block {
-                module: Some(module.to_owned()),
-                ..block
-            });
+            self.put_in(module, slot, block);
         } else if slot.kind == "amp" {
             self.select(None);
             let mut filling = self.filling;
@@ -1127,11 +1124,22 @@ impl Rig {
         }
     }
 
+    /// `block` in the empty `slot` of `module`, where the grid draws it.
+    fn put_in(&self, module: &str, slot: &Slot, block: signal::Block) -> Option<String> {
+        let after = crate::tablet::slot_after(&self.profile.peek(), module, slot, &block.id);
+        self.edit_blocks(BlockEdit::Add {
+            block: self.on_the_tempo(signal::Block {
+                module: Some(module.to_owned()),
+                ..block
+            }),
+            after,
+        })
+    }
+
     /// Capture `path` in a new block: the slot waiting for it, else `id`'s.
     pub fn fill_with_capture(&self, id: &str, path: &str) -> Option<String> {
         let slot = self.filling.peek().clone();
-        let (module, slot) = slot.unzip();
-        let id = slot.as_ref().and_then(|slot| slot.blocks.first()).map_or(id, String::as_str);
+        let id = slot.as_ref().and_then(|(_, slot)| slot.blocks.first()).map_or(id, String::as_str);
         let name = std::path::Path::new(path)
             .parent()
             .and_then(|folder| folder.file_name())
@@ -1139,10 +1147,12 @@ impl Rig {
         let block = signal::Block {
             name: name.unwrap_or_default(),
             state: Some(path.to_owned()),
-            module,
             ..signal::Block::signal(id, "nam")
         };
-        self.place_block(block)
+        match &slot {
+            Some((module, slot)) if self.replacing.peek().is_none() => self.put_in(module, slot, block),
+            _ => self.place_block(block),
+        }
     }
 
     /// `named` tried from the browser by `change`: heard at once, what it
@@ -2437,6 +2447,25 @@ mod tests {
             assert_eq!(rig.live.rig.bypassed(&id, "delay2"), Some(false), "on the rig");
             assert!(rig.undo());
             assert_eq!(rig.live.rig.bypassed(&id, "delay2"), None, "and off it");
+
+            // Each sounds where it's drawn.
+            for (slot, after, before) in [
+                ("Volume Pedal", None, "amp"),
+                ("Drive 2", Some("Drive 1"), "amp"),
+                ("Drive 3", Some("Drive 1"), "amp"),
+            ] {
+                fill(slot);
+                let put = rig.selected.peek().clone().expect("picked");
+                let blocks = rig.profile.peek().blocks();
+                let ids: Vec<&str> = blocks.iter().map(|block| block.id.as_str()).collect();
+                let at = |id: &str| ids.iter().position(|each| *each == id);
+                assert!(at(&put) < at(before), "{slot} ahead of {before}: {ids:?}");
+                if after.is_some() {
+                    let first = at("drive").or(at("drive-1")).expect("the drive there is");
+                    assert!(at(&put) > Some(first), "{slot} after it: {ids:?}");
+                }
+                assert!(rig.undo());
+            }
 
             fill("Amp R");
             assert!(rig.filling.peek().is_some() && !rig.can_undo_redo().0, "waits for its capture");

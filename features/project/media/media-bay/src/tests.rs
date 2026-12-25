@@ -31,6 +31,15 @@ fn first_audio(project: &ProjectState) -> (String, ItemId) {
     (audio.source.0, item.id)
 }
 
+/// `project` with `actions` done to it, as the one step they are.
+fn after(project: &ProjectState, actions: &[Action]) -> ProjectState {
+    let step: Vec<_> = actions
+        .iter()
+        .map(|action| action.project().expect("the project's, so one step"))
+        .collect();
+    project.apply_all(&step).expect("applies")
+}
+
 fn here(seconds: f64) -> Facts {
     Facts {
         availability: Availability::Here,
@@ -164,28 +173,45 @@ fn a_files_gestures_send_the_actions_for_its_items() {
         }))
     );
     assert!(row.items.contains(&item));
-    assert_eq!(
-        replace(row, "Media/Other.wav"),
-        Some(Action::from(AudioItemAction::Relink {
-            from: MediaId(file.clone()),
-            to: MediaId("Media/Other.wav".into())
-        }))
-    );
-    assert_eq!(replace(row, &file), None, "itself: nothing");
+    let replaced = after(&project, &replace(&project.items, row, "Media/Other.wav"));
+    assert!(!uses(&replaced).contains_key(&file) && uses(&replaced)["Media/Other.wav"].items.contains(&item));
+    assert!(replace(&project.items, row, &file).is_empty(), "itself: nothing");
     let removed = remove_from_project(row);
     assert_eq!(removed.len(), row.items.len());
     assert!(removed.contains(&Action::from(ItemAction::RemoveItem { id: item })));
-    let after = project
-        .apply_all(&removed.iter().filter_map(Action::project).collect::<Vec<_>>())
-        .expect("applies");
-    assert!(!uses(&after).contains_key(&file), "nothing plays it any more");
+    assert!(!uses(&after(&project, &removed)).contains_key(&file), "nothing plays it any more");
     let unused = MediaRow {
         items: Vec::new(),
         relinkable: false,
         ..row.clone()
     };
     assert_eq!(select_items(&unused), None);
-    assert_eq!(replace(&unused, "Media/Other.wav"), None);
+    assert!(replace(&project.items, &unused, "Media/Other.wav").is_empty());
+}
+
+/// Another recording has notes of its own; one that's only moved is the same.
+#[test]
+fn a_file_replaced_takes_its_tuned_notes_with_it_and_one_relinked_keeps_them() {
+    let project = golden();
+    let (file, item) = first_audio(&project);
+    let mut data = project.items.get(item).expect("the item").data.clone();
+    data.insert("tune:1".into(), item::KindValue::Text("0 1 57.4 0.9 shift=-0.4".into()));
+    let project = after(&project, &[ItemAction::SetItemData { id: item, data }.into()]);
+    let tuned = |project: &ProjectState| project.items.get(item).expect("the item").data.contains_key("tune:1");
+    let rows = rows(&project, &Scan::default());
+    let row = rows.iter().find(|row| row.id == file).expect("its row");
+    assert!(!tuned(&after(&project, &replace(&project.items, row, "Media/Other.wav"))));
+    let relink = AudioItemAction::Relink {
+        from: MediaId(file),
+        to: MediaId("Media/Other.wav".into()),
+    };
+    let moved: Vec<Action> = relink
+        .to_item_actions(&project.items)
+        .expect("it's played")
+        .into_iter()
+        .map(Action::from)
+        .collect();
+    assert!(tuned(&after(&project, &moved)));
 }
 
 #[test]
@@ -296,15 +322,37 @@ fn a_file_is_renamed_never_over_another_and_only_inside_the_folder() {
     std::fs::write(media.join("a.wav"), wav(1)).expect("written");
     std::fs::write(media.join("b.wav"), wav(1)).expect("written");
     assert_eq!(
-        disk::rename(&folder.0, "Media/a.wav", "Media/b.wav"),
+        disk::rename(&folder.0, "Media/a.wav", "Media/b.wav", &[]),
         Err(disk::DiskError::Exists { id: "Media/b.wav".into() })
     );
     assert!(matches!(
-        disk::rename(&folder.0, "Media/a.wav", "../a.wav"),
+        disk::rename(&folder.0, "Media/a.wav", "../a.wav", &[]),
         Err(disk::DiskError::Outside { .. })
     ));
-    assert_eq!(disk::rename(&folder.0, "Media/a.wav", "Media/c.wav"), Ok(()));
+    assert_eq!(disk::rename(&folder.0, "Media/a.wav", "Media/c.wav", &[]), Ok(()));
     assert!(media.join("c.wav").exists() && !media.join("a.wav").exists());
+}
+
+/// An undo to before a rename plays the file by its old name, so that name
+/// stays that file's, and isn't one nothing uses.
+#[test]
+fn a_file_the_song_plays_keeps_its_old_name_beside_the_new() {
+    let folder = Folder::new("renamed");
+    let media = folder.0.join("Media");
+    std::fs::write(media.join("Vox-01.wav"), wav(1)).expect("written");
+    let used = ids(&["Media/Vox-01.wav"]);
+    assert_eq!(disk::rename(&folder.0, "Media/Vox-01.wav", "Media/Vox keep.wav", &used), Ok(()));
+    for name in ["Vox-01.wav", "Vox keep.wav"] {
+        assert_eq!(std::fs::read(media.join(name)).expect("there"), wav(1), "{name}");
+    }
+    let used = ids(&["Media/Vox keep.wav"]);
+    let scan = disk::scan(&folder.0, &used, &|_| Availability::Here);
+    assert!(scan.unused.is_empty(), "{:?}", scan.unused);
+    assert_eq!(
+        disk::rename(&folder.0, "Media/Vox keep.wav", "Media/Vox-01.wav", &used),
+        Ok(()),
+        "and back"
+    );
 }
 
 fn ids(names: &[&str]) -> Vec<String> {
@@ -323,7 +371,7 @@ fn whats_put_aside_is_still_there_and_never_over_another() {
     for refused in &done[1..] {
         assert!(matches!(refused.1, Err(disk::DiskError::Outside { .. })), "{refused:?}");
     }
-    let aside = folder.0.join(disk::ASIDE);
+    let aside = folder.0.join(media::ASIDE);
     assert!(aside.join("Media/a.wav").exists() && !media.join("a.wav").exists() && media.join("b.wav").exists());
     // Another of the same name keeps it, in a folder of its own.
     std::fs::write(media.join("a.wav"), wav(2)).expect("written");
@@ -371,7 +419,7 @@ fn nothing_in_a_media_folder_linked_from_elsewhere_is_unused() {
     assert!(scan.unused.is_empty(), "{:?}", scan.unused);
     let done = disk::put_aside(&song.0, &ids(&["Media/Theirs.wav"]), &[]);
     assert!(matches!(done[0].1, Err(disk::DiskError::Outside { .. })), "{done:?}");
-    let renamed = disk::rename(&song.0, "Media/Theirs.wav", "Media/Mine.wav");
+    let renamed = disk::rename(&song.0, "Media/Theirs.wav", "Media/Mine.wav", &[]);
     assert!(matches!(renamed, Err(disk::DiskError::Outside { .. })), "{renamed:?}");
     assert!(theirs.exists());
 }

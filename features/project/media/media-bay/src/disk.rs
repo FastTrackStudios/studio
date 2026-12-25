@@ -9,16 +9,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-use media::Availability;
+use media::{ASIDE, Availability};
 
 use crate::model::{Facts, Header, Kind, Scan};
 
 /// The folders a session keeps its media in, besides those its files are in.
 const MEDIA_FOLDERS: [&str; 2] = ["Media", "media"];
-
-/// Where files nothing uses are put, inside the song's folder. The search
-/// for a song's missing files looks there too.
-pub const ASIDE: &str = "Unused Media";
 
 /// What's on disk of the session in `folder`: each `used` file's facts
 /// (`availability` is the media store's answer for an id), and the media
@@ -67,16 +63,43 @@ pub fn scan(folder: &Path, used: &[String], availability: &dyn Fn(&str) -> Avail
 }
 
 /// The files a song plays, as the disk knows them: one file has one name
-/// here, whatever the song calls it.
-struct Playing(BTreeSet<PathBuf>);
+/// here, whatever the song calls it, and the name it had before it was
+/// renamed ([`rename`]) is that file too.
+struct Playing(BTreeSet<OneFile>);
+
+/// A file by its number where the disk has them, else by its real path.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum OneFile {
+    #[cfg(unix)]
+    Numbered { device: u64, inode: u64 },
+    #[cfg(not(unix))]
+    At(PathBuf),
+}
+
+impl OneFile {
+    fn at(path: &Path) -> Option<OneFile> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            std::fs::metadata(path).ok().map(|found| OneFile::Numbered {
+                device: found.dev(),
+                inode: found.ino(),
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            path.canonicalize().ok().map(OneFile::At)
+        }
+    }
+}
 
 impl Playing {
     fn of(folder: &Path, used: &[String]) -> Playing {
-        Playing(used.iter().filter_map(|id| path_of(folder, id).canonicalize().ok()).collect())
+        Playing(used.iter().filter_map(|id| OneFile::at(&path_of(folder, id))).collect())
     }
 
     fn has(&self, path: &Path) -> bool {
-        path.canonicalize().is_ok_and(|real| self.0.contains(&real))
+        OneFile::at(path).is_some_and(|file| self.0.contains(&file))
     }
 }
 
@@ -132,24 +155,43 @@ pub enum DiskError {
 }
 
 /// The file `from` renamed `to`, both inside the session's `folder`. Never
-/// over another file.
+/// over another file. One the song plays (`used`) keeps its old name too,
+/// as another name of the one file: an undo to before the rename plays it,
+/// and no new take is given that name.
 ///
 /// # Errors
 /// Either isn't inside the folder, `to` is taken, or the disk refused.
-pub fn rename(folder: &Path, from: &str, to: &str) -> Result<(), DiskError> {
+pub fn rename(folder: &Path, from: &str, to: &str, used: &[String]) -> Result<(), DiskError> {
     for id in [from, to] {
         if !within(id) {
             return Err(DiskError::Outside { id: id.to_owned() });
         }
     }
     let (source, target) = (folder.join(from), folder.join(to));
+    let is_played = Playing::of(folder, used).has(&source);
     if target.exists() {
-        return Err(DiskError::Exists { id: to.to_owned() });
+        // Back to the name it had: it's there still. Told apart by capitals
+        // alone, they may be one name to this disk, which is written anew.
+        let is_the_same = is_played && OneFile::at(&target) == OneFile::at(&source);
+        return if is_the_same && from.to_lowercase() == to.to_lowercase() {
+            std::fs::rename(source, target).map_err(|why| DiskError::Failed {
+                id: from.to_owned(),
+                why: why.to_string(),
+            })
+        } else if is_the_same {
+            Ok(())
+        } else {
+            Err(DiskError::Exists { id: to.to_owned() })
+        };
     }
     // In a folder linked from elsewhere it's other songs' too, which would
     // lose it.
     if source.canonicalize().is_ok_and(|real| !is_own(folder, &real)) {
         return Err(DiskError::Outside { id: from.to_owned() });
+    }
+    // A disk that can't give a file two names renames it.
+    if is_played && std::fs::hard_link(&source, &target).is_ok() {
+        return Ok(());
     }
     std::fs::rename(source, target).map_err(|why| DiskError::Failed {
         id: from.to_owned(),

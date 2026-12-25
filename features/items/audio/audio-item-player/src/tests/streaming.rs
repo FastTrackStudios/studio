@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{AudioItemPlayer, AudioItemPlayerController, AudioItemPlayerProcessor, clip};
+use crate::{AudioItemPlayer, AudioItemPlayerController, AudioItemPlayerProcessor, Clip, clip};
 use audio::Audio;
 use audio_item::AudioItem;
 use item::{Item, ItemId};
@@ -391,8 +391,28 @@ fn a_seek_into_a_warped_streamed_clip_misses_once_then_plays_where_the_warp_says
     );
 }
 
+/// The media as its file has it, at a rate of its own.
+struct AtItsOwn(u32);
+
+impl Frames for AtItsOwn {
+    fn channels(&self) -> usize {
+        2
+    }
+    fn rate(&self) -> u32 {
+        self.0
+    }
+    fn frames(&self) -> u64 {
+        FRAMES * u64::from(self.0) / u64::from(HZ)
+    }
+    fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
+        Ramp { pause: Duration::ZERO }.read(from, into)
+    }
+}
+
 /// A store that hands out windows, counting them, and loads whole.
 struct Store {
+    /// Its files' own rate.
+    rate: u32,
     streams: std::sync::atomic::AtomicUsize,
     ways: std::sync::Mutex<Vec<media::Way>>,
 }
@@ -423,7 +443,7 @@ impl media::MediaStore for Store {
         media::Availability::Here
     }
     fn read(&self, _id: media::MediaId) -> Result<Box<dyn media::Frames>, media::MediaError> {
-        Ok(Box::new(Ramp { pause: Duration::ZERO }))
+        Ok(Box::new(AtItsOwn(self.rate)))
     }
 
     fn load_later(&self, id: media::MediaId) -> media::Loading {
@@ -446,16 +466,21 @@ impl media::MediaStore for Store {
 }
 
 fn counting_store() -> Arc<Store> {
+    store_at(HZ)
+}
+
+/// A store whose files are at `rate`, streamed at the engine's.
+fn store_at(rate: u32) -> Arc<Store> {
     Arc::new(Store {
+        rate,
         streams: std::sync::atomic::AtomicUsize::new(0),
         ways: std::sync::Mutex::new(Vec::new()),
     })
 }
 
-/// What the player schedules from `items`, following them with `store`'s
-/// windows; the processor whose schedule it is, to read it back.
-fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor {
-    use item::ItemPlayer as _;
+/// A track's follower with `store`'s windows, and the processor that plays
+/// what it schedules, to read it back.
+fn follower(store: &Arc<Store>) -> (crate::Follower, AudioItemPlayerProcessor) {
     let (controller, processor) = AudioItemPlayer::pair();
     let follower = crate::Follower {
         playing: Default::default(),
@@ -471,10 +496,42 @@ fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor 
         tuned: Default::default(),
         room: Default::default(),
     };
+    (follower, processor)
+}
+
+/// `follower` given the track's `items`.
+fn follow(follower: &crate::Follower, items: &[&Item]) {
+    use item::ItemPlayer as _;
     let tempo = tempo_map::TempoMap::default();
     let timebases = timebase::Timebases::default();
     follower.follow(items, &item::Song::new(&tempo, &timebases));
+}
+
+/// What the player schedules from `items`, following them with `store`'s
+/// windows; the processor whose schedule it is, to read it back.
+fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor {
+    let (follower, processor) = follower(store);
+    follow(&follower, items);
     processor
+}
+
+/// The window each clip `processor` plays is read through.
+fn windows_of(processor: &mut AudioItemPlayerProcessor) -> Vec<Arc<Window>> {
+    let schedule = processor.schedule.read();
+    schedule
+        .iter()
+        .map(|clip| match &clip.media {
+            Source::Streamed(window) => window.clone(),
+            Source::Resident(_) => panic!("streamed"),
+        })
+        .collect()
+}
+
+/// `length` seconds of the media from `offset`, at `position` in the song.
+fn cut(id: u64, position: f64, length: f64, offset: f64) -> Item {
+    let mut cut = AudioItem::new("long.wav").item(ItemId(id), TrackId(1), position, length);
+    cut.offset = offset;
+    cut
 }
 
 #[test]
@@ -540,6 +597,190 @@ fn looped_slices_of_one_take_share_its_window_and_play_unlooped() {
         schedule.iter().all(|clip| first(clip) == first(&schedule[0])),
         "every slice reads the one window"
     );
+}
+
+/// Every clip of one file shared one window, which read on from the clip
+/// playing: one cut from minutes further on wasn't read until that one had
+/// ended, and was silent at its start (a bounce, which waits, had it).
+#[test]
+fn a_cut_to_another_place_in_the_file_plays_from_its_first_frame() {
+    // The second straight after the first, and crossfaded with it.
+    for starts in [2.0, 1.5] {
+        let items = [cut(1, 0.0, 2.0, 0.0), cut(2, starts, 2.0, 7.0), cut(3, 4.0, 1.0, 1.0)];
+        let store = counting_store();
+        let mut processor = follow_with(&store, &items.each_ref());
+        let windows = windows_of(&mut processor);
+        let streamed: Vec<Clip> = processor.schedule.read().to_vec();
+        let held: Vec<Clip> = items
+            .iter()
+            .filter_map(|item| clip(item, RATE, |_| Some(Source::Resident(decoded()))))
+            .collect();
+        let mut scratch = Vec::new();
+        // The reader, up to date between blocks.
+        let mut fill = || {
+            for window in &windows {
+                while window.fill(&mut Ramp { pause: Duration::ZERO }, &mut scratch, 4_800) > 0 {}
+            }
+        };
+        let play = |clips: Vec<Clip>, between: &mut dyn FnMut()| {
+            let mut player = Player::with(&items[0], Source::Resident(decoded()));
+            player._controller.play(clips);
+            player.play(0, 5 * i64::from(HZ), between)
+        };
+        let whole = play(held, &mut || {});
+        let heard = play(streamed, &mut fill);
+        let missed: u64 = windows.iter().map(|window| window.underruns()).sum();
+        assert_eq!(missed, 0, "the second at {starts} s");
+        assert_eq!(
+            whole.iter().zip(&heard).position(|(a, b)| a != b),
+            None,
+            "the second at {starts} s: the first frame that differs"
+        );
+        assert_eq!(store.streams.load(Ordering::Relaxed), 2, "the third takes the first's again");
+    }
+}
+
+#[test]
+fn hundreds_of_cuts_about_a_file_are_read_through_a_few_windows() {
+    let opened = |length: f64, places: u64, apart: f64| {
+        let items: Vec<Item> = (0..300)
+            .map(|n| cut(n, length * n as f64, length, apart * (n * 7 % places) as f64))
+            .collect();
+        let store = counting_store();
+        follow_with(&store, &items.iter().collect::<Vec<_>>());
+        store.streams.load(Ordering::Relaxed)
+    };
+    assert_eq!(opened(1.2, 2, 5.0), 2, "back and forth, taking turns with two");
+    assert_eq!(
+        opened(0.05, 19, 0.5),
+        crate::shared::MOST,
+        "too quick for that: as many as there may be"
+    );
+}
+
+#[test]
+fn slices_moved_to_the_grid_are_read_through_one_window() {
+    let slices: Vec<Item> = (0..90)
+        .map(|n| {
+            let played = 0.1 * n as f64;
+            cut(n, played, 0.1, played + 0.01 * (n * 7 % 9) as f64)
+        })
+        .collect();
+    let store = counting_store();
+    follow_with(&store, &slices.iter().collect::<Vec<_>>());
+    assert_eq!(store.streams.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn an_edit_elsewhere_leaves_each_clip_the_window_it_plays_through() {
+    let store = counting_store();
+    let (follower, mut processor) = follower(&store);
+    let items = [
+        cut(1, 10.0, 2.0, 0.0),
+        cut(2, 12.0, 2.0, 7.0),
+        cut(3, 14.0, 2.0, 1.0),
+        cut(4, 16.0, 2.0, 5.0),
+    ];
+    follow(&follower, &items.each_ref());
+    let before = windows_of(&mut processor);
+    assert!(!Arc::ptr_eq(&before[0], &before[1]));
+    // Two far cuts put in at the song's start.
+    let (first, second) = (cut(5, 0.0, 1.0, 4.0), cut(6, 1.0, 1.0, 8.0));
+    follow(&follower, &[&items[0], &items[1], &items[2], &items[3], &first, &second]);
+    let after = windows_of(&mut processor);
+    assert_eq!(after.len(), 6);
+    assert!(before.iter().zip(&after).all(|(before, after)| Arc::ptr_eq(before, after)));
+    assert_eq!(store.streams.load(Ordering::Relaxed), 2, "nothing opened again");
+    // The first taken out: the window it had is free where the second is.
+    follow(&follower, &[&items[1], &items[2], &items[3]]);
+    let left = windows_of(&mut processor);
+    assert!(before[1..].iter().zip(&left).all(|(before, left)| Arc::ptr_eq(before, left)));
+}
+
+/// Placed in the song's order, one edited just before the one playing took
+/// its window, and that one went to a window that hadn't read it.
+#[test]
+fn an_edit_beside_the_clip_that_plays_leaves_it_its_window() {
+    // The one playing is the last of each.
+    for (what, steps) in [
+        (
+            "a take split, and its first piece slipped as the second plays",
+            vec![
+                vec![cut(1, 0.0, 4.0, 0.0)],
+                vec![cut(1, 0.0, 2.0, 0.0), cut(2, 2.0, 2.0, 2.0)],
+                vec![cut(1, 0.0, 2.0, 7.0), cut(2, 2.0, 2.0, 2.0)],
+            ],
+        ),
+        (
+            "a short piece from elsewhere put in just before it",
+            vec![vec![cut(1, 2.0, 4.0, 0.0)], vec![cut(2, 1.5, 0.5, 7.0), cut(1, 2.0, 4.0, 0.0)]],
+        ),
+        (
+            "the one before it taken out, and put back",
+            vec![
+                vec![cut(1, 0.0, 2.0, 0.0), cut(2, 2.0, 2.0, 7.0)],
+                vec![cut(2, 2.0, 2.0, 7.0)],
+                vec![cut(1, 0.0, 2.0, 0.0), cut(2, 2.0, 2.0, 7.0)],
+            ],
+        ),
+    ] {
+        let store = counting_store();
+        let (follower, mut processor) = follower(&store);
+        let mut windows: Vec<Arc<Window>> = Vec::new();
+        for items in &steps {
+            follow(&follower, &items.iter().collect::<Vec<_>>());
+            let now = windows_of(&mut processor);
+            if let (Some(before), Some(after)) = (windows.last(), now.last()) {
+                assert!(Arc::ptr_eq(before, after), "{what}");
+            }
+            windows = now;
+        }
+        assert_eq!(windows.len(), 2, "{what}");
+        assert!(
+            !Arc::ptr_eq(&windows[0], &windows[1]),
+            "{what}: the other is read through one of its own"
+        );
+    }
+}
+
+#[test]
+fn a_guide_further_on_in_the_file_is_read_through_a_window_of_its_own() {
+    let mut guided = warped(0.9, true, 0.0);
+    guided.length = 2.0;
+    guided.data = AudioItem {
+        guide: Some(audio_item::Guide {
+            source: "long.wav".into(),
+            later: 5.0,
+        }),
+        ..AudioItem::new("long.wav")
+    }
+    .to_data();
+    let store = counting_store();
+    let mut processor = follow_with(&store, &[&guided]);
+    let schedule = processor.schedule.read();
+    let (Source::Streamed(own), Some((Source::Streamed(guide), _))) = (&schedule[0].media, &schedule[0].guide) else {
+        panic!("both streamed");
+    };
+    assert!(!Arc::ptr_eq(own, guide));
+}
+
+/// A locate read the file's own frames into a window at the engine's rate:
+/// a 44.1 kHz file played another place for a quarter of a second.
+#[test]
+fn a_locate_lands_on_the_frames_there_or_on_none_when_the_file_is_at_another_rate() {
+    use item::ItemPlayer as _;
+    let landed = |rate: u32| {
+        let store = store_at(rate);
+        let (follower, mut processor) = follower(&store);
+        follow(&follower, &[&cut(1, 1.0, 8.0, 0.5)]);
+        follower.land(6.0);
+        let window = windows_of(&mut processor).remove(0);
+        // Five seconds into the item, from half a second into the file.
+        let at = 5 * u64::from(HZ) + u64::from(HZ) / 2;
+        window.read(at, at + 100).map(|reading| reading.sample(at, 0))
+    };
+    assert_eq!(landed(HZ), Some(ramp(5 * u64::from(HZ) + u64::from(HZ) / 2, 0)));
+    assert_eq!(landed(44_100), None);
 }
 
 /// A window `way` for `item`, from its first frame as it plays.

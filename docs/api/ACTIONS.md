@@ -1,4 +1,4 @@
-# Every action, version 1.13
+# Every action, version 1.14
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -135,7 +135,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `add_item` | Add an item, of any kind, to a track. | changes | `item` | 1.0 |
 | `remove_item` | Remove an item. | destroys | `id` | 1.0 |
-| `move_item` | Move an item to a track and a position, in seconds. | changes | `id`, `position`, `track` | 1.0 |
+| `move_item` | Move an item to a track and a position, in seconds: that one item. | changes | `id`, `position`, `track` | 1.0 |
 | `place_item` | Put an item on a track at a position, in seconds, crossfaded with each item it then overlaps there: what dragging it does. | changes | `copy`?, `id`, `position`, `track` | 1.0 |
 | `trim_item` | Move an item's edges to `start` and `end`, in seconds; its content stays where it was on the timeline. | changes | `end`, `id`, `start` | 1.0 |
 | `split_item` | Cut an item in two at `at` seconds, outside its fades. | changes | `at`, `id`, `new_id` | 1.0 |
@@ -549,7 +549,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `duplicate_items` | Copies right after, `times` over. | changes | `on`, `times`? | 1.0 |
 | `copy_items` | Copies starting at `to`, the first track's going to `track` when it's given and the others' as far below it as they were. | changes | `on`, `to`, `track`? | 1.0 |
 | `paste_items` | The same, of items given whole: what was cut or copied before. | changes | `items`, `to`, `track`? | 1.0 |
-| `remove_items` | Take items out, or the stretch from `from` to `to` of them; with `close`, what's later on those tracks moves up. | destroys | `close`?, `on` | 1.0 |
+| `remove_items` | Take items out, or the stretch from `from` to `to` of them; with `close`, what's later on those tracks moves up; a stretch is taken out of every lane of them, so takes stay lined up. | destroys | `close`?, `on` | 1.0 |
 | `insert_time` | Room of `seconds` made at `at`: items there split, the later moved on. | changes | `at`, `seconds`, `tracks`? | 1.0 |
 | `crossfade_items` | Crossfades of `seconds` where one item meets the next; a gap no longer than that is closed by it. | changes | `on`, `seconds`?, `shape`? | 1.0 |
 | `fade_items` | Set fades: how long, what shape, how bent (−1 to 1). | changes | `curve`?, `fade_in`?, `fade_out`?, `on`, `shape`? | 1.0 |

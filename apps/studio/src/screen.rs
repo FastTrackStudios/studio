@@ -5321,6 +5321,9 @@ pub(crate) fn unheard(answer: &serde_json::Value) -> Option<String> {
             format!("{count} takes")
         }
     };
+    if answer.get("another_song").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Some("another song was opened before the takes were heard: none of their notes were kept".to_owned());
+    }
     if let Some(unreadable) = of("unreadable") {
         let why = unreadable[0].get("why").and_then(serde_json::Value::as_str).unwrap_or_default();
         return Some(format!("{} couldn't be heard: {why}", takes(unreadable.len())));

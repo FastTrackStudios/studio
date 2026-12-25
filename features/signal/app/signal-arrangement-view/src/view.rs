@@ -90,6 +90,10 @@ pub fn SignalArrangement(
     #[props(default)] start: f64,
     on_cue: EventHandler<usize>,
     on_edit: EventHandler<Vec<CueEdit>>,
+    /// What plays the song (a show followed, Signal's own player), asked to
+    /// play from a place, stop or go somewhere: whether it does.
+    #[props(default)]
+    on_transport: Option<Callback<(Ask, f64), bool>>,
     /// Why the last edit was refused, when it was.
     #[props(default)]
     trouble: Option<String>,
@@ -162,27 +166,30 @@ pub fn SignalArrangement(
         move |ask: Ask| {
             let now = Instant::now();
             let here = *position.peek();
+            let ask = match ask {
+                Ask::Seek(to) => Ask::Seek(from_top(to, start)),
+                ask => ask,
+            };
+            // Whoever plays the song first; Signal's own clock when nobody
+            // does. A show followed is never played over.
+            if own.peek().is_none() {
+                let taken = on_transport.is_some_and(|on_transport| on_transport.call((ask, here)));
+                if taken || followed.peek().is_some() {
+                    return;
+                }
+            }
             match ask {
                 Ask::Seek(to) => {
-                    // Enter's "from the top" is the entry's.
-                    let to = if to == 0.0 {
-                        song_seconds(Frame::Entry, start, 0.0)
-                    } else {
-                        to.max(0.0)
-                    };
                     placed.set(to);
                     if own.peek().is_some() {
                         own.set(Some(Clock { at: to, since: now }));
                     }
-                    if followed.peek().is_none()
-                        && let Some(cue) = patches::cue_at(&cues, &parts.peek(), to)
-                    {
+                    if let Some(cue) = patches::cue_at(&cues, &parts.peek(), to) {
                         heard.set(Some(cue));
                         on_cue.call(cue);
                     }
                 }
-                // The followed show plays as its leader says.
-                Ask::Play if followed.peek().is_none() => own.set(Some(Clock { at: here, since: now })),
+                Ask::Play => own.set(Some(Clock { at: here, since: now })),
                 Ask::Pause if own.peek().is_some() => {
                     placed.set(here);
                     own.set(None);
@@ -211,7 +218,7 @@ pub fn SignalArrangement(
     rsx! {
         div { "data-signal-arrangement": "{title}", style: "position:relative; flex:1; min-height:0; height:100%; display:flex; flex-direction:column; padding:8px; box-sizing:border-box; background:{WELL}; font-family:{FONT}; {DRESS}",
             div { style: "position:relative; flex:1; min-height:0; display:flex; flex-direction:column;",
-                SongArrangement { arrangement, position, playing, looping: false, on_ask: ask, panel: 104.0, keys: true, on_lane }
+                SongArrangement { arrangement, position, playing, looping: false, loops_and_nudges: false, on_ask: ask, panel: 104.0, keys: true, on_lane }
                 if let Some(open) = menu() {
                     PatchMenu {
                         parts: parts(),
@@ -329,5 +336,14 @@ mod tests {
         assert_eq!(cursor(Some(41.3), clock, 2.0, later), 41.3, "followed: the show's place");
         assert!((cursor(None, clock, 2.0, later) - 11.5).abs() < 1e-9, "the own clock runs on");
         assert_eq!(cursor(None, None, 2.0, later), 2.0);
+    }
+}
+
+/// A seek `to`, Enter's "from the top" the entry's, which starts at `start`.
+fn from_top(to: f64, start: f64) -> f64 {
+    if to == 0.0 {
+        song_seconds(Frame::Entry, start, 0.0)
+    } else {
+        to.max(0.0)
     }
 }

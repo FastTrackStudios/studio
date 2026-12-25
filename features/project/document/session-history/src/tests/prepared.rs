@@ -169,3 +169,75 @@ fn a_song_not_open_is_edited_and_saved_in_its_own_copy() {
     assert_eq!(session.open(&b).unwrap(), Opened::History);
     assert_eq!(names(&session), ["B1", "B2"]);
 }
+
+/// Everything in the folder `from` copied to `to`.
+fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+    }
+}
+
+/// An older copy put back where a song is open, or made ready, is what
+/// opens there next: the edits it was put back to be rid of stay out of it.
+#[test]
+fn an_older_copy_put_back_opens_as_it_was() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = two_songs(root.path());
+    let kept = root.path().join("A kept");
+    copy_folder(&a, &kept);
+    for is_open in [true, false] {
+        let session = SessionHistory::new(2);
+        session.open(&a).unwrap();
+        add_track(&session, 2, "A mistake");
+        session.save().unwrap();
+        if !is_open {
+            session.prepare(&b).unwrap();
+            session.open(&b).unwrap();
+            assert_eq!(session.prepared_folders().len(), 1, "A is kept ready");
+        }
+        std::fs::rename(&a, root.path().join(format!("A put away {is_open}"))).unwrap();
+        copy_folder(&kept, &a);
+        session.open(&a).unwrap();
+        assert_eq!(names(&session), ["A1"], "open: {is_open}");
+        let kept_text = std::fs::read_to_string(a.join("A.session.replaced")).unwrap();
+        assert!(kept_text.contains("A mistake"), "and what it had is beside it");
+        add_track(&session, 2, "A2");
+        session.finish();
+        drop(session);
+        let again = SessionHistory::new(3);
+        again.open(&a).unwrap();
+        assert_eq!(names(&again), ["A1", "A2"], "open: {is_open}");
+        drop(again);
+        std::fs::remove_dir_all(&a).unwrap();
+        copy_folder(&kept, &a);
+    }
+}
+
+/// A song's folder renamed while it's open, or ready, leaves its name free:
+/// the next song made by it starts empty.
+#[test]
+fn a_new_song_by_the_name_of_one_renamed_while_open_starts_empty() {
+    for is_open in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let (_, other) = two_songs(root.path());
+        let (untitled, mine) = (root.path().join("Untitled"), root.path().join("My Song"));
+        let session = SessionHistory::new(1);
+        session.create(&untitled).unwrap();
+        add_track(&session, 1, "Mine");
+        if !is_open {
+            session.prepare(&other).unwrap();
+            session.open(&other).unwrap();
+        }
+        std::fs::rename(&untitled, &mine).unwrap();
+        assert_eq!(session.create(&untitled).unwrap(), Opened::New, "open: {is_open}");
+        assert!(names(&session).is_empty(), "open: {is_open}");
+        assert!(!untitled.join("Untitled.session.replaced").exists(), "nothing of it here");
+        session.finish();
+        drop(session);
+        let again = SessionHistory::new(2);
+        again.open(&mine).unwrap();
+        assert_eq!(names(&again), ["Mine"], "and the one renamed is whole");
+    }
+}

@@ -4,7 +4,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
 };
@@ -31,8 +31,11 @@ fn processing_allocates_nothing_while_the_document_changes() {
     };
     let mut rig = Rig::new(&processor, &format);
     let done = Arc::new(AtomicBool::new(false));
+    // An edit with something in it is published before any block runs: on a
+    // busy computer the editor may not get to run while the blocks play.
+    let published = Arc::new(AtomicU64::new(0));
     let editor = {
-        let (done, media) = (done.clone(), media.clone());
+        let (done, published, media) = (done.clone(), published.clone(), media.clone());
         thread::spawn(move || {
             let mut n = 0_u64;
             while !done.load(Ordering::Relaxed) {
@@ -47,10 +50,14 @@ fn processing_allocates_nothing_while_the_document_changes() {
                         .collect::<Vec<_>>(),
                 );
                 n += 1;
+                published.store(n, Ordering::Release);
             }
             n
         })
     };
+    while published.load(Ordering::Acquire) < 2 {
+        thread::yield_now();
+    }
     let peak = architect::rt::assert_no_alloc(|| {
         let mut block = Block::new(0, 256, rate);
         let mut peak = 0.0_f32;

@@ -218,6 +218,55 @@ fn a_stale_lock_from_a_dead_host_is_taken_over() {
     assert_eq!(leftovers, [std::ffi::OsString::from(LOCK)], "no stale or staged files are left");
 }
 
+/// Duplicated while it's open, a song's folder has a copy of its lock.
+#[test]
+fn a_copy_of_a_hosted_folder_is_hosted_by_itself_and_the_original_stays_hosted() {
+    let (songs, runtime, runtime_of_the_copy) = (tempfile::tempdir().expect("a folder"), private(), private());
+    let (song, copy) = (songs.path().join("Song"), songs.path().join("Song copy"));
+    std::fs::create_dir(&song).expect("a song");
+    std::fs::create_dir(&copy).expect("a copy");
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    let _held = lock::claim(&song, relay.path()).expect("claimed");
+    std::fs::copy(song.join(LOCK), copy.join(LOCK)).expect("the lock is copied with the rest");
+
+    assert_eq!(lock::hosted(&copy), None, "the original's host isn't the copy's");
+    let (other, _) = relay_in(runtime_of_the_copy.path(), Admit::default());
+    let Claim::Host(copys) = lock::claim(&copy, other.path()).expect("claimed") else {
+        panic!("the copy joined the original's session");
+    };
+    assert_eq!(copys.took_over, None, "nobody hosted the copy before");
+    assert_eq!(lock::hosted(&copy).map(|holder| holder.socket), Some(other.path().to_path_buf()));
+    assert_eq!(lock::hosted(&song).map(|holder| holder.socket), Some(relay.path().to_path_buf()));
+}
+
+#[test]
+fn a_folder_renamed_while_it_is_open_is_still_hosted() {
+    let (songs, runtime) = (tempfile::tempdir().expect("a folder"), private());
+    let (song, renamed) = (songs.path().join("Song"), songs.path().join("A better name"));
+    std::fs::create_dir(&song).expect("a song");
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    let _held = lock::claim(&song, relay.path()).expect("claimed");
+    std::fs::rename(&song, &renamed).expect("renamed");
+    assert_eq!(lock::hosted(&renamed).map(|holder| holder.socket), Some(relay.path().to_path_buf()));
+    assert!(matches!(
+        lock::claim(&renamed, &runtime.path().join("other.sock")),
+        Ok(Claim::Join(_))
+    ));
+}
+
+#[test]
+fn a_lock_an_older_studio_wrote_is_joined_as_before() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    let text = format!("pid 7\nsocket {}\n", relay.path().display());
+    std::fs::write(session.path().join(LOCK), text).expect("a lock that doesn't name its folder");
+    assert_eq!(lock::hosted(session.path()).map(|holder| holder.pid), Some(7));
+    assert!(matches!(
+        lock::claim(session.path(), &runtime.path().join("other.sock")),
+        Ok(Claim::Join(_))
+    ));
+}
+
 #[test]
 fn a_torn_lock_is_stale_too() {
     let (session, runtime) = (tempfile::tempdir().expect("a session"), private());

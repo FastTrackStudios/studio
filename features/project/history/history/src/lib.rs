@@ -741,7 +741,7 @@ pub enum HistoryError {
     NoSuchMark { name: String },
     #[error("there's no step {} kept", revision.0)]
     NoSuchStep { revision: Revision },
-    #[error("step {} is from before the song joined a live set: it can't be gone back to", revision.0)]
+    #[error("step {} can't be gone back to: the song as it was then isn't kept", revision.0)]
     NotRestorable { revision: Revision },
 }
 
