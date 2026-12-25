@@ -244,7 +244,7 @@ impl StudioLibrary {
             },
         });
         let actions = mixer_view_model::keying::loaded(&project, vec![added]);
-        self.screen.run_actions(actions.into_iter().map(actions::Action::from).collect());
+        self.screen.run(timeline_view_model::Edit::Together(actions));
     }
 
     /// The Songs folder.
