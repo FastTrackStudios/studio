@@ -19,6 +19,10 @@ fn picture(run: &mut Run, name: &str) {
     if let Some(folder) = std::env::var_os("SETLIST_PICTURES") {
         let folder = std::path::PathBuf::from(folder);
         std::fs::create_dir_all(&folder).expect("the pictures' folder");
+        // Pages slide in: taken at rest.
+        let now = run.now();
+        run.window
+            .settle_until_quiet(now, Duration::from_millis(300), Duration::from_secs(3));
         headless_window::write_png(&folder.join(format!("signal-{name}.png")), &run.window.pixels()).expect("written");
     }
 }
