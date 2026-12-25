@@ -392,12 +392,7 @@ pub fn ImportButton(
     let blocked = keyflow.supply.read().as_ref().and_then(|supply| supply.import_blocked.clone());
     let pick = keyflow.supply.read().as_ref().and_then(|supply| supply.pick.clone());
     let round = keyflow.imports.read().round;
-    let size = if touch {
-        "display:inline-flex; align-items:center; box-sizing:border-box; height:44px; padding:0 16px; border-radius:22px; font-size:14px; font-weight:600;"
-    } else {
-        "display:inline-block; margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px;"
-    };
-    let look = format!("position:relative; {size} border:1px solid {RIM}; background:#1D1E22; color:{INK}; cursor:pointer;");
+    let look = format!("position:relative; {}", crate::home::button_look(touch));
     let title = "Import .kf, ChordPro, MusicXML, iReal Pro, chord sheet (.txt) or MIDI files: or drop them on this page";
     match blocked {
         Some(why) => rsx! {

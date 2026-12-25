@@ -356,6 +356,13 @@
 .ln-sets .mi.on .ic { color: #ffb02e; }
 .ln-sets .ln-sets-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ln-sets .mi .nt { flex: none; max-width: 45%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ln-setrow { display: flex; align-items: center; }
+.ln-setrow > .mi { flex: 1; min-width: 0; }
+.ln-setlook { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--ink-3); }
+.ln-setlook:active { background: var(--active); }
+/* A set's page over the show: all of a phone, the side of a laptop. */
+.ln-setover { position: absolute; top: 0; right: 0; bottom: 0; width: min(100%, 460px); z-index: 20; background: var(--desk); border-left: 1px solid var(--rule); }
+.ln-setover[data-form="phone"] { left: 0; width: auto; border-left: 0; }
 .ln-sets-none { margin: 4px 10px 12px; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
 /* A phone's foot has no room for the name: the set button round, as Back was. */
 [data-home-width="phone"] .ln-setbtn { width: 54px; padding: 0; justify-content: center; }

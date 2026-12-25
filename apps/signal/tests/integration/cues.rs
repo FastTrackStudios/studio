@@ -262,11 +262,10 @@ fn the_sidebar_has_the_stacks_the_section_menus_and_the_sets() {
 
     run.step = "the set's name opens the sets";
     run.tap("[data-signal-setlist-sets]");
-    run.until("the sets", Duration::from_secs(10), |run| run.has("[data-signal-sheet=Sets]"));
-    assert!(
-        run.has_value("data-signal-set", library_bundle::MADE_UP_SET),
-        "the library's set listed"
-    );
+    run.until("the sets", Duration::from_secs(10), |run| run.has("[data-signal-setlist=pages]"));
+    run.until("the library's set listed", Duration::from_secs(10), |run| {
+        run.has_value("data-home-setlist", library_bundle::MADE_UP_SET)
+    });
 }
 
 /// The song strip under the top bar: the song on, ⏮ ⏭ step the set, and

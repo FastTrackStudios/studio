@@ -53,6 +53,38 @@ impl Editing {
     }
 }
 
+/// A chart of the app's own that isn't a song of the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chart {
+    /// Which it is, to the app.
+    pub key: String,
+    pub title: String,
+}
+
+/// The app's own charts, offered with the library's songs. Added to a set,
+/// one is a song from then on: `add` makes its project from a copy.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Charts {
+    pub listed: ReadSignal<Vec<Chart>>,
+    pub add: Callback<(SetlistId, Chart)>,
+}
+
+impl Charts {
+    /// Those `query` finds, but the ones the library has a song of.
+    #[must_use]
+    pub fn found(self, library: &song::Library, query: &str) -> Vec<Chart> {
+        let plain = |words: &str| words.trim().to_lowercase();
+        let songs: Vec<String> = library.songs().map(|placed| plain(&placed.song.title)).collect();
+        let query = plain(query);
+        let listed = self.listed.read();
+        let found = listed.iter().filter(|chart| {
+            let title = plain(&chart.title);
+            title.contains(&query) && !songs.contains(&title)
+        });
+        found.cloned().collect()
+    }
+}
+
 /// The app's way to keep a change, when it has one.
 #[must_use]
 pub fn use_editing() -> Option<Editing> {

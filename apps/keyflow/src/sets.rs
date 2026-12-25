@@ -18,7 +18,7 @@ use launcher_model::Launcher;
 use launcher_model::editing::{self, Open, Shelf};
 use launcher_model::navigation::{Opened, Where};
 use launcher_view::editing::Change;
-use setlist::{SetlistAction, SetlistId, SetlistStoreRef};
+use setlist::{SetlistAction, SetlistId, SetlistStore as _, SetlistStoreRef};
 
 /// Where the songs and the setlists are, as the apps' configuration says;
 /// none when it says nothing, or can't be read.
@@ -133,6 +133,39 @@ pub fn read(entry: &Entry) -> Result<Entry, String> {
     })
 }
 
+/// `text`, a chart called `title`, made a project of its own in `songs`:
+/// its folder there. The chart it's copied from is left as it is.
+///
+/// # Errors
+///
+/// It doesn't lay out, or can't be written, in words.
+pub fn project_from(songs: &Path, title: &str, text: &str) -> Result<PathBuf, String> {
+    let project = library_bundle::charted(text, title)?;
+    let wanted = song::folder_for(title);
+    let folder = launcher_home::new_project_folder(songs, wanted.as_ref().map(song::RelativePath::as_str));
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    let file = folder.join(format!("{name}.session"));
+    std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(&file, session_text::to_text(&project)))
+        .map_err(|why| format!("{title}'s project couldn't be made: {why}"))?;
+    Ok(folder)
+}
+
+/// What puts the chart `entry` in `set`, once it's a song of the library's.
+fn chart_into(store: &SetlistStoreRef, songs: &Path, set: &SetlistId, entry: &Entry) -> Result<SetlistAction, String> {
+    let gone = || "That setlist is gone".to_owned();
+    store.setlists().get(set).ok_or_else(gone)?;
+    let text = std::fs::read_to_string(&entry.from).map_err(|why| format!("{} couldn't be read: {why}", entry.title))?;
+    let folder = project_from(songs, &entry.title, &text)?;
+    let made = folder
+        .file_name()
+        .and_then(|name| song::RelativePath::new(&name.to_string_lossy()).ok());
+    let library = store.library();
+    let song = made.and_then(|made| library.in_folder(&made));
+    let song = song.ok_or_else(|| format!("{} isn't in the library yet: add it from there", entry.title))?;
+    Ok(editing::add_song(store.setlists().get(set).ok_or_else(gone)?, &song.song))
+}
+
 /// The setlists read again: what was put in their folder meanwhile.
 #[cfg_attr(not(feature = "phone"), allow(dead_code))]
 pub fn again(sets: &Setlists) {
@@ -150,7 +183,7 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
     let shelf = use_signal(Shelf::default);
     let at = use_signal(start);
     let order = use_signal(|| None);
-    let (up, leaving) = (use_signal(|| None), use_signal(|| None));
+    let (up, coming) = (use_signal(|| None), use_signal(|| None));
     let sets = use_hook(|| {
         let folders = folders?;
         let keeper = Rc::new(Keeper::start(Arc::new(Disk), Some(folders.setlists.clone())));
@@ -163,6 +196,7 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
             shelf,
             at,
             order,
+            made: Rc::new(std::sync::mpsc::channel()),
         };
         desk.keep(Vec::new(), None);
         Some(desk)
@@ -174,6 +208,14 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
                 && let Err(why) = desk.act(change)
             {
                 said.call(why);
+            }
+        }
+    });
+    let add_chart = use_callback({
+        let desk = sets.clone();
+        move |(set, entry): (SetlistId, Entry)| {
+            if let Some(desk) = &desk {
+                desk.add_chart(set, entry);
             }
         }
     });
@@ -191,8 +233,9 @@ pub fn use_setlists(folders: Option<Folders>, said: Callback<String>) -> Option<
         at,
         order,
         up,
-        leaving,
+        coming,
         act: Some(act),
+        add_chart: Some(add_chart),
         show,
         projects: use_hook(|| {
             let folders = desk.folders.clone();
@@ -234,7 +277,14 @@ struct Desk {
     shelf: Signal<Shelf>,
     at: Signal<Where>,
     order: Signal<Option<launcher_model::RunningOrder>>,
+    /// Charts made projects, each to be put in its set.
+    made: Rc<Made>,
 }
+
+type Made = (
+    std::sync::mpsc::Sender<Result<SetlistAction, String>>,
+    std::sync::mpsc::Receiver<Result<SetlistAction, String>>,
+);
 
 impl Desk {
     /// `actions` kept (none: only read again), then `then` shown.
@@ -249,6 +299,12 @@ impl Desk {
             lights: false,
         };
         self.keeper.keep(on, actions, then);
+    }
+
+    /// `entry`'s copy made a project, away from the window, and put in `set`.
+    fn add_chart(&self, set: SetlistId, entry: Entry) {
+        let (store, songs, tell) = (self.store.clone(), self.folders.songs.clone(), self.made.0.clone());
+        std::thread::spawn(move || tell.send(chart_into(&store, &songs, &set, &entry)));
     }
 
     /// `change` shown now, and kept.
@@ -267,6 +323,12 @@ impl Desk {
     /// What the thread is done with, shown: once nothing more is asked of
     /// it, for what's asked since has more in it.
     fn arrived(&self, sets: &Setlists, said: Callback<String>) {
+        for made in self.made.1.try_iter() {
+            match made {
+                Ok(action) => self.keep(vec![action], None),
+                Err(why) => said.call(why),
+            }
+        }
         let kept = self.keeper.arrived();
         let settled = !self.keeper.busy();
         for kept in kept {
@@ -319,5 +381,50 @@ mod tests {
         assert!(at.path().join("Songs").is_dir() && at.path().join("Setlists").is_dir());
         assert_eq!(Folders::within(at.path()), Some(found.clone()), "and found again");
         assert!(!found.listed(&Shelf::default()).setlists_folder.is_empty(), "the page says where");
+    }
+
+    /// A chart in a folder of its own, put in a set.
+    #[test]
+    fn a_chart_added_to_a_set_is_a_project_made_from_a_copy() {
+        let at = tempfile::tempdir().unwrap();
+        let folders = Folders::within(at.path()).unwrap();
+        let store = keyflow_desktop_assembly::setlists(folders.songs.clone(), folders.setlists.clone());
+        let (id, actions) = editing::make(
+            &store.setlists(),
+            &editing::NewSet {
+                name: "Evening".to_owned(),
+                ..editing::NewSet::default()
+            },
+        )
+        .unwrap();
+        for action in actions {
+            store.execute(action).unwrap();
+        }
+        let file = at.path().join("Loose Ends.kf");
+        let text = "Loose Ends\n#C 120bpm 4/4\n\nVS 4\nC | Am | F | G\n";
+        std::fs::write(&file, text).unwrap();
+        let entry = Entry {
+            title: "Loose Ends".to_owned(),
+            from: file.display().to_string(),
+            text: String::new(),
+            song: None,
+            snippet: false,
+            unread: false,
+        };
+        store.execute(chart_into(&store, &folders.songs, &id, &entry).unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text, "the chart is as it was");
+        // Pressed in the set, it's the project, and the chart is in it.
+        let shelf = Shelf {
+            setlists: store.setlists(),
+            library: store.library(),
+        };
+        let added = shelf.setlists.get(&id).unwrap().entries[0].id;
+        let open = editing::open_entry(&shelf, &editing::Playing { setlist: id, entry: added }).unwrap();
+        let opened = read(&folders.project(&open).unwrap()).unwrap();
+        assert!(opened.from.ends_with("Songs/Loose Ends/Loose Ends.session"), "{}", opened.from);
+        assert!(opened.text.contains("Am"), "{}", opened.text);
+        // Another of the name doesn't go over it.
+        let another = project_from(&folders.songs, "Loose Ends", text).unwrap();
+        assert!(another.ends_with("Loose Ends 2"), "{}", another.display());
     }
 }

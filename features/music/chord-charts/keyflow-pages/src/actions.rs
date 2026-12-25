@@ -1244,6 +1244,29 @@ impl Action {
         }
     }
 
+    /// Whether its key does it with no chart on show (Home, the setlists):
+    /// there a chart that is open is out of sight, and isn't edited.
+    #[must_use]
+    pub fn off_the_chart(self) -> bool {
+        matches!(
+            self,
+            Action::Space(_)
+                | Action::NewChart
+                | Action::CloseTab
+                | Action::NextTab
+                | Action::PreviousTab
+                | Action::NextSong
+                | Action::PreviousSong
+                | Action::CloseSheet
+                | Action::Play
+                | Action::Stop
+                | Action::Mix(_)
+                | Action::Speed(_)
+                | Action::Click
+                | Action::Help
+        )
+    }
+
     /// The window's own keys: what Keyflow binds before the page's.
     /// `key` as the window names it (`b`, `?`, ` `), Ctrl meaning ⌘ too.
     #[must_use]

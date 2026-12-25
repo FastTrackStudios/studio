@@ -61,6 +61,30 @@ impl Engine {
     }
 
     pub(crate) fn media_in(&self, folder: &Path) {
+        self.media_moves(folder);
+        let state = self.project.state();
+        self.peak_builder.want(&state);
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
+    }
+
+    /// A song about to open in `folder`: the last one's items leave the mix,
+    /// then its media is found there. In that order: a recording of the same
+    /// name in the next song's folder is another one, opened again. The
+    /// project itself is left as it is. Gives the folder it was in, for
+    /// [`media_in`](Self::media_in) should the song not open.
+    pub(crate) fn song_opens_in(&self, folder: &Path) -> std::path::PathBuf {
+        let was = self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let state = self.project.state();
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .leave_song(&crate::parts::setlists::Cooking::key(folder), &state);
+        self.media_moves(folder);
+        was.into()
+    }
+
+    /// Media is found in `folder` from now on; what plays follows next.
+    fn media_moves(&self, folder: &Path) {
         let folder = folder.to_string_lossy().into_owned();
         let folder = if folder.is_empty() { ".".into() } else { folder };
         let song_folder = std::path::PathBuf::from(&folder);
@@ -72,12 +96,10 @@ impl Engine {
         }
         media::PeakStore::set_folder(&*self.peaks, folder);
         self.peak_builder.forget();
-        let state = self.project.state();
-        self.peak_builder.want(&state);
         // What per-frame effects hear: the analysis kept beside this song.
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.open_song = Some(crate::parts::setlists::Cooking::key(&song_folder));
         mix.song_folder = Some(song_folder);
-        mix.follow(&state);
     }
 }
 

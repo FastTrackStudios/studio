@@ -169,6 +169,22 @@ pub struct Lineup {
     pub players: Vec<Player>,
 }
 
+/// `now`, with those that differ from `from` to `to` as in `to`: `same` tells
+/// which is which.
+fn each_changed<T: Clone + PartialEq>(now: &[T], from: &[T], to: &[T], same: fn(&T, &T) -> bool) -> Vec<T> {
+    if now == from {
+        return to.to_vec();
+    }
+    let of = |all: &[T], one: &T| all.iter().find(|other| same(one, other)).cloned();
+    let untouched = |one: &T| of(from, one) == of(to, one);
+    let kept = now.iter().filter_map(|one| match untouched(one) {
+        true => Some(one.clone()),
+        false => of(to, one),
+    });
+    let added = to.iter().filter(|one| of(now, one).is_none() && !untouched(one)).cloned();
+    kept.chain(added).collect()
+}
+
 /// What one person does in a lineup: a position, and the songs they're on
 /// it (every song of the set when it's played all set by them).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -181,6 +197,18 @@ pub struct Playing {
 impl Lineup {
     pub fn is_empty(&self) -> bool {
         self.positions.is_empty() && self.players.is_empty()
+    }
+
+    /// This, with what differs from `from` to `to` as in `to`, position by
+    /// position and player by player.
+    #[must_use]
+    pub fn changed(&self, from: &Lineup, to: &Lineup) -> Lineup {
+        Lineup {
+            positions: each_changed(&self.positions, &from.positions, &to.positions, |one, other| {
+                (&one.seat, one.number, &one.label) == (&other.seat, other.number, &other.label)
+            }),
+            players: each_changed(&self.players, &from.players, &to.players, |one, other| one.person == other.person),
+        }
     }
 
     /// Everyone in it, in the order they first appear.

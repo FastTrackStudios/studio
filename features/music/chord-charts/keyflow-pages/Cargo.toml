@@ -78,6 +78,8 @@ tracing.workspace = true
 arboard.workspace = true
 
 [dev-dependencies]
+# A song read when the test says it has come.
+futures-channel = { version = "0.3", default-features = false, features = ["std"] }
 # The Text panel as the window draws it (without this the editor waits for a
 # browser to draw its lines, and no test sees or types in the text).
 chord-chart-view = { workspace = true, default-features = false, features = ["native"] }
