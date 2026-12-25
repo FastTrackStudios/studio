@@ -330,7 +330,7 @@ impl DetectSettings {
 #[serde(default)]
 pub struct Where {
     pub spans: Vec<Span>,
-    /// Sections by name, from the song's sections.
+    /// Sections by name, from the song's sections: every one of that name.
     pub sections: Vec<String>,
 }
 
