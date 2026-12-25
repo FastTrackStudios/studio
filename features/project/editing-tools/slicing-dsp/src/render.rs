@@ -19,6 +19,7 @@ use crate::{
     items::{self, Placed},
     takes::source_of,
 };
+use vocal_tuning::Tuning;
 
 /// Two times this close are one edge, seconds (`render_ops`' `EDGE`).
 const EDGE: f64 = 1e-6;
@@ -497,6 +498,10 @@ fn carried(new: &Item, held: &Item) -> Item {
             ..own
         };
         item.data = audio.write_into(&new.data);
+    }
+    // Its tuned notes, at seconds of the recording: right wherever it's cut.
+    if let Some(tuning) = Tuning::from_data(&held.data) {
+        item.data = tuning.write_into(&item.data);
     }
     item
 }

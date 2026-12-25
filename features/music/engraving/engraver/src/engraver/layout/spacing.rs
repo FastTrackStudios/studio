@@ -347,7 +347,29 @@ impl HorizontalSpacing {
 
     /// Compress segments to fit within available width.
     fn compress_segments(&self, segments: &mut SegmentList, ratio: f64) {
-        let ratio = ratio.max(0.5); // Don't compress below 50%
+        // What the segments at their minimum don't give, the others do.
+        let beside = segments.total_width() - segments.iter_mut().map(|s| s.width).sum::<f64>();
+        let target = segments.total_width() * ratio - beside;
+        let mut squeeze = ratio;
+        for _ in 0..8 {
+            let (mut fixed, mut free) = (0.0, 0.0);
+            for segment in segments.iter_mut() {
+                if segment.width * squeeze <= segment.min_width {
+                    fixed += segment.min_width;
+                } else {
+                    free += segment.width;
+                }
+            }
+            if free <= 0.0 {
+                break;
+            }
+            let next = ((target - fixed) / free).min(squeeze);
+            if (squeeze - next).abs() < 1e-4 {
+                break;
+            }
+            squeeze = next;
+        }
+        let ratio = squeeze.max(0.5); // Don't compress below 50%
 
         for segment in segments.iter_mut() {
             // Compress proportionally, but respect minimum widths

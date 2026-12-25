@@ -5,6 +5,7 @@ mod editing;
 mod every_edit;
 mod lines;
 mod part;
+mod pasted;
 mod pickup;
 mod spelled;
 mod syllables;
