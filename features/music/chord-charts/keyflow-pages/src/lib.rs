@@ -66,5 +66,6 @@ pub mod window;
 mod tests;
 #[cfg(test)]
 mod tests_every_edit;
+mod tests_account;
 #[cfg(test)]
 mod tests_setlists;
