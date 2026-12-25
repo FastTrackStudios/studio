@@ -1338,6 +1338,37 @@ fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
     assert_eq!(areas(&still), [(1.98, 2.5), (2.5, 3.0)]);
 }
 
+/// Before a kit's first cut it has no lanes: its hits go with what plays.
+#[test]
+fn an_uncut_kits_hits_stay_on_their_recording_through_a_tempo_change() {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, Event, EventId, GroupTrack, Preset};
+    let mut group = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack::new(TrackId(1), [ClassLabel::new("A")])];
+    group.events = vec![Event::new(EventId::new("e1"), ClassLabel::new("A"), 2.02)];
+    let project = timed().apply(&EditingAction::AddEditGroup { group }.into()).unwrap();
+    // On a lane that was recorded into, as well as on none.
+    let lane = comping::LaneId(1);
+    let lanes = [
+        CompingAction::AddLane {
+            lane: comping::Lane::new(lane, "Take 1"),
+            at: None,
+        },
+        CompingAction::PlayLane { lane },
+    ];
+    let owner = lanes::Owner::Track(TrackId(1));
+    let on_a_lane = lanes.map(|action| ProjectAction::Lanes(lanes::LaneAction { owner, action }));
+    let on_a_lane = project.apply_all(&on_a_lane).unwrap();
+    let put = ItemAction::SetItemLane {
+        id: ItemId(10),
+        lane: Some(lane),
+    };
+    for project in [project, on_a_lane.apply(&put.into()).unwrap()] {
+        let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+        let at = slower.editing.groups()[0].events[0].at;
+        assert!((at - 4.04).abs() < 1e-9, "{at}");
+    }
+}
+
 #[test]
 fn an_item_moved_on_a_beats_track_is_pinned_where_it_lands() {
     let moved = timed()

@@ -5,7 +5,7 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use comping::LaneId;
+use comping::{Choice, LaneId};
 use editing::{Editing, GroupTrack, Moment};
 use item::Items;
 use track::TrackId;
@@ -27,10 +27,10 @@ struct Move {
 }
 
 impl Went {
-    fn of(before: &Items, after: &Items, track: TrackId, lane: LaneId) -> Went {
+    fn of(before: &Items, after: &Items, track: TrackId, lane: Option<LaneId>) -> Went {
         let mut moves: Vec<Move> = before
             .on(track)
-            .filter(|item| item.lane == Some(lane))
+            .filter(|item| item.lane == lane)
             .filter_map(|was| {
                 let now = after.get(was.id)?;
                 Some(Move {
@@ -82,7 +82,7 @@ impl ProjectState {
                 .comping
                 .lanes()
                 .iter()
-                .map(|lane| (lane.id, Went::of(before, &self.items, track, lane.id)))
+                .map(|lane| (lane.id, Went::of(before, &self.items, track, Some(lane.id))))
                 .collect();
             let comping = owned.comping.retimed(|lane, at| went.get(&lane).map_or(at, |went| went.to(at)));
             if comping != owned.comping {
@@ -94,17 +94,22 @@ impl ProjectState {
 
     /// The edit groups, moved as their items were from `before`: by the
     /// track that holds the most of the song on both lanes, as they are cut
-    /// and moved as one.
+    /// and moved as one. Before the first cut both are what plays.
     pub(crate) fn edits_moved(&self, before: &Items) -> Editing {
         if self.items.shares(before) {
             return self.editing.clone();
         }
         Editing::from_groups(self.editing.groups().iter().map(|group| {
             let went = |member: &GroupTrack| {
-                let lanes = member.lanes?;
-                let on = before.on(member.track).filter(|item| item.lane == Some(lanes.source));
+                let [source, edit] = match (member.lanes, self.comping(Owner::Track(member.track)).choice()) {
+                    (Some(lanes), _) => [Some(lanes.source), Some(lanes.edit)],
+                    (None, Some(Choice::Lane(plays))) => [Some(plays); 2],
+                    (None, None) => [None; 2],
+                    (None, Some(Choice::Comp(_))) => return None,
+                };
+                let on = before.on(member.track).filter(|item| item.lane == source);
                 let held: f64 = on.map(|item| item.length).sum();
-                let went = [lanes.source, lanes.edit].map(|lane| Went::of(before, &self.items, member.track, lane));
+                let went = [source, edit].map(|lane| Went::of(before, &self.items, member.track, lane));
                 went.iter().all(|went| !went.0.is_empty()).then_some((held, went))
             };
             let most = group.tracks.iter().filter_map(went);
