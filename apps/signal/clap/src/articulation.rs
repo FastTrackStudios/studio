@@ -88,6 +88,13 @@ impl Selector<'_> {
     }
 }
 
+/// The controller that selects the patch's articulations, and what's in
+/// force on it before any value is sent.
+#[must_use]
+pub fn selector_at_rest(spec: &LibrarySpec) -> (u8, u8) {
+    Selector::of(spec).map_or((ARTICULATION_CC, 0), |selector| (selector.cc(), selector.at_rest(spec)))
+}
+
 /// The patch's articulation whose id, label or alias is `name` (any case),
 /// or starts with it.
 fn named<'a>(spec: &'a LibrarySpec, name: &str) -> Option<&'a ArticulationSpec> {

@@ -309,7 +309,7 @@ impl LoroProject {
         };
         let mut lost = made_at_once(&self.doc, replaced, &before.version);
         if lost.iter().any(Replaced::is_one_of_two_shown) {
-            let now = self.state();
+            let now = self.raw();
             let (shown, hidden) = lost
                 .into_iter()
                 .partition(|one: &Replaced| one.is_one_of_two_shown() && one.is_shown(&now));
@@ -337,7 +337,7 @@ impl LoroProject {
             );
             lost.clear();
         }
-        let now = self.state();
+        let now = self.raw();
         let keys = Lost::new(&self.doc, &lost);
         let homes = Homes::new(&self.doc, &keys);
         for one in &mut waiting {
@@ -374,7 +374,7 @@ impl LoroProject {
         // with it (its items' lanes): read whole, not from the last read.
         if keys.any_empty() {
             *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = None;
-            self.state();
+            self.raw();
         }
     }
 

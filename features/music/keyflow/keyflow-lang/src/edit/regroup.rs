@@ -107,6 +107,7 @@ fn tied(event: &Event, values: &[Duration]) -> Vec<Event> {
             duration: *duration,
             tie: i < last || event.tie,
             marks: if i == 0 { event.marks } else { 0 },
+            grace: if i == 0 { event.grace } else { [None; 2] },
             slur_start: i == 0 && event.slur_start,
             slur_stop: i == last && event.slur_stop,
             beam: (i == 0 && event.beam.0, i == last && event.beam.1),

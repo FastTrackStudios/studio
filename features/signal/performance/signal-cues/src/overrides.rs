@@ -73,6 +73,8 @@ pub enum OverrideEdit {
     RevertBlock { scope: Scope, block: String },
     /// Everything in `scope` back to the profile.
     RevertScope { scope: Scope },
+    /// `scope`'s overrides as `blocks`: an edit undone.
+    Put { scope: Scope, blocks: Blocks },
     /// The profile the song plays (none: the one loaded).
     SetProfile { profile: Option<String> },
 }
@@ -129,6 +131,7 @@ impl SongOverrides {
                 self.blocks_mut(scope).remove(block);
             }
             OverrideEdit::RevertScope { scope } => self.blocks_mut(scope).clear(),
+            OverrideEdit::Put { scope, blocks } => self.blocks_mut(scope).clone_from(blocks),
             OverrideEdit::SetProfile { profile } => self.profile = profile.clone().filter(|name| !name.trim().is_empty()),
         }
         self.tidy();

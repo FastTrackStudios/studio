@@ -175,6 +175,17 @@ pub fn drive_input_db(drive: f32) -> f64 {
     -12.0 + 24.0 * f64::from(drive.clamp(0.0, 1.0))
 }
 
+/// Old compressor style `old` (Clean, FET, VCA, Optical) as the new one it
+/// is nearest to: Clean, Smash (the FET's), Bus (the VCA's), Opto.
+fn compressor_style(old: f64) -> f64 {
+    match old.round() as i64 {
+        1 => 9.0,
+        2 => 5.0,
+        3 => 2.0,
+        _ => 0.0,
+    }
+}
+
 /// The new kind for an old one, and the converted values; values an edit
 /// set that have no equivalent are reported (`edited` are those).
 pub fn values(
@@ -201,11 +212,14 @@ pub fn values(
     };
     let kind = match old_kind {
         "compressor" => {
-            // The style is the same detector model by the same number
-            // (Clean, FET, VCA, Optical: `comp::CompressionStyle`).
+            // The old styles (Clean, FET, VCA, Optical) by the new ones'
+            // numbers (`comp::CompressionStyle`), below.
             const CARRIED: [&str; 8] = ["threshold", "ratio", "attack", "release", "knee", "makeup", "mix", "style"];
             for p in CARRIED {
                 carry(&mut out, p, p);
+            }
+            if let Some(style) = out.get_mut("style") {
+                *style = compressor_style(*style);
             }
             for p in params.keys().filter(|p| !CARRIED.contains(&p.as_str())) {
                 lost(
@@ -364,6 +378,13 @@ pub fn values(
             for band in 1..=5 {
                 for (from, to) in [("freq", "freq"), ("gain", "gain"), ("q", "q"), ("on", "on")] {
                     carry(&mut out, &format!("b{band}_{from}"), &format!("{to}_{band}"));
+                }
+                // Said, or the first two are the shelves a new one's are.
+                if ["freq", "gain", "q", "on"]
+                    .iter()
+                    .any(|p| params.contains_key(&format!("b{band}_{p}")))
+                {
+                    out.insert(format!("type_{band}"), 0.0);
                 }
                 for p in ["shape", "slope", "used"] {
                     lost(

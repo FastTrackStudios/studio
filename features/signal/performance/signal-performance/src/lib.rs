@@ -28,7 +28,7 @@ pub mod setup;
 mod starter;
 mod template;
 pub use blocks::{BlockEdit, BlockError};
-pub use edit::{EditError, Edited, PatchFrom, ProfileEdit, free_name};
+pub use edit::{EditError, Edited, PatchFrom, ProfileEdit, free_name, slug};
 pub use guitar::worship_guitar;
 pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, ProfileDocument, RigError, RigFiles, TUNER_WINDOW, patch_id};
 pub use starter::worship_bass;

@@ -24,6 +24,7 @@ mod duration_test;
 mod dynamic_markings;
 mod edit_notes;
 mod edit_vault;
+mod every_note_edit;
 mod golden_round_trip;
 #[path = "tests/003_key_change.rs"]
 mod key_change;

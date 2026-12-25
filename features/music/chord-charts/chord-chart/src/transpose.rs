@@ -25,7 +25,8 @@
 //! Known-good anchor (a test): to sound **B** using **G** shapes, capo = **4**
 //! (`G + 4 = B`).
 
-use crate::chart::types::{KeyChange, RhythmElement};
+use crate::chart::melody::grace_pitches;
+use crate::chart::types::{KeyChange, Measure, RhythmElement};
 use crate::chart::{Chart, ChordInstance};
 use crate::chord::{Chord, ChordQuality, SuspendedType};
 use crate::key::{Key, KeySpelling, ScaleMode, SpellingMode};
@@ -203,6 +204,81 @@ pub fn apply_view(chart: &Chart, view: &ChartView) -> Chart {
     }
 
     out
+}
+
+/// `measure`, written in `from`, as it is played in `to`, `by` semitones
+/// away: its chords by letter and its written notes. Numbers and numerals
+/// say the same in every key.
+pub(crate) fn measure_in_key(measure: &Measure, from: &Key, to: &Key, by: i8) -> Measure {
+    let ctx = Ctx {
+        song_key: from,
+        display_key: to,
+        letters_delta: by.rem_euclid(12).unsigned_abs(),
+        notation: NotationSystem::AsWritten,
+    };
+    let moved = |chord: &mut ChordInstance| {
+        // A bar with nothing in it holds a placeholder (`s`), not a chord.
+        let blank = matches!(chord.full_symbol.as_str(), "" | "s" | "r");
+        if blank || chord.root.is_key_relative() {
+            return;
+        }
+        let shown = chord.display_override.take();
+        rewrite_chord(chord, &ctx);
+        // A chord shown by its bass alone (`/E`) shows the new one; one not
+        // shown at all still isn't.
+        chord.display_override = shown.map(|shown| match &chord.parsed.bass {
+            Some(bass) if shown.starts_with('/') => format!("/{bass}"),
+            _ if shown.is_empty() => shown,
+            _ => chord.full_symbol.clone(),
+        });
+    };
+    let mut measure = measure.clone();
+    measure.chords.iter_mut().for_each(moved);
+    for element in &mut measure.rhythm_elements {
+        if let RhythmElement::Chord(chord) = element {
+            moved(chord);
+        }
+    }
+    let sing = |pitch: &mut String, octave: &mut Option<u8>| {
+        let Some(note) = MusicalNote::from_string(pitch.trim_end_matches('n')) else {
+            return;
+        };
+        let semitone = (note.semitone + ctx.letters_delta) % 12;
+        let new = spell_by_interval(&note, &ctx, semitone).unwrap_or_else(|| spell_in_key(to, semitone));
+        // An octave is counted from its C, whatever the note's accidental.
+        let above_c = |note: &MusicalNote| {
+            let natural = i16::from(MusicalNote::from_letter_and_accidental(note.letter(), None).semitone);
+            natural + (i16::from(note.semitone) - natural + 6).rem_euclid(12) - 6
+        };
+        if let Some(octave) = octave {
+            let sounds = i16::from(*octave) * 12 + above_c(&note) + i16::from(by);
+            *octave = u8::try_from((sounds - above_c(&new)).div_euclid(12)).unwrap_or(0);
+        }
+        *pitch = new.name;
+    };
+    for melody in &mut measure.melodies {
+        // A note with no octave takes it from the one before: it is known
+        // where the melody is written, not where it is moved to.
+        if melody.notes.iter().any(|note| note.scale_degree.is_none()) {
+            melody.resolve_absolute_octaves();
+        }
+        for note in melody.notes.iter_mut().filter(|note| note.scale_degree.is_none()) {
+            sing(&mut note.pitch, &mut note.octave);
+            for (pitch, octave) in &mut note.extra_pitches {
+                sing(pitch, octave);
+            }
+            for mark in &mut note.articulations {
+                let Some(graces) = grace_pitches(mark) else { continue };
+                let graces = graces.into_iter().map(|(mut pitch, octave)| {
+                    let mut octave = Some(octave);
+                    sing(&mut pitch, &mut octave);
+                    format!("{pitch}{}", octave.unwrap_or(0))
+                });
+                *mark = format!("grace:{}", graces.collect::<Vec<_>>().join("."));
+            }
+        }
+    }
+    measure
 }
 
 struct Ctx<'a> {
@@ -860,7 +936,7 @@ fn preferred_key_root(semitone: u8) -> MusicalNote {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chart::types::{ChartSection, Measure};
+    use crate::chart::types::ChartSection;
     use crate::chord::ChordRhythm;
     use crate::sections::{Section, SectionType};
     use crate::syntax::parsing::Lexer;

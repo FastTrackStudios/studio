@@ -206,6 +206,10 @@ pub struct LoroProject {
     /// window and the engine each read the project every frame, and
     /// reading 25,000 items out of the document took 0.4 s each time.
     seen: std::sync::Mutex<Option<(loro::Frontiers, ProjectState)>>,
+    /// The project as it's shown where that isn't as read: a chart two people
+    /// changed at once, laid from the text that holds both changes
+    /// (`session_chart::together`). None: it's as read.
+    laid: std::sync::Mutex<Option<(loro::Frontiers, Option<ProjectState>)>>,
     /// The items as last read from the document, and whether the document's
     /// items have changed since (told by a subscription): an edit to
     /// anything else (a solo) reads the project again without reading
@@ -314,6 +318,7 @@ impl LoroProject {
             undo,
             grouping: false,
             seen: std::sync::Mutex::new(None),
+            laid: std::sync::Mutex::new(None),
             items: std::sync::Mutex::new(None),
             items_changed,
             _items_watch,
@@ -325,8 +330,25 @@ impl LoroProject {
         }
     }
 
-    /// The project as this copy has it, made valid by the contract's rules.
+    /// The project as this copy has it, made valid by the contract's rules,
+    /// and a chart two people changed at once laid from both changes.
     pub fn state(&self) -> ProjectState {
+        let read = self.raw();
+        self.shown(&self.doc.state_frontiers(), read)
+    }
+
+    /// `read`, read at `at`, as it's shown: laid again once for each `at`.
+    fn shown(&self, at: &loro::Frontiers, read: ProjectState) -> ProjectState {
+        let mut laid = self.laid.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if laid.as_ref().is_none_or(|(of, _)| of != at) {
+            *laid = Some((at.clone(), settled(&read)));
+        }
+        laid.as_ref().and_then(|(_, laid)| laid.clone()).unwrap_or(read)
+    }
+
+    /// The project as it's read from the document, a chart two people changed
+    /// at once only [said](chart::MERGED) to be: what [`adopt`](Self::adopt) takes.
+    pub fn raw(&self) -> ProjectState {
         let now = self.doc.state_frontiers();
         let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((at, project)) = seen.as_ref()
@@ -393,11 +415,8 @@ impl LoroProject {
     /// The project as last read, if it has been, whatever has changed since:
     /// never a read.
     pub fn last_read(&self) -> Option<ProjectState> {
-        self.seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .map(|(_, project)| project.clone())
+        let seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        seen.map(|(at, read)| self.shown(&at, read))
     }
 
     /// Whether the last read is the project as it is now: [`state`](Self::state)
@@ -417,7 +436,7 @@ impl LoroProject {
         self.doc.state_frontiers().encode()
     }
 
-    /// `project`, read by another copy at `at` (its [`at`](Self::at)), taken as
+    /// `project`, [read](Self::raw) by another copy at `at` (its [`at`](Self::at)), taken as
     /// this copy's read when this copy is at the same state: a read made on
     /// another thread saves this one making it. Whether it was taken.
     pub fn adopt(&self, at: &[u8], project: ProjectState) -> bool {
@@ -495,8 +514,9 @@ impl LoroProject {
                 if let Some(ProjectAction::History(history)) = actions.iter().find(|action| matches!(action, ProjectAction::History(_))) {
                     return Err(nothing_to(*history));
                 }
-                let before = self.state();
-                let after = before.apply_all(actions)?;
+                // From what's shown, over what's there: a chart laid again is written with it.
+                let after = self.state().apply_all(actions)?;
+                let before = self.raw();
                 write(&self.doc, &before, &after).expect("an edit to our own document");
                 // Inside a group it joins the group's step: left out, it
                 // would cut the group in two.
@@ -507,6 +527,7 @@ impl LoroProject {
                 self.doc.commit();
                 // What the rules made of it is what the document now reads
                 // as: kept, so the next read isn't the whole project again.
+                *self.laid.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.doc.state_frontiers(), None));
                 *self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.doc.state_frontiers(), after));
             }
         }
@@ -663,7 +684,8 @@ impl LoroProject {
         }
         let at = self.doc.vv_to_frontiers(&vv);
         let fork = self.doc.fork_at(&at).ok()?;
-        Some(view(&fork))
+        let project = view(&fork);
+        Some(settled(&project).unwrap_or(project))
     }
 
     /// From now until [`end_group`](Self::end_group), this copy's steps undo
@@ -698,6 +720,18 @@ fn nothing_to(history: HistoryAction) -> ProjectError {
         HistoryAction::Undo => ProjectRefusal::NothingToUndo,
         HistoryAction::Redo => ProjectRefusal::NothingToRedo,
     })
+}
+
+/// `project` with a chart laid again, when the document says two people changed
+/// it at once. Only a MIDI item is a chart: the rest aren't looked into.
+fn settled(project: &ProjectState) -> Option<ProjectState> {
+    let merged = |item: &Item| item.kind == "midi" && item.data.contains_key(chart::MERGED);
+    project
+        .items
+        .all()
+        .iter()
+        .any(merged)
+        .then(|| session_chart::together::settled(project))?
 }
 
 /// `value` as JSON, each object's fields by name.
@@ -1504,9 +1538,18 @@ fn write_chart_document(
     write_records(&doc.get_map(CHART_BARS), &was.bars, &now.bars)?;
     write_records(&doc.get_map(CHART_CHORDS), &was.chords, &now.chords)?;
     write_records(&doc.get_map(CHART_CONTENTS), &was.contents, &now.contents)?;
-    // Each content's bars, where they changed; a content gone, emptied.
-    let content_bars = |d: Option<&chart_document::ChartDocument>, id: chart_document::ContentId| {
-        d.and_then(|d| d.content(id))
+    // Each content's bars; a content gone, emptied. Against the list as it's
+    // stored, not as it was read: one that names a bar another copy took away
+    // would show the next bar given that number twice.
+    let put_bars = |list: &str, now: Vec<String>| {
+        if read_list(doc, list) == now {
+            return Ok(());
+        }
+        write_order(&doc.get_movable_list(list), &now)
+    };
+    let content_bars = |id: chart_document::ContentId| {
+        after
+            .and_then(|d| d.content(id))
             .map(|c| c.bars.iter().map(|bar| bar.id.0.to_string()).collect::<Vec<_>>())
     };
     let contents: std::collections::BTreeSet<chart_document::ContentId> = before
@@ -1515,19 +1558,17 @@ fn write_chart_document(
         .flat_map(|d| d.contents.iter().map(|c| c.id))
         .collect();
     for id in contents {
-        let (had, has) = (content_bars(before, id), content_bars(after, id));
-        if had != has {
-            write_order(&doc.get_movable_list(content_bar_order(id.0)), &has.unwrap_or_default())?;
-        }
+        put_bars(&content_bar_order(id.0), content_bars(id).unwrap_or_default())?;
     }
     let order: Vec<String> = after
         .into_iter()
         .flat_map(|d| d.sections.iter().map(|s| s.id.0.to_string()))
         .collect();
     write_order(&doc.get_movable_list(CHART_SECTION_ORDER), &order)?;
-    // Each section's bars, where they changed; a section gone, emptied.
-    let bars_of = |d: Option<&chart_document::ChartDocument>, id: chart_document::SectionId| {
-        d.and_then(|d| d.section(id))
+    // Each section's bars; a section gone, emptied.
+    let bars_of = |id: chart_document::SectionId| {
+        after
+            .and_then(|d| d.section(id))
             .map(|s| s.bars.iter().map(|bar| bar.id.0.to_string()).collect::<Vec<_>>())
     };
     let ids: std::collections::BTreeSet<chart_document::SectionId> = before
@@ -1536,10 +1577,7 @@ fn write_chart_document(
         .flat_map(|d| d.sections.iter().map(|s| s.id))
         .collect();
     for id in ids {
-        let (was, now) = (bars_of(before, id), bars_of(after, id));
-        if was != now {
-            write_order(&doc.get_movable_list(bar_order(id.0)), &now.unwrap_or_default())?;
-        }
+        put_bars(&bar_order(id.0), bars_of(id).unwrap_or_default())?;
     }
     Ok(())
 }
@@ -2831,6 +2869,10 @@ fn write_order(list: &LoroMovableList, ids: &[String]) -> LoroResult<()> {
                 current.insert(to, id.clone());
             }
         }
+    }
+    // Two people who each put in the same one left it twice.
+    if current.len() > ids.len() {
+        list.delete(ids.len(), current.len() - ids.len())?;
     }
     Ok(())
 }

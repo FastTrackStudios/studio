@@ -7674,6 +7674,7 @@ dependencies = [
  "atomic_float",
  "dsp-core",
  "ebur128",
+ "libm",
  "parking_lot",
  "realfft",
 ]
@@ -13575,6 +13576,7 @@ dependencies = [
  "routing",
  "serde",
  "serde_json",
+ "session-chart",
  "show",
  "signal",
  "song-chart",
@@ -16092,7 +16094,9 @@ dependencies = [
 name = "old-signal-import"
 version = "26.12.3"
 dependencies = [
+ "comp",
  "delay",
+ "eq",
  "facet",
  "facet-styx",
  "modulation",
@@ -17206,6 +17210,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "midi",
  "parameters",
  "pitch-correction",
@@ -18028,6 +18033,7 @@ name = "project-document"
 version = "26.12.3"
 dependencies = [
  "automation-conformance",
+ "chart",
  "comping",
  "editing",
  "fixture",
@@ -18042,7 +18048,9 @@ dependencies = [
  "project",
  "project-conformance",
  "routing",
+ "session-chart",
  "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempo-map",
@@ -21247,6 +21255,7 @@ dependencies = [
  "signal",
  "signal-dsp",
  "time 26.12.3",
+ "transport",
 ]
 
 [[package]]
@@ -25463,6 +25472,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "processor",
  "processor-conformance",

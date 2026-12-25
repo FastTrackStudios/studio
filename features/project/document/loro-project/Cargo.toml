@@ -38,6 +38,7 @@ marker.workspace = true
 chart-document.workspace = true
 # A chart's text, kept word by word.
 midi-conventions.workspace = true
+session-chart.workspace = true
 word-merge.workspace = true
 song-chart.workspace = true
 mixer.workspace = true
