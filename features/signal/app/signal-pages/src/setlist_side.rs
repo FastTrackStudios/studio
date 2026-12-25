@@ -17,14 +17,15 @@
 //! sheet down to close it.
 
 use dioxus::prelude::*;
-use launcher_model::{RowKind, RunningOrder, SetlistCard, SongRig, date_of, days_of, weekday};
+use launcher_model::navigation::Where;
+use launcher_model::{Does, Launcher, RowKind, RunningOrder, SessionFacts, SetlistCard, SongRig, SongSheet, date_of, days_of, weekday};
 use setlist::{Date, EntryId, SetlistId};
 use signal_cues::{CueEdit, suggest_section};
 use signal_live_view::colors::{TAPE_GAFFER, name_colour, tape_for};
 use signal_live_view::menu::{Item, MoreButton, Picked, RowMenu, open_naming_under};
 use signal_live_view::tokens::{
-    CLEAR, DIM, FILL, FILL_ON, FOCUS_FG, FONT, HEADER_H, INK, INK_2, INK_3, LIVE, LIVE_BG, R, R_MD, RULE, RULE_STRONG, SHEET, SHEET_2, UP,
-    pick, tint,
+    CLEAR, DIM, FILL, FILL_ON, FOCUS_FG, FONT, HEADER_H, INK, INK_2, INK_3, LIVE, LIVE_BG, R, R_MD, RULE, RULE_STRONG, SHEET, SHEET_2,
+    SIDEBAR_W, UP, pick, tint,
 };
 use signal_widgets::PopupHost;
 
@@ -310,6 +311,10 @@ pub fn SetlistSide(
     #[props(default)] sections: Vec<(EntryId, Vec<SongSection>)>,
     #[props(default)] sets: Vec<SetlistCard>,
     #[props(default)] actions: Option<SetlistActions>,
+    /// The setlists' own pages, in place of the list of `sets`, where they
+    /// can be changed.
+    #[props(default)]
+    pages: Option<SetPages>,
     /// The rigs (profiles) a song can play, for its menu.
     #[props(default)]
     rigs: Vec<String>,
@@ -319,6 +324,11 @@ pub fn SetlistSide(
 ) -> Element {
     let query = use_signal(String::new);
     let mut panel = use_signal(|| None::<SidePanel>);
+    if let Some(pages) = pages.filter(|_| order.is_none() || panel() == Some(SidePanel::Sets)) {
+        return rsx! {
+            SetsHere { pages, closes: order.is_some(), on_close: move |()| panel.set(None) }
+        };
+    }
     let Some(order) = order else {
         return rsx! {
             section { "data-signal-setlist": "none", style: "flex: 1; min-height: 0; overflow-y: auto; background: {SHEET}; color: {INK}; font-family: {FONT};",
@@ -429,6 +439,67 @@ pub fn SetlistSide(
             }
             }
             {sheet}
+        }
+    }
+}
+
+/// The setlists' pages every app has (`launcher_view`), for the sidebar.
+#[derive(Clone, Copy, PartialEq)]
+pub struct SetPages {
+    pub home: Signal<Launcher>,
+    /// Where in them the sidebar is.
+    pub at: Signal<Where>,
+    pub order: Signal<Option<RunningOrder>>,
+    pub session: Signal<Option<SessionFacts>>,
+    pub song: Signal<Option<SongSheet>>,
+    /// Why the last change wasn't made.
+    pub refused: Signal<Option<String>>,
+    /// What a press does, and how the pages close.
+    pub on_does: EventHandler<(Does, EventHandler<()>)>,
+}
+
+/// The setlists over the sidebar, at its width: a set opened, made and
+/// changed as on every app's own page.
+#[component]
+fn SetsHere(pages: SetPages, closes: bool, on_close: EventHandler<()>) -> Element {
+    let width = use_signal(|| f64::from(SIDEBAR_W));
+    let mut refused = pages.refused;
+    rsx! {
+        section { "data-signal-setlist": "pages", style: "position: relative; height: 100%; flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: {SHEET}; font-family: {FONT}; color: {INK};",
+            if closes {
+                header { style: "flex: none; display: flex; align-items: center; height: 52px; padding: 0 6px 0 18px; border-bottom: 1px solid {RULE}; box-sizing: border-box;",
+                    div { style: "flex: 1; min-width: 0; font-size: 18px; font-weight: 750;", "Setlists" }
+                    button {
+                        "data-signal-sets-close": "",
+                        "aria-label": "Close the setlists",
+                        style: "width: 44px; height: 44px; border: none; background: transparent; color: {INK_2}; font-size: 22px; line-height: 1; cursor: pointer;",
+                        onclick: move |_| on_close.call(()),
+                        "×"
+                    }
+                }
+            }
+            div { style: "position: relative; flex: 1 1 0; min-height: 0; display: flex;",
+                launcher_view::LauncherPage {
+                    home: pages.home,
+                    at: pages.at,
+                    order: pages.order,
+                    session: pages.session,
+                    song: pages.song,
+                    width,
+                    page: rsx! {},
+                    foot: false,
+                    places: false,
+                    on_does: move |does| pages.on_does.call((does, on_close)),
+                }
+            }
+            if let Some(why) = refused() {
+                button {
+                    "data-signal-refused": "",
+                    style: "flex: none; padding: 10px 18px; border: none; border-top: 1px solid {RULE}; background: {SHEET_2}; color: {INK}; font-size: 13px; text-align: left; cursor: pointer;",
+                    onclick: move |_| refused.set(None),
+                    "{why}"
+                }
+            }
         }
     }
 }

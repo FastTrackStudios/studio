@@ -14,6 +14,8 @@ kind = "assembly"
 signal-pages.workspace = true
 signal-live-view.workspace = true
 launcher-model.workspace = true
+# The thread that keeps a change to the setlists.
+launcher-home.workspace = true
 # The set and its songs, from their folders.
 setlist.workspace = true
 setlist-files.workspace = true

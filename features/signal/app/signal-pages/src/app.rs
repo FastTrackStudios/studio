@@ -7,9 +7,11 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{Opened, Where};
+use launcher_model::editing::{self, Shelf};
+use launcher_model::navigation::{App, Opened, Place, Where};
 use launcher_model::phone_page::RigPage;
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
+use launcher_view::editing::{Change, Editing};
 use signal_live_view::status::EngineStatus;
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
 use signal_live_view::{Around, LiveRef, ProgramHost, RigHere, RigState, SongSwitch};
@@ -24,7 +26,7 @@ use crate::host::{Began, HostRef, RigNow, Transport};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
 use crate::new_rig::{NewRig, NewRigWindow};
-use crate::setlist_side::{SetlistActions, SetlistSide};
+use crate::setlist_side::{SetPages, SetlistActions, SetlistSide};
 use crate::song_strip::{BarSong, SongStrip, StripTransport, bar_song, playhead, section_at, tempo_text};
 use crate::window::{GROUNDS, RigTabs, ShellKeys, Strip, TabAsk, asked};
 
@@ -74,7 +76,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     if *shown_width.peek() != width {
         shown_width.set(width);
     }
-    let home = use_signal(|| host.0.launcher());
+    let mut home = use_signal(|| host.0.launcher());
     let opens_on = use_hook(|| host.0.opens_on());
     // The rigs open, each in its tab of the strip; Home when none is, or
     // when it's pressed. A host with the one rig (a controller) has no Home:
@@ -122,6 +124,38 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let mut position = use_signal(|| None::<f64>);
     let mut tempo = use_signal(|| None::<f64>);
     let mut auto = use_signal(|| host.0.auto_patches());
+    // The setlists changed on their pages: shown at once, kept by the host.
+    let mut shelf = use_signal(Shelf::default);
+    let mut refused = use_signal(|| None::<String>);
+    // Where the sidebar's setlists are ([`SetPages`]).
+    let mut sets_at = use_signal(|| Where {
+        app: App::Signal,
+        ..Where::at(Place::Setlists)
+    });
+    let change_sets = use_callback({
+        let host = host.clone();
+        move |change: Change| {
+            let after = shelf.peek().after(&change.actions);
+            match after {
+                Ok(after) => {
+                    let amended = order.peek().as_ref().and_then(|order| editing::amended(order, &after));
+                    if amended.is_some() {
+                        order.set(amended);
+                    }
+                    shelf.set(after);
+                    refused.set(None);
+                    host.0.keep_sets(change.actions, change.then);
+                }
+                Err(why) => refused.set(Some(why)),
+            }
+        }
+    });
+    if use_hook(|| host.0.edits_sets()) {
+        use_context_provider(|| Editing {
+            shelf: shelf.into(),
+            act: change_sets,
+        });
+    }
     {
         let host = host.clone();
         use_future(move || {
@@ -129,6 +163,26 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             async move {
                 loop {
                     let tick = host.0.tick();
+                    if let Some(kept) = host.0.sets_kept() {
+                        if kept.refused.is_some() {
+                            refused.set(kept.refused);
+                        }
+                        if *shelf.peek() != kept.shelf {
+                            shelf.set(kept.shelf);
+                            home.set(host.0.launcher());
+                        }
+                        let now = kept.then.clone().or_else(|| order.peek().as_ref().map(|order| order.id.clone()));
+                        let now = now.and_then(|set| host.0.order(&set));
+                        if *order.peek() != now {
+                            order.set(now);
+                        }
+                        if let Some(made) = kept.then {
+                            let next = sets_at.peek().push(Opened::Setlist(made.clone()));
+                            sets_at.set(next);
+                            let next = switch_set(&at.peek(), made);
+                            at.set(next);
+                        }
+                    }
                     if tick.rig_changed {
                         made += 1;
                     }
@@ -204,6 +258,37 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             // other apps' (refused by the model before it gets here).
             other => tracing::debug!(?other, "not Signal's"),
         }
+    };
+    // The sidebar's setlists: a set opened there is the one open; a song
+    // pressed is gone to, and they close.
+    let on_sets = {
+        let host = host.clone();
+        EventHandler::new(move |(does, close): (Does, EventHandler<()>)| {
+            let Does::Go(next) = does else { return };
+            let set = next.stack.iter().rev().find_map(|opened| match opened {
+                Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
+                Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
+            });
+            if let Some(set) = &set
+                && order.peek().as_ref().map(|order| &order.id) != Some(set)
+            {
+                order.set(host.0.order(set));
+                let now = switch_set(&at.peek(), set.clone());
+                at.set(now);
+            }
+            if rig_page(next.tab()).is_none() {
+                sets_at.set(next);
+                return;
+            }
+            let entry = order
+                .peek()
+                .as_ref()
+                .and_then(|order| order.songs().get(next.song).map(|row| row.entry));
+            if let Some(entry) = entry {
+                host.0.choose(entry);
+            }
+            close.call(());
+        })
     };
     // Past a phone's width, Signal's view is the rig's whole screen (top
     // row, sidebar, foot bar), the way old Signal's iPad layout had it; on a
@@ -385,7 +470,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             // The strip's Home, where the host has one.
             way_out: (!host.0.opens_rigs()).then(|| ("Rigs", EventHandler::new(move |()| choosing.set(true)))),
             narrow,
-            setlist: (order.read().is_some() || !home.read().setlists.is_empty()).then(|| rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
+            setlist: (order.read().is_some() || !home.read().setlists.is_empty() || host.0.edits_sets()).then(|| rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
+                pages: host.0.edits_sets().then(|| SetPages { home, at: sets_at, order, session, song, refused, on_does: on_sets }),
                 rigs: host.0.rigs(),
                 song_profiles: song_profiles(&host, order.read().as_ref(), edits()),
                 actions: SetlistActions {

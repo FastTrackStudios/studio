@@ -66,12 +66,17 @@ pub fn more_icon(more: More) -> I {
     }
 }
 
+/// Whether a phone's bar has the drawer of places ([`crate::LauncherPage`]'s `places`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HasPlaces(pub bool);
+
 /// A place's bar: no title (the sidebar or the foot already says where
 /// this is); on a phone the drawer's button, and the place's `tools`. A
 /// desktop with no tools has no bar.
 #[component]
 pub fn PlaceBar(phone: bool, on_press: EventHandler<Press>, #[props(default)] tools: Option<Element>) -> Element {
-    match (phone, tools) {
+    let drawer = phone && try_use_context::<HasPlaces>().is_none_or(|HasPlaces(has)| has);
+    match (drawer, tools) {
         (true, tools) => rsx! {
             Bar { menu: EventHandler::new(move |()| on_press.call(Press::Drawer(true))), tools: tools.unwrap_or(VNode::empty()) }
         },
