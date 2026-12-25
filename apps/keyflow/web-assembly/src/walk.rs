@@ -1048,11 +1048,20 @@ impl Walker {
         // As the window does at its own pace, 20 times a second.
         self.window.in_runtime(|| keyflow.follow_arrived());
         ARRIVED.fetch_add(u32::from(wrote.is_some()), Ordering::Relaxed);
-        // The page says what is selected as it draws.
+        if let Some(wrote) = wrote
+            && let Some(text) = self.pair(|pair| text_in(&pair.ours.0, pair.song))
+            && !text.contains(&wrote)
+        {
+            self.wrong
+                .get_or_insert(("lost", format!("what they wrote is gone as it came: {wrote}\n{text}")));
+        }
+        // The page says what is selected as it draws; nothing else comes meanwhile.
+        let waiting = std::mem::take(&mut self.coming);
         for _ in 0..2 {
             let now = self.tick();
             self.window.settle(now);
         }
+        self.coming = waiting;
         if let Some((words, true)) = selected
             && self.says_once(&words)
             && let Some((now, _)) = self.selected_bar()
@@ -1060,13 +1069,6 @@ impl Walker {
         {
             self.wrong
                 .get_or_insert(("another-bar", format!("selected was {words}, now it is {now}")));
-        }
-        if let Some(wrote) = wrote
-            && let Some(text) = self.pair(|pair| text_in(&pair.ours.0, pair.song))
-            && !text.contains(&wrote)
-        {
-            self.wrong
-                .get_or_insert(("lost", format!("what they wrote is gone as it came: {wrote}\n{text}")));
         }
     }
 
