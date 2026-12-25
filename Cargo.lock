@@ -13572,6 +13572,7 @@ dependencies = [
  "routing",
  "serde",
  "serde_json",
+ "session-chart",
  "show",
  "signal",
  "song-chart",
@@ -18025,6 +18026,7 @@ name = "project-document"
 version = "26.12.3"
 dependencies = [
  "automation-conformance",
+ "chart",
  "comping",
  "editing",
  "fixture",
@@ -18039,7 +18041,9 @@ dependencies = [
  "project",
  "project-conformance",
  "routing",
+ "session-chart",
  "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempo-map",
