@@ -26,6 +26,9 @@ impl Engine {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
                 lighting.take_hand(next);
+                // Lit though the transport has stopped, as a press is.
+                let live = lighting.live();
+                self.lights.set_hands(live.over_show, pressed(&live, next));
                 Ok(answer(serde_json::to_value(next)))
             }
             // The effect library (features/lighting/effects/WIRING.md):
@@ -138,6 +141,7 @@ impl Engine {
                 self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             ))),
             Action::Playback(press) => {
+                use transport::Transport as _;
                 let _one = self.pressing.lock().unwrap_or_else(PoisonError::into_inner);
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let reads = self.press_reads(&lighting);
@@ -145,10 +149,17 @@ impl Engine {
                     by: format!("person {}", request.by.person.0),
                 };
                 let was = lighting.live().masters.intensity;
-                let next = self
+                let at = self.playhead();
+                let mut next = self
                     .live_from(&lighting, &reads)
-                    .apply(&reads.desk, press, &by, self.playhead())
+                    .apply(&reads.desk, press, &by, at)
                     .map_err(Refusal::Playback)?;
+                // The timeline a select fades in along stands still: in at
+                // once, not dark till it plays.
+                if !self.transport.sent().playing {
+                    let coming = |state: &&mut playback::ColumnState| state.since == Some(at) && !state.live.is_empty();
+                    next.columns.values_mut().filter(coming).for_each(|state| state.arrive(at));
+                }
                 // The grand master scales every intensity as it leaves (the
                 // timeline's too), from the next frame; FX size and speed
                 // are the desk's clips' (desk-items).
@@ -165,7 +176,7 @@ impl Engine {
                     self.hold_output(&tests);
                 }
                 // Lit though the transport has stopped.
-                self.lights.set_hands(next.over_show, pressed(&next));
+                self.lights.set_hands(next.over_show, pressed(&next, lighting.hand()));
                 Ok(answer(serde_json::to_value(next)))
             }
             // What's pressed on the desk now, the holds that have ended
@@ -1076,10 +1087,11 @@ pub(crate) fn wire_heads(
 
 /// What hands have pressed on the desk, as one number (0: nothing): what a
 /// stopped transport's lights give way to (`dmx_outlet::Hands`).
-fn pressed(live: &playback::Live) -> u64 {
+fn pressed(live: &playback::Live, cue: Option<(show::CueListId, show::CueId)>) -> u64 {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let mut any = false;
+    let mut any = cue.is_some();
+    cue.map(|(list, cue)| (list.0, cue.0)).hash(&mut hasher);
     for (column, state) in &live.columns {
         let selected: &[playback::EntryId] = match &state.owner {
             playback::Owner::Hand { .. } => &state.live,

@@ -692,6 +692,13 @@ pub struct ColumnState {
     /// hold of the override rule starts. None while the timeline owns it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<f64>,
+    /// What it fades from: what a hand had on it when it was taken again.
+    /// None for a column that cuts, or that was the timeline's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaving: Option<Leaving>,
+    /// It has come in already: its fade doesn't run (again) from `since`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub arrived: bool,
     /// When its held entries last went down, in seconds of the timeline:
     /// where a flashed one-shot starts. None while nothing is held.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -705,6 +712,30 @@ pub struct ColumnState {
     /// there (owner, 2026-12-15).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub released: Vec<(String, f64)>,
+}
+
+/// What a column played before it was taken again ([`ColumnState::leaving`]).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Leaving {
+    pub live: Vec<EntryId>,
+    pub params: Params,
+}
+
+impl ColumnState {
+    /// What fades out from under the next thing selected on it.
+    fn left(&self) -> Option<Leaving> {
+        (self.owner != Owner::Timeline && !self.live.is_empty()).then(|| Leaving {
+            live: self.live.clone(),
+            params: self.params,
+        })
+    }
+
+    /// In already: held from `at`, with no fade to run.
+    pub fn arrive(&mut self, at: f64) {
+        self.since = Some(at);
+        self.leaving = None;
+        self.arrived = true;
+    }
 }
 
 /// Every column, live: what's selected, by whom, with what; and the
@@ -1033,6 +1064,7 @@ impl Live {
                     next.release_all(desk);
                     next.release_hits(desk, since);
                 }
+                let left = self.columns.get(id).and_then(ColumnState::left);
                 let state = next.columns.entry(*id).or_default();
                 match column.exclusive {
                     Exclusive::One => state.live = alloc::vec![*which],
@@ -1041,6 +1073,7 @@ impl Live {
                 }
                 state.owner = by.clone();
                 state.since = since;
+                (state.leaving, state.arrived) = (left, false);
             }
             PlaybackAction::ReleaseColumn { column: id } => {
                 let column = column(*id)?;
@@ -1052,6 +1085,7 @@ impl Live {
                 state.locked = false;
                 state.owner = by.clone();
                 state.since = since;
+                (state.leaving, state.arrived) = (None, false);
             }
             PlaybackAction::FlashEntry {
                 column: id,
@@ -1186,6 +1220,10 @@ impl Live {
             // Nor is a freeze: the engine holds it over the outlet.
             PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. } | PlaybackAction::Freeze { .. } => {}
         }
+        // Nothing fades out under what cuts in.
+        for state in next.columns.values_mut().filter(|state| state.params.fade <= 0.0) {
+            state.leaving = None;
+        }
         next.columns.retain(|_, state| *state != ColumnState::default());
         Ok(next)
     }
@@ -1218,6 +1256,7 @@ impl Live {
                 state.locked = false;
                 state.owner = Owner::Timeline;
                 state.since = None;
+                (state.leaving, state.arrived) = (None, false);
             }
         }
     }

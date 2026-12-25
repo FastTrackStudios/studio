@@ -372,7 +372,7 @@ pub fn values_of(
         let Some(set) = content(contribution, lists, show, stage, elapsed, (clock, clock), None) else {
             continue;
         };
-        out.add(set, contribution, relative(contribution, show), defaults);
+        out.add(set, contribution, relative(contribution, show), defaults, stage);
     }
     out.over(defaults, show)
 }
@@ -475,6 +475,7 @@ impl Layers {
         contribution: &Contribution,
         relative: bool,
         defaults: &HashMap<(ChanId, Attribute), f32>,
+        stage: &Stage,
     ) {
         let Layers {
             out,
@@ -501,6 +502,17 @@ impl Layers {
                     Some(point) => aims.points.insert(key.0, *point),
                     None => aims.points.remove(&key.0),
                 };
+            }
+            // A colour set outright is that, not the look's named one beneath.
+            if matches!(
+                key.1,
+                Attribute::ColorAdd {
+                    channel: fixture::ColorChannel::Red | fixture::ColorChannel::Green | fixture::ColorChannel::Blue
+                }
+            ) && !own.contains_key(&key.0)
+                && stage.mixes(key.0)
+            {
+                intents.remove(&key.0);
             }
             let value = if key.1 == Attribute::Dimmer { value * level } else { value };
             match contribution.blend {

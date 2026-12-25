@@ -1918,6 +1918,12 @@ impl CuePlayer {
         }
     }
 
+    /// Seconds the last take needs to arrive, its delays and fans with it.
+    #[must_use]
+    pub fn fade_secs(&self) -> f32 {
+        self.stack.last().map_or(0.0, |stage| stage.timing.span)
+    }
+
     /// What the take pinned last was still letting go of (`layers`, the
     /// next's, haven't it either) falls on in `timing` for what was left.
     fn go_on_falling(&self, layers: &Layers, timing: &mut StageTiming) {

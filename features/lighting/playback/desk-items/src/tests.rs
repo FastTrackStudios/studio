@@ -295,7 +295,12 @@ fn a_hands_select_holds_until_the_columns_next_clip() {
     let held = holds(&hand_at(5.0, &[select(COLOUR, 2)]), &starts, &tempo());
     assert_eq!(
         held.get(&COLOUR),
-        Some(&Hold { since: 5.0, until: 10.0 }),
+        Some(&Hold {
+            since: 5.0,
+            until: 10.0,
+            fade: 0.0,
+            cut: 5.0
+        }),
         "from the press to the next clip, not the one playing"
     );
 }
@@ -304,7 +309,16 @@ fn a_hands_select_holds_until_the_columns_next_clip() {
 fn with_no_next_clip_a_hold_lasts_sixteen_bars_and_a_lock_or_a_column_nobody_presses_until_released() {
     let starts = [(COLOUR, vec![2.0])].into_iter().collect();
     let held = holds(&hand_at(4.0, &[select(COLOUR, 2)]), &starts, &tempo());
-    assert_eq!(held[&COLOUR], Hold { since: 4.0, until: 36.0 }, "16 bars of 2 s");
+    assert_eq!(
+        held[&COLOUR],
+        Hold {
+            since: 4.0,
+            until: 36.0,
+            fade: 0.0,
+            cut: 4.0
+        },
+        "16 bars of 2 s"
+    );
     let locked = holds(
         &hand_at(4.0, &[select(COLOUR, 2), PlaybackAction::LockColumn { column: COLOUR, on: true }]),
         &starts,
@@ -343,7 +357,17 @@ fn a_hold_plays_the_hands_clip_inside_it_and_cuts_the_timelines_presses_out_of_i
         0,
         "covered whole: gone"
     );
-    let held = [(COLOUR, Hold { since: 3.0, until: 4.5 })].into_iter().collect();
+    let held = [(
+        COLOUR,
+        Hold {
+            since: 3.0,
+            until: 4.5,
+            fade: 0.0,
+            cut: 3.0,
+        },
+    )]
+    .into_iter()
+    .collect();
     let desk_clip = lights(&desk(), &hand_at(3.0, &[select(COLOUR, 2)]), &book(), &held, &tempo())
         .clips
         .into_values()
@@ -524,6 +548,77 @@ fn what_is_held_stays_held_when_the_playhead_goes_back() {
     assert!(held.since <= 2.0 && held.until == f64::INFINITY, "{held:?}");
     let later = expire_from(&back, &BTreeMap::new(), &tempo(), 40.0);
     assert_eq!(later, back, "and goes on");
+}
+
+/// A held look that faded in is in: gone back to the song's start, it doesn't
+/// go dark and fade in again.
+#[test]
+fn what_faded_in_does_not_fade_in_again_when_the_playhead_goes_back() {
+    let live = hand_at(30.0, &[select(LEVEL, 1), fading(LEVEL, 2.0)]);
+    let fade_in = |live: &Live| {
+        let holds = holds(live, &BTreeMap::new(), &tempo());
+        let lit = lights(&desk(), live, &book(), &holds, &tempo());
+        lit.clips.values().map(|c| c.fade_in).fold(0.0, f64::max)
+    };
+    assert!(fade_in(&live) > 0.0, "it fades in where it was taken");
+    for now in [0.0, 1.0, 20.0] {
+        assert_eq!(
+            fade_in(&expire_from(&live, &BTreeMap::new(), &tempo(), now)),
+            0.0,
+            "gone back to {now}"
+        );
+    }
+}
+
+fn fading(column: ColumnId, seconds: f32) -> PlaybackAction {
+    PlaybackAction::SetColumnParam {
+        column,
+        param: playback::Param::Fade,
+        value: seconds,
+    }
+}
+
+/// Another entry taken over a fade comes in over the one before, not from
+/// dark; what the song presses there plays on under a first one.
+#[test]
+fn a_crossfade_is_from_what_the_column_showed() {
+    let tempo = tempo();
+    let starts: BTreeMap<ColumnId, Vec<f64>> = [(LEVEL, vec![10.0, 36.0])].into_iter().collect();
+    let first = hand_at(20.0, &[select(LEVEL, 1), fading(LEVEL, 2.0)]);
+    let hold = holds(&first, &starts, &tempo)[&LEVEL];
+    assert_eq!((hold.since, hold.cut), (20.0, 22.0), "the song's press till it's in");
+
+    let by = first.columns[&LEVEL].owner.clone();
+    let again = first.apply(&desk(), &select(LEVEL, 1), &by, 30.0).unwrap();
+    let held = holds(&again, &starts, &tempo);
+    assert_eq!(held[&LEVEL].cut, 30.0, "a hand's before: the song's stays cut");
+    let lit = lights(&desk(), &again, &book(), &held, &tempo);
+    let mut clips: Vec<_> = lit
+        .clips
+        .values()
+        .map(|c| (c.priority, c.start, c.length.min(100.0), c.fade_in))
+        .collect();
+    clips.sort_by_key(|c| c.0);
+    let fade = tempo.beats_at(time::Seconds(2.0)).0;
+    let at = tempo.beats_at(time::Seconds(30.0)).0;
+    assert_eq!(clips.len(), 2, "{clips:?}");
+    assert_eq!((clips[0].1, clips[0].3), (at, 0.0), "the one before, whole: {clips:?}");
+    assert!((clips[0].2 - fade).abs() < 1e-9, "till the other is in: {clips:?}");
+    assert!((clips[1].3 - fade).abs() < 1e-9 && clips[1].1 == at, "over it: {clips:?}");
+}
+
+/// A flash is at once, whatever its column fades its selects over.
+#[test]
+fn a_flash_does_not_fade_in() {
+    let flash = |down| PlaybackAction::FlashEntry {
+        column: HITS,
+        entry: EntryId(1),
+        down,
+    };
+    let live = hand_at(4.0, &[fading(HITS, 2.0), flash(true)]);
+    let lit = lights(&desk(), &live, &book(), &holds(&live, &BTreeMap::new(), &tempo()), &tempo());
+    let fades: Vec<f64> = lit.clips.values().map(|c| c.fade_in).collect();
+    assert_eq!(fades, [0.0]);
 }
 
 /// On a column the song plays too: gone back, it's held from there to the

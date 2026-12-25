@@ -212,3 +212,24 @@ fn with_the_only_track_muted_the_look_goes_and_the_hand_still_plays() {
     let ((dimmer, _, blue), _) = play(&mut one, &mut two, &mut universe);
     assert!(dimmer > 100 && blue > 100, "{dimmer}, {blue}");
 }
+
+/// A cue taken by hand is the show there: what the cues before it set and it
+/// doesn't tracks into it, however it's reached.
+#[test]
+fn a_cue_taken_by_hand_has_what_tracks_into_it() {
+    for before in [None, Some(CueId(1)), Some(CueId(3))] {
+        let source = LightingSource::default();
+        source.set(stage(), &show());
+        let (mut one, mut two) = (track(&source), track(&source));
+        let mut universe = Universe::new(1);
+        follow(&one, &two, &[], &[]);
+        if let Some(before) = before {
+            source.take_hand(Some((CueListId(1), before)));
+            play(&mut one, &mut two, &mut universe);
+        }
+        source.take_hand(Some((CueListId(1), CueId(2))));
+        let ((dimmer, red, blue), _) = play(&mut one, &mut two, &mut universe);
+        assert_eq!((red, blue), (255, 255), "after {before:?}: cue 1's red under cue 2's blue");
+        assert!((127..=128).contains(&dimmer), "after {before:?}: {dimmer}");
+    }
+}

@@ -526,6 +526,8 @@ impl Live {
         let held: Vec<_> = held
             .map(|(id, state)| (*id, state.held.clone(), state.owner.clone(), state.since))
             .collect();
+        let mut left: alloc::collections::BTreeMap<_, _> =
+            self.columns.iter().filter_map(|(id, state)| Some((*id, state.left()?))).collect();
         self.release_all_but(desk, keep);
         for (column, held, owner, since) in held {
             let state = self.columns.entry(column).or_default();
@@ -548,6 +550,7 @@ impl Live {
             state.params = each.params;
             state.owner = by.clone();
             state.since = since;
+            (state.leaving, state.arrived) = (left.remove(&column.id), false);
         }
     }
 }

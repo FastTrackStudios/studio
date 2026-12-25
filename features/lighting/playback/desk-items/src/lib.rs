@@ -182,6 +182,11 @@ fn clip(
 pub struct Hold {
     pub since: f64,
     pub until: f64,
+    /// Seconds it fades in over, from `since`.
+    pub fade: f64,
+    /// Where the timeline's own presses stop: once it has faded in over
+    /// them, or at `since` when it fades in over what a hand had there.
+    pub cut: f64,
 }
 
 /// Every column someone other than the timeline holds, and when.
@@ -274,7 +279,17 @@ pub fn holds(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMa
                         .0
                 }),
             };
-            (*column, Hold { since, until })
+            let fade = if state.arrived {
+                0.0
+            } else {
+                f64::from(state.params.fade).max(0.0)
+            };
+            let cut = if state.leaving.is_some() {
+                since
+            } else {
+                (since + fade).min(until)
+            };
+            (*column, Hold { since, until, fade, cut })
         })
         .collect()
 }
@@ -309,7 +324,7 @@ pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &T
     for (column, state) in &mut next.columns {
         if held.contains_key(column) && state.since.is_some_and(|since| since > now) {
             // Come in already: it doesn't fade in again.
-            state.since = Some((now - f64::from(state.params.fade)).max(0.0));
+            state.arrive(now);
         }
         if state.flashed.is_some_and(|down| down > now) {
             state.flashed = Some(now);
@@ -323,6 +338,7 @@ pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &T
             state.live.clear();
             state.owner = Owner::Timeline;
             state.since = None;
+            (state.leaving, state.arrived) = (None, false);
         }
     }
     next.columns.retain(|_, state| *state != playback::ColumnState::default());
@@ -351,10 +367,17 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             Some(hold) => (beat(hold.since), FOREVER_BEATS),
             None => (0.0, FOREVER_BEATS),
         };
-        let selected = state.live.iter().map(|id| (id, held));
+        // A hand's select fades in from when it was taken, its seconds
+        // made beats there.
+        let fade = match holds.get(&column.id) {
+            Some(hold) if hold.fade > 0.0 => (beat(hold.since + hold.fade) - held.0).min(held.1),
+            _ => 0.0,
+        };
+        let selected = state.live.iter().map(|id| (id, held, fade));
         // Held from when it went down (a one-shot plays from there).
         let down = state.flashed.map_or(0.0, beat);
-        let flashed = state.held.iter().map(|id| (id, (down, FOREVER_BEATS)));
+        // At once, whatever the column fades its selects over.
+        let flashed = state.held.iter().map(|id| (id, (down, FOREVER_BEATS), 0.0));
         // Library effects flashed with no entry: each as its own effect clip.
         // Held, it holds at its peak ([`HOLD_PARAM`]: a one-shot's trigger
         // snaps and holds); let go, it fires again from then, which lets the
@@ -397,7 +420,22 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             clips.insert(made.id, made);
             next += 1;
         }
-        for (id, time) in selected.chain(flashed) {
+        // What it had before, under what fades in over it (an effect moves
+        // what's there, so there's no gap to fill).
+        for id in state.leaving.iter().flat_map(|left| &left.live) {
+            if fade <= 0.0 || column.family == Family::Fx {
+                break;
+            }
+            let Some(content) = column.entry(*id).and_then(|entry| content(entry, column.family, palettes)) else {
+                continue;
+            };
+            let params = state.leaving.as_ref().map_or(&state.params, |left| &left.params);
+            let mut under = clip(next, column, content, params, &live.masters, (held.0, fade), 0.0);
+            under.priority -= 1;
+            clips.insert(under.id, under);
+            next += 1;
+        }
+        for (id, time, fade) in selected.chain(flashed) {
             let Some(entry) = column.entry(*id) else { continue };
             let Some(content) = content(entry, column.family, palettes) else {
                 continue;
@@ -405,12 +443,6 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             if time.1 <= 0.0 {
                 continue;
             }
-            // A hand's select fades in from when it was taken, its seconds
-            // made beats there.
-            let fade = match holds.get(&column.id) {
-                Some(hold) if state.params.fade > 0.0 => beat(hold.since + f64::from(state.params.fade)) - beat(hold.since),
-                _ => 0.0,
-            };
             let made = clip(next, column, content, &state.params, &live.masters, time, fade);
             clips.insert(made.id, made);
             next += 1;
@@ -575,7 +607,7 @@ pub fn resolve_item(item: &item::Item, desk: &Desk, palettes: &palette::Palettes
             let held = |column: ColumnId| {
                 holds
                     .get(&column)
-                    .map(|hold| (place.beat(hold.since, tempo), place.beat(hold.until, tempo)))
+                    .map(|hold| (place.beat(hold.cut, tempo), place.beat(hold.until, tempo)))
             };
             item::Item {
                 data: resolve(&lighting, desk, palettes, &held).to_data(),

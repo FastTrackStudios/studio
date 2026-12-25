@@ -386,6 +386,47 @@ struct HandTake {
     player: CuePlayer,
     /// Seconds since it was taken, on wall time.
     elapsed: f32,
+    /// Not shown yet: its time starts at its first frame.
+    fresh: bool,
+}
+
+/// A cue taken by hand, as [`PlayingItems`] plays it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TakenCue {
+    pub list: show::CueListId,
+    pub cue: show::CueId,
+    /// The cue of the same list a hand had taken before: what it fades from.
+    pub from: Option<show::CueId>,
+}
+
+impl HandTake {
+    /// `taken` as its list has it: with what tracks into it from the cues
+    /// before, fading from the one taken before (landed), or from what's
+    /// under it. None when it's in no list.
+    fn of(taken: TakenCue, lists: &Lists, show: &Show<'_>) -> Option<HandTake> {
+        let cues = lists.get(&taken.list)?;
+        let place = |cue| cues.iter().position(|(id, _)| *id == cue);
+        let at = place(taken.cue)?;
+        let mut player = CuePlayer::new(cues.iter().map(|(_, cue)| cue.clone()).collect());
+        if let Some(from) = taken.from.and_then(place) {
+            player.jump_to_end_of(from, show);
+            player.pin();
+        }
+        player.load(at);
+        player.go(show);
+        player.prepare(show);
+        Some(HandTake {
+            cue: (taken.list, taken.cue),
+            player,
+            elapsed: 0.0,
+            fresh: true,
+        })
+    }
+
+    /// Its fade still runs, or hasn't begun.
+    fn fading(&self) -> bool {
+        self.fresh || self.elapsed < self.player.fade_secs()
+    }
 }
 
 /// What [`ItemLights::build`] plays.
@@ -398,8 +439,8 @@ pub struct PlayingItems<'s> {
     pub tempo: &'s TempoMap,
     pub rate: SampleRate,
     pub hz: u32,
-    /// The cue taken by hand, if one is (list, cue): played over the items.
-    pub hand: Option<(show::CueListId, show::CueId)>,
+    /// The cue taken by hand, if one is: played over the items.
+    pub hand: Option<TakenCue>,
 }
 
 /// What a contribution found in a frame plays from.
@@ -530,21 +571,13 @@ impl ItemLights {
         let clips = prepare(stage, lists, &items, tempo, start);
         let stacks = stacks(stage, &items, tempo, &song, (*rate, *hz, start), before);
         let triggers = hits(stage, &items, tempo, &song);
-        let hand = hand.and_then(|(list, cue)| {
-            let taken = lists.get(&list)?.iter().find(|(id, _)| *id == cue)?.1.clone();
+        let hand = hand.and_then(|taken| {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let bpm = tempo.tempo_at(Seconds(0.0)) as f32;
             let mut speeds = default_speeds();
             speeds.insert("Song".to_string(), bpm);
             let show = stage.show(&speeds);
-            let mut player = CuePlayer::new(vec![taken]);
-            player.go(&show);
-            player.prepare(&show);
-            Some(HandTake {
-                cue: (list, cue),
-                player,
-                elapsed: 0.0,
-            })
+            HandTake::of(taken, lists, &show)
         });
         let end = items.iter().map(|(item, _)| item.end()).fold(0.0, f64::max);
         let per_frame = per_frame_playing(stage, &clips);
@@ -622,7 +655,7 @@ impl ItemLights {
         }
         trial.state.last_k = None;
         if let Some(hand) = trial.state.hand.as_mut() {
-            hand.elapsed = 0.0;
+            (hand.elapsed, hand.fresh) = (0.0, true);
         }
         let target_cap = most.saturating_mul(2).max(1 << 20);
         if trial.arena.allocated_bytes() < target_cap {
@@ -1270,9 +1303,9 @@ impl ItemLights {
                         None => aims.remove(&key.0),
                     };
                 }
-                // A colour an effect sets outright is that, not the look's
-                // named one beneath.
-                if played_per_frame
+                // A colour set outright is that, not the look's named one
+                // beneath.
+                if (played_per_frame || !own.contains_key(&key.0))
                     && matches!(
                         key.1,
                         Attribute::ColorAdd {
@@ -1332,12 +1365,30 @@ impl ItemLights {
         // The hand take, over everything: the latest for what it sets, the
         // higher of the two for a dimmer.
         if let Some(hand) = hand.as_mut().filter(|_| seen && held_at.is_none()) {
-            hand.elapsed += wall_dt.max(0.0);
+            if !std::mem::take(&mut hand.fresh) {
+                hand.elapsed += wall_dt.max(0.0);
+            }
             hand.player.set_elapsed(hand.elapsed);
             hand.player.set_clock(clock);
             hand.player.set_song_clock(song_clock);
-            let (values, own) = hand.player.output_in(&show, &none, &floor);
+            // It fades in from what's under it.
+            let mut under = alloc.map();
+            under.extend(defaults.get().iter().map(|(k, v)| (k.clone(), *v)));
+            under.extend(out.iter().map(|(k, v)| (k.clone(), *v)));
+            let (values, own) = hand.player.output_in(&show, &none, &under);
             for (key, value) in values {
+                // A colour it sets outright isn't the look's named one.
+                if matches!(
+                    key.1,
+                    Attribute::ColorAdd {
+                        channel: fixture::ColorChannel::Red | fixture::ColorChannel::Green | fixture::ColorChannel::Blue
+                    }
+                ) && !own.contains_key(&key.0)
+                    && under.get(&key).is_none_or(|under| (under - value).abs() > f32::EPSILON)
+                    && stage.mixes(key.0)
+                {
+                    intents.remove(&key.0);
+                }
                 if key.1 == Attribute::Dimmer {
                     let slot = out.entry(key).or_insert(value);
                     *slot = slot.max(value);
@@ -1737,7 +1788,7 @@ impl crate::tick::Evaluate for ItemLights {
         if let (Some(new), Some(old)) = (self.state.hand.as_mut(), older.state.hand.as_ref())
             && new.cue == old.cue
         {
-            new.elapsed = old.elapsed;
+            (new.elapsed, new.fresh) = (old.elapsed, old.fresh);
         }
         // What the safety stage remembers: an edit doesn't start the count
         // of the last second's flashes again.
@@ -1771,9 +1822,11 @@ impl crate::tick::Evaluate for ItemLights {
         }
     }
     /// A head turning at its movement limit's speed goes on turning while the
-    /// transport stands still: its frames are the engine clock's.
+    /// transport stands still: its frames are the engine clock's. So does the
+    /// fade of a cue taken by hand, where the show is seen.
     fn hand_on(&self) -> bool {
-        self.safety.as_ref().is_some_and(|(_, state)| state.moving())
+        let seen = matches!(self.state.shown, Shown::All | Shown::Returning { .. });
+        self.safety.as_ref().is_some_and(|(_, state)| state.moving()) || (seen && self.state.hand.as_ref().is_some_and(HandTake::fading))
     }
     fn safety(&self) -> light_safety_engine::SafetyReading {
         self.reading

@@ -32,7 +32,7 @@ use item::{Item, ItemId, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::Stage;
 use show_cook::items::{Lists, lists};
-use show_cook::live_items::{DeskOverlay, ItemLights, Played, PlayingItems, ShowAs, prepare_overlay};
+use show_cook::live_items::{DeskOverlay, ItemLights, Played, PlayingItems, ShowAs, TakenCue, prepare_overlay};
 use show_cook::tick::{self, Control, Running, SafetyTotals, Stamp, Tick};
 use std::sync::atomic::Ordering;
 use tempo_map::TempoMap;
@@ -250,7 +250,7 @@ struct Shared {
     /// muted, its last item gone), or the desk would be dead with them.
     led: Option<TrackId>,
     /// The cue taken by hand, played over every item (by the leader).
-    hand: Option<(show::CueListId, show::CueId)>,
+    hand: Option<TakenCue>,
     tempo: Option<TempoMap>,
     players: Vec<Weak<Core>>,
     /// Held ([`LightingSource::hold`]): changes wait for the hold to end,
@@ -590,10 +590,15 @@ impl LightingSource {
     /// go of it, so the items show again). Every player builds again.
     pub fn take_hand(&self, hand: Option<(show::CueListId, show::CueId)>) {
         let mut shared = self.lock();
-        if shared.hand == hand {
+        let was = shared.hand.map(|taken| (taken.list, taken.cue));
+        if was == hand {
             return;
         }
-        shared.hand = hand;
+        shared.hand = hand.map(|(list, cue)| TakenCue {
+            list,
+            cue,
+            from: was.filter(|(before, _)| *before == list).map(|(_, cue)| cue),
+        });
         shared.whole = true;
         drop(shared);
         self.rebuild();
@@ -620,7 +625,7 @@ impl LightingSource {
     /// The cue taken by hand, if one is.
     #[must_use]
     pub fn hand(&self) -> Option<(show::CueListId, show::CueId)> {
-        self.lock().hand
+        self.lock().hand.map(|taken| (taken.list, taken.cue))
     }
 
     #[must_use]
