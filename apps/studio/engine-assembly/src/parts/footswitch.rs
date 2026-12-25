@@ -11,10 +11,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{self, Receiver, Sender},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use midi_device::PortId;
-use signal_performance::setup::Controller;
+use signal_performance::{PerformAction, setup::Controller};
 
 /// How often the ports are looked through for the controller.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -27,8 +27,8 @@ pub type Press = (usize, bool);
 
 /// The controller being listened for.
 pub(crate) struct Footswitch {
-    /// The presses, in the order they came.
-    presses: Mutex<Receiver<Press>>,
+    /// The presses, in the order they came, each with when it did.
+    presses: Mutex<Receiver<(Instant, Press)>>,
     /// The port it's heard on, while it is.
     connected: Arc<Mutex<Option<String>>>,
     /// Said when it's let go of: the thread gives the port up.
@@ -43,7 +43,18 @@ impl Drop for Footswitch {
 
 impl signal_performance::FootController for Footswitch {
     fn take_presses(&self) -> Vec<(usize, bool)> {
-        self.presses.lock().unwrap_or_else(PoisonError::into_inner).try_iter().collect()
+        let presses = self.presses.lock().unwrap_or_else(PoisonError::into_inner);
+        presses.try_iter().map(|(_, press)| press).collect()
+    }
+
+    /// Each as long ago as the foot was: a tempo tapped is as steady as it,
+    /// not as the window that looks.
+    fn take_aged(&self) -> Vec<(PerformAction, Duration)> {
+        let presses = self.presses.lock().unwrap_or_else(PoisonError::into_inner);
+        presses
+            .try_iter()
+            .map(|(at, (switch, hold))| (PerformAction::Press { switch, hold }, at.elapsed()))
+            .collect()
     }
 
     fn connected(&self) -> Option<String> {
@@ -76,7 +87,7 @@ pub(crate) fn listen(ports: Arc<midi_ports::MidiPorts>, controller: Controller) 
 fn look(
     ports: &midi_ports::MidiPorts,
     controller: &Controller,
-    pressed: &Sender<Press>,
+    pressed: &Sender<(Instant, Press)>,
     connected: &Mutex<Option<String>>,
     done: &AtomicBool,
 ) {
@@ -109,7 +120,7 @@ fn look(
             _ => {}
         }
         // Until the next look, hand on what it plays.
-        let until = std::time::Instant::now() + LOOK_EVERY;
+        let until = Instant::now() + LOOK_EVERY;
         loop {
             if done.load(Ordering::Acquire) {
                 // Let go of: the port is the next listener's, who may have it
@@ -121,7 +132,7 @@ fn look(
                 }
                 return;
             }
-            let left = until.saturating_duration_since(std::time::Instant::now());
+            let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
             }
@@ -132,7 +143,7 @@ fn look(
             match from.recv_timeout(left.min(DONE_EVERY)) {
                 Ok((_, bytes)) => {
                     if let Some(press) = controller.pressed(controller.channel, &bytes)
-                        && pressed.send(press).is_err()
+                        && pressed.send((Instant::now(), press)).is_err()
                     {
                         // No one's listening for presses: the app is closing.
                         return;
@@ -152,8 +163,6 @@ fn look(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use midi_ports::{Clock, fake::Computer};
     use signal_performance::{
         FootController,
@@ -199,5 +208,14 @@ mod tests {
             !presses.is_empty()
         });
         assert_eq!(presses, [(2, false)]);
+        // Looked at late: how long ago it was is said.
+        pedal.send(&[0xb0, 80, 127]);
+        let sent = Instant::now();
+        until("a while", || sent.elapsed() > Duration::from_millis(300));
+        let aged = second.take_aged();
+        let [(PerformAction::Press { switch: 2, hold: false }, ago)] = aged[..] else {
+            panic!("{aged:?}");
+        };
+        assert!(ago > Duration::from_millis(50), "{ago:?}");
     }
 }

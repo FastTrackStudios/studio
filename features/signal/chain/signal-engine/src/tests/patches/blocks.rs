@@ -78,6 +78,40 @@ impl Processor for Keyed {
     }
 }
 
+/// Its input while channel 2's pedal is down and its wheel is up.
+#[derive(Default)]
+struct Pedalled {
+    pedal: bool,
+    wheel: bool,
+}
+
+impl Processor for Pedalled {
+    fn name(&self) -> &'static str {
+        "pedalled"
+    }
+    fn ports(&self) -> &[Port] {
+        KEYED
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(input), Some(midi), Some(output)) = (inputs.get::<Audio>(0), inputs.get::<Midi>(1), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        for event in midi.as_slice() {
+            match event.bytes {
+                [0xb1, 64, value] => self.pedal = value >= 64,
+                [0xe1, _, value] => self.wheel = value > 64,
+                _ => {}
+            }
+        }
+        if self.pedal && self.wheel {
+            for channel in 0..output.channels() {
+                let frames = block.frames as usize;
+                output.channel_mut(channel)[..frames].copy_from_slice(&input.channel(0)[..frames]);
+            }
+        }
+    }
+}
+
 /// How much later `echo` plays its input again.
 pub const ECHO: usize = 24_000;
 
@@ -168,6 +202,7 @@ pub fn make() -> MakeBlock {
     Arc::new(|block: &signal::Block, _making: Making| {
         let start = match block.kind.processor().to_string().trim_start_matches("fts:") {
             "keyed" => return Ok(plain(Box::new(Keyed { held: false }))),
+            "pedalled" => return Ok(plain(Box::new(Pedalled::default()))),
             "ahead" => {
                 return Ok(plain(Box::new(Ahead {
                     line: vec![0.0; AHEAD],

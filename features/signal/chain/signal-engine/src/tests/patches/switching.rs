@@ -429,6 +429,35 @@ fn a_blocks_midi_is_the_rigs() {
     assert!(last.iter().all(|sample| *sample == 0.0), "let go of");
 }
 
+/// The pedal and the pitch wheel moved while a block that listens was out of
+/// the sound, on another channel than the first: it has them when it's back.
+#[test]
+fn the_pedal_and_the_wheel_are_where_they_were_left() {
+    for back in [false, true] {
+        let (control, mut rig) = rig(vec![("a", chain(&[("k", "pedalled")]))], "a");
+        assert!(control.bypass("a", "k", true));
+        let mut buffers = Rig::new(&rig, &FORMAT);
+        let mut run = |n: u64, events: &[[u8; 3]]| {
+            for channel in buffers.input::<Audio>(0).expect("an input").channels_mut() {
+                channel[..128].fill(0.5);
+            }
+            let midi = buffers.input::<Midi>(1).expect("the rig takes MIDI");
+            midi.clear();
+            for bytes in events {
+                midi.push(MidiEvent { offset: 0, bytes: *bytes });
+            }
+            buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+            buffers.output::<Audio>(0).expect("an output").channel(0)[..128].to_vec()
+        };
+        (0..40).for_each(|n| drop(run(n, &[])));
+        run(40, &[[0xb1, 64, 127], [0xe1, 0, 96]]);
+        run(41, if back { &[[0xe1, 0, 64]] } else { &[] });
+        assert!(control.bypass("a", "k", false));
+        let last = (42..60).map(|n| run(n, &[])).last().expect("blocks");
+        assert_eq!(last.iter().all(|sample| *sample > 0.0), !back, "back {back}");
+    }
+}
+
 /// A chord held while a block that listens was out of the sound is that
 /// block's when it comes back; a key let go of meanwhile isn't.
 #[test]

@@ -829,6 +829,7 @@ impl Desktop {
     fn go(&self, place: Place) {
         let mut state = self.state.borrow_mut();
         state.place = Some(place);
+        self.leave_stopped();
         self.cue(&mut state);
         Self::play_place(&state);
     }

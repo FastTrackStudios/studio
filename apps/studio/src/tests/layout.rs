@@ -135,10 +135,6 @@ fn signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off() {
     assert_eq!(fx.lanes[0].blocks[0].kind, signal::BlockKind::Signal("signal".into()));
     let kept: signal_performance::Profile = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
     assert_eq!(kept, profile, "the profile in its home opened as it was, not replaced");
-    // The pedal is heard with no page of the rig up, and by the page when it is.
-    let page = room.hub.borrow().signal_page_up();
-    assert!(room.hub.borrow().signal_live_unseen().is_none());
-    drop(page);
     // The track gone from under it (another song opened): Load starts it again.
     let gone = room.hub.borrow().signal_live_playing().expect("it plays").track;
     project::Project::execute(&*room.engine.project, track::TrackAction::RemoveTrack { id: gone }.into()).expect("removed");

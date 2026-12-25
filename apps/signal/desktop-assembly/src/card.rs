@@ -8,7 +8,6 @@
 //! ([`signal_engine::rack`]), so going from one rig to another neither
 //! closes it nor clicks. It closes with the last rig on it.
 
-use std::any::Any;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{
@@ -52,13 +51,28 @@ pub struct SharedCard {
 
 /// The card kept open, whether or not a rig is on it, until this is dropped.
 pub struct Held {
-    _card: Box<dyn Any + Send + Sync>,
+    /// Whether it plays nothing any more; it has the card in it.
+    closed: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Held {
-    /// Whatever keeps the card open.
-    pub fn new(card: impl Any + Send + Sync) -> Held {
-        Held { _card: Box::new(card) }
+    /// Whatever keeps the card open; never closed under it.
+    pub fn new(card: impl Send + Sync + 'static) -> Held {
+        Held::of(card, |_| false)
+    }
+
+    /// `card` kept open, and how to ask whether it was closed under it (its
+    /// interface unplugged, or another opened).
+    pub fn of<C: Send + Sync + 'static>(card: C, closed: impl Fn(&C) -> bool + Send + Sync + 'static) -> Held {
+        Held {
+            closed: Box::new(move || closed(&card)),
+        }
+    }
+
+    /// Whether what it holds plays nothing any more: to be held again.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        (self.closed)()
     }
 }
 
@@ -85,9 +99,10 @@ impl SharedCard {
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner).upgrade();
         // One whose device went away plays nothing: opened again.
         match open.filter(|card| !card.is_closed()) {
-            Some(card) => Ok(Held::new(card)),
-            None => Ok(Held::new(self.card(setup)?)),
+            Some(card) => Ok(card),
+            None => self.card(setup),
         }
+        .map(|card| Held::of(card, |card| card.is_closed()))
     }
 
     /// The rig of `profile` on the interface `setup` names (its device,

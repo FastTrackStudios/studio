@@ -82,6 +82,57 @@ fn a_song_with_no_rig_of_its_own_is_played_on_the_players() {
     assert_eq!(told(&desktop), [on_guitar], "played on the guitar, once");
 }
 
+/// A song's own values reach every patch of the rig, and are taken back by
+/// the next song, with only the patch playing built again: the rest are
+/// told, as reading all their captures again would hold up the pedal.
+#[test]
+fn a_songs_values_are_told_and_only_what_plays_is_built() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench, guitar, _) = both(home.path());
+    desktop.show_rig(guitar);
+    let rig = bench.rig(GUITAR);
+    let playing = rig.told().playing;
+    let (other, block) = rig
+        .told()
+        .patches
+        .into_iter()
+        .filter(|(id, _)| *id != playing)
+        .find_map(|(id, chain)| {
+            let mut blocks = chain.lanes.into_iter().flat_map(|lane| lane.blocks);
+            Some((id, blocks.find(|block| !block.params.is_empty())?))
+        })
+        .expect("another patch with a block");
+    let (key, was) = block
+        .params
+        .iter()
+        .next()
+        .map(|(key, value)| (key.clone(), *value))
+        .expect("a value");
+    let own = was + 0.125;
+    set(&desktop, &["One", "Two", "Three"]);
+    desktop.tick();
+    let mut overrides = SongOverrides::default();
+    overrides
+        .edit(&signal_cues::OverrideEdit::Set {
+            scope: signal_cues::Scope::Song,
+            block: block.id.clone(),
+            param: key.clone(),
+            value: own,
+        })
+        .expect("the song's");
+    desktop.state.borrow_mut().sheet.overrides.insert("Two".into(), overrides);
+    let value = || rig.told().values[&(other.clone(), block.id.clone())][&key];
+    for (song, wanted) in [(1, own), (2, was)] {
+        desktop.state.borrow_mut().place = Some(Place { song, cue: 0 });
+        desktop.tick();
+        assert!((value() - wanted).abs() < 1e-9, "song {song}: {}", value());
+        let told = rig.told();
+        let built = told.patches.iter().find(|(id, _)| *id == other).expect("the patch");
+        let as_built = built.1.lanes.iter().flat_map(|lane| &lane.blocks).find(|each| each.id == block.id);
+        assert_eq!(as_built.expect("the block").params[&key], was, "not built again");
+    }
+}
+
 /// The player went to another rig by hand during such a song: they stay.
 #[test]
 fn a_rig_picked_by_hand_during_a_song_is_kept() {

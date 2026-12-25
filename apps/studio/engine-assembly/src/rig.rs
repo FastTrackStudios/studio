@@ -357,6 +357,11 @@ impl LiveRig for EngineRig {
         parameters_of(block, &self.engine.built_ins())
     }
     fn health(&self) -> DeviceHealth {
+        // Asked for every so often: when patches cut off mid-tail are made
+        // fresh.
+        if let Some(control) = self.control() {
+            freshen(&control);
+        }
         let status = self.engine.device_status();
         DeviceHealth {
             xruns: status.xruns,

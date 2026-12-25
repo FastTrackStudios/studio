@@ -434,12 +434,7 @@ impl Desktop {
             signal_cues::step(&sections, on, forward)
         };
         state.place = Some(at);
-        // Stopped, Play is from where the set is.
-        if let Some(song) = &self.song
-            && song.now().is_some_and(|on| !on.playing)
-        {
-            song.forget();
-        }
+        self.leave_stopped();
         self.cue(state);
     }
 
@@ -1179,6 +1174,16 @@ impl Desktop {
         })
     }
 
+    /// The set goes somewhere by foot or by an agent: a song stopped here is
+    /// let go, as Play is from where the set is then. One playing plays on.
+    fn leave_stopped(&self) {
+        if let Some(song) = &self.song
+            && song.now().is_some_and(|on| !on.playing)
+        {
+            song.forget();
+        }
+    }
+
     /// The set goes to `entry`: another song played here is let go, and so is
     /// this one where it was stopped, as Play is from where the set is then.
     fn leave_song(&self, entry: EntryId) {
@@ -1243,7 +1248,11 @@ impl SignalHost for Desktop {
         let edited = state.set.as_ref() == Some(set) && !state.songs.is_empty();
         state.set = Some(set.clone());
         if !edited {
-            // Another set's entries have the same numbers.
+            // Another set's entries have the same numbers: its song would
+            // be taken for one of this set's.
+            if let Some(song) = &self.song {
+                song.forget();
+            }
             state.heard = None;
             state.auto.another_set();
         }
@@ -1576,12 +1585,11 @@ impl SignalHost for Desktop {
             .as_ref()
             .and_then(|set| crate::song::table_start(&self.store.folders().setlists, &set.0, entry.0));
         let song_start = || {
-            self.song(entry).and_then(|song| {
-                song.markers
-                    .iter()
-                    .find(|marker| marker.name == "SONGSTART")
-                    .map(|marker| marker.at)
-            })
+            let folder = {
+                let state = self.state.borrow();
+                state.folders.iter().find(|(each, _)| *each == entry)?.1.clone()?
+            };
+            crate::song::marker_at(&session_file(Path::new(&folder))?, "SONGSTART")
         };
         let start = signal_arrangement_view::timeline::entry_start(part, table, if part.or(table).is_some() { None } else { song_start() });
         tracing::debug!(entry = entry.0, ?part, ?table, start, "signal: where the entry starts its song");
@@ -2002,6 +2010,15 @@ impl SignalHost for Desktop {
             // A show is followed: its sound is its own.
             (Links::Device { follow: Some(_), .. } | Links::Controller { .. }, Some(song)) => song.forget(),
             (_, Some(song)) => {
+                // Stepped on from while it played, and stopped or over since:
+                // where it was is no place in the song the set is on.
+                let set_on = state.place.and_then(|at| state.songs.get(at.song)).map(|(entry, _)| *entry);
+                if song
+                    .now()
+                    .is_some_and(|on| !on.playing && set_on.is_some_and(|entry| entry != on.entry))
+                {
+                    song.forget();
+                }
                 let on = song.now();
                 transport = Some(on.is_some_and(|on| on.playing));
                 // Stopped, the set is the player's to step through.

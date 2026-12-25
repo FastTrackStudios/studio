@@ -151,7 +151,20 @@ impl Desktop {
         } else {
             scenes.into_iter().collect()
         };
-        let redo: BTreeSet<String> = now.union(&laid.scenes).cloned().collect();
+        let mut redo: BTreeSet<String> = now.union(&laid.scenes).cloned().collect();
+        // The one playing is built again, so what rings in it does so as it
+        // was; the rest are told. Building them all, captures read again,
+        // held up the window and with it the pedal, and more than a few at
+        // once were refused.
+        if laid.profile == playing_name {
+            Laid::tell(
+                &*playing.rig,
+                &as_the_song(&profile, &laid.overrides),
+                &as_the_song(&profile, &overrides),
+            );
+            let on = playing.rig.playing();
+            redo.retain(|id| *id == on);
+        }
         for (id, chain) in chains(&profile, &redo, &overrides) {
             if let Err(why) = playing.rig.replace_patch(&id, &chain) {
                 tracing::warn!(%why, patch = %id, "signal: the song's overrides not laid on a scene");

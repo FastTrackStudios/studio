@@ -141,11 +141,12 @@ pub struct Started {
 
 impl Started {
     /// Whether its track is still the one Load added: another song's track
-    /// may have its number.
+    /// may have its number, and a rig of its own on it.
     fn is_on(&self, engine: &Engine) -> bool {
-        engine
-            .profile_on(self.track)
-            .is_some_and(|now| now.name == self.loaded.name || engine.session_folder() == self.folder)
+        engine.session_folder() == self.folder
+            && engine
+                .profile_on(self.track)
+                .is_some_and(|now| self.folder.is_some() || now.name == self.loaded.name)
     }
 
     /// The screen for the window whose person is `studio`: its edits go
@@ -333,6 +334,9 @@ impl Rig {
                     .map(drop)
                     .map_err(|why| format!("the rig's track stayed: {why:?}"))
             }
+            Some(Ok(started)) if started.added && engine.rig_on(started.track).is_some() => {
+                Err("the rig's track stayed: this is another session than it was loaded in".to_owned())
+            }
             Some(_) | None => Ok(()),
         }
     }
@@ -409,6 +413,18 @@ impl Rig {
 #[cfg(test)]
 mod tests {
     use super::Options;
+
+    #[test]
+    fn a_rigs_pages_are_counted_while_they_are_up() {
+        let rig = super::Rig::default();
+        let up = || rig.pages.load(super::Ordering::Acquire);
+        let (one, two) = (rig.page_up(), rig.page_up());
+        assert_eq!(up(), 2);
+        drop(one);
+        assert_eq!(up(), 1);
+        drop(two);
+        assert_eq!(up(), 0);
+    }
 
     #[test]
     fn the_flags_parse_and_the_rest_go_back() {

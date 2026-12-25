@@ -748,7 +748,13 @@ impl Rig {
         self.live.rig.follow_tempo(bpm);
         let profile = self.profile.peek();
         let id = profile.playing_id();
-        for each in signal_cues::synced_times(&profile.playing_patch().chain, bpm) {
+        // As the song has them: a delay it takes off the tempo, or gives
+        // another note, plays what it says.
+        let mut chain = profile.playing_patch().chain.clone();
+        for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
+            *block = self.shown_in(&id, block);
+        }
+        for each in signal_cues::synced_times(&chain, bpm) {
             self.live.rig.set(&id, &each.block, each.parameter, each.ms);
         }
     }
@@ -2183,6 +2189,30 @@ mod tests {
                 each.block
             );
         }
+    }
+
+    /// A song that takes a delay off the tempo keeps the delay's own time
+    /// when a tempo is tapped.
+    #[test]
+    fn a_delay_the_song_takes_off_the_tempo_isnt_tapped() {
+        let time = |gesture: fn(&Rig, &FakeDocument)| {
+            let (_, rig, shown) = after_on(guitar, gesture);
+            let told = rig.told();
+            let values = told.values.get(&(shown.playing_id(), "delay".to_owned()));
+            values.and_then(|values| values.get("time_l").copied())
+        };
+        assert!(time(|rig, _| rig.play_at(100.0)).is_some(), "it's a synced one");
+        let own = time(|rig, _| {
+            let off = signal_cues::OverrideEdit::Set {
+                scope: signal_cues::Scope::Song,
+                block: "delay".into(),
+                param: "time_sync".into(),
+                value: 0.0,
+            };
+            song_on(rig, &[off]);
+            rig.play_at(100.0);
+        });
+        assert_eq!(own, None, "left as it is");
     }
 
     #[test]

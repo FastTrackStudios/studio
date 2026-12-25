@@ -100,6 +100,7 @@ impl Feed {
             turn: turn.clone(),
             held: None,
             filler: None,
+            passed: None,
             engine: None,
             song: None,
             samples: Vec::new(),
@@ -174,6 +175,9 @@ impl SongPlayer for EngineSong {
 struct OnDesk {
     entry: EntryId,
     ends: f64,
+    /// How long past its end what sounds there may last: nothing for a part,
+    /// after which the session's next song starts.
+    rings: f64,
     /// Rendered up to here, seconds; `None`: stopped.
     at: Option<f64>,
 }
@@ -185,6 +189,8 @@ struct Desk {
     turn: Arc<Mutex<u64>>,
     held: Option<Held>,
     filler: Option<Filler>,
+    /// A song whose Play was pressed past by a Seek still to come.
+    passed: Option<Asked>,
     /// The engine, at the card's rate.
     engine: Option<(u32, Engine)>,
     song: Option<OnDesk>,
@@ -227,16 +233,26 @@ impl Desk {
         self.answered = turn;
         let done = match ask {
             // Pressed past already: the press that's wanted comes next.
-            Ask::Play(_) | Ask::Seek(..) if self.outdated(turn) => {
+            Ask::Play(song) if self.outdated(turn) => {
+                self.stop();
+                self.passed = Some(song);
+                Ok(())
+            }
+            Ask::Seek(..) if self.outdated(turn) => {
                 self.stop();
                 Ok(())
             }
             Ask::Play(song) => self.play(turn, &song),
             Ask::Stop => {
+                self.passed = None;
                 self.stop();
                 Ok(())
             }
-            Ask::Seek(seconds, true) => self.go(turn, seconds),
+            // Of the song pressed last, which may not be the one here yet.
+            Ask::Seek(seconds, true) => match self.passed.take() {
+                Some(song) => self.play(turn, &Asked { from: seconds, ..song }),
+                None => self.go(turn, seconds),
+            },
             // Stopped: Play says where from.
             Ask::Seek(_, false) => Ok(()),
         };
@@ -269,6 +285,7 @@ impl Desk {
     }
 
     fn play(&mut self, turn: u64, asked: &Asked) -> Result<(), String> {
+        self.passed = None;
         self.open_card()?;
         self.make_engine()?;
         let text = std::fs::read_to_string(&asked.session).map_err(|why| format!("{}: {why}", asked.session.display()))?;
@@ -284,6 +301,7 @@ impl Desk {
         self.song = Some(OnDesk {
             entry: asked.entry,
             ends,
+            rings: if end.is_some() { 0.0 } else { RING_OUT },
             at: None,
         });
         if self.outdated(turn) {
@@ -333,7 +351,9 @@ impl Desk {
     /// The card open, with a ring to it.
     fn open_card(&mut self) -> Result<(), String> {
         let open = |filler: &Option<Filler>| filler.as_ref().is_some_and(|filler| !filler.is_closed());
-        if self.held.is_none() || !open(&self.filler) {
+        // One whose interface went away still has its ring, which nothing takes from.
+        let gone = self.held.as_ref().is_none_or(Held::is_closed);
+        if gone || !open(&self.filler) {
             // Held first: it may be what opens it.
             let held = (self.hold)().map_err(|why| why.to_string())?;
             self.held = Some(held);
@@ -359,7 +379,7 @@ impl Desk {
     /// One block more rendered into the ring, if there's a song on and room.
     fn fill(&mut self) -> Filled {
         let at = self.song.as_ref().and_then(|song| song.at);
-        let closed = self.filler.as_ref().is_some_and(Filler::is_closed);
+        let closed = self.filler.as_ref().is_some_and(Filler::is_closed) || self.held.as_ref().is_some_and(Held::is_closed);
         if at.is_none() && (closed || self.ringing <= 0.0) {
             return Filled::Nothing;
         }
@@ -397,7 +417,7 @@ impl Desk {
         filler.put(&self.samples);
         let block = f64::from(BLOCK) / f64::from(*rate);
         match at {
-            Some(at) if at + block < song.ends + RING_OUT => song.at = Some(at + block),
+            Some(at) if at + block < song.ends + song.rings => song.at = Some(at + block),
             Some(_) => {
                 told(engine, TransportAction::Stop);
                 (song.at, self.ringing) = (None, TAILS);

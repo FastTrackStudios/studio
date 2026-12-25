@@ -40,6 +40,7 @@ use std::{
             Ordering::{Acquire, Relaxed, Release},
         },
     },
+    time::{Duration, Instant},
 };
 
 use audio::{Audio, AudioBuffer};
@@ -101,9 +102,17 @@ struct Told<'a> {
     tempo: Option<f64>,
 }
 
-/// The keys down, a bit a pitch, by channel.
+/// The keys down, a bit a pitch, by channel, and where the channel's pedal
+/// and wheels were left, where they've been touched.
 #[derive(Clone, Copy, Default)]
-struct Keys([u128; 16]);
+struct Keys {
+    down: [u128; 16],
+    /// Heard from: a bit a channel.
+    used: u16,
+    pedal: [Option<u8>; 16],
+    mod_wheel: [Option<u8>; 16],
+    pitch_wheel: [Option<[u8; 2]>; 16],
+}
 
 /// The most keys down a stage that missed them is told of.
 const KEYS_TOLD: usize = 16;
@@ -111,19 +120,52 @@ const KEYS_TOLD: usize = 16;
 impl Keys {
     fn hear(&mut self, event: &MidiEvent) {
         let [status, key, velocity] = event.bytes;
-        let keys = &mut self.0[usize::from(status & 0x0f)];
+        if !(0x80..0xf0).contains(&status) {
+            return;
+        }
+        let channel = usize::from(status & 0x0f);
+        self.used |= 1 << channel;
+        let keys = &mut self.down[channel];
         let bit = 1u128 << (key & 0x7f);
         match status & 0xf0 {
             0x90 if velocity > 0 => *keys |= bit,
             0x80 | 0x90 => *keys &= !bit,
             0xb0 if key == 120 || key >= 123 => *keys = 0,
+            0xb0 if key == 1 => self.mod_wheel[channel] = Some(velocity),
+            0xb0 if key == 64 => self.pedal[channel] = Some(velocity),
+            0xb0 if key == 121 => {
+                self.mod_wheel[channel] = Some(0);
+                self.pedal[channel] = Some(0);
+                self.pitch_wheel[channel] = Some([0, 64]);
+            }
+            0xe0 => self.pitch_wheel[channel] = Some([key, velocity]),
             _ => {}
         }
     }
 
+    /// For a stage that missed some: on every channel heard from, the notes
+    /// it has let go of, and the pedal and the wheels as they are.
+    fn caught_up(self) -> impl Iterator<Item = MidiEvent> {
+        (0u8..16)
+            .filter(move |channel| self.used & (1 << channel) != 0)
+            .flat_map(move |channel| {
+                let at = usize::from(channel);
+                let control = move |number, value| [0xb0 | channel, number, value];
+                [
+                    Some(control(123, 0)),
+                    self.pedal[at].map(|value| control(64, value)),
+                    self.mod_wheel[at].map(|value| control(1, value)),
+                    self.pitch_wheel[at].map(|[low, high]| [0xe0 | channel, low, high]),
+                ]
+                .into_iter()
+                .flatten()
+                .map(|bytes| MidiEvent { offset: 0, bytes })
+            })
+    }
+
     /// Each as a note-on at frame 0.
     fn events(self) -> impl Iterator<Item = MidiEvent> {
-        (0u8..16).zip(self.0).flat_map(|(channel, keys)| {
+        (0u8..16).zip(self.down).flat_map(|(channel, keys)| {
             (0u8..128).filter(move |key| keys & (1u128 << key) != 0).map(move |key| MidiEvent {
                 offset: 0,
                 bytes: [0x90 | channel, key, 100],
@@ -131,11 +173,6 @@ impl Keys {
         })
     }
 }
-
-const ALL_NOTES_OFF: MidiEvent = MidiEvent {
-    offset: 0,
-    bytes: [0xb0, 123, 0],
-};
 
 /// One block of a patch, ready to run.
 struct Stage {
@@ -261,14 +298,16 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
             // Bypassed or in another patch, it missed notes ending.
             if block.start != stage.heard_to || (stage.missed && !run.left) {
                 stage.missed = false;
-                heard.push(ALL_NOTES_OFF);
+                let mut down = *told.down;
+                for event in told.midi.iter().filter(|event| event.offset < told.at) {
+                    down.hear(event);
+                }
+                for event in down.caught_up() {
+                    heard.push(event);
+                }
                 // And keys going down: a chord held over the switch steers
                 // this one's pitch too.
                 if !run.left {
-                    let mut down = *told.down;
-                    for event in told.midi.iter().filter(|event| event.offset < told.at) {
-                        down.hear(event);
-                    }
                     for event in down.events().take(KEYS_TOLD) {
                         heard.push(event);
                     }
@@ -610,7 +649,14 @@ pub struct PatchesControl {
     /// What the instrument plays (its first channel, before the mute), and
     /// the latest [`HEARD_FRAMES`] frames of it read out.
     heard: Mutex<(rtrb::Consumer<f32>, Vec<f32>)>,
+    /// When patches were last built again ([`Self::freshen`]), and whether
+    /// they are now: one that breaks each time isn't built without end.
+    freshened: Mutex<Option<Instant>>,
+    freshening: AtomicBool,
 }
+
+/// The least time from one [`PatchesControl::freshen`] to the next.
+const FRESHEN_EVERY: Duration = Duration::from_secs(3);
 
 impl PatchesControl {
     /// Follow a song (or a tapped tempo) at `bpm`: every synced block of
@@ -766,6 +812,9 @@ impl PatchesControl {
     /// it reads captures, so not on a screen's thread
     /// ([`Self::has_stale`]).
     pub fn freshen(&self) {
+        if self.freshening.swap(true, Acquire) {
+            return;
+        }
         self.collect_returns();
         let stale: Vec<(String, Chain)> = self
             .tables()
@@ -783,6 +832,8 @@ impl PatchesControl {
                 built.stale.store(true, Relaxed);
             }
         }
+        *self.freshened.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        self.freshening.store(false, Release);
     }
 
     fn rebuild(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
@@ -791,9 +842,12 @@ impl PatchesControl {
         self.swap_in(id, made, None)
     }
 
-    /// Whether there's something for [`Self::freshen`] to do.
+    /// Whether there's something for [`Self::freshen`] to do, now.
     pub fn has_stale(&self) -> bool {
-        self.tables().iter().any(|built| built.stale.load(Relaxed))
+        let last = *self.freshened.lock().unwrap_or_else(PoisonError::into_inner);
+        !self.freshening.load(Acquire)
+            && last.is_none_or(|last| last.elapsed() >= FRESHEN_EVERY)
+            && self.tables().iter().any(|built| built.stale.load(Relaxed))
     }
 
     /// Patch `id` as `made`, on its way to the audio thread: only while it is
@@ -1050,6 +1104,8 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
     let (returns, taken_back) = rtrb::RingBuffer::new(64);
     let tempo = Arc::new(AtomicU64::new(0));
     let control = Arc::new(PatchesControl {
+        freshened: Mutex::default(),
+        freshening: AtomicBool::new(false),
         wanted: wanted.clone(),
         tables: Mutex::new(tables),
         swaps: Mutex::new(give),

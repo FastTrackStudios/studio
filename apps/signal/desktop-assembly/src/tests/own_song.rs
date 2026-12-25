@@ -125,6 +125,42 @@ fn play_with_no_show_plays_the_sets_song_and_the_bar_goes_by_it() {
     assert_eq!(kept.asked(), ["play Harbor.session from 4.5"]);
 }
 
+/// Stepped on to the next song while one plays: that one plays on, and once
+/// it's stopped, Play is the next one's from its start.
+#[test]
+fn a_song_stepped_on_from_leaves_the_next_its_own_time() {
+    let home = tempfile::tempdir().expect("a home");
+    let kept = Kept::default();
+    let (desktop, _) = open(home.path(), Some(kept.clone()));
+    desktop.tick();
+    assert!(desktop.transport(Transport::Play { from: 0.0 }));
+    kept.0.1.set(kept.now().map(|now| Now { seconds: 210.0, ..now }));
+    desktop.tick();
+    desktop.step(true);
+    kept.asked();
+    desktop.tick();
+    assert_eq!(kept.asked(), Vec::<String>::new(), "it plays on");
+    assert!(desktop.transport(Transport::Stop));
+    let tick = desktop.tick();
+    assert_eq!((tick.transport, tick.seconds), (Some(false), None));
+    assert_eq!(kept.asked(), ["stop", "forget"]);
+}
+
+/// Another set opened: the song of the one before is let go.
+#[test]
+fn another_set_opened_lets_the_song_go() {
+    let home = tempfile::tempdir().expect("a home");
+    let kept = Kept::default();
+    let (desktop, _) = open(home.path(), Some(kept.clone()));
+    std::fs::write(home.path().join("setlists/Monday.setlist"), "# Monday\n\n../songs/Harbor\n").expect("the set");
+    assert!(desktop.transport(Transport::Play { from: 0.0 }));
+    let sunday = desktop.opens_on().expect("the set");
+    desktop.order(&sunday).expect("its songs");
+    assert_eq!(kept.asked(), ["play Paper Boats.session from 0"], "the same set again is no other");
+    desktop.order(&setlist::SetlistId("Monday".to_owned())).expect("its songs");
+    assert_eq!(kept.asked(), ["forget"]);
+}
+
 #[test]
 fn with_nothing_to_play_songs_play_needs_a_show() {
     let home = tempfile::tempdir().expect("a home");
