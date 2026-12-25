@@ -1894,6 +1894,33 @@ fn a_preset_chosen_in_a_window_is_in_the_history_without_a_save() {
     assert_eq!(reopened(&folder.path().join("Song"), gain), chosen);
 }
 
+/// Done in a plug-in's window by someone with a window of Studio's here:
+/// left for that one to write, once, so it's their undo that takes it back.
+#[test]
+fn a_window_edit_is_a_step_of_whoever_opened_it() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let by = session::Author::LOCAL;
+    let other = session::Author {
+        person: session::PersonId(8),
+        device: session::DeviceId(8),
+    };
+    assert!(engine.take_passes(by).is_empty() && engine.take_passes(other).is_empty());
+    let before = engine.project.state();
+    ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})).unwrap();
+    assert_eq!(engine.project.state(), before, "not the engine's to write");
+    assert!(engine.take_passes(other).is_empty(), "nor another person's");
+    let theirs = engine.take_passes(by);
+    let [step] = theirs.as_slice() else {
+        panic!("one step: {theirs:?}")
+    };
+    engine.project.execute_all(step.clone()).unwrap();
+    let edited = host.value(instance, gain.clone()).unwrap();
+    assert_ne!(engine.project.state(), before);
+    engine.writing_tick();
+    assert!(engine.take_passes(by).is_empty(), "handed over once");
+    assert_eq!(host.value(instance, gain).unwrap(), edited, "nothing put back in it");
+}
+
 /// Only looked at: a window opened and closed is no edit, though the
 /// document has no state for the plug-in yet.
 #[test]

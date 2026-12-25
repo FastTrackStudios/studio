@@ -40,6 +40,8 @@ pub(crate) struct Writing {
     /// moves it: the envelope's doing, or a preset chosen in its window.
     /// Kept as the song is left or saved, not as it plays.
     moved: Mutex<std::collections::BTreeSet<u64>>,
+    /// Who opened each block's plug-in's own window last.
+    openers: Mutex<BTreeMap<u64, session::Author>>,
     /// What each plug-in held as its window last opened.
     as_opened: Mutex<BTreeMap<u64, AsOpened>>,
     settings: automation_writing::Writing,
@@ -80,9 +82,17 @@ struct LettingGo {
 /// window, it's a step of that person's, which their undo takes back.
 struct Pass {
     by: session::Author,
-    target: Address,
+    of: Of,
     step: Vec<project::ProjectAction>,
     since: std::time::Instant,
+}
+
+/// What a [`Pass`] has.
+enum Of {
+    /// A ride of this parameter.
+    Ride(Address),
+    /// What was done in the own window of this block's plug-in.
+    Window(u64),
 }
 
 /// How long a window that collects its passes may be quiet before the
@@ -103,6 +113,7 @@ impl Default for Writing {
             open_editors: Mutex::default(),
             unkept: Mutex::default(),
             moved: Mutex::default(),
+            openers: Mutex::default(),
             as_opened: Mutex::default(),
             settings,
             made: Mutex::default(),
@@ -153,6 +164,55 @@ impl Writing {
             .is_some_and(|opened| opened.written.as_deref() == written && opened.holds == holds)
     }
 
+    /// `by` opened `block`'s window.
+    pub(crate) fn opened_by(&self, block: u64, by: session::Author) {
+        self.openers.lock().unwrap_or_else(PoisonError::into_inner).insert(block, by);
+    }
+
+    /// What was done in `block`'s window, `step`, left for the window of the
+    /// person who opened it: a step of theirs, which their undo takes back.
+    /// Given back where none is there to.
+    pub(crate) fn left_for_opener(&self, block: u64, step: Vec<project::ProjectAction>) -> Result<(), Vec<project::ProjectAction>> {
+        let now = std::time::Instant::now();
+        let by = self.openers.lock().unwrap_or_else(PoisonError::into_inner).get(&block).copied();
+        let Some(by) = by.filter(|by| self.collects(*by, now)) else {
+            return Err(step);
+        };
+        let mut passes = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
+        // One not collected yet: this has all that did.
+        passes.retain(|pass| !matches!(pass.of, Of::Window(before) if before == block));
+        passes.push(Pass {
+            by,
+            of: Of::Window(block),
+            step,
+            since: now,
+        });
+        Ok(())
+    }
+
+    /// The blocks (of `among`, or all) with an edit left for its window and
+    /// not collected yet, which is no longer.
+    pub(crate) fn take_window_edits(&self, among: Option<&[u64]>) -> Vec<u64> {
+        let mut passes = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut taken = Vec::new();
+        passes.retain(|pass| match pass.of {
+            Of::Window(block) if among.is_none_or(|among| among.contains(&block)) => {
+                taken.push(block);
+                false
+            }
+            _ => true,
+        });
+        taken
+    }
+
+    /// Whether `by`'s window writes its own passes, now.
+    fn collects(&self, by: session::Author, now: std::time::Instant) -> bool {
+        let collecting = self.collecting.lock().unwrap_or_else(PoisonError::into_inner);
+        collecting
+            .iter()
+            .any(|(who, at)| *who == by && now.duration_since(*at) < COLLECTED_WITHIN)
+    }
+
     /// The instances whose editors are open.
     pub(crate) fn open_editors(&self) -> std::collections::BTreeSet<plugin_host::InstanceId> {
         self.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone()
@@ -199,11 +259,7 @@ impl Writing {
             .iter()
             .find(|(held, _)| held == address)?
             .1;
-        let collecting = self.collecting.lock().unwrap_or_else(PoisonError::into_inner);
-        collecting
-            .iter()
-            .any(|(who, at)| *who == by && now.duration_since(*at) < COLLECTED_WITHIN)
-            .then_some(by)
+        self.collects(by, now).then_some(by)
     }
 
     /// `instance`'s editor opened (`true`) or closed: whether its changes
@@ -492,7 +548,7 @@ impl Engine {
         let _ = self.deliver_writing();
         // What a window set as the plug-in's own, kept in the document.
         let due = self.writing.due(&ended, &held, now);
-        self.keep_plugin_states(&due);
+        self.keep_window_edits(&due);
     }
 
     /// What each block whose instance is in `shown` changed by its editor.
@@ -715,7 +771,7 @@ impl Engine {
             Some((by, target)) => {
                 self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner).push(Pass {
                     by,
-                    target,
+                    of: Of::Ride(target),
                     step,
                     since: now,
                 });
@@ -906,7 +962,13 @@ impl Engine {
         }
         let left: Vec<Address> = {
             let passes = self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner);
-            passes.iter().map(|pass| pass.target.clone()).collect()
+            passes
+                .iter()
+                .filter_map(|pass| match &pass.of {
+                    Of::Ride(address) => Some(address.clone()),
+                    Of::Window(_) => None,
+                })
+                .collect()
         };
         let state = self.project.state();
         let now = std::time::Instant::now();

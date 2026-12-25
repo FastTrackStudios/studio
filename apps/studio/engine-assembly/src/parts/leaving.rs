@@ -387,6 +387,7 @@ impl Engine {
             Windows::Changed => Vec::new(),
         };
         blocks.extend(self.writing.take_unkept());
+        blocks.extend(self.writing.take_window_edits(None));
         blocks.sort_unstable();
         blocks.dedup();
         self.keep_plugin_states(&blocks);

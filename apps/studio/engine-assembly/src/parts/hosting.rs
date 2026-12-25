@@ -39,7 +39,7 @@ impl Engine {
             // A track's effects and an effect's parameters listed, and a
             // rebuilt bundle reloaded under its instances.
             Action::PluginQuery(query) => self
-                .plugin_query(query)
+                .plugin_query(query, request.by)
                 .map(|listed| listed.map(Some))
                 .unwrap_or_else(|| Err(not_served())),
             // Presets: a save keeps the owner's chain in the library; a load
@@ -253,7 +253,11 @@ impl Engine {
 
     /// FX_LIST, FX_PARAMS and FX_RELOAD (`plugin_host::PluginQuery`), or
     /// `None` with no host running.
-    pub(crate) fn plugin_query(&self, query: &plugin_host::PluginQuery) -> Option<Result<serde_json::Value, actions::Refusal>> {
+    pub(crate) fn plugin_query(
+        &self,
+        query: &plugin_host::PluginQuery,
+        by: session::Author,
+    ) -> Option<Result<serde_json::Value, actions::Refusal>> {
         use plugin_host::{EffectListing, ParameterListing, PluginError, PluginQuery, keeps};
         let (host, reloading, instances) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
@@ -399,14 +403,15 @@ impl Engine {
                         // Open already, or closed by hand since: what was
                         // done in it is kept before it's looked at anew.
                         if self.writing.window_seen(*slot, *instance) {
-                            self.keep_plugin_states(&[*slot]);
+                            self.keep_window_edits(&[*slot]);
                         }
+                        self.writing.opened_by(*slot, by);
                         self.note_opened_window(*slot, &host, *instance);
                     }
                 }
                 // Closed: what was done in it is kept in the document.
                 if !open {
-                    self.keep_plugin_states(&[*slot]);
+                    self.keep_window_edits(&[*slot]);
                 }
                 done.map_err(refused)
             }
@@ -431,14 +436,41 @@ impl Engine {
     /// the audio thread; a sandboxed plug-in that doesn't answer is given up
     /// on within its sandbox's wait, its block left as it was.
     pub(crate) fn keep_plugin_states(&self, blocks: &[u64]) {
+        // Not collected by their window yet: written here with the rest.
+        self.writing.take_window_edits(Some(blocks));
+        let steps: Vec<ProjectAction> = self.plugin_states(blocks).into_iter().map(|(_, step)| step).collect();
+        if !steps.is_empty()
+            && let Err(why) = self.project.execute_all(steps)
+        {
+            tracing::warn!(?why, "a plug-in's state not kept");
+        }
+    }
+
+    /// [`keep_plugin_states`](Self::keep_plugin_states), each a step of the
+    /// person's whose window it was done in, while they have one here.
+    pub(crate) fn keep_window_edits(&self, blocks: &[u64]) {
+        for (block, step) in self.plugin_states(blocks) {
+            if let Err(step) = self.writing.left_for_opener(block, vec![step])
+                && let Err(why) = self.project.execute_all(step)
+            {
+                tracing::warn!(?why, "a plug-in's state not kept");
+            }
+        }
+    }
+
+    /// What keeps each of `blocks`' states that differs from its plug-in's,
+    /// each plug-in's node told that it's its own.
+    fn plugin_states(&self, blocks: &[u64]) -> Vec<(u64, ProjectAction)> {
         use base64::Engine as _;
         use plugin_host::PluginHost as _;
         if blocks.is_empty() {
-            return;
+            return Vec::new();
         }
         let read: Vec<(u64, String)> = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(hosting) = mix.hosting.as_deref() else { return };
+            let Some(hosting) = mix.hosting.as_deref() else {
+                return Vec::new();
+            };
             let host = Arc::clone(&hosting.host);
             let instances: Vec<(u64, InstanceId)> = blocks
                 .iter()
@@ -471,33 +503,32 @@ impl Engine {
             }) else {
                 continue;
             };
-            if was.as_deref() == Some(text.as_str()) || self.writing.is_as_opened(block, was.as_deref(), &text) {
+            if was.as_deref() == Some(text.as_str()) {
+                // Turned back since: what was left of it is no more.
+                self.writing.take_window_edits(Some(&[block]));
                 continue;
             }
-            actions.push(project::ProjectAction::Effects(effect_chains::EffectsAction {
+            if self.writing.is_as_opened(block, was.as_deref(), &text) {
+                continue;
+            }
+            let keep = effect_chains::EffectsAction {
                 owner,
                 action: signal::ChainAction::SetBlockState {
                     layer,
                     block: id,
                     state: Some(text.clone()),
                 },
-            }));
+            };
+            actions.push((block, ProjectAction::Effects(keep)));
             kept.push((block, text));
         }
-        if actions.is_empty() {
-            return;
-        }
-        {
-            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            for (block, text) in kept {
-                if let Some(node) = mix.effects.get_mut(&Effect::Block(block)) {
-                    node.kept = Some(text);
-                }
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        for (block, text) in kept {
+            if let Some(node) = mix.effects.get_mut(&Effect::Block(block)) {
+                node.kept = Some(text);
             }
         }
-        if let Err(why) = self.project.execute_all(actions) {
-            tracing::warn!(?why, "a plug-in's state not kept");
-        }
+        actions
     }
 
     /// What `block`'s plug-in holds as its window opens: closed with nothing
