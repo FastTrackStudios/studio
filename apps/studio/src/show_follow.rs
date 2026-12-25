@@ -28,7 +28,7 @@ use follower::{ChaseRules, Chaser, Followed, Follower, Move, Sections, Span, Syn
 use project::Project as _;
 use show_link::ShowHost;
 use show_position::{ShowPosition, SongOf};
-use studio_engine::{Engine, HeardNow};
+use studio_engine::{Engine, HeardNow, RolledOn};
 use transport::{Transport as _, TransportAction};
 
 /// How often each side looks.
@@ -334,15 +334,18 @@ impl SessionSet {
 }
 
 /// Both sets go on to their next song by themselves, a moment apart: this
-/// one, gone `rolled` (from, where that ends, to), is left to it while the
-/// show plays that song's last moment or the next. Gone back in it (Session
-/// goes round its last section), it's followed there.
-fn rolls_with(rolled: Option<(u64, f64, u64)>, followed: &Followed) -> bool {
+/// one, gone on (`rolled`), is left to it while the show plays the last
+/// moment of the song before, and until the next has come in here too. Gone
+/// back in that song (Session goes round its last section), it's followed.
+fn rolls_with(rolled: Option<RolledOn>, followed: &Followed) -> bool {
     followed.playing
-        && rolled.is_some_and(|(from, end, to)| {
-            // Still being opened here: the one it goes to isn't known yet.
-            let coming = from == to && followed.entry != Some(from);
-            coming || followed.entry == Some(to) && from != to || followed.entry == Some(from) && followed.seconds > end - 1.0
+        && rolled.is_some_and(|rolled| {
+            if followed.entry == Some(rolled.from.0) {
+                followed.seconds > rolled.end - 1.0
+            } else {
+                // `to` isn't known while it's opened here.
+                !rolled.landed && (followed.entry == Some(rolled.to.0) || rolled.to == rolled.from)
+            }
         })
 }
 
@@ -351,7 +354,7 @@ fn rolls_with(rolled: Option<(u64, f64, u64)>, followed: &Followed) -> bool {
 /// With the link down (not `up`) it's only the last word carried on: a set
 /// that has gone on here by itself isn't taken back to the song before.
 fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, up: bool, now: f64) {
-    if rolls_with(engine.rolled().map(|(from, end, to)| (from.0, end, to.0)), followed) {
+    if rolls_with(engine.rolled(), followed) {
         return;
     }
     let HeardNow {
@@ -514,10 +517,20 @@ mod tests {
             seconds,
             ..at(Some("sunday"), Some(entry))
         };
-        let rolled = Some((3, 200.0, 4));
+        let on = RolledOn {
+            from: setlist::EntryId(3),
+            end: 200.0,
+            to: setlist::EntryId(4),
+            landed: false,
+        };
+        let rolled = Some(on);
+        let landed = Some(RolledOn { landed: true, ..on });
+        let opening = Some(RolledOn { to: on.from, ..on });
         assert!(rolls_with(rolled, &playing(3, 199.6)), "gone on here first");
         assert!(rolls_with(rolled, &playing(4, 0.1)), "there first");
-        assert!(rolls_with(Some((3, 200.0, 3)), &playing(4, 0.1)), "there while it opens here");
+        assert!(rolls_with(opening, &playing(4, 0.1)), "there while it opens here");
+        assert!(rolls_with(landed, &playing(3, 201.5)), "its link gone quiet as it went on");
+        assert!(!rolls_with(landed, &playing(4, 0.1)), "in it together: kept in time");
         assert!(!rolls_with(rolled, &playing(3, 180.0)), "round its last section again");
         assert!(!rolls_with(rolled, &playing(7, 0.0)));
         assert!(!rolls_with(None, &playing(4, 0.0)));

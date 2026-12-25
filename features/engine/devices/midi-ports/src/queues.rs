@@ -124,14 +124,13 @@ pub(crate) fn reader() -> (InputReader, Handing) {
     )
 }
 
-/// A message that waited this long for a block (the sound card was gone)
-/// is dropped: keys hit at a silent instrument don't all sound when it's
-/// back, µs.
+/// A note that waited this long for a block (the sound card was gone)
+/// isn't started: keys hit at a silent instrument don't all sound when
+/// it's back, µs. What ends one, a pedal and a wheel are still said.
 const TOO_LATE_US: u64 = 1_000_000;
 
-/// Handed on in a slot's own order when what it held is over: its port
-/// went, another took its place, or messages of it were dropped. A
-/// device's system reset, which says the same.
+/// Handed on when what a slot held is over: its port went, or another took
+/// its place. A device's system reset, which says the same.
 pub(crate) const RESET: MidiEvent = MidiEvent {
     offset: 0,
     bytes: [0xff, 0, 0],
@@ -160,19 +159,15 @@ impl InputReader {
             let Some(queue) = held else { continue };
             // Its port closed: seen before it's emptied, so nothing after.
             let closed = queue.is_abandoned();
-            let mut dropped = false;
             while let Ok(message) = queue.peek() {
                 if message.at_us > now_us && !closed {
                     break;
                 }
                 let message = *message;
                 let _ = queue.pop();
-                if message.at_us.saturating_add(TOO_LATE_US) < now_us {
-                    dropped = true;
+                let starts = message.bytes[0] & 0xf0 == 0x90 && message.bytes[2] > 0;
+                if starts && message.at_us.saturating_add(TOO_LATE_US) < now_us {
                     continue;
-                }
-                if std::mem::take(&mut dropped) {
-                    each(slot, RESET);
                 }
                 each(
                     slot,
@@ -182,11 +177,16 @@ impl InputReader {
                     },
                 );
             }
-            if closed || dropped {
-                each(slot, RESET);
-            }
             if closed && let Some(queue) = held.take() {
                 let _ = self.back.push(queue);
+                // After what it said in this block.
+                each(
+                    slot,
+                    MidiEvent {
+                        offset: frames.saturating_sub(1),
+                        ..RESET
+                    },
+                );
             }
         }
         self.window_us = Some(now_us);

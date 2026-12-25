@@ -1510,7 +1510,7 @@ fn next_pressed_as_a_song_rolls_over_skips_nothing() {
                 assert!(heard.seconds > 9.0, "{}", heard.seconds);
                 assert_eq!(bpm, 120.0, "song 1's tempo to its end");
             }
-            assert_eq!(engine.rolled().map(|(from, _, to)| (from.0, to.0)), Some((first, second)));
+            assert_eq!(engine.rolled().map(|rolled| (rolled.from.0, rolled.to.0)), Some((first, second)));
             run(&engine, "perform.next_song", json!({})).unwrap();
             let after = current(&engine);
             (engine.transport.now() < landing.at).then(|| {

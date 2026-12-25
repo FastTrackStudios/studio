@@ -32,7 +32,10 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 use transport::Timeline;
 
-use crate::{Clock, InputReader, OutputWriter, queues::RESET};
+use crate::{
+    Clock, InputReader, OutputWriter,
+    queues::{INPUT_SLOTS, RESET},
+};
 
 /// Tracks whose input can be heard at once.
 pub const TAPS: usize = 64;
@@ -109,18 +112,22 @@ pub struct TapId(usize);
 
 struct Tap {
     route: Route,
-    to: Producer<MidiEvent>,
+    to: Producer<Handed>,
+}
+
+/// A message on its way to a tap, and the input slot it came in on (none:
+/// every slot's, a [`RESET`] alone).
+struct Handed {
+    slot: Option<u8>,
+    event: MidiEvent,
 }
 
 impl Tap {
     /// What it let through ends: nothing after says so.
     fn end(&mut self) {
-        let _ = self.to.push(RESET);
+        let _ = self.to.push(Handed { slot: None, event: RESET });
     }
 }
-
-/// The sustain pedal's controller.
-const SUSTAIN: u8 = 64;
 
 #[expect(
     clippy::large_enum_variant,
@@ -131,7 +138,7 @@ enum ToAudio {
     Writer(OutputWriter),
     Out(usize, Consumer<ToPort>),
     Unout(usize),
-    Tap(usize, Route, Producer<MidiEvent>),
+    Tap(usize, Route, Producer<Handed>),
     Route(usize, Route),
     Untap(usize),
 }
@@ -141,7 +148,7 @@ enum ToAudio {
     reason = "handed back from the audio thread whole through a queue; boxing here would allocate there"
 )]
 enum FromAudio {
-    Tap(#[allow(dead_code)] Producer<MidiEvent>),
+    Tap(#[allow(dead_code)] Producer<Handed>),
     Out(#[allow(dead_code)] Consumer<ToPort>),
     Writer(#[allow(dead_code)] OutputWriter),
     Reader(#[allow(dead_code)] InputReader, #[allow(dead_code)] Clock),
@@ -254,12 +261,10 @@ impl MidiIn {
                 also(slot, event);
             }
             for tap in taps.iter_mut().flatten() {
-                if event.bytes[0] == RESET.bytes[0] {
-                    if tap.route.slot.is_none_or(|only| only == slot) {
-                        tap.end();
-                    }
-                } else if tap.route.takes(slot, &event) {
-                    let _ = tap.to.push(event);
+                let over = event.bytes[0] == RESET.bytes[0] && tap.route.slot.is_none_or(|only| only == slot);
+                if over || tap.route.takes(slot, &event) {
+                    let slot = u8::try_from(slot).ok();
+                    let _ = tap.to.push(Handed { slot, event });
                 }
             }
         });
@@ -359,62 +364,99 @@ pub fn set_heard(hearing: &AtomicU8, heard: Heard) {
 /// A track's MIDI input in the graph: what its tap was handed this block,
 /// on `out`, while heard.
 pub struct LiveInput {
-    from: Consumer<MidiEvent>,
+    from: Consumer<Handed>,
     hearing: Arc<AtomicU8>,
-    /// Notes let through and not yet ended: a bit per channel and pitch.
-    sounding: [u128; 16],
-    /// Channels whose sustain pedal is down.
-    sustained: u16,
-    /// Some of it is still to end: the block it ended in was full.
-    ends: bool,
+    /// What each input slot has let through and not ended.
+    held: [Held; INPUT_SLOTS],
+    /// The slots whose hold is over and didn't fit the block it ended in.
+    ending: u16,
 }
 
-impl LiveInput {
-    fn new(from: Consumer<MidiEvent>, hearing: Arc<AtomicU8>) -> LiveInput {
-        LiveInput {
-            from,
-            hearing,
-            sounding: [0; 16],
-            sustained: 0,
-            ends: false,
-        }
-    }
+/// What's held of one input.
+#[derive(Debug, Clone, Copy, Default)]
+struct Held {
+    /// Notes: a bit per channel and pitch.
+    notes: [u128; 16],
+    /// Channels whose [`LEANED_ON`] controllers and bend are off their rest.
+    leaned: [u16; LEANED_ON.len()],
+    bent: u16,
+}
 
-    fn note(&mut self, event: &MidiEvent) {
-        let [status, pitch, velocity] = event.bytes;
-        let (channel, bit) = (usize::from(status & 0x0f), 1u128 << (pitch & 0x7f));
+/// Controllers a hand or foot holds, which spring back to 0: the
+/// modulation wheel, the sustain and sostenuto pedals.
+const LEANED_ON: [u8; 3] = [1, 64, 66];
+
+impl Held {
+    fn heard(&mut self, event: &MidiEvent) {
+        let [status, first, second] = event.bytes;
+        let (channel, on) = (usize::from(status & 0x0f), 1u16 << (status & 0x0f));
+        let set = |bits: &mut u16, held: bool| if held { *bits |= on } else { *bits &= !on };
+        let bit = 1u128 << (first & 0x7f);
         match status & 0xf0 {
-            0x90 if velocity > 0 => self.sounding[channel] |= bit,
-            0x80 | 0x90 => self.sounding[channel] &= !bit,
-            0xb0 if pitch == SUSTAIN && velocity >= 64 => self.sustained |= 1 << channel,
-            0xb0 if pitch == SUSTAIN => self.sustained &= !(1 << channel),
+            0x90 if second > 0 => self.notes[channel] |= bit,
+            0x80 | 0x90 => self.notes[channel] &= !bit,
+            0xb0 => {
+                if let Some(at) = LEANED_ON.iter().position(|controller| *controller == first) {
+                    set(&mut self.leaned[at], second > 0);
+                }
+            }
+            0xe0 => set(&mut self.bent, (first, second) != (0, 0x40)),
             _ => {}
         }
     }
 
-    /// End what it let through and nothing has ended, from `offset`: its
-    /// notes, and a pedal held. Whether some didn't fit the block.
+    /// End it from `offset`. Whether it all fitted.
     fn end(&mut self, offset: u32, out: &mut Events<MidiEvent>) -> bool {
-        for (channel, notes) in self.sounding.iter_mut().enumerate() {
+        for (channel, notes) in self.notes.iter_mut().enumerate() {
             while *notes != 0 {
-                let pitch = notes.trailing_zeros() as u8;
-                if !out.push(MidiEvent::note_off(offset, channel as u8, pitch)) {
-                    return true;
+                if !out.push(MidiEvent::note_off(offset, channel as u8, notes.trailing_zeros() as u8)) {
+                    return false;
                 }
                 *notes &= *notes - 1;
             }
         }
-        while self.sustained != 0 {
-            let up = MidiEvent {
-                offset,
-                bytes: [0xb0 | self.sustained.trailing_zeros() as u8, SUSTAIN, 0],
-            };
-            if !out.push(up) {
-                return true;
+        for (controller, channels) in LEANED_ON.iter().zip(&mut self.leaned) {
+            while *channels != 0 {
+                let bytes = [0xb0 | channels.trailing_zeros() as u8, *controller, 0];
+                if !out.push(MidiEvent { offset, bytes }) {
+                    return false;
+                }
+                *channels &= *channels - 1;
             }
-            self.sustained &= self.sustained - 1;
         }
-        false
+        while self.bent != 0 {
+            let bytes = [0xe0 | self.bent.trailing_zeros() as u8, 0, 0x40];
+            if !out.push(MidiEvent { offset, bytes }) {
+                return false;
+            }
+            self.bent &= self.bent - 1;
+        }
+        true
+    }
+}
+
+impl LiveInput {
+    fn new(from: Consumer<Handed>, hearing: Arc<AtomicU8>) -> LiveInput {
+        LiveInput {
+            from,
+            hearing,
+            held: [Held::default(); INPUT_SLOTS],
+            ending: 0,
+        }
+    }
+
+    /// End what the slots of `ending` hold, those that don't fit next block.
+    fn end(&mut self, ending: u16, offset: u32, out: &mut Events<MidiEvent>) {
+        for (slot, held) in self.held.iter_mut().enumerate() {
+            let slot = 1u16 << slot;
+            if ending & slot != 0 {
+                if held.end(offset, out) {
+                    self.ending &= !slot;
+                } else {
+                    self.ending |= slot;
+                }
+            }
+        }
     }
 }
 
@@ -443,17 +485,17 @@ impl Processor for LiveInput {
         if !heard {
             while self.from.pop().is_ok() {}
             // What it let through ends as hearing stops.
-            self.end(0, out);
+            self.end(u16::MAX, 0, out);
             return;
         }
-        if self.ends {
-            self.ends = self.end(0, out);
-        }
-        while let Ok(event) = self.from.pop() {
+        self.end(self.ending, 0, out);
+        while let Ok(Handed { slot, event }) = self.from.pop() {
             if event.bytes[0] == RESET.bytes[0] {
-                self.ends = self.end(event.offset, out);
-            } else if out.push(event) {
-                self.note(&event);
+                self.end(slot.map_or(u16::MAX, |slot| 1 << slot), event.offset, out);
+            } else if out.push(event)
+                && let Some(held) = slot.and_then(|slot| self.held.get_mut(usize::from(slot)))
+            {
+                held.heard(&event);
             }
         }
     }

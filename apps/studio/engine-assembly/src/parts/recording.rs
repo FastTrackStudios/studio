@@ -146,7 +146,7 @@ impl Engine {
                 self.hear_while_recording(true, &state);
                 // The song's own click counts it in where it has one.
                 let counted =
-                    state.recording.pre_roll.count_in && start.play_from < record_from && !crate::song_transport::has_its_own_click(&state);
+                    state.recording.pre_roll.count_in && start.play_from < record_from && !chart_playback::has_its_own_click(&state);
                 self.count_in(counted.then_some((time::Seconds(start.play_from), time::Seconds(record_from))));
                 *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(by);
                 if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {

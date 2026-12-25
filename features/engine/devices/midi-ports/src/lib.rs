@@ -769,13 +769,28 @@ mod tests {
             out.iter().map(|event| event.bytes).collect::<Vec<_>>()
         };
         assert!(heard(1_000).is_empty());
+        organ.arrive(&[0x90, 36, 100]);
         for message in [[0x90, 60, 100], [0x91, 64, 100], [0xb0, 64, 127], [0x90, 67, 100], [0x80, 67, 0]] {
             keys.arrive(&message);
         }
-        assert_eq!(heard(10_000).len(), 5);
+        assert_eq!(heard(10_000).len(), 6);
+        keys.arrive(&[0xe0, 0, 0x50]);
+        keys.arrive(&[0x90, 69, 100]);
         drop(keys);
-        assert_eq!(heard(20_000), [[0x80, 60, 0], [0x81, 64, 0], [0xb0, 64, 0]]);
-        assert!(heard(30_000).is_empty(), "said once");
+        assert_eq!(
+            heard(20_000),
+            [
+                [0xe0, 0, 0x50],
+                [0x90, 69, 100],
+                [0x80, 60, 0],
+                [0x80, 69, 0],
+                [0x81, 64, 0],
+                [0xb0, 64, 0],
+                [0xe0, 0, 0x40]
+            ],
+            "hit as it went, ended after"
+        );
+        assert!(heard(30_000).is_empty(), "said once, the other keyboard's note still held");
 
         let (mut keys, queue) = plug();
         assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());

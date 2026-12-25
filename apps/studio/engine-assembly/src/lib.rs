@@ -67,7 +67,7 @@ pub use parts::project::{WorkedOut, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
 pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, window_host};
-pub use parts::setlists::{HeardNow, Readiness};
+pub use parts::setlists::{HeardNow, Readiness, RolledOn};
 pub(crate) use parts::setlists::{Rolled, Setlists};
 pub use parts::songs::FoundSong;
 pub use parts::transport::Leader;
