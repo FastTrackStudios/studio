@@ -449,7 +449,7 @@ impl Groups {
                     .map(|follower| (follower, mixer.strip(follower.track).gain))
                     .partition(|(follower, _)| follower.balances);
                 let mut followers = followers;
-                followers.retain(|(_, now)| !was_silent || *now <= OUT * MAX_GAIN);
+                followers.retain(|(_, now)| !was_silent || *now <= BOTTOM);
                 // As far as the first follower to reach the top lets it go:
                 // one going up with it, or a reversed one as it goes down.
                 // A volume the mixer refuses is left as it is, for it to refuse.

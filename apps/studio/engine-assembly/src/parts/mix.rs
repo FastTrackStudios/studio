@@ -352,6 +352,21 @@ impl Mix {
             node.play(lanes);
         }
     }
+
+    /// Every parameter a hand holds let go of: each plays its envelope, or
+    /// is at its own value, again.
+    pub(crate) fn free_parameters(&mut self, project: &ProjectState) {
+        for block in std::mem::take(&mut self.hands).into_keys() {
+            let id = Effect::Block(block);
+            if self.parked_effects.contains_key(&id) {
+                continue;
+            }
+            if let Some(node) = self.effects.get_mut(&id) {
+                let lanes = lanes_of(project, id, node, &self.hands);
+                node.play(lanes);
+            }
+        }
+    }
 }
 
 /// Whether a block's `state` is one a hosted instance is given live

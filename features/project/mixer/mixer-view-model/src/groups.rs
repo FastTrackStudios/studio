@@ -91,7 +91,11 @@ fn set_part(id: GroupId, group: &Group, track: TrackId, role: Option<Role>) -> G
     let joins = !group.members.contains_key(&track);
     if let (Some(role), true, true) = (role, joins, balances(group)) {
         let mut next = group.clone();
-        next.members.insert(track, Member::new(role));
+        let mut member = Member::new(role);
+        if group.linked.contains(&Family::Vca) {
+            member.except.insert(Family::Vca, None);
+        }
+        next.members.insert(track, member);
         return GroupAction::PutGroup {
             id,
             group: balanced(&next, true),

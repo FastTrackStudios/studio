@@ -252,7 +252,7 @@ mod tests {
         assert_eq!((moved.routing.sends()[0].gain, moved.mixer.strip(KICK).gain), (1.5, 0.5));
         let made = done(&project, set(SNARE, 0.3));
         let sent = send(&made, VERB, SNARE).expect("made");
-        assert_eq!((sent.gain, sent.output, made.mixer.strip(SNARE).gain), (0.3, false, 1.0));
+        assert_eq!((sent.gain, sent.output, made.mixer.strip(SNARE).gain), (0.3, Some(false), 1.0));
         assert_eq!(done(&project, set(SNARE, 0.0)), project, "down from nothing: nothing");
         assert_eq!(done(&project, set(VERB, 0.3)).mixer.strip(VERB).gain, 0.3, "what comes back");
         let muted = done(

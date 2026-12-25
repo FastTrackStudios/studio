@@ -71,7 +71,7 @@ fn nested(state: &project::ProjectState, asked: &MatchLoudness, track: track::Tr
             let parent = state.tracks.get(id).and_then(|track| track.parent);
             let sent = state.routing.sends_from(id).filter_map(|send| match send.to {
                 routing::Destination::Track { track, channels } => {
-                    let carries = !asked.together || !state.routing.parent_send(id);
+                    let carries = !asked.together || !state.routing.parent_send(id) && send.output != Some(false);
                     let heard = carries && channels.start < 2 && send.audio.is_some() && !send.muted && send.tap == routing::Tap::PostFader;
                     heard.then_some(track)
                 }

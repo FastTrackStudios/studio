@@ -334,6 +334,33 @@ fn a_balance_group_is_made_from_the_tracks_picked_and_switched_in_its_list() {
         })
         .expect("moves");
     assert!(bass(&up) < bass(&joined), "down as the snare is");
+    // In one that has a VCA too, it joins the balance alone.
+    let mut led = made.groups.get(GroupId(1)).expect("there").clone();
+    led.linked.insert(Family::Vca);
+    for (track, role) in [(KICK, Role::Lead), (SNARE, Role::Follow)] {
+        let member = led.members.get_mut(&track).expect("in it");
+        member.except.insert(Family::Vca, Some(role));
+    }
+    let led = after(
+        &made,
+        (
+            false,
+            GroupAction::PutGroup {
+                id: GroupId(1),
+                group: led,
+            }
+            .into(),
+        ),
+    );
+    let joined = after(
+        &led,
+        choice(&inside(&groups::menu(&led, BASS, &[]), "1 Drums").to_vec(), "In this group"),
+    );
+    let group = joined.groups.get(GroupId(1)).expect("there");
+    assert_eq!(
+        [Family::Volume, Family::Vca].map(|family| group.role(BASS, family)),
+        [Some(Role::Both), None]
+    );
     let list = |project: &ProjectState| inside(&groups::menu(project, KICK, &[]), "1 Drums").to_vec();
     let (on, off) = choice(&list(&made), "Balance the volumes");
     assert!(on);

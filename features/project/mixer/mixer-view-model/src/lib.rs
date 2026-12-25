@@ -460,6 +460,9 @@ pub enum Refusal {
     Project(#[from] project::ProjectError),
     #[error(transparent)]
     Timeline(#[from] timeline::TimelineError),
+    /// Refused by what ran it, in its words.
+    #[error("{0}")]
+    Said(String),
 }
 
 /// One effect in a chain, as the strip's FX stack lists it: old

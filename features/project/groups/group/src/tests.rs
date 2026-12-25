@@ -801,6 +801,17 @@ fn a_group_pushed_into_the_top_stops_together_and_keeps_its_offsets() {
     );
 }
 
+/// One much louder than its lead goes to silence with it and comes back.
+#[test]
+fn a_follower_far_above_its_lead_comes_back_from_silence_with_it() {
+    let set = |id, gain| M::SetVolume { id: t(id).into(), gain };
+    let quiet = mixer(&[set(1, 0.05), set(2, 2.0)]);
+    let silent = drums().ganged(&quiet, &set(1, 0.0));
+    let back = drums().ganged(&mixer(&silent), &set(1, 0.05));
+    let M::SetVolume { gain, .. } = back[1] else { panic!("{back:?}") };
+    assert!((gain - 2.0).abs() < 1e-9, "{back:?}");
+}
+
 #[test]
 fn a_lead_coming_up_from_silence_leaves_those_that_are_heard() {
     let silent = mixer(&[M::SetVolume {

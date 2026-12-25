@@ -6210,7 +6210,9 @@ pub fn MixerPanelHere() -> Element {
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
         let edit = mixer_view_model::modes::armed(&running.project.peek(), edit);
-        running.answered(|screen| screen.run(edit.into()))
+        running
+            .answered(|screen| screen.run(edit.into()))
+            .map_err(mixer_view_model::Refusal::Said)
     });
     // Each FX slot's embedded face: its block in the strip form.
     let chains = use_memo(move || screen.project.read().effects.clone());

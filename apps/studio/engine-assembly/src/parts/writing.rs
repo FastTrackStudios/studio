@@ -305,7 +305,7 @@ impl Writing {
         let _ = self.deliver(project, mix);
         self.write_passes(project, None);
         self.let_go(project, mix);
-        self.clear(mix);
+        self.clear(project, mix);
     }
 
     /// The passes no window came for by `now` written here; every one, with none.
@@ -601,7 +601,7 @@ impl Writing {
     }
 
     /// What was held or half written is no song's any more.
-    fn clear(&self, mix: &Mutex<Mix>) {
+    fn clear(&self, project: &ProjectRef, mix: &Mutex<Mix>) {
         self.made.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.editors.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.hands.lock().unwrap_or_else(PoisonError::into_inner).clear();
@@ -611,8 +611,10 @@ impl Writing {
         self.openers.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.handed.lock().unwrap_or_else(PoisonError::into_inner).clear();
         let holds = std::mem::take(&mut *self.holds.lock().unwrap_or_else(PoisonError::into_inner));
+        // The project is read before the mix is held.
+        let state = project.state();
         let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.hands = automate::Hands::default();
+        mix.free_parameters(&state);
         // The next song's track of that number has this one's fader: at its
         // own level from the first block, not gliding there from the hand's.
         let free = Hold {
@@ -1200,7 +1202,9 @@ impl Engine {
             .iter()
             .any(|written| matches!(written, Written::Action(_)));
         let waiting = std::mem::take(&mut *self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner));
-        self.writing.clear(&self.mix);
+        self.writing.unkept.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.writing.moved.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.writing.clear(&self.project, &self.mix);
         if going || !waiting.is_empty() {
             self.tell("The song changed while automation was being written: that ride wasn't kept.".into());
         }

@@ -208,6 +208,14 @@ fn a_folder_and_its_tracks_arent_moved_twice() {
         .unwrap();
     assert_eq!(held(&stage(&engine, wanted(true)).unwrap()), [Some(Held::Nested), None]);
     assert_eq!(held(&stage(&engine, wanted(false)).unwrap()), [None, Some(Held::Nested)]);
+    // A reverb it's sent to isn't its way out, its folder on or off.
+    let beside = |output| routing::RoutingAction::SetSendOutput {
+        id: routing::SendId(1),
+        output,
+    };
+    engine.project.execute(beside(false).into()).unwrap();
+    assert_eq!(held(&stage(&engine, wanted(true)).unwrap()), [None, None]);
+    engine.project.execute(beside(true).into()).unwrap();
     // Sent to an effect beside its folder, both move together.
     engine.project.execute(bussed(true).into()).unwrap();
     assert_eq!(held(&stage(&engine, wanted(true)).unwrap()), [None, None]);
