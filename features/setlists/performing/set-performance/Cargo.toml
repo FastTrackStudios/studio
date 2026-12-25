@@ -13,6 +13,7 @@ kind = "impl"
 setlist.workspace = true
 set-playback.workspace = true
 project.workspace = true
+reference-playback.workspace = true
 song-key.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 

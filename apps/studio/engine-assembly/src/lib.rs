@@ -133,8 +133,8 @@ use vocal_tuning::{Tuner as _, TunerRef, TuningAction};
 pub fn output_rate(output: &str) -> Option<u32> {
     sound_card::output_rate(output)
 }
-use automate::Fader;
 use strip_fader::StripFader;
+use strip_fader::strips::{self, Fader};
 use time::{Block, ClockRef, SampleRate};
 use track::TrackId;
 use transport::{Transport, TransportAction, TransportError, TransportRef, TransportState};
