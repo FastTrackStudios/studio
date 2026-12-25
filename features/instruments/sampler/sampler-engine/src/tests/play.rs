@@ -179,15 +179,15 @@ fn a_pedal_pressed_before_the_bank_came_is_down() {
             }
             rig.clear_inputs(FRAMES);
             let input = rig.input::<Midi>(0).expect("a midi input");
-            match n {
+            let _ = match n {
                 0 => input.push(MidiEvent {
                     offset: 0,
                     bytes: [0xb0, 64, if down == 1 { 127 } else { 0 }],
                 }),
                 3 => input.push(MidiEvent::note_on(0, 0, 60, 100)),
                 8 => input.push(MidiEvent::note_off(0, 0, 60)),
-                _ => {}
-            }
+                _ => true,
+            };
             rig.run(&mut processor, &block);
             let out = rig.output::<Audio>(0).expect("an audio output");
             *last = out.channel(0).iter().fold(0.0, |most, s| most.max(s.abs()));
