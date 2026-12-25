@@ -1772,15 +1772,15 @@ impl Screen {
             let lanes = geometry
                 .as_deref()
                 .and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
-            // The project as this window last took it (`redraw`): asking
-            // the copy again was a clone of the whole project every frame.
-            let span = crate::song_views::span_of(part, &self.project.peek());
             let growing = if self.zooming.0.get().drag.time {
                 crate::song_views::Growing::Followed
             } else {
                 crate::song_views::Growing::Held
             };
             let mut views = self.song_views.borrow_mut();
+            // The project as this window last took it (`redraw`): asking
+            // the copy again was a clone of the whole project every frame.
+            let span = views.span_of(part, &self.project.peek());
             views.grow(growing);
             views.follow(key, span, now, lanes.as_ref()).map(|to| to.actions(&now))
         };
