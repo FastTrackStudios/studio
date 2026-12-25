@@ -1520,7 +1520,18 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
     if now.rate != to.rate {
         edits.push(ItemAction::SetRate { id, rate: to.rate });
         cut.length *= now.rate / to.rate;
+        cut.snap_offset *= now.rate / to.rate;
         cut.rate = to.rate;
+    }
+    // Shorter than its fades were: they go first and come back after, or the
+    // cut would be refused.
+    let unfaded = cut.length != to.length && (now.fade_in.seconds + now.fade_out.seconds) * (now.rate / to.rate) > to.length * (1.0 - 1e-9);
+    if unfaded {
+        edits.push(ItemAction::SetFades {
+            id,
+            fade_in: 0.0,
+            fade_out: 0.0,
+        });
     }
     let placed = now.track == to.track && now.position == to.position && cut.length == to.length;
     let in_beats = now.ruler == Ruler::Project && !now.backwards();
@@ -1577,7 +1588,7 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
             position: to.position,
         });
     }
-    if now.fade_in.seconds != to.fade_in.seconds || now.fade_out.seconds != to.fade_out.seconds || now.rate != to.rate {
+    if now.fade_in.seconds != to.fade_in.seconds || now.fade_out.seconds != to.fade_out.seconds || now.rate != to.rate || unfaded {
         edits.push(ItemAction::SetFades {
             id,
             fade_in: to.fade_in.seconds,

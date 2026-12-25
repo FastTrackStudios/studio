@@ -1851,14 +1851,16 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
 /// so is each stroke refused, place accepted and class's own detection
 /// (`group/list/what`).
 fn read_editing(doc: &LoroDoc) -> editing::Editing {
-    let mut events: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    for (key, event) in read_records::<serde_json::Value>(doc, EDIT_EVENTS) {
+    // Read one at a time: one that isn't a hit (a merge's leftover, a later
+    // version's) is left out alone, never the group with it.
+    let mut events: BTreeMap<String, Vec<editing::Event>> = BTreeMap::new();
+    for (key, event) in read_records(doc, EDIT_EVENTS) {
         if let Some((group, _)) = key.split_once('/') {
             events.entry(group.into()).or_default().push(event);
         }
     }
-    let mut zones: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    for (key, zone) in read_records::<serde_json::Value>(doc, EDIT_ZONES) {
+    let mut zones: BTreeMap<String, Vec<editing::Zone>> = BTreeMap::new();
+    for (key, zone) in read_records(doc, EDIT_ZONES) {
         if let Some((group, _)) = key.split_once('/') {
             zones.entry(group.into()).or_default().push(zone);
         }
@@ -1877,14 +1879,32 @@ fn read_editing(doc: &LoroDoc) -> editing::Editing {
     );
     editing::Editing::from_groups(groups.into_iter().filter_map(|(key, mut group)| {
         let fields = group.as_object_mut()?;
-        fields.insert("events".into(), serde_json::Value::Array(events.remove(&key).unwrap_or_default()));
-        fields.insert("zones".into(), serde_json::Value::Array(zones.remove(&key).unwrap_or_default()));
+        fields.remove("events");
+        fields.remove("zones");
         judged.remove(&key).unwrap_or_default().join(fields);
-        // A record a merge left unreadable is left out.
-        let mut group = serde_json::from_value::<editing::EditGroup>(group).ok()?;
+        let mut group = edit_group_of(fields)?;
+        group.events = events.remove(&key).unwrap_or_default();
+        group.zones = zones.remove(&key).unwrap_or_default();
         group.sort_judged();
         Some(group)
     }))
+}
+
+/// The group its `fields` say. A field that can't be read is left out alone
+/// (it's as in a new group, and stays in the document); none with no id.
+fn edit_group_of(fields: &serde_json::Map<String, serde_json::Value>) -> Option<editing::EditGroup> {
+    let group = |fields| serde_json::from_value(serde_json::Value::Object(fields)).ok();
+    group(fields.clone()).or_else(|| {
+        let mut kept = serde_json::Map::from_iter([("id".to_owned(), fields.get("id")?.clone())]);
+        for (name, value) in fields {
+            let mut with = kept.clone();
+            with.insert(name.clone(), value.clone());
+            if group(with.clone()).is_some() {
+                kept = with;
+            }
+        }
+        group(kept)
+    })
 }
 
 /// A group's fields with a record an entry in [`EDIT_JUDGED`]. A document
@@ -1902,10 +1922,12 @@ struct Judged {
 impl Judged {
     fn take(&mut self, list: &str, what: &str, entry: serde_json::Value) {
         match list {
-            "refused" => self.refused.push(entry),
-            "accepted" => self.accepted.push(entry),
-            "class_detect" => drop(self.class_detect.insert(what.into(), entry)),
-            // A list a later version writes: left as it is.
+            "refused" if editing::Refused::deserialize(&entry).is_ok() => self.refused.push(entry),
+            "accepted" if editing::Accepted::deserialize(&entry).is_ok() => self.accepted.push(entry),
+            "class_detect" if editing::DetectPatch::deserialize(&entry).is_ok() => {
+                self.class_detect.insert(what.into(), entry);
+            }
+            // A list or an entry a later version writes: left as it is.
             _ => {}
         }
     }
