@@ -2,7 +2,7 @@
 //! envelope belongs to one item, so without this a slice would lose the
 //! volume, pan, mute or pitch it was recorded under.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime, Span, Target, edits::take_span};
 use comping::LaneId;
@@ -121,6 +121,18 @@ fn alike(one: &Envelope, other: &Envelope, (from, to): (f64, f64)) -> bool {
             (Some(a), Some(b)) => (a - b).abs() <= SAME * a.abs().max(1.0),
             (a, b) => a == b,
         })
+}
+
+/// The items with a ride of their own.
+pub(super) fn ridden(project: &ProjectState) -> BTreeSet<ItemId> {
+    let targets = project.automation.envelopes().iter();
+    targets
+        .filter_map(|envelope| match Target::from_address(&envelope.target)? {
+            Target::ItemVolume(id) | Target::ItemPan(id) | Target::ItemMute(id) | Target::ItemPitch(id) => Some(id),
+            Target::TakeVolume { item, .. } => Some(item),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Every item's rides, read once.

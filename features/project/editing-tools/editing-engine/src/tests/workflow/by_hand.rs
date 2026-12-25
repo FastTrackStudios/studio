@@ -125,6 +125,57 @@ fn a_muted_stroke_stays_muted_when_it_or_the_one_beside_it_moves() {
 }
 
 #[test]
+fn a_strokes_ring_muted_by_hand_is_all_that_is_muted_when_it_moves() {
+    let (mut song, engine) = on_the_grid();
+    let g = group(&song);
+    // The ring of the stroke at 3 s cut off 200 ms in: muted on one mic,
+    // turned down on the others.
+    for (n, track) in g.tracks.iter().enumerate() {
+        let id = slice_at(&song, track, 3.0).id;
+        let new = ItemId(900_000 + n as u64);
+        change(&mut song, ItemAction::SplitItem { id, at: 3.2, new_id: new });
+        if n == 0 {
+            change(&mut song, ItemAction::SetItemMute { id: new, muted: true });
+        } else {
+            let mut data = slice_at(&song, track, 3.3).data;
+            data.insert("gain".into(), KindValue::Number(0.5));
+            change(&mut song, ItemAction::SetItemData { id: new, data });
+        }
+    }
+    let gain = |item: &Item| item.data.get("gain").cloned();
+    let (cut, beside) = (stroke(&song, 3.0), stroke(&song, 3.5));
+    for (id, ms) in [(&cut, 8.0), (&beside, 8.0), (&cut, -14.0), (&beside, -12.0)] {
+        song = moved(&engine, &song, id, ms);
+        let at = plays(&song, &cut);
+        for (n, track) in g.tracks.iter().enumerate() {
+            let (stroke, ring, next) = (
+                slice_at(&song, track, at),
+                slice_at(&song, track, at + 0.3),
+                slice_at(&song, track, plays(&song, &beside)),
+            );
+            assert!(!stroke.muted && !next.muted, "track {}: {:?}", track.track.0, cuts(&song, track));
+            assert!(
+                (ring.position - at - 0.2).abs() < 0.02,
+                "track {}: {:?}",
+                track.track.0,
+                cuts(&song, track)
+            );
+            assert_eq!(ring.muted, n == 0);
+            if n > 0 {
+                assert_eq!(gain(&ring), Some(KindValue::Number(0.5)));
+                assert_ne!(gain(&stroke), gain(&ring));
+                assert_ne!(gain(&next), gain(&ring));
+            }
+        }
+    }
+    // A quantize of it all keeps it too.
+    let (again, ..) = run(&engine, &song, quantize(16));
+    let at = plays(&again, &cut);
+    assert!(!slice_at(&again, &g.tracks[0], at).muted);
+    assert!(slice_at(&again, &g.tracks[0], at + 0.3).muted);
+}
+
+#[test]
 fn a_stroke_put_back_leaves_the_recording_whole_again() {
     let (song, _, _, engine) = prepared();
     // The first, which the opening goes with, and one between others.
@@ -140,6 +191,23 @@ fn a_stroke_put_back_leaves_the_recording_whole_again() {
                 assert!((a - b).abs() < 1e-6, "track {}: {is:?} for {was:?}", track.track.0);
             }
         }
+    }
+}
+
+#[test]
+fn a_stroke_with_a_ride_of_its_own_put_back_is_a_slice_still() {
+    let (song, _, _, engine) = prepared();
+    let id = stroke(&song, 3.0);
+    let mut there = moved(&engine, &song, &id, 6.0);
+    let g = group(&song);
+    let at = plays(&there, &id);
+    there.ridden = g.tracks.iter().map(|track| slice_at(&there, track, at).id).collect();
+    let back = moved(&engine, &there, &id, -6.0);
+    for track in &g.tracks {
+        let slices = cuts(&back, track);
+        assert!(slices.len() > cuts(&song, track).len(), "track {}: {slices:?}", track.track.0);
+        let slice = slice_at(&back, track, plays(&back, &id));
+        assert!(slice.position > 2.9, "track {}: {slices:?}", track.track.0);
     }
 }
 
@@ -915,6 +983,123 @@ fn written_notes_cut_in_two_are_each_played_once_after_the_next_edit() {
     assert_eq!(still, end, "it isn't drawn out over the other half");
     assert_eq!(moved.len(), notes.len());
     assert_ne!(moved, notes, "its own notes go with the hits");
+}
+
+/// The notes heard on track 4: where, whichever item they are on.
+fn heard_notes(song: &Song) -> Vec<f64> {
+    let mut out = Vec::new();
+    for item in song.items.on(TrackId(4)) {
+        let placed = item.placed(timebase::Timebase::Time);
+        for note in midi_item::MidiItem::of(item).unwrap().notes.into_values() {
+            let beats = time::Beats(note.start as f64 / midi_item::TICKS_PER_QUARTER as f64);
+            let at = placed.time_of_content_beats(&song.tempo, beats).unwrap().0;
+            if item.position - 1e-4 <= at && at < item.end() {
+                out.push(at);
+            }
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out
+}
+
+fn is_heard_in_step(song: &Song) -> bool {
+    let g = group(song);
+    let playing = song.playing(&g);
+    let mut hits: Vec<f64> = g.events.iter().flat_map(|event| playing.heard(event)).collect();
+    hits.sort_by(f64::total_cmp);
+    let notes = heard_notes(song);
+    notes.len() == hits.len() && notes.iter().zip(&hits).all(|(note, hit)| (note - hit).abs() < 0.002)
+}
+
+fn with_notes() -> (Song, EditingEngine) {
+    let (song, engine) = on_the_grid();
+    let write = EditRequest::EventsToNotes {
+        group: GROUP,
+        track: TrackId(4),
+        classes: Vec::new(),
+    };
+    let (song, ..) = run(&engine, &song, write);
+    assert!(is_heard_in_step(&song), "{:?}", heard_notes(&song));
+    (song, engine)
+}
+
+/// `next`, `song` edited by hand, with what its written notes come to.
+fn with_notes_along(song: &Song, mut next: Song) -> Song {
+    for action in crate::follow::all_follow(song, &next) {
+        change(&mut next, action);
+    }
+    next
+}
+
+#[test]
+fn a_hit_deleted_or_dragged_by_hand_takes_its_note_with_it() {
+    let (song, _) = with_notes();
+    let all = heard_notes(&song).len();
+    // Its marker taken away in the drum editor.
+    let ids = vec![stroke(&song, 3.0)];
+    let gone = edited(&song, EditingAction::RemoveEditEvents { id: GROUP, ids });
+    let gone = with_notes_along(&song, gone);
+    assert_eq!(heard_notes(&gone).len(), all - 1);
+    assert!(is_heard_in_step(&gone), "{:?}", heard_notes(&gone));
+    // Its slices dragged 30 ms later on every mic.
+    let mut dragged = gone.clone();
+    for track in &group(&gone).tracks {
+        let slice = slice_at(&gone, track, 4.0);
+        let position = slice.position + 0.03;
+        change(
+            &mut dragged,
+            ItemAction::MoveItem {
+                id: slice.id,
+                track: track.track,
+                position,
+            },
+        );
+    }
+    let dragged = with_notes_along(&gone, dragged);
+    assert!(is_heard_in_step(&dragged), "{:?}", heard_notes(&dragged));
+    assert!(heard_notes(&dragged).iter().any(|at| (at - 4.03).abs() < 0.002));
+}
+
+#[test]
+fn notes_cut_where_bars_were_put_in_go_on_following_their_hits() {
+    let (mut song, engine) = with_notes();
+    // Two seconds put in at 4.25 s: everything split there and moved.
+    let across: Vec<Item> = song.items.all().iter().filter(|item| item.end() > 4.25).cloned().collect();
+    for (item, new) in across.iter().zip(20_000..) {
+        let mut id = item.id;
+        if item.position < 4.25 {
+            id = ItemId(new);
+            change(
+                &mut song,
+                ItemAction::SplitItem {
+                    id: item.id,
+                    at: 4.25,
+                    new_id: id,
+                },
+            );
+        }
+        let position = song.items.get(id).unwrap().position + 2.0;
+        change(
+            &mut song,
+            ItemAction::MoveItem {
+                id,
+                track: item.track,
+                position,
+            },
+        );
+    }
+    assert_eq!(song.items.on(TrackId(4)).count(), 2);
+    assert!(is_heard_in_step(&song), "{:?}", heard_notes(&song));
+    // One either side of it moved, one after it deleted, then all of it.
+    let song = moved(&engine, &song, &stroke(&song, 2.0), 12.0);
+    let song = moved(&engine, &song, &stroke(&song, 7.0), -9.0);
+    assert!(is_heard_in_step(&song), "moved: {:?}", heard_notes(&song));
+    let delete = EditRequest::Delete {
+        group: GROUP,
+        ids: vec![stroke(&song, 7.5)],
+    };
+    let (song, ..) = run(&engine, &song, delete);
+    assert!(is_heard_in_step(&song), "deleted: {:?}", heard_notes(&song));
 }
 
 /// `from..to` of every mic with the `by` seconds later part of its

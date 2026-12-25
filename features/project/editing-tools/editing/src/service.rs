@@ -14,7 +14,11 @@
 //! lane's items, never stored) and every read that needs no audio
 //! ([`read_document`]).
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    vec::Vec,
+};
 
 use comping::{Comping, LaneId, Segment};
 use item::{Item, ItemId, Items, KindValue};
@@ -52,6 +56,9 @@ pub struct Song {
     pub lanes: BTreeMap<TrackId, Comping>,
     /// Each item's own comping (its takes), where it has one.
     pub takes: BTreeMap<ItemId, Comping>,
+    /// The items with an envelope of their own (volume, pan, mute, pitch):
+    /// one isn't played on by another without it.
+    pub ridden: BTreeSet<ItemId>,
     pub tempo: TempoMap,
     pub sections: Vec<Section>,
 }

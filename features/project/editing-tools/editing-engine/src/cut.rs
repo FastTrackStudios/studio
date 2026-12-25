@@ -424,6 +424,7 @@ pub fn cut_with(
             edit: song.on_lane(track.track, Some(lanes.edit)),
             source: song.on_lane(track.track, Some(lanes.source)),
             guide: guide.clone(),
+            ridden: song.ridden.clone(),
         })
         .collect();
     // What a hand laid over strokes of the kit stays, on every mic.

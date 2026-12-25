@@ -181,6 +181,23 @@ fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<Eng
     (ids, joined.chain(made).collect())
 }
 
+/// `asks`, with what a kit they quantize is to be joined by first: a mic
+/// put in its folder since would play beside the others out of step.
+#[must_use]
+pub fn with_joining(project: &ProjectState, asks: Vec<EngineAsk>) -> Vec<EngineAsk> {
+    let quantized = asks.iter().find_map(|ask| match ask {
+        EngineAsk::Edit(EditRequest::QuantizeEvents { group, .. }) => Some(*group),
+        _ => None,
+    });
+    let joined = quantized.and_then(|id| {
+        let folder = kit::folder_of(project.editing.group(id)?, &project.tracks)?;
+        let is_its = |ask: &EngineAsk| matches!(ask, EngineAsk::Editing(EditingAction::SetGroupTracks { id: of, .. }) if *of == id);
+        let joins = groups(project, folder).1.into_iter().find(is_its)?;
+        Some([joins, EngineAsk::Edit(EditRequest::SetUpLanes { group: id, reset: false })])
+    });
+    joined.into_iter().flatten().chain(asks).collect()
+}
+
 /// From where to where each item of `track` is.
 fn spans(project: &ProjectState, track: TrackId) -> Vec<(f64, f64)> {
     project.items.on(track).map(|item| (item.position, item.end())).collect()
@@ -466,6 +483,38 @@ mod tests {
         assert_eq!(made_of(&asks), [(2, "Gtr Lead", vec![8])]);
         let joins = |ask: &&EngineAsk| matches!(ask, EngineAsk::Editing(EditingAction::SetGroupTracks { tracks, .. }) if tracks.len() == 2);
         assert_eq!(asks.iter().filter(joins).count(), 1, "the other side, played with it");
+    }
+
+    /// From the drum editor too, which knows the kit and no folder.
+    #[test]
+    fn a_mic_added_later_is_quantized_with_its_kit() {
+        let made = groups(&kit(), TrackId(1)).1;
+        let Some(EngineAsk::Editing(add)) = made.into_iter().next() else {
+            panic!("a kit made");
+        };
+        let quantize = |group| {
+            let request = serde_json::json!({"action": "quantize_events", "group": group, "settings": {"grid": 16}});
+            vec![EngineAsk::Edit(serde_json::from_value(request).unwrap())]
+        };
+        let project = kit().apply_all(&[add.clone().into()]).unwrap();
+        let id = project.editing.groups()[0].id;
+        assert_eq!(with_joining(&project, quantize(id.0)).len(), 1, "nothing to join");
+        let track = Track {
+            parent: Some(TrackId(1)),
+            ..Track::new(TrackId(9), "Room")
+        };
+        let item = Item::new(ItemId(9), TrackId(9), "audio", 0.0, 8.0);
+        let actions: [ProjectAction; 2] = [TrackAction::AddTrack { track }.into(), ItemAction::AddItem { item }.into()];
+        let asks = with_joining(&project.apply_all(&actions).unwrap(), quantize(id.0));
+        let [
+            EngineAsk::Editing(EditingAction::SetGroupTracks { tracks, .. }),
+            EngineAsk::Edit(EditRequest::SetUpLanes { .. }),
+            _,
+        ] = &asks[..]
+        else {
+            panic!("{asks:?}");
+        };
+        assert!(tracks.iter().any(|mic| mic.track == TrackId(9)));
     }
 
     /// The shaker in the drums' folder found first: the kit is still made,

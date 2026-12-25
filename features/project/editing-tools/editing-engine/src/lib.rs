@@ -36,7 +36,7 @@ pub mod audio;
 pub mod comps;
 pub mod cut;
 pub mod detect;
-mod follow;
+pub mod follow;
 pub mod judge;
 pub mod lines;
 pub mod pattern;
@@ -347,6 +347,7 @@ impl EditingEngine {
                 .collect();
         }
         let mut said = unheard_edits(song, group);
+        said.extend(left_beside(song, group));
         if settings.target == Target::Planned && asked.patch.swing.is_some_and(|swing| swing != editing::STRAIGHT) {
             said.push("swing isn't used: the lines are the planner's (target Grid with a grid takes it)".into());
         }
@@ -820,8 +821,10 @@ impl EditingEngine {
                 .notes
                 .push(format!("{} notes written as a MIDI item on each track named", outcome.notes.len()));
         } else {
-            let along = follow::follow(song, &group, &outcome)?;
-            outcome.items.extend(along);
+            if follow::any_written(&song.items) && !outcome.is_empty() {
+                let along = follow::follow(song, &song.after(&outcome)?, &group);
+                outcome.items.extend(along);
+            }
         }
         work.step()?;
         timed(&mut outcome.report, "total", started);
@@ -960,6 +963,25 @@ fn written(
         }
     }
     out
+}
+
+/// The mics recorded in the kit's folder that aren't of the kit: they stay
+/// as they are while it moves, and flam against it.
+fn left_beside(song: &Song, group: &EditGroup) -> Option<String> {
+    let folder = edit_classes_dsp::kit::folder_of(group, &song.tracks)?;
+    let recorded = |track| {
+        song.items.on(track).any(|item| editing::service::source_of(item).is_some())
+            && song.editing.groups().iter().all(|other| !other.has(track))
+    };
+    let mics = edit_classes_dsp::kit::joining(group, &song.tracks, folder, &recorded);
+    let names: Vec<&str> = mics
+        .iter()
+        .filter_map(|mic| Some(song.tracks.get(mic.track)?.name.as_str()))
+        .collect();
+    (!names.is_empty()).then(|| {
+        let names = names.join(", ");
+        format!("not moved, as the kit doesn't have them: {names} (set_group_tracks adds a track, set_up_lanes gives it its lanes)")
+    })
 }
 
 /// The group's hits as they're heard, not as they were recorded: each at

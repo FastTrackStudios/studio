@@ -242,6 +242,14 @@ fn not_its_own(preset: &Preset, tracks: &Tracks, folder: TrackId) -> Vec<TrackId
     overdubs.map(|t| t.id).chain(others).collect()
 }
 
+/// The folder `group`'s tracks are all in, the nearest.
+#[must_use]
+pub fn folder_of(group: &EditGroup, tracks: &Tracks) -> Option<TrackId> {
+    let first = group.tracks.first()?.track;
+    let holds_all = |folder: &TrackId| group.tracks.iter().all(|member| is_under(tracks, member.track, *folder));
+    above(tracks, first).iter().map(|folder| folder.id).find(holds_all)
+}
+
 /// The tracks under `folder` that `holds` says join `group`: as
 /// [`group_of_folder`] would choose them, but beside a track of the group's
 /// already, in percussion or another kit too.
