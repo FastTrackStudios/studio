@@ -1169,9 +1169,17 @@ impl InputState {
         last.map_or_else(|| score.key_alter(at.bar, letter), |(_, alter)| alter)
     }
 
-    /// The bar `bar`'s events in the target's line: `(start, length)`.
+    /// The bar `bar`'s events in the target's line: `(start, length)`. One
+    /// with no melody yet is, in note input, its beats and not one long rest: a
+    /// note goes on any of them.
     fn line(&self, score: &Score, bar: usize) -> Vec<(u32, u32)> {
         match self.target {
+            Target::Notes if self.mode.is_input() && !score.bars[bar].written && score.bars[bar].beat > 0 => {
+                let Bar { length, beat, .. } = score.bars[bar];
+                (0..length.div_ceil(beat))
+                    .map(|n| (n * beat, beat.min(length - n * beat)))
+                    .collect()
+            }
             Target::Notes => {
                 let b = &score.bars[bar];
                 b.starts()
@@ -2822,6 +2830,19 @@ mod tests {
         i.apply(&mut s, Op::Shorter);
         assert_eq!(i.duration, Duration::new(Eighth));
         assert_eq!((s, i.cursor), before, "the note entered stays, and the cursor");
+    }
+
+    #[test]
+    fn an_arrow_steps_a_bar_with_no_melody_yet_by_its_beats() {
+        let (s, i, _) = after(
+            2,
+            Mode::NoteName,
+            &[Op::First, Op::Next, Op::Next, Op::Duration(Quarter), Op::Letter('C')],
+        );
+        assert_eq!(notes(&s.bars[0]), ["r2", "C54", "r4"], "put on the third beat");
+        assert_eq!(i.cursor.tick, 3 * Quarter.ticks());
+        let (_, i, _) = after(2, Mode::NoteName, &[Op::First, Op::NextBar, Op::Prev]);
+        assert_eq!((i.cursor.bar, i.cursor.tick), (0, 3 * Quarter.ticks()), "back is the last beat");
     }
 
     #[test]

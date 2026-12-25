@@ -190,6 +190,8 @@ pub struct Studio {
     /// sent to everyone once, when it closes, so the engine takes the
     /// batch in (and rebuilds) once, not once a step.
     grouped: Option<(sync::Version, std::time::Instant)>,
+    /// A finger's drag is on ([`Studio::drag`]).
+    dragging: bool,
     /// Which step that is, by the history's own rule (no steps kept here):
     /// another isn't begun over it, nor it ended by another's name, and one
     /// left open ends by itself, or the next undo takes a person's own work
@@ -447,6 +449,7 @@ impl Studio {
             shut_looked: None,
             prune_behind: false,
             grouped: None,
+            dragging: false,
             named: history::History::default(),
             heard: 0,
             source: std::cell::Cell::default(),
@@ -947,6 +950,19 @@ impl Studio {
             }
             self.timeline = view;
             self.presence_changed = true;
+        }
+    }
+
+    /// A finger's drag begins or ends: what it sets is one undo, and each
+    /// move is still sent at once, so it's heard as it goes (a history step
+    /// holds its edits back until it closes). In a step open already it's
+    /// that step's.
+    pub fn drag(&mut self, on: bool) {
+        if on && self.grouped.is_none() {
+            self.dragging = true;
+            self.project.begin_group();
+        } else if !on && std::mem::take(&mut self.dragging) && self.grouped.is_none() {
+            self.project.end_group();
         }
     }
 

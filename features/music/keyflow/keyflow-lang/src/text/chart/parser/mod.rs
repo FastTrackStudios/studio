@@ -2148,6 +2148,19 @@ G D Em
 
     // endregion: --- Staff text placement
 
+    #[test]
+    fn a_number_alone_on_the_first_line_is_the_title_and_a_meter_or_a_tempo_is_not() {
+        for title in ["24/7", "9/11", "1999", "22"] {
+            let chart = parse_chart(&format!("{title}\n#G 92bpm 3/4\n\nVS 2\nG | C\n")).expect("parse");
+            assert_eq!(chart.metadata.title.as_deref(), Some(title));
+            assert_eq!(chart.initial_time_signature.map(|meter| meter.numerator), Some(3), "{title}");
+        }
+        for line in ["6/8", "120 6/8 #G", "120"] {
+            let chart = parse_chart(&format!("{line}\n\nVS 2\nG | C\n")).expect("parse");
+            assert_eq!(chart.metadata.title, None, "{line}");
+        }
+    }
+
     /// A title that opens as a chord does is still the title, and its key
     /// and tempo are read; a chart that opens with chords still has none.
     #[test]
@@ -2164,6 +2177,9 @@ G D Em
             "Add It Up",
             "C'est La Vie",
             "E.T. Phone Home",
+            "24/7",
+            "1999",
+            "22",
         ] {
             let chart = parse_chart(&format!("{title} - Some Band\n92bpm 4/4 #G\n\nVS 2\nG | C\n")).expect("parse");
             assert_eq!(chart.metadata.title.as_deref(), Some(title));

@@ -22,6 +22,11 @@ impl<S: Device> Unwritten<S> {
         }
     }
 
+    /// The store it's in, that outlasts a sign-in.
+    pub fn device(&self) -> &S {
+        &self.device
+    }
+
     fn key(&self, at: &str) -> String {
         format!("unwritten/{}/{at}", self.whose)
     }
