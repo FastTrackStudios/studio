@@ -903,6 +903,9 @@ fn a_punch_whose_lane_moved_further_than_the_take_is_still_heard() {
     // It moves into the take's later part, not all the way through it.
     let near = punched.retimed(|lane, at| if lane == l(2) { at + 1.0 } else { at });
     assert_eq!(spans(&near, 10), [(0.0, 11.0, 1), (11.0, 13.0, 2), (13.0, 61.0, 1)]);
+    // Past the end of the comp, nothing is stretched to it.
+    let past = punched.retimed(|lane, at| if lane == l(2) { at + 60.0 } else { at });
+    assert_eq!(spans(&past, 10), [(0.0, 61.0, 1), (70.0, 72.0, 2)]);
     // A few ms between two lanes is one edge.
     let mics = punched.retimed(|lane, at| if lane == l(2) { at + 0.004 } else { at });
     let areas = &mics.comps()[0].areas;

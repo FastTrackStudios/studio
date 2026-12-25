@@ -287,6 +287,7 @@ impl Placed {
         part.beats = self.beats.and_then(|_| part.pin(tempo));
         if let (Some((_, per_beat)), Some(beats)) = (self.stretch(), part.beats)
             && part.length > 0.0
+            && self.ruler != Ruler::Project
         {
             part.rate = per_beat * beats.length / part.length;
         }

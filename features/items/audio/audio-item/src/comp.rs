@@ -466,7 +466,10 @@ mod tests {
             None,
             [Comp {
                 areas: vec![
-                    Area::new(0.0, 9.0, l(1)),
+                    Area {
+                        fade_out: 0.4,
+                        ..Area::new(0.0, 9.0, l(1))
+                    },
                     Area {
                         fade_in: 0.4,
                         ..Area::new(9.0, 40.0, l(2))

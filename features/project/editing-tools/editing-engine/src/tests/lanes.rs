@@ -201,6 +201,7 @@ fn hits_are_found_in_the_take_that_plays_before_there_are_lanes_and_after() {
         let mut song = song(item(), None);
         song.takes = takes;
         let mut group = song.group(GROUP).unwrap().clone();
+        group.preset = edit_classes_dsp::presets::drums();
         group.tracks[0].classes = [kick.clone()].into();
         song.editing = Editing::default().apply(&EditingAction::AddEditGroup { group }).unwrap();
         assert_eq!(found(&song), expected, "before");
@@ -223,7 +224,10 @@ fn a_stretch_of_a_backwards_recording_is_not_put_back() {
     let song = song(laned, Some(lanes));
     let revert = EditRequest::Revert {
         group: GROUP,
-        place: Where::everywhere(),
+        place: Where {
+            spans: vec![Span { from: 3.0, to: 5.0 }],
+            ..Where::everywhere()
+        },
         hold: false,
         keep_manual: false,
     };

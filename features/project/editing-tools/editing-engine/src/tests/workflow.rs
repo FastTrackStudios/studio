@@ -902,6 +902,9 @@ fn events_become_notes_on_each_class_s_note_and_a_dead_key_track_gets_its_own() 
     by_hand.data = {
         let mut content = written.clone();
         content.notes.insert(midi_item::NoteId(99), midi_item::Note::new(0, 100, 60, 90));
+        content
+            .notes
+            .insert(midi_item::NoteId(98), midi_item::Note::new(12 * 960, 100, 61, 90));
         content.write_into(&item.data)
     };
     once.items = item::Items::from_items(once.items.all().iter().filter(|i| i.id != item.id).cloned().chain([by_hand]));
@@ -918,7 +921,7 @@ fn events_become_notes_on_each_class_s_note_and_a_dead_key_track_gets_its_own() 
         let items: Vec<&item::Item> = again.items.on(TrackId(4)).collect();
         let [now] = items[..] else { panic!("{items:?}") };
         assert_eq!(now.id, item.id);
-        assert_eq!(midi_item::MidiItem::of(now).unwrap().notes.len(), 15);
+        assert_eq!(midi_item::MidiItem::of(now).unwrap().notes.len(), 16);
     }
     // Named, then split, and written again: both halves keep the hand's note,
     // the first its name, and no hit is there twice.
@@ -944,7 +947,7 @@ fn events_become_notes_on_each_class_s_note_and_a_dead_key_track_gets_its_own() 
         },
     );
     let notes_of = |id| midi_item::MidiItem::of(again.items.get(id).unwrap()).unwrap().notes.len();
-    assert_eq!((notes_of(hand.id), notes_of(item::ItemId(9_000))), (15, 1));
+    assert_eq!((notes_of(hand.id), notes_of(item::ItemId(9_000))), (15, 2));
     assert_eq!(again.items.get(hand.id).unwrap().notes, "Kick and snare");
     let notes = outcome.notes;
     assert_eq!(notes.len(), 14);

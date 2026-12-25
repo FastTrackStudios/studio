@@ -356,7 +356,7 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
     }
     for item in project.items.all().iter().filter(|item| !item.locked) {
         if let Some((group, stretches)) = kit_of(item) {
-            gone.extend(kits::cut_out(to, group, item, stretches)?);
+            gone.extend(kits::cut_out(to, &project.items, group, item, stretches)?);
         }
     }
     for id in gone {

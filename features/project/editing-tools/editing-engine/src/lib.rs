@@ -658,6 +658,10 @@ fn written(song: &Song, group: &EditGroup, notes: &[editing::GeneratedNote], ids
             content.notes.retain(|_, note| !again.contains(&note.pitch));
             let kept: BTreeSet<midi_item::NoteId> = content.notes.keys().copied().collect();
             content.notation.retain(|id, _| kept.contains(id));
+            content.events.retain(|_, event| match event.body {
+                midi_item::Body::Expression { note, .. } => kept.contains(&note),
+                _ => true,
+            });
         }
         // The one whose beats are the song's is written into. One that was
         // moved or cut since keeps what else it holds.
@@ -687,11 +691,22 @@ fn written(song: &Song, group: &EditGroup, notes: &[editing::GeneratedNote], ids
             }
         };
         if let Some((item, mut content)) = into {
+            let longer = end > item.end();
+            if longer {
+                // What it was cut before stays unheard.
+                let cut = ticks(item.end());
+                content.notes.retain(|_, note| note.start < cut);
+                content.events.retain(|_, event| event.at < cut);
+            }
             add(&mut content);
             let (id, data) = (item.id, content.write_into(&item.data));
             out.push(item::ItemAction::SetItemData { id, data });
-            if end > item.end() {
-                out.push(item::ItemAction::TrimItem { id, start: 0.0, end });
+            let lock = |locked| item::ItemAction::SetItemLock { id, locked };
+            let trim = item::ItemAction::TrimItem { id, start: 0.0, end };
+            match (longer, item.locked) {
+                (false, _) => {}
+                (true, false) => out.push(trim),
+                (true, true) => out.extend([lock(false), trim, lock(true)]),
             }
         } else {
             let mut content = midi_item::MidiItem::default();

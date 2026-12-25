@@ -185,7 +185,10 @@ fn only_fades(items: &Items, item: &Item, at: f64) -> bool {
     let next = |other: &Item| {
         (other.lane, other.id != item.id) == (item.lane, true) && other.position > item.position && other.position <= at + SHORTEST
     };
-    item.position < at && item.end() - at <= item.fade_out.seconds + SHORTEST && items.on(item.track).any(next)
+    let tail = item.end() - at;
+    // An ordinary crossfade's tail is one with nothing under it too: the
+    // other mics' slices go on there.
+    item.position < at && tail <= item.fade_out.seconds + SHORTEST && (tail <= LEAD || items.on(item.track).any(next))
 }
 
 /// Whether `item` is a slice of a group of `seams` that [`only_fades`] there.
@@ -211,11 +214,12 @@ impl Gone {
 }
 
 /// `item`, on a lane of `group`, cut at the ends of every stretch of `gone`
-/// (in order) in it: the pieces inside them, to be removed.
+/// (in order) in it: the pieces inside them, to be removed. `before` is
+/// what was there before any cut.
 ///
 /// # Errors
 /// What the item contract refuses.
-pub fn cut_out(to: &mut Edited, group: &EditGroup, item: &Item, gone: &[Gone]) -> Result<Vec<ItemId>, ItemError> {
+pub fn cut_out(to: &mut Edited, before: &Items, group: &EditGroup, item: &Item, gone: &[Gone]) -> Result<Vec<ItemId>, ItemError> {
     let edited = is_edited(group, item);
     let mut out = Vec::new();
     let mut piece = item.id;
@@ -225,12 +229,12 @@ pub fn cut_out(to: &mut Edited, group: &EditGroup, item: &Item, gone: &[Gone]) -
         .map(|stretch| stretch.on(edited))
         .filter(|(from, until, _)| over(*from, *until))
     {
-        if edited && only_fades(&to.items, item, from) {
+        if edited && only_fades(before, item, from) {
             continue;
         }
         let inside = to.split(piece, from)?.unwrap_or(piece);
         out.push(inside);
-        if edited && only_fades(&to.items, item, until) {
+        if edited && only_fades(before, item, until) {
             break;
         }
         match to.split(inside, until)? {

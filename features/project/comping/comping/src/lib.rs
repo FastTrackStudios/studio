@@ -690,9 +690,19 @@ fn retimed(was: &[Area], to: &impl Fn(LaneId, f64) -> f64) -> Vec<Area> {
     now.sort_by(|(_, a), (_, b)| b.length().total_cmp(&a.length()));
     let mut laid: Vec<(usize, Area)> = Vec::with_capacity(now.len());
     for (n, area) in now {
+        // What it cuts fades into it and out of it as its neighbours did.
+        let fade_out = n.checked_sub(1).filter(|n| touched(*n)).map_or(area.fade_in, |n| was[n].fade_out);
+        let fade_in = if touched(n) { was[n + 1].fade_in } else { area.fade_out };
         let mut left = Vec::with_capacity(laid.len() + 2);
         for (m, old) in laid {
-            left.extend(outside(old, &area).into_iter().flatten().map(|part| (m, part)));
+            left.extend(outside(old, &area).into_iter().flatten().map(|part| {
+                let part = Area {
+                    fade_out: if part.end == area.start { fade_out } else { part.fade_out },
+                    fade_in: if part.start == area.end { fade_in } else { part.fade_in },
+                    ..part
+                };
+                (m, part.fitted())
+            }));
         }
         left.push((n, area.fitted()));
         laid = left;
@@ -700,7 +710,7 @@ fn retimed(was: &[Area], to: &impl Fn(LaneId, f64) -> f64) -> Vec<Area> {
     laid.sort_by(|(_, a), (_, b)| a.start.total_cmp(&b.start));
     for at in 1..laid.len() {
         let ((before, earlier), (after, later)) = (laid[at - 1], laid[at]);
-        let one = (before.min(after)..before.max(after)).all(touched);
+        let one = before < after && (before..after).all(touched);
         if one && earlier.end < later.start {
             laid[at - 1].1.end = later.start;
         }
