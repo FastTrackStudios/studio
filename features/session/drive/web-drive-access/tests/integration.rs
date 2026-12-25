@@ -1,6 +1,6 @@
 //! An app with no page against a real Drive server, on this computer alone:
 //! `DRIVE_TEST_NODE=http://127.0.0.1:<port> cargo test -p web-drive-access
-//! --test real_node -- --ignored`, with a `drive-node` of the test's own
+//! --test integration -- --ignored`, with a `drive-node` of the test's own
 //! (never the one a person's files are on: it writes).
 #![cfg(not(target_arch = "wasm32"))]
 
