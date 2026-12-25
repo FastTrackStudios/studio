@@ -5878,6 +5878,7 @@ pub(crate) fn SignalPanelHere() -> Element {
                 form: face_form::FormFactor::Pedal,
                 execute,
                 presets,
+                next_block: project.next_block(),
             }
         }
     }

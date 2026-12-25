@@ -899,6 +899,8 @@ pub fn EffectView(
     face: Option<String>,
     #[props(default)] feeds: Vec<(String, Vec<f64>)>,
     on_change: EventHandler<Vec<Change>>,
+    /// As the panel's.
+    on_hold: Option<EventHandler<bool>>,
 ) -> Element {
     let faces = use_context::<Faces>();
     let held = use_held_tempo(held);
@@ -912,9 +914,16 @@ pub fn EffectView(
     let key = format!("{}@{generation}", package.face.id());
     let playing = use_hook(Playing::default);
     let on_heard = move |heard: Heard| {
+        let hold = |now: bool| {
+            if let Some(on_hold) = on_hold.filter(|_| heard.held == Some(now)) {
+                on_hold.call(now);
+            }
+        };
+        hold(true);
         if !heard.changes.is_empty() {
             on_change.call(heard.changes);
         }
+        hold(false);
     };
     use_let_go(&playing, on_heard);
     rsx! {

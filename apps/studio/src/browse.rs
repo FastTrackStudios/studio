@@ -243,7 +243,7 @@ impl StudioLibrary {
                 at: None,
             },
         });
-        let actions = mixer_view_model::keying::loaded(&project, vec![added]);
+        let actions = mixer_view_model::loaded(&project, vec![added]);
         self.screen.run(timeline_view_model::Edit::Together(actions));
     }
 

@@ -433,8 +433,7 @@ impl Lens {
             match &existing {
                 Some(rig) => lens.inner.call("effects.set_block_state", json!({ "owner": owner, "layer": "Main", "block": rig.block, "state": state }))?,
                 None => {
-                    let used = project.effects.chains().iter().flat_map(|owned| owned.chain.lanes.iter().flat_map(|lane| lane.blocks.iter().filter_map(|block| block.id.parse::<u64>().ok()))).max().unwrap_or(0);
-                    let block = json!({ "id": (used + 1).to_string(), "kind": { "signal": "signal" }, "name": name, "state": state });
+                    let block = json!({ "id": project.next_block().to_string(), "kind": { "signal": "signal" }, "name": name, "state": state });
                     lens.inner.call("effects.add_block", json!({ "owner": owner, "layer": "Main", "block": block }))?
                 }
             };

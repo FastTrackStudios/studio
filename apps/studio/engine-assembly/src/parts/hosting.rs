@@ -438,7 +438,7 @@ impl Engine {
     pub(crate) fn keep_plugin_states(&self, blocks: &[u64]) {
         // Not collected by their window yet: written here with the rest.
         self.writing.take_window_edits(Some(blocks));
-        let steps: Vec<ProjectAction> = self.plugin_states(blocks).into_iter().map(|(_, step)| step).collect();
+        let steps: Vec<ProjectAction> = self.plugin_states(blocks).into_iter().map(|held| held.step).collect();
         if !steps.is_empty()
             && let Err(why) = self.project.execute_all(steps)
         {
@@ -449,8 +449,16 @@ impl Engine {
     /// [`keep_plugin_states`](Self::keep_plugin_states), each a step of the
     /// person's whose window it was done in, while they have one here.
     pub(crate) fn keep_window_edits(&self, blocks: &[u64]) {
-        for (block, step) in self.plugin_states(blocks) {
-            if let Err(step) = self.writing.left_for_opener(block, vec![step])
+        // One on its way to the document is waited for: two of them there at
+        // once, the first would come back into the plug-in under the hand.
+        let state = self.project.state();
+        let (waited, blocks): (Vec<u64>, Vec<u64>) = blocks
+            .iter()
+            .copied()
+            .partition(|block| self.writing.handed_state(*block, written(&state, *block).flatten()).is_some());
+        waited.into_iter().for_each(|block| self.writing.ask_again(block));
+        for held in self.plugin_states(&blocks) {
+            if let Err(step) = self.writing.left_for_opener(held.block, held.state, vec![held.step])
                 && let Err(why) = self.project.execute_all(step)
             {
                 tracing::warn!(?why, "a plug-in's state not kept");
@@ -460,7 +468,7 @@ impl Engine {
 
     /// What keeps each of `blocks`' states that differs from its plug-in's,
     /// each plug-in's node told that it's its own.
-    fn plugin_states(&self, blocks: &[u64]) -> Vec<(u64, ProjectAction)> {
+    fn plugin_states(&self, blocks: &[u64]) -> Vec<HeldState> {
         use base64::Engine as _;
         use plugin_host::PluginHost as _;
         if blocks.is_empty() {
@@ -488,8 +496,7 @@ impl Engine {
                 .collect()
         };
         let state = self.project.state();
-        let mut actions = Vec::new();
-        let mut kept = Vec::new();
+        let mut held = Vec::new();
         for (block, text) in read {
             let id = block.to_string();
             let Some((owner, layer, was)) = state.effects.chains().iter().find_map(|owned| {
@@ -519,16 +526,19 @@ impl Engine {
                     state: Some(text.clone()),
                 },
             };
-            actions.push((block, ProjectAction::Effects(keep)));
-            kept.push((block, text));
+            held.push(HeldState {
+                block,
+                state: text,
+                step: ProjectAction::Effects(keep),
+            });
         }
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        for (block, text) in kept {
-            if let Some(node) = mix.effects.get_mut(&Effect::Block(block)) {
-                node.kept = Some(text);
+        for each in &held {
+            if let Some(node) = mix.effects.get_mut(&Effect::Block(each.block)) {
+                node.kept = Some(each.state.clone());
             }
         }
-        actions
+        held
     }
 
     /// What `block`'s plug-in holds as its window opens: closed with nothing
@@ -539,15 +549,11 @@ impl Engine {
         use plugin_host::PluginHost as _;
         let Ok(state) = host.save_state(instance) else { return };
         let holds = base64::engine::general_purpose::STANDARD.encode(state.0);
-        let id = block.to_string();
-        let written = self.project.state().effects.chains().iter().find_map(|owned| {
-            owned
-                .chain
-                .lanes
-                .iter()
-                .find_map(|layer| layer.blocks.iter().find(|b| b.id == id).map(|b| b.state.clone()))
-        });
-        if let Some(written) = written {
+        let state = self.project.state();
+        if let Some(written) = written(&state, block) {
+            // One on its way counts as written, or it's taken for what the
+            // window opened with, and lost with a save before it's there.
+            let written = self.writing.state_on_its_way(block, written).or_else(|| written.map(str::to_owned));
             self.writing
                 .window_opened(block, crate::parts::writing::AsOpened { instance, written, holds });
         }
@@ -823,4 +829,17 @@ fn waiting_slots(mix: &Mix) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// A plug-in's own state, which the document hasn't got.
+struct HeldState {
+    block: u64,
+    state: String,
+    step: ProjectAction,
+}
+
+/// The state `block` has in the document, if it's there at all.
+fn written(state: &project::ProjectState, block: u64) -> Option<Option<&str>> {
+    let (.., block) = state.effects.block(block)?;
+    Some(block.state.as_deref())
 }

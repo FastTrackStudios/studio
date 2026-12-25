@@ -1921,6 +1921,44 @@ fn a_window_edit_is_a_step_of_whoever_opened_it() {
     assert_eq!(host.value(instance, gain).unwrap(), edited, "nothing put back in it");
 }
 
+/// The window that writes an edit does it on its own copy, which is here a
+/// little later: another edit made meanwhile waits, or the first one,
+/// arriving, would be put back into the plug-in under the hand.
+#[test]
+fn a_window_edit_waits_for_the_one_before_it() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    let by = session::Author::LOCAL;
+    // Refused where it's shut already: what it holds is looked at all the same.
+    let shut = || drop(ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})));
+    engine.take_passes(by);
+    shut();
+    let first = engine.take_passes(by).concat();
+    assert!(!first.is_empty());
+    let later = parameters::Normalized::new(0.75);
+    host.touch(instance, gain.clone(), later).unwrap();
+    shut();
+    assert!(engine.take_passes(by).is_empty(), "the first isn't here yet");
+    engine.project.execute_all(first).unwrap();
+    assert_eq!(host.value(instance, gain.clone()).unwrap(), later, "and isn't put back in it");
+    shut();
+    let second = engine.take_passes(by).concat();
+    assert!(!second.is_empty(), "then the second is handed over");
+    engine.project.execute_all(second).unwrap();
+    assert_eq!(host.value(instance, gain).unwrap(), later);
+}
+
+/// Opened again and saved before its window has written what was done in it:
+/// it's in the save all the same.
+#[test]
+fn a_window_edit_not_written_yet_is_in_the_save() {
+    let (engine, host, instance, gain, _, _folder) = a_window_edit();
+    engine.take_passes(session::Author::LOCAL);
+    ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap();
+    let edited = host.value(instance, gain.clone()).unwrap();
+    let saved = engine.save().unwrap();
+    assert_eq!(reopened(&saved, gain), edited);
+}
+
 /// Only looked at: a window opened and closed is no edit, though the
 /// document has no state for the plug-in yet.
 #[test]

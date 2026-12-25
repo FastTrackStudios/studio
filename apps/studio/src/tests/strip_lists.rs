@@ -232,13 +232,14 @@ fn a_knob_dragged_on_an_effects_face_is_one_undo() {
     click(&mut window, "[data-effect-after]", 1_300.0);
     settle(&mut window, 1_350.0);
     let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
-    let before = comp();
+    let mut before = comp();
     let (left, top, width, height) = window.find("[data-effect-window=2]").expect("open");
     // Wherever its face has a knob: the first spot a drag up changes a value.
     let spots = (1..8).flat_map(|row| (1..16).map(move |column| (row, column)));
     let turned = spots.into_iter().any(|(row, column)| {
         let (x, y) = (left + width * column as f32 / 16.0, top + 40.0 + (height - 40.0) * row as f32 / 8.0);
         let at = 2_000.0 + f64::from(row * 16 + column) * 1_000.0;
+        before = comp();
         window.down((x, y), at);
         for n in 1..=6_u8 {
             window.move_to((x, y - f32::from(n) * 6.0), true, at + f64::from(n) * 60.0);

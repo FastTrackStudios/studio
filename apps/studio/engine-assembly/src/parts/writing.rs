@@ -42,6 +42,9 @@ pub(crate) struct Writing {
     moved: Mutex<std::collections::BTreeSet<u64>>,
     /// Who opened each block's plug-in's own window last.
     openers: Mutex<BTreeMap<u64, session::Author>>,
+    /// The states handed to a window to write, by their block, till the
+    /// document has them: another edit done meanwhile waits for that.
+    handed: Mutex<BTreeMap<u64, (String, std::time::Instant)>>,
     /// What each plug-in held as its window last opened.
     as_opened: Mutex<BTreeMap<u64, AsOpened>>,
     settings: automation_writing::Writing,
@@ -91,8 +94,9 @@ struct Pass {
 enum Of {
     /// A ride of this parameter.
     Ride(Address),
-    /// What was done in the own window of this block's plug-in.
-    Window(u64),
+    /// What was done in the own window of this block's plug-in, and so the
+    /// state it holds.
+    Window(u64, String),
 }
 
 /// How long a window that collects its passes may be quiet before the
@@ -114,6 +118,7 @@ impl Default for Writing {
             unkept: Mutex::default(),
             moved: Mutex::default(),
             openers: Mutex::default(),
+            handed: Mutex::default(),
             as_opened: Mutex::default(),
             settings,
             made: Mutex::default(),
@@ -169,10 +174,15 @@ impl Writing {
         self.openers.lock().unwrap_or_else(PoisonError::into_inner).insert(block, by);
     }
 
-    /// What was done in `block`'s window, `step`, left for the window of the
+    /// What was done in `block`'s window, `step` (it holds `state` now), left for the window of the
     /// person who opened it: a step of theirs, which their undo takes back.
     /// Given back where none is there to.
-    pub(crate) fn left_for_opener(&self, block: u64, step: Vec<project::ProjectAction>) -> Result<(), Vec<project::ProjectAction>> {
+    pub(crate) fn left_for_opener(
+        &self,
+        block: u64,
+        state: String,
+        step: Vec<project::ProjectAction>,
+    ) -> Result<(), Vec<project::ProjectAction>> {
         let now = std::time::Instant::now();
         let by = self.openers.lock().unwrap_or_else(PoisonError::into_inner).get(&block).copied();
         let Some(by) = by.filter(|by| self.collects(*by, now)) else {
@@ -180,10 +190,10 @@ impl Writing {
         };
         let mut passes = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
         // One not collected yet: this has all that did.
-        passes.retain(|pass| !matches!(pass.of, Of::Window(before) if before == block));
+        passes.retain(|pass| !matches!(pass.of, Of::Window(before, _) if before == block));
         passes.push(Pass {
             by,
-            of: Of::Window(block),
+            of: Of::Window(block, state),
             step,
             since: now,
         });
@@ -195,14 +205,50 @@ impl Writing {
     pub(crate) fn take_window_edits(&self, among: Option<&[u64]>) -> Vec<u64> {
         let mut passes = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
         let mut taken = Vec::new();
-        passes.retain(|pass| match pass.of {
-            Of::Window(block) if among.is_none_or(|among| among.contains(&block)) => {
-                taken.push(block);
+        passes.retain(|pass| match &pass.of {
+            Of::Window(block, _) if among.is_none_or(|among| among.contains(block)) => {
+                taken.push(*block);
                 false
             }
             _ => true,
         });
         taken
+    }
+
+    /// The state `block`'s window is about to write: left for it, or handed
+    /// to it and not in the document yet (which has `written`).
+    pub(crate) fn state_on_its_way(&self, block: u64, written: Option<&str>) -> Option<String> {
+        let left = self
+            .passes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find_map(|pass| match &pass.of {
+                Of::Window(id, state) if *id == block => Some(state.clone()),
+                _ => None,
+            });
+        left.or_else(|| self.handed_state(block, written))
+    }
+
+    /// The state handed to `block`'s window, while the document, which has
+    /// `written`, is still to get it.
+    pub(crate) fn handed_state(&self, block: u64, written: Option<&str>) -> Option<String> {
+        let mut handed = self.handed.lock().unwrap_or_else(PoisonError::into_inner);
+        let (state, at) = handed.get(&block)?;
+        // Never written (the window closed, the step refused): not waited for.
+        if written == Some(state.as_str()) || at.elapsed() >= COLLECTED_WITHIN {
+            handed.remove(&block);
+            return None;
+        }
+        Some(state.clone())
+    }
+
+    /// `block`'s plug-in is asked again what it holds, a little later.
+    pub(crate) fn ask_again(&self, block: u64) {
+        self.unkept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(block, std::time::Instant::now());
     }
 
     /// Whether `by`'s window writes its own passes, now.
@@ -823,9 +869,16 @@ impl Engine {
             collecting.push((by, now));
         }
         let mut passes = self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner);
-        let (theirs, rest) = std::mem::take(&mut *passes).into_iter().partition(|pass: &Pass| pass.by == by);
+        let (theirs, rest): (Vec<Pass>, Vec<Pass>) = std::mem::take(&mut *passes).into_iter().partition(|pass: &Pass| pass.by == by);
         *passes = rest;
         drop(passes);
+        {
+            let mut handed = self.writing.handed.lock().unwrap_or_else(PoisonError::into_inner);
+            handed.extend(theirs.iter().filter_map(|pass| match &pass.of {
+                Of::Window(block, state) => Some((*block, (state.clone(), now))),
+                Of::Ride(_) => None,
+            }));
+        }
         self.as_one(theirs.into_iter().map(|pass: Pass| pass.step).collect())
     }
 
@@ -966,7 +1019,7 @@ impl Engine {
                 .iter()
                 .filter_map(|pass| match &pass.of {
                     Of::Ride(address) => Some(address.clone()),
-                    Of::Window(_) => None,
+                    Of::Window(..) => None,
                 })
                 .collect()
         };

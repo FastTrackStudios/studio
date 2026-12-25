@@ -430,6 +430,9 @@ pub fn loaded(project: &ProjectState, loading: Vec<ProjectAction>) -> Vec<Projec
             for block in layer.blocks.iter().filter(|block| !within(block)) {
                 let was = block.id.parse().ok().and_then(|id| project.effects.block(id));
                 let was = was.filter(|(owner, ..)| *owner == owned.owner).map(|(.., was)| was);
+                if was == Some(block) {
+                    continue;
+                }
                 if !fed.contains(&block.id.as_str()) {
                     if is_keyed(block) {
                         actions.extend(left_alone(owned.owner, &layer.name, block));
