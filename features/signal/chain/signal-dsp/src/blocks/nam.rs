@@ -57,7 +57,8 @@ impl Nam {
     pub fn from_bytes(bytes: &[u8], sample_rate: f32, max_block: usize) -> Result<Self, Unavailable> {
         let mut model = NamModel::from_bytes(bytes).map_err(|why| Unavailable::Failed { why })?;
         let sr = f64::from(sample_rate);
-        let own = model.expected_sample_rate().unwrap_or(sr);
+        // A file that doesn't say was trained at 48 kHz: the NAM format's rule.
+        let own = model.expected_sample_rate().filter(|rate| *rate > 0.0).unwrap_or(48_000.0);
         let matched = RateMatch::new(sr, own, max_block);
         match &matched {
             Some(matched) => model.reset(own, matched.inner_block()),

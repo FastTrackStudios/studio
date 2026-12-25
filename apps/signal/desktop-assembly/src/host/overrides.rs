@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use signal_cues::{OverrideEdit, Scope, SongOverrides};
 use signal_live::{LiveError, OverrideChange};
 use signal_live_view::follow;
+use signal_pages::open_rigs::TabId;
 use signal_performance::{LiveRig, Profile, patch_id};
 
 use super::{Desktop, State};
@@ -83,20 +84,37 @@ impl Desktop {
                 let path = signal_performance_store::profile_path_in(&self.home, &wanted);
                 if path.is_file() {
                     tracing::info!(song = ?song, profile = %wanted, "signal: the song's own profile");
+                    let on = state.tabs.rigs().active();
                     let id = state.tabs.library(&wanted, true);
-                    if state.tabs.get(id).is_some_and(|open| open.playing.is_some()) {
-                        state.tabs.show(id);
-                        self.tabs_changed(state);
-                    } else {
-                        self.play_tab(state, id);
-                    }
+                    // From one song's rig to another's, it's still the
+                    // player's own that is gone back to.
+                    let home = state.sent.filter(|(_, away)| on == Some(*away)).map(|(home, _)| home).or(on);
+                    state.sent = home.map(|home| (home, id));
+                    self.go_to_tab(state, id);
                 } else {
                     tracing::warn!(profile = %wanted, "signal: the song's profile isn't in the library");
                 }
             }
             return;
         }
+        let come = state.brought != song;
         state.brought.clone_from(&song);
+        // A song that names no rig is played on the player's own, not on
+        // what the song before it brought.
+        if come && song.is_some() && overrides.profile.is_none() {
+            let on = state.tabs.rigs().active();
+            if let Some((home, away)) = state.sent.take()
+                && on == Some(away)
+                && state.tabs.get(home).is_some()
+            {
+                tracing::info!(song = ?song, "signal: back to the rig before the songs' own");
+                self.go_to_tab(state, home);
+                return;
+            }
+        }
+        if std::mem::take(&mut state.to_cue) {
+            self.cue_again(state);
+        }
         let Some(open) = state.tabs.active_mut() else { return };
         let Some(playing) = open.playing.as_ref() else { return };
         let laid = &mut open.laid;
@@ -146,6 +164,27 @@ impl Desktop {
             scenes: now,
             overrides,
         };
+    }
+
+    /// Tab `id` gone to for the song on, made first when it isn't.
+    fn go_to_tab(&self, state: &mut State, id: TabId) {
+        state.to_cue = true;
+        if state.tabs.get(id).is_some_and(|open| open.playing.is_some()) {
+            state.tabs.show(id);
+            self.tabs_changed(state);
+        } else {
+            self.play_tab(state, id);
+        }
+    }
+
+    /// The song's patch on the rig it just brought: picked before, it was
+    /// another rig's.
+    fn cue_again(&self, state: &mut State) {
+        if state.followed {
+            state.auto.again();
+        } else if !state.unplayed {
+            self.cue(state);
+        }
     }
 
     /// Song `title`'s overrides edited (`edit`), kept in the cue sheet and

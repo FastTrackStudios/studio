@@ -218,6 +218,12 @@ impl AutoPatches {
         self.current.as_deref()
     }
 
+    /// The change point the show is in seen as if just come to: another rig
+    /// is on that hasn't played it, or another set is open.
+    pub fn again(&mut self) {
+        self.last = None;
+    }
+
     /// Auto on or off. Turned on, nothing plays until the next change
     /// point.
     pub fn set(&mut self, on: bool) {

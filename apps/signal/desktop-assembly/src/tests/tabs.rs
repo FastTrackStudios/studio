@@ -14,12 +14,12 @@ use signal_performance_fake::FakeRig;
 
 use crate::{Desktop, Made, Plan};
 
-const GUITAR: &str = "Worship Guitar";
-const BASS: &str = "Worship Bass";
+pub(crate) const GUITAR: &str = "Worship Guitar";
+pub(crate) const BASS: &str = "Worship Bass";
 
 /// The rigs made, in order, and whether more may be.
 #[derive(Default)]
-struct Bench {
+pub(crate) struct Bench {
     made: Mutex<Vec<(String, Arc<FakeRig>)>>,
     shut: Mutex<bool>,
     /// The interface unplugged: no rig can be made.
@@ -90,7 +90,7 @@ fn open(home: &Path, load: bool) -> (Desktop, Arc<Bench>) {
     (desktop, bench)
 }
 
-fn until(desktop: &Desktop, what: &str, mut done: impl FnMut() -> bool) {
+pub(crate) fn until(desktop: &Desktop, what: &str, mut done: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         desktop.tick();
@@ -102,12 +102,12 @@ fn until(desktop: &Desktop, what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-fn plays(desktop: &Desktop, name: &str) -> bool {
+pub(crate) fn plays(desktop: &Desktop, name: &str) -> bool {
     matches!(desktop.rig(), RigNow::Playing { profile, .. } if profile == name)
 }
 
 /// The guitar and the bass open and made, the player on the bass.
-fn both(home: &Path) -> (Desktop, Arc<Bench>, TabId, TabId) {
+pub(crate) fn both(home: &Path) -> (Desktop, Arc<Bench>, TabId, TabId) {
     let (desktop, bench) = open(home, true);
     until(&desktop, "the guitar", || plays(&desktop, GUITAR));
     desktop.load_rig(BASS);

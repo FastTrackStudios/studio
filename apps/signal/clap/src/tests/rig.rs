@@ -152,6 +152,21 @@ fn a_missing_capture_leaves_the_rest_of_the_rig() {
     );
 }
 
+/// So is an amp whose cabinet's file is gone.
+#[test]
+fn a_missing_cab_leaves_the_rest_of_the_rig() {
+    let mut patches = Patches {
+        patches: vec![gain("quiet", -20.0)],
+        playing: "quiet".into(),
+    };
+    let mut missing = Block::signal("amp", "amp-sim");
+    missing.state = Some(r#"{"amp":"/nowhere/gone.nam","cab":"/nowhere/gone.wav"}"#.into());
+    patches.patches[0].1.lanes[0].blocks.insert(0, missing);
+    let mut rig = Rig::build(&patches, RATE, BLOCK).expect("the rig is built without it");
+    let heard = run(&mut rig, 4, |_, _| {});
+    assert!(close(heard[heard.len() - 1], 0.05));
+}
+
 /// A state loaded while it plays may name another patch: that one, and no
 /// other word, is one to load.
 #[test]

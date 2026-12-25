@@ -332,7 +332,7 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
         // it must not sound when it's switched on again.
         if !on && (stage.ring.is_quiet(lengths) || stage.ring.is_given_up(lengths)) {
             stage.running = false;
-            stage.ring = Ringing::new(false, lengths);
+            stage.ring = stage.ring.let_go(lengths);
         }
     }
 }
@@ -524,7 +524,12 @@ impl Patch {
         self.ring.ran(on, block.frames, loudest, lengths);
         let quiet = self.ring.is_quiet(lengths);
         if !on && (ran_away || quiet || self.ring.is_ended()) {
-            self.stale.store(ran_away || (!quiet && self.ring.holds_sound()), Relaxed);
+            // A block given up on in it (a loop that never ends) still
+            // holds that, however quiet the patch is.
+            let mut stages = self.lanes.iter().flat_map(|lane| &lane.stages);
+            let given_up = stages.any(|stage| stage.ring.is_ended() && stage.ring.holds_sound());
+            self.stale
+                .store(ran_away || given_up || (!quiet && self.ring.holds_sound()), Relaxed);
             self.rest(lengths);
         }
     }
@@ -756,6 +761,7 @@ impl PatchesControl {
     /// it reads captures, so not on a screen's thread
     /// ([`Self::has_stale`]).
     pub fn freshen(&self) {
+        self.collect_returns();
         let stale: Vec<(String, Chain)> = self
             .tables()
             .iter()

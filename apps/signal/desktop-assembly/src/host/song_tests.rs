@@ -1,0 +1,165 @@
+//! What goes with the song on: the rig it names, the set's place, the cue
+//! program mode writes.
+
+use setlist::EntryId;
+use signal_cues::{Cue, Place, SongOverrides};
+use signal_pages::SignalHost as _;
+use signal_performance::{FootController as _, PerformAction};
+use song_base::{Section, SongBase};
+use tempo_map::{TempoMap, TimeSignature};
+
+use super::{Desktop, Heard, save_sheet, sheet_to_edit};
+use crate::tests::tabs::{BASS, GUITAR, both, plays, until};
+
+fn cue(section: &str, patch: &str) -> Cue {
+    Cue {
+        section: section.into(),
+        patch: patch.into(),
+        alternate: None,
+    }
+}
+
+/// The set `titles`, on the first.
+fn set(desktop: &Desktop, titles: &[&str]) {
+    let mut state = desktop.state.borrow_mut();
+    state.songs = (1..).map(EntryId).zip(titles.iter().map(|title| (*title).to_owned())).collect();
+    state.place = Some(Place::default());
+}
+
+/// The patches told to the rig's pages since the last look, by their ids.
+fn told(desktop: &Desktop) -> Vec<String> {
+    let acts = desktop.pedal.take_actions();
+    acts.into_iter()
+        .filter_map(|act| match act {
+            PerformAction::PlayPatch { stack, patch } => Some(signal_performance::patch_id(&stack.0, &patch.0)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The set stepped from a song on the player's guitar to one that names the
+/// bass, then to one that names none: back on the guitar, not left on the
+/// bass. Each time the song's patch is played on the rig it came with.
+#[test]
+fn a_song_with_no_rig_of_its_own_is_played_on_the_players() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, guitar, bass) = both(home.path());
+    desktop.save_rig(bass).expect("saved");
+    desktop.show_rig(guitar);
+    let last = |id| {
+        let state = desktop.state.borrow();
+        let profile = state.tabs.get(id).expect("its tab").copy.now();
+        let stack = profile.stacks.last().expect("a stack");
+        let patch = stack.patches.last().expect("a patch");
+        signal_performance::patch_id(&stack.id.0, &patch.id.0)
+    };
+    let (on_guitar, on_bass) = (last(guitar), last(bass));
+    set(&desktop, &["One", "Two", "Three"]);
+    {
+        let mut state = desktop.state.borrow_mut();
+        let named = SongOverrides {
+            profile: Some(BASS.to_owned()),
+            ..SongOverrides::default()
+        };
+        state.sheet.overrides.insert("Two".into(), named);
+        state.sheet.songs.insert("Two".into(), vec![cue("Verse", &on_bass)]);
+        state.sheet.songs.insert("Three".into(), vec![cue("Verse", &on_guitar)]);
+    }
+    desktop.tick();
+    let go_to = |song| {
+        let mut state = desktop.state.borrow_mut();
+        state.place = Some(Place { song, cue: 0 });
+        desktop.cue(&mut state);
+    };
+    go_to(1);
+    until(&desktop, "song two on its bass", || plays(&desktop, BASS));
+    desktop.tick();
+    assert_eq!(told(&desktop).last(), Some(&on_bass), "played on the bass");
+    go_to(2);
+    until(&desktop, "song three on the guitar", || plays(&desktop, GUITAR));
+    let _ = told(&desktop);
+    desktop.tick();
+    assert_eq!(told(&desktop), [on_guitar], "played on the guitar, once");
+}
+
+/// The player went to another rig by hand during such a song: they stay.
+#[test]
+fn a_rig_picked_by_hand_during_a_song_is_kept() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, guitar, bass) = both(home.path());
+    desktop.save_rig(guitar).expect("saved");
+    set(&desktop, &["One", "Two"]);
+    let named = SongOverrides {
+        profile: Some(GUITAR.to_owned()),
+        ..SongOverrides::default()
+    };
+    desktop.state.borrow_mut().sheet.overrides.insert("One".into(), named);
+    until(&desktop, "song one on the guitar", || plays(&desktop, GUITAR));
+    desktop.tick();
+    desktop.show_rig(bass);
+    desktop.tick();
+    desktop.show_rig(guitar);
+    desktop.show_rig(bass);
+    desktop.state.borrow_mut().place = Some(Place { song: 1, cue: 0 });
+    desktop.tick();
+    desktop.tick();
+    assert!(plays(&desktop, BASS));
+}
+
+/// The followed show goes on to a song with no cue where it starts (or none
+/// at all): the set's place goes with it, not played yet.
+#[test]
+fn the_place_goes_with_the_followed_show_to_a_song_with_no_cues() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, ..) = both(home.path());
+    set(&desktop, &["One", "Two"]);
+    let mut state = desktop.state.borrow_mut();
+    state.place = Some(Place { song: 0, cue: 3 });
+    desktop.come_to(&mut state, EntryId(1));
+    assert_eq!(state.place, Some(Place { song: 0, cue: 3 }), "the song it's in already");
+    desktop.come_to(&mut state, EntryId(2));
+    assert_eq!(state.place, Some(Place { song: 1, cue: 0 }));
+    assert!(state.unplayed);
+    assert_eq!(state.following, Some((EntryId(2), true)));
+}
+
+/// A patch pressed in program mode in the second Tag, which has a cue of its
+/// own: that one is changed, not the first Tag's.
+#[test]
+fn a_patch_programmed_in_the_second_tag_is_the_second_tags() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, ..) = both(home.path());
+    set(&desktop, &["One"]);
+    let mut sheet = sheet_to_edit(&desktop.home).expect("a sheet");
+    sheet
+        .songs
+        .insert("One".into(), vec![cue("Tag", "a"), cue("Chorus", "b"), cue("Tag (2)", "c")]);
+    save_sheet(&desktop.home, &sheet).expect("saved");
+    let section = |name: &str, start: f64| Section {
+        name: name.into(),
+        colour: None,
+        start,
+        end: start + 8.0,
+    };
+    {
+        let mut state = desktop.state.borrow_mut();
+        state.sheet = sheet;
+        let base = SongBase {
+            start: 0.0,
+            end: 24.0,
+            sections: vec![section("Tag", 0.0), section("Chorus", 8.0), section("Tag", 16.0)],
+            tempo: TempoMap::constant(120.0, TimeSignature::default()),
+            reference: Vec::new(),
+        };
+        state.bases = vec![(EntryId(1), Some(base))];
+        state.heard = Some(Heard {
+            entry: EntryId(1),
+            section: Some("Tag".into()),
+            seconds: 18.0,
+        });
+    }
+    desktop.program("mine").expect("programmed");
+    let sheet = sheet_to_edit(&desktop.home).expect("a sheet");
+    let patches: Vec<&str> = sheet.cues("One").iter().map(|cue| cue.patch.as_str()).collect();
+    assert_eq!(patches, ["a", "b", "mine"]);
+}

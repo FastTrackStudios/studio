@@ -319,12 +319,31 @@ impl SoundCard {
                         // Until it opens, inputs are silent (counted as
                         // dropped). No input device, or one that can't run at
                         // the output's rate, leaves them silent (no names).
-                        let input = match config.inputs {
-                            0 => None,
-                            _ => open_input(config, buffer, &choice, into_ring, measured, (input_xruns, input_lost)).ok(),
-                        };
-                        if let Some((_, name, channels)) = &input {
-                            *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
+                        // One that refuses is tried again: an interface that
+                        // comes back lists its outputs before its inputs.
+                        let (ring_back, ring_from) = mpsc::channel();
+                        let mut ring = Some(into_ring);
+                        let mut input = None;
+                        let mut waits = INPUT_WAITS.iter();
+                        while config.inputs > 0 {
+                            let Some(into_ring) = ring.take().or_else(|| ring_from.try_recv().ok()) else {
+                                break;
+                            };
+                            let lent = Lent {
+                                ring: Some(into_ring),
+                                back: ring_back.clone(),
+                            };
+                            let counts = (input_xruns.clone(), input_lost.clone());
+                            input = open_input(config, buffer, &choice, lent, measured.clone(), counts).ok();
+                            if let Some((_, name, channels)) = &input {
+                                *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
+                                break;
+                            }
+                            let Some(wait) = waits.next() else { break };
+                            // Closed meanwhile: no input to wait for.
+                            if closed.recv_timeout(std::time::Duration::from_secs(*wait)) != Err(mpsc::RecvTimeoutError::Timeout) {
+                                return;
+                            }
                         }
                         // Hold the streams until the sound card is dropped or
                         // reopened (its sender going away ends the wait, as an
@@ -475,7 +494,7 @@ fn open_input(
     config: Config,
     buffer: u32,
     choice: &Choice,
-    mut ring: rtrb::Producer<f32>,
+    mut lent: Lent,
     measured: Arc<Measured>,
     (xruns, lost): (Arc<AtomicU64>, Arc<AtomicBool>),
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
@@ -498,8 +517,9 @@ fn open_input(
         measured
             .input
             .store(frames_in(stamp.callback.duration_since(stamp.capture), rate), Relaxed);
+        let Some(ring) = lent.ring.as_mut() else { return };
         capture(
-            &mut ring,
+            ring,
             &measured,
             heard,
             Capture {
@@ -537,6 +557,24 @@ fn open_input(
         })?;
     stream.play().map_err(|why| DeviceError::Driver(why.to_string()))?;
     Ok((stream, name, channels))
+}
+
+/// How long after each refusal the input is asked for again, in seconds.
+const INPUT_WAITS: [u64; 5] = [1, 2, 4, 8, 16];
+
+/// The input ring's near end, lent to an input stream: one that doesn't
+/// open hands it back for the next try.
+struct Lent {
+    ring: Option<rtrb::Producer<f32>>,
+    back: mpsc::Sender<rtrb::Producer<f32>>,
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        if let Some(ring) = self.ring.take() {
+            let _ = self.back.send(ring);
+        }
+    }
 }
 
 /// How the input device's frames are read into the ring.
@@ -581,6 +619,55 @@ pub struct Inlet {
     ring: rtrb::Consumer<f32>,
     inputs: usize,
     measured: Arc<Measured>,
+    spare: Spare,
+    /// Frames to skip in the next block.
+    skip: usize,
+}
+
+/// How much input waits for no reason. A late output callback, or an input
+/// clock a little fast, leaves frames in the ring that nothing takes out
+/// again: from then on the player hears themselves that much later. What
+/// was never needed over a while is skipped, over a fade.
+struct Spare {
+    /// The device's buffer, in frames: as much is left waiting, for the two
+    /// streams' callbacks not coming evenly.
+    margin: usize,
+    /// How long the ring is watched before a skip, in frames: twice as long
+    /// after each, so a pair of streams that needs what was skipped isn't
+    /// robbed of it over and over.
+    watch: usize,
+    longest: usize,
+    /// Frames watched so far, and the fewest that waited in them.
+    seen: usize,
+    fewest: usize,
+}
+
+impl Spare {
+    fn new(margin: usize, hz: usize) -> Spare {
+        Spare {
+            margin: margin.max(1),
+            watch: hz,
+            longest: 60 * hz,
+            seen: 0,
+            fewest: usize::MAX,
+        }
+    }
+
+    /// `frames` were taken and `waiting` are left: how many of those to skip.
+    fn after(&mut self, frames: usize, waiting: usize) -> usize {
+        self.fewest = self.fewest.min(waiting);
+        self.seen += frames;
+        if self.seen < self.watch {
+            return 0;
+        }
+        let spare = self.fewest;
+        (self.seen, self.fewest) = (0, usize::MAX);
+        if spare <= 2 * self.margin {
+            return 0;
+        }
+        self.watch = (2 * self.watch).min(self.longest);
+        spare - self.margin
+    }
 }
 
 impl Inlet {
@@ -590,7 +677,16 @@ impl Inlet {
     fn new(config: Config, buffer: u32, measured: Arc<Measured>) -> (rtrb::Producer<f32>, Inlet) {
         let inputs = usize::from(config.inputs);
         let (producer, ring) = rtrb::RingBuffer::new((4 * config.block_frames.max(buffer) as usize * inputs).max(1));
-        (producer, Inlet { ring, inputs, measured })
+        (
+            producer,
+            Inlet {
+                ring,
+                inputs,
+                measured,
+                spare: Spare::new(buffer as usize, config.rate.hz() as usize),
+                skip: 0,
+            },
+        )
     }
 
     /// The next `frames` of input into `input`; what isn't there is silent
@@ -604,16 +700,23 @@ impl Inlet {
             return;
         }
         let have = (self.ring.slots() / self.inputs).min(frames);
-        for frame in 0..have {
-            for channel in 0..self.inputs {
-                let sample = self.ring.pop().unwrap_or(0.0);
-                if let Some(to) = input.channels_mut().nth(channel) {
-                    to[frame] = sample;
+        // From what was next to what is `skip` later, over the block.
+        let skip = std::mem::take(&mut self.skip).min(self.ring.slots() / self.inputs - have);
+        if let Ok(chunk) = self.ring.read_chunk((have + skip) * self.inputs) {
+            let (first, second) = chunk.as_slices();
+            let heard = |at: usize| first.get(at).or_else(|| second.get(at - first.len())).copied().unwrap_or(0.0);
+            for (channel, to) in input.channels_mut().take(self.inputs).enumerate() {
+                for (frame, to) in to[..have].iter_mut().enumerate() {
+                    let (now, later) = (heard(frame * self.inputs + channel), heard((frame + skip) * self.inputs + channel));
+                    *to = now + (later - now) * (frame + 1) as f32 / have as f32;
                 }
             }
+            chunk.commit_all();
         }
+        let waiting = self.ring.slots() / self.inputs;
+        self.skip = self.skip.max(self.spare.after(frames, waiting));
         self.measured.dropped.fetch_add((frames - have) as u64, Relaxed);
-        self.measured.waiting.store((self.ring.slots() / self.inputs) as u32, Relaxed);
+        self.measured.waiting.store(waiting as u32, Relaxed);
     }
 }
 
@@ -777,6 +880,52 @@ mod tests {
         inlet.take(4, &mut input);
         assert_eq!(input.channel(0), [4.0, 5.0, 6.0, 7.0]);
         assert_eq!(measured.waiting.load(Relaxed), 1, "one frame waits: part of the input latency");
+    }
+
+    /// The output's callback came late once: what the input heard meanwhile
+    /// waits in the ring from then on, and the player hears themselves that
+    /// much later. It's skipped, with no step.
+    #[test]
+    fn input_left_waiting_by_a_late_callback_is_skipped() {
+        let measured = Arc::new(Measured::default());
+        let (mut ring, mut inlet) = Inlet::new(
+            Config {
+                block_frames: 4096,
+                ..CONFIG
+            },
+            128,
+            measured.clone(),
+        );
+        let mut at = 0u32;
+        let mut hear = |ring: &mut rtrb::Producer<f32>, frames: u32| {
+            for _ in 0..frames {
+                ring.push((at as f32 * 0.01).sin()).unwrap();
+                at += 1;
+            }
+        };
+        hear(&mut ring, 2048);
+        let mut input = AudioBuffer::new(1, 128);
+        let (mut last, mut step) = (0.0f32, 0.0f32);
+        for _ in 0..2 * 48_000 / 128 {
+            hear(&mut ring, 128);
+            inlet.take(128, &mut input);
+            for sample in input.channel(0) {
+                step = step.max((sample - last).abs());
+                last = *sample;
+            }
+        }
+        assert_eq!(measured.waiting.load(Relaxed), 128, "one buffer still waits, for uneven callbacks");
+        assert_eq!(measured.dropped.load(Relaxed), 0);
+        assert!(step < 0.05, "skipped over a fade: {step}");
+    }
+
+    /// An input that doesn't open leaves the ring for the next try.
+    #[test]
+    fn a_refused_input_hands_the_ring_back() {
+        let (ring, _inlet) = Inlet::new(CONFIG, 0, Arc::default());
+        let (back, from) = mpsc::channel();
+        drop(Lent { ring: Some(ring), back });
+        assert!(from.try_recv().is_ok());
     }
 
     #[test]

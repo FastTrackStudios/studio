@@ -39,6 +39,8 @@ mod library;
 mod live;
 mod open;
 mod overrides;
+#[cfg(test)]
+mod song_tests;
 mod working_copy;
 
 /// The cue sheet's file in Signal's home: each song's sections and the
@@ -130,6 +132,13 @@ struct Served {
     server: RigServer,
 }
 
+/// Where the followed show said it is.
+struct Heard {
+    entry: EntryId,
+    section: Option<String>,
+    seconds: f64,
+}
+
 struct State {
     /// The rigs open, and those made.
     tabs: Tabs,
@@ -142,9 +151,11 @@ struct State {
     /// The songs of the set open: each entry's session folder.
     folders: Vec<(EntryId, Option<String>)>,
     following: Option<(EntryId, bool)>,
-    /// The song and section the followed show last said (a change plays
-    /// the section's patch).
-    heard: Option<(EntryId, Option<String>)>,
+    /// What the followed show last said (a change plays the section's
+    /// patch).
+    heard: Option<Heard>,
+    /// A show is followed, and says where it is.
+    followed: bool,
     /// The set's songs, in order: each entry's title.
     songs: Vec<(EntryId, String)>,
     /// Where the pedal has the set (none till a set is open).
@@ -172,6 +183,11 @@ struct State {
     /// The song whose own rig was opened last: once a song, so the player
     /// can go to another tab while it's on.
     brought: Option<String>,
+    /// The tab the player was on when a song's own rig was opened, and that
+    /// rig's: a song with none goes back.
+    sent: Option<(TabId, TabId)>,
+    /// A song brought another rig: the place's patch is played on it.
+    to_cue: bool,
 }
 
 /// A tempo and where it came from.
@@ -330,6 +346,7 @@ impl Desktop {
                 folders: Vec::new(),
                 following: None,
                 heard: None,
+                followed: false,
                 songs: Vec::new(),
                 place: None,
                 unplayed: false,
@@ -343,6 +360,8 @@ impl Desktop {
                 set: None,
                 tempo: None,
                 brought: None,
+                sent: None,
+                to_cue: false,
             }),
             pedal: Arc::new(pedal),
             agents,
@@ -527,6 +546,29 @@ impl Desktop {
         base
     }
 
+    /// Where the show is, `seconds` into song `entry`: where the song's
+    /// session reads, its own sections place it; else the `section` it says.
+    fn spot(state: &mut State, entry: EntryId, seconds: f64, section: Option<String>) -> Option<Spot> {
+        match Self::base(state, entry) {
+            Some(base) if !base.sections.is_empty() => Some(spot_at(&base, seconds)),
+            _ => section.map(|section| Spot { section, nth: 1, bar: 0 }),
+        }
+    }
+
+    /// The followed show went on to song `entry`: the set's place goes with
+    /// it, though no cue may play there yet (or ever: a song with none), so
+    /// its own values, its rig and the pedal's next step are that song's.
+    fn come_to(&self, state: &mut State, entry: EntryId) {
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
+            return;
+        };
+        if state.place.is_none_or(|at| at.song != song) {
+            state.place = Some(Place { song, cue: 0 });
+            state.unplayed = true;
+            self.mark(state);
+        }
+    }
+
     /// The followed show at `seconds` into song `entry` (`section`: the
     /// section it says, for a song whose session doesn't read): the set's
     /// place moved to the section's cue, and the change point there
@@ -540,22 +582,16 @@ impl Desktop {
         };
         let title = state.songs[song].1.clone();
         let cues = state.sheet.cues(&title).to_vec();
-        // Where the song's session reads, its own sections place the show;
-        // else the section the show says; else (a song come with none
-        // said) its first cue.
-        let spot = match Self::base(state, entry) {
-            Some(base) if !base.sections.is_empty() => spot_at(&base, seconds),
-            _ => match section {
-                Some(section) => Spot { section, nth: 1, bar: 0 },
-                None => match cues.first() {
-                    Some(first) => Spot {
-                        section: first.section.clone(),
-                        nth: 1,
-                        bar: 0,
-                    },
-                    None => return,
-                },
-            },
+        // A song come with no section said is at its first cue.
+        let first = || {
+            cues.first().map(|first| Spot {
+                section: first.section.clone(),
+                nth: 1,
+                bar: 0,
+            })
+        };
+        let Some(spot) = Self::spot(state, entry, seconds, section).or_else(first) else {
+            return;
         };
         let Some(point) = signal_cues::change_point(&cues, &spot) else {
             return;
@@ -1121,9 +1157,15 @@ impl SignalHost for Desktop {
         order.rigs = rigs;
         let mut state = self.state.borrow_mut();
         state.folders = folders;
+        state.bases.clear();
         // The set open already, edited while it's played.
         let edited = state.set.as_ref() == Some(set) && !state.songs.is_empty();
         state.set = Some(set.clone());
+        if !edited {
+            // Another set's entries have the same numbers.
+            state.heard = None;
+            state.auto.again();
+        }
         if state.songs != titles {
             let was = state.place.filter(|_| edited);
             let on = was.and_then(|at| state.songs.get(at.song)).map(|(entry, _)| *entry);
@@ -1657,18 +1699,25 @@ impl SignalHost for Desktop {
 
     fn program(&self, patch: &str) -> Result<(), String> {
         let (entry, edit) = {
-            let state = self.state.borrow();
-            let Some((entry, Some(section))) = state.heard.clone() else {
+            let state = &mut *self.state.borrow_mut();
+            let heard = state
+                .heard
+                .as_ref()
+                .map(|heard| (heard.entry, heard.seconds, heard.section.clone()));
+            let spot = heard.and_then(|(entry, seconds, section)| Some((entry, Self::spot(state, entry, seconds, section)?)));
+            let Some((entry, spot)) = spot else {
                 return Err("program mode needs the show followed, in a section".to_owned());
             };
             let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
                 return Err("the song followed isn't in the set open".to_owned());
             };
+            // The second Tag's own cue where it has one, else the Tags'.
+            let cues = state.sheet.cues(&state.songs[song].1);
+            let own = signal_cues::section_key(&spot.section, spot.nth);
+            let has = cues.iter().any(|cue| cue.section.trim().eq_ignore_ascii_case(&own));
+            let section = if has { own } else { spot.section };
             let after = state.place.filter(|at| at.song == song).map(|at| at.cue);
-            (
-                entry,
-                signal_cues::programmed(state.sheet.cues(&state.songs[song].1), &section, patch, after),
-            )
+            (entry, signal_cues::programmed(cues, &section, patch, after))
         };
         let cue = match &edit {
             CueEdit::SetPatch { section, .. } => *section,
@@ -1882,11 +1931,21 @@ impl SignalHost for Desktop {
         state.following = following;
         // After the song's rig: the change point's patch plays on the rig
         // it's for.
+        state.followed = said.is_some();
         let said_entry = said.as_ref().map(|(entry, _)| *entry);
         if let Some((entry, section)) = said {
-            state.heard = Some((entry, section.clone()));
+            let seconds = seconds.unwrap_or(0.0);
+            let come = state.heard.as_ref().is_none_or(|heard| heard.entry != entry);
+            state.heard = Some(Heard {
+                entry,
+                section: section.clone(),
+                seconds,
+            });
+            if come {
+                self.come_to(&mut state, entry);
+            }
             let playing = followed.is_some_and(|(_, playing)| playing);
-            self.follow_auto(&mut state, entry, seconds.unwrap_or(0.0), playing, section, now);
+            self.follow_auto(&mut state, entry, seconds, playing, section, now);
         }
         self.keep_tempo(&mut state, said_entry, seconds, rate);
         Tick {
